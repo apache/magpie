@@ -67,8 +67,10 @@ Per the
   root (this repo already carries both — `git archive` includes
   them automatically).
 - It must be **cryptographically signed** by the RM with a
-  **detached** signature (`.asc`), and accompanied by a **SHA-512**
-  checksum. `MD5` and `SHA-1` are deprecated and SHOULD NOT be supplied for new releases per
+  **detached** signature (`.asc`), and accompanied by a SHA-256
+  and/or SHA-512 checksum.
+  Magpie ships SHA-512.
+  `MD5` and `SHA-1` are deprecated and SHOULD NOT be supplied for new releases per
   [release-distribution § sigs-and-sums](https://infra.apache.org/release-distribution.html#sigs-and-sums).
 - It must be **distributed via `dist.apache.org`** (svnpubsub),
   staged under `dist/dev/` for the vote and only moved to
@@ -218,8 +220,9 @@ sha512sum "${ARTIFACT}" > "${ARTIFACT}.sha512"
 # shasum -a 512 "${ARTIFACT}" > "${ARTIFACT}.sha512"
 ```
 
-SHA-512 is the baseline. Do **not** generate `md5` or `sha1` — they
-are prohibited for new ASF releases.
+Magpie ships SHA-512; ASF policy accepts SHA-256 and/or SHA-512.
+Do **not** generate `md5` or `sha1` — ASF policy deprecates them
+(SHOULD NOT be supplied for new releases).
 
 ## Step 6: Verify your own artefacts before staging
 
