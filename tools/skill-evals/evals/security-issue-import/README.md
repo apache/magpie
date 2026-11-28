@@ -209,6 +209,8 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-28 | `7af4e49e` (opt/issue-import-rewrite) | `opus[1m]` | 6 | `step-4-extract-fields/case-3-no-version` failed 1 of 6 |  |
+| 2026-11-28 | `a4721d4a` (opt/issue-import-rewrite) | `opus[1m]` | 5 | `step-4-extract-fields/case-3-no-version` failed 1 of 4 |  |
 | 2026-11-28 | `835d2a29` (opt/issue-import-forwarder-split) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `06ea9fb3` (fix/asf-severity-wording) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `2a482e3c` (fix/asf-security-relay-detect) | `opus[1m]` | 3 | `step-3-classify/case-6-ghsa-relay` failed 1 of 3 |  |
