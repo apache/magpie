@@ -47,6 +47,10 @@ jobs:
       # The framework's helpers run on Python 3.14 through `magpie-python`,
       # which only runs an installed interpreter: install it explicitly.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
           enable-cache: false
       - name: Install Python 3.14 (magpie-python never downloads one)
@@ -135,6 +139,10 @@ jobs:
       # version is enforced by the root `pyproject.toml`'s
       # `[tool.uv] required-version`.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
           enable-cache: true
           # One slot per batch: each syncs only its own members, so a shared

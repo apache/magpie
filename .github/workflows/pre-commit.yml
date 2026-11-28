@@ -109,6 +109,10 @@ jobs:
       # workflows' (`setup-uv` derives its key from the runner, arch, Python
       # version and lock files only), and must match in all three jobs.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
           enable-cache: true
           cache-suffix: "prek"
@@ -211,6 +215,10 @@ jobs:
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       # The `hooks` job's uv cache, restored only: that job alone saves it.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
           enable-cache: true
           cache-suffix: "prek"
@@ -248,6 +256,10 @@ jobs:
       # Only for `uv tool install prek`: nothing here needs the workspace, so
       # there is no `uv sync`. The `hooks` job's uv cache, restored only.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
           enable-cache: true
           cache-suffix: "prek"
