@@ -442,7 +442,7 @@ Tell the user, in this order:
 
    **Apache Incubator skills, for an ASF project.** When the project
    declares `organization: ASF` — ask the pre-flight package,
-   `PYTHONPATH=<trusted-installed-setup-package-parent> python3 -P -m setup_preflight.organization_network --project-root . --is-asf`,
+   `PYTHONPATH=<trusted-installed-setup-package-parent> magpie-python -P -m setup_preflight.organization_network --project-root . --is-asf`,
    with `PYTHONPATH` the installed pre-flight checker's parent directory,
    as every other pre-flight call here; it prints `true` only for a real
    declaration (never for the template's examples or a `TODO` value) — also offer the Incubator's own
@@ -2181,7 +2181,7 @@ Four passes, in this order:
 
      ```json
      { "matcher": "Bash", "hooks": [ { "type": "command",
-       "command": "python3 \"$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src/agent_guard/__init__.py\"",
+       "command": "PYTHONPATH=\"$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src\" magpie-python -m agent_guard",
        "timeout": 30 } ] }
      ```
 

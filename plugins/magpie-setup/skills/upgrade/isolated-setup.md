@@ -7,7 +7,7 @@ Read from [Gather](SKILL.md#gather) and [Plan](SKILL.md#plan) when `isolated.sta
 
 ## No isolated setup
 
-When `isolated.state` is `unknown` (`python3 -P -m setup_preflight.isolated configured` printed `{"configured": false}` and the personal layer's `reconciled.json` does not carry `"isolated_setup": {"enabled": false}`), the state is *not known*: inside the sandbox the user-scope settings are read-denied.
+When `isolated.state` is `unknown` (`magpie-python -P -m setup_preflight.isolated configured` printed `{"configured": false}` and the personal layer's `reconciled.json` does not carry `"isolated_setup": {"enabled": false}`), the state is *not known*: inside the sandbox the user-scope settings are read-denied.
 [Plan](#the-offer-in-the-plan) holds the rule: a `[bypass]` *Check* item reads `~/.claude/settings.json` for `sandbox.enabled`, and the offer waits until that read confirms absence.
 The offer is two or three plain lines: the agent then runs in a sandbox that cannot read credentials or reach arbitrary hosts, forge and git operations go through guarded and audited paths, and pre-disclosure security content stays on the machine.
 It proposes [`setup-isolated-setup-install`](../isolated-setup-install/SKILL.md) after this run, as one question folded into the plan's approval message.

@@ -145,7 +145,7 @@ the companion page is where they find one.
 The *Apache Incubator skills* offer that closes
 [`install.md` Step M5](install.md#step-m5--recap-and-what-comes-next) item 3
 runs here too, by the same rules, which that paragraph spells out: only
-when `PYTHONPATH=<trusted-installed-setup-package-parent> python3 -P -m setup_preflight.organization_network --project-root . --is-asf`
+when `PYTHONPATH=<trusted-installed-setup-package-parent> magpie-python -P -m setup_preflight.organization_network --project-root . --is-asf`
 prints `true`; only on Claude Code, Codex or Copilot; the skills the ASF
 catalogue (`organizations/ASF/skill-sources.md`, fetched from
 `raw.githubusercontent.com/apache/magpie/main/` on a marketplace install)
@@ -484,7 +484,7 @@ before replacing the old one:
     mkdir -p -m 700 "$checker_dir" || exit 1
     temp="$(mktemp -d "$checker_dir/.preflight.XXXXXX")" || exit 1
     cp -RL "$source_dir" "$temp/setup_preflight" &&
-      PYTHONPATH="$temp" python3 -P -m setup_preflight --skill magpie-setup --no-welcome ||
+      PYTHONPATH="$temp" magpie-python -P -m setup_preflight --skill magpie-setup --no-welcome ||
       { rm -rf "$temp"; exit 1; }
     if [ -e "$target" ] || [ -L "$target" ]; then
       mv "$target" "$temp/old" || { rm -rf "$temp"; exit 1; }
@@ -520,8 +520,8 @@ introduces and this step closes. Verify the refreshed copy answers before
 reporting the upgrade complete:
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
-  python3 -P -m setup_preflight --skill magpie-setup --no-welcome
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+  magpie-python -P -m setup_preflight --skill magpie-setup --no-welcome
 ```
 
 Skip this write entirely when `.apache-magpie-overrides/` is empty or
@@ -560,7 +560,7 @@ up to date:
    So ask, once per family:
 
    ```bash
-   PYTHONPATH=<trusted-installed-setup-package-parent> python3 -P -m setup_preflight.local_families candidates --project-root "$(git rev-parse --show-toplevel)"
+   PYTHONPATH=<trusted-installed-setup-package-parent> magpie-python -P -m setup_preflight.local_families candidates --project-root "$(git rev-parse --show-toplevel)"
    ```
 
    - `"reason": "not-adopted"` → skip this part in silence.
@@ -596,7 +596,7 @@ up to date:
      name the `"<plugin>@apache-magpie": false` entry and the file, for the user to remove by hand if they want it in this worktree now.
    - Leave each family that is hidden, or that the user chose to hide, out of the MCP allows above.
    - Record each answer with
-     `python3 -P -m setup_preflight.local_families record --plugin <plugin> --choice keep|disable|restored`
+     `magpie-python -P -m setup_preflight.local_families record --plugin <plugin> --choice keep|disable|restored`
      (same `PYTHONPATH`, same `--project-root`):
      a `keep` as soon as the user gives it, since it changes no file;
      a `disable` (asked or carried over) or a `restored` only once the user confirms the copy in step 4.
@@ -616,7 +616,7 @@ up to date:
    `local_settings`, keyed by this worktree's root
    (`git rev-parse --show-toplevel`), in the `reconciled.json` of this
    checkout's own stamp directory (`stamp_dir`, which
-   `python3 -P -m setup_preflight.layers` prints; never `personal_dir`,
+   `magpie-python -P -m setup_preflight.layers` prints; never `personal_dir`,
    which in a linked worktree is the main checkout's, read-only from here);
    an entry recorded there that
    the current template and registry no longer propose was dropped
@@ -650,7 +650,7 @@ from the repository name or Git remote.
 
 Run the read-only selector using the trusted installed checker:
 
-`PYTHONPATH=<trusted-installed-setup-package-parent> python3 -P -m setup_preflight.organization_network --project-root /absolute/path/to/target`
+`PYTHONPATH=<trusted-installed-setup-package-parent> magpie-python -P -m setup_preflight.organization_network --project-root /absolute/path/to/target`
 
 The default fragment is bundled beside `organization_network.py` inside the trusted installed `setup_preflight` package. Use the installed preflight checker's parent directory as `PYTHONPATH` (or the trusted setup skill's parent directory when invoking it directly). On a pinned snapshot, refresh the checker before running the selector. Do not resolve the fragment from the adopter's working tree.
 
@@ -1164,7 +1164,7 @@ snapshots are a separate, sibling tree — see
    `independent`, skip this item). Compare it with the trust list, with
    `PYTHONPATH` the installed pre-flight checker's parent directory, as for
    every pre-flight call in this file:
-   `PYTHONPATH=<trusted-installed-setup-package-parent> python3 -P -m setup_preflight.skill_sources pins --project-root . --trust-list <project-config>/skill-sources.md --catalogue <catalogue>`.
+   `PYTHONPATH=<trusted-installed-setup-package-parent> magpie-python -P -m setup_preflight.skill_sources pins --project-root . --trust-list <project-config>/skill-sources.md --catalogue <catalogue>`.
    For each `moved` row, show the change and ask whether to take it: the
    trust-list entry's `ref` and its anchor (the row's `anchor_key`: `commit`
    for a git tag, `sha512` for an archive) become the row's `curated_ref`
@@ -1177,7 +1177,7 @@ snapshots are a separate, sibling tree — see
    new version and verifies it against the new anchor (and that
    `git restore --staged` plus `git checkout --` on the two files undo it).
    On a no, run
-   `PYTHONPATH=<trusted-installed-setup-package-parent> python3 -P -m setup_preflight.skill_sources decline --project-root . --id <id> --curated-ref <curated_ref>`,
+   `PYTHONPATH=<trusted-installed-setup-package-parent> magpie-python -P -m setup_preflight.skill_sources decline --project-root . --id <id> --curated-ref <curated_ref>`,
    so the same bump is not proposed again until the curator moves past it.
    Report a `tag-moved` row as a warning (the source re-pointed a tag the
    project pinned: never re-pin to it without checking why), and say
@@ -1201,7 +1201,7 @@ snapshots are a separate, sibling tree — see
 Nothing happens when the trust list is absent or empty.
 
 **The Apache Incubator, once.** Whatever the trust list holds, when
-`PYTHONPATH=<trusted-installed-setup-package-parent> python3 -P -m setup_preflight.organization_network --project-root . --is-asf`
+`PYTHONPATH=<trusted-installed-setup-package-parent> magpie-python -P -m setup_preflight.organization_network --project-root . --is-asf`
 prints `true` and the trust list names no `apache-incubator-` source, say
 in one line that the ASF curates the Apache Incubator's skills: the new
 snapshot's `organizations/ASF/skill-sources.md` lists them, and a project

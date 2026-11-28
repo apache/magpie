@@ -196,7 +196,7 @@ can say so, because it is the floor everything else is managed from.
 > invoked. The figures above are that advertised surface at ~4 characters per
 > token, as defined in
 > [Always-on skill tokens](../mode-economics.md#always-on-skill-tokens). Regenerate them
-> with `python3 tools/dev/estimate-skill-tokens.py`; both the counts and the
+> with `magpie-python tools/dev/estimate-skill-tokens.py`; both the counts and the
 > token figures are enforced against the live frontmatter by
 > `tools/dev/check-doc-sync.py`, so a stale number fails the build.
 
@@ -875,7 +875,7 @@ Nothing is hand-edited. `pyproject.toml` feeds the four ecosystem manifests,
 and [`.claude-plugin/plugin.json`](../../.claude-plugin/plugin.json) — kept as
 the metadata anchor — in turn feeds the ten per-family manifests and the marketplace entries, which
 also inherit `author`, `homepage`, `repository`, and `license`. Bump
-`project.version` and run `python3 tools/dev/check-family-plugins.py --fix`; the
+`project.version` and run `magpie-python tools/dev/check-family-plugins.py --fix`; the
 same script runs as a prek hook in `--fix` mode, so a manifest left behind at
 the old version is regenerated in place and the run fails until the corrected
 file is staged. See

@@ -62,13 +62,24 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      # The framework's helpers run on Python 3.14 through `magpie-python`,
+      # which only runs an installed interpreter: install it explicitly.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
+        with:
+          enable-cache: false
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
       - name: Measure changed skills and agent-instruction files
         env:
           ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'skill-size-accepted') }}
           PYTHONPATH: plugins/magpie-setup/skills/setup
         run: |
           set +e
-          python3 -P -m setup_preflight.oversize --base HEAD^1 --format markdown > report.md
+          sh plugins/magpie-setup/bin/magpie-python -P -m setup_preflight.oversize --base HEAD^1 --format markdown > report.md
           status=$?
           set -e
           if [ "$status" -gt 1 ]; then

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ast
 import runpy
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -48,15 +49,26 @@ def test_the_entry_point_parses_on_an_old_grammar() -> None:
 
 
 BLOCK = Path(__file__).resolve().parents[2] / "dev" / "preflight-block.md"
+LAUNCHER = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "bin" / "magpie-python"
 
 
 def _block_pythonpath(cwd: Path, home: Path) -> str:
     """What the shared block's PYTHONPATH expands to when run in `cwd`, with no git on PATH."""
     line = next(ln for ln in BLOCK.read_text(encoding="utf-8").splitlines() if ln.startswith("PYTHONPATH="))
     assignment = line.rstrip(" \\")
-    # Only the directory of this interpreter, which the block needs to pick its directory.
-    bin_dir = Path(sys.executable).parent
-    assert (bin_dir / "python3").exists()
+    # Only what the block needs to pick its directory, and no git: the launcher,
+    # the uv it asks, and a Python 3.14 it can find outside any virtualenv.
+    bin_dir = home.parent / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("needs uv")
+    base = Path(sys.base_prefix) / "bin" / f"python{sys.version_info.major}.{sys.version_info.minor}"
+    realpath = shutil.which("realpath") or "/bin/realpath"
+    links = (("magpie-python", LAUNCHER), ("uv", Path(uv)), ("realpath", Path(realpath)), (base.name, base))
+    for name, target in links:
+        if not (bin_dir / name).exists():
+            (bin_dir / name).symlink_to(target)
     done = subprocess.run(
         ["/bin/sh", "-c", f'{assignment}; printf %s "$PYTHONPATH"'],
         cwd=cwd,

@@ -279,8 +279,8 @@ before the PR is created, through one shared block.
 
 ```bash
 uv run --all-packages --group dev pytest tools/adversarial-review/tests
-python3 tools/dev/check-family-plugins.py
-python3 tools/dev/check-shared-blocks.py
+magpie-python tools/dev/check-family-plugins.py
+magpie-python tools/dev/check-shared-blocks.py
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
 ```
 

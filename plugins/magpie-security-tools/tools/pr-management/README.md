@@ -245,7 +245,7 @@ uv run --project <framework>/tools/pr-management pr-management stack-review resi
 
 `resolve` walks the stack and the trunk chain, decides the gate and stop reasons, the lowest open layer, the CI cells and the size line, and prints the fetch, diff and cleanup commands.
 `findings` maps the detectors' output to finding classes and severities, separating what still needs judgement; `verdict` computes the verdict and sorts the findings; `post` finds the marker comment, flags foreign markers, compares heads and prints the post commands.
-The detectors run as `python -m pr_management.stack_review.stack_chain` / `stack_ledger` on the local clone.
+The detectors run as `uv run --project <framework>/tools/pr-management python -m pr_management.stack_review.stack_chain` / `stack_ledger` on the local clone.
 Every printed command is built with `shlex.join`.
 
 ### `code-review` — pr-management-code-review

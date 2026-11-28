@@ -104,9 +104,9 @@ Suites are currently implemented for:
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+ (stdlib only) — the runner is pure standard
-  library with no third-party deps and no build step; run it directly
-  with `python3` and `PYTHONPATH=tools/skill-evals/src`.
+- **Runtime:** Python 3.14 via `uv` (stdlib only) — the runner is pure
+  standard library with no third-party deps and no build step; run it with
+  `sh plugins/magpie-setup/bin/magpie-python` and `PYTHONPATH=tools/skill-evals/src`.
 - **CLIs:** None for the default print mode. Automated mode (`--cli`)
   needs an LLM CLI that reads a prompt on stdin and writes the response
   to stdout (e.g. `claude -p`, `llm`, `ollama run …`). Field-aware
@@ -134,15 +134,15 @@ build step. Run it directly with `python3` (>=3.10) from the repo root, pointing
 
 ```bash
 # All cases for a skill
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 
 # All cases for a single step
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/step-2a-semantic-sweep/fixtures/
 
 # Single case
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/step-2a-semantic-sweep/fixtures/case-1-clear-duplicate
 ```
 
@@ -159,28 +159,28 @@ the runner exits non-zero on any `FAIL` or `ERROR`.
 
 ```bash
 # Run every case for a skill against Claude Code's print mode
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "claude -p" \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --cli "claude -p" \
     tools/skill-evals/evals/issue-triage/
 
 # Run every case for a skill against OpenCode. The wrapper turns the
 # runner's stdin prompt into the positional message that `opencode run`
 # expects.
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     --cli "bash -c 'opencode run \"$(cat)\"'" \
     tools/skill-evals/evals/issue-triage/
 
 # Any LLM CLI that reads a prompt on stdin and writes the response to
 # stdout works — `llm`, `gpt`, a thin curl wrapper, etc.
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "llm -m gpt-4o-mini" \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --cli "llm -m gpt-4o-mini" \
     tools/skill-evals/evals/issue-triage/step-3-classify/fixtures/
 
 # Add --verbose to also print prompts and the model's raw stdout per case.
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "claude -p" --verbose \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --cli "claude -p" --verbose \
     tools/skill-evals/evals/issue-triage/step-3-classify/fixtures/case-1-clear-bug
 
 # Run only cases tagged as useful smoke tests for a local model.
 # Either supported local target works; swap the --cli model as you like.
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --tag local-smoke \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --tag local-smoke \
     --cli "ollama run qwen3.5:9b --nowordwrap --format json" \
     tools/skill-evals/evals/
 # (or --cli "ollama run llama3.1:8b --nowordwrap --format json")
@@ -324,7 +324,7 @@ OpenCode through a small shell wrapper that reads stdin and passes it as
 the message:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     --cli "bash -c 'opencode run \"$(cat)\"'" \
     tools/skill-evals/evals/security-issue-triage/
 ```
@@ -333,7 +333,7 @@ Use OpenCode's normal flags inside the wrapper when you need a specific
 model, agent, or output mode:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     --cli "bash -c 'opencode run --model anthropic/claude-sonnet-4-5 \"$(cat)\"'" \
     tools/skill-evals/evals/security-issue-triage/step-3-classify/fixtures/
 ```
@@ -343,7 +343,7 @@ or at the same OpenCode wrapper. Using the same model for `--cli` and
 `--grader-cli` is a smoke test, not independent evidence:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     --cli "bash -c 'opencode run \"$(cat)\"'" \
     --grader-cli "claude -p --model haiku" \
     tools/skill-evals/evals/security-issue-triage/
@@ -354,7 +354,7 @@ Add `--timeout <seconds>` for slower providers. Add OpenCode's global
 wrapper if you want to run without external OpenCode plugins:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     --timeout 240 \
     --cli "bash -c 'opencode --pure run \"$(cat)\"'" \
     tools/skill-evals/evals/security-issue-triage/
@@ -374,17 +374,17 @@ model and grades them by meaning instead of by string equality.
 
 ```bash
 # Decision fields exact; prose fields graded by the default Haiku judge.
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "claude -p" \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --cli "claude -p" \
     tools/skill-evals/evals/issue-triage/
 
 # Use a different judge.
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     --cli "claude -p" \
     --grader-cli "llm -m gpt-4o-mini" \
     tools/skill-evals/evals/issue-triage/
 
 # Opt out: require verbatim JSON equality on every field (old behaviour).
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "claude -p" --exact \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --cli "claude -p" --exact \
     tools/skill-evals/evals/issue-triage/
 ```
 
@@ -486,7 +486,7 @@ defaults (llama ~0.8, qwen ~1.0) make single runs stochastic. Run the set
 against whichever you have installed:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --tag local-smoke \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --tag local-smoke \
     --cli "ollama run qwen3.5:9b --nowordwrap --format json" \
     tools/skill-evals/evals/
 # or: --cli "ollama run llama3.1:8b --nowordwrap --format json"

@@ -37,7 +37,7 @@ paraphrased. The full source page (`docs/education/writing-safe-skills.md`,
 about 65 minutes: 30 reading, 35 exercises and self-check) is embedded in the
 KNOWLEDGE BASE section with those idioms intact, so the tutor can check wording
 against the real text. If the page changes upstream, refresh the embedded copy
-with `python3 ai-tutors/inject-knowledge-base.py lesson-05-writing-safe-skills.md`.
+with `magpie-python ai-tutors/inject-knowledge-base.py lesson-05-writing-safe-skills.md`.
 
 ---
 

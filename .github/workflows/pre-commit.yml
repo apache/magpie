@@ -109,12 +109,22 @@ jobs:
       # workflows' (`setup-uv` derives its key from the runner, arch, Python
       # version and lock files only), and must match in all three jobs.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
           enable-cache: true
           cache-suffix: "prek"
       # `--all-packages` because the root has `package = false`: without it the
       # member packages and their `[project.scripts]` entry points are skipped.
       # `--group dev` brings ruff (and the rest of the shared toolchain).
+      # Link python3.14 onto PATH (~/.local/bin), as `uv python install 3.14`
+      # does on a contributor's machine: `uv sync` installs no link, and a
+      # hook or test that hands its child a minimal environment finds
+      # Python by PATH alone.
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
       - name: Sync workspace (installs the root dev group)
         run: uv sync --all-packages --group dev
       # Cache prek's hook environments, so each run reuses the built envs
@@ -211,6 +221,10 @@ jobs:
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       # The `hooks` job's uv cache, restored only: that job alone saves it.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
           enable-cache: true
           cache-suffix: "prek"
@@ -248,10 +262,18 @@ jobs:
       # Only for `uv tool install prek`: nothing here needs the workspace, so
       # there is no `uv sync`. The `hooks` job's uv cache, restored only.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
           enable-cache: true
           cache-suffix: "prek"
           save-cache: false
+      # `check-claude-floor` runs through `magpie-python`, which only runs an
+      # installed interpreter; with no `uv sync` here, install 3.14 explicitly.
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
       # The `hooks` job's prek hook-env cache (it holds the node env
       # `check-claude-mods` runs in), restored only: `actions/cache/restore`
       # has no post step, so this job never saves. Paths and keys must match

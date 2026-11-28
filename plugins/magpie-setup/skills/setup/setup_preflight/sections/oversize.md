@@ -25,5 +25,5 @@ Never apply a pass from this finding, never edit the file because it is over bud
 **Record what you showed, the moment you show it.**
 Write `acknowledged.oversize["<path>"]: <digest>` for every file listed, whether or not the user takes the proposal:
 the checker suppresses that file until its content changes again.
-Merge into the personal layer's `reconciled.json` (in the `stamp_dir` that `python3 -m setup_preflight.layers` prints):
+Merge into the personal layer's `reconciled.json` (in the `stamp_dir` that `magpie-python -m setup_preflight.layers` prints):
 read it, set those keys, write the whole object back with every other key intact, and create the file when it is absent.

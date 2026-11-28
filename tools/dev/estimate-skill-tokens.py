@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -41,9 +41,9 @@ frontmatter and fails on drift, which is how ``check-doc-sync.py`` gates them.
 
 Run from the repo root:
 
-    python3 tools/dev/estimate-skill-tokens.py
-    python3 tools/dev/estimate-skill-tokens.py --check
-    python3 tools/dev/estimate-skill-tokens.py --per-skill
+    magpie-python tools/dev/estimate-skill-tokens.py
+    magpie-python tools/dev/estimate-skill-tokens.py --check
+    magpie-python tools/dev/estimate-skill-tokens.py --per-skill
 """
 
 from __future__ import annotations
@@ -176,7 +176,7 @@ def main() -> int:
                 print(f"  {err}", file=sys.stderr)
             print(
                 f"\n{len(errors)} problem(s). Regenerate with "
-                "'python3 tools/dev/estimate-skill-tokens.py' and update the tables.",
+                "'magpie-python tools/dev/estimate-skill-tokens.py' and update the tables.",
                 file=sys.stderr,
             )
             return 1

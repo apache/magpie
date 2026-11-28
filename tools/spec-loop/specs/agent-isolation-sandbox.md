@@ -847,13 +847,13 @@ uv run --project tools/agent-isolation --group dev pytest
 uv run --directory tools/agent-guard --group dev pytest
 uv run --project tools/permission-audit --group dev pytest
 uv run --project tools/egress-gateway --group dev pytest
-python3 -c "import json,sys; s=json.load(open('.claude/settings.json')); \
+magpie-python -c "import json,sys; s=json.load(open('.claude/settings.json')); \
   ask=s['permissions']['ask']; \
   sys.exit(0 if any(a.startswith('Bash(git push') for a in ask) \
     and 'Bash(gh pr merge *)' in ask and 'Bash(gh *)' not in ask \
     and 'Bash(gh api -X*)' in ask and 'Bash(gh api *)' not in ask else 1)"
 uv run --project tools/sandbox-lint --group dev pytest
-python3 tools/dev/sync-hook-managers.py --check
+magpie-python tools/dev/sync-hook-managers.py --check
 uv run --project tools/setup-preflight --group dev pytest \
   tools/setup-preflight/tests/test_session_hook.py
 ```

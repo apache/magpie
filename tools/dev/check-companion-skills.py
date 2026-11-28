@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Generate each family's *Works well with* block, and guard the registry.
@@ -32,8 +32,8 @@ say what it adds to the family it claims, and regenerates the blocks with
 
 Run from the repo root:
 
-    python3 tools/dev/check-companion-skills.py
-    python3 tools/dev/check-companion-skills.py --fix
+    magpie-python tools/dev/check-companion-skills.py
+    magpie-python tools/dev/check-companion-skills.py --fix
 """
 
 from __future__ import annotations
@@ -281,7 +281,7 @@ def reference_page(entries: list[dict]) -> str:
         "whose header carries the rules an entry has to meet — chiefly that it can say",
         "what it adds to a *named* Magpie family, and that it lists every agent it runs",
         "on with that agent's own install command. Run",
-        "`python3 tools/dev/check-companion-skills.py --fix` to regenerate this page and",
+        "`magpie-python tools/dev/check-companion-skills.py --fix` to regenerate this page and",
         "the blocks in the family install pages.",
         "",
         END,

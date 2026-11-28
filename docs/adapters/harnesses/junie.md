@@ -62,7 +62,7 @@ Add to `~/.junie/config.json` (or a file passed with `--config-location`):
         "hooks": [
           {
             "type": "command",
-            "command": "python3 <framework>/tools/agent-guard/src/agent_guard/__init__.py --junie",
+            "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/bin/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/bin/magpie-python}\" >&2; exit 2; }; PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --junie",
             "timeout": 30
           }
         ]
@@ -91,7 +91,7 @@ Every harness: [Upgrading Magpie](../../setup/marketplace.md#upgrading-magpie).
 1. Confirm the hook is listed in `~/.junie/config.json` and the command path exists.
 2. Run `git status` through Junie and confirm it runs.
 3. Run `git commit --no-verify --dry-run` and confirm Junie reports a block from `agent-guard[no-verify]`.
-4. Run `echo '{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify"}}' | python3 <framework>/tools/agent-guard/src/agent_guard/__init__.py --junie; echo $?` and expect exit 2.
+4. Run `echo '{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify"}}' | PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --junie; echo $?` and expect exit 2.
 
 A static check of the config does not replace the live denial probe.
 

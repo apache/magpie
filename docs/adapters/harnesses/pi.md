@@ -52,7 +52,7 @@ The repository's root [`package.json`](../../../package.json) makes the reposito
 
 ## Install
 
-Use Pi **1.4.0 or later** and Python 3.11+ (for the guard).
+Use Pi **1.4.0 or later** and Python 3.14 via `uv` (for the guard).
 On Linux the sandbox also needs `bubblewrap`, `socat` and `ripgrep`; use the framework's [sandbox primitive versions](../../../tools/agent-isolation/pinned-versions.toml).
 
 ```bash
@@ -65,7 +65,7 @@ To refresh the lockfile, resolve with the same flags and the repository's 7-day 
 
 ```bash
 npm install --package-lock-only --ignore-scripts --omit=dev --legacy-peer-deps \
-  --before="$(python3 -c 'import datetime; print(datetime.date.today() - datetime.timedelta(days=7))')"
+  --before="$(magpie-python -c 'import datetime; print(datetime.date.today() - datetime.timedelta(days=7))')"
 ```
 
 Dependabot proposes the same updates weekly, with the same cooldown.
@@ -173,7 +173,7 @@ Ask `/skill:isolated-setup-update` for a read-only drift report first.
 | Symptom | Check and next step |
 |---|---|
 | Bash refused: "the OS sandbox could not start" | On Linux install `bubblewrap`, `socat` and `ripgrep`; check that `pi update --extensions` installed the package's dependencies. |
-| Guard never denies | Check `python3 --version` (3.11+) and that `pi list` shows the framework package. |
+| Guard never denies | Check `magpie-python --version` and that `pi list` shows the framework package. |
 | A command fails only inside the sandbox | Network and most of the home directory are unavailable there. Report what it needs; do not widen the baseline without the operator's decision. |
 | A command keeps asking in a headless run | Asked commands need an interactive session. |
 

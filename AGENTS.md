@@ -189,6 +189,7 @@ including the first commit on a fresh clone.**
 (TOCs, whitespace, line endings, secrets, and the `ruff` / `ty` / `pytest` gates; config in [`.pre-commit-config.yaml`](.pre-commit-config.yaml)).
 
 ```bash
+uv python install 3.14 # the hooks' launcher (magpie-python) never downloads one
 uv tool install prek   # or: pipx install prek
 prek install           # installs the git hook into .git/hooks/pre-commit
 ```

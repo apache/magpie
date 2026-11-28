@@ -44,6 +44,17 @@ jobs:
           # Full history so the PR path-filter below can diff the PR
           # head against its merge base. Harmless on push events.
           fetch-depth: 0
+      # The framework's helpers run on Python 3.14 through `magpie-python`,
+      # which only runs an installed interpreter: install it explicitly.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
+        with:
+          enable-cache: false
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
       - id: list
         # `tools/dev/ci-pytest-batches.py` picks the members and groups
         # them into jobs; its docstring has the rules. In short:
@@ -71,18 +82,18 @@ jobs:
           # Write the changed-file list to a file rather than exporting it
           # as an env var: a repo-wide PR (e.g. a licence-header sweep) can
           # list thousands of paths, and putting that into the environment
-          # overflows the exec arg/env size limit — `python3` then dies with
+          # overflows the exec arg/env size limit — Python then dies with
           # "Argument list too long" (exit 126). A file path stays small.
           if [ "${EVENT}" = "pull_request" ]; then
             changed_file="${RUNNER_TEMP}/changed-files.txt"
             git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "${changed_file}"
-            batches=$(python3 tools/dev/ci-pytest-batches.py --changed-file "${changed_file}")
+            batches=$(sh plugins/magpie-setup/bin/magpie-python tools/dev/ci-pytest-batches.py --changed-file "${changed_file}")
           else
-            batches=$(python3 tools/dev/ci-pytest-batches.py)
+            batches=$(sh plugins/magpie-setup/bin/magpie-python tools/dev/ci-pytest-batches.py)
           fi
           echo "batches=${batches}" >> "$GITHUB_OUTPUT"
           echo "pytest jobs:"
-          echo "${batches}" | python3 -m json.tool
+          echo "${batches}" | jq .
 
   # The pytest matrix, one entry per job from the `members` job. A
   # pull request touching a few projects gets one job per project, so
@@ -128,6 +139,10 @@ jobs:
       # version is enforced by the root `pyproject.toml`'s
       # `[tool.uv] required-version`.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
           enable-cache: true
           # One slot per batch: each syncs only its own members, so a shared
@@ -141,6 +156,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version: "24"
+      # Link python3.14 onto PATH (~/.local/bin), as `uv python install 3.14`
+      # does on a contributor's machine: `uv sync` installs no link, and a
+      # test that hands its child a minimal environment finds Python by
+      # PATH alone.
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
       - name: Sync the batch's members (and ruff / ty / pytest from the root dev group)
         # Dev-group deps live in the root pyproject (`[dependency-groups]
         # dev`) and only land in the shared workspace `.venv` when an

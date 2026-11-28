@@ -31,7 +31,7 @@ The contract (what / why) is in [`tool.md`](tool.md); this file is the how-to.
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+ stdlib only; run with `python3 -m container_gateway` from `src/`, or `uv run --directory tools/container-gateway container-gateway`.
+- **Runtime:** Python 3.14 via `uv`, stdlib only; run with `magpie-python -m container_gateway` from `src/`, or `uv run --directory tools/container-gateway container-gateway`.
 - **CLIs:** `podman` and/or `docker` on the host (each optional); on macOS a running Podman machine or Docker Desktop.
 - **Credentials / auth:** None. The gateway never reads the machine ssh identity or `~/.config/containers/auth.json`, and takes only the `currentContext` name from `~/.docker/config.json` (never `auths`, `credsStore` or `credHelpers`); pulls are anonymous.
 - **Network:** None of its own. Connects only to the local daemon unix socket and, once at start, probes the egress gateway on loopback.
