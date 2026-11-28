@@ -18,8 +18,6 @@
 
 """Read-only bridge to the ASF Security dashboard for Apache Magpie."""
 
-from __future__ import annotations
-
 import sys
 from collections.abc import Sequence
 

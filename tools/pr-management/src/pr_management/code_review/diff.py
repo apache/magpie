@@ -23,8 +23,6 @@ added or context line of the new file, LEFT for a removed line); the legacy
 headers — is kept for hosts that still require it.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 

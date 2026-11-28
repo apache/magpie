@@ -20,8 +20,6 @@ Kept separate from the classifier so tests can replay canned
 responses without shelling out to `gh`.
 """
 
-from __future__ import annotations
-
 import json
 import subprocess
 import sys

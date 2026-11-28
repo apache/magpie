@@ -19,8 +19,6 @@
 Each `test_case_*` mirrors a case of the retired model-graded `step-6-post` suite.
 """
 
-from __future__ import annotations
-
 import json
 import shlex
 from pathlib import Path

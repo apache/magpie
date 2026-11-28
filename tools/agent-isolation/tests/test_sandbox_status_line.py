@@ -35,8 +35,6 @@ their own UI. A harness that grows one gets its own helper and its own
 tests; see `docs/adapters/add-a-harness.md`.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

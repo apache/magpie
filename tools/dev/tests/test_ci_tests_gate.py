@@ -23,8 +23,6 @@ conditions, quotes, and comments. It is not a general YAML parser: aliases,
 tags, and folded scalars are outside this workflow test's supported syntax.
 """
 
-from __future__ import annotations
-
 import os
 import re
 import shlex

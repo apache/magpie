@@ -10,8 +10,6 @@ With no separate tracker, GitHub answers both sides in one pass, exactly as this
 has: same searches, same items, same output.  Comment bodies never leave a backend.
 """
 
-from __future__ import annotations
-
 import time  # re-exported: callers and tests patch time.sleep through this module
 from collections.abc import Iterable, Sequence
 from typing import Protocol

@@ -33,8 +33,6 @@ data. The eval is **deterministic** — every timestamp is relative
 to a pinned `now` value below.
 """
 
-from __future__ import annotations
-
 import json
 from datetime import UTC, datetime
 from pathlib import Path

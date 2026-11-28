@@ -23,8 +23,6 @@ the skill runs the reads and this tool does everything that follows.
 Exit 0 once JSON is printed; 2 for a usage error.
 """
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import json

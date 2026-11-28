@@ -27,8 +27,6 @@ A `git` wrapper on PATH sends only `fetch` to a local upstream, so the
 script's origin check still sees the real GitHub URL.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -37,6 +35,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SKILL_DIR.parents[3]
@@ -110,6 +109,7 @@ class DocsTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("jq") and SHELLS and REAL_GIT, "needs jq, git and bash or zsh")
 class SelfResolvingScriptTest(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="comdev mcp ")  # a space, on purpose
         self.root = Path(self._tmp.name)
@@ -174,6 +174,7 @@ class SelfResolvingScriptTest(unittest.TestCase):
         )
         npm.chmod(0o755)
 
+    @override
     def tearDown(self) -> None:
         self._tmp.cleanup()
 

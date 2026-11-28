@@ -30,8 +30,6 @@ read (`gql-pr-liveness`, saved as `liveness-<N>.json`, put on `pr.extra`
 by the caller); without one the PR comes back as `needs`.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from collections import Counter
 from typing import Any

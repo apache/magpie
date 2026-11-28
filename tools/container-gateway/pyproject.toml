@@ -23,7 +23,7 @@ name = "container-gateway"
 version = "0.1.0"
 description = "Per-project policy proxy in front of the podman / docker daemon socket, so sandboxed shell commands can drive containers without reaching the daemon, the machine identity or the host filesystem."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 dependencies = []
 
@@ -34,19 +34,15 @@ container-gateway = "container_gateway.__main__:main"
 packages = ["src/container_gateway"]
 
 [tool.ruff]
-line-length = 110
-target-version = "py311"
+extend = "../dev/shared/ruff.toml"
 src = ["src", "tests"]
 
-[tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RUF"]
-ignore = ["E501"]
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"]
 
-[tool.mypy]
-python_version = "3.11"
-files = ["src"]
-warn_unused_ignores = true
-strict = true
+[tool.ty.src]
+# The source only, as mypy checked it.
+include = ["src"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"

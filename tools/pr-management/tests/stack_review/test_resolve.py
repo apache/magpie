@@ -20,8 +20,6 @@ Each `test_case_*` mirrors a case of the retired model-graded
 `tools/skill-evals/evals/pr-management-stack-review/step-1-gate` suite.
 """
 
-from __future__ import annotations
-
 import json
 import shlex
 from pathlib import Path

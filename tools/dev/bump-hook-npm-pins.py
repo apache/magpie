@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -43,8 +43,6 @@ Usage:
     bump-hook-npm-pins.py           # rewrite pins; print one line per bump
     bump-hook-npm-pins.py --check   # report only; exit 1 when a bump is due
 """
-
-from __future__ import annotations
 
 import argparse
 import datetime as dt

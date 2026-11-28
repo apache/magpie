@@ -12,8 +12,6 @@ rules: `JIRA_API_TOKEN` or the token file, bound to a host the user confirmed
 (`JIRA_API_HOST` or a `host=` line), never sent elsewhere, and no write without it.
 """
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import json

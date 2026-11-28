@@ -24,8 +24,6 @@ signal that fired contributes its chip, the post-fetch filters (`area:`,
 last update with PRs whose real CI never ran ranked below the rest.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import re
 from dataclasses import dataclass, field

@@ -21,8 +21,6 @@ printed; `--load` is what `release-config load --skill announce-draft …`
 printed. The planning-issue facts arrive as flags. Nothing is sent or opened.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

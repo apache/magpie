@@ -140,12 +140,14 @@ framework directives (see
 Drafts carry the `security_cc` recipient resolved by the calling skill per
 the contract's *Security draft CC resolution* section — this adapter never
 invents a recipient and never hardcodes an organization address.
+It takes no Bcc, so a resolved private-list `security_bcc` is not filed with
+the draft: the calling skill names it for the human to add before sending,
+and never moves it to Cc.
 
 ## Test
 
 ```bash
-cd tools/mail-source/imap
-PYTHONPATH="src;tests" python -m pytest -q     # ';' on Windows, ':' elsewhere
+uv run --directory tools/mail-source/imap --project . python -m pytest -q
 ```
 
 The tests run against a fake IMAP backend with the same method surface —
@@ -154,9 +156,9 @@ no network, no real server.
 ## Lint / type-check
 
 ```bash
-cd tools/mail-source/imap
-python -m ruff check src tests && python -m ruff format --check src tests
-python -m mypy                 # strict: every function annotated
+uv run --directory tools/mail-source/imap --project . ruff check src tests
+uv run --directory tools/mail-source/imap --project . ruff format --check src tests
+tools/dev/run-workspace-check.sh ty "ty check"   # the workspace's shared ty rules
 ```
 
 ## What an adopter declares in `project.md`

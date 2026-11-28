@@ -17,8 +17,6 @@
 
 """Tests for ``container-gateway settings``: the proposal and its guarded merge."""
 
-from __future__ import annotations
-
 import json
 import os
 import shutil

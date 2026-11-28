@@ -17,8 +17,6 @@
 
 """Regression tests for guarded security-tracker creation (issue #1979)."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

@@ -15,8 +15,6 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from __future__ import annotations
-
 import json
 import os
 import sys
@@ -24,7 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, override
 
 DEFAULT_TIMEOUT_SECONDS = 30
 DEFAULT_MAX_PAGES = 10
@@ -66,6 +64,7 @@ def validate_instance_url(url: str) -> None:
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Block redirects that would leak credentials to another origin."""
 
+    @override
     def redirect_request(
         self,
         req: urllib.request.Request,

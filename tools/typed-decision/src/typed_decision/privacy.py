@@ -23,8 +23,6 @@ model provider must pass through this gate before leaving the process.
 The gate strictly denies unapproved endpoints by default.
 """
 
-from __future__ import annotations
-
 from checker.check import check_endpoint
 
 from typed_decision.exceptions import TypedDecisionUnavailable

@@ -57,7 +57,7 @@ Magpie**. The [pinned snapshot install](../quick-start/other-install-methods.md)
 for the cases it does not cover.
 
 > [!IMPORTANT]
-> A marketplace install drops the 85 skills into your agent and is complete
+> A marketplace install drops the 86 skills into your agent and is complete
 > for day-to-day use. What it does **not** set up on its own is the
 > repo-side machinery — the committed pin, the gitignored snapshot, drift
 > detection, agentic overrides — or the secure-agent setup, which you run
@@ -182,9 +182,9 @@ can say so, because it is the floor everything else is managed from.
 | `magpie-setup` | 12 | ~1.6k |
 | `magpie-release-management` | 10 | ~1.5k |
 | `magpie-pr-management` | 10 | ~1.7k |
-| `magpie-issue` | 8 | ~1.5k |
+| `magpie-issue` | 8 | ~1.4k |
 | `magpie-repo-health` | 8 | ~1.4k |
-| `magpie-utilities` | 6 | ~0.9k |
+| `magpie-utilities` | 7 | ~1.0k |
 | `magpie-contributor-growth` | 9 | ~1.4k |
 | `magpie-mentoring` | 4 | ~0.7k |
 | `magpie-pairing` | 2 | ~0.3k |
@@ -196,7 +196,7 @@ can say so, because it is the floor everything else is managed from.
 > invoked. The figures above are that advertised surface at ~4 characters per
 > token, as defined in
 > [Always-on skill tokens](../mode-economics.md#always-on-skill-tokens). Regenerate them
-> with `python3 tools/dev/estimate-skill-tokens.py`; both the counts and the
+> with `magpie-python tools/dev/estimate-skill-tokens.py`; both the counts and the
 > token figures are enforced against the live frontmatter by
 > `tools/dev/check-doc-sync.py`, so a stale number fails the build.
 
@@ -875,7 +875,7 @@ Nothing is hand-edited. `pyproject.toml` feeds the four ecosystem manifests,
 and [`.claude-plugin/plugin.json`](../../.claude-plugin/plugin.json) — kept as
 the metadata anchor — in turn feeds the ten per-family manifests and the marketplace entries, which
 also inherit `author`, `homepage`, `repository`, and `license`. Bump
-`project.version` and run `python3 tools/dev/check-family-plugins.py --fix`; the
+`project.version` and run `magpie-python tools/dev/check-family-plugins.py --fix`; the
 same script runs as a prek hook in `--fix` mode, so a manifest left behind at
 the old version is regenerated in place and the run fails until the corrected
 file is staged. See

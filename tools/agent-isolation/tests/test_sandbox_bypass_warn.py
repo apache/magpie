@@ -22,8 +22,6 @@ stderr) when ``dangerouslyDisableSandbox: true`` is present, or 0
 (silent) otherwise.
 """
 
-from __future__ import annotations
-
 import subprocess
 from pathlib import Path
 

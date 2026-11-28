@@ -20,12 +20,11 @@ The `git_common_dir` vectors are the same as in
 `tools/setup-preflight/tests/test_layers.py`.
 """
 
-from __future__ import annotations
-
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -33,10 +32,12 @@ import collect_status as cs
 
 
 class GitCommonDirVectors(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
 
+    @override
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
@@ -95,11 +96,13 @@ class GitCommonDirVectors(unittest.TestCase):
 
 
 class PersonalLayerStatus(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         (self.tmp / ".git").mkdir()
 
+    @override
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
@@ -155,10 +158,12 @@ LOCAL = ".apache-magpie-local"
 class MainWorktreeVectors(unittest.TestCase):
     """The main-checkout vectors shared with `tools/setup-preflight/tests/test_layers.py`."""
 
+    @override
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
 
+    @override
     def tearDown(self) -> None:
         self._tmp.cleanup()
 

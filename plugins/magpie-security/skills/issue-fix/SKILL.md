@@ -21,9 +21,9 @@ argument-hint: "[issue-number]"
 capability:
   - capability:fix
   - capability:resolve
-surface_hash: sha256:550eabe3b9bb3689
+surface_hash: sha256:2a75797e813d8c7e
 license: Apache-2.0
-measured_tokens: 7060
+measured_tokens: 7191
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -40,8 +40,7 @@ measured_tokens: 7060
 ## Pre-flight — is this project set up?
 
 Do this **first, before anything else in this skill**, and do it silently.
-One command answers it and carries its own rules; there is nothing else to
-read.
+One command answers it and carries its own rules.
 
 Run the checker with this skill's own frontmatter `name:` and
 `surface_hash:`, one `--requires` for each `requires_config:` entry, and the
@@ -50,9 +49,9 @@ it, e.g. Claude Code's "Base directory for this skill"; leave the variable
 out when you do not know it):
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's directory>" \
-  python3 -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
+  magpie-python -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
 ```
 
 `MAGPIE_SKILL_DIR` tells the checker which Magpie version this session runs:
@@ -64,7 +63,8 @@ The path finds the checker `/magpie-setup:setup config` installed under your
 per-user `~/.cache/apache-magpie/preflight/`: this project's own copy in
 `projects/<key>/` when there is one installed for this very tree (its
 `root-id` matches), else the shared copy. Pre-flight imports
-the checker only from outside the opened project: `python3 -I` picks the
+the checker only from outside the opened project: `magpie-python` never runs
+the project's own Python, `-I` picks the
 directory with the standard library alone, `-P` keeps the working tree off
 the import path, and no directory inside the project is on it — not even its
 `.git/` or `.svn/`, which a checkout or a tarball can carry as plain files.
@@ -76,8 +76,11 @@ Never add one.
   `rules` carries that section's text. Follow it. The `facts` are the
   inputs; what to propose, and what may not be done, are in the rules
   rather than here. **Act on a finding only through its rules.**
-- **The command did not run at all** — no such module, a non-zero exit, no
-  `python3` 3.11 or later — → never read that as a pass, and do not re-derive the check
+- **`magpie-python` not found, or a `magpie-python:` message** → propose
+  `/magpie-setup:upgrade` for the install commands (in that skill, go on),
+  then carry on without the checker.
+- **The command did not run at all** — no such module, a non-zero exit — →
+  never read that as a pass, and do not re-derive the check
   by hand: it lives in code so that there is one version of it. If the
   project has **no** `.apache-magpie.lock`, `.apache-magpie-overrides/`,
   or personal layer (any of the directories below),
@@ -139,7 +142,7 @@ In particular, **nothing public is pushed until the user approves the exact PR t
 
 **Confidentiality is paramount.** The `<upstream>` PR is public.
 It must not reveal the CVE ID or the security nature of the change (a `<tracker>` link is a public-safe identifier, but never with security framing around it), **and it must not name, reference, or describe vulnerabilities in other ASF projects**, even when the private discussion mentioned them.
-See [`AGENTS.md` § *Confidentiality of the tracker repository*](../../../../AGENTS.md#confidentiality-of-the-tracker-repository), its [*Other ASF projects*](../../../../AGENTS.md#other-asf-projects--never-name-or-describe-their-vulnerabilities) subsection, and process step 8 of [`README.md`](../../../../README.md).
+See [`AGENTS.md` § *Confidentiality of the tracker repository*](../../../../AGENTS.md#confidentiality-of-the-tracker-repository), its [*Other ASF projects*](../../../../AGENTS.md#other-asf-projects--never-name-or-describe-their-vulnerabilities) subsection, and [process step 8](../../../../docs/security/process.md#step-8--open-a-public-pr-straightforward-cases).
 
 **Golden rule — every `<tracker>` / `<upstream>` reference is
 clickable in the surface it lands on.** Every issue, PR and comment reference this skill emits — in the implementation plan, the public PR body and commit message, the `<tracker>` status-rollup update, and the recap — is one click away: the link forms in [`AGENTS.md` § *Linking tracker issues and PRs*](../../../../AGENTS.md#linking-tracker-issues-and-prs) on markdown surfaces, and OSC 8 hyperlinks (bare URL as fallback) on the terminal.
@@ -249,6 +252,8 @@ On the `patch-then-commit` flow, items 1–4 are replaced by [Step 0 (Subversion
 6. the Privacy-LLM gate-check passes.
 
 How to run each, and what each failure means: [`outcomes/preflight.md`](outcomes/preflight.md).
+On the `pull-request` flow, a clone this session cannot reach is not a stop: Steps 7–9 go to a session in it through a publication-neutral brief, per [`handoff.md`](handoff.md).
+On the `patch-then-commit` flow it still stops.
 
 Only after **every** check is green, proceed to Step 1.
 
@@ -260,7 +265,7 @@ Run [`security-issue-sync`](../issue-sync/SKILL.md) on the same issue number and
 **Do not attempt a fix before the sync has completed**, because:
 
 - the issue may already have a fix PR linked — Step 2 detects it and decides whether to adopt, supersede, or stop;
-- a fix may be premature — still under triage, awaiting reporter input, or waiting on a wider-audience discussion per process step 4 of [`README.md`](../../../../README.md);
+- a fix may be premature — still under triage, awaiting reporter input, or waiting on a wider-audience discussion per [process step 4](../../../../docs/security/process.md#step-4--escalate-stalled-discussions);
 - the issue may already be closed / advisory-published, in which case the correct action is an erratum, not a new PR;
 - metadata the fix workflow needs (scope label, milestone, assignees, fix PR URL) may be stale until the sync corrects it.
 
@@ -429,7 +434,7 @@ the backport label (or that none was needed) and the next step — by default *"
 
 - [`security-issue-sync` skill](../issue-sync/SKILL.md) — run this first.
 - [`subversion-flow.md`](subversion-flow.md) and [`tools/vcs`](../../../../tools/vcs/README.md#publication-gate) — the Subversion flow and its scrubbed commit gate.
-- [`README.md`](../../../../README.md) — canonical process description, especially steps 7–9 (implementing the fix).
+- [`docs/security/process.md`](../../../../docs/security/process.md) — canonical process description, especially steps 7–9 (implementing the fix).
 - [`AGENTS.md`](../../../../AGENTS.md) — repo-wide rules (confidentiality, commit trailers, tone, CVE linking).
 - [`<upstream>/AGENTS.md`](https://github.com/<upstream>/blob/main/AGENTS.md) — parent conventions this skill defers to.
 - `<upstream_contributing_docs_url>` (from [`<project-config>/project.md`](../../../../<project-config>/project.md)) — the project's public PR conventions and Gen-AI disclosure rules.

@@ -52,7 +52,7 @@ VCS the project enables under *Tools enabled → Source control*.
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+ run via `uv`; stdlib-only (no runtime
+- **Runtime:** Python 3.14 run via `uv`; stdlib-only (no runtime
   dependencies). The `dev` group pulls `pytest`, `ruff`, `mypy`.
 - **CLIs:** Depends on the active backend — the tool shells out to the
   underlying VCS binary: `git`, `hg`, `fossil` or `svn` (Subversion

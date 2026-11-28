@@ -23,8 +23,6 @@ policy, a body to publish) is read without following a symlink anywhere on its
 path, from the very descriptor that was checked.
 """
 
-from __future__ import annotations
-
 import errno
 import os
 import stat

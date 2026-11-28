@@ -24,8 +24,6 @@ see ``fixtures/gpg/generate.py``) so they need `gpg` but not
 GNUPGHOME and is skipped where an agent cannot start.
 """
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import json

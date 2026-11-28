@@ -14,7 +14,7 @@ function rather than something re-derived per repository.
 
 ```bash
 # In-repo model: lands the model file and wires AGENTS.md -> SECURITY.md -> it.
-python3 <skill-dir>/scripts/model_pr.py open \
+magpie-python <skill-dir>/scripts/model_pr.py open \
   --repo <owner>/<name> \
   --model /path/to/THREAT_MODEL.md \
   --date <YYYY-MM-DD> \
@@ -23,7 +23,7 @@ python3 <skill-dir>/scripts/model_pr.py open \
   --dry-run
 
 # Pointer: a satellite repository deferring to an umbrella model elsewhere.
-python3 <skill-dir>/scripts/model_pr.py open \
+magpie-python <skill-dir>/scripts/model_pr.py open \
   --repo <owner>/<name> \
   --pointer https://github.com/<owner>/<umbrella>/blob/main/THREAT_MODEL.md \
   --date <YYYY-MM-DD> \

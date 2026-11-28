@@ -23,8 +23,6 @@ of upstream change (a new skill, a removed one, a re-layout, a first tag, a
 newer tag, a moved tag, a marketplace change) is reported as drift.
 """
 
-from __future__ import annotations
-
 import base64
 import importlib.util
 import json

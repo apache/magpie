@@ -23,8 +23,6 @@ the subprocess and only a one-line summary lands on the agent
 side.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

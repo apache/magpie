@@ -22,8 +22,6 @@ list `gh pr list --json` printed. Nothing here runs `gh` or opens an issue:
 every output is a proposal the release manager confirms (Golden rule 1).
 """
 
-from __future__ import annotations
-
 import re
 from datetime import UTC, datetime
 from typing import Any

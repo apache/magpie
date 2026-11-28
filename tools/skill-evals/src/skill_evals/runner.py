@@ -76,8 +76,6 @@ Usage:
         evals/security-issue-import/step-2a-semantic-sweep/fixtures/
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -85,8 +83,10 @@ import shlex
 import subprocess
 import sys
 import time
+from collections.abc import Sequence, Sized
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 from skill_evals import journal as run_journal
 
@@ -585,7 +585,8 @@ def collect_diffs(
         ], []
 
     if isinstance(expected, dict):
-        actual_dict = actual  # type: ignore[assignment]
+        # Same type as `expected`, checked above.
+        actual_dict = cast("dict[str, object]", actual)
         # Only assert on the intersection of keys. Keys in expected that the
         # model didn't emit are skipped (not failed), and keys in actual that
         # expected doesn't declare are ignored. expected.json describes what
@@ -612,7 +613,7 @@ def collect_diffs(
         return decision_msgs, prose_pairs
 
     if isinstance(expected, list):
-        actual_list = actual  # type: ignore[assignment]
+        actual_list = cast("list[object]", actual)
         if len(actual_list) != len(expected):
             return [f"{path}: length mismatch (actual={len(actual_list)}, expected={len(expected)})"], []
         decision_msgs = []
@@ -643,7 +644,7 @@ def collect_diffs(
     return [f"{path}: expected={expected!r}, actual={actual!r}"], []
 
 
-def _format_batch_fields_block(pairs: list[tuple[str, object, object]]) -> str:
+def _format_batch_fields_block(pairs: Sequence[tuple[str, object, object]]) -> str:
     chunks = []
     for path, expected, actual in pairs:
         chunks.append(
@@ -653,7 +654,7 @@ def _format_batch_fields_block(pairs: list[tuple[str, object, object]]) -> str:
 
 
 def batch_grade_prose_fields(
-    pairs: list[tuple[str, object, object]],
+    pairs: Sequence[tuple[str, object, object]],
     grader_cli: str,
     timeout: int,
 ) -> dict[str, tuple[bool, str]]:
@@ -683,7 +684,7 @@ def batch_grade_prose_fields(
 
 
 def _batch_grade_once(
-    pairs: list[tuple[str, object, object]],
+    pairs: Sequence[tuple[str, object, object]],
     grader_cli: str,
     timeout: int,
     *,
@@ -911,7 +912,8 @@ def _evaluate_deterministic_assertion_raw(spec: dict, actual: object) -> tuple[b
         if not present:
             return False, f"field {field!r} not present in output"
         try:
-            length = len(value)  # type: ignore[arg-type]
+            # A value without a length raises TypeError, handled below.
+            length = len(cast(Sized, value))
         except TypeError:
             return None, f"field {field!r} value has no length"
         return (length <= limit), ("" if length <= limit else f"len={length} > max={limit}")
@@ -1108,8 +1110,10 @@ def _format_diff(actual: object, expected: object) -> str:
     return "\n".join(lines)
 
 
-def run_cli(cli: str, prompt: str, timeout: int = 120) -> tuple[str, str, int]:
+def run_cli(cli: str, prompt: str, timeout: int = 120, cwd: Path | None = None) -> tuple[str, str, int]:
     """Run ``cli`` with ``prompt`` on stdin. Return (stdout, stderr, rc).
+
+    ``cwd`` is the directory the command starts in; ``None`` keeps the runner's own.
 
     The command string is tokenised with ``shlex.split`` and executed with
     ``shell=False``. The operator supplies the command, so trust is not the
@@ -1128,6 +1132,7 @@ def run_cli(cli: str, prompt: str, timeout: int = 120) -> tuple[str, str, int]:
         shell=False,
         timeout=timeout,
         check=False,
+        cwd=cwd,
     )
     return proc.stdout, proc.stderr, proc.returncode
 
@@ -1209,6 +1214,18 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--cli-cwd",
+        type=Path,
+        default=None,
+        help=(
+            "Directory the --cli command starts in (default: the current one). "
+            "An agent CLI started at the repository root also loads the "
+            "repository's own instruction files (AGENTS.md, CLAUDE.md) next to "
+            "the eval's system prompt; point this at an empty directory so the "
+            "prompt is the only instruction the model sees."
+        ),
+    )
+    parser.add_argument(
         "--timeout",
         type=int,
         default=120,
@@ -1287,7 +1304,8 @@ def main(argv: list[str] | None = None) -> int:
         metavar="FILE",
         help=(
             "Append one record for this --cli run to FILE (a runs.jsonl). Without it, "
-            f"a run whose path lies under <repo>/{run_journal.EVALS_REL}/<skill>/ is journaled "
+            f"a run whose path lies under <repo>/{run_journal.EVALS_REL}/<skill>/ or "
+            f"<repo>/{run_journal.ADOPTER_EVALS_REL}/<suite>/ is journaled "
             "to that skill's runs.jsonl automatically; any other path is not journaled."
         ),
     )
@@ -1437,7 +1455,7 @@ def main(argv: list[str] | None = None) -> int:
         graded_cases.append(case_label)
         cli_calls += 1
         try:
-            stdout, stderr, rc = run_cli(args.cli, full_prompt, timeout=args.timeout)
+            stdout, stderr, rc = run_cli(args.cli, full_prompt, timeout=args.timeout, cwd=args.cli_cwd)
         except subprocess.TimeoutExpired:
             print(f"ERROR   {case_label} (CLI timed out after {args.timeout}s)")
             errored += 1
@@ -1622,15 +1640,15 @@ def _resolve_journal(args: argparse.Namespace) -> tuple[Path, Path, str] | None:
         journal = args.journal
         try:
             root = find_repo_root(journal.parent if journal.parent.exists() else Path.cwd())
-        except (FileNotFoundError, RuntimeError):
+        except FileNotFoundError, RuntimeError:
             root = Path.cwd()
         return journal, root, journal.parent.name
     try:
         root = find_repo_root(args.path)
-    except (FileNotFoundError, RuntimeError):
+    except FileNotFoundError, RuntimeError:
         return None
-    evals_root = root / run_journal.EVALS_REL
-    if not evals_root.is_dir():
+    evals_root = run_journal.evals_root_for(args.path, root)
+    if evals_root is None:
         return None
     journal = run_journal.journal_path_for(args.path, evals_root)
     if journal is None:
@@ -1662,7 +1680,7 @@ def _write_run_record(
     now = datetime.now(UTC)
     if snapshot is None:
         snapshot = run_journal.git_snapshot(root)
-    model, model_source = run_journal.resolve_model(args.cli, args.journal_model)
+    model, model_source = run_journal.resolve_model(args.cli, args.journal_model, cwd=args.cli_cwd)
     try:
         rel_path = str(args.path.resolve().relative_to(root.resolve()))
     except ValueError:
@@ -1678,6 +1696,7 @@ def _write_run_record(
         "model": model,
         "model_source": model_source,
         "cli": run_journal.redact_cli(args.cli),
+        "cli_cwd_isolated": args.cli_cwd is not None,
         "grader_cli": None if args.exact else run_journal.redact_cli(args.grader_cli),
         "path": rel_path,
         "tags": sorted(args.tag),
@@ -1699,7 +1718,7 @@ def _write_run_record(
     try:
         # An explicit --journal is the caller's choice; the default journal
         # must stay inside the repository's evals tree.
-        within = None if args.journal is not None else root / run_journal.EVALS_REL
+        within = None if args.journal is not None else run_journal.evals_root_for(args.path, root)
         run_journal.append_record(journal, record, within=within)
     except OSError as exc:
         print(f"warning: could not write run journal {journal}: {exc}", file=sys.stderr)

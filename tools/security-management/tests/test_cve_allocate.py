@@ -22,8 +22,6 @@ The cases of the retired model-graded `security-cve-allocate` suites
 after each former case, with the same scenario and expected output.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any
@@ -307,6 +305,14 @@ def test_preflight_picks_the_step_3_path(capsys, tmp_path, data, path, setup):
             out["setup_command"]
             == "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool setup --pmc airflow"
         )
+
+
+def test_preflight_allocate_check_names_the_pmc(capsys, tmp_path):
+    data = {"governance_member": True, "server_exit": 0}
+    out = ok(capsys, tmp_path, "preflight", {"pmc": "airflow", **data})
+    assert out["command"].endswith("cve-tool check --allocate --pmc airflow")
+    out = ok(capsys, tmp_path, "preflight", data)
+    assert out["command"].endswith("cve-tool check --allocate")
 
 
 def test_preflight_exit_20_names_the_missing_key(capsys, tmp_path):
@@ -660,6 +666,44 @@ def test_a_relay_thread_is_no_further_reporter(capsys, tmp_path):
 def test_a_thread_id_the_field_does_not_record_is_blocked(capsys, tmp_path):
     plan = draft_plan(capsys, tmp_path, MERGED, thread_id="nosuchthread99")
     assert plan["action"] == "blocked"
+    assert "leave it out to plan the primary one" in plan["reason"]
+
+
+ARCHIVE = "https://lists.apache.org/thread/abc123def456?security@airflow.apache.org"
+
+
+def test_an_archive_only_report_threads_by_its_root_message_id(capsys, tmp_path):
+    # Forwarded to the private list, never in this mailbox: no Gmail thread to attach to.
+    field = f"{ARCHIVE}\nRoot Message-ID: `<report-1@example.org>`"
+    plan = draft_plan(capsys, tmp_path, field)
+    assert (plan["action"], plan["backend"]) == ("create", "oauth_curl")
+    assert plan["anchor"] == {"in_reply_to": "<report-1@example.org>", "references": "<report-1@example.org>"}
+    assert "thread_id" not in plan["anchor"]
+    assert plan["thread_id"] == ARCHIVE
+    assert plan["subject"] == "Re: Pickle in XCom"
+
+
+def test_an_archive_only_report_never_threads_by_the_gmail_message_id(capsys, tmp_path):
+    # `last_message_id` is a Gmail API id for `claude_ai_mcp`, not an RFC 5322 Message-ID.
+    plan = draft_plan(
+        capsys,
+        tmp_path,
+        ARCHIVE,
+        root_message_id="<report-1@example.org>",
+        last_message_id="18f3a2b9c1d4e600",
+    )
+    assert plan["anchor"] == {"in_reply_to": "<report-1@example.org>", "references": "<report-1@example.org>"}
+
+
+def test_an_archive_only_report_without_a_message_id_is_still_blocked(capsys, tmp_path):
+    plan = draft_plan(capsys, tmp_path, ARCHIVE)
+    assert plan["action"] == "blocked"
+    assert "thread_id or the root Message-ID" in plan["reason"]
+
+
+def test_a_gmail_thread_still_wins_over_the_message_id(capsys, tmp_path):
+    plan = draft_plan(capsys, tmp_path, f"{GMAIL}\nRoot Message-ID: `<report-1@example.org>`")
+    assert plan["anchor"] == {"thread_id": "18f3a2b9c1d4e507"}
 
 
 def test_each_further_reporter_is_planned_even_when_the_first_needs_no_draft(capsys, tmp_path):
@@ -725,6 +769,27 @@ def test_check_draft_wants_the_cve_id_and_never_the_tool_url(capsys, tmp_path):
     assert {h["kind"] for h in dirty["hits"]} >= {"cve-tool-url", "tracker-reference"}
     missing = ok(capsys, tmp_path, "check-draft", {**base, "body": "We allocated an ID."})
     assert {h["kind"] for h in missing["hits"]} == {"missing-cve-id"}
+    private = {**base, "body": "We allocated CVE-2025-44812.", "private_list": "private@airflow.apache.org"}
+    leaked = ok(capsys, tmp_path, "check-draft", {**private, "cc": ["private@airflow.apache.org"]})
+    assert leaked["hits"] == [
+        {"kind": "private-list-recipient", "line": None, "text": "private@airflow.apache.org"}
+    ]
+    bcc_only = ok(capsys, tmp_path, "check-draft", {**private, "cc": ["security@apache.org"]})
+    assert bcc_only == {"clean": True, "hits": []}
+
+
+def test_the_status_draft_bccs_the_private_list_never_ccs_it(capsys, tmp_path):
+    private = "private@airflow.apache.org"
+    plan = draft_plan(capsys, tmp_path, GMAIL, security_bcc=[private], private_list=private)
+    assert (plan["action"], plan["cc"], plan["bcc"]) == ("create", "security@airflow.apache.org", [private])
+    assert draft_plan(capsys, tmp_path, GMAIL)["bcc"] == []
+    blocked = draft_plan(capsys, tmp_path, GMAIL, security_cc=private, private_list=private)
+    assert blocked["action"] == "blocked" and "Bcc" in blocked["reason"]
+
+
+def test_the_rollup_push_hint_names_the_pmc_when_given(capsys, tmp_path):
+    text = rollup(capsys, tmp_path, {"case": "omitted"}, pmc="airflow")["text"]
+    assert "`cve-tool push --pmc airflow --cve-id CVE-2025-44812 --json-file <path>`" in text
 
 
 def test_the_rollup_entry_links_and_lists_the_record_state(capsys, tmp_path):

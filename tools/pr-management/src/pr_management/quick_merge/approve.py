@@ -23,8 +23,6 @@ gate still green, the branch still not conflicting. It prints the exact
 `gh pr review` command; the maintainer confirms and the agent runs it.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import os
@@ -47,7 +45,7 @@ def read_session(path: Path | None) -> dict[str, Any]:
         return {"viewed": {}, "approved": {}}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return {"viewed": {}, "approved": {}}
     data.setdefault("viewed", {})
     data.setdefault("approved", {})

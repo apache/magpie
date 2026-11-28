@@ -28,6 +28,7 @@
   - [Bumping the dev version](#bumping-the-dev-version)
     - [Why the PR is a draft](#why-the-pr-is-a-draft)
   - [Opening a pull request](#opening-a-pull-request)
+    - [Stacking dependent pull requests](#stacking-dependent-pull-requests)
   - [Your first contribution](#your-first-contribution)
   - [Confidentiality](#confidentiality)
   - [Authoritative references](#authoritative-references)
@@ -123,7 +124,7 @@ Four practical consequences:
   or a Python bridge, because the meta-level operation (state
   intent, iterate, probe edges, test) is the same. Only the
   feedback signal differs — eval suite for the English layer,
-  `pytest` / `mypy` / `ruff` for the traditional-language layer.
+  `pytest` / `ty` / `ruff` for the traditional-language layer.
 
 Read the rest of this guide with that frame in mind. When
 something looks like "just documentation", check whether it
@@ -272,7 +273,7 @@ is loaded only after the decision.
 | Repository maintenance (`repo-health-*`) | Audits and `audit-finding-fix` | Audits and fixes for dependency, workflow, license, runner, and test-maintenance findings. See [`docs/repo-health/`](docs/repo-health/README.md). |
 | Local code review (`pairing-*`) | `pairing-self-review`, `pairing-multi-agent-review` | Developer-side self-review and multi-agent review before opening a pull request. See [`docs/pairing/`](docs/pairing/README.md). |
 | Committer readiness and onboarding (`contributor-growth-*`) | `contributor-*`, `committer-onboarding`, `onboarding-concierge` | Readiness signals, nomination support, and onboarding. ASF-specific. See [`docs/contributor-growth/`](docs/contributor-growth/README.md). |
-| Skill tools (`utilities-*`) | `write-skill`, `optimize-skill`, `skill-reconciler`, `report-framework-issue`, `list-skills` | Discover, author, and maintain skills, and report framework bugs. See [`docs/utilities/`](docs/utilities/README.md). |
+| Skill tools (`utilities-*`) | `write-skill`, `optimize-skill`, `optimize-agents-md`, `skill-reconciler`, `report-framework-issue`, `list-skills` | Discover, author, and maintain skills, and report framework bugs. See [`docs/utilities/`](docs/utilities/README.md). |
 | Releases (`release-*`) | `release-*` | ASF release lifecycle and records. ASF-specific. See [`docs/release-management/`](docs/release-management/README.md). |
 
 Each skill's frontmatter `description` is the agent-router contract.
@@ -450,6 +451,15 @@ repo root pins versions across all packages.
 | [`tools/privacy-llm/checker/`](tools/privacy-llm/checker/) | Verifies that data destined for an LLM matches the privacy-LLM policy. |
 | [`tools/privacy-llm/redactor/`](tools/privacy-llm/redactor/) | Redacts reporter PII before content reaches a non-approved LLM. |
 
+The packages require Python 3.14, and the workspace runs on it (the root
+`.python-version` pins it for `uv`, locally and in CI). Nothing runs on the
+machine's own `python3`: every tool, hook and skill step starts Python through
+the `magpie-python` launcher (`plugins/magpie-setup/bin/magpie-python`), which
+runs an installed 3.14 and never a project `.venv`, uv config or uv cache.
+Inside this repository, prek and CI run that file in place; adopters install it
+to `~/.local/bin` (`/magpie-setup:upgrade` gives the command). The
+`check-no-bare-python` hook keeps it that way.
+
 Common invocation pattern (run from the package directory):
 
 ```bash
@@ -457,7 +467,14 @@ cd tools/cve-tool-vulnogram/generate-cve-json
 uv run pytest                  # unit tests
 uv run ruff check              # lint
 uv run ruff format             # auto-format (check-only in CI)
-uv run mypy                    # type-check
+```
+
+Type-check from the repository root: the runner adds the workspace's shared
+ty rules (`tools/dev/shared/ty.toml`), which a bare `uv run ty check` in a
+package would not, and checks every package in a few seconds:
+
+```bash
+tools/dev/run-workspace-check.sh ty "ty check"
 ```
 
 To run a package's CLI from the repo root:
@@ -469,7 +486,7 @@ uv run --project tools/cve-tool-vulnogram/generate-cve-json generate-cve-json <N
 `skill-evals` is a special case — pure stdlib, no `uv` needed:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 ```
 
@@ -529,6 +546,8 @@ You need these tools on your machine:
 - **`uv`** — the Python runner for every Python package.
   `curl -LsSf https://astral.sh/uv/install.sh | sh` or your package
   manager.
+- **Python 3.14** — `uv python install 3.14`. The `magpie-python` launcher the
+  hooks run never downloads an interpreter, so install it once.
 - **`prek`** — the `pre-commit`-compatible hook runner.
   `uv tool install prek` or `pipx install prek`.
 - **`gh` CLI** — needed to drive tracker reads (and writes) if you
@@ -541,6 +560,7 @@ First-time clone:
 ```bash
 git clone git@github.com:apache/magpie.git
 cd magpie
+uv python install 3.14         # the hooks' launcher runs only an installed one
 uv tool install prek
 prek install                   # wire the hooks into .git/hooks
 prek run --all-files --skip workspace-pytest   # every hook but the tests, on every file
@@ -791,7 +811,7 @@ Python and Groovy bridges under `tools/` are written in lower-level
 languages with stronger machine-checked feedback than the English
 layer gets. Both layers are code (see
 [English as code](#english-as-code)); they differ in what *catches*
-your mistakes — `pytest` / `mypy` / `ruff` catch syntactic and type
+your mistakes — `pytest` / `ty` / `ruff` catch syntactic and type
 bugs deterministically; the eval suite catches semantic regressions
 in skill behaviour. The loop is the same — intent-first, iterate,
 probe edges — but for the Python / Groovy pieces the inner-loop
@@ -800,7 +820,7 @@ feedback is faster. When working on a Python bridge:
 - Run `uv run pytest` *between every revision*, not just at the
   end. A failing test halfway through is information; a stack of
   failing tests at the end is a mess.
-- `mypy` errors are the agent's responsibility to diagnose, not
+- `ty` errors are the agent's responsibility to diagnose, not
   yours — paste the error back into the conversation and let the
   agent reason about it.
 - Resist the temptation to hand-edit the agent's code mid-loop.
@@ -874,7 +894,7 @@ The hook set:
   framework convention is the `<PROJECT>` / `<tracker>` /
   `<upstream>` placeholder set.
 - **Per-package Python checks** — `ruff check`, `ruff format --check`,
-  `mypy`, `pytest` against each `tools/*/` Python package, scoped
+  `ty`, `pytest` against each `tools/*/` Python package, scoped
   to changes inside that package directory via the hook's `files:`
   pattern. `pytest` runs only for the packages with a changed file
   other than Markdown or a plugin manifest (also through a symlinked
@@ -885,7 +905,15 @@ The hook set:
 
 Separate GitHub workflows:
 
-- **`pre-commit.yml`** — runs prek in CI, in two shapes. On a pull
+- **`ci.yml`** — the pull-request CI. It calls `pre-commit.yml`
+  (prek), `tests.yml` (pytest) and `codeql.yml` as reusable workflows,
+  so the Actions UI nests their jobs under one run, and their checks
+  are named `<caller job> / <job>`: the required ones are
+  `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+- **`pre-commit.yml`** — runs prek in CI as three parallel jobs
+  (the hooks, the workspace type check, and the link and Claude Code
+  mod checks), gathered by its `prek-ok` job.
+  Each runs in two shapes. On a pull
   request the hooks are scoped to the PR's own diff (`--from-ref` /
   `--to-ref`) on `ubuntu-slim`; on a push to `main` they run
   `--all-files` on `ubuntu-latest`. So a green PR check is not a
@@ -900,9 +928,9 @@ Separate GitHub workflows:
   [Bumping the dev version](#bumping-the-dev-version) below.
 The link check ([lychee](https://lychee.cli.rs/)) is **not** a
 separate workflow — it runs as the `lychee` hook inside the
-`pre-commit.yml` workflow above (over the PR's changed files on a pull
-request, over the whole tree on `main`), and so is part of the required
-`prek` status check. It is a **hard gate**: a
+`pre-commit.yml` workflow above (over the whole tree on every event,
+pull request and `main` alike), and so is part of the required
+`prek / prek-ok` status check. It is a **hard gate**: a
 single broken internal link, dead `#anchor` fragment, or unreachable
 external URL fails `prek` and blocks merge. The hook is
 `language: rust`, so prek installs lychee itself — `prek run lychee`
@@ -925,7 +953,7 @@ groovy tools/jira/bridge.groovy projects
 To run skill-evals for one skill:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 ```
 
@@ -1015,8 +1043,8 @@ on *"N of N required status checks are expected"*.
 
 Opening it as a draft turns that into a normal gesture. Marking a draft
 ready raises `pull_request: ready_for_review`, which **is** a real event
-because a human does it, so `pre-commit.yml`, `tests.yml`, `rat.yml` and
-`zizmor.yml` list that activity type explicitly — it is not in the
+because a human does it, so `ci.yml` (which calls the prek, tests and
+CodeQL workflows), `rat.yml` and `zizmor.yml` list that activity type explicitly — it is not in the
 default `opened` / `synchronize` / `reopened` set. Pressing *Ready for
 review* starts the required checks against the PR head exactly as an
 ordinary PR gets them.
@@ -1073,8 +1101,9 @@ change.
 - **PR description:** one `## Summary` section (1–3 bullets of
   *what changed and why*) and one `## Test plan` section (how you
   verified). The `gh pr create` template in this repo matches.
-- **CI gates:** `prek run --all-files`, `zizmor`, `lychee`, and
-  every entry in the `tests-ok` pytest-matrix umbrella must pass.
+- **CI gates:** `prek run --all-files`, `zizmor`, `lychee`,
+  every entry in the `tests-ok` pytest-matrix umbrella, and the
+  CodeQL analyses (`codeql-ok`) must pass.
   All gates run automatically on every PR.
 - **Reviews:** at least one approval from a repo collaborator. Any
   change that edits [`AGENTS.md`](AGENTS.md), an RFC, or a skill
@@ -1090,6 +1119,27 @@ change.
   prek run workspace-pytest --from-ref origin/main --to-ref HEAD
   git push
   ```
+
+### Stacking dependent pull requests
+
+The rule the agent instructions in [`AGENTS.md`](AGENTS.md#commit-and-pr-conventions) point to before one change is split into several PRs that build on each other.
+
+- **Stack a series of dependent PRs with GitHub's stacked PRs — only with write access to `<upstream>`.**
+  A stacked PR's base is the previous PR's branch, and a PR can only target a branch in the repository
+  it is opened against, so every branch of a stack must be pushed to `<upstream>` itself, never to a fork.
+  When one change is split into several PRs that each build on the previous one:
+  - Check write access with a plain `gh api repos/<upstream> --jq .permissions.push`.
+  - **`true`:** check for the [`github/gh-stack`](https://gh.io/stacks) extension with a plain `gh extension list`;
+    if it is missing, suggest the user install it themselves with `! gh extension install github/gh-stack` —
+    the secure setup denies extension installs from the agent, and installing one is the user's call.
+    Push every branch of the stack to `<upstream>` (its URL, not the fork's remote),
+    create each PR from its approved body file with `gh pr create --repo <upstream> --base <previous branch> --web`,
+    then join them bottom to top with `gh stack link --remote <upstream URL> <bottom-PR> … <top-PR>`.
+  - **Anything else:** do not suggest the extension. Push the branches to the fork and open each PR
+    against `<upstream>`'s default branch, one at a time or with a *"Depends on #N"* line naming the PR below it.
+  Never use `gh stack submit --auto`, or let `gh stack link` create a PR for a bare branch:
+  both post auto-generated titles and bodies nobody approved.
+  If the repository does not have stacks enabled, the base-chained PRs still work; say so and carry on.
 
 ## Your first contribution
 

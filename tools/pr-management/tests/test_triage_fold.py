@@ -16,8 +16,6 @@
 # under the License.
 """Splicing the fold block into a PR body."""
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 from pathlib import Path

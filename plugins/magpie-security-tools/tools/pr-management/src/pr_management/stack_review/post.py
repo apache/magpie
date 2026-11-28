@@ -32,8 +32,6 @@ Decides from saved reads, never by asking GitHub itself:
 Every command it prints is built with `shlex.join` from validated values.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import shlex

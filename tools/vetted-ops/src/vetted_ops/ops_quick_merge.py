@@ -23,8 +23,6 @@ All reads: the skill's one mutation, the APPROVE review, goes through
 maintainer runs themselves — there is deliberately no merge operation here.
 """
 
-from __future__ import annotations
-
 from . import ops as _ops
 from .ops import Op, _register, _upstream
 

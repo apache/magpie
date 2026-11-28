@@ -17,8 +17,6 @@
 
 """Command line interface for magpie-sourcehut."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

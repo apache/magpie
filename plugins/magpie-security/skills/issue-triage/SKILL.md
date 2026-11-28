@@ -23,7 +23,7 @@ when_to_use: |
 capability: capability:triage
 surface_hash: sha256:4fb1fcfc79d7f275
 license: Apache-2.0
-measured_tokens: 7028
+measured_tokens: 7159
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -41,8 +41,7 @@ measured_tokens: 7028
 ## Pre-flight — is this project set up?
 
 Do this **first, before anything else in this skill**, and do it silently.
-One command answers it and carries its own rules; there is nothing else to
-read.
+One command answers it and carries its own rules.
 
 Run the checker with this skill's own frontmatter `name:` and
 `surface_hash:`, one `--requires` for each `requires_config:` entry, and the
@@ -51,9 +50,9 @@ it, e.g. Claude Code's "Base directory for this skill"; leave the variable
 out when you do not know it):
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's directory>" \
-  python3 -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
+  magpie-python -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
 ```
 
 `MAGPIE_SKILL_DIR` tells the checker which Magpie version this session runs:
@@ -65,7 +64,8 @@ The path finds the checker `/magpie-setup:setup config` installed under your
 per-user `~/.cache/apache-magpie/preflight/`: this project's own copy in
 `projects/<key>/` when there is one installed for this very tree (its
 `root-id` matches), else the shared copy. Pre-flight imports
-the checker only from outside the opened project: `python3 -I` picks the
+the checker only from outside the opened project: `magpie-python` never runs
+the project's own Python, `-I` picks the
 directory with the standard library alone, `-P` keeps the working tree off
 the import path, and no directory inside the project is on it — not even its
 `.git/` or `.svn/`, which a checkout or a tarball can carry as plain files.
@@ -77,8 +77,11 @@ Never add one.
   `rules` carries that section's text. Follow it. The `facts` are the
   inputs; what to propose, and what may not be done, are in the rules
   rather than here. **Act on a finding only through its rules.**
-- **The command did not run at all** — no such module, a non-zero exit, no
-  `python3` 3.11 or later — → never read that as a pass, and do not re-derive the check
+- **`magpie-python` not found, or a `magpie-python:` message** → propose
+  `/magpie-setup:upgrade` for the install commands (in that skill, go on),
+  then carry on without the checker.
+- **The command did not run at all** — no such module, a non-zero exit — →
+  never read that as a pass, and do not re-derive the check
   by hand: it lives in code so that there is one version of it. If the
   project has **no** `.apache-magpie.lock`, `.apache-magpie-overrides/`,
   or personal layer (any of the directories below),
@@ -139,7 +142,7 @@ Validity is the team's decision; this skill opens the discussion that reaches it
 
 It composes with [`security-issue-import`](../issue-import/SKILL.md) (the on-ramp creating `Needs triage` trackers),
 the skills the user invokes by hand once the team agrees — [`security-cve-allocate`](../cve-allocate/SKILL.md) (**VALID**),
-[`security-issue-invalidate`](../issue-invalidate/SKILL.md) (**INVALID**, **INFO-ONLY**), [`security-issue-deduplicate`](../issue-deduplicate/SKILL.md) (**PROBABLE-DUP**) —
+[`security-issue-invalidate`](../issue-invalidate/SKILL.md) (**INVALID**, **DEFENSE-IN-DEPTH**, **INFO-ONLY**, each with its own close reason), [`security-issue-deduplicate`](../issue-deduplicate/SKILL.md) (**PROBABLE-DUP**) —
 and [`security-issue-sync`](../issue-sync/SKILL.md), which then flips `needs triage` to the scope label, records the disposition in the rollup and moves the board.
 
 ---
@@ -165,8 +168,8 @@ Propose exactly one class per tracker; a two-class proposal stalls the discussio
 | Class | When to propose | Sibling skill to invoke after team consensus |
 |---|---|---|
 | `VALID` | Clear Security Model violation; in-scope attack vector | [`security-cve-allocate`](../cve-allocate/SKILL.md) |
-| `DEFENSE-IN-DEPTH` | Real issue, but outside the Security Model boundary (local-user attacks on an operator-trusted worker; old-browser-only XSS) | close as wontfix + file a public PR for the hardening |
-| `INFO-ONLY` | Fact-correct but violates nothing; a canned-response shape covers it (educational reply) | close + reporter-reply via the matching canned response |
+| `DEFENSE-IN-DEPTH` | Real issue, but outside the Security Model boundary (local-user attacks on an operator-trusted worker; old-browser-only XSS) | [`security-issue-invalidate <N> as defense-in-depth`](../issue-invalidate/SKILL.md), then file the public hardening PR |
+| `INFO-ONLY` | Fact-correct but violates nothing; a canned-response shape covers it (educational reply) | [`security-issue-invalidate <N> as info-only`](../issue-invalidate/SKILL.md) (reporter reply via the named canned response) |
 | `INVALID` | Misframed, circular, by-design, or out-of-scope per the canned-responses precedents | [`security-issue-invalidate`](../issue-invalidate/SKILL.md) |
 | `PROBABLE-DUP` | Same root cause as an existing tracker or closed advisory, or a sibling vector with the same fix shape | [`security-issue-deduplicate`](../issue-deduplicate/SKILL.md) |
 | `FIX-ALREADY-PUBLIC` | A public `<upstream>` PR (open or merged) already appears to fix it, and the reporter wrote independently of it: thanked, not credited ([policy](../issue-import-from-pr/SKILL.md#reporter-credit-policy-for-public-pr-imports)), asked to verify the PR | [`security-issue-invalidate`](../issue-invalidate/SKILL.md) once the reporter confirms (else `--retriage`) |
@@ -407,7 +410,7 @@ If an `issue-comment` call fails, stop and report it; do not retry blindly: the 
 
 After the post loop, write `{tracker, posted: [{number, class, comment_url, kept}], skipped, failed, remaining}` and run `<sm> render-recap`; print its `text`.
 It carries the six-class distribution, one linked line per tracker with its comment URL, the *"Pre-flight skipped (awaiting reaction)"* group (never omitted when non-empty),
-the next command per class — for FIX-ALREADY-PUBLIC `security-issue-invalidate` *only after the reporter confirms the PR fixes their report* (else `--retriage`), none for DEFENSE-IN-DEPTH —
+the next command per class — `security-issue-invalidate <N> as defense-in-depth` *then file the public hardening PR* for DEFENSE-IN-DEPTH, `… as info-only` for INFO-ONLY, and for FIX-ALREADY-PUBLIC `security-issue-invalidate` *only after the reporter confirms the PR fixes their report* (else `--retriage`) —
 and the note that label flips and board moves stay with `security-issue-sync`. Its `bare_refs` must be empty (the Golden rule 5 self-check).
 
 ---
@@ -444,7 +447,7 @@ Symptom / cause / remediation table: [`outcomes/failure-modes.md`](outcomes/fail
 
 ## References
 
-- [`README.md`](../../../../README.md) — the end-to-end handling process; triage is its Step 3, the validity / CVE-worthiness discussion.
+- [`docs/security/process.md`](../../../../docs/security/process.md) — the end-to-end handling process; triage is its Step 3, the validity / CVE-worthiness discussion.
 - [`AGENTS.md`](../../../../AGENTS.md) — confidentiality, link and `@`-mention conventions, the reporter-supplied CVSS rule.
 - The sibling skills listed at the top, and [`tools/github/status-rollup.md`](../../../../tools/github/status-rollup.md) — why proposals are standalone comments, not rollup entries.
 - [`tools/security-management`](../../../../tools/security-management/README.md) — the `issue-triage` commands.

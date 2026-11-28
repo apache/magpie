@@ -34,8 +34,6 @@ other harnesses resolve the newest installed version at run time. No command
 bakes a version in, so a plugin upgrade leaves every command valid.
 """
 
-from __future__ import annotations
-
 HARNESSES = ("claude", "codex", "antigravity", "pi", "goose", "copilot")
 PLUGIN_DIR = "~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review"
 STABLE_PATH = "~/.claude/magpie/adversarial-review"

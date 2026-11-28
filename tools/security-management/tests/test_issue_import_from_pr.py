@@ -21,8 +21,6 @@ live here, named after each former case, with the same changed files and the sam
 `scope`, `stop`, `affected_providers`, `files_counted` and `test_files_stripped`.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

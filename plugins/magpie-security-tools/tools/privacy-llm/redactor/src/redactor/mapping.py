@@ -27,8 +27,6 @@ source of truth for the identifier itself.
 The contract is documented in ``tools/privacy-llm/pii.md``.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import hashlib
 import json

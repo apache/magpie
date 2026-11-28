@@ -58,14 +58,13 @@ Run from repo root::
     uv run --project tools/spec-validator spec-validate tools/spec-loop/specs/
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import override
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -137,6 +136,7 @@ class Violation:
     def hard(self) -> bool:
         return self.severity == "HARD"
 
+    @override
     def __str__(self) -> str:
         prefix = "" if self.hard else f"{self.severity}: "
         if self.line is not None:
@@ -226,7 +226,7 @@ def _symbol_called(target: Path, name: str) -> tuple[bool, bool]:
             continue
         try:
             tree = ast.parse(file.read_text(encoding="utf-8"))
-        except (OSError, SyntaxError, ValueError):
+        except OSError, SyntaxError, ValueError:
             continue
         own = [
             node
