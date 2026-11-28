@@ -18,9 +18,9 @@ when_to_use: |
   `import last 30d` / `import all` for a backlog).
 argument-hint: "[import] [last Nd|all] [skip threadId]"
 capability: capability:intake
-surface_hash: sha256:8a21ba43ede26224
+surface_hash: sha256:7ddef12bc1843d3e
 license: Apache-2.0
-measured_tokens: 7830
+measured_tokens: 7848
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -414,8 +414,8 @@ and each [pre-filtered](candidate-listing.md#step-1-pre-filter--classes-decidabl
   a rejected candidate never became a tracker, and an imported one is closed later by the triager, not by this skill.
 - **Never paraphrase a canned response** in a negative-response draft: use the canned body verbatim,
   with placeholders filled, and mark any addition as a separate `> **[Inline addition for this report]** …` block
-  (see *Canned-response discipline* in Step 5). Wording changes belong in a commit to `canned-responses.md`.
-- **Record every reject-without-tracker disposition on the `rejections-ledger` issue** (Step 7, non-import path, item 4):
+  (see [`negative-drafts.md`](negative-drafts.md#canned-response-discipline-for-negative-response-drafts)). Wording changes belong in a commit to `canned-responses.md`.
+- **Record every reject-without-tracker disposition on the `rejections-ledger` issue** ([`apply-non-import.md`](apply-non-import.md), item 4):
   `skip NN` with a canned reply, `NN:reject-with-canned`, `NN:reject-with-public-fix`, and confirmed
   `automated-scanner` / `consolidated-multi-issue` / `media-request` replies.
   Never for `spam` or `cve-tool-bookkeeping` (dropped silently), nor for `security-issue-invalidate` closes (already counted).
