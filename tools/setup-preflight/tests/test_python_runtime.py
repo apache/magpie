@@ -243,12 +243,15 @@ def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
         "PATH": f"{bin_dir}{os.pathsep}{uv_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
         # An empty install directory: uv sees no managed Python, only PATH's.
         "UV_PYTHON_INSTALL_DIR": str(tmp_path / "none"),
+        # uv colours its listing under FORCE_COLOR (as in CI); the launcher
+        # must still read the paths out of it.
+        "FORCE_COLOR": "1",
     }
     # The test needs uv to list the planted copy at all; where it cannot run
     # one (a noexec temporary directory, say) the launcher would rightly say
     # "not installed", which proves nothing about refusing it.
     seen = subprocess.run(
-        ["uv", "python", "list", "--only-installed", "--no-config", REQUIRED_PYTHON],
+        ["uv", "python", "list", "--only-installed", "--no-config", "--color", "never", REQUIRED_PYTHON],
         env=env,
         capture_output=True,
         text=True,

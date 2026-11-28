@@ -48,7 +48,7 @@
 # an agent hook, 2 blocks the tool call: a guard that cannot start must not
 # let the call through silently.
 
-MAGPIE_PYTHON_LAUNCHER_VERSION=3
+MAGPIE_PYTHON_LAUNCHER_VERSION=4
 required=3.14
 
 if [ "${1:-}" = "--launcher-version" ]; then
@@ -143,13 +143,15 @@ fi
 
 # Fast path: uv's own first choice (no virtualenv, no config), when it is
 # trusted. Only when it is not does the launcher walk every installed one.
-first=$("$uv" python find --no-config --system "$required" 2>/dev/null) &&
+# `--color never` on both: with FORCE_COLOR set (CI sets it) uv wraps the
+# listed paths in colour codes, and no such path exists.
+first=$("$uv" python find --no-config --color never --system "$required" 2>/dev/null) &&
   first=$(realpath "$first" 2>/dev/null) &&
   ! _sandbox_writable "$first" &&
   exec "$first" ${safe:+"$safe"} "$@"
 
 skipped=
-listed=$("$uv" python list --only-installed --no-config "$required" 2>/dev/null) || listed=
+listed=$("$uv" python list --only-installed --no-config --color never "$required" 2>/dev/null) || listed=
 # One "<key>  <path>[ -> <link target>]" line per interpreter, best first.
 _ifs=$IFS
 IFS=$nl
