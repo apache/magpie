@@ -259,8 +259,12 @@ def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
     done = subprocess.run(
         ["sh", str(LAUNCHER), "-c", "pass"], env=env, capture_output=True, text=True, check=False
     )
+    if "sandbox can write" not in done.stderr:
+        traced = subprocess.run(
+            ["sh", "-x", str(LAUNCHER), "-c", "pass"], env=env, capture_output=True, text=True, check=False
+        )
+        pytest.fail(f"uv listed:\n{seen.stdout}\nthe launcher, traced:\n{traced.stderr[-6000:]}")
     assert done.returncode == 2
-    assert "sandbox can write" in done.stderr
     assert "uv python install 3.14" in done.stderr
 
 
