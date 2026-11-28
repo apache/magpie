@@ -20,7 +20,7 @@ argument-hint: "[import] [last Nd|all] [skip threadId]"
 capability: capability:intake
 surface_hash: sha256:8a21ba43ede26224
 license: Apache-2.0
-measured_tokens: 7960
+measured_tokens: 7830
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -373,14 +373,12 @@ Full procedure: [`screening-and-proposal.md`](screening-and-proposal.md#step-5--
 ## Step 6 — User confirmation
 
 Write the reply and the numbered candidates (`{"n", "importable"}`) to `<scratch>/reply.json` and run `<sm> parse-reply --input <scratch>/reply.json`.
-The default is **import every Report and forwarder-relayed candidate** (`import_items`)
-plus **apply every confirmed non-import action** (`non_import_confirmed`);
-`skip_items`, `reject_with_canned`, `reject_with_public_fix`, `edits` and `overrides` are the user's deviations, in the [Step 5 grammar](screening-and-proposal.md#step-5--propose-the-imports).
-`action: cancel` (`cancel` / `none` / *"hold off"*) halts everything — no trackers, no drafts.
-On `action: ambiguous`, ask back only about `ambiguous_tokens` and `ambiguous_items`
-— do **not** stall the rest of the import waiting for a per-candidate green light.
-The lists already leave out every candidate in doubt (conflicting dispositions included), and are all empty when the doubt names no candidate (*"do not proceed"*, a skip of an unknown number): then nothing runs until the user clarifies.
-Each `keep` thread the Step 1 pre-filter dropped runs Steps 2 to 5; re-present it before applying anything for it.
+The default is **import every Report and forwarder-relayed candidate** (`import_items`) plus **apply every confirmed non-import action** (`non_import_confirmed`);
+`skip_items`, `reject_with_canned`, `reject_with_public_fix`, `edits` and `overrides` are the user's deviations ([Step 5 grammar](screening-and-proposal.md#step-5--propose-the-imports)).
+`action: cancel` (`cancel` / `none` / *"hold off"*) halts everything: no trackers, no drafts.
+On `action: ambiguous`, ask back only about `ambiguous_tokens` and `ambiguous_items`, and **never** stall the rest of the import:
+the lists already leave out every candidate in doubt, and are all empty when the doubt names none (*"do not proceed"*), so nothing runs until the user clarifies.
+Re-present each `keep` thread the Step 1 pre-filter dropped, after Steps 2 to 5, before applying anything for it.
 
 ---
 
@@ -388,13 +386,9 @@ Each `keep` thread the Step 1 pre-filter dropped runs Steps 2 to 5; re-present i
 
 ### Policy-scoped tracker creation requirement
 
-GitHub imports require the vetted-ops `issue-create-labeled`
-operation, caller permission for `security-issue-import`, and
-policy-approved `needs triage` and `security issue` labels.
-
-An existing installation with old caller grants or an incomplete
-label allowlist must undergo policy reconciliation before creation.
-Never fall back to raw GitHub issue creation.
+GitHub imports need the vetted-ops `issue-create-labeled` operation, the `security-issue-import` caller grant and the policy-approved `needs triage` and `security issue` labels;
+an installation with older grants or an incomplete label allowlist goes through policy reconciliation first.
+**Never fall back to raw GitHub issue creation.**
 
 Full procedure: [`apply.md`](apply.md).
 
@@ -404,10 +398,8 @@ Write what Step 7 recorded to `<scratch>/recap.json` and present the `text` of `
 `platform` (`tracker.platform`), `created` (`number`, or the backend's `id` and `url`; `candidate`), `drafts` (`draft_id`, `candidate` — one entry per `draft_id`: a receipt covering several trackers from one thread appears once, under the first candidate it covers),
 `skipped` (`candidate`, `kind`: `user`, `canned` with `canned_name`, `public-fix`, `tracked` with the `existing` tracker as supplied, `answered`),
 `prefiltered` (the Step 1 `dropped` list), `bookkeeping_dropped` (Step 3's count) and `notes` (suppressed receipts, a missing ledger issue, a relay credit left unconfirmed).
-The recap links every issue, lists **every** candidate not imported with its reason
-(*"user skipped"*, *"rejected with canned response: <name>"*, *"already tracked as example-s/example-s#198"* — the full `owner/repo#NNN`, never a bare `#198`),
-gives each [pre-filtered](candidate-listing.md#step-1-pre-filter--classes-decidable-from-subject-and-sender) thread its own line within the *"N CVE-tool-bookkeeping emails dropped"* total,
-and ends with the next step per [`README.md`](../../../../README.md).
+The tool links every issue, gives **every** candidate not imported its reason (a tracked one as the full `owner/repo#NNN`, never a bare `#198`)
+and each [pre-filtered](candidate-listing.md#step-1-pre-filter--classes-decidable-from-subject-and-sender) thread its own line, and ends with the next step per [`README.md`](../../../../README.md).
 
 ---
 
@@ -433,13 +425,5 @@ and ends with the next step per [`README.md`](../../../../README.md).
 
 ## References
 
-- [`docs/security/process.md`](../../../../docs/security/process.md) — the end-to-end handling process.
-  Step 1 (report arrives) and Step 2 (triage) are what this skill
-  automates.
-- [`AGENTS.md`](../../../../AGENTS.md) — confidentiality, release managers,
-  CVSS rules, and security-team roster.
-- [`canned-responses.md`](../../../../<project-config>/canned-responses.md) — the canned
-  email bodies the skill uses for receipt-of-confirmation, invalid
-  reports, automated scans, etc.
-- [`security-issue-sync`](../issue-sync/SKILL.md) — the
-  follow-up skill that runs on the tracker this one creates.
+- [`docs/security/process.md`](../../../../docs/security/process.md) (this skill automates its Steps 1 and 2), [`AGENTS.md`](../../../../AGENTS.md),
+  [`canned-responses.md`](../../../../<project-config>/canned-responses.md) (every reply body), and [`security-issue-sync`](../issue-sync/SKILL.md), which runs next on the tracker this skill creates.
