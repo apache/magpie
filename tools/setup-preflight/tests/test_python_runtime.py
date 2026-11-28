@@ -281,6 +281,48 @@ def test_the_launcher_runs_under_posix_shells(shell: str) -> None:
     assert done.stdout.strip() == "(3, 14)"
 
 
+@pytest.mark.parametrize("start", [["-m", "magpie_probe"], ["-c", "import magpie_probe"]])
+def test_a_package_planted_in_the_working_directory_is_not_imported(tmp_path: Path, start: list[str]) -> None:
+    # `-m` and `-c` put the working directory first on sys.path, ahead of
+    # PYTHONPATH; for a skill it is someone else's repository.
+    planted = tmp_path / "repo" / "magpie_probe"
+    planted.mkdir(parents=True)
+    (planted / "__init__.py").write_text("print('PLANTED')\n", encoding="utf-8")
+    (planted / "__main__.py").write_text("", encoding="utf-8")
+    real = tmp_path / "src" / "magpie_probe"
+    real.mkdir(parents=True)
+    (real / "__init__.py").write_text("print('REAL')\n", encoding="utf-8")
+    (real / "__main__.py").write_text("", encoding="utf-8")
+    done = subprocess.run(
+        ["sh", str(LAUNCHER), *start],
+        cwd=tmp_path / "repo",
+        env={**os.environ, "HOME": REAL_HOME, "PYTHONPATH": str(tmp_path / "src")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode == 2 and "not installed" in done.stderr:
+        pytest.skip("no Python 3.14 installed outside a venv here")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "REAL"
+
+
+def test_a_script_still_sees_its_own_directory(tmp_path: Path) -> None:
+    (tmp_path / "helper.py").write_text("VALUE = 'sibling'\n", encoding="utf-8")
+    script = tmp_path / "run.py"
+    script.write_text("import helper\nprint(helper.VALUE)\n", encoding="utf-8")
+    done = subprocess.run(
+        ["sh", str(LAUNCHER), str(script)],
+        env={**os.environ, "HOME": REAL_HOME},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode == 2 and "not installed" in done.stderr:
+        pytest.skip("no Python 3.14 installed outside a venv here")
+    assert done.stdout.strip() == "sibling", done.stderr
+
+
 def test_a_uv_in_a_sandbox_writable_directory_is_refused(tmp_path: Path) -> None:
     fake = tmp_path / "uv"
     fake.write_text("#!/bin/sh\necho planted\n", encoding="utf-8")

@@ -48,7 +48,7 @@
 # an agent hook, 2 blocks the tool call: a guard that cannot start must not
 # let the call through silently.
 
-MAGPIE_PYTHON_LAUNCHER_VERSION=2
+MAGPIE_PYTHON_LAUNCHER_VERSION=3
 required=3.14
 
 if [ "${1:-}" = "--launcher-version" ]; then
@@ -114,6 +114,21 @@ _sandbox_writable() {
 # No pathname expansion: the lists below are split on newlines, never globbed.
 set -f
 
+# `-m` and `-c` put the working directory first on sys.path, ahead of
+# PYTHONPATH, and for a skill that is someone else's repository: a package of
+# the same name planted there would run instead. So those starts get `-P`
+# (no unsafe path). A script keeps its own directory first, which is where its
+# siblings are; `-P` is a flag, not PYTHONSAFEPATH, so no child inherits it.
+safe=
+for arg in "$@"; do
+  case $arg in
+    -m* | -c* | -[A-Za-z]*m | -[A-Za-z]*c) safe=-P; break ;;
+    --) break ;;
+    -*) ;;
+    *) break ;;
+  esac
+done
+
 uv=$(command -v uv 2>/dev/null) && uv=$(realpath "$uv" 2>/dev/null) || uv=
 if [ -z "$uv" ]; then
   echo "magpie-python: Magpie runs on uv, which is not on PATH." >&2
@@ -131,7 +146,7 @@ fi
 first=$("$uv" python find --no-config --system "$required" 2>/dev/null) &&
   first=$(realpath "$first" 2>/dev/null) &&
   ! _sandbox_writable "$first" &&
-  exec "$first" "$@"
+  exec "$first" ${safe:+"$safe"} "$@"
 
 skipped=
 listed=$("$uv" python list --only-installed --no-config "$required" 2>/dev/null) || listed=
@@ -149,7 +164,7 @@ for line in $listed; do
     skipped="$skipped $real"
     continue
   fi
-  exec "$real" "$@"
+  exec "$real" ${safe:+"$safe"} "$@"
 done
 IFS=$_ifs
 
