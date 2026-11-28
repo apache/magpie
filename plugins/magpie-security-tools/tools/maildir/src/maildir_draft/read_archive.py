@@ -36,8 +36,6 @@ air-gapped snapshots measured in tens of megabytes, not live mailboxes; an
 index would be a second thing to keep consistent for no gain.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import datetime as dt

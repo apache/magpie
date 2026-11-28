@@ -20,7 +20,7 @@ import json
 import urllib.error
 import urllib.request
 from email.message import Message
-from typing import Any
+from typing import Any, override
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -358,6 +358,7 @@ def test_map_patchset_to_pr_keeps_input_order_when_key_is_uncomparable() -> None
 
 def test_map_patchset_to_pr_propagates_unexpected_sort_errors() -> None:
     class ExplodingEmail(dict[object, object]):
+        @override
         def get(self, key: object, default: object = None) -> object:
             if key == "date":
                 raise RuntimeError("unexpected date failure")

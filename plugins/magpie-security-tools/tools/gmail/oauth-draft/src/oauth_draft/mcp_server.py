@@ -63,8 +63,6 @@ The server name ``gmail-plaintext`` makes the tool available to agents
 as ``mcp__gmail-plaintext__create_draft``.
 """
 
-from __future__ import annotations
-
 import contextlib
 import functools
 import os

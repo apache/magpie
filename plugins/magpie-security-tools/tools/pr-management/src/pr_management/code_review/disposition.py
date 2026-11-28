@@ -58,8 +58,6 @@ Conflicts never force `REQUEST_CHANGES`, but a `DIRTY` / `CONFLICTING` /
 still-`UNKNOWN` branch is always named in the body.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from typing import Any
 

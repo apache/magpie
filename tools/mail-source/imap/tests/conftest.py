@@ -21,8 +21,6 @@ No network, no real server: every operation test seeds RFC822 messages into
 UIDs are per-folder, mirroring real IMAP semantics.
 """
 
-from __future__ import annotations
-
 import email.message
 import email.policy
 from collections.abc import Iterable

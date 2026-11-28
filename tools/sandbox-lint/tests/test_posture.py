@@ -17,8 +17,6 @@
 
 """Tests for the harness-neutral posture check (sandbox_lint.posture)."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest

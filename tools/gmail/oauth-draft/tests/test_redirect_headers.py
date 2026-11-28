@@ -22,8 +22,6 @@ Bearer header with ``add_unredirected_header`` instead, which ``urllib``
 leaves off a redirected request.
 """
 
-from __future__ import annotations
-
 import http.client
 import io
 import urllib.request

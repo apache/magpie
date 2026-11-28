@@ -21,8 +21,6 @@ It runs outside the sandbox, so it must never execute an interpreter or a source
 tree that a sandboxed command could have written.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess

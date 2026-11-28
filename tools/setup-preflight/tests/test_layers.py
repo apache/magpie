@@ -23,8 +23,6 @@ agent-guard, privacy-llm checker, container-gateway, sandbox-lint,
 magpie-setup status).  Change them together.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import subprocess

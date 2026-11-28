@@ -17,12 +17,11 @@
 
 """When a first-run welcome guide is shown, which one, and what the answer records."""
 
-from __future__ import annotations
-
 import io
 import json
 from datetime import date
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -539,6 +538,7 @@ def test_without_a_manifest_the_stamp_is_the_checker_fingerprint(project: Path, 
 
 
 class Tty(io.StringIO):
+    @override
     def isatty(self) -> bool:
         return True
 

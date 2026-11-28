@@ -28,8 +28,6 @@ Hand-written answer keys below ``### Exercise answer keys``,
 ``### Self-check answer keys``, or ``### Summary`` are preserved.
 """
 
-from __future__ import annotations
-
 import argparse
 import re
 import sys

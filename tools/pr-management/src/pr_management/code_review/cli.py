@@ -23,8 +23,6 @@ read that is not saved yet, the result lists it under `needs` as
 printed `shlex.join`-built from validated values.
 """
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import hashlib

@@ -16,8 +16,6 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from __future__ import annotations
-
 import http.client
 import io
 import json
@@ -29,7 +27,7 @@ import urllib.request
 import urllib.response
 from email.message import Message
 from types import TracebackType
-from typing import Any
+from typing import Any, override
 
 import pytest
 
@@ -41,9 +39,11 @@ BASE = "https://forum.example.test"
 
 
 class FakeResponse(io.BytesIO):
+    @override
     def __enter__(self) -> FakeResponse:
         return self
 
+    @override
     def __exit__(
         self,
         exc_type: type[BaseException] | None,
@@ -810,6 +810,7 @@ def _serve_redirect(monkeypatch: pytest.MonkeyPatch, location: str) -> list[urll
         msg: str
 
     class FakeHTTPS(urllib.request.HTTPSHandler):
+        @override
         def https_open(self, req: urllib.request.Request) -> Any:
             requests.append(req)
             headers = Message()
@@ -825,6 +826,7 @@ def _serve_redirect(monkeypatch: pytest.MonkeyPatch, location: str) -> list[urll
             return response
 
     class BlockHTTP(urllib.request.HTTPHandler):
+        @override
         def http_open(self, req: urllib.request.Request) -> Any:
             pytest.fail("An HTTP redirect reached the transport")
 

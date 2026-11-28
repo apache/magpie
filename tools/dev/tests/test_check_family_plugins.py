@@ -24,8 +24,6 @@ matches the wiring, a tool symlink pointing somewhere else, or an engine path
 that does not resolve through it. Each is silent at runtime — a guard that is
 not there does not raise, it just stops denying."""
 
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import json

@@ -29,8 +29,6 @@ write: it keeps an agent honest the way CI does, it is not a proof against
 one set on forging it.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json

@@ -22,8 +22,6 @@ next relevant files, not enough to replace direct verification. It is
 stdlib-only so the loop can run it cheaply through ``uv``.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

@@ -22,8 +22,7 @@ and returns canned JIRA API responses, then invoke bridge.groovy via
 subprocess against it.  Requires ``groovy`` on PATH.
 """
 
-from __future__ import annotations
-
+from typing import override
 import json
 import os
 import shutil
@@ -101,6 +100,7 @@ class _JiraHandler(BaseHTTPRequestHandler):
     def do_PUT(self) -> None:
         self._handle("PUT")
 
+    @override
     def log_message(self, format: str, *args: Any) -> None:
         pass  # suppress console noise
 

@@ -16,8 +16,6 @@
 # under the License.
 """The package imports and carries a version; nothing else yet."""
 
-from __future__ import annotations
-
 import container_gateway
 
 

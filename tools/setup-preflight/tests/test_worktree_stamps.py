@@ -17,8 +17,6 @@
 
 """A linked worktree inherits its main checkout's records and writes only its own."""
 
-from __future__ import annotations
-
 import json
 import os
 from datetime import date

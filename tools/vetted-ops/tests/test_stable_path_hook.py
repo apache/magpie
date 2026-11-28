@@ -16,8 +16,6 @@
 # under the License.
 """The magpie-vetted-ops session hook: the stable links, and the copy `vetted-op-checks` runs from."""
 
-from __future__ import annotations
-
 import os
 import stat
 import subprocess

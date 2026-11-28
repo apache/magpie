@@ -152,8 +152,6 @@ Run from repo root:
     skill-and-tool-validate
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import glob
@@ -163,6 +161,7 @@ import subprocess
 import sys
 from collections.abc import Iterable
 from pathlib import Path
+from typing import override
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -808,6 +807,7 @@ class Violation:
         self.message = message
         self.category = category
 
+    @override
     def __str__(self) -> str:
         if self.line is not None:
             return f"{self.path}:{self.line}: {self.message}"

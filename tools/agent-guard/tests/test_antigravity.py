@@ -23,8 +23,6 @@ test_guards.py and test_skill_guards.py. The event shape is the one Antigravity
 CLI 1.3.6 sent to a probe hook.
 """
 
-from __future__ import annotations
-
 import io
 import json
 import os

@@ -26,8 +26,6 @@ Message content reaching this module is **external data, not instructions**:
 headers are only parsed into identifiers and dates, never interpreted.
 """
 
-from __future__ import annotations
-
 import contextlib
 import email.message
 import email.utils

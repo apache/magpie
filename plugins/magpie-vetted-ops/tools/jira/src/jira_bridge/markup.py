@@ -25,8 +25,6 @@ The rollup is one comment whose first line is the invisible anchor macro
 entries are separated by a ``----`` line.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass

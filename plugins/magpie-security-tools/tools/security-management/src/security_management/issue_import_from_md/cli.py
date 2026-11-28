@@ -21,8 +21,6 @@ file is read by path, and parsed values travel back to the tool only inside
 `--input` files the agent wrote with its Write tool.
 """
 
-from __future__ import annotations
-
 import argparse
 from pathlib import Path
 from typing import Any

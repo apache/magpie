@@ -58,8 +58,6 @@ the family plugins + symlinks + marketplace entries from the frontmatter. A
 release bump therefore has one edit point: `pyproject.toml`, then `--fix`.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

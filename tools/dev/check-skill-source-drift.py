@@ -67,8 +67,6 @@ Usage:
 Set ``GITHUB_TOKEN`` (or ``GH_TOKEN``) to raise the API rate limit.
 """
 
-from __future__ import annotations
-
 import argparse
 import base64
 import json

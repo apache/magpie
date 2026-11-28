@@ -15,8 +15,6 @@ batched grader call was made per case regardless of how many prose-field
 mismatches it contained.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

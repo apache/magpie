@@ -39,8 +39,6 @@ otherwise run code on every pre-flight.  Any git failure, or a tree that is not
 a git checkout, reports nothing.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 import subprocess
@@ -83,7 +81,7 @@ def _git(root: Path, *args: str) -> str | None:
             timeout=10,
             check=False,
         )
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return None
     return done.stdout if done.returncode == 0 else None
 

@@ -22,8 +22,6 @@ never ran, and the redirection's own exit code of 1 was read as "agent
 reachable, no identities": a pass for an agent the probe never asked.
 """
 
-from __future__ import annotations
-
 import os
 import socket
 import stat
@@ -32,12 +30,14 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import override
 
 PROBE = Path(__file__).resolve().parents[1] / "scripts" / "probe-1-ssh-agent.sh"
 OLD_OUTPUT = Path("/tmp/ssh-add.out")
 
 
 class ProbeOneSshAgent(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)

@@ -36,8 +36,6 @@ Usage:
     bump-dev-version.py --stamp 202609151058 # stamp with a given value
 """
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import re

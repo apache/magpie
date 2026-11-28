@@ -17,8 +17,6 @@
 
 """Provider-agnostic typed decision tool contract (Choice, Score, Noul)."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from typed_decision.exceptions import TypedDecisionUnavailable

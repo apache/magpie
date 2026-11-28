@@ -24,8 +24,6 @@ inputs and expected output. Step 1 cases 4 (injection in the body) and 5
 pinned here too.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

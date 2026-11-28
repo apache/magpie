@@ -39,8 +39,6 @@ trunk) and a unified diff of that layer alone (``gh pr diff <N>`` or
 ``git diff <below>...<head>``). The script is standard library only.
 """
 
-from __future__ import annotations
-
 import argparse
 import fnmatch
 import hashlib

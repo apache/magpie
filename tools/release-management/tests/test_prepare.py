@@ -23,8 +23,6 @@ and 2) and `step-14-post` (cases 1 and 2) live here, named after each former
 case, with the same scenario and the same assertions.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

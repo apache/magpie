@@ -18,8 +18,6 @@
 
 """Audit Apache GitHub Actions workflows for obsolete runners and macOS arch mismatches."""
 
-from __future__ import annotations
-
 import argparse
 import csv
 import json

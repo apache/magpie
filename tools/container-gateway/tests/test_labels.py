@@ -16,8 +16,6 @@
 # under the License.
 """Project identity: the slug, the label, and filter merging."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

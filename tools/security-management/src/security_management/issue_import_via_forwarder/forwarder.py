@@ -25,8 +25,6 @@ tokens are just text. Extracting the credit line, and saying which
 milestone a sync draft is, stay the model's.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from email.errors import HeaderParseError

@@ -9,8 +9,6 @@ it before anything is written. With no reports present the default
 descriptor applies.
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from pathlib import Path

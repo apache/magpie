@@ -17,8 +17,6 @@
 
 """The per-item failure budget (docs/batch-failure-budget.md) in pr-stale-sweep."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

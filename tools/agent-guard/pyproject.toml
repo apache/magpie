@@ -24,7 +24,7 @@ name = "agent-guard"
 version = "0.1.0"
 description = "Deterministic Claude Code PreToolUse guard dispatcher: blocks gh/git commands that would ping maintainers, carry a Co-Authored-By trailer, mark-ready prematurely, leak security language publicly, or empty a PR via force-push."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 # stdlib-only on purpose — the hook fires on every Bash call and is invoked as
 # `python3 src/agent_guard/__init__.py`, never via `uv run`, so it must not need
@@ -39,10 +39,6 @@ packages = ["src/agent_guard"]
 
 [tool.ruff]
 extend = "../dev/shared/ruff.toml"
-# Still run by a bare `python3` (a hook, a skill step, or code such a run
-# imports), whatever the machine has, so it keeps the 3.11 floor until those
-# invocations move to 3.14.
-target-version = "py311"
 src = ["src", "tests"]
 # guards.d holds duck-typed `guard(ctx)` plugin files (a drop-dir, not part of
 # the typed package). They are exercised by the discovery tests, not linted as

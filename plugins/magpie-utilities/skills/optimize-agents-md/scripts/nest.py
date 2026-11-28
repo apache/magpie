@@ -17,7 +17,7 @@
 # under the License.
 #
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.14"
 # dependencies = []
 # ///
 """Find subtree-only sections of an AGENTS.md and move them into nested files.
@@ -44,8 +44,6 @@ subdirectory: the candidates for a nested ``<dir>/AGENTS.md``. Read-only.
 the proposal. Prove the move afterwards with ``rule_inventory.py --also
 DIR/AGENTS.md``.
 """
-
-from __future__ import annotations
 
 import argparse
 import json
@@ -193,7 +191,7 @@ def inbound_links(file: Path, anchor: str) -> list[str]:
             try:
                 if pattern.search(path.read_text(encoding="utf-8")):
                     hits.append(str(path.relative_to(root)))
-            except (OSError, UnicodeDecodeError):
+            except OSError, UnicodeDecodeError:
                 continue
     return hits
 

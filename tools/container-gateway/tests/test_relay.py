@@ -25,15 +25,13 @@ sandbox refuses ``bind()`` on a unix-domain path, and ``serve_unix`` (the
 only piece that binds) gets its own smoke test below.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import json
 import tempfile
 from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 import pytest
 
@@ -44,10 +42,8 @@ from container_gateway.relay import Relay, _rewrite_name, serve_unix
 
 from .fakebackend import FakeBackend, socket_pair
 
-_T = TypeVar("_T")
 
-
-def run(coro: Coroutine[Any, Any, _T]) -> _T:
+def run[T](coro: Coroutine[Any, Any, T]) -> T:
     """Drive a coroutine to completion without pytest-asyncio."""
     return asyncio.run(coro)
 

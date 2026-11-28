@@ -29,8 +29,6 @@ authored screenshot and silent drift from its source, so it is tested by
 actually mutating a rendered file rather than by asserting on a mock.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import os
 import subprocess

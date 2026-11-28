@@ -22,8 +22,6 @@ release manager) saved from a check's own run: a tool's JSON, RAT's report,
 the Nexus probe output.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from datetime import UTC, datetime

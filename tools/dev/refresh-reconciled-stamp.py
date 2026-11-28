@@ -42,8 +42,6 @@ Usage:
     refresh-reconciled-stamp.py --check    # exit 1 if a rewrite would change it
 """
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import re

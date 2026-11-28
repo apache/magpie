@@ -34,8 +34,6 @@ The `permission` value in `opencode.json` is either:
 Pure data + classification — no I/O. The CLI layer reads the file and renders.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 

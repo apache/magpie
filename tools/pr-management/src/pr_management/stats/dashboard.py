@@ -38,8 +38,6 @@ is the entry point. The JSON sidecar contract is preserved so existing
 reference.py consumers don't break.
 """
 
-from __future__ import annotations
-
 import argparse
 import html
 import json

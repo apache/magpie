@@ -26,8 +26,6 @@ step falls back to a pasted command. Magpie's own policy is checked the same
 way for the callers it declares.
 """
 
-from __future__ import annotations
-
 import re
 import tomllib
 from pathlib import Path

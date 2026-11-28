@@ -26,8 +26,6 @@ rules `generate-labeler-config.py` renders it from, and prints
 the limit. It prints nothing otherwise, and never touches the network.
 """
 
-from __future__ import annotations
-
 import argparse
 import importlib.util
 import re

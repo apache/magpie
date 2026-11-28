@@ -33,8 +33,6 @@ Privacy posture (RFC-AI-0004 Principle 6):
   fabricated answer.
 """
 
-from __future__ import annotations
-
 import json
 import math
 import os
@@ -44,7 +42,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, override
 
 from checker.check import _LOCAL_HOSTS
 
@@ -70,6 +68,7 @@ _FENCED_JSON_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.IGNORECASE | 
 class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Reject redirects so a loopback request cannot be bounced to another host."""
 
+    @override
     def redirect_request(
         self,
         req: urllib.request.Request,
@@ -273,6 +272,7 @@ class LocalProvider(DecisionProvider):
         _require_https(self._endpoint)
 
     @property
+    @override
     def name(self) -> str:
         return "local"
 
@@ -405,6 +405,7 @@ class LocalProvider(DecisionProvider):
         resp = self._execute_request(payload)
         return _extract_decision_object(resp)
 
+    @override
     def choice(self, prompt: str, options: list[str]) -> dict[str, Any]:
         """Select a single option label from candidate options.
 
@@ -440,6 +441,7 @@ class LocalProvider(DecisionProvider):
         except Exception as exc:
             raise TypedDecisionUnavailable(f"Malformed response from local model endpoint: {exc}") from exc
 
+    @override
     def score(
         self,
         prompt: str,
@@ -473,6 +475,7 @@ class LocalProvider(DecisionProvider):
         except Exception as exc:
             raise TypedDecisionUnavailable(f"Malformed response from local model endpoint: {exc}") from exc
 
+    @override
     def noul(self, prompt: str) -> dict[str, Any]:
         """Evaluate null/binary decision probability.
 

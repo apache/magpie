@@ -17,8 +17,6 @@
 
 """The two orderings a string comparison gets wrong, in both directions."""
 
-from __future__ import annotations
-
 import pytest
 
 from setup_preflight.version import InvalidVersion, below, compare, parse

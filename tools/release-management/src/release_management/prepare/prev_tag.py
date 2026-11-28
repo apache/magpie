@@ -35,8 +35,6 @@ which exits 2 on bad input. `train_of` / `covers` reuse the same train
 matching for the Step 0 check that `release-trains.md` covers `<version>`.
 """
 
-from __future__ import annotations
-
 import re
 from typing import Any
 

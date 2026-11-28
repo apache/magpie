@@ -77,8 +77,6 @@ ever ``allow`` (see the design note
 docs/designs/2026-11-26-vetted-ops-batch-tracker-writes.md).
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import hashlib

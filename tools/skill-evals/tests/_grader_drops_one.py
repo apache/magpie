@@ -17,8 +17,6 @@ asked about. Call state is kept in the file named by
 ``GRADER_DROP_STATE_FILE``.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

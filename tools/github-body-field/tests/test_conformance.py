@@ -22,8 +22,6 @@ call and the call's outcome into the case's ``expect`` shape. See
 tools/body-field-contract/contract.md, "Conformance suite".
 """
 
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import json

@@ -23,8 +23,6 @@ A policy is therefore acted on only when it is byte-for-byte a file the user
 copied into `config.approved_dir()`, which no sandboxed command can write.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

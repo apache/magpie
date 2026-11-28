@@ -35,8 +35,6 @@ configured `bot_logins` entry. A tracker named explicitly is classified for
 the recap's context but never skipped, and `--no-preflight` dispatches all.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from itertools import batched

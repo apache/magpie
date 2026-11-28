@@ -10,8 +10,6 @@
 #   http://www.apache.org/licenses/LICENSE-2.0
 """Mock judge grader: returns holds=false for every ``Property: <key>`` in stdin."""
 
-from __future__ import annotations
-
 import json
 import re
 import sys

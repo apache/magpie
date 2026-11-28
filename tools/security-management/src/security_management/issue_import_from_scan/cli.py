@@ -22,8 +22,6 @@ and reaches a command only in files the agent wrote with its Write tool.
 nothing else: no reproducer, build file or patch from it is ever run.
 """
 
-from __future__ import annotations
-
 import argparse
 from pathlib import Path
 from typing import Any

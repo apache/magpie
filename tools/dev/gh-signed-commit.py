@@ -37,8 +37,6 @@ back from the remote and sent as `expectedHeadOid`, so a concurrent push
 makes the mutation fail rather than silently clobber.
 """
 
-from __future__ import annotations
-
 import argparse
 import base64
 import json

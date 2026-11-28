@@ -50,8 +50,6 @@ Run as the `symlink-lint` / `symlink-lint-archive` prek hooks, or directly:
 Exit 0 if clean, 1 otherwise (offenders on stderr).
 """
 
-from __future__ import annotations
-
 import os
 import subprocess
 import sys
@@ -129,7 +127,7 @@ def find_cyclic_symlinks(root: Path, prune: frozenset[str] = PRUNE_DIR_NAMES) ->
                 continue
             try:
                 target = link.resolve(strict=True)
-            except (OSError, RuntimeError):
+            except OSError, RuntimeError:
                 continue  # dangling / unresolvable -> out of scope
             link_dir = link.parent.resolve()
             if target == link_dir or target in link_dir.parents:

@@ -27,8 +27,6 @@ The paths come from ``git ls-files`` filtered by the workspace members, so a
 new member, or a new layout inside an existing one, cannot slip past silently.
 """
 
-from __future__ import annotations
-
 import re
 import subprocess
 import tomllib

@@ -33,8 +33,6 @@ user's personal config layer (see `layers.py`) and run with bare `python3`,
 so it cannot depend on anything outside the standard library.
 """
 
-from __future__ import annotations
-
 import re
 
 _VERSION_RE = re.compile(

@@ -23,8 +23,6 @@ JSON contract. Nothing here runs `svn`, `gh`, `aws` or `git`, and nothing
 applies a label: the release manager runs every command (Golden rule 1).
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from typing import Any

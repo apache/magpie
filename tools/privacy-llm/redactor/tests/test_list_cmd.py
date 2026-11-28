@@ -16,8 +16,6 @@
 # under the License.
 """Tests for ``redactor.list_cmd`` — the ``pii-list`` CLI."""
 
-from __future__ import annotations
-
 import io
 import json
 import pathlib

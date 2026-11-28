@@ -23,8 +23,6 @@ gate still green, the branch still not conflicting. It prints the exact
 `gh pr review` command; the maintainer confirms and the agent runs it.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import os

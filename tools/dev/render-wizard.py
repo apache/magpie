@@ -49,8 +49,6 @@ Run from the repo root:
     magpie-python tools/dev/render-wizard.py --check   # fail on drift
 """
 
-from __future__ import annotations
-
 import argparse
 import importlib.util
 import sys

@@ -21,8 +21,6 @@ LLM-bound surface. The command exists so the user can answer
 "what mapped to what" without inspecting the JSON file by hand.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys

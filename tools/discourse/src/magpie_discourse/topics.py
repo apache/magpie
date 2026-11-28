@@ -18,8 +18,6 @@
 
 """Read-only topic fetch, normalised to the mail-archive ``thread_data`` shape."""
 
-from __future__ import annotations
-
 import re
 from itertools import batched
 from typing import Any

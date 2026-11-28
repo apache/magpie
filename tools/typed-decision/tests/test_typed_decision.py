@@ -17,8 +17,6 @@
 
 """Unit tests for the typed-decision tool contract, Jev provider, and privacy gate."""
 
-from __future__ import annotations
-
 import io
 import json
 import pathlib

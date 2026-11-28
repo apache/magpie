@@ -41,13 +41,12 @@ Run from repo root::
         pilot-report-validate docs/pilot-report-template.md
 """
 
-from __future__ import annotations
-
 import argparse
 import datetime
 import re
 import sys
 from pathlib import Path
+from typing import override
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -92,6 +91,7 @@ class Violation:
         self.line = line
         self.message = message
 
+    @override
     def __str__(self) -> str:
         if self.line is not None:
             return f"{self.path}:{self.line}: {self.message}"

@@ -28,8 +28,6 @@ skills use to this absolute path before the rules see it
 (`hooks/codex-expand-stable-path.py`).
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import shlex

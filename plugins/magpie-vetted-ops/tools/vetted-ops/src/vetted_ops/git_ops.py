@@ -90,8 +90,6 @@ What makes running git outside the sandbox safe here, beyond the closed shapes:
   the previous commit is printed and stays in the reflog.
 """
 
-from __future__ import annotations
-
 import argparse
 import dataclasses
 import fnmatch

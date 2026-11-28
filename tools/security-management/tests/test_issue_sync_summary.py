@@ -16,8 +16,6 @@
 # under the License.
 """`issue-sync nudge-summary` and the `summary:` clause of `parse-bulk-reply`."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

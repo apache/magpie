@@ -16,8 +16,6 @@
 # under the License.
 """The magpie-security-tools session hook: a writable framework copy per version."""
 
-from __future__ import annotations
-
 import os
 import stat
 import subprocess

@@ -39,8 +39,6 @@ Moved from ``archive-sweep/scripts/retention.py``; it now runs as
 ``release-management archive-sweep retention``.
 """
 
-from __future__ import annotations
-
 import re
 from typing import Any
 

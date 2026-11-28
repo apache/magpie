@@ -76,8 +76,6 @@ Usage:
         evals/security-issue-import/step-2a-semantic-sweep/fixtures/
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -1642,12 +1640,12 @@ def _resolve_journal(args: argparse.Namespace) -> tuple[Path, Path, str] | None:
         journal = args.journal
         try:
             root = find_repo_root(journal.parent if journal.parent.exists() else Path.cwd())
-        except (FileNotFoundError, RuntimeError):
+        except FileNotFoundError, RuntimeError:
             root = Path.cwd()
         return journal, root, journal.parent.name
     try:
         root = find_repo_root(args.path)
-    except (FileNotFoundError, RuntimeError):
+    except FileNotFoundError, RuntimeError:
         return None
     evals_root = run_journal.evals_root_for(args.path, root)
     if evals_root is None:

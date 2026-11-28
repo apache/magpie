@@ -22,8 +22,6 @@ A probe is `<cli> --version`, which makes no model call. So `detect` cannot know
 whether a CLI is logged in; `run` reports that when the CLI fails for auth.
 """
 
-from __future__ import annotations
-
 import shutil
 import subprocess
 from collections.abc import Mapping

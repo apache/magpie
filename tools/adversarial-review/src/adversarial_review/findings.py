@@ -26,8 +26,6 @@ and does not cost the reviewer's other findings. A reply with no findings
 object at all is an error for that reviewer; the runner keeps its raw text.
 """
 
-from __future__ import annotations
-
 import contextlib
 import json
 import os

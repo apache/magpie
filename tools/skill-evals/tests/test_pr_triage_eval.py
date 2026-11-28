@@ -17,13 +17,11 @@
 
 """Unit tests for pr_triage_eval evaluation harness."""
 
-from __future__ import annotations
-
 import json
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 # Ensure skill-evals/src and typed-decision/src are importable
 _cur = Path(__file__).resolve()
@@ -94,9 +92,11 @@ class StubDecisionProvider(DecisionProvider):
         self.call_count = 0
 
     @property
+    @override
     def name(self) -> str:
         return "stub-test-provider"
 
+    @override
     def choice(self, prompt: str, options: list[str]) -> dict[str, Any]:
         self.call_count += 1
 
@@ -117,6 +117,7 @@ class StubDecisionProvider(DecisionProvider):
         label = "passing" if "passing" in options else options[0]
         return {"label": label, "confidence": self.default_confidence}
 
+    @override
     def score(
         self,
         prompt: str,
@@ -124,6 +125,7 @@ class StubDecisionProvider(DecisionProvider):
     ) -> dict[str, Any]:
         return {"value": 1.0, "confidence": self.default_confidence}
 
+    @override
     def noul(self, prompt: str) -> dict[str, Any]:
         return {"probability": 0.5}
 
@@ -132,12 +134,15 @@ class FailingStubProvider(DecisionProvider):
     """Test double provider that simulates mid-run API failures."""
 
     @property
+    @override
     def name(self) -> str:
         return "failing-stub-provider"
 
+    @override
     def choice(self, prompt: str, options: list[str]) -> dict[str, Any]:
         raise TypedDecisionUnavailable("Simulated endpoint timeout")
 
+    @override
     def score(
         self,
         prompt: str,
@@ -145,6 +150,7 @@ class FailingStubProvider(DecisionProvider):
     ) -> dict[str, Any]:
         raise TypedDecisionUnavailable("Simulated endpoint timeout")
 
+    @override
     def noul(self, prompt: str) -> dict[str, Any]:
         raise TypedDecisionUnavailable("Simulated endpoint timeout")
 
@@ -353,12 +359,15 @@ def test_evaluate_dataset_handles_mid_run_provider_failure() -> None:
 def test_evaluate_dataset_does_not_mask_harness_bug() -> None:
     class BuggyProvider(DecisionProvider):
         @property
+        @override
         def name(self) -> str:
             return "buggy-provider"
 
+        @override
         def choice(self, prompt: str, options: list[str]) -> dict[str, Any]:
             raise TypeError("Harness type mismatch")
 
+        @override
         def score(
             self,
             prompt: str,
@@ -366,6 +375,7 @@ def test_evaluate_dataset_does_not_mask_harness_bug() -> None:
         ) -> dict[str, Any]:
             return {}
 
+        @override
         def noul(self, prompt: str) -> dict[str, Any]:
             return {}
 

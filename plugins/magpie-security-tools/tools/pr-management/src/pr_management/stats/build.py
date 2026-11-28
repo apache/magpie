@@ -36,8 +36,6 @@ CODEOWNERS is read from the adopter checkout (`.github/CODEOWNERS`,
 `CODEOWNERS`, `docs/CODEOWNERS`, first match wins).
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import re

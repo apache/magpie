@@ -52,8 +52,6 @@ rollup and body-field procedures, whose runner refuses any ``gh`` call outside
 cannot verify TLS) while its writes keep their confirmation.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

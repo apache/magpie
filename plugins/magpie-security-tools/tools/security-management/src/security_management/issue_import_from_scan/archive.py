@@ -34,8 +34,6 @@ runs, builds or applies anything from it.
 - `discard_archive` deletes such a folder, and only such a folder.
 """
 
-from __future__ import annotations
-
 import lzma
 import os
 import re

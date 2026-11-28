@@ -24,8 +24,6 @@ images, third-party licence categories, missing / mis-applied headers and the
 header-tool exclusion that masks one.
 """
 
-from __future__ import annotations
-
 import fnmatch
 import re
 from pathlib import Path

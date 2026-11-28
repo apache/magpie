@@ -16,8 +16,6 @@
 # under the License.
 """``create_draft`` tests — drafts only, never sends; threading headers per the shared rule."""
 
-from __future__ import annotations
-
 import email
 
 import pytest

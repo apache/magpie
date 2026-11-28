@@ -26,8 +26,6 @@ their report (else `--retriage`). The recap always says label flips and board
 moves are `security-issue-sync`'s, never this skill's.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 

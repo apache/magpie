@@ -23,8 +23,6 @@ Every value is attacker-controlled text: it is returned as data, never
 interpreted, and a directive in a title is just part of the title.
 """
 
-from __future__ import annotations
-
 import re
 from typing import Any
 

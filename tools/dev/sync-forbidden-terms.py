@@ -11,8 +11,6 @@ Usage:
     python tools/dev/sync-forbidden-terms.py --check  # Fail if drifted
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys

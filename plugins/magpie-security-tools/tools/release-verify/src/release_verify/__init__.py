@@ -50,8 +50,6 @@ the user's keyring is never touched, nothing is signed, and nothing
 touches the network: every input is a local file. Stdlib only.
 """
 
-from __future__ import annotations
-
 import argparse
 import configparser
 import contextlib
@@ -219,7 +217,7 @@ def _read_public_keys(source: str) -> bytes:
 
 
 @contextlib.contextmanager
-def _gnupghome() -> Generator[Path, None, None]:
+def _gnupghome() -> Generator[Path]:
     """A throwaway GNUPGHOME: public keys only, no agent, no keyboxd, no network."""
     home = Path(tempfile.mkdtemp(prefix="rv-gpg-"))
     try:

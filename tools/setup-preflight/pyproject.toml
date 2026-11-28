@@ -24,7 +24,7 @@ name = "setup-preflight"
 version = "0.1.0"
 description = "Deterministic setup pre-flight: resolve a project's Magpie configuration state and one skill's fingerprint into a machine-readable verdict."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 # stdlib-only — JSON parsing and deep-diff are built into Python.
 dependencies = []
@@ -41,10 +41,6 @@ packages = ["src/setup_preflight"]
 
 [tool.ruff]
 extend = "../dev/shared/ruff.toml"
-# Still run by a bare `python3` (a hook, a skill step, or code such a run
-# imports), whatever the machine has, so it keeps the 3.11 floor until those
-# invocations move to 3.14.
-target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint.per-file-ignores]

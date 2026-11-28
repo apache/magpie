@@ -23,8 +23,6 @@ The review is advisory. ``run`` exits 0 whenever it completes, whatever each
 reviewer's status; 2 means the invocation itself was wrong.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import json

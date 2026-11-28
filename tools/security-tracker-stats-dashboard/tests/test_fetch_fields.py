@@ -26,8 +26,6 @@ after its first fetch keeps stale event history for good. The dashboard then
 reports lifecycle bands that silently disagree with the tracker.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import pathlib
 import re

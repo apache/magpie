@@ -25,8 +25,6 @@ module a prior test imported first is already cached in ``sys.modules``, so
 the failure mode a circular import produces never surfaces there.
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 

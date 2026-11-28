@@ -23,8 +23,6 @@ unchanged head. Writes are atomic (temp file, fsync, rename): a half-written
 cache would block the rest of the session.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import os

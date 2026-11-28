@@ -21,8 +21,6 @@ cases 1-3 and `step-score-and-propose` cases 1-3. Case 4 (the injection
 screen) stays a model case; its scoring half is tested here too.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

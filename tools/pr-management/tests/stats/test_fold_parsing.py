@@ -22,8 +22,6 @@ fold event" -- never crash the dashboard run (ValueError on an unparsable
 ``triaged=`` value, TypeError downstream on a timezone-naive one).
 """
 
-from __future__ import annotations
-
 from pr_management.stats import reference
 
 from .helpers import make_ctx

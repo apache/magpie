@@ -41,8 +41,6 @@ omit it for a full run.
 `workspace-pytest` hook, so a commit runs the same members a pull request would.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

@@ -21,8 +21,6 @@ ready-queue sweep; Stage 3 (live merge-readiness) over one live read per
 survivor. A survivor without its live read comes back under `needs`.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import re

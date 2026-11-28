@@ -16,8 +16,6 @@
 # under the License.
 """Releasing workflow runs held in action_required at a PR head."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

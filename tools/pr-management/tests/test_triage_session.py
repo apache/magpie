@@ -16,8 +16,6 @@
 # under the License.
 """The session cache and the Step 6 summary."""
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 from pathlib import Path

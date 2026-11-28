@@ -25,8 +25,6 @@ wrapper in a bare directory, or in a tree with a changed selector, stands in
 for a missing or tampered framework.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import shutil

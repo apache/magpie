@@ -18,8 +18,6 @@
 
 """Shared Discourse client configuration and HTTP helpers."""
 
-from __future__ import annotations
-
 import http.client
 import json
 import os
@@ -29,7 +27,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, override
 
 DEFAULT_TIMEOUT_SECONDS = 30
 
@@ -68,6 +66,7 @@ class SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
                 "Discourse request is outside the configured forum; refusing to forward credentials"
             )
 
+    @override
     def redirect_request(
         self,
         req: urllib.request.Request,
