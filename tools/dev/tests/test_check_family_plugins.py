@@ -28,7 +28,6 @@ import importlib
 import importlib.util
 import json
 import os
-import pathlib
 import re
 import subprocess
 import sys
@@ -440,7 +439,7 @@ def test_the_family_plugin_owns_its_skills_and_the_flat_tree_mirrors_them(tree, 
 
     mirror = REPO_ROOT / "skills" / "security-issue-triage"
     assert mirror.is_symlink()
-    assert mirror.readlink() == pathlib.Path("../plugins/magpie-security/skills/issue-triage")
+    assert mirror.readlink() == Path("../plugins/magpie-security/skills/issue-triage")
     assert (mirror / "SKILL.md").is_file()
 
 

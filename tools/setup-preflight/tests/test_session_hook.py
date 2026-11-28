@@ -270,7 +270,6 @@ def test_bash_env_never_runs(project: Path, tmp_path: Path) -> None:
 def test_a_skipped_preflight_still_reports_the_stale_uv_grant(project: Path, tmp_path: Path) -> None:
     """Without a trusted Python the ~/.local/share/uv cleanup cannot run; the hook
     must say the grant is still there rather than drop the warning silently."""
-    import json
 
     if _chosen_python(project, tmp_path):
         pytest.skip("a trusted Python runs here, and the pre-flight removes the grant itself")
@@ -309,7 +308,6 @@ def test_a_skipped_preflight_still_reports_the_stale_uv_grant(project: Path, tmp
 
 def _skipped_preflight(project: Path, tmp_path: Path, extra: dict[str, object]) -> str:
     """Run the hook where no trusted Python exists (skipped elsewhere), with <extra> settings."""
-    import json
 
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
@@ -349,7 +347,6 @@ def test_a_read_grant_on_the_uv_dir_is_not_a_stale_write(project: Path, tmp_path
 
 @pytest.mark.parametrize("grant", ["~", "~/.local", "~/.local/share/uv/python", "~/.local/./share//uv"])
 def test_a_covering_or_nested_write_grant_is_reported(project: Path, tmp_path: Path, grant: str) -> None:
-    import json
 
     out = _skipped_preflight(project, tmp_path, {"allowWrite": [grant]})
     message = json.loads(out)["systemMessage"]
@@ -407,7 +404,6 @@ def test_only_a_root_owned_interpreter_is_ever_run(project: Path, tmp_path: Path
 
 def test_settings_the_fallback_cannot_read_are_reported_as_unchecked(project: Path, tmp_path: Path) -> None:
     """A settings file that cannot be parsed leaves the grant unknown: say so, never guess."""
-    import json
 
     if _chosen_python(project, tmp_path):
         pytest.skip("a trusted Python runs here, and the pre-flight reads the settings itself")
