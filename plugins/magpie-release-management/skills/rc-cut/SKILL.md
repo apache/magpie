@@ -167,9 +167,9 @@ The RM's key agent handles passphrase prompting when they run the command.
 
 **Golden rule 3 — SHA-512 or SHA-256; MD5 and SHA-1 never.**
 The digest set comes from `<project-config>/release-build.md` (at least one of `sha512` and `sha256` is required; the other is optional).
+MD5 and SHA-1 are deprecated per
 [release-distribution § sigs-and-sums](https://infra.apache.org/release-distribution.html#sigs-and-sums)
-says a new release SHOULD NOT supply MD5 or SHA-1 because they are deprecated; Magpie goes further and never emits them,
-even if configured: Step 0's `release-config preflight` blocks on them and the render refuses them; surface the violation.
+and never emitted: Step 0's `release-config preflight` blocks on them and the render refuses them; surface the violation.
 
 **Golden rule 4 — every state-changing action is a proposal.**
 The planning-issue comment that records the RC artefact list is proposed and requires explicit RM confirmation before it is posted.

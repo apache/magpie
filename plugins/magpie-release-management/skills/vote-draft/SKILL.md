@@ -173,7 +173,7 @@ The `[VOTE]` body is a paste-ready block.
 The skill calls no send-mail capability, MCP endpoint, or CLI that posts to mailing lists.
 
 **Golden rule 3 — never shorten the vote window below the floor.**
-[release-policy.html § release approval](https://www.apache.org/legal/release-policy.html#release-approval) says release votes SHOULD remain open for at least 72 hours, and allows a shorter window only for an expedited release; this skill treats 72 hours as its floor unless `--expedited` is passed.
+Votes SHOULD be 72+ hours per [release-policy.html § release approval](https://www.apache.org/legal/release-policy.html#release-approval).
 `vote_window_hours` in `<project-config>/release-management-config.md` may raise the floor (e.g. `120`) but never lowers it.
 If the configured value is below 72 and no `--expedited` flag is present, the skill refuses and explains why.
 
@@ -238,7 +238,7 @@ uv run --project <framework>/tools/release-config release-config preflight \
   > <scratch>/vote-draft-preflight.json
 ```
 
-It covers the RC identifier format, the required config keys and the skill's 72-hour vote-window floor.
+It covers the RC identifier format, the required config keys and the 72-hour vote-window floor.
 
 Then read what the tool cannot see:
 
