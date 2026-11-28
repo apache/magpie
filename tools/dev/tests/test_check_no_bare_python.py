@@ -18,6 +18,7 @@
 
 import importlib.util
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -82,6 +83,15 @@ def test_other_uv_run_starts_are_accepted_only_in_ci() -> None:
 def test_uvx_running_python_is_reported(line: str) -> None:
     # uvx runs an ephemeral venv out of uv's cache, which the sandbox can write.
     assert any("uv's sandbox-writable cache" in found for found in mod.findings_in("doc.md", line))
+
+
+@pytest.mark.parametrize("unit", ["-- ", "--- ", "-- -", " -- --"])
+def test_a_run_of_dashes_after_uvx_is_matched_in_linear_time(unit: str) -> None:
+    # CodeQL's ReDoS check: an option pattern that can split one token two
+    # ways backtracks exponentially when the match finally fails.
+    started = time.perf_counter()
+    assert mod.UVX_PYTHON.search("uvx " + unit * 40 + "x") is None
+    assert time.perf_counter() - started < 1
 
 
 def test_uvx_running_a_tool_is_not() -> None:

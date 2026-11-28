@@ -64,8 +64,11 @@ BARE = re.compile(
 INIT_PATH = re.compile(
     r"""(?:\bpython[\w.@]*|magpie-python)(?:\s+-[A-Za-z]+)*\s+(?:\\?["'])?[^\s"'|;&)\\]*/__init__\.py\b"""
 )
-#: `uvx` running an interpreter: an ephemeral venv out of uv's cache.
-UVX_PYTHON = re.compile(r"""\buvx\s+(?:--?[\w-]+(?:[ =]\S+)?\s+)*python(?:@|\s|$)""")
+#: `uvx` running an interpreter: an ephemeral venv out of uv's cache. Each
+#: option parses one way only (its name starts with a word character, a value
+#: is `=…` or a word not starting with `-`), so a run of dashes cannot make the
+#: match backtrack exponentially.
+UVX_PYTHON = re.compile(r"""\buvx\s+(?:--?\w[\w-]*(?:=\S*|\s+[^\s-]\S*)?\s+)*python(?:@|\s|$)""")
 #: The uv forms a bare match is part of (`uv run … python x.py`).
 UV_PREFIX = re.compile(r"""\buv\s+run\b[^|;&\n]*$""")
 #: `uv run` against a named workspace member (`--project` / `--directory`):
