@@ -26,8 +26,6 @@ That claim needs a roster: with none loaded, a candidate's role is unknown and
 the reason says nothing about it.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from collections import Counter
 from dataclasses import dataclass, field

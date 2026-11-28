@@ -22,8 +22,6 @@ patching their `load`, so these tests never write a policy at a path the
 secure sandbox denies; discovery and approval have their own tests.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import json
 import os

@@ -38,8 +38,6 @@ setup instructions (creating the Google Cloud OAuth client, obtaining a
 refresh token, and populating the credentials file).
 """
 
-from __future__ import annotations
-
 import argparse
 import base64
 import email.message

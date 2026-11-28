@@ -69,8 +69,6 @@ field they open in, no repeated field) and reports what it changed and
 what it would not decide on its own.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field

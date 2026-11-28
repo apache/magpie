@@ -2,8 +2,6 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """Data model shared by fetch and score."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any, Literal

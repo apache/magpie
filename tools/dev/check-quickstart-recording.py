@@ -73,8 +73,6 @@ person does once; a screenshot is a file you write. Neither needs an interim
 state, so a missing file is now an error rather than a note.
 """
 
-from __future__ import annotations
-
 import re
 import subprocess
 import sys

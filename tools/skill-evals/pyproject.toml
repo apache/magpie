@@ -24,7 +24,7 @@ name = "skill-evals"
 version = "0.1.0"
 description = "Behavioral eval harness for Apache Magpie skills."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 dependencies = []
 
@@ -37,10 +37,6 @@ packages = ["src/skill_evals"]
 
 [tool.ruff]
 extend = "../dev/shared/ruff.toml"
-# Still run by a bare `python3` (a hook, a skill step, or code such a run
-# imports), whatever the machine has, so it keeps the 3.11 floor until those
-# invocations move to 3.14.
-target-version = "py311"
 src = ["src"]
 # Eval fixtures are test *data*, not source. `report.md` files simulate what a
 # contributor actually pasted into an issue or PR — single quotes, missing

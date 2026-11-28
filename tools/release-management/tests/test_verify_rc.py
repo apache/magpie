@@ -23,8 +23,6 @@ and 4-9, and every `step-9-reproducibility` case. The judgement cases stay
 model evals under tools/skill-evals/evals/release-verify-rc/.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

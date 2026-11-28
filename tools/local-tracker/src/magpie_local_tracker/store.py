@@ -2,8 +2,6 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """Issues as files: the contract operations over a descriptor-shaped folder."""
 
-from __future__ import annotations
-
 import contextlib
 import datetime as _dt
 import errno

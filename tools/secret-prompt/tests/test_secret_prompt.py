@@ -17,8 +17,6 @@
 
 """Tests for secret-prompt: backend choice, the run gates, and the secret staying out of output."""
 
-from __future__ import annotations
-
 import os
 import shutil
 import subprocess

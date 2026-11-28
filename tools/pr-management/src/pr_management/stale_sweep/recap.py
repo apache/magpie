@@ -21,8 +21,6 @@ the classification the sweep saved and prints the counts and per-PR lines,
 every PR reference a markdown link.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

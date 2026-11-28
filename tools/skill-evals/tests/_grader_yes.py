@@ -15,8 +15,6 @@ batched rubric prompt on stdin, extracts every ``Field: <path>`` line, and
 emits a one-line JSON object mapping each path to ``{"match": true, ...}``.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import sys

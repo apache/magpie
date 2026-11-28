@@ -39,8 +39,6 @@ below it are neither fetched nor analysed, and the trunk is its base.
 
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json

@@ -21,8 +21,6 @@ The `tools:` line alone is not trusted to restrict Bash, so the agent's own
 These tests run that hook exactly as the agent file carries it.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess

@@ -26,8 +26,6 @@ The three commands (``oauth-draft-setup``, ``oauth-draft-create``,
 This module owns those primitives so the command modules can stay thin.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import json
 import os

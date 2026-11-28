@@ -7,8 +7,6 @@ The subcommands, arguments, JSON outputs and exit codes are the ones in
 backend's own setup commands.
 """
 
-from __future__ import annotations
-
 import argparse
 import datetime as _dt
 import getpass

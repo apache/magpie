@@ -16,8 +16,6 @@
 # under the License.
 """The build query is an allow-list, and a build gets the egress proxy (C2)."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

@@ -22,8 +22,6 @@ The cases of the retired model-graded `security-issue-sync` suites
 same scenario and expected output.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

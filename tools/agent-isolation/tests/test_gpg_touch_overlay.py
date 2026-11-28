@@ -23,8 +23,6 @@ makes ``arm`` print its decision instead of spawning a watcher, so the
 matcher is exercisable with no X display and nothing left running.
 """
 
-from __future__ import annotations
-
 import ast
 import contextlib
 import fcntl

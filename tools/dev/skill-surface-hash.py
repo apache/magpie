@@ -84,8 +84,6 @@ change is automatically picked up here, rather than requiring a matching
 edit to a second regex that happened to also know about markers.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import importlib.util

@@ -25,8 +25,6 @@ contract surfaces the gate-check relies on, and a typo there is
 worth surfacing.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import os
 import pathlib

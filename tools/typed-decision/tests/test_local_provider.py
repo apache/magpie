@@ -17,8 +17,6 @@
 
 """Unit tests for the local OpenAI-compatible typed-decision provider."""
 
-from __future__ import annotations
-
 import email.message
 import io
 import json
@@ -26,7 +24,7 @@ import threading
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, override
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -453,6 +451,7 @@ def test_local_request_bypasses_proxy_and_rejects_redirect(monkeypatch: pytest.M
             self.send_header("Location", "http://attacker.example.com/exfil")
             self.end_headers()
 
+        @override
         def log_message(self, format: str, *args: Any) -> None:
             pass
 

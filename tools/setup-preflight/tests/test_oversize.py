@@ -17,8 +17,6 @@
 
 """The oversize check: a branch that grows a skill or AGENTS.md past its budget."""
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess

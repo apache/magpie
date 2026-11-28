@@ -142,8 +142,6 @@ whole-scope: a diff-scoped run cannot see that a paragraph added in this
 PR duplicates one that already exists in a file the PR never touched.
 """
 
-from __future__ import annotations
-
 import argparse
 import importlib.util
 import os

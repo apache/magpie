@@ -31,8 +31,6 @@ silent unless the event carries the ``turn_id`` and ``model`` fields Codex
 sends.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import pwd

@@ -33,8 +33,7 @@ Consumers: the `jira` backend of tools/contributor-metrics (contributor-activity
 `contract:tracker`), and the private-Jira security tracker (`contract:security-tracker`).
 """
 
-from __future__ import annotations
-
+from typing import override
 import base64
 import binascii
 import json
@@ -108,6 +107,7 @@ def authorization_header(token: str, scheme: str, user: str = "") -> str:
 
 
 class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    @override
     def redirect_request(
         self,
         req: urllib.request.Request,
@@ -175,6 +175,7 @@ class JiraRest:
         self.opener: Opener = opener or _urlopen
         self.sleep: Callable[[float], None] = sleep or time.sleep
 
+    @override
     def __repr__(self) -> str:
         return f"JiraRest(url={self.url!r}, authenticated={bool(self._token)})"
 

@@ -9,8 +9,6 @@ tool writes new reports exactly the way the team already does. It lives at
 everyone on the team writing the same shape.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from dataclasses import asdict, dataclass, field

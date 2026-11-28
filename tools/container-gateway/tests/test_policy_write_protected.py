@@ -23,8 +23,6 @@ confine, so the gateway refuses any writable bind that is, contains or sits
 under one of them. A read-only bind of the same source is allowed.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 from typing import Any

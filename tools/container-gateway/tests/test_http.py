@@ -23,13 +23,11 @@ that drives its coroutine through the ``run()`` helper below instead of
 an ``@pytest.mark.asyncio``-marked ``async def``.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import socket
 from collections.abc import Coroutine
-from typing import Any, TypeVar
+from typing import Any
 
 import pytest
 
@@ -44,10 +42,8 @@ from container_gateway.http import (
     read_head,
 )
 
-_T = TypeVar("_T")
 
-
-def run(coro: Coroutine[Any, Any, _T]) -> _T:
+def run[T](coro: Coroutine[Any, Any, T]) -> T:
     """Drive a coroutine to completion without pytest-asyncio."""
     return asyncio.run(coro)
 

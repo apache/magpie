@@ -17,8 +17,6 @@
 
 """builds.sr.ht build integration."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from magpie_sourcehut.client import query_graphql

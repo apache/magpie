@@ -18,8 +18,6 @@
 """Tests for `check-duplication.py`, the gate that fails the build on new
 cross-file near-duplicate prose in `skills/`."""
 
-from __future__ import annotations
-
 import importlib.util
 import sys
 from pathlib import Path

@@ -2,8 +2,7 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """jira_bridge.rest: the read-only REST client, against recorded responses. No network."""
 
-from __future__ import annotations
-
+from typing import override
 import io
 import json
 import threading
@@ -197,6 +196,7 @@ def test_a_redirect_never_forwards_the_token():
             self.end_headers()
             self.wfile.write(b"{}")
 
+        @override
         def log_message(self, format: str, *args: object) -> None:
             pass
 
@@ -211,6 +211,7 @@ def test_a_redirect_never_forwards_the_token():
             )
             self.end_headers()
 
+        @override
         def log_message(self, format: str, *args: object) -> None:
             pass
 
@@ -240,9 +241,11 @@ def test_a_redirect_never_forwards_the_token():
 class _Resp(io.BytesIO):
     status = 200
 
+    @override
     def __enter__(self):
         return self
 
+    @override
     def __exit__(
         self,
         exc_type: type[BaseException] | None,

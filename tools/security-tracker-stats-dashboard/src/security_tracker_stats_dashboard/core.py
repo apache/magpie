@@ -22,8 +22,6 @@ effects, making them straightforwardly unit-testable without a cache
 directory or live GitHub credentials.
 """
 
-from __future__ import annotations
-
 import calendar
 import datetime as dt
 import re

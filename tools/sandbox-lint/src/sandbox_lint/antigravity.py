@@ -12,8 +12,6 @@ not model Antigravity's rule matching, the account's permission preset, or a
 running session.
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 from typing import Any

@@ -17,8 +17,6 @@
 
 """The checker runs on Python 3.11+ only, and says so on anything older."""
 
-from __future__ import annotations
-
 import ast
 import runpy
 import shutil

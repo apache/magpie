@@ -16,8 +16,6 @@
 # under the License.
 """Tests for ``skill_evals.runner``."""
 
-from __future__ import annotations
-
 import json
 import shlex
 import textwrap

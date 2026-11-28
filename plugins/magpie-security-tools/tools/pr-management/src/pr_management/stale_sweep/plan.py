@@ -24,8 +24,6 @@ Defaults are 45 / 90 / 180: PR queues move faster than issue trackers. Inline
 `warn:<N>` / `close:<N>` / `hard:<N>` override them.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from pathlib import Path

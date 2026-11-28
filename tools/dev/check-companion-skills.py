@@ -36,8 +36,6 @@ Run from the repo root:
     magpie-python tools/dev/check-companion-skills.py --fix
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys

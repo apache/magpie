@@ -25,8 +25,6 @@
   `security-issue-fix`'s forbidden-term list; `scrub` runs it on public text.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from typing import Any
 

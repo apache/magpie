@@ -30,8 +30,6 @@ is documented in the threat model (residual #4, X3 - Sandbox bypass
 via developer override).
 """
 
-from __future__ import annotations
-
 import argparse
 import fnmatch
 import json

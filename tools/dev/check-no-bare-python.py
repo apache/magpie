@@ -171,7 +171,7 @@ def main(argv: list[str]) -> int:
             continue
         try:
             text = Path(path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except OSError, UnicodeDecodeError:
             continue
         found.extend(findings_in(path, text))
     for line in found:

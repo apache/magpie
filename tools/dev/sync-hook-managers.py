@@ -41,8 +41,6 @@ Run as a prek hook. Rewrites the blocks in place and exits 1 if one changed
 (re-stage and commit again); `--check` reports drift without writing.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

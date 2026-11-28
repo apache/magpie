@@ -13,8 +13,6 @@
 Stand-in for ``claude -p --model haiku`` in batch_judge_assertions tests.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import sys

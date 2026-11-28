@@ -17,8 +17,6 @@
 
 """User-enabled families a project has not adopted: what is asked, applied, and hinted."""
 
-from __future__ import annotations
-
 import io
 import json
 import os

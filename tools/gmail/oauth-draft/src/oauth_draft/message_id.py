@@ -34,8 +34,6 @@ command still exits 0 — a missing header is a data fact, not a tool error.
 With ``--json`` the same mapping is emitted as a JSON object instead.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys

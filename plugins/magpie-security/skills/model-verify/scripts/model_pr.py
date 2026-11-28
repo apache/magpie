@@ -43,8 +43,6 @@ and clicks Submit themselves. ``--submit`` creates it non-interactively and
 pushing, or opening anything.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import os
@@ -309,10 +307,7 @@ def _remove_tree(path: Path) -> None:
             os.chmod(path, path.stat().st_mode | stat.S_IWRITE)
         path.unlink()
     elif path.is_dir():
-        if sys.version_info >= (3, 12):
-            shutil.rmtree(path, onexc=lambda func, p, exc: _on_error(func, p, exc))
-        else:
-            shutil.rmtree(path, onerror=_on_error)
+        shutil.rmtree(path, onexc=lambda func, p, exc: _on_error(func, p, exc))
 
 
 def _validate_model_name_lexical(model_name: str) -> Path:
@@ -363,7 +358,7 @@ def cmd_open(args: argparse.Namespace) -> int:
     elif args.dry_run:
         try:
             fork_owner = _run(["gh", "api", "user", "--jq", ".login"], capture=True)
-        except (SystemExit, FileNotFoundError):
+        except SystemExit, FileNotFoundError:
             fork_owner = "<fork-owner>"
     else:
         fork_owner = _run(["gh", "api", "user", "--jq", ".login"], capture=True)

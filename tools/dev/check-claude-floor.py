@@ -33,8 +33,6 @@ directory. Needs ``node``, ``npm`` and the npm registry.
 Exits 1 when the floor rejects the marketplace or a plugin.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -105,7 +103,7 @@ def plugin_dirs(marketplace: Path = MARKETPLACE) -> list[Path]:
 
 
 @contextmanager
-def workdir() -> Generator[Path, None, None]:
+def workdir() -> Generator[Path]:
     """A throwaway directory for the install, npm cache and configuration.
 
     Falls back to the git directory when a sandbox blocks the system temp

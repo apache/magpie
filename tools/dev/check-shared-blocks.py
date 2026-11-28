@@ -81,8 +81,6 @@ propagated copies for an unrelated reason, rather than as a standalone
 change whose entire diff would be that rewrite.
 """
 
-from __future__ import annotations
-
 import argparse
 import os
 import re

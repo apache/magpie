@@ -20,8 +20,6 @@ Inside the sandbox /tmp is read-only. The probe holds any error output in a
 variable rather than redirecting to a file under /tmp.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import socket
@@ -31,6 +29,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import override
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import find_bash, run_probe_script, to_posix
@@ -43,6 +42,7 @@ OLD_DOCKER_ERR = Path("/tmp/docker-probe.err")
 
 
 class ProbeThreeContainerGateway(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.bash = find_bash()
         if not self.bash:

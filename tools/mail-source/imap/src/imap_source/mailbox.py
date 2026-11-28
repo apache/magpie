@@ -22,8 +22,6 @@ server (see ``tests/conftest.py``). Only :func:`connect` touches ``imaplib``
 itself.
 """
 
-from __future__ import annotations
-
 import contextlib
 import imaplib
 import re

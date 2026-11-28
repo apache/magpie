@@ -50,8 +50,6 @@ Run as a prek hook. Rewrites the file in place and exits 1 if it changed
 (re-stage and commit again); `--check` reports drift without writing.
 """
 
-from __future__ import annotations
-
 import argparse
 import re
 import sys

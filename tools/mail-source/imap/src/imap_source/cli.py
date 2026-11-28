@@ -25,8 +25,6 @@ Exit codes follow the mail-source contract's *decline, don't fake* rule:
 - ``4`` — server-side operation failure.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys

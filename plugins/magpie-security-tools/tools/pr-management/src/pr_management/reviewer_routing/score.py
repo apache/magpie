@@ -32,8 +32,6 @@ ELIGIBLE REVIEWER. Ties break alphabetically by handle. A backup is proposed
 whenever another eligible member exists.
 """
 
-from __future__ import annotations
-
 import shlex
 from dataclasses import dataclass, field
 from typing import Any

@@ -22,8 +22,6 @@ invalid file (the same key declared twice); git merges the lines cleanly, so onl
 loading the merged policy catches it.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

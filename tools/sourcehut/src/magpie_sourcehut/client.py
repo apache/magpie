@@ -17,15 +17,13 @@
 
 """SourceHut GraphQL API client."""
 
-from __future__ import annotations
-
 import json
 import os
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, override
 
 # Same default as the Bitbucket and GitLab bridges.
 DEFAULT_TIMEOUT_SECONDS = 30
@@ -43,6 +41,7 @@ _SERVICE = re.compile(r"[a-z][a-z0-9-]{0,30}")
 class NoAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Reject redirects so Authorization is not forwarded to another host."""
 
+    @override
     def redirect_request(
         self,
         req: urllib.request.Request,

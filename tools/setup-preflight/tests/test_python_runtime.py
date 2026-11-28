@@ -16,8 +16,6 @@
 # under the License.
 """`magpie-python`: the launcher every Magpie start goes through, and its checks."""
 
-from __future__ import annotations
-
 import os
 import pwd
 import re

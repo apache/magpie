@@ -23,8 +23,6 @@ agent keeps classification, field extraction, PII identification, fuzzy
 duplicates, canned-response choice and injection flagging.
 """
 
-from __future__ import annotations
-
 import argparse
 from typing import Any
 

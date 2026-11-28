@@ -23,8 +23,6 @@ thread means, writing comments and drafts, and flagging injection stay the
 agent's.
 """
 
-from __future__ import annotations
-
 import argparse
 from collections.abc import Mapping
 from typing import Any

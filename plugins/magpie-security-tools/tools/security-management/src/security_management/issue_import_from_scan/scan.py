@@ -29,8 +29,6 @@
 - `scrub` finds what a public surface must not carry and never rewrites it.
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence

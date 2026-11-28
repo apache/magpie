@@ -21,8 +21,6 @@ these rules replaced (`tools/skill-evals/evals/pr-stale-sweep/step-1-fetch-pool`
 `step-3-classify`, `step-4-compose-comment`, `step-7-recap`).
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

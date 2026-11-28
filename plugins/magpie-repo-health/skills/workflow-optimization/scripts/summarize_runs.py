@@ -23,8 +23,6 @@ Jobs TSV columns: name, created_at, started_at, completed_at.
 Both are what the `gh api ... --jq '...|@tsv'` calls in SKILL.md Step 1 print.
 """
 
-from __future__ import annotations
-
 import argparse
 import statistics
 import sys

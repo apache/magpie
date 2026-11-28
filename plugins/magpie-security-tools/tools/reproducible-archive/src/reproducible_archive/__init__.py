@@ -62,8 +62,6 @@ file>` from any checkout, embedded in a CI workflow, or invoked via
 each one keeps.
 """
 
-from __future__ import annotations
-
 import argparse
 import gzip
 import hashlib

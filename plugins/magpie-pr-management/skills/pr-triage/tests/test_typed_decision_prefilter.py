@@ -15,15 +15,13 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from __future__ import annotations
-
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, override
 from unittest.mock import patch
 
 _cur = Path(__file__).resolve()
@@ -56,18 +54,22 @@ class MockDecisionProvider(DecisionProvider):
         self.choice_calls: list[tuple[str, list[str]]] = []
 
     @property
+    @override
     def name(self) -> str:
         return "mock"
 
+    @override
     def choice(self, prompt: str, options: list[str]) -> dict[str, Any]:
         self.choice_calls.append((prompt, options))
         if self.raise_exc:
             raise self.raise_exc
         return self.choice_result or {"label": options[0], "confidence": 0.90}
 
+    @override
     def score(self, prompt: str, scale: tuple[float, float] | list[float] | int | float) -> dict[str, Any]:
         return {"value": 1.0, "confidence": 0.9}
 
+    @override
     def noul(self, prompt: str) -> dict[str, Any]:
         return {"probability": 0.5}
 
@@ -75,6 +77,7 @@ class MockDecisionProvider(DecisionProvider):
 class TestTypedDecisionPrefilter(unittest.TestCase):
     """Test suite for typed_decision_prefilter."""
 
+    @override
     def setUp(self) -> None:
         self.temp_dir = TemporaryDirectory()
         self.tmp_path = Path(self.temp_dir.name)
@@ -97,6 +100,7 @@ class TestTypedDecisionPrefilter(unittest.TestCase):
             "commit_messages": ["Add retry with jitter to HTTP provider"],
         }
 
+    @override
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 

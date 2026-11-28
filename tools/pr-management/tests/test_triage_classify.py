@@ -21,8 +21,6 @@ Each scenario mirrors a case of the model-graded suites this code replaces
 named after it, so the scripted rules are held to the same expectations.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from collections.abc import Iterable
 from typing import Any

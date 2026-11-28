@@ -22,8 +22,6 @@ category under `judgement`: B1 (imperative mood), B3 (was a commit
 AI-assisted), the D subject-wording check, and E (prompt injection).
 """
 
-from __future__ import annotations
-
 import fnmatch
 import re
 import subprocess

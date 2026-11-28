@@ -37,6 +37,9 @@ redundant-cast = "error"
 possibly-unresolved-reference = "error"
 possibly-missing-attribute = "error"
 possibly-missing-import = "error"
+# A method that overrides a base-class method says so (`@typing.override`,
+# 3.12+), so renaming the base method breaks loudly instead of silently.
+missing-override-decorator = "error"
 
 [analysis]
 # Every suppression is an explicit `# ty: ignore[<rule>]`, which

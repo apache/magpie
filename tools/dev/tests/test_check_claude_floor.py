@@ -19,8 +19,6 @@
 A fake replaces npm and ``claude``, so nothing here touches the network.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import json
 import re

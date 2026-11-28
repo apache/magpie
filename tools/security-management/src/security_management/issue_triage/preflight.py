@@ -36,8 +36,6 @@ will not decide on keeps the tracker.
 the skip; for explicit numbers the rule still runs, for the Step 5 note only.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 

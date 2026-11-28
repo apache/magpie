@@ -35,8 +35,6 @@ Every body field is read through github-body-field (`shared.fields`); a field
 it will not decide on stops the run instead of reading as empty.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from itertools import batched

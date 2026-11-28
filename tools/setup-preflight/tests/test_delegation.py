@@ -17,8 +17,6 @@
 
 """Delegation to project skills: what the resolver accepts, refuses, and prefers."""
 
-from __future__ import annotations
-
 import json
 import textwrap
 from pathlib import Path

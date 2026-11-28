@@ -29,8 +29,6 @@ async scenario is a plain ``def`` test driving its coroutine through the
 ``run()`` helper, exactly as ``test_http.py`` and ``test_relay.py`` do.
 """
 
-from __future__ import annotations
-
 import argparse
 import asyncio
 import contextlib
@@ -43,7 +41,7 @@ import sys
 import tempfile
 from collections.abc import AsyncIterator, Coroutine, Iterator
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 import pytest
 
@@ -55,7 +53,6 @@ from .fakebackend import FakeBackend
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
-_T = TypeVar("_T")
 
 # Every scenario in this file is bounded. A daemon test that wedges --
 # waiting on a bind that never completes, a socket nobody answers, an
@@ -68,10 +65,10 @@ SCENARIO_TIMEOUT = 15.0
 SUBPROCESS_TIMEOUT = 30
 
 
-def run(coro: Coroutine[Any, Any, _T], timeout: float = SCENARIO_TIMEOUT) -> _T:
+def run[T](coro: Coroutine[Any, Any, T], timeout: float = SCENARIO_TIMEOUT) -> T:
     """Drive a coroutine to completion without pytest-asyncio, under a hard bound."""
 
-    async def bounded() -> _T:
+    async def bounded() -> T:
         return await asyncio.wait_for(coro, timeout)
 
     return asyncio.run(bounded())

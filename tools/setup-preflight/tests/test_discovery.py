@@ -17,8 +17,6 @@
 
 """Discovery: which project skills overlap a Magpie skill, scored the same way every time."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

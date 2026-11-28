@@ -29,8 +29,6 @@ weight, the health rating, the recommendation rules) lives in this package;
 the skill's panels.md explains them to a maintainer.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

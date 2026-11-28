@@ -20,8 +20,6 @@
 printed, saved to a file; the renderers read every value from it.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

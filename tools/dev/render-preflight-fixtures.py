@@ -56,8 +56,6 @@ Usage:
     magpie-python tools/dev/render-preflight-fixtures.py --check   # fail on drift
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

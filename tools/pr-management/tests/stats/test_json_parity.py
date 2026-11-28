@@ -24,8 +24,6 @@ with identical values on every shared key. `fetched_at` is excluded — it is a
 wall-clock stamp, not a computed quantity.
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest

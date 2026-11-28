@@ -47,8 +47,6 @@ Run from the repo root:
     magpie-python tools/dev/check-skill-config.py --fix
 """
 
-from __future__ import annotations
-
 import argparse
 import posixpath
 import re

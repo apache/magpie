@@ -73,8 +73,6 @@ Run as a module:
         --plugin magpie-pr-management --choice keep|disable|hinted|restored
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -246,7 +244,7 @@ def _read_stamp(directory: Path) -> dict[str, object]:
     """The stamp in `directory` for reading; anything unreadable reads as empty."""
     try:
         return _load_stamp(directory)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return {}
 
 

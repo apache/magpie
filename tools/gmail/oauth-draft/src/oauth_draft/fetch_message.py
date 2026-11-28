@@ -26,8 +26,6 @@ byte count, and the ``Subject`` / ``From`` / ``Date`` / ``Message-ID``
 headers. The body is **not** printed.
 """
 
-from __future__ import annotations
-
 import argparse
 import base64
 import email

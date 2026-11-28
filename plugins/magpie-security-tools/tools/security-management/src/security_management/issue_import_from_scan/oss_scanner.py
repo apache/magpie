@@ -43,8 +43,6 @@ it and never runs anything from it.
   quotes those patches, folded, in tracker comment bodies.
 """
 
-from __future__ import annotations
-
 import codecs
 import email
 import email.policy

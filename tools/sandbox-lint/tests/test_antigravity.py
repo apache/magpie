@@ -17,8 +17,6 @@
 
 """Tests for the user-scope Antigravity profile checks of sandbox-lint."""
 
-from __future__ import annotations
-
 import copy
 import json
 from pathlib import Path

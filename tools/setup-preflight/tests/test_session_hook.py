@@ -17,8 +17,6 @@
 
 """The plugin's session-start hook runs the plugin's own pre-flight, never the project's."""
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess

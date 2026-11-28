@@ -25,8 +25,6 @@ rotations*. A handle starting with `TODO` is a template placeholder and is
 skipped. When both files exist, `reviewer-roster.md` wins per handle.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from pathlib import Path

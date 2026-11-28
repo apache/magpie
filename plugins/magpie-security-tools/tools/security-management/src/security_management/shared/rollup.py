@@ -23,8 +23,6 @@ action label can hold no `<`, `>` or `·`. Reporter-derived values are
 flattened to one line and kept out of code-span breakage.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any

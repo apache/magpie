@@ -51,8 +51,6 @@ It never decides whether to apply: the caller (``setup config``) shows the
 proposal and applies it only on the operator's explicit yes.
 """
 
-from __future__ import annotations
-
 import contextlib
 import errno
 import fcntl

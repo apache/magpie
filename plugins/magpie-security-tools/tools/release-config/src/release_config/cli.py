@@ -16,8 +16,6 @@
 # under the License.
 """`release-config load|preflight` — JSON on stdout, exit 0 whenever JSON was written."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys

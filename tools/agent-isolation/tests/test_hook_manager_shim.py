@@ -17,8 +17,6 @@
 
 """The hook-manager shim puts a manager's hook in the repository's own hooks dir."""
 
-from __future__ import annotations
-
 import os
 import subprocess
 import sys

@@ -10,8 +10,6 @@ user confirmed on their terminal. Every failure stops the command with exit 2 an
 default parser. All report text here is synthetic.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import os

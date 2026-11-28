@@ -27,8 +27,6 @@ used by pr-management-triage, calls typed_decision.choice(), and calculates:
   - Cost economics per 100 calls
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import math

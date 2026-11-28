@@ -32,8 +32,6 @@ the 256-character schema limit leaves less) is a length warning: propose a
 shorter one.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any

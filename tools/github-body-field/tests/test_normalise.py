@@ -16,8 +16,6 @@
 # under the License.
 """CommonMark fence pairing, lenient headings and `normalise`."""
 
-from __future__ import annotations
-
 import json
 
 import pytest

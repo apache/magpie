@@ -17,8 +17,6 @@
 # under the License.
 """`vetted-op-git` against real repositories in a temporary directory."""
 
-from __future__ import annotations
-
 import dataclasses
 import fnmatch
 import json
@@ -30,6 +28,7 @@ import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -79,6 +78,7 @@ class LocalPolicy(GitPolicy):
 
     remotes: Path = Path("/nonexistent")
 
+    @override
     def push_url(self, repo: str) -> str:
         return str(self.remotes / f"{repo.replace('/', '__')}.git")
 
@@ -794,9 +794,11 @@ class _ExplodingGit(Git):
     def __init__(self) -> None:
         super().__init__(runner=_runner(os.devnull), protocols=("https", "ssh", "file"))
 
+    @override
     def run(self, *args: object, **kwargs: object) -> str:
         raise AssertionError("a dry run against an unapproved policy ran git")
 
+    @override
     def ok(self, *args: object, **kwargs: object) -> bool:
         raise AssertionError("a dry run against an unapproved policy ran git")
 

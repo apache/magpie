@@ -24,8 +24,6 @@ rules send the user to `/magpie-setup:upgrade`. When it is there but older than
 the one this Magpie ships, it still runs, so this check reports it.
 """
 
-from __future__ import annotations
-
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -50,7 +48,7 @@ def findings(
         return []  # pre-flight was started some other way; nothing to compare
     try:
         done = run([launcher, "--launcher-version"], capture_output=True, text=True, timeout=10, check=False)
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError, subprocess.TimeoutExpired:
         return []
     installed = done.stdout.strip() if done.returncode == 0 else ""
     if installed == LAUNCHER_VERSION:

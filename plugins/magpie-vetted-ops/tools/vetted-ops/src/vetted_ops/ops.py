@@ -28,8 +28,6 @@ Adding an operation here is the only way to widen the surface, and doing so is a
 reviewed code change rather than a runtime decision.
 """
 
-from __future__ import annotations
-
 import contextlib
 import json
 import os

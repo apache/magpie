@@ -29,8 +29,6 @@ the caller falls back to reading the detail file rather than assuming the
 project is fine.
 """
 
-from __future__ import annotations
-
 import argparse
 import os
 import sys

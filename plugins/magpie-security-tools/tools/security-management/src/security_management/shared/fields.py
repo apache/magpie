@@ -24,8 +24,6 @@ guessed and never read as empty. A field that is absent, or holds
 `_No response_`, reads as `""`.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Mapping
 from typing import Any
 

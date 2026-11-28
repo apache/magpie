@@ -124,8 +124,6 @@ Run from the repo root:
     magpie-python tools/dev/check-doc-sync.py --fix
 """
 
-from __future__ import annotations
-
 import argparse
 import importlib.util
 import re

@@ -16,8 +16,6 @@
 # under the License.
 """Threading canonicalisation tests — thread_id_kind: rfc5322-message-id."""
 
-from __future__ import annotations
-
 import base64
 
 import pytest

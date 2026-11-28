@@ -17,8 +17,6 @@
 
 """Tests for the spec-scope deterministic mapper."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest

@@ -3,8 +3,6 @@
 
 """A fake Jira transport that records requests and replays canned responses."""
 
-from __future__ import annotations
-
 import json
 import urllib.parse
 from collections.abc import Callable, Mapping

@@ -39,8 +39,6 @@ and labels"* + *"Send email on your behalf"* + *"Read all your email"*
 tab closes itself when the local server captures the auth code.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import json

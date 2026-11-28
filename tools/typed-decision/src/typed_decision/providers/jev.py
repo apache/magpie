@@ -21,8 +21,6 @@ Implements the DecisionProvider contract against api.typesafe.ai/v1/systemone
 using the Python standard library (urllib.request) with zero external dependencies.
 """
 
-from __future__ import annotations
-
 import json
 import math
 import os
@@ -32,7 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, override
 
 from typed_decision.exceptions import TypedDecisionUnavailable
 from typed_decision.interface import DecisionProvider
@@ -52,6 +50,7 @@ DEFAULT_BACKOFF_SECONDS: float = 0.5
 class NoAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Reject redirects so Authorization credentials are not forwarded to other origins."""
 
+    @override
     def redirect_request(
         self,
         req: urllib.request.Request,
@@ -171,6 +170,7 @@ class JevProvider(DecisionProvider):
         self._api_key = resolved_key
 
     @property
+    @override
     def name(self) -> str:
         return "jev"
 
@@ -259,6 +259,7 @@ class JevProvider(DecisionProvider):
 
         raise TypedDecisionUnavailable("Request to Jev API failed after retry")
 
+    @override
     def choice(self, prompt: str, options: list[str]) -> dict[str, Any]:
         """Select a single option label from candidate options.
 
@@ -327,6 +328,7 @@ class JevProvider(DecisionProvider):
         except Exception as exc:
             raise TypedDecisionUnavailable(f"Malformed response from Jev API: {exc}") from exc
 
+    @override
     def score(
         self,
         prompt: str,
@@ -448,6 +450,7 @@ class JevProvider(DecisionProvider):
         except Exception as exc:
             raise TypedDecisionUnavailable(f"Malformed response from Jev API: {exc}") from exc
 
+    @override
     def noul(self, prompt: str) -> dict[str, Any]:
         """Evaluate null/binary decision probability.
 

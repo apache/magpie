@@ -24,7 +24,7 @@ name = "reproducible-archive"
 version = "0.1.0"
 description = "Build, lint and compare reproducible source archives from a git ref, applying every rule from reproducible-builds.org/docs/archives/."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 # stdlib-only on purpose — tarfile, zipfile, gzip and subprocess (git) are
 # all it needs, so the module can be copied into a CI workflow verbatim.
@@ -38,10 +38,6 @@ packages = ["src/reproducible_archive"]
 
 [tool.ruff]
 extend = "../dev/shared/ruff.toml"
-# Still run by a bare `python3` (a hook, a skill step, or code such a run
-# imports), whatever the machine has, so it keeps the 3.11 floor until those
-# invocations move to 3.14.
-target-version = "py311"
 line-length = 160
 src = ["src", "tests"]
 

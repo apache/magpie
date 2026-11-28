@@ -20,8 +20,6 @@ The canned responses themselves stay in `<project-config>/canned-responses.md`;
 these two shapes are the skill's own.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from typing import Any
 

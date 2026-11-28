@@ -24,8 +24,6 @@ which operation. It is adopter-owned data, read from the adopter repo, and is
 never supplied on the command line — a caller cannot widen its own policy.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import os

@@ -17,8 +17,6 @@
 
 """Codex native PreToolUse contract: block guards, defer ordinary approvals."""
 
-from __future__ import annotations
-
 import io
 import json
 import subprocess

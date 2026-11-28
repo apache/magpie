@@ -16,8 +16,6 @@
 # under the License.
 """Render from what `release-config load` really prints, end to end."""
 
-from __future__ import annotations
-
 import hashlib
 import shlex
 import subprocess

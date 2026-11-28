@@ -13,8 +13,6 @@ more.  Output: one JSON object keyed by issue number.  Reads only the local
 git history, so fetch the branch first.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

@@ -23,8 +23,6 @@ Guards the cursor-insertion bug (PR #348 review blocker): the old code did
 covers the retry/backoff and partial-fetch signalling added alongside the fix.
 """
 
-from __future__ import annotations
-
 import json
 from types import SimpleNamespace
 

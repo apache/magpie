@@ -49,8 +49,6 @@ This tool is the lock the write phase takes. It is deliberately small:
   prose treats 3 as "stop, this is not a failure of the sweep".
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

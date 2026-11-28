@@ -57,8 +57,6 @@ pyprojects (e.g. inside `tests/` fixtures or vendored deps) are
 excluded.
 """
 
-from __future__ import annotations
-
 import sys
 import tomllib
 from pathlib import Path

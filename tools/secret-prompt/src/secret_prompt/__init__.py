@@ -22,8 +22,6 @@ never printed, written to a file or passed on a command line, so it stays out of
 history, ``ps`` and an agent's transcript. A cancelled or rejected prompt runs nothing.
 """
 
-from __future__ import annotations
-
 import argparse
 import getpass
 import os

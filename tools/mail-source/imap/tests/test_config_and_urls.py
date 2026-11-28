@@ -16,8 +16,6 @@
 # under the License.
 """Environment configuration and archive-URL fallback tests."""
 
-from __future__ import annotations
-
 import pytest
 
 from conftest import make_config

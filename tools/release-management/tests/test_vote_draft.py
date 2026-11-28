@@ -22,8 +22,6 @@ and `step-3-planning-comment` (cases 1-2) live here, named after each former
 case, with the same scenario and the same expected body.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from typing import Any

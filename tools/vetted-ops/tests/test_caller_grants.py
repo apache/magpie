@@ -29,8 +29,6 @@ the example. `test_publish_grants.py` covers the `vetted-git-publish` block's
 prose list of steps, which names operations without a `--caller` call each.
 """
 
-from __future__ import annotations
-
 import re
 import tomllib
 from pathlib import Path

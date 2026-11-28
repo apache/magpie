@@ -44,8 +44,6 @@ Usage:
     bump-hook-npm-pins.py --check   # report only; exit 1 when a bump is due
 """
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import json
