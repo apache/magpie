@@ -51,7 +51,8 @@ class TrackerBackend(Protocol):
         end: str,
         phrases: Iterable[str],
         maintainers: Iterable[str],
-    ) -> tuple[list[Item], list[str], list[str]]: ...
+    ) -> tuple[list[Item], list[str], list[str]]:
+        """Issues filed, issues triaged and issue threads commented by `login` inside [since, end]."""
 
 
 def fetch_items(
