@@ -119,6 +119,12 @@ jobs:
       # `--all-packages` because the root has `package = false`: without it the
       # member packages and their `[project.scripts]` entry points are skipped.
       # `--group dev` brings ruff (and the rest of the shared toolchain).
+      # Link python3.14 onto PATH (~/.local/bin), as `uv python install 3.14`
+      # does on a contributor's machine: `uv sync` installs no link, and a
+      # hook or test that hands its child a minimal environment finds
+      # Python by PATH alone.
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
       - name: Sync workspace (installs the root dev group)
         run: uv sync --all-packages --group dev
       # Cache prek's hook environments, so each run reuses the built envs

@@ -241,9 +241,21 @@ def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
         **os.environ,
         "HOME": REAL_HOME,
         "PATH": f"{bin_dir}{os.pathsep}{uv_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
+        # An empty install directory: uv sees no managed Python, only PATH's.
         "UV_PYTHON_INSTALL_DIR": str(tmp_path / "none"),
-        "UV_PYTHON_PREFERENCE": "only-system",
     }
+    # The test needs uv to list the planted copy at all; where it cannot run
+    # one (a noexec temporary directory, say) the launcher would rightly say
+    # "not installed", which proves nothing about refusing it.
+    seen = subprocess.run(
+        ["uv", "python", "list", "--only-installed", "--no-config", REQUIRED_PYTHON],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if str(bin_dir) not in seen.stdout:
+        pytest.skip(f"uv does not list the planted copy here: {seen.stdout.strip() or seen.stderr.strip()}")
     done = subprocess.run(
         ["sh", str(LAUNCHER), "-c", "pass"], env=env, capture_output=True, text=True, check=False
     )

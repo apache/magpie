@@ -156,6 +156,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version: "24"
+      # Link python3.14 onto PATH (~/.local/bin), as `uv python install 3.14`
+      # does on a contributor's machine: `uv sync` installs no link, and a
+      # test that hands its child a minimal environment finds Python by
+      # PATH alone.
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
       - name: Sync the batch's members (and ruff / ty / pytest from the root dev group)
         # Dev-group deps live in the root pyproject (`[dependency-groups]
         # dev`) and only land in the shared workspace `.venv` when an
