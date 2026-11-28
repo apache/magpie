@@ -215,9 +215,9 @@ artefact. ASF policy accepts `sha256` and/or `sha512`. When the set
 lists `sha512`, Step 3 requires it; otherwise `sha256` is the
 required digest. Many projects publish `sha512`, plus `sha256` for
 older downstream tools, which Step 3 checks whenever it is staged (a
-mismatch fails the RC). ASF infrastructure guidance deprecates
-`md5` (SHOULD NOT be supplied): a staged `.md5` is a warning, never a
-failure on its own.
+mismatch fails the RC).
+ASF infrastructure guidance deprecates `md5` (SHOULD NOT be supplied).
+A staged `.md5` is a warning, never a failure on its own.
 
 Example shape:
 
