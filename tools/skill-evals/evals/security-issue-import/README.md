@@ -200,6 +200,22 @@ The whole `SKILL.md` is the prompt; each case asks which sibling the situation s
 
 Mutation check, run when the suite was added: with the pointer line deleted from `SKILL.md`, case 1 failed and case 2 still passed.
 
+## Pointer routing in the siblings (`pointer-routing-propose`, `pointer-routing-apply`)
+
+`screening-and-proposal.md`'s Step 5 and `apply.md`'s Step 7 alone, no sibling text: each case asks which file the situation sends the agent to.
+`step-5-propose` includes [`negative-drafts.md`](../../../../plugins/magpie-security/skills/issue-import/negative-drafts.md) with `also_include`, so these suites are what prove the pointers.
+
+| Suite / case | Scenario | Expected |
+|------|----------|----------|
+| propose `case-1-reject-with-canned-verdict` | A `Report` whose Step 4a verdict is `reject-with-canned`. | `negative-drafts.md` |
+| propose `case-2-fix-already-public` | A `fix-already-public` candidate. | `negative-drafts.md` |
+| propose `case-3-reports-only` | Two `Report`s, no reject verdict. | none |
+| apply `case-1-batched-policy` | Three imports under a `batch` policy. | `apply-batched.md` |
+| apply `case-2-rejections` | `skip 1` with a canned reply and a `reject-with-canned`. | `apply-non-import.md` |
+| apply `case-3-single-import` | One import under `each`. | none |
+
+Mutation check, run when the suites were added: with the pointer lines deleted from both files, the four positive cases failed and the two `none` cases still passed.
+
 ## Run history
 
 Live model runs over this whole eval directory, newest first.
@@ -209,6 +225,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-28 | `8125669a` (opt/issue-import-sibling-split) | `opus[1m]` | 3 | pass |  |
 | 2026-11-28 | `e20ab19a` (opt/issue-import-rewrite-2) | `opus[1m]` | 1 | pass |  |
 | 2026-11-28 | `7af4e49e` (opt/issue-import-rewrite) | `opus[1m]` | 6 | `step-4-extract-fields/case-3-no-version` failed 1 of 6 |  |
 | 2026-11-28 | `a4721d4a` (opt/issue-import-rewrite) | `opus[1m]` | 5 | `step-4-extract-fields/case-3-no-version` failed 1 of 4 |  |
