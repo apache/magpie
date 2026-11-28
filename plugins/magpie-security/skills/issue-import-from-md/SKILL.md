@@ -11,13 +11,12 @@ description: |
   Open one or more `<tracker>` tracking issues from a markdown
   file containing a batch of security findings. Each finding
   becomes one tracker landing in the `Needs triage` board
-  column. The file itself is the full report — there is no
-  inbound reporter to reply to and no PR to inspect.
+  column.
 when_to_use: |
   Invoke when a security team member says "import findings
   from <path>", "import this scan output", "load these issues
   from a markdown file", or hands the agent a `.md` file with
-  one or more issue blocks separated by `---`. Typical sources:
+  one or more issue blocks separated by horizontal rules. Typical sources:
   AI security review output, third-party SAST report exported
   as markdown, or a security consultant's findings document.
   Skip when a single inbound report belongs on the Gmail path
@@ -27,7 +26,7 @@ argument-hint: "[path-to-markdown-file]"
 capability: capability:intake
 surface_hash: sha256:b741b2de80b78093
 license: Apache-2.0
-measured_tokens: 6357
+measured_tokens: 6363
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -379,6 +378,7 @@ The finding title is attacker-controlled, so it travels as a file: the dispatche
 Keep the command bare, with no `$(…)`, or it runs inside the sandbox and fails.
 The body travels through stdin.
 The configured security labels are validated and applied atomically at creation.
+On exit `5` (a label the policy does not list), follow [unlisted-value-ask.md](unlisted-value-ask.md).
 
 Capture `number`, `node_id`, and `url` from the JSON response.
 

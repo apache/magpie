@@ -19,20 +19,11 @@
 name: tests
 
 on:  # yamllint disable-line rule:truthy
-  pull_request:
-    # `ready_for_review` is not in the default set (opened / synchronize /
-    # reopened). It is here so that marking a draft ready starts the checks —
-    # which is what makes the draft PR from `bump-dev-version.yml` usable, since
-    # GitHub raises no events for anything `GITHUB_TOKEN` opens.
-    types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
+  # Called by `ci.yml`, which owns the pull-request / push triggers and the
+  # concurrency group (a group here would share `ci.yml`'s name and cancel it).
+  workflow_call:
 
 permissions: {}
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Discover workspace members from the root pyproject.toml so the
@@ -121,7 +112,7 @@ jobs:
         batch: ${{ fromJSON(needs.members.outputs.batches) }}
     # GitHub Actions log viewer renders ANSI colour escapes; without
     # an attached TTY most tools default to monochrome. `FORCE_COLOR`
-    # is the de-facto signal honoured by uv, ruff, mypy, and pytest's
+    # is the de-facto signal honoured by uv, ruff, ty, and pytest's
     # own auto-detection. Belt-and-braces — the explicit
     # `--color=yes` on the pytest invocation below covers tools that
     # don't read `FORCE_COLOR`.
@@ -150,7 +141,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version: "24"
-      - name: Sync the batch's members (and ruff / mypy / pytest from the root dev group)
+      - name: Sync the batch's members (and ruff / ty / pytest from the root dev group)
         # Dev-group deps live in the root pyproject (`[dependency-groups]
         # dev`) and only land in the shared workspace `.venv` when an
         # explicit `--group dev` sync runs. One `--package` per member

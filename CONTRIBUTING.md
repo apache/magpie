@@ -124,7 +124,7 @@ Four practical consequences:
   or a Python bridge, because the meta-level operation (state
   intent, iterate, probe edges, test) is the same. Only the
   feedback signal differs — eval suite for the English layer,
-  `pytest` / `mypy` / `ruff` for the traditional-language layer.
+  `pytest` / `ty` / `ruff` for the traditional-language layer.
 
 Read the rest of this guide with that frame in mind. When
 something looks like "just documentation", check whether it
@@ -458,7 +458,14 @@ cd tools/cve-tool-vulnogram/generate-cve-json
 uv run pytest                  # unit tests
 uv run ruff check              # lint
 uv run ruff format             # auto-format (check-only in CI)
-uv run mypy                    # type-check
+```
+
+Type-check from the repository root: the runner adds the workspace's shared
+ty rules (`tools/dev/shared/ty.toml`), which a bare `uv run ty check` in a
+package would not, and checks every package in a few seconds:
+
+```bash
+tools/dev/run-workspace-check.sh ty "ty check"
 ```
 
 To run a package's CLI from the repo root:
@@ -792,7 +799,7 @@ Python and Groovy bridges under `tools/` are written in lower-level
 languages with stronger machine-checked feedback than the English
 layer gets. Both layers are code (see
 [English as code](#english-as-code)); they differ in what *catches*
-your mistakes — `pytest` / `mypy` / `ruff` catch syntactic and type
+your mistakes — `pytest` / `ty` / `ruff` catch syntactic and type
 bugs deterministically; the eval suite catches semantic regressions
 in skill behaviour. The loop is the same — intent-first, iterate,
 probe edges — but for the Python / Groovy pieces the inner-loop
@@ -801,7 +808,7 @@ feedback is faster. When working on a Python bridge:
 - Run `uv run pytest` *between every revision*, not just at the
   end. A failing test halfway through is information; a stack of
   failing tests at the end is a mess.
-- `mypy` errors are the agent's responsibility to diagnose, not
+- `ty` errors are the agent's responsibility to diagnose, not
   yours — paste the error back into the conversation and let the
   agent reason about it.
 - Resist the temptation to hand-edit the agent's code mid-loop.
@@ -875,7 +882,7 @@ The hook set:
   framework convention is the `<PROJECT>` / `<tracker>` /
   `<upstream>` placeholder set.
 - **Per-package Python checks** — `ruff check`, `ruff format --check`,
-  `mypy`, `pytest` against each `tools/*/` Python package, scoped
+  `ty`, `pytest` against each `tools/*/` Python package, scoped
   to changes inside that package directory via the hook's `files:`
   pattern. `pytest` runs only for the packages with a changed file
   other than Markdown or a plugin manifest (also through a symlinked
@@ -886,7 +893,15 @@ The hook set:
 
 Separate GitHub workflows:
 
-- **`pre-commit.yml`** — runs prek in CI, in two shapes. On a pull
+- **`ci.yml`** — the pull-request CI. It calls `pre-commit.yml`
+  (prek), `tests.yml` (pytest) and `codeql.yml` as reusable workflows,
+  so the Actions UI nests their jobs under one run, and their checks
+  are named `<caller job> / <job>`: the required ones are
+  `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+- **`pre-commit.yml`** — runs prek in CI as three parallel jobs
+  (the hooks, the workspace type check, and the link and Claude Code
+  mod checks), gathered by its `prek-ok` job.
+  Each runs in two shapes. On a pull
   request the hooks are scoped to the PR's own diff (`--from-ref` /
   `--to-ref`) on `ubuntu-slim`; on a push to `main` they run
   `--all-files` on `ubuntu-latest`. So a green PR check is not a
@@ -901,9 +916,9 @@ Separate GitHub workflows:
   [Bumping the dev version](#bumping-the-dev-version) below.
 The link check ([lychee](https://lychee.cli.rs/)) is **not** a
 separate workflow — it runs as the `lychee` hook inside the
-`pre-commit.yml` workflow above (over the PR's changed files on a pull
-request, over the whole tree on `main`), and so is part of the required
-`prek` status check. It is a **hard gate**: a
+`pre-commit.yml` workflow above (over the whole tree on every event,
+pull request and `main` alike), and so is part of the required
+`prek / prek-ok` status check. It is a **hard gate**: a
 single broken internal link, dead `#anchor` fragment, or unreachable
 external URL fails `prek` and blocks merge. The hook is
 `language: rust`, so prek installs lychee itself — `prek run lychee`
@@ -1016,8 +1031,8 @@ on *"N of N required status checks are expected"*.
 
 Opening it as a draft turns that into a normal gesture. Marking a draft
 ready raises `pull_request: ready_for_review`, which **is** a real event
-because a human does it, so `pre-commit.yml`, `tests.yml`, `rat.yml` and
-`zizmor.yml` list that activity type explicitly — it is not in the
+because a human does it, so `ci.yml` (which calls the prek, tests and
+CodeQL workflows), `rat.yml` and `zizmor.yml` list that activity type explicitly — it is not in the
 default `opened` / `synchronize` / `reopened` set. Pressing *Ready for
 review* starts the required checks against the PR head exactly as an
 ordinary PR gets them.
@@ -1074,8 +1089,9 @@ change.
 - **PR description:** one `## Summary` section (1–3 bullets of
   *what changed and why*) and one `## Test plan` section (how you
   verified). The `gh pr create` template in this repo matches.
-- **CI gates:** `prek run --all-files`, `zizmor`, `lychee`, and
-  every entry in the `tests-ok` pytest-matrix umbrella must pass.
+- **CI gates:** `prek run --all-files`, `zizmor`, `lychee`,
+  every entry in the `tests-ok` pytest-matrix umbrella, and the
+  CodeQL analyses (`codeql-ok`) must pass.
   All gates run automatically on every PR.
 - **Reviews:** at least one approval from a repo collaborator. Any
   change that edits [`AGENTS.md`](AGENTS.md), an RFC, or a skill
