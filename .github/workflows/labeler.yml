@@ -141,6 +141,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # The framework's helpers run on Python 3.14 through `magpie-python`,
+      # which only runs an installed interpreter: install it explicitly.
+      - if: steps.select.outputs.prs != ''
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          enable-cache: false
+      - if: steps.select.outputs.prs != ''
+        name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
 
       - name: Mark cross-family pull requests
         if: steps.select.outputs.prs != ''
@@ -154,7 +163,7 @@ jobs:
             [[ "$pr" =~ ^[0-9]+$ ]] || continue
             labels=$(gh pr view "$pr" --repo "$REPO" --json labels --jq '[.labels[].name] | join(",")')
             verdict=$(gh api "repos/$REPO/pulls/$pr/files" --paginate --jq '.[].filename' \
-              | python3 tools/dev/labeler-cliff.py --labels "$labels")
+              | sh plugins/magpie-setup/bin/magpie-python tools/dev/labeler-cliff.py --labels "$labels")
             if [ "$verdict" = "family:cross-family" ]; then
               echo "#$pr: over the changed-files label limit"
               gh pr edit "$pr" --repo "$REPO" --add-label family:cross-family

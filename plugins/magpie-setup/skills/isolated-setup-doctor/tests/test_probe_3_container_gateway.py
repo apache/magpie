@@ -36,6 +36,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import find_bash, run_probe_script, to_posix
 
 PROBE = Path(__file__).resolve().parents[1] / "scripts" / "probe-3-container-gateway.sh"
+#: The launcher the probe starts Python through; installed as ~/.local/bin/magpie-python.
+LAUNCHER = Path(__file__).resolve().parents[3] / "bin" / "magpie-python"
 OLD_PODMAN_ERR = Path("/tmp/podman-probe.err")
 OLD_DOCKER_ERR = Path("/tmp/docker-probe.err")
 
@@ -49,6 +51,7 @@ class ProbeThreeContainerGateway(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
+        (self.bin / "magpie-python").symlink_to(LAUNCHER)
         self.addCleanup(self._tmp.cleanup)
 
     def fake_cmd(self, name: str, body: str = "exit 0\n") -> Path:

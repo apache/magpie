@@ -34,7 +34,7 @@ status_rc=""
 gw_unreadable=""
 if [ -d "$gw_src/container_gateway" ]; then
   if [ -r "$gw_src/container_gateway/__main__.py" ]; then
-    status_json=$(PYTHONPATH="$gw_src" python3 -m container_gateway status --project "$PWD" 2>/dev/null)
+    status_json=$(PYTHONPATH="$gw_src" magpie-python -m container_gateway status --project "$PWD" 2>/dev/null)
     status_rc=$?
   else
     gw_unreadable=1
@@ -46,7 +46,7 @@ gw_state() {  # $1=backend -> serving | not-serving | not-running | refused | un
   # source the PATH python3 cannot import. Only exit 2 without output is a
   # refusal: `status` raises SystemExit(2) when a run-directory component is
   # a symlink or has the wrong owner, type or mode.
-  printf '%s' "$status_json" | python3 -c "
+  printf '%s' "$status_json" | magpie-python -c "
 import json, sys
 try:
     d = json.load(sys.stdin)

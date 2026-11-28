@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Render the pre-flight eval cases from what the checker actually prints.
@@ -52,8 +52,8 @@ verdict follows `WELCOME_MARKER` rather than `MARKER`.
 
 Usage:
 
-    python3 tools/dev/render-preflight-fixtures.py           # rewrite reports
-    python3 tools/dev/render-preflight-fixtures.py --check   # fail on drift
+    magpie-python tools/dev/render-preflight-fixtures.py           # rewrite reports
+    magpie-python tools/dev/render-preflight-fixtures.py --check   # fail on drift
 """
 
 from __future__ import annotations
@@ -287,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         print(
             f"render-preflight-fixtures: {len(stale)} report(s) no longer match the checker: {names}\n"
-            "Run `python3 tools/dev/render-preflight-fixtures.py`, then check the cases' expected.json "
+            "Run `magpie-python tools/dev/render-preflight-fixtures.py`, then check the cases' expected.json "
             "still holds against the new verdicts.",
             file=sys.stderr,
         )

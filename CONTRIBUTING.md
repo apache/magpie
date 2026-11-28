@@ -452,12 +452,13 @@ repo root pins versions across all packages.
 | [`tools/privacy-llm/redactor/`](tools/privacy-llm/redactor/) | Redacts reporter PII before content reaches a non-approved LLM. |
 
 The packages require Python 3.14, and the workspace runs on it (the root
-`.python-version` pins it for `uv`, locally and in CI). `uv` fetches 3.14
-itself, so nothing depends on the machine's own `python3`. The exception, for
-now, is code a hook, a skill step or a settings command still starts with a
-bare `python3`, whatever version the machine has: those packages keep
-`requires-python = ">=3.11"` and a `py311` ruff target until their invocations
-move to `uv` as well.
+`.python-version` pins it for `uv`, locally and in CI). Nothing runs on the
+machine's own `python3`: every tool, hook and skill step starts Python through
+the `magpie-python` launcher (`plugins/magpie-setup/bin/magpie-python`), which
+runs an installed 3.14 and never a project `.venv`, uv config or uv cache.
+Inside this repository, prek and CI run that file in place; adopters install it
+to `~/.local/bin` (`/magpie-setup:upgrade` gives the command). The
+`check-no-bare-python` hook keeps it that way.
 
 Common invocation pattern (run from the package directory):
 
@@ -485,7 +486,7 @@ uv run --project tools/cve-tool-vulnogram/generate-cve-json generate-cve-json <N
 `skill-evals` is a special case — pure stdlib, no `uv` needed:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 ```
 
@@ -545,6 +546,8 @@ You need these tools on your machine:
 - **`uv`** — the Python runner for every Python package.
   `curl -LsSf https://astral.sh/uv/install.sh | sh` or your package
   manager.
+- **Python 3.14** — `uv python install 3.14`. The `magpie-python` launcher the
+  hooks run never downloads an interpreter, so install it once.
 - **`prek`** — the `pre-commit`-compatible hook runner.
   `uv tool install prek` or `pipx install prek`.
 - **`gh` CLI** — needed to drive tracker reads (and writes) if you
@@ -557,6 +560,7 @@ First-time clone:
 ```bash
 git clone git@github.com:apache/magpie.git
 cd magpie
+uv python install 3.14         # the hooks' launcher runs only an installed one
 uv tool install prek
 prek install                   # wire the hooks into .git/hooks
 prek run --all-files --skip workspace-pytest   # every hook but the tests, on every file
@@ -949,7 +953,7 @@ groovy tools/jira/bridge.groovy projects
 To run skill-evals for one skill:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 ```
 

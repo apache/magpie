@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Validate the marketplace plugins against the skills' `family:` frontmatter —
@@ -1828,7 +1828,7 @@ def main() -> int:
         print("Family plugins are out of sync with skills' `family:` frontmatter:", file=sys.stderr)
         for e in errors:
             print(f"  - {e}", file=sys.stderr)
-        print("\nRun `python3 tools/dev/check-family-plugins.py --fix` to regenerate.", file=sys.stderr)
+        print("\nRun `magpie-python tools/dev/check-family-plugins.py --fix` to regenerate.", file=sys.stderr)
         return 1
     return 0
 

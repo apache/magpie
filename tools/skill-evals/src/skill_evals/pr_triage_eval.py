@@ -56,7 +56,7 @@ for _parent in [_cur, *_cur.parents]:
         break
 
 if TYPE_CHECKING:
-    # Annotation only (`from __future__ import annotations`), so no runtime
+    # Annotation only (annotations are evaluated lazily), so no runtime
     # fallback is needed when typed-decision is absent.
     from typed_decision.interface import DecisionProvider
 

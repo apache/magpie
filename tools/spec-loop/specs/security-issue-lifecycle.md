@@ -881,7 +881,7 @@ uv run --project tools/security-management --group dev pytest
 uv run --project tools/cve-tool-vulnogram/generate-cve-json --group dev pytest
 uv run --project tools/gmail/oauth-draft pytest
 uv run --project tools/asf-security-dash --group dev pytest
-python3 tools/dev/check-family-plugins.py
+magpie-python tools/dev/check-family-plugins.py
 ```
 
 ## Known gaps

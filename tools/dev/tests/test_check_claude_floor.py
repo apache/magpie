@@ -261,7 +261,7 @@ def test_the_hook_reads_the_floor_instead_of_pinning_a_release() -> None:
     """A release pinned in the hook would not follow the floor."""
     block = hook_block("check-claude-floor")
     assert "additional_dependencies" not in block
-    assert "entry: python3 tools/dev/check-claude-floor.py" in block
+    assert "entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-claude-floor.py" in block
     assert "stages: [manual]" in block
 
 

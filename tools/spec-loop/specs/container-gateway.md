@@ -610,7 +610,7 @@ uv run --project tools/agent-isolation --group dev pytest \
 # Reference settings still lint clean with the gateway entries
 uv run --project tools/sandbox-lint --group dev sandbox-lint
 # Doctor fixtures for the new probe-3 shapes
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/setup-isolated-setup-doctor/
 ```
 

@@ -92,6 +92,8 @@ SOURCES: tuple[str, ...] = (
     "tools/agent-guard/src",
     "tools/agent-isolation",
     "tools/container-gateway/src",
+    # Installed to ~/.local/bin; every hook starts Python through it.
+    "plugins/magpie-setup/bin/magpie-python",
 )
 _SKIP_DIRS = frozenset({"__pycache__", "tests", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 _SKIP_SUFFIXES = (".md", ".pyc")

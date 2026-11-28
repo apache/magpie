@@ -69,7 +69,7 @@ jobs:
             grep -q '\.py$' "${changed}" && picked+=(python)
             grep -q '^\.github/' "${changed}" && picked+=(actions)
           fi
-          json=$(printf '%s\n' "${picked[@]}" | python3 -c 'import json,sys; print(json.dumps([l for l in sys.stdin.read().split() if l]))')
+          json=$(printf '%s\n' "${picked[@]}" | jq -R . | jq -cs 'map(select(length > 0))')
           echo "languages=${json}" >> "${GITHUB_OUTPUT}"
           echo "CodeQL analyses for this pull request: ${json}"
 

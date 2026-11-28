@@ -86,7 +86,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
 # Every check runs through `uv` against the member's own project — never a
 # bare interpreter — so the tool version comes from that sub-project's
 # pyproject.toml + dev group (see each member's `[dependency-groups] dev`).
-# pytest is invoked as `python -m pytest` rather than via its
+# pytest is invoked through the interpreter (`-m pytest`) rather than via its
 # console script: a console script bakes an absolute interpreter path into
 # its shebang, which breaks when the shared workspace venv is reused across
 # repos (a stale `#!/…/other-repo/.venv/bin/python3` fails to spawn). The
@@ -170,7 +170,7 @@ fi
 if [ "$CHECK_KEY" = "pytest" ] && [ "$#" -gt 0 ]; then
   # The list goes through stdin, not a temp file: a sandboxed agent may
   # not be able to write the system temp directory.
-  applicable=$(printf '%s\n' "$@" | python3 tools/dev/ci-pytest-batches.py --changed-file - --paths | tr -d '\r')
+  applicable=$(printf '%s\n' "$@" | sh plugins/magpie-setup/bin/magpie-python tools/dev/ci-pytest-batches.py --changed-file - --paths | tr -d '\r')
   status=$?
   if [ "$status" -ne 0 ]; then
     exit "$status"

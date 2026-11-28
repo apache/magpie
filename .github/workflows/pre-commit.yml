@@ -252,6 +252,10 @@ jobs:
           enable-cache: true
           cache-suffix: "prek"
           save-cache: false
+      # `check-claude-floor` runs through `magpie-python`, which only runs an
+      # installed interpreter; with no `uv sync` here, install 3.14 explicitly.
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
       # The `hooks` job's prek hook-env cache (it holds the node env
       # `check-claude-mods` runs in), restored only: `actions/cache/restore`
       # has no post step, so this job never saves. Paths and keys must match

@@ -13,9 +13,9 @@ when_to_use: >-
   saying Magpie changed since the last upgrade; the session-start
   notice that Magpie was updated.
 capability: capability:platform
-surface_hash: sha256:08204ea743fd0337
+surface_hash: sha256:cd43086d382a98cd
 license: Apache-2.0
-measured_tokens: 7469
+measured_tokens: 7467
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -56,15 +56,17 @@ This skill upgrades Magpie for this machine and this project in one run, in two 
 1. **Move the version**, when it has to move, by running [`setup update`](../setup/update.md).
 2. **Check and fix**: gather what five existing skills check, show one short plan, apply the approved items, re-check, and end with the exact commands for the rest.
 
-A new version can also arrive from outside any skill: a marketplace auto-update, `/plugin update`, or a framework `git pull`.
-Then phase 1 has nothing to do, and the run is phase 2 alone.
+After a version arrived some other way (an auto-update, `/plugin update`, a framework `git pull`), the run is phase 2 alone.
 This skill never `git pull`s the framework and never upgrades claude-code.
 
-**Offered on every skill run until it has run.**
-Every Magpie skill's pre-flight compares the Magpie version running now with the one this project was last installed, configured or upgraded to.
-While they differ, the skill asks whether to upgrade first (the `upgrade-pending` finding), and asks again on the next skill until this skill records its run (see [Re-check and record](#re-check-and-record)).
+**Offered until it has run**: while the running Magpie version differs from the one this project last recorded, every skill's pre-flight offers it (`upgrade-pending`), until this skill records its run ([Re-check and record](#re-check-and-record)).
 
 Invocation: `/magpie-setup:upgrade` (marketplace), `/magpie-setup-upgrade` (snapshot or self-adoption).
+
+## The launcher first
+
+First, in plain shell: `magpie-python -c pass`, and `magpie-python --launcher-version` against `sh "<this skill's directory>/../../bin/magpie-python" --launcher-version`.
+Not found or exit 2: give [`launcher.md`](launcher.md)'s commands and stop; another version: its install goes under *Run these yourself*.
 
 ## Move the version
 
@@ -76,7 +78,7 @@ Before gathering, decide whether the version has to move:
 - **A framework checkout** (`method: local`): `git pull` is its upgrade, which this skill does not run. Go straight to Gather.
 
 When it has to move, run [`setup update`](../setup/update.md) now, without a separate prompt: the user asked to upgrade.
-It is its own flow and keeps its own rules and confirmations: it runs only in the main checkout, it stages committed files only after showing them, and it never commits.
+It keeps its own rules: main checkout only, committed files staged only after showing them, never a commit.
 This skill's [golden rules](#golden-rules) govern the plan below, not that flow.
 
 Then:
@@ -84,8 +86,7 @@ Then:
 - **Pinned snapshot**: once `setup update` finishes, continue with Gather in this run.
   If it stopped (a worktree, a moved tag, a refused fetch), stop here too and show its reason: checking against a snapshot still on the old version would check the wrong thing.
 - **Marketplace**: the updated plugins load only in a new session.
-  Say so in one line, ask the user to restart the agent and run `/magpie-setup:upgrade` again, and stop.
-  The next session's pre-flight brings them back here, and phase 1 then has nothing to do.
+  Say so in one line, ask the user to restart the agent and run `/magpie-setup:upgrade` again, and stop; then phase 1 has nothing to do.
 
 ## Adopter overrides
 
@@ -145,7 +146,7 @@ Start from the checker's summary, with the same `PYTHONPATH` every skill's pre-f
 
 ```bash
 PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
-  python3 -P -m setup_preflight.upgrade gather
+  magpie-python -P -m setup_preflight.upgrade gather
 ```
 
 It prints `layers` (what `setup_preflight.layers` prints), `configured`, `install` (`local`, `marketplace`, `snapshot`, or `none` for no committed lock), `listing_known`, `project_findings` (the pre-flight's project-scope findings: snapshot drift, the adoption floor, a legacy in-tree layer), `shadowed` (personal files with a committed file of the same path) and `isolated`.
@@ -291,16 +292,16 @@ An item whose re-check still fails is *Still open*, never *Done*.
 Then write the stamps the existing skills own, each through its own definition, never by hand (after a `no`, none):
 
 - `verified_at`, as [`setup verify` → Writing `verified_at`](../setup/verify.md#writing-verified_at) defines it, because Gather ran every check of `setup verify` for this install.
-- The isolated-setup run record, through `python3 -P -m setup_preflight.isolated record-update` ([`setup-isolated-setup-update` → Record the run](../isolated-setup-update/SKILL.md#record-the-run)), only when this run gathered the *Isolated setup* area and no item of it was dropped, skipped or failed; otherwise leave that reminder armed and say so in the summary. Skip it when the isolated setup was declined, or when Gather left the area out because it needed no attention: the last run's record still stands.
+- The isolated-setup run record, through `setup_preflight.isolated record-update` ([`setup-isolated-setup-update` → Record the run](../isolated-setup-update/SKILL.md#record-the-run)), only when this run gathered the *Isolated setup* area and no item of it was dropped, skipped or failed; otherwise leave that reminder armed and say so in the summary. Skip it when the isolated setup was declined, or when Gather left the area out because it needed no attention: the last run's record still stands.
 - The configuration entries exactly as [`setup config` Step 3b](../setup/config.md#step-3b--record-what-this-run-reconciled) defines them, in the `reconciled.json` in `layers.stamp_dir`.
-- Each family's keep-or-hide answer through `python3 -P -m setup_preflight.local_families record`, as [`setup update` → Reconcile the local agent settings](../setup/update.md#reconcile-the-local-agent-settings) defines it: `keep` for each family the user chose to keep, even when no settings item was applied; `disable` only for a hide whose settings item was applied; `restored` only for a removal whose settings item was applied.
+- Each family's keep-or-hide answer through `setup_preflight.local_families record`, as [`setup update` → Reconcile the local agent settings](../setup/update.md#reconcile-the-local-agent-settings) defines it: `keep` for each family the user chose to keep, even when no settings item was applied; `disable` only for a hide whose settings item was applied; `restored` only for a removal whose settings item was applied.
 
 Then record this skill's own run, which stops every skill's pre-flight from asking again until the version moves next:
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's base directory>" \
-  python3 -P -m setup_preflight.upgrade record
+  magpie-python -P -m setup_preflight.upgrade record
 ```
 
 Record it after a `yes` or a partial approval, even with items still open: the plan showed them and the summary lists them.

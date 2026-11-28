@@ -1141,7 +1141,10 @@ Two places used to break that rule:
 - **`~/.local/share/uv/`** holds uv's managed interpreters (often what `python3` on `PATH` resolves to), its tool venvs (`prek`, `ruff`) and its credentials store.
   It stays in `allowRead`, so sandboxed uv can still use the interpreters already installed, but it is never in `allowWrite`.
   The cost: a sandboxed `uv python install` or `uv tool install` fails; run those from a terminal.
-  That includes the Python 3.14 the framework's tools require: uv would download it on a tool's first run, but inside the sandbox that fails with "Permission denied", so run `uv python install 3.14` once from a terminal (the skill pre-flight's `python-missing` finding asks for it).
+  That includes the Python 3.14 the framework runs on, and its launcher: run `uv python install 3.14` and install `magpie-python` (`plugins/magpie-setup/bin/magpie-python`) to `~/.local/bin` once from a terminal; `/magpie-setup:upgrade` prints both commands.
+  The launcher is copied from somewhere the sandbox cannot write, since every hook runs it outside the sandbox: a marketplace plugin directory as it is, while a pinned snapshot or a framework checkout, both inside the sandbox-writable project, is checked first against `apache/magpie` at its pinned tag (or `main`) and installed only when the two match.
+  Every Magpie tool, skill step and hook starts Python through `magpie-python`, which runs that installed interpreter in place: never one from the working directory's `.venv` or uv config, and never anything from uv's cache, which the sandbox can write.
+  It also skips any interpreter, and refuses a `uv`, whose real path lies where a sandboxed agent can write (the launch directory and the directories above it, temporary directories, `~/.cache`), the same rule as `agent-iso.sh`'s trusted `python3`: a `python3.14` planted early on `PATH` is passed over, and when it is the only one, the launcher stops and asks for `uv python install 3.14`.
 - **`~/.cache/uv/`** is the cache `uvx` runs from: `uvx --from <path> <cmd>` executes the unpacked package straight out of `archive-v0/`.
   Sandboxed uv needs a writable cache, and Claude Code has no environment that applies only inside the sandbox, so the split goes through a file the sandbox cannot read.
 
@@ -2003,7 +2006,7 @@ assignment (`MAGPIE_ALLOW_MENTIONS=1 gh pr comment …`, etc.) — the
 deny message names the override — or disabled wholesale with
 `MAGPIE_GUARD_OFF=1` in the hook's own environment (never inline in a
 command). The dispatcher is stdlib-only and invoked as
-`python3 …/agent-guard.py`, fast-pathing everything that is not a
+`magpie-python …/agent-guard.py`, fast-pathing everything that is not a
 `gh` / `git` command.
 
 ### Extensible — any skill can contribute a guard
@@ -2047,7 +2050,7 @@ is already present (e.g. the bypass-visibility hook):
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$HOME/.claude/scripts/agent-guard.py\"",
+            "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/bin/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/bin/magpie-python}\" >&2; exit 2; }; magpie-python \"$HOME/.claude/scripts/agent-guard.py\"",
             "timeout": 30
           }
         ]
@@ -2061,7 +2064,7 @@ is already present (e.g. the bypass-visibility hook):
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"gh pr edit 5 --body \"@alice hi\""}}' \
-    | python3 ~/.claude/scripts/agent-guard.py
+    | magpie-python ~/.claude/scripts/agent-guard.py
 ```
 
 Expected: a JSON object with `permissionDecision: "deny"` and a
@@ -3457,7 +3460,7 @@ Override it with `--egress-host <address>` in `MAGPIE_CONTAINER_GATEWAY_ARGS` if
 ### Verify
 
 ```bash
-PYTHONPATH=tools/container-gateway/src python3 -m container_gateway status --project "$PWD"
+PYTHONPATH=tools/container-gateway/src magpie-python -m container_gateway status --project "$PWD"
 podman info --format '{{.Host.Hostname}}'      # from a sandboxed Bash tool call
 podman run --rm -v "$HOME/.ssh:/x" alpine true # expected: 403 container-gateway: bind-mount …
 ```
@@ -3854,7 +3857,7 @@ sub-section that follows.
    Use `setup_preflight.organization_network` from that trusted source
    before finalising network permissions. Never import a package from
    the adopter's own working tree. Run
-   `python3 -P -m setup_preflight.organization_network --project-root
+   `magpie-python -P -m setup_preflight.organization_network --project-root
    <absolute-tracker-path>` with `PYTHONPATH` set to the trusted
    preflight checker installation directory (not the tracker's files).
    A `{}` result means no additional permissions; a nonzero exit means
@@ -4104,7 +4107,7 @@ broken, the command prints the secret.
 
 The `setup-isolated-setup-verify` skill runs the list below, with the mechanical checks
 (1 to 6, the static half of 8, 11, and the conditions of the optional ones)
-decided by a read-only checker, `python3 -P -m setup_preflight.isolated_verify check`
+decided by a read-only checker, `magpie-python -P -m setup_preflight.isolated_verify check`
 ([`tools/setup-preflight`](../../tools/setup-preflight/README.md#isolated-setup-verification)).
 The prompt is the by-hand path.
 

@@ -44,6 +44,13 @@ jobs:
           # Full history so the PR path-filter below can diff the PR
           # head against its merge base. Harmless on push events.
           fetch-depth: 0
+      # The framework's helpers run on Python 3.14 through `magpie-python`,
+      # which only runs an installed interpreter: install it explicitly.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          enable-cache: false
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
       - id: list
         # `tools/dev/ci-pytest-batches.py` picks the members and groups
         # them into jobs; its docstring has the rules. In short:
@@ -71,18 +78,18 @@ jobs:
           # Write the changed-file list to a file rather than exporting it
           # as an env var: a repo-wide PR (e.g. a licence-header sweep) can
           # list thousands of paths, and putting that into the environment
-          # overflows the exec arg/env size limit — `python3` then dies with
+          # overflows the exec arg/env size limit — Python then dies with
           # "Argument list too long" (exit 126). A file path stays small.
           if [ "${EVENT}" = "pull_request" ]; then
             changed_file="${RUNNER_TEMP}/changed-files.txt"
             git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "${changed_file}"
-            batches=$(python3 tools/dev/ci-pytest-batches.py --changed-file "${changed_file}")
+            batches=$(sh plugins/magpie-setup/bin/magpie-python tools/dev/ci-pytest-batches.py --changed-file "${changed_file}")
           else
-            batches=$(python3 tools/dev/ci-pytest-batches.py)
+            batches=$(sh plugins/magpie-setup/bin/magpie-python tools/dev/ci-pytest-batches.py)
           fi
           echo "batches=${batches}" >> "$GITHUB_OUTPUT"
           echo "pytest jobs:"
-          echo "${batches}" | python3 -m json.tool
+          echo "${batches}" | jq .
 
   # The pytest matrix, one entry per job from the `members` job. A
   # pull request touching a few projects gets one job per project, so

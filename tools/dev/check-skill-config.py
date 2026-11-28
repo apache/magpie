@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Generate each family's *Before the first run* config table from frontmatter.
@@ -43,8 +43,8 @@ title, so no third copy of "what this file is for" is introduced here.
 
 Run from the repo root:
 
-    python3 tools/dev/check-skill-config.py
-    python3 tools/dev/check-skill-config.py --fix
+    magpie-python tools/dev/check-skill-config.py
+    magpie-python tools/dev/check-skill-config.py --fix
 """
 
 from __future__ import annotations
@@ -316,7 +316,7 @@ def check(fix: bool) -> list[str]:
             errors.append(
                 f"{readme}: the config table is out of step with the skills' "
                 f"requires_config frontmatter — run "
-                f"`python3 tools/dev/check-skill-config.py --fix`"
+                f"`magpie-python tools/dev/check-skill-config.py --fix`"
             )
     return errors
 
