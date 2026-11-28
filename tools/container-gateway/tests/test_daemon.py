@@ -67,11 +67,7 @@ SUBPROCESS_TIMEOUT = 30
 
 def run[T](coro: Coroutine[Any, Any, T], timeout: float = SCENARIO_TIMEOUT) -> T:
     """Drive a coroutine to completion without pytest-asyncio, under a hard bound."""
-
-    async def bounded() -> T:
-        return await asyncio.wait_for(coro, timeout)
-
-    return asyncio.run(bounded())
+    return asyncio.run(asyncio.wait_for(coro, timeout))
 
 
 async def _tcp_listener_or_skip() -> asyncio.AbstractServer:
