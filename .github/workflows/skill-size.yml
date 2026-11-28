@@ -27,7 +27,7 @@
 # growth is worth it adds the label, which re-runs this check and passes it.
 # Removing the label, or pushing a new commit, measures again.
 #
-# Runs on every pull request against main, with no path filter, because it is a
+# Runs on every pull request, with no path or branch filter, because it is a
 # required check (.asf.yaml): a required check that does not report blocks the
 # pull request. A pull request touching no such file passes in seconds.
 ---
@@ -35,8 +35,13 @@ name: skill-size
 
 on:  # yamllint disable-line rule:truthy
   pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    # No `branches:` filter: it matches the PR's *base* branch, so a stacked PR
+    # never ran this check, and retargeting it to main when the PR below merged
+    # raises no event either: it sat on the required `skill-size` check
+    # forever, and auto-merge with it. On a stacked PR it measures against the
+    # branch below, which is that PR's own change.
+    # `ready_for_review`, as in ci.yml, so a draft marked ready is measured.
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
 
 permissions: {}
 
@@ -51,8 +56,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      # The default ref is the pull request merged into main, so its first
-      # parent is main's tip and the diff between them is exactly the change.
+      # The default ref is the pull request merged into its base, so its first
+      # parent is the base's tip and the diff between them is exactly the change.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 2

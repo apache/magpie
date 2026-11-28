@@ -1047,17 +1047,30 @@ def test_run_unlinks_pid_file_before_closing_the_lock_fd(
     events: list[str] = []
     real_unlink = Path.unlink
     real_close = os.close
+    real_acquire = daemon.acquire_pid_lock
+    lock_fds: list[int] = []
     pid_file = short_run_dir / "pid"
+
+    def recording_acquire(path: Path) -> int | None:
+        fd = real_acquire(path)
+        if fd is not None:
+            lock_fds.append(fd)
+        return fd
 
     def recording_unlink(self: Path, missing_ok: bool = False) -> None:
         if self == pid_file:
             events.append("unlink")
         real_unlink(self, missing_ok=missing_ok)
 
+    # Only the lock fd's close counts: asyncio closes descriptors of its own
+    # (3.14 does so before the daemon's shutdown), which say nothing about
+    # the order this test is about.
     def recording_close(fd: int) -> None:
-        events.append("close")
+        if fd in lock_fds:
+            events.append("close")
         real_close(fd)
 
+    monkeypatch.setattr(daemon, "acquire_pid_lock", recording_acquire)
     monkeypatch.setattr(Path, "unlink", recording_unlink)
     monkeypatch.setattr(os, "close", recording_close)
 
