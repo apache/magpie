@@ -551,11 +551,21 @@ class FossilBackend(VCSBackend):
         since: str | None = None,
         paths: Sequence[str] = (),
     ) -> str:
-        args = ["fossil", "timeline", "checkin"]
-        if max_count is not None:
+        args = ["fossil", "timeline", "-t", "ci"]
+        if since:
+            try:
+                since_dt = datetime.fromisoformat(since)
+            except ValueError as exc:
+                raise VCSError(f"fossil log --since needs an ISO 8601 date, got {since!r}") from exc
+            # Fossil's "after" selects the oldest entries when limited, even
+            # though it prints newest first. Apply the limit to parsed output.
+            args.extend(["after", since_dt.isoformat(), "-n", "0"])
+        elif max_count is not None:
             args.extend(["-n", str(max_count)])
         if author:
             args.extend(["-u", author])
+        if len(paths) > 1:
+            raise VCSError("fossil log takes a single path, not several")
         if paths:
             args.extend(["-p", paths[0]])
 
@@ -580,6 +590,8 @@ class FossilBackend(VCSBackend):
                         if grep and grep.lower() not in comment.lower():
                             continue
                         lines.append(f"{rev_hash} {comment}")
+        if since and max_count:
+            lines = lines[: abs(max_count)]
         return "\n".join(lines) + ("\n" if lines else "")
 
     @override
