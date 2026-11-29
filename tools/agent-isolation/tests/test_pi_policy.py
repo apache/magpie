@@ -23,8 +23,6 @@ stripping runs it directly. Node 22.18+ strips types by default; 22.6+ needs
 ``--experimental-strip-types``; anything older, or no Node, skips.
 """
 
-from __future__ import annotations
-
 import re
 import shutil
 import subprocess

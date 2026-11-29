@@ -17,8 +17,6 @@
 
 """git.sr.ht and hg.sr.ht repository integration."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from magpie_sourcehut.client import query_graphql

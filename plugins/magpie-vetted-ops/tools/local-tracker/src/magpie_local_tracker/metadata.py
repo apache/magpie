@@ -15,8 +15,6 @@ Key order and unknown keys survive a round trip, so rewriting one value never
 reshuffles a file a human maintains.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 

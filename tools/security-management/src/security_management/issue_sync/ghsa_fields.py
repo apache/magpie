@@ -54,8 +54,6 @@ a value and they differ, the tracker wins the patch and `drift` shows the
 advisory's value, so an edit by the reporter is seen before it is overwritten.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any

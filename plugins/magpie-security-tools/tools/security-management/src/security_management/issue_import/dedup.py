@@ -21,8 +21,6 @@ when the index is incomplete or its field values are ambiguous.
 Only issue summaries are exposed in the result.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any

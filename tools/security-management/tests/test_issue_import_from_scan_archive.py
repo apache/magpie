@@ -21,8 +21,6 @@ they are skipped, and the checks made before and after gpg are still tested by
 handing `_extract` a plain tarball.
 """
 
-from __future__ import annotations
-
 import io
 import json
 import os

@@ -27,8 +27,6 @@ an unclassified entry is theirs to decide, and nothing here can propose
 excluding a never-excludable path.
 """
 
-from __future__ import annotations
-
 import fnmatch
 import posixpath
 import re

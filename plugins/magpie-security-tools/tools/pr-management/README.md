@@ -46,7 +46,7 @@ What stays with the agent is judgement: inspecting a diff before approving a wor
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+, with `packaging` for PEP 440 version matching; run via `uv run --project <framework>/tools/pr-management`.
+- **Runtime:** Python 3.14+, with `packaging` for PEP 440 version matching; run via `uv run --project <framework>/tools/pr-management`.
 - **CLIs:** None beyond the runtime. It never calls `gh`: under the secure setup `gh` only works outside the sandbox, so the skill fetches through [`vetted-ops`](https://github.com/apache/magpie/blob/main/tools/vetted-ops/README.md) and this tool reads the saved files. The one exception is the CI mode `stats build --fetch-with-gh`, which shells out to `gh`.
 - **Credentials / auth:** None (`--fetch-with-gh`: an authenticated `gh`).
 - **Network:** None — reads local files only (`--fetch-with-gh`: `api.github.com` through `gh`).
@@ -245,7 +245,7 @@ uv run --project <framework>/tools/pr-management pr-management stack-review resi
 
 `resolve` walks the stack and the trunk chain, decides the gate and stop reasons, the lowest open layer, the CI cells and the size line, and prints the fetch, diff and cleanup commands.
 `findings` maps the detectors' output to finding classes and severities, separating what still needs judgement; `verdict` computes the verdict and sorts the findings; `post` finds the marker comment, flags foreign markers, compares heads and prints the post commands.
-The detectors run as `python -m pr_management.stack_review.stack_chain` / `stack_ledger` on the local clone.
+The detectors run as `uv run --project <framework>/tools/pr-management python -m pr_management.stack_review.stack_chain` / `stack_ledger` on the local clone.
 Every printed command is built with `shlex.join`.
 
 ### `code-review` — pr-management-code-review

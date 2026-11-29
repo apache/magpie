@@ -18,8 +18,6 @@
 
 """Command line interface for the Discourse bridge."""
 
-from __future__ import annotations
-
 import argparse
 import json
 from collections.abc import Sequence

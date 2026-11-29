@@ -39,8 +39,6 @@ check fails closed, and with a 403 on every route, so that an outage never
 reads as "not found".
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import functools

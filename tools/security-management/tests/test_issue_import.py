@@ -22,8 +22,6 @@ with the same scenario and the same expected output. The `step-8-recap` scenario
 are pinned here too, against `render-recap`; that suite stays a model eval.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

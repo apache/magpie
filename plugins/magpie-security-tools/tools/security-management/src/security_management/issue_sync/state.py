@@ -50,8 +50,6 @@
   proposal: `requires_confirmation` is always true.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta

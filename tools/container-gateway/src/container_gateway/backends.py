@@ -17,8 +17,6 @@
 
 """Find the daemon sockets the gateway may forward to. Each backend is optional."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 import socket
@@ -42,7 +40,7 @@ class Backend:
 def default_runner(argv: list[str]) -> str | None:
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=10, check=False)
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError, subprocess.TimeoutExpired:
         return None
     return done.stdout.strip() if done.returncode == 0 else None
 
@@ -88,14 +86,14 @@ def _docker_context_socket(home: str, docker_config: str | None = None) -> Path 
     config_dir = Path(docker_config) if docker_config else Path(home, ".docker")
     try:
         name = json.loads((config_dir / "config.json").read_text(encoding="utf-8")).get("currentContext")
-    except (OSError, ValueError, AttributeError):
+    except OSError, ValueError, AttributeError:
         return None
     if not isinstance(name, str) or not name or name == "default":
         return None
     meta = config_dir / "contexts" / "meta" / hashlib.sha256(name.encode()).hexdigest() / "meta.json"
     try:
         host = json.loads(meta.read_text(encoding="utf-8"))["Endpoints"]["docker"]["Host"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except OSError, ValueError, KeyError, TypeError:
         return None
     if isinstance(host, str) and host.startswith("unix://"):
         return Path(host[len("unix://") :])

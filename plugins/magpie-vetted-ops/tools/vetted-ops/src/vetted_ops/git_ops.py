@@ -90,8 +90,6 @@ What makes running git outside the sandbox safe here, beyond the closed shapes:
   the previous commit is printed and stays in the reflog.
 """
 
-from __future__ import annotations
-
 import argparse
 import dataclasses
 import fnmatch
@@ -577,7 +575,7 @@ def git_policy(config: Config, base: Path | None = None) -> GitPolicy:
     if not isinstance(host, str) or not _HOST.fullmatch(host):
         raise ConfigError(f"[git] host must be a host name, got {host!r}")
     transport = table.get("transport", "ssh")
-    if transport not in ("ssh", "https"):
+    if not isinstance(transport, str) or transport not in ("ssh", "https"):
         raise ConfigError(f"[git] transport must be 'ssh' or 'https', got {transport!r}")
     upstream_remote = table.get("upstream_remote", "upstream")
     if not isinstance(upstream_remote, str) or not _REMOTE_NAME.fullmatch(upstream_remote):
@@ -595,7 +593,7 @@ def git_policy(config: Config, base: Path | None = None) -> GitPolicy:
         raise ConfigError("[git] published_paths applies only with published_terms")
     site_hooks = table.get("site_hooks")
     if site_hooks is not None:
-        if site_hooks != "skip":
+        if not isinstance(site_hooks, str) or site_hooks != "skip":
             raise ConfigError(f'[git] site_hooks may only be "skip", got {site_hooks!r}')
         if not published_paths:
             raise ConfigError(
@@ -2248,7 +2246,7 @@ def switch_create(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
     git.run(worktree.path, "update-ref", f"refs/heads/{branch}", base, "0" * len(base))
     try:
         switched = switch_branch(git, policy, {"worktree": p["worktree"], "branch": branch}, False)
-    except (GitRefused, GitFailed):
+    except GitRefused, GitFailed:
         git._call(worktree.path, "update-ref", "-d", f"refs/heads/{branch}", base)
         raise
     return f"created {branch} at upstream {policy.pr_base} {base}; {switched}"
@@ -2390,7 +2388,7 @@ def _require_checked(git: Git, policy: GitPolicy, worktree: Worktree) -> None:
         raise GitRefused(f"no checks were recorded for {str(worktree.path)!r}: {hint}")
     try:
         record = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except UnicodeDecodeError, json.JSONDecodeError:
         raise GitRefused(f"the checks record {str(path)!r} is not valid JSON: {hint}") from None
     files = record.get("files") if isinstance(record, dict) else None
     if not isinstance(files, dict):

@@ -22,8 +22,6 @@ agent-iso.sh against it.  Verify which variables survive the
 ``env -i`` filter and which are stripped.
 """
 
-from __future__ import annotations
-
 import os
 import shutil
 import stat

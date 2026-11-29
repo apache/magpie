@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Stamp a reconciliation fingerprint (`surface_hash:`) into every
@@ -83,8 +83,6 @@ every generated region — and reuses its `PREFLIGHT_RE`, `DECLARED_RE`, and
 change is automatically picked up here, rather than requiring a matching
 edit to a second regex that happened to also know about markers.
 """
-
-from __future__ import annotations
 
 import argparse
 import hashlib

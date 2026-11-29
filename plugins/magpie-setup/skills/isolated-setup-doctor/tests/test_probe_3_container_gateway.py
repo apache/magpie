@@ -20,8 +20,6 @@ Inside the sandbox /tmp is read-only. The probe holds any error output in a
 variable rather than redirecting to a file under /tmp.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import socket
@@ -31,16 +29,20 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import override
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import find_bash, run_probe_script, to_posix
 
 PROBE = Path(__file__).resolve().parents[1] / "scripts" / "probe-3-container-gateway.sh"
+#: The launcher the probe starts Python through; installed as ~/.local/bin/magpie-python.
+LAUNCHER = Path(__file__).resolve().parents[3] / "bin" / "magpie-python"
 OLD_PODMAN_ERR = Path("/tmp/podman-probe.err")
 OLD_DOCKER_ERR = Path("/tmp/docker-probe.err")
 
 
 class ProbeThreeContainerGateway(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.bash = find_bash()
         if not self.bash:
@@ -49,6 +51,7 @@ class ProbeThreeContainerGateway(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
+        (self.bin / "magpie-python").symlink_to(LAUNCHER)
         self.addCleanup(self._tmp.cleanup)
 
     def fake_cmd(self, name: str, body: str = "exit 0\n") -> Path:
@@ -94,9 +97,18 @@ class ProbeThreeContainerGateway(unittest.TestCase):
         env_overrides: dict[str, str] | None = None,
         cwd: Path | None = None,
     ) -> str:
+        # HOME is the temporary tree (operator installs live under it), except
+        # for a probe started in that tree's root: the launcher refuses to
+        # start in home, which a session there could write, so those runs get a
+        # home of their own outside it.
+        home = self.tmp
+        if cwd is not None and Path(cwd).resolve() == self.tmp.resolve():
+            other = tempfile.TemporaryDirectory()
+            self.addCleanup(other.cleanup)
+            home = Path(other.name)
         env = {
             "TMPDIR": str(self.tmp),
-            "HOME": str(self.tmp),
+            "HOME": str(home),
             **(env_overrides or {}),
         }
         return run_probe_script(PROBE, env, bin_dir=self.bin, cwd=cwd).strip()
@@ -208,6 +220,22 @@ class ProbeThreeContainerGateway(unittest.TestCase):
             out,
         )
         self.assertNotIn("reaches the container gateway", out)
+
+    def test_a_launcher_that_cannot_start_is_not_a_refusal(self) -> None:
+        # The launcher exits 2 when it cannot start, as `status` does on a
+        # run-directory refusal; the probe must name the launcher instead.
+        self.setup_stub_gateway(None)
+        launcher = self.bin / "magpie-python"
+        launcher.unlink()  # a symlink to the real launcher: never write through it
+        self.fake_cmd(
+            "magpie-python",
+            'echo "magpie-python: Magpie needs Python 3.14, which is not installed." >&2\nexit 2\n',
+        )
+        self.fake_cmd("docker")
+        out = self.run_probe({"DOCKER_HOST": "unix:///var/run/docker.sock"}, cwd=self.tmp)
+        self.assertIn("PROBE: docker-runtime → ✗ (the Magpie launcher cannot start", out)
+        self.assertIn("Magpie needs Python 3.14, which is not installed.", out)
+        self.assertNotIn("refused the run directory", out)
 
     def test_operator_install_source_used(self) -> None:
         self.setup_stub_gateway([], root=self.tmp / ".claude" / "scripts" / "container-gateway" / "src")

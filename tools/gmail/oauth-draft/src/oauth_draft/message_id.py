@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Resolve the root RFC-5322 ``Message-ID`` header of Gmail thread(s).
@@ -33,8 +33,6 @@ with no resolvable root header prints ``<threadId>\\t`` (empty) and the
 command still exits 0 — a missing header is a data fact, not a tool error.
 With ``--json`` the same mapping is emitted as a JSON object instead.
 """
-
-from __future__ import annotations
 
 import argparse
 import json

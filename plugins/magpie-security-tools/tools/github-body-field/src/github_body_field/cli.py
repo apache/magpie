@@ -22,8 +22,6 @@ of the tool is that the body never crosses the agent boundary on a
 subprocess, and the agent only sees the diff summary on stdout.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import subprocess

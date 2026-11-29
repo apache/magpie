@@ -21,8 +21,6 @@ the classification the sweep saved and prints the counts and per-PR lines,
 every PR reference a markdown link.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -38,7 +36,7 @@ def _read(path: Path) -> dict[str, Any]:
     if path.is_file():
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except OSError, json.JSONDecodeError:
             return {"prs": {}}
     return {"prs": {}}
 

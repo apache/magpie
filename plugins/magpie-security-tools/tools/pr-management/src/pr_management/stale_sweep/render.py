@@ -23,8 +23,6 @@ handle is backtick-quoted) and every bare `#NNN` is linked, by the triage
 renderer's `enforce`.
 """
 
-from __future__ import annotations
-
 import re
 import shlex
 from importlib import resources

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Generate the animated SVGs of Magpie's wizards: setup, and config per family.
@@ -45,11 +45,9 @@ only.
 
 Run from the repo root:
 
-    python3 tools/dev/render-wizard.py           # write them
-    python3 tools/dev/render-wizard.py --check   # fail on drift
+    magpie-python tools/dev/render-wizard.py           # write them
+    magpie-python tools/dev/render-wizard.py --check   # fail on drift
 """
-
-from __future__ import annotations
 
 import argparse
 import importlib.util
@@ -621,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
         stale = [p for p, body in wanted.items() if not p.is_file() or p.read_text("utf-8") != body]
         extra = [p for p in sorted(OUT_DIR.glob("*.svg")) if p not in wanted] if OUT_DIR.is_dir() else []
         for path in stale:
-            print(f"{path}: stale — run python3 tools/dev/render-wizard.py", file=sys.stderr)
+            print(f"{path}: stale — run magpie-python tools/dev/render-wizard.py", file=sys.stderr)
         for path in extra:
             print(f"{path}: no family requires configuration — delete it", file=sys.stderr)
         return 1 if (stale or extra) else 0

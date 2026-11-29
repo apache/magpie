@@ -22,8 +22,6 @@ issue, and return the step's JSON contract. Nothing here sends mail, opens or
 merges a PR, or touches the network (Golden rules 1 and 2).
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from typing import Any

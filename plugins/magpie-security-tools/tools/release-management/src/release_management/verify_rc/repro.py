@@ -22,8 +22,6 @@ Inputs are what the voter's own run printed: `repro-archive check --json`
 convenience artefact. Nothing here rebuilds, compares or runs anything.
 """
 
-from __future__ import annotations
-
 import re
 from typing import Any
 

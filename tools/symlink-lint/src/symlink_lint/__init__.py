@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -49,8 +49,6 @@ Run as the `symlink-lint` / `symlink-lint-archive` prek hooks, or directly:
 `python3 tools/symlink-lint/src/symlink_lint/__init__.py [--archive]`.
 Exit 0 if clean, 1 otherwise (offenders on stderr).
 """
-
-from __future__ import annotations
 
 import os
 import subprocess
@@ -129,7 +127,7 @@ def find_cyclic_symlinks(root: Path, prune: frozenset[str] = PRUNE_DIR_NAMES) ->
                 continue
             try:
                 target = link.resolve(strict=True)
-            except (OSError, RuntimeError):
+            except OSError, RuntimeError:
                 continue  # dangling / unresolvable -> out of scope
             link_dir = link.parent.resolve()
             if target == link_dir or target in link_dir.parents:

@@ -23,8 +23,6 @@ was one. Imports inside a function run later and cannot cause it, so only the
 top-level ones count.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 

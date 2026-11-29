@@ -34,8 +34,6 @@ Usage::
 Output: JSON on stdout.  Exit 0 on success; non-zero on parse errors.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

@@ -48,8 +48,6 @@ Grok is kept read-only by an explicit tool allowlist instead, with deny rules
 behind it in case the allowlist is ever loosened.
 """
 
-from __future__ import annotations
-
 import json
 from collections.abc import Callable
 from dataclasses import dataclass

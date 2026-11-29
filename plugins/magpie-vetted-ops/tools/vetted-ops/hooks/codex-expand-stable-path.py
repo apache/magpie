@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Codex PreToolUse hook: spell the vetted-ops stable path absolute.
@@ -30,8 +30,6 @@ so register this hook in Codex configuration only; as a backstop it stays
 silent unless the event carries the ``turn_id`` and ``model`` fields Codex
 sends.
 """
-
-from __future__ import annotations
 
 import json
 import os
@@ -72,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
         command = event["tool_input"]["command"]
         if "turn_id" not in event or "model" not in event:
             return 0
-    except (ValueError, KeyError, TypeError):
+    except ValueError, KeyError, TypeError:
         return 0
     if not isinstance(command, str):
         return 0

@@ -17,8 +17,6 @@
 
 """The Step 2 record renderer, moved with its tests from `audit-report/scripts/render_record.py`."""
 
-from __future__ import annotations
-
 import re
 import unittest
 

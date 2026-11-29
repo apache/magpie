@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -17,7 +17,7 @@
 # under the License.
 #
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.14"
 # dependencies = []
 # ///
 """Measure the always-on cost of an agent-instruction file.
@@ -34,8 +34,6 @@ so every character in it is paid every time. This prints, per file:
 
 Read-only. ``--json`` prints the same figures as JSON.
 """
-
-from __future__ import annotations
 
 import argparse
 import json

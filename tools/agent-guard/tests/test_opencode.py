@@ -23,8 +23,6 @@ These tests drive the ``--opencode`` I/O shell and assert the exit-code
 protocol the OpenCode plugin relies on (2 = deny, 0 = allow).
 """
 
-from __future__ import annotations
-
 import io
 import json
 

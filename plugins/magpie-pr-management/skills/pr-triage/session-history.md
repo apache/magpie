@@ -65,7 +65,7 @@ This step is a no-op when:
 ## Local state file
 
 **Path.** `session-state.json` in the personal config layer — the
-`personal_dir` that `python3 -m setup_preflight.layers` prints:
+`personal_dir` that `magpie-python -m setup_preflight.layers` prints:
 `<git-common-dir>/apache-magpie/` when the project has not adopted
 Magpie, `.apache-magpie-local/` when it has (the main checkout's, from a
 linked worktree that has none).

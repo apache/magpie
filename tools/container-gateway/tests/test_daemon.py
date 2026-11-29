@@ -29,8 +29,6 @@ async scenario is a plain ``def`` test driving its coroutine through the
 ``run()`` helper, exactly as ``test_http.py`` and ``test_relay.py`` do.
 """
 
-from __future__ import annotations
-
 import argparse
 import asyncio
 import contextlib
@@ -43,7 +41,7 @@ import sys
 import tempfile
 from collections.abc import AsyncIterator, Coroutine, Iterator
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 import pytest
 
@@ -55,7 +53,6 @@ from .fakebackend import FakeBackend
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
-_T = TypeVar("_T")
 
 # Every scenario in this file is bounded. A daemon test that wedges --
 # waiting on a bind that never completes, a socket nobody answers, an
@@ -68,13 +65,9 @@ SCENARIO_TIMEOUT = 15.0
 SUBPROCESS_TIMEOUT = 30
 
 
-def run(coro: Coroutine[Any, Any, _T], timeout: float = SCENARIO_TIMEOUT) -> _T:
+def run[T](coro: Coroutine[Any, Any, T], timeout: float = SCENARIO_TIMEOUT) -> T:
     """Drive a coroutine to completion without pytest-asyncio, under a hard bound."""
-
-    async def bounded() -> _T:
-        return await asyncio.wait_for(coro, timeout)
-
-    return asyncio.run(bounded())
+    return asyncio.run(asyncio.wait_for(coro, timeout))
 
 
 async def _tcp_listener_or_skip() -> asyncio.AbstractServer:
@@ -1047,17 +1040,30 @@ def test_run_unlinks_pid_file_before_closing_the_lock_fd(
     events: list[str] = []
     real_unlink = Path.unlink
     real_close = os.close
+    real_acquire = daemon.acquire_pid_lock
+    lock_fds: list[int] = []
     pid_file = short_run_dir / "pid"
+
+    def recording_acquire(path: Path) -> int | None:
+        fd = real_acquire(path)
+        if fd is not None:
+            lock_fds.append(fd)
+        return fd
 
     def recording_unlink(self: Path, missing_ok: bool = False) -> None:
         if self == pid_file:
             events.append("unlink")
         real_unlink(self, missing_ok=missing_ok)
 
+    # Only the lock fd's close counts: asyncio closes descriptors of its own
+    # (3.14 does so before the daemon's shutdown), which say nothing about
+    # the order this test is about.
     def recording_close(fd: int) -> None:
-        events.append("close")
+        if fd in lock_fds:
+            events.append("close")
         real_close(fd)
 
+    monkeypatch.setattr(daemon, "acquire_pid_lock", recording_acquire)
     monkeypatch.setattr(Path, "unlink", recording_unlink)
     monkeypatch.setattr(os, "close", recording_close)
 
