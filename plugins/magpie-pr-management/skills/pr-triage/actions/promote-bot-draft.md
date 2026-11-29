@@ -17,10 +17,10 @@ uv run --project <framework>/tools/pr-management pr-management triage guard prom
 
   ```bash
   gh pr ready <N> --repo <upstream>
-  gh pr edit <N> --repo <upstream> --add-label "ready for maintainer review"
+  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label <N> "ready for maintainer review"
   ```
 
-  Order matters: ready first, then the label. If `gh pr ready` fails (no longer a draft, closed, the head moved), stop before labelling; the next run re-classifies it. If only the label fails, do not roll back — log it for the summary.
+  Order matters: ready first, then the label. If `gh pr ready` fails (no longer a draft, closed, the head moved), stop before labelling; the next run re-classifies it. If only the label fails, do not roll back — log it for the summary. The `mark-ready` guard enforces rule 1b on the vetted label write too; a label the policy does not list exits `5` and is reported in the summary.
 - `proceed: false` with `reroute: pending_workflow_approval` → hand it to the [workflow-approval flow](approve-workflow.md) instead of promoting blind.
 
 No note is posted: a contributor-facing footer is misdirected at a bot.

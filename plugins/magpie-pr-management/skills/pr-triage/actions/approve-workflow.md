@@ -44,7 +44,9 @@ For every open PR in that file: render the `suspicious-changes` note ([`deliver-
 ```bash
 gh pr comment <M> --repo <upstream> --body-file <body_file>
 gh pr close <M> --repo <upstream>
-gh pr edit <M> --repo <upstream> --add-label "suspicious changes detected"
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label <M> "suspicious changes detected"
 ```
+
+If the label is outside the policy allowlist, report the refusal.
 
 The note is short and non-accusatory: the action is the message, the note is the receipt.

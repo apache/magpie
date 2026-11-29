@@ -45,6 +45,8 @@ pr_states = ["open", "closed", "merged", "all"]
 # (they reach gh search qualifiers), so a new taxonomy label is added here.
 upstream_labels = [
     "ready for maintainer review",
+    "suspicious changes detected",
+    "closed because of multiple quality violations",
     "capability:authoring",
     "capability:fix",
     "capability:intake",
@@ -175,8 +177,8 @@ close_reasons = ["completed", "not planned"]
 
 # pr-management-triage reads a whole sweep through `vetted-op-read --save`,
 # so the pages land in the workspace for `pr-management triage classify`
-# rather than in the agent's context. Reads only: every triage mutation stays a
-# confirmed `gh` call.
+# rather than in the agent's context. Confirmed PR label additions use
+# `pr-add-label` and the upstream label allowlist.
 "pr-management-triage" = [
     "viewer",
     "gql-pr-triage-preflight",
@@ -198,6 +200,7 @@ close_reasons = ["completed", "not planned"]
     # of the PR before each write, and the exact comment after a comment write.
     "pr-triage-recovery-state",
     "pr-triage-comment-receipt",
+    "pr-add-label",
     "pr-list",
     "pr-view",
     "pr-checks",
