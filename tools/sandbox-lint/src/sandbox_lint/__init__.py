@@ -93,9 +93,11 @@ def registry_errors(floor: dict[str, Any], registry: dict[str, Any]) -> list[str
 # threat-model review.
 
 # allowRead must not contain any path that resolves to a credential
-# store. Each entry is matched after dropping trailing and repeated slashes
-# and ``.`` segments, so that "~/.aws" and "~/.aws/" both fail. An entry with a
-# ``..`` segment is refused outright (see ``check_invariants``).
+# store, or lives under one: "~/.ssh/id_ed25519" reads the key itself even
+# though it is not "~/.ssh". Each entry is matched after dropping trailing and
+# repeated slashes and ``.`` segments, so that "~/.aws" and "~/.aws/" both
+# fail. An entry with a ``..`` segment is refused outright (see
+# ``check_invariants``).
 FORBIDDEN_ALLOW_READ = {
     "~/",
     "/",
@@ -129,6 +131,17 @@ FORBIDDEN_ALLOW_WRITE = {
     "~/.aws",
     "~/.docker",
     "~/.kube",
+}
+
+# Sub-paths of a forbidden root that the shipped baseline reads on purpose.
+# Docker Desktop installs `docker` and its compose/buildx plugins under
+# `~/.docker`, so the CLI cannot start inside the sandbox without them. The
+# rest of the directory holds credentials (`config.json`, `contexts/`), so the
+# exemption is the named sub-tree, not the root. Matching whole components
+# keeps a lookalike such as `~/.dockerx` allowed.
+ALLOWED_READ_SUBPATHS = {
+    "~/.docker/bin",
+    "~/.docker/cli-plugins",
 }
 
 # Read-only vetted ops must never prompt: bulk skills call the read
@@ -638,6 +651,17 @@ def _normalised_set(paths: list[str]) -> set[str]:
     return {_normalise(p) for p in paths}
 
 
+def _under(path: str, root: str) -> bool:
+    """Whether ``path`` is ``root`` or a descendant, by whole components."""
+    root = root.rstrip("/")
+    return path == root or path.startswith(root + "/")
+
+
+def _allowed_read_subpath(path: str) -> bool:
+    """Whether a normalised allowRead entry is the Docker CLI carve-out."""
+    return any(_under(path, _normalise(allowed)) for allowed in ALLOWED_READ_SUBPATHS)
+
+
 def _deny_covers(entry: str, target: str) -> bool:
     """Whether a denyRead ``entry`` hides ``target``: the entry is the target
     or an ancestor of it, segment by segment (globs allowed; a ``<uid>``
@@ -993,6 +1017,20 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                 errors.append(
                     f"sandbox.filesystem.allowRead: must not contain {forbidden!r} (credential/root path)"
                 )
+        # The credential root also covers its whole subtree: reading
+        # `~/.ssh/id_ed25519` hands over the key although it is not `~/.ssh`.
+        # `~/` and `/` stay exact-match only, since every path is under them,
+        # and the Docker CLI sub-trees are the one intended exception.
+        for entry in allow_read:
+            for forbidden in FORBIDDEN_ALLOW_READ:
+                root = _normalise(forbidden)
+                if root in ("~", "/") or entry == root:
+                    continue
+                if entry.startswith(root + "/") and not _allowed_read_subpath(entry):
+                    errors.append(
+                        f"sandbox.filesystem.allowRead: {entry!r} is under {forbidden!r} (credential/root path)"
+                    )
+                    break
 
         allow_write = _normalised_set(fs.get("allowWrite", []) or [])
         for forbidden in FORBIDDEN_ALLOW_WRITE:
@@ -1001,6 +1039,20 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                     f"sandbox.filesystem.allowWrite: must not contain {forbidden!r} "
                     "(would permit credential overwrite)"
                 )
+        # As for allowRead, a credential root covers its subtree, and there is
+        # no Docker CLI exception on the write side: the sandbox never needs to
+        # overwrite `~/.docker/bin` either.
+        for entry in allow_write:
+            for forbidden in FORBIDDEN_ALLOW_WRITE:
+                root = _normalise(forbidden)
+                if root in ("~", "/") or entry == root:
+                    continue
+                if entry.startswith(root + "/"):
+                    errors.append(
+                        f"sandbox.filesystem.allowWrite: {entry!r} is under {forbidden!r} "
+                        "(would permit credential overwrite)"
+                    )
+                    break
         for entry in allow_write - allow_read:
             errors.append(
                 f"sandbox.filesystem.allowWrite: contains {entry!r} which is not in allowRead "
