@@ -24,11 +24,10 @@ from pathlib import Path
 
 import pytest
 
-import agent_guard
-from agent_guard import policy_source
+import agent_guard.policy_source
 
-REAL_POLICY_PATH = policy_source.DEFAULT_RELATIVE_PATH
-REAL_PERSONAL_POLICY_PATH = policy_source.PERSONAL_RELATIVE_PATH
+REAL_POLICY_PATH = agent_guard.policy_source.DEFAULT_RELATIVE_PATH
+REAL_PERSONAL_POLICY_PATH = agent_guard.policy_source.PERSONAL_RELATIVE_PATH
 BRANCHES = {"main", "feature", "upstream/main", "HEAD~1", "abc1234"}
 POLICY = '[repos]\nupstream = "apache/example"\n'
 GIT_TABLE = '\n[git]\ncheckouts = ["/x"]\n'
@@ -38,8 +37,12 @@ GIT_TABLE = '\n[git]\ncheckouts = ["/x"]\n'
 def _env(monkeypatch):
     # The secure sandbox denies every write to a vetted-ops policy path, so
     # the tests read the policy from a stand-in; one test puts the real ones back.
-    monkeypatch.setattr(policy_source, "DEFAULT_RELATIVE_PATH", Path(".policy-under-test", "config.toml"))
-    monkeypatch.setattr(policy_source, "PERSONAL_RELATIVE_PATH", Path("policy-under-test", "config.toml"))
+    monkeypatch.setattr(
+        agent_guard.policy_source, "DEFAULT_RELATIVE_PATH", Path(".policy-under-test", "config.toml")
+    )
+    monkeypatch.setattr(
+        agent_guard.policy_source, "PERSONAL_RELATIVE_PATH", Path("policy-under-test", "config.toml")
+    )
     for name in ("MAGPIE_GUARD_OFF", "MAGPIE_ALLOW_SANDBOXED_GIT", "CLAUDE_PROJECT_DIR", "CLAUDE_CONFIG_DIR"):
         monkeypatch.delenv(name, raising=False)
 
@@ -59,14 +62,14 @@ def _project(tmp_path, *, policy=POLICY + GIT_TABLE, sandbox=None, approve=True)
     root = tmp_path / "repo"
     (root / ".git").mkdir(parents=True)
     if policy is not None:
-        path = root / policy_source.DEFAULT_RELATIVE_PATH
+        path = root / agent_guard.policy_source.DEFAULT_RELATIVE_PATH
         path.parent.mkdir(parents=True)
         path.write_text(policy)
     settings = {"sandbox": {"enabled": True}} if sandbox is None else sandbox
     (root / ".claude").mkdir()
     (root / ".claude" / "settings.json").write_text(json.dumps(settings))
     home = tmp_path / "home"
-    approved = policy_source.approved_dir(home)
+    approved = agent_guard.policy_source.approved_dir(home)
     approved.mkdir(parents=True)
     copy = (policy or POLICY + GIT_TABLE) if approve is True else approve
     if copy:
@@ -174,7 +177,7 @@ def test_other_commands_are_left_alone(tmp_path, command):
 def test_globals_wrappers_and_compound_lines_are_seen_through(tmp_path, command):
     root, home = _project(tmp_path)
     (tmp_path / "other" / ".git").mkdir(parents=True)
-    policy = tmp_path / "other" / policy_source.DEFAULT_RELATIVE_PATH
+    policy = tmp_path / "other" / agent_guard.policy_source.DEFAULT_RELATIVE_PATH
     policy.parent.mkdir(parents=True)
     policy.write_text(POLICY + GIT_TABLE)
     assert ask(root, home, command)
@@ -256,7 +259,7 @@ def test_a_project_without_vetted_git_is_not_asked_about(tmp_path):
 
 def test_the_operators_own_git_table_counts(tmp_path):
     root, home = _project(tmp_path, policy=POLICY)
-    operator = policy_source.approved_dir(home) / "operator-git.toml"
+    operator = agent_guard.policy_source.approved_dir(home) / "operator-git.toml"
     operator.write_text('["apache/other"]\ncheckouts = ["/x"]\n')
     assert ask(root, home, "git rebase upstream/main") is None
     operator.write_text('["apache/example"]\ncheckouts = ["/x"]\n')
@@ -265,7 +268,7 @@ def test_the_operators_own_git_table_counts(tmp_path):
 
 def test_a_policy_in_the_protected_personal_layer_counts(tmp_path):
     root, home = _project(tmp_path, policy=None)
-    personal = root / ".git" / "apache-magpie" / policy_source.PERSONAL_RELATIVE_PATH
+    personal = root / ".git" / "apache-magpie" / agent_guard.policy_source.PERSONAL_RELATIVE_PATH
     personal.parent.mkdir(parents=True)
     personal.write_text(POLICY + GIT_TABLE)
     assert ask(root, home, "git rebase upstream/main")
@@ -273,8 +276,8 @@ def test_a_policy_in_the_protected_personal_layer_counts(tmp_path):
 
 def test_the_committed_policy_at_its_real_path(tmp_path, monkeypatch):
     # The guard discovers the policy with the dispatcher's own resolver and paths.
-    monkeypatch.setattr(policy_source, "DEFAULT_RELATIVE_PATH", REAL_POLICY_PATH)
-    monkeypatch.setattr(policy_source, "PERSONAL_RELATIVE_PATH", REAL_PERSONAL_POLICY_PATH)
+    monkeypatch.setattr(agent_guard.policy_source, "DEFAULT_RELATIVE_PATH", REAL_POLICY_PATH)
+    monkeypatch.setattr(agent_guard.policy_source, "PERSONAL_RELATIVE_PATH", REAL_PERSONAL_POLICY_PATH)
     assert REAL_POLICY_PATH == Path(".apache-magpie-overrides/tools/vetted-ops/config.toml")
     try:
         root, home = _project(tmp_path)
@@ -292,7 +295,7 @@ def test_an_unapproved_policy_is_not_asked_about(tmp_path):
     assert ask(root2, home2, "git rebase upstream/main") is None
     # The operator's own table is never taken for an approved policy.
     root3, home3 = _project(tmp_path / "c", approve=False)
-    (policy_source.approved_dir(home3) / "operator-git.toml").write_text(POLICY + GIT_TABLE)
+    (agent_guard.policy_source.approved_dir(home3) / "operator-git.toml").write_text(POLICY + GIT_TABLE)
     assert ask(root3, home3, "git rebase upstream/main") is None
 
 
@@ -300,7 +303,7 @@ def test_an_approved_copy_that_is_a_symlink_does_not_count(tmp_path):
     root, home = _project(tmp_path, approve=False)
     elsewhere = tmp_path / "elsewhere.toml"
     elsewhere.write_text(POLICY + GIT_TABLE)
-    (policy_source.approved_dir(home) / "project.toml").symlink_to(elsewhere)
+    (agent_guard.policy_source.approved_dir(home) / "project.toml").symlink_to(elsewhere)
     assert ask(root, home, "git rebase upstream/main") is None
 
 
