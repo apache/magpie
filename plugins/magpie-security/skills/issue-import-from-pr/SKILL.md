@@ -419,7 +419,7 @@ It prints the rollup comment's URL (`…#issuecomment-<id>`); keep it for Step 8
 
 ### 7f — Cleanup
 
-Delete the title, body and rollup files under `<scratch>/import-pr-<N>-*`; they would otherwise accumulate.
+Delete the title, body and rollup files under `<workspace>/import-pr-<N>-*`; they would otherwise accumulate.
 
 ---
 
