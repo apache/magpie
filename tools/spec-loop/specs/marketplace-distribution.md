@@ -218,13 +218,28 @@ adopter-facing page.
   setup's permission audit, the Maildir drafting backend and
   `maven-artifact-verify` (#2099)), so a marketplace install needs no framework
   checkout; `agent-isolation`, `sandbox-lint` and `skill-and-tool-validator`
-  are not shipped and need a checkout or snapshot (#2099); the name is historical, and setup's companion rule pairs it
-  with every family that runs one of these tools.
+  are not shipped and need a checkout or snapshot (#2099); the name is historical.
+  It also carries every skill's `scripts/` files, Markdown excepted, at their
+  `plugins/magpie-<family>/skills/<alias>/scripts/` paths, because a skill
+  runs its scripts as `<framework>/plugins/…/scripts/<file>` rather than from
+  the plugin cache, which the sandbox cannot read (#2522).
+  Setup's companion rule (`COMPANIONS` in `setup_preflight/core.py`) pairs it
+  with every family that runs one of these tools or scripts:
+  `magpie-security`, `magpie-setup`, `magpie-pr-management`,
+  `magpie-release-management`, `magpie-contributor-growth`,
+  `magpie-repo-health` and `magpie-utilities`; a test in
+  `tools/dev/tests/test_check_family_plugins.py` keeps the list in step with
+  the skills.
   Its `SessionStart` hook (`tools/security-management/hooks/link-framework-path.sh`)
   copies the plugin's `tools/` and `plugins/` under `~/.cache/apache-magpie/framework/`
   once per plugin version and points the `current` symlink at it; that is
   `<framework>` on a marketplace install, writable so `uv run --project`
   works, and the hook only ever replaces a symlink at `current`.
+  Sessions that start together may race on those links: its `point` helper
+  treats a lost `ln -sfn` race as success when the link already names the
+  wanted target and retries a few times before reporting an error
+  (#2494; `tools/security-management/tests/test_framework_link_hook.py`
+  starts eight hooks at once).
   The plugin also ships `organizations/*/organization.md`, which the hook
   copies into that tree, and `release_config` looks for organization manifests
   under `~/.cache/apache-magpie/framework/current` too, so a project
@@ -238,6 +253,14 @@ adopter-facing page.
   the manifest, with the engine resolved through
   `${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}` so Claude Code and Grok Build
   share one registration.
+  The hook starts the engine as `PYTHONPATH=<engine src> magpie-python -m
+  agent_guard` and, when the launcher is not on `PATH`, blocks with exit 2 and
+  prints `uv python install 3.14` and the install command (#2488);
+  `magpie-agent-guard` and `magpie-vetted-ops` each carry
+  `bin/magpie-python`, a copy of `plugins/magpie-setup/bin/magpie-python`, for
+  that message to name (vetted-ops' session hook also runs through it);
+  `check-family-plugins.py` generates the guard's command and requires the
+  guard plugin's copy to resolve.
   With no framework tree above it in the plugin cache, the engine discovers
   skill-owned guards in the sibling family plugins cached as
   `<marketplace>/<plugin>/<version>/`, preferring each one's copy at the
@@ -267,7 +290,7 @@ adopter-facing page.
   specification requires it to match the directory.
 
 - **Placeholder syntax in a skill `description` is conformant, not a
-  portability risk.** 45 of the 74 descriptions contain `<tracker>`,
+  portability risk.** 46 of the 87 descriptions contain `<tracker>`,
   `<upstream>` and friends. The Agent Skills specification constrains
   `description` on length only (1–1024 characters, non-empty); its
   character-class rules apply to `name`, which every skill satisfies.

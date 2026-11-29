@@ -53,7 +53,13 @@ machine and the other on shared cloud infrastructure.
 - `docs/adapters/harnesses/copilot.md` - the harness adapter guide.
 - `~/.copilot/mcp-config.json` - MCP servers for the CLI; the Coding
   Agent configures its own in repository Copilot settings.
-- `tools/agent-isolation/agent-iso.sh` - the clean-environment launcher.
+- `tools/agent-isolation/agent-iso.sh` - the clean-environment launcher,
+  sourced from its user-scope copy `~/.claude/agent-isolation/agent-iso.sh`,
+  never from a framework checkout or cache (#2387).
+- `.github/hooks/magpie.json` - the `preToolUse` guard hook, which starts
+  the engine as `PYTHONPATH=tools/agent-guard/src magpie-python -m
+  agent_guard --copilot` and blocks with exit 2, printing the install
+  commands, when `magpie-python` is missing (#2488).
 - `tools/adversarial-review/` - Copilot CLI as an adversarial reviewer
   backend (see [adversarial review](adversarial-review.md)).
 
@@ -159,17 +165,22 @@ uv run prek run doctoc --all-files
   repository settings cannot carry tool allow rules, so its posture is
   the guard hook plus documentation; the hook is tested in
   `tools/agent-guard/tests/test_copilot.py`, not linted.
+  <!-- gap-closes-when: none (narrative) -->
 - **No push gate at the wrapper.** Tracked as an `agent-isolation`
   limitation for every generic `agent-iso <cli>` invocation, not
   specific to Copilot.
+  <!-- gap-closes-when: none (narrative) -->
 - **The Coding Agent's MCP configuration is not in the repository.** It
   lives in repository Copilot settings, so it cannot be reviewed in a
   PR the way `.mcp.json` or the CLI's `~/.copilot/mcp-config.json` can.
+  <!-- gap-closes-when: none (narrative) -->
 - **No `.github/copilot-instructions.md` in the framework repository.**
   `docs/adapters/harnesses/copilot.md` shows the file as something an adopter
   configures, but this repository ships none, so acceptance criterion 2 is
   met only in adopters that add it.
+  <!-- gap-closes-when: path-exists:.github/copilot-instructions.md -->
 - **A Copilot reviewer keeps its MCP servers.** Copilot CLI has no switch to
   drop configured MCP servers, so as an adversarial reviewer any it is
   configured with stay reachable; the tool README says to configure it with
   read-only servers or none.
+  <!-- gap-closes-when: none (narrative) -->

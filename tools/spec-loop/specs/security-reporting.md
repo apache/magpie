@@ -89,6 +89,11 @@ health without navigating the tracker issue-by-issue.
 - **Config-driven.** Lifecycle category bands, time-to-triage signal,
   milestone vertical annotations, and the null-`upstream_repo` path are
   declared in the tool's `default-config.yaml` and overridden per-adopter.
+  Without PyYAML, the bundled `_minimal_yaml_load()` in
+  `src/security_tracker_stats_dashboard/core.py` keeps non-ASCII text in a
+  double-quoted value intact while still decoding escapes such as `\t`,
+  `\"` and `\u00e9`, so a quoted label carrying an en dash or an emoji
+  matches the real tracker label (#2423).
 - **The current bucket is projected to its end-of-bucket value.** A partially
   elapsed month, quarter, or week is otherwise read as a genuine decline when
   it is only incomplete. The projection is linear on the elapsed fraction and
@@ -127,5 +132,10 @@ shellcheck tools/security-tracker-stats-dashboard/run.sh
 
 ## Known gaps
 
-- `experimental` — no adopter pilot has run the dashboard end-to-end.
-- CI integration is a follow-on item.
+- `experimental` — no adopter pilot has run the dashboard end-to-end
+  (unverified: an adopter run leaves no trace in this tree).
+  <!-- gap-closes-when: none (narrative) -->
+- CI runs the tool's tests (it is a `uv` workspace member in the root
+  `pyproject.toml`), but no workflow under `.github/workflows/` generates
+  the dashboard itself; a scheduled CI run is a follow-on item.
+  <!-- gap-closes-when: none (narrative) -->

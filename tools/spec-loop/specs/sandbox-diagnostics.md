@@ -47,7 +47,7 @@ error, and two skills that probe or verify the setup on demand.
   **Root cause** (which sandbox layer blocks it and why), **Fix** (a
   settings widening with per-entry rationale, or — for the `gh` entry —
   an invocation-shape rule, because there is nothing to widen), and
-  **Notes**. Eighteen entries today: SSH agent / Yubikey, signed commit
+  **Notes**. Twenty entries today: SSH agent / Yubikey, signed commit
   failing before any touch (`gpg.format=ssh` key unreadable), signed
   commit failing with `cannot exec` of the touch-overlay wrapper
   (`gpg.ssh.program` under the read-denied `~/.claude/scripts/`),
@@ -55,7 +55,12 @@ error, and two skills that probe or verify the setup on demand.
   appearing (the touch overlay's runtime-state directory denied —
   `/tmp` on a platform with no `$XDG_RUNTIME_DIR`, before the
   per-user cache-dir fallback), localhost port bind, Docker / Podman
-  socket, `/tmp` read-only, `gh` inside the sandbox (TLS
+  socket, Playwright / Chromium aborting with `bootstrap_check_in …
+  Permission denied` on macOS (Chromium registers a Mach service, which
+  `sandbox.network.allowMachLookup` does not admit; the fix runs only the
+  browser in a container through the container gateway, with the build,
+  server and tests still sandboxed, and never excludes the test command,
+  #2525), `/tmp` read-only, `gh` inside the sandbox (TLS
   `OSStatus -26276` / `HTTP 401`), `prek` or `uv` not found or unable
   to write its cache (the home-directory dev-tool paths not granted in
   the worktree's `settings.local.json`, #1359), `uv python install` or
@@ -76,7 +81,8 @@ error, and two skills that probe or verify the setup on demand.
   read-only, #1809), and `git status` listing files nobody created
   (`.mcp.json`, `.bash_profile`: the character-device placeholders
   bubblewrap mounts over denied paths, #1809), plus `lefthook install`
-  refusing a custom hooks path, CaptainHook's Composer plugin replacing the
+  refusing a custom hooks path, `pre-commit install` refusing while
+  `core.hooksPath` is set (#2108), CaptainHook's Composer plugin replacing the
   shared hook directory, and writes to any `tools/vetted-ops` policy
   directory failing anywhere on disk (the sandbox deny globs match the
   policy shape wherever it sits, #2136).
@@ -85,6 +91,10 @@ error, and two skills that probe or verify the setup on demand.
   a tool that drives the docker CLI may hide the 403 body or report only
   `unable to upgrade to h2c, received 403`, and the expected behaviour is
   to report the refusal, never to route around the gateway (#1810).
+  The `gh` entry names `sandbox.network.allowMachLookup` as the setting
+  that could admit `trustd` and `securityd`, and keeps excluding `gh` as
+  the fix, because the sandbox does not confine what an allowed service
+  does (#2525).
 - `tools/agent-isolation/sandbox-error-hint.sh` — a Claude Code
   `PostToolUse` hook on the `Bash` matcher. Scans the tool's stdout +
   stderr for the catalogued symptom strings and, on a match, prints
@@ -97,7 +107,10 @@ error, and two skills that probe or verify the setup on demand.
   catalog anchor. Each probe is a deterministic, side-effect-free
   script, `scripts/probe-<n>-<slug>.sh`, printing one
   `PROBE: <slug> → ✓|✗|⊘|⚠ (<evidence>)` line the skill's
-  interpretation tables match on; the commands stay out of the
+  interpretation tables match on. The nine result tables live in
+  `probes.md`, one section per probe; `SKILL.md` keeps each probe's
+  purpose, command and ✗ remediation link and reads that probe's section
+  only for a line other than ✓ (#2440). The commands stay out of the
   skill body, so they cost no context and can be run and tested on
   their own (#1336). A probe holds a command's output in a variable,
   never a file: `/tmp` is read-only inside the sandbox, and a failed
@@ -111,6 +124,11 @@ error, and two skills that probe or verify the setup on demand.
   no report it fails as "gateway status unavailable" rather than "not
   running", and a `status` that exits 2 without a report as "refused the
   run directory" (#1815).
+  Because `status` starts through `magpie-python`, which also exits 2
+  when it cannot start, the probe first asks the launcher
+  (`magpie-python -c pass`) and, when it cannot start, fails with
+  "the Magpie launcher cannot start" and the first line of its reason,
+  skipping the gateway checks that need it (#2495).
   An operator copy the sandbox cannot read, because the project's wiring has
   no `allowRead` grant for `~/.claude/scripts/container-gateway/`, is named as
   that rather than blamed on `python3`; the probe tests a file, since the
@@ -331,16 +349,18 @@ PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 
 ## Known gaps
 
-- The doctor runs 9 probes over the catalog's 18 entries. Probe 5's
+- The doctor runs 9 probes over the catalog's 20 entries. Probe 5's
   `signing-program` half reaches the `cannot exec` wrapper entry, and verify
-  check 10 covers the wrapper's `allowRead` grant statically. Eight entries
+  check 10 covers the wrapper's `allowRead` grant statically. Ten entries
   have no live probe: the touch-overlay runtime-state entry, reached only
-  through the hint hook, and the `uv python install`, pnpm `EPERM`, lefthook,
-  CaptainHook, `bwrap`, `git status` placeholder and vetted-ops policy
-  directory entries. The pnpm, lefthook, CaptainHook, `git status` and
-  vetted-ops policy entries have no hint-hook branch either
-  (`tools/agent-isolation/sandbox-error-hint.sh` names neither `pnpm` nor the
-  policy path), and are not among the two exceptions acceptance 1 allows;
+  through the hint hook, and the Playwright / Chromium, `uv python install`,
+  pnpm `EPERM`, lefthook, pre-commit, CaptainHook, `bwrap`, `git status`
+  placeholder and vetted-ops policy directory entries. The Chromium, pnpm,
+  lefthook, pre-commit, CaptainHook, `git status` and vetted-ops policy
+  entries have no hint-hook branch either
+  (`tools/agent-isolation/sandbox-error-hint.sh` names none of `pnpm`,
+  `bootstrap_check_in`, `Cowardly` or the policy path), and are not among
+  the two exceptions acceptance 1 allows;
   verify check 19e covers the pnpm settings statically.
   <!-- gap-closes-when: none (narrative) -->
 - The `uv python install` / `uv tool install` entry (#1785) has no doctor

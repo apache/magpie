@@ -84,9 +84,12 @@ same directory; the behaviour is unchanged.
   It also ships agent-guard guards under `guards/` (`mark_ready.py`,
   `mention.py`) and the opt-in shadow pre-filter
   `scripts/typed_decision_prefilter.py` with its tests under `tests/`.
-  The skill runs its bundled scripts (`pr_link.py` and the pre-filter) as
-  `<skill-dir>/scripts/…`, because `<framework>` on a marketplace install
-  holds no `skills/` directory (#2063).
+  The skill runs its bundled scripts (`pr_link.py` and the pre-filter) from
+  their `<framework>/plugins/magpie-pr-management/skills/pr-triage/scripts/`
+  copy, which `magpie-security-tools` bundles, not from the skill's own
+  directory: on a marketplace install that sits in the plugin cache, which
+  the sandbox cannot read (#2522; it replaced the `<skill-dir>/scripts/…`
+  form of #2063).
 - Skill: `pr-management-stats` — read-only dashboard of the open PR
   backlog, grouped by area label, age bucket, and triage state. No tracker
   state is mutated. Ships `mode: Triage` + `capability: capability:stats`
@@ -101,6 +104,9 @@ same directory; the behaviour is unchanged.
   The CODEOWNERS panel says which of two things left it empty: no CODEOWNERS
   file in `.github/`, the root or `docs/`, or no ready-for-review PR touching
   an owned path (#2329).
+  The recommendations that send the maintainer to triage print the bare
+  `/magpie-pr-management:pr-triage` command, since a run with no selector
+  already sweeps every open PR (#2523).
 - Skill: `pr-management-code-review` (`code-review/`) — deep, line-aware
   code review one PR at a time; applies project criteria and drafts an
   `APPROVE` / `REQUEST_CHANGES` / `COMMENT` review with inline comments;
@@ -119,7 +125,13 @@ same directory; the behaviour is unchanged.
   as `--repo`. Both commands default to `upstream_repo` and use the selected
   repository in every generated command and link to the PR.
   Before writing, each renderer matches the number and canonical URL of
-  any saved PR it uses to that target.
+  any saved PR it uses to that target (#2493).
+  The tool README asks for one vetted-ops `workspace` per target repository,
+  because the saved patch, permission and liveness files do not name their
+  source repository, and the rendering flow supports only `github.com` PR URLs.
+  The background prefetch dispatches each per-PR subagent as the read-only
+  `magpie-gatherer` agent where it is installed, else as `general-purpose`
+  (`background-subagents.md`, #2382).
   `code-review session record --outcome` accepts `FIXUP` beside the three
   review events and the `skipped` / `slop-comment` / `slop-close` /
   `dry-run` outcomes, and the session summary counts it as a review (#2056).
@@ -164,6 +176,8 @@ same directory; the behaviour is unchanged.
   `experimental`. Detail files: `tiers.md`, `report.md`, `adopter-config.md`,
   `invocation.md`, and one file per finding class / verdict / step outcome
   under `classifications/`; tests under `tools/pr-management/tests/stack_review/`.
+  Its layer readers run as the `magpie-gatherer` agent where it is installed,
+  else as `general-purpose` (`tiers.md`, #2382).
 - Skill: `pr-management-merge-candidates` — read-only express-lane screener
   for trivial, low-risk PRs (docs, changelog, translations, tests) that
   pass every quality gate; surfaces ranked candidates with diff summaries
@@ -696,7 +710,8 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
 ## Known gaps
 
 - **`experimental` — no adopter pilot has run the full family end-to-end.**
-  All nine skills are on main with eval suites; no maintainer has exercised
+  All ten skills in `plugins/magpie-pr-management/skills/` are on main with
+  eval suites; no maintainer has exercised
   the triage → stats → code-review → merge-candidates → thread-mentor pipeline
   end-to-end under evaluation conditions. Shape may change as pilot
   evaluations surface real-world usage patterns.
@@ -707,5 +722,7 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   A standalone `pr-stale-sweep` skill has since shipped in the same plugin
   (draft-or-close proposals on confirmation), so the earlier note that no
   separate stale-sweep skill was planned is superseded; how the two divide
-  the surface is not written down in one place.
+  the surface is not written down in one place
+  (`docs/pr-management/README.md` lists `pr-stale-sweep` in its skill table
+  with no comparison to the triage sweeps).
   <!-- gap-closes-when: none (narrative) -->
