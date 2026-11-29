@@ -51,8 +51,10 @@ INCUBATION_DISCLAIMER_WARNING = (
     "(check where the placeholder sits); the tool only matches text"
 )
 INCUBATION_DISCLAIMER_TEXT_WARNING = (
-    "the body contains the incubation disclaimer wording: the release manager must confirm it appears "
-    "as visible text in the published announcement; the tool only matches text"
+    "the body contains the incubation disclaimer wording: the release manager must check the final text "
+    "against this release's DISCLAIMER / DISCLAIMER-WIP file and confirm it appears as visible text in the "
+    "published announcement; the tool only matches wording, so a disclaimer from another project or an "
+    "older release passes"
 )
 BACKENDS = ("announce-list", "github-release-notes", "site-post", "discord-channel")
 NON_ASF_BACKEND_UNSET = (

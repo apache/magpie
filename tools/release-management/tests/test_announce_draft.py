@@ -406,8 +406,31 @@ def test_step2_existing_wrapped_incubation_disclaimer_is_kept_with_text_warning(
     assert disclaimer in out["body"]
     assert render.INCUBATION_DISCLAIMER_PLACEHOLDER not in out["body"]
     assert out["warnings"] == [
-        "the body contains the incubation disclaimer wording: the release manager must confirm it appears "
-        "as visible text in the published announcement; the tool only matches text"
+        "the body contains the incubation disclaimer wording: the release manager must check the final text "
+        "against this release's DISCLAIMER / DISCLAIMER-WIP file and confirm it appears as visible text in the "
+        "published announcement; the tool only matches wording, so a disclaimer from another project or an "
+        "older release passes"
+    ]
+
+
+def test_step2_stale_other_project_disclaimer_is_kept_with_text_warning() -> None:
+    disclaimer = (
+        "Apache Other is an effort undergoing incubation at the Apache Software Foundation "
+        "and has yet to be fully endorsed by the ASF."
+    )
+    canned = f"Apache Airflow 2.11.0 is out.\n\n{disclaimer}"
+    out = render.step2(
+        announce(backend="github-release-notes", organization="ASF", config={"project_stage": "incubating"}),
+        download_page=DOWNLOAD,
+        changelog_url=CHANGELOG,
+        canned_body=canned,
+    )
+    assert out["body"] == canned
+    assert out["warnings"] == [
+        "the body contains the incubation disclaimer wording: the release manager must check the final text "
+        "against this release's DISCLAIMER / DISCLAIMER-WIP file and confirm it appears as visible text in the "
+        "published announcement; the tool only matches wording, so a disclaimer from another project or an "
+        "older release passes"
     ]
 
 
@@ -426,8 +449,10 @@ def test_step2_disclaimer_inside_html_comment_documents_text_only_limit(backend:
     )
     assert out["body"] == canned
     assert out["warnings"] == [
-        "the body contains the incubation disclaimer wording: the release manager must confirm it appears "
-        "as visible text in the published announcement; the tool only matches text"
+        "the body contains the incubation disclaimer wording: the release manager must check the final text "
+        "against this release's DISCLAIMER / DISCLAIMER-WIP file and confirm it appears as visible text in the "
+        "published announcement; the tool only matches wording, so a disclaimer from another project or an "
+        "older release passes"
     ]
 
 
