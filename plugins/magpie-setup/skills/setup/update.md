@@ -72,7 +72,7 @@ Both paths run the same flow.
 
    (Codex: `codex plugin marketplace upgrade apache-magpie`; Antigravity: re-run
    `agy plugin install https://github.com/apache/magpie`; Pi: `pi update --extensions`; Goose: `goose plugin update magpie`, then
-   `npm ci --omit=dev --legacy-peer-deps --ignore-scripts --prefix ~/.agents/plugins/magpie`.) When any of `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth` and `magpie-utilities` is installed
+   `npm ci --omit=dev --legacy-peer-deps --ignore-scripts --prefix ~/.agents/plugins/magpie`.) When any of `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health` and `magpie-utilities` is installed
    and `magpie-security-tools` is not, add
    `/plugin install magpie-security-tools@apache-magpie`: those families
    run their framework tools from it (the name is historical). After the plugin refresh,

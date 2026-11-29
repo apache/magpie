@@ -37,7 +37,7 @@ project and no opt-in from your teammates. Committing anything for other
 people is a separate act called **adoption** —
 [Installation or Adoption?](quick-start/two-ways.md) draws the line.
 
-**What you get.** 86 skills your agent can run, grouped into 10 **families** —
+**What you get.** 87 skills your agent can run, grouped into 10 **families** —
 PR triage and review, issue triage, security-report handling, release
 management, contributor mentoring. Install only the families you need; each one
 you add costs context in every session —
@@ -55,7 +55,19 @@ maintainers committing a floor that everyone who clones it picks up.
 
 The two differ in one thing only — whether anything is committed for other
 people — and you do not have to choose before installing.
-[**Installation or Adoption?**](quick-start/two-ways.md) compares them side by side.
+
+**Preparing the repository for agentic contributions** is a third, separate
+step, and it is the maintainers' too. The
+[`prepare-for-agents`](../skills/prepare-for-agents/SKILL.md) skill walks
+through it: a root `AGENTS.md` with every agent's instruction file pointing at
+it, the project's own skills, the harness settings and hooks, and the
+contributor docs (AI-contribution policy, PR disclosure, commit attribution).
+It works whether or not the repo has adopted Magpie (it proposes adoption as
+one of its steps), every change is a proposal you confirm, and running it again
+later re-checks and improves what an earlier run prepared. What it improves
+helps every contributor's agent, whether or not they use Magpie.
+
+[**Installation or Adoption?**](quick-start/two-ways.md) compares all three side by side.
 
 ---
 
@@ -203,7 +215,7 @@ draws the line.
 
 **Every skill configures itself on first use.** You do not have to remember
 which projects are set up, or run anything to prepare a family before you use
-it: 74 of the 86 skills open with a silent pre-flight — the twelve exceptions are
+it: 75 of the 87 skills open with a silent pre-flight — the twelve exceptions are
 the setup skills themselves, which are what you run to fix whatever it finds.
 
 The first time you call a skill in a project, that pre-flight works out how

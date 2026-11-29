@@ -196,7 +196,12 @@ trustworthy as it grows.
   `scripts/measure.py`, keep pinned sections in place, move subtree-only
   sections into a nested `<dir>/AGENTS.md` by default with `scripts/nest.py`,
   move task-only sections behind triggered pointers, and prove each pass
-  with `scripts/rule_inventory.py` and the file's own eval suite), `list-skills` (live,
+  with `scripts/rule_inventory.py` and the file's own eval suite),
+  `prepare-for-agents` (walk a maintainer through preparing a
+  repository for agentic contributions, or re-checking one already prepared,
+  from one read-only `scripts/inventory.py` scorecard; each phase — Magpie
+  adoption, skill families, `AGENTS.md`, project skills, harness wiring,
+  contributor docs — hands off to the skill that owns it), `list-skills` (live,
   generated index of every skill, grouped by family), `pre-release-sweep`
   (before a release: the mechanical checks, then read-only reviews of eleven
   areas — specs behind `main`, docs and principles against the tree, commands
@@ -342,6 +347,26 @@ trustworthy as it grows.
   `tools/skill-evals/evals/agents-md/`, a `rules` and a `pointer-routing`
   suite with the whole file as the system prompt), stays at its baseline,
   with each new pointer proved against a copy with the pointer deleted.
+- **Preparing a repository for agentic contributions orchestrates, it does not redo.**
+  `prepare-for-agents` starts from `scripts/inventory.py`, which
+  reads the target's files without running its code or following a symlink
+  out of the root, and returns `ok` / `missing` / `improve` checks plus an
+  `init` or `update` mode, so one skill serves a first preparation and every
+  later re-check. Its plan has two lists, both selected by default: **Fix**
+  (a phase with a check that is not `ok`, plus families) and **Improve**
+  (a phase whose checks pass and whose artefact exists, for a quality pass
+  through the skill that owns it), so a re-check of a prepared repository
+  still improves it. The inventory never reads, lists or walks through a link
+  that is broken or leaves the repository, groups skill copies by the real
+  directory they resolve to, and compares copies over every byte of every
+  file.
+  Adoption goes to `setup adopt` on the maintainer's explicit yes, the
+  instruction file to `optimize-agents-md`, project skills to
+  `optimize-skill`, `skill-reconciler`, `setup delegate` and `write-skill`.
+  Family recommendations land in the committed floor only through
+  `setup adopt`; `magpie-security` and `magpie-contributor-growth` stay
+  personal installs. Text in the target that tries to steer the run is
+  honoured only when it restricts it, and otherwise flagged.
 - **The optimize skills work in an adopting project too.** An adopter's
   suites for its own `AGENTS.md` and skills live under
   `.apache-magpie-overrides/evals/`, which the runner journals and

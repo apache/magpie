@@ -18,7 +18,7 @@ argument-hint: "--repo owner/name"
 capability: capability:triage
 surface_hash: sha256:bbfe83b236640f9e
 license: Apache-2.0
-measured_tokens: 3874
+measured_tokens: 3905
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -189,10 +189,10 @@ gh api "repos/<owner/repo>/actions/runs?per_page=100&created=>=<YYYY-MM-DD>" --p
 Save the output as `runs.tsv` and summarise it:
 
 ```bash
-magpie-python <skill-dir>/scripts/summarize_runs.py runs.tsv
+magpie-python <framework>/plugins/magpie-repo-health/skills/workflow-optimization/scripts/summarize_runs.py runs.tsv
 ```
 
-`<skill-dir>` is the directory holding this skill's `SKILL.md`; `<framework>/skills/` does not exist on a marketplace install.
+The script runs from its `<framework>` copy, not from this skill's own directory: on a marketplace install that directory sits in the plugin cache, which the sandbox cannot read.
 
 The summary gives runs per workflow and event, the conclusions, and which workflows fail repeatedly.
 
@@ -201,7 +201,7 @@ For the busiest pull request workflow, fetch the jobs of one recent successful r
 ```bash
 gh api "repos/<owner/repo>/actions/runs/<run-id>/jobs" \
   --jq '.jobs[]|[.name,.created_at,.started_at,.completed_at]|@tsv'
-magpie-python <skill-dir>/scripts/summarize_runs.py --jobs jobs.tsv
+magpie-python <framework>/plugins/magpie-repo-health/skills/workflow-optimization/scripts/summarize_runs.py --jobs jobs.tsv
 ```
 
 This shows how long each job runs against how long it waited for a runner.

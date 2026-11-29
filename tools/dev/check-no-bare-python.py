@@ -99,6 +99,7 @@ ALLOWED: dict[str, str] = {
 EXCLUDED = (
     "plugins/magpie-agent-guard/tools/",
     "plugins/magpie-security-tools/tools/",
+    "plugins/magpie-security-tools/plugins/",
     "plugins/magpie-vetted-ops/tools/",
     "docs/rfcs/",
     "tools/skill-evals/evals/",

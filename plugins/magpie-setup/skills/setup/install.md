@@ -227,7 +227,7 @@ Three rules for the recommendation:
   prompt are wired only by the isolated setup, and only where the
   sandbox is configured.
 - **Families that run framework tools bring `magpie-security-tools`.**
-  `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth` and `magpie-utilities` run framework tools (`<framework>/tools/<tool>`); on a
+  `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health` and `magpie-utilities` run framework tools or skill scripts (`<framework>/tools/<tool>`, `<framework>/plugins/…/scripts/`); on a
   marketplace install there is no framework checkout, so they come
   from this companion plugin, whose name is historical. `magpie-setup`
   is one of them and installs by default, so in practice the companion
