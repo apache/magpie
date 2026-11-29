@@ -29,8 +29,6 @@
   triager) and a dropped-side severity that differs (never propagated).
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from typing import Any

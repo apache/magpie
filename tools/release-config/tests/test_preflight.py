@@ -16,8 +16,6 @@
 # under the License.
 """One pass case and one case per blocker for every skill's Step 0 rules."""
 
-from __future__ import annotations
-
 import pytest
 
 from conftest import BUILD_SOURCE_ONLY

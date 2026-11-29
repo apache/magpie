@@ -27,8 +27,6 @@ The paths come from ``git ls-files`` filtered by the workspace members, so a
 new member, or a new layout inside an existing one, cannot slip past silently.
 """
 
-from __future__ import annotations
-
 import re
 import subprocess
 import tomllib
@@ -36,7 +34,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-HOOKS = ("workspace-ruff-check", "workspace-ruff-format", "workspace-mypy")
+HOOKS = ("workspace-ruff-check", "workspace-ruff-format", "workspace-ty")
 
 # Markdown-only changes under the members still skip the static checks on
 # purpose; widening the filter must not start running them.

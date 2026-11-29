@@ -17,8 +17,6 @@
 
 """Fossil wiki subsystem integration."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from magpie_fossil.client import run_fossil

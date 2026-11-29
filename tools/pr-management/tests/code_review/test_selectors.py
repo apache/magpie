@@ -20,8 +20,6 @@ Mirrors the retired `selector-resolution` and `step-1-selectors-match-chips`
 eval suites case by case.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from pr_management import config

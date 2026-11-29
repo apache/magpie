@@ -15,8 +15,6 @@ field, so the value-refusal clauses are not run here; tools/github-body-field's
 suite runs them on the parser.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

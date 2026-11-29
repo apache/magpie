@@ -16,8 +16,6 @@
 # under the License.
 """`pr-management stale-sweep plan | classify | render | record | recap`."""
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import json

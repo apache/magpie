@@ -37,8 +37,6 @@ skill (``implementation-plan.md`` section 5c), which stays the source of
 truth for the wording; this is its machine-checkable subset.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass

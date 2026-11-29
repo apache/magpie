@@ -22,8 +22,6 @@ Rules 2 (the paraphrase half), 11 (beyond the known meta openers) and 13 are
 judgement: they are returned under `judgement` for the agent to apply.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from typing import Any

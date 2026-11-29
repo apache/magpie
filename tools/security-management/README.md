@@ -60,7 +60,7 @@ exits `2` with `{"ok": false, "refused": "<why>"}`.
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+, stdlib only; run with `uv run --project <framework>/tools/security-management`.
+- **Runtime:** Python 3.14+, stdlib only; run with `uv run --project <framework>/tools/security-management`.
   It imports three stdlib-only workspace members instead of copying their rules:
   [`github-body-field`](../github-body-field/README.md) (what a `### Field` section is) and
   [`generate-cve-json`](../cve-tool-vulnogram/generate-cve-json/README.md) (the bot/AI credit policy) and
@@ -114,6 +114,7 @@ Every command prints one JSON object; rendered text is in its `text` field.
 | `relay-prescreen --message F --forwarders F` | `invoke_subskill`: true only when one enabled adapter's `sender_pattern` AND `preamble_match` (first 400 characters) both match, or an adapter's pattern is unresolved or invalid; `partial` lists adapters where only one signal matched (not a relay, shown to the user). |
 | `keyword --file F [--kind keywords\|email-local]` | `cleaned`, `empty`. |
 | `title --input F` | `title`: the subject without its mail prefixes. |
+| `versions --input F` | `value` for *Affected versions* from `stated` (an explicit range or version) and `tested[]`, with `products[]` names dropped: the stated range when it parses, else `<= <highest>` for several tested versions, the version itself for one, `_No response_` for none; `source`. Every value parses in `generate-cve-json`; exit `2` for a stated value that is not one range, or a token that is not a version. |
 | `linkify --input F` | `text` with every bare reference linked into `repo`, and the `bare_refs` found. |
 | `render-body --input F` | The body `text`, `sanitised_fields`, `fields` as github-body-field parses them, `fields_ok`, `extra_fields`, `reporter_credit_is_bot`, `bare_refs`; exit `2` with `malformed_indicator` for a stray line break, or when `verify` refuses the rendered body. |
 | `render-rollup --input F` | `label`, `label_shell`, `text`: the import entry, with the receipt line for a draft, a bundle, a converged disposition or a suppression, and the malformed-body note. |
@@ -267,6 +268,7 @@ Every command takes `--input F`, a JSON file.
 | `ghsa-mirror` | The two-way comment sync: `to_tracker` (every advisory comment, copied with an idempotent marker; `create` or `update`) and `to_advisory` (only team comments marked `To reporter:` or `<!-- to-reporter -->`; `create` or `update`), `ignored_marked`, `in_sync`. |
 | `ghsa-discussion` | The advisory comments new or edited since `last_seen_at`, each with `role` (`reporter`, `team` — the tracker collaborator roster only — or `other`) and `body` for the team or `body_untrusted` otherwise; `new_from_reporter`, `awaiting_team_reply`, `next_seen_at`, `marker_changed`. |
 | `push-decision` | `action` (`skip`, `block`, `hand-off`, `push`, `pending` with the `next` command or gate), `gate_failed`, `handoff_variant`, `state_advance`, `recap_blocker`. |
+| `issue-body` | `body`: the saved issue's body (`issue_file`, from the vetted `issue-view --save`) without its embedded CVE JSON block, every other byte kept; `cve_json_present`, `cve_json_removed`, `cve_json_id`, `cve_json_chars`, and a `note` when malformed markers keep the body whole. |
 | `disclosure` | `issue_age_days`, `overdue_for_disclosure`, `approaching_window_end`, `grace_period_expired`, `distributor_notify_pending`, `expected_disclosure_by`. |
 | `staleness` | `stale` and `days`: the team's latest message older than the timeout with no reporter reply since. |
 | `closed-announced` | `cve_org` (`notify`, `already_notified`, `wait`, `blocker`, `retry`, `skip`), `security_pages_reminder_pending`, `advisory_records` and its next step (in pull-request mode also `find_pr`, `check_pr`, `retry_pr_lookup`, `record_pr`, `pr_open`, `pr_merged`, `pr_closed`, with `records_pr_url`; once cve.org lists a recorded CVE, `recheck`, then from the caller's `site_recheck` (`unchanged`, `differs`, `unverified`, `failed`) `recheck_unchanged` (post the closing comment), `refresh` (with `refresh_attempt`), `recheck_unverified` (a blocker) or `retry_recheck`; a refresh comment's pull request is followed through `check_refresh_pr`, `refresh_pr_open`, `refresh_pr_merged`, `retry_refresh_lookup`, or `refresh` again with `refresh_pr_closed_url` when it closed unmerged; an `advisory-records-recheck v1` or `advisory-records-refresh-merged v1` comment makes it `done`), `blockers`. The state markers count only in comments whose `authorAssociation` is `OWNER` / `COLLABORATOR` or whose author is in `collaborators` (a GitHub `{login}`, a REST `user`, or a plain name), plus the local-files rollup (`kind: rollup`). |

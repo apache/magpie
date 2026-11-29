@@ -16,8 +16,6 @@
 # under the License.
 """Shared fixtures."""
 
-from __future__ import annotations
-
 import pytest
 
 from security_management.shared import cve_tool

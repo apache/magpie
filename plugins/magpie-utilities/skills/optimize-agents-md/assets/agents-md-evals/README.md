@@ -28,7 +28,7 @@ Do not replace it with a hand-run command against the Magpie framework's cached 
 Where no sandbox is in use at all, run the runner directly (`<framework>` is the installed Magpie framework):
 
 ```bash
-PYTHONPATH=<framework>/tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=<framework>/tools/skill-evals/src magpie-python -m skill_evals.runner \
   .apache-magpie-overrides/evals/agents-md --cli "claude -p" --cli-cwd "$(mktemp -d)"
 ```
 

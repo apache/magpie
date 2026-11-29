@@ -22,8 +22,6 @@ The script adds the current git worktree path to the project-local
 with settings.local.json gitignored so the safety check passes.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import shutil

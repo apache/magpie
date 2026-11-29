@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -14,8 +14,6 @@ Tests set ``GRADER_COUNTER_FILE`` to a temp path, then assert that exactly one
 batched grader call was made per case regardless of how many prose-field
 mismatches it contained.
 """
-
-from __future__ import annotations
 
 import json
 import os

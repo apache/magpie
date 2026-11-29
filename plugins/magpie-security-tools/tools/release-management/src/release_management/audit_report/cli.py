@@ -22,8 +22,6 @@ printed, each saved to a file. `--step1` is the Step 1 JSON the RM confirmed,
 saved to a file.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

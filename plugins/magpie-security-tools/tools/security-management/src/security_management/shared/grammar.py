@@ -45,8 +45,6 @@ counts only in a clause that is nothing but go words: a negation anywhere in
 the reply (`not`, `don't`, `no`, `stop`, `wait`, …) confirms nothing.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any

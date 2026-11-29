@@ -147,8 +147,7 @@ and never moves it to Cc.
 ## Test
 
 ```bash
-cd tools/mail-source/imap
-PYTHONPATH="src;tests" python -m pytest -q     # ';' on Windows, ':' elsewhere
+uv run --directory tools/mail-source/imap --project . python -m pytest -q
 ```
 
 The tests run against a fake IMAP backend with the same method surface —
@@ -157,9 +156,9 @@ no network, no real server.
 ## Lint / type-check
 
 ```bash
-cd tools/mail-source/imap
-python -m ruff check src tests && python -m ruff format --check src tests
-python -m mypy                 # strict: every function annotated
+uv run --directory tools/mail-source/imap --project . ruff check src tests
+uv run --directory tools/mail-source/imap --project . ruff format --check src tests
+tools/dev/run-workspace-check.sh ty "ty check"   # the workspace's shared ty rules
 ```
 
 ## What an adopter declares in `project.md`

@@ -17,8 +17,6 @@
 #
 """Fail-closed organization check for optional ASF network permissions."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -85,7 +83,7 @@ def is_asf_project(root: Path) -> bool:
     try:
         config = resolve(root, "project.md")
         return config is not None and declares_asf(config.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError):
+    except OSError, UnicodeError:
         return False
 
 

@@ -156,7 +156,7 @@ line: the evidence, gathered during this plan pass, that the gap is still open.
    next item.
    Validation:
    ```bash
-   python3 tools/dev/check-shared-blocks.py
+   magpie-python tools/dev/check-shared-blocks.py
    uv run --project tools/pr-management --group dev pytest
    uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
    uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/issue-triage/

@@ -43,5 +43,5 @@ Per the [designs convention](README.md), this plan is folded into the design and
 - `uv run --project tools/local-tracker --group dev pytest tools/local-tracker/tests`
 - `uv run --project tools/jira --group dev pytest tools/jira/tests`
 - `uv run --project tools/vetted-ops --group dev pytest tools/vetted-ops/tests`
-- `python3 tools/dev/check-shared-blocks.py`
+- `magpie-python tools/dev/check-shared-blocks.py`
 - `prek run --all-files`

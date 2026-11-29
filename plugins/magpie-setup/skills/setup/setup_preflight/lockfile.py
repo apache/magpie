@@ -37,8 +37,6 @@ half-read lock would produce a confident verdict about a floor the reader
 never actually saw.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 

@@ -29,8 +29,6 @@ Run from repo root:
     uv run --project tools/spec-status-index spec-status --json
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

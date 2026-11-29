@@ -31,8 +31,6 @@ nothing applies. `items_skipped` holds every canonical item that will not
 run, proposed or not.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable, Sequence
 from typing import Any

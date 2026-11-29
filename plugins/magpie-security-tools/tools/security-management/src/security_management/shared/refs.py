@@ -27,8 +27,6 @@ issue URL, Jira and local-files trackers use the `url` the backend returned
 (or the bare ID when there is none).
 """
 
-from __future__ import annotations
-
 import re
 
 from github_body_field.parser import fence_roles

@@ -24,8 +24,6 @@ LINE_WINDOW of each other (or both are unknown), and their claims are similar
 keeps every reviewer's report and takes the most severe one's claim.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field

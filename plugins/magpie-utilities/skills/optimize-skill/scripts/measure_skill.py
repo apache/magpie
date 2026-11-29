@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -17,7 +17,7 @@
 # under the License.
 #
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.14"
 # dependencies = []
 # ///
 """Measure a skill's two budgets in any repository, with the standard library only.
@@ -35,8 +35,6 @@ For each ``SKILL.md`` given (or every ``SKILL.md`` under a directory given):
 It also fails when a ``SKILL.md`` has no frontmatter or no ``name``, the one
 structural check every harness relies on.
 """
-
-from __future__ import annotations
 
 import argparse
 import re

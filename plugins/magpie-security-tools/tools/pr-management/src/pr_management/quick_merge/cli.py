@@ -16,8 +16,6 @@
 # under the License.
 """`pr-management quick-merge …` — discovered by the main CLI."""
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 from pathlib import Path

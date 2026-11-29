@@ -36,8 +36,6 @@ Moved unchanged from ``audit-report/scripts/render_record.py``; it now runs as
 ``<skill-dir>/audit-record-schema.md``.
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 from typing import Any

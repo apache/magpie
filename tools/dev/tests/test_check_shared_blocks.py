@@ -21,8 +21,6 @@ non-`setup` `SKILL.md`, exactly as `check-skill-preflight.py` did) plus any
 number of **declared** blocks (filled into a region a target already
 carries, never inserted, sourced from `tools/dev/blocks/<name>.md`)."""
 
-from __future__ import annotations
-
 import importlib.util
 from pathlib import Path
 from types import ModuleType

@@ -26,8 +26,6 @@ argv), prints JSON, and executes nothing: no `gh`, no mail call, no network.
 The agent presents what it prints and runs the write the user confirmed.
 """
 
-from __future__ import annotations
-
 import argparse
 import importlib
 import json

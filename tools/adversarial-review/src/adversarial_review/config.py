@@ -27,8 +27,6 @@ two-level mapping, inline lists, `#` comments — and rejects anything else with
 message naming the line, rather than guessing.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field

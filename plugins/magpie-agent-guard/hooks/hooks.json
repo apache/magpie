@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/tools/agent-guard/src/agent_guard/__init__.py\"",
+            "command": "command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/bin/magpie-python\" >&2; exit 2; }; PYTHONPATH=\"${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/tools/agent-guard/src\" exec magpie-python -m agent_guard",
             "timeout": 30
           }
         ]

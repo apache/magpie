@@ -29,8 +29,6 @@ Coverage:
     - CLI smoke: valid paths succeed, missing path returns exit 1
 """
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess

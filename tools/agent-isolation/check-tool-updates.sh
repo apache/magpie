@@ -64,6 +64,13 @@ DEFAULT_COOLDOWN_DAYS=7
 
 now_epoch=$(date -u +%s)
 
+# Python starts through magpie-python: Python 3.14 (tomllib needs 3.11), an
+# interpreter the sandbox cannot write, and `-c` started with -P. A checkout is
+# writable, so the install fetches apache/magpie's launcher and installs it only
+# when it matches this checkout's copy.
+LAUNCHER_COPY="${HERE}/../../plugins/magpie-setup/bin/magpie-python"
+command -v magpie-python >/dev/null 2>&1 || { printf 'check-tool-updates: the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\n    uv python install 3.14\n    t=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/apache/magpie/main/plugins/magpie-setup/bin/magpie-python -o "$t" && cmp "$t" "%s" && install -m 0755 "$t" ~/.local/bin/magpie-python\n' "$LAUNCHER_COPY" >&2; exit 2; }
+
 # ---------------------------------------------------------------------
 # Per-tool upstream lookup. Each function takes a per-tool cooldown
 # window in days as its second argument and prints the latest
@@ -80,7 +87,7 @@ gh_latest_aged() {
   local cooldown_days="$2"
   local cutoff=$(( now_epoch - cooldown_days * 86400 ))
   curl -fsSL "https://api.github.com/repos/${repo}/releases?per_page=20" \
-    | python3 -c '
+    | magpie-python -c '
 import json, sys
 from datetime import datetime
 cutoff = '"$cutoff"'
@@ -102,8 +109,8 @@ for r in json.load(sys.stdin):
 # server's Last-Modified header) are GNU-only. macOS ships BSD
 # coreutils which have neither. The version reversal is folded into
 # `sort -uVr` (descending unique versions); date parsing is delegated
-# to python3's `email.utils.parsedate_to_datetime`, which is the
-# stdlib HTTP-date parser and is available everywhere python3 is.
+# to `email.utils.parsedate_to_datetime`, the stdlib HTTP-date parser,
+# run through magpie-python like every other Python start here.
 socat_latest_aged() {
   local cooldown_days="$1"
   local cutoff=$(( now_epoch - cooldown_days * 86400 ))
@@ -122,16 +129,17 @@ socat_latest_aged() {
     if [[ -z "$mtime" ]]; then
       continue
     fi
-    parsed=$(MTIME="$mtime" python3 <<'PY' || true
+    # -c, not a here-document: one needs a writable temporary file, and code
+    # read from stdin starts with the working directory on sys.path.
+    parsed=$(MTIME="$mtime" magpie-python -c '
 import os
 from email.utils import parsedate_to_datetime
 try:
     dt = parsedate_to_datetime(os.environ["MTIME"])
-    print(f"{int(dt.timestamp())}\t{dt.strftime('%Y-%m-%d')}")
+    print(f"{int(dt.timestamp())}\t{dt.strftime("%Y-%m-%d")}")
 except Exception:
     raise SystemExit(1)
-PY
-)
+' || true)
     [[ -z "$parsed" ]] && continue
     mtime_epoch=${parsed%%$'\t'*}
     mtime_date=${parsed##*$'\t'}
@@ -153,7 +161,7 @@ PY
 # ---------------------------------------------------------------------
 
 read_pinned() {
-  python3 - "$MANIFEST" "$DEFAULT_COOLDOWN_DAYS" <<'PY'
+  magpie-python -c '
 import sys, tomllib
 default_cooldown = int(sys.argv[2])
 with open(sys.argv[1], "rb") as f:
@@ -162,8 +170,8 @@ for name, t in cfg.get("tools", {}).items():
     if "version" not in t:            # min_version-only tool (e.g. claude-code) — not a pin
         continue
     cooldown = int(t.get("cooldown_days", default_cooldown))
-    print(f"{name}\t{t['version']}\t{t['released']}\t{cooldown}")
-PY
+    print(f"{name}\t{t["version"]}\t{t["released"]}\t{cooldown}")
+' "$MANIFEST" "$DEFAULT_COOLDOWN_DAYS"
 }
 
 # ---------------------------------------------------------------------

@@ -17,8 +17,6 @@
 
 """Tests for ``ci-pytest-batches.py``: which members the `tests` workflow runs, in which jobs."""
 
-from __future__ import annotations
-
 import importlib.util
 import io
 import json

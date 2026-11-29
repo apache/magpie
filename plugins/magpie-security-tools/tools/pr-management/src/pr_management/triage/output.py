@@ -16,8 +16,6 @@
 # under the License.
 """The JSON the skill reads: groups in presentation order, follow-up reads, documents to load."""
 
-from __future__ import annotations
-
 from collections import Counter
 from typing import Any
 

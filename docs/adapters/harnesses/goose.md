@@ -50,7 +50,7 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 
 ## Install
 
-Use Goose **1.56.0 or later**, Node.js **22.18 or later** (the hook and launcher are TypeScript run by Node's type stripping), and Python 3.11+ (for the guard).
+Use Goose **1.56.0 or later**, Node.js **22.18 or later** (the hook and launcher are TypeScript run by Node's type stripping), and Python 3.14 via `uv` (for the guard).
 On Linux the sandbox also needs `bubblewrap`, `socat` and `ripgrep`; use the framework's [sandbox primitive versions](../../../tools/agent-isolation/pinned-versions.toml).
 
 ```bash

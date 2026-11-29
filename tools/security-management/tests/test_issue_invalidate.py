@@ -24,8 +24,6 @@ scenario and expected output. `step-3-mine-reasoning` and
 `step-4-canned-response` stay model evals.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

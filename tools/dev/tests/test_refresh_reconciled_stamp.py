@@ -22,8 +22,6 @@ the skills on the committed exclusion list; entries for skills that no longer
 exist go away, and a listed name that no longer exists stops the run.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import sys
 from pathlib import Path

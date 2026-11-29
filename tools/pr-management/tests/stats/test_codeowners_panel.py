@@ -18,8 +18,6 @@
 
 """The CODEOWNERS panel resolves owners the way GitHub and code-review do (#2167)."""
 
-from __future__ import annotations
-
 import pytest
 
 from pr_management.code_review import codeowners

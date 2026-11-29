@@ -30,8 +30,6 @@ project's own tracker, the dashboard's triage form (which emails the reporter
 itself), or the ASF Security team, who alone edit the dashboard's records.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Mapping
 from typing import Any
 

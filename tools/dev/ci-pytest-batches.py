@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -41,8 +41,6 @@ omit it for a full run.
 `workspace-pytest` hook, so a commit runs the same members a pull request would.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -65,6 +63,7 @@ GLOBAL = frozenset(
         "tools/dev/run-workspace-check.sh",
         "tools/dev/ci-pytest-batches.py",
         ".github/workflows/tests.yml",
+        ".github/workflows/ci.yml",
     }
 )
 

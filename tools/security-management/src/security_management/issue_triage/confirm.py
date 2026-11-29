@@ -33,8 +33,6 @@ negation) makes the action `ambiguous`: nothing posts, and the agent asks
 about `ambiguous_tokens` / `ambiguous_items`.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any

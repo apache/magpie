@@ -21,8 +21,6 @@ live here, named after each former case, with the same scenario and the same
 expected plan.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from security_management.shared.grammar import parse_reply

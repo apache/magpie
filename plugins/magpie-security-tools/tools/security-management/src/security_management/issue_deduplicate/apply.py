@@ -25,8 +25,6 @@ A plan with an open blocker is refused, and the close re-checks the sides:
 the kept tracker stays open.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 

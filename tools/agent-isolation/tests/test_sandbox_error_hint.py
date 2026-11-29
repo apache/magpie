@@ -23,8 +23,6 @@ exits 1 with a ``[sandbox-hint] …`` line on stderr when one matches.
 Everything else exits 0 silently (fail-open).
 """
 
-from __future__ import annotations
-
 import json
 import subprocess
 from pathlib import Path

@@ -20,8 +20,6 @@
 `step-4-license-headers`.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from pr_management.code_review import diff, scans

@@ -29,8 +29,6 @@ Files read, each personal layer first (see `layers.config_layers`):
   rows win over `pr-management-config.md`.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from pathlib import Path

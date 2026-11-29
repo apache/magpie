@@ -74,10 +74,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up Python (repro-archive is stdlib-only)
-        uses: actions/setup-python@<COMMIT_SHA>  # vX.Y.Z
+      # repro-archive is stdlib-only but needs Python 3.14, newer than the
+      # runner's own python3. uv fetches it; `--no-config --no-project` keeps
+      # the checked-out tree's uv config and any `.venv` out of the choice.
+      - name: Set up uv (repro-archive runs on Python 3.14)
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         with:
-          python-version: "3.12"
+          enable-cache: false
 
       - name: Resolve version and SOURCE_DATE_EPOCH from the tag
         id: meta
@@ -87,7 +90,7 @@ jobs:
           set -euo pipefail
           version="${TAG%-rc*}"
           # Embedded copy of tools/reproducible-archive/src/reproducible_archive/__init__.py
-          epoch="$(python3 release/reproducible_archive.py epoch --ref "$TAG")"
+          epoch="$(uv run --no-config --no-project --python 3.14 python release/reproducible_archive.py epoch --ref "$TAG")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "source_date_epoch=$epoch" >> "$GITHUB_OUTPUT"
 
@@ -102,13 +105,13 @@ jobs:
           # swhid_dir (the SWHID of the expanded content, the value ATR
           # computes at compose time) and the origin. Keep it in the job
           # summary so a voter can compare without the planning issue.
-          python3 release/reproducible_archive.py build \
+          uv run --no-config --no-project --python 3.14 python release/reproducible_archive.py build \
             --ref "$TAG" --format "$SOURCE_FORMAT" \
             --prefix "${ARTEFACT_PREFIX}-${VERSION}" \
             --origin "https://github.com/${GITHUB_REPOSITORY}" \
             -o "dist/${ARTEFACT_PREFIX}-${VERSION}-source.${SOURCE_FORMAT}" \
             | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 release/reproducible_archive.py check \
+          uv run --no-config --no-project --python 3.14 python release/reproducible_archive.py check \
             "dist/${ARTEFACT_PREFIX}-${VERSION}-source.${SOURCE_FORMAT}" \
             --epoch "${{ steps.meta.outputs.source_date_epoch }}"
 
@@ -130,11 +133,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p rebuild
-          python3 release/reproducible_archive.py build \
+          uv run --no-config --no-project --python 3.14 python release/reproducible_archive.py build \
             --ref "$TAG" --format "$SOURCE_FORMAT" \
             --prefix "${ARTEFACT_PREFIX}-${VERSION}" \
             -o "rebuild/${ARTEFACT_PREFIX}-${VERSION}-source.${SOURCE_FORMAT}"
-          python3 release/reproducible_archive.py compare --require-identical \
+          uv run --no-config --no-project --python 3.14 python release/reproducible_archive.py compare --require-identical \
             "dist/${ARTEFACT_PREFIX}-${VERSION}-source.${SOURCE_FORMAT}" \
             "rebuild/${ARTEFACT_PREFIX}-${VERSION}-source.${SOURCE_FORMAT}"
           # For binaries: re-run <BUILD_COMMAND> into rebuild/ and compare sha512.

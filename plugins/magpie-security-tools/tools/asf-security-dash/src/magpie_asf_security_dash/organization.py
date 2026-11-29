@@ -24,8 +24,6 @@ else an `organization:` line; `independent` when neither is set), kept
 here so the bridge depends on nothing else in the framework.
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 

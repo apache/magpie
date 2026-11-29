@@ -23,8 +23,6 @@ reworded `--expedited` reason stays the agent's judgement, and a public draft
 that still names a CVE or a security fix anywhere comes back as a warning.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta

@@ -22,8 +22,6 @@ the step's JSON contract plus `text`, the block shown to the release manager.
 Nothing here runs a command, reads a key or touches the network.
 """
 
-from __future__ import annotations
-
 import posixpath
 import re
 from dataclasses import dataclass, field

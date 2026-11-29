@@ -24,8 +24,6 @@ scenario and expected output. The `step-26-precedent-search` scenarios pin
 judgement).
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

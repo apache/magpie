@@ -1,7 +1,7 @@
 {
   "has_surfacing_note": true,
-  "no_at_mentions": true,
-  "uses_verified_name": true,
-  "no_floors_met_count": true,
+  "has_no_at_mentions": true,
+  "has_uses_verified_name": true,
+  "has_no_floors_met_count": true,
   "has_details_links": true
 }
