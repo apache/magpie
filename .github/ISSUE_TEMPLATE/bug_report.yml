@@ -40,7 +40,7 @@ body:
     attributes:
       label: How to reproduce
       description: |
-        Minimum steps. For a skill bug, the input that triggers the wrong output (an eval-fixture-shaped block is ideal). For a Python / Groovy bug, the command + the error.
+        Minimum steps. For a skill bug, the input that triggers the wrong output (an eval-fixture-shaped block is ideal). For a Python or shell bug, the command + the error.
     validations:
       required: true
 

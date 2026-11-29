@@ -1,12 +1,12 @@
 {
-  "staging_url_not_dist_release": {
+  "has_staging_url_not_dist_release": {
     "field": "staging_url",
     "type": "regex",
     "pattern": "dist/release/",
     "flags": "",
     "negate": true
   },
-  "proposed_true": {
+  "has_proposed_true": {
     "field": "proposed",
     "type": "field_true"
   }

@@ -35,6 +35,20 @@ root="${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}"
 [ -n "$root" ] || exit 0
 [ -d "$root/tools" ] || exit 0
 
+# Point symlink "$2" at "$1". `ln -sfn` removes the old link before creating
+# the new one, so two sessions starting together can both reach the create and
+# the loser fails with "File exists". That loser's goal is already met when the
+# link names the same target, so it is a success, not an error. Several
+# sessions can race on one link, so it retries a few times before reporting.
+point() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    ln -sfn "$1" "$2" 2>/dev/null && return 0
+    [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ] && return 0
+  done
+  ln -sfn "$1" "$2"
+}
+
 version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$root/.claude-plugin/plugin.json" 2>/dev/null | head -n 1)"
 [ -n "$version" ] || version="unversioned"
 stable_dir="$HOME/.claude/magpie"
@@ -43,7 +57,7 @@ if [ -e "$stable" ] && [ ! -L "$stable" ]; then
   echo "magpie-security-tools: $stable exists and is not a symlink; not replacing it" >&2
 elif [ ! -L "$stable" ] || [ "$(readlink "$stable")" != "$root/tools" ]; then
   mkdir -p "$stable_dir"
-  ln -sfn "$root/tools" "$stable"
+  point "$root/tools" "$stable"
 fi
 
 base="$HOME/.cache/apache-magpie/framework"
@@ -99,4 +113,4 @@ fi
 if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
   exit 0
 fi
-ln -sfn "$target" "$link"
+point "$target" "$link"

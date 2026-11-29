@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -35,8 +35,6 @@ Usage:
     bump-dev-version.py                      # stamp with "now", in UTC
     bump-dev-version.py --stamp 202609151058 # stamp with a given value
 """
-
-from __future__ import annotations
 
 import argparse
 import datetime as dt

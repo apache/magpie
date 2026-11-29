@@ -23,8 +23,6 @@ Every field the classification reads is lifted into a plain dataclass here,
 so the rules never index raw JSON.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 from collections.abc import Iterable, Iterator

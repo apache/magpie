@@ -17,8 +17,6 @@
 
 """Tests for the always-publish-to-gist helpers (the stats spec)."""
 
-from __future__ import annotations
-
 import json
 from types import SimpleNamespace
 

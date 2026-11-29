@@ -47,6 +47,9 @@ package-lock.json
 # Generated sync-state file
 **/.last-sync
 
+# The interpreter pin uv reads: one version per line, nothing else
+.python-version
+
 # Skill / eval data fixtures that carry no licence header
 **/probe.txt
 **/SYNC_CHECK.txt

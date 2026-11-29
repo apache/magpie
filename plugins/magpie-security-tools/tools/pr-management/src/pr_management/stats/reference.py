@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -29,8 +29,6 @@ weight, the health rating, the recommendation rules) lives in this package;
 the skill's panels.md explains them to a maintainer.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -39,6 +37,7 @@ import sys
 import time
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
+from itertools import batched
 from pathlib import Path
 
 from .. import markers, people
@@ -285,8 +284,7 @@ def fetch_ready_pr_files(repo, ready_pr_numbers):
     """Aliased GraphQL: 20 PRs per call, fetch files(first:100) per PR."""
     owner, name = repo.split("/")
     out = {}
-    for batch_start in range(0, len(ready_pr_numbers), 20):
-        batch = ready_pr_numbers[batch_start : batch_start + 20]
+    for batch in batched(ready_pr_numbers, 20, strict=False):
         aliases = [
             f"pr{i}: pullRequest(number: {n}) {{ number files(first: 100) {{ nodes {{ path }} }} }}"
             for i, n in enumerate(batch)

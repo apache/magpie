@@ -20,8 +20,6 @@ H1, H5 and S2 are candidates the agent confirms; the expected sets below are
 the ones the eval graded, so the candidates are taken as confirmed.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 from pr_management import config

@@ -82,8 +82,10 @@ real_dir() {
   [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null || return 1
   [ ! -L "$dir" ] && [ -d "$dir" ] || return 1
   # Not `stat`: GNU `stat -f` reports the file system, BSD `stat -c` does not exist.
-  owner="$(python3 -I -c 'import os, sys; print(os.lstat(sys.argv[1]).st_uid)' "$dir" 2>/dev/null)"
-  [ "$owner" = "$(id -u)" ]
+  # POSIX `find -user` takes a numeric uid on both, and never follows the link
+  # checked against above (no -L, no -H).
+  owner="$(find "$dir" -maxdepth 0 -user "$(id -u)" -print 2>/dev/null)"
+  [ -n "$owner" ]
 }
 # The copy is staged under ~/.local/state, which no sandbox write rule covers and
 # which sits on the same file system as ~/.cache, so publishing is one rename.
@@ -134,8 +136,10 @@ if [ ! -e "$target" ]; then
     chmod -R u+w "$staging"
     touch "$staging/.complete"
     # rename(2), never `mv`: it does not follow a symlink planted at the name, and it
-    # refuses anything already there instead of moving the copy into it.
-    if python3 -I -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$staging" "$target" 2>/dev/null; then
+    # refuses anything already there instead of moving the copy into it. Python
+    # starts through the launcher, which only runs an interpreter the sandbox cannot write.
+    command -v magpie-python >/dev/null 2>&1 || { printf 'magpie-vetted-ops: not copying, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then start a new session:\n    uv python install 3.14\n    install -m 0755 %s ~/.local/bin/magpie-python\n' "$root/bin/magpie-python" >&2; exit 2; }
+    if magpie-python -I -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$staging" "$target" 2>/dev/null; then
       staging=""
     else
       echo "magpie-vetted-ops: could not publish $base_real/$target; not linking it" >&2

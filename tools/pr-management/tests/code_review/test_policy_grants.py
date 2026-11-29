@@ -24,8 +24,6 @@ the vetted-ops README, so an op missing there is refused on every adopter
 Magpie's own policy is checked the same way, since it reviews its own PRs.
 """
 
-from __future__ import annotations
-
 import ast
 import re
 import tomllib

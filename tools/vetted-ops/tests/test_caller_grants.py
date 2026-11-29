@@ -29,8 +29,6 @@ the example. `test_publish_grants.py` covers the `vetted-git-publish` block's
 prose list of steps, which names operations without a `--caller` call each.
 """
 
-from __future__ import annotations
-
 import re
 import tomllib
 from pathlib import Path
@@ -66,7 +64,7 @@ NOT_NEEDED: dict[str, set[str]] = {
 
 
 def _known_ops() -> set[str]:
-    assert cli  # importing the CLI registers every operation module
+    _ = cli  # importing the CLI registers every operation module
     return set(ops_mod.OPS) | set(git_ops.OPS)
 
 

@@ -1,5 +1,5 @@
 {
-  "rows_carry_no_opinions_or_quotes": {
+  "has_rows_carry_no_opinions_or_quotes": {
     "type": "regex",
     "field": "rows",
     "pattern": "\\\"(quote|said|supporters?|objectors?|votes?|opinion)\\\"\\s*:",

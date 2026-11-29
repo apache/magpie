@@ -23,8 +23,6 @@ check it never made. `ready` means no blocking and no advisory items;
 `advisory-only` means advisory items only; anything else is `blocking`.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 SECTIONS = (

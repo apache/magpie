@@ -32,8 +32,6 @@ resolves for someone holding the same IMAP credentials, exactly as the
 capability claim states.
 """
 
-from __future__ import annotations
-
 import urllib.parse
 
 from imap_source.config import ImapConfig

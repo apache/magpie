@@ -24,7 +24,7 @@ argument-hint: "[since:YYYY-MM-DD] [holdout:YYYY-MM-DD] [exclude-thread:<id>] [w
 capability: capability:stats
 surface_hash: sha256:9c623c35a58589e5
 license: Apache-2.0
-measured_tokens: 4713
+measured_tokens: 4757
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -45,8 +45,7 @@ measured_tokens: 4713
 ## Pre-flight — is this project set up?
 
 Do this **first, before anything else in this skill**, and do it silently.
-One command answers it and carries its own rules; there is nothing else to
-read.
+One command answers it and carries its own rules.
 
 Run the checker with this skill's own frontmatter `name:` and
 `surface_hash:`, one `--requires` for each `requires_config:` entry, and the
@@ -55,9 +54,9 @@ it, e.g. Claude Code's "Base directory for this skill"; leave the variable
 out when you do not know it):
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's directory>" \
-  python3 -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
+  magpie-python -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
 ```
 
 `MAGPIE_SKILL_DIR` tells the checker which Magpie version this session runs:
@@ -69,7 +68,8 @@ The path finds the checker `/magpie-setup:setup config` installed under your
 per-user `~/.cache/apache-magpie/preflight/`: this project's own copy in
 `projects/<key>/` when there is one installed for this very tree (its
 `root-id` matches), else the shared copy. Pre-flight imports
-the checker only from outside the opened project: `python3 -I` picks the
+the checker only from outside the opened project: `magpie-python` never runs
+the project's own Python, `-I` picks the
 directory with the standard library alone, `-P` keeps the working tree off
 the import path, and no directory inside the project is on it — not even its
 `.git/` or `.svn/`, which a checkout or a tarball can carry as plain files.
@@ -81,8 +81,11 @@ Never add one.
   `rules` carries that section's text. Follow it. The `facts` are the
   inputs; what to propose, and what may not be done, are in the rules
   rather than here. **Act on a finding only through its rules.**
-- **The command did not run at all** — no such module, a non-zero exit, no
-  `python3` 3.11 or later — → never read that as a pass, and do not re-derive the check
+- **`magpie-python` not found, or a `magpie-python:` message** → propose
+  `/magpie-setup:upgrade` for the install commands (in that skill, go on),
+  then carry on without the checker.
+- **The command did not run at all** — no such module, a non-zero exit — →
+  never read that as a pass, and do not re-derive the check
   by hand: it lives in code so that there is one version of it. If the
   project has **no** `.apache-magpie.lock`, `.apache-magpie-overrides/`,
   or personal layer (any of the directories below),
@@ -266,7 +269,7 @@ The maintainer compares the result with any live discussion themselves; the skil
 
 Show the diff that `propose.md` produced for `<project-config>/committer-readiness.md` and `<project-config>/contributor-nomination-config.md`.
 The target is the **personal layer**, always.
-Resolve it with `python3 -m setup_preflight.layers` (same `PYTHONPATH` as the pre-flight command) and write to its `personal_dir`:
+Resolve it with `magpie-python -m setup_preflight.layers` (same `PYTHONPATH` as the pre-flight command) and write to its `personal_dir`:
 `<git-common-dir>/apache-magpie/` (or `<.svn>/apache-magpie/` in a Subversion working copy) when Magpie is only installed, `.apache-magpie-local/` when the project has adopted it or has no version control, the main checkout's in a linked worktree that has none of its own.
 Create the directory if it does not exist.
 **Never offer `.apache-magpie-overrides/`**, even when asked for a project-wide change: committed floors become a public checklist contributors can point at to demand promotion

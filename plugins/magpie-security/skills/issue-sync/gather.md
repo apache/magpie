@@ -29,10 +29,13 @@ Do not re-run `gh issue view` on the same tracker with a different `--json` set,
 
 ```bash
 gh issue view <N> --repo <tracker> \
-  --json number,title,state,body,labels,milestone,assignees,author,createdAt,updatedAt,closedAt,comments,closedByPullRequestsReferences
+  --json number,title,state,labels,milestone,assignees,author,createdAt,updatedAt,closedAt,comments,closedByPullRequestsReferences
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --save sync-issue-<N>.json issue-view <N>
 ```
 
 A `Could not resolve to an issue` error here is the Step 0 *selector resolves* failure: stop and ask which issue the user meant.
+Then write `{"issue_file": "<workspace>/saved/sync-issue-<N>.json"}` and run `<sm> issue-body`: its `body` is the report body for every check below, with the embedded CVE JSON block left out (only the regeneration step uses it, and the generator reads it from the saved issue).
+`cve_json_present` with `cve_json_removed: false` means the block's markers are malformed: the `body` is then whole, and the `note` is a blocker for the regeneration step.
 
 Record:
 

@@ -21,8 +21,6 @@ them. This only resolves *which* files apply to a PR, the section anchor each
 finding category links to, and whether the base is a backport branch.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from pathlib import Path

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -61,8 +61,6 @@ The script creates the skill directory with:
 The skill is *not* validated by this script. Run
 ``tools/skill-and-tool-validator/`` separately after editing.
 """
-
-from __future__ import annotations
 
 import argparse
 import re

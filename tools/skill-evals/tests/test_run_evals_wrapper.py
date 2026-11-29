@@ -22,8 +22,6 @@ outside the sandbox. The gate is what keeps that exclusion narrow, and it
 has to constrain where the argument *leads*, not only how it is spelled.
 """
 
-from __future__ import annotations
-
 import subprocess
 from pathlib import Path
 

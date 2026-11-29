@@ -21,8 +21,6 @@ Team ownership is membership of the named team — read with `team-members
 `orgs/<org>/members/<viewer>` probe tested.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 

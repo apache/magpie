@@ -57,8 +57,6 @@ Stdlib only, and never spawns anything: this runs inside the pre-flight.
     python3 -m setup_preflight.delegation write-names | check-names   # framework repo only
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

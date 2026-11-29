@@ -23,8 +23,6 @@ attribution is still needed, and whether a new dependency needs a LICENSE
 entry, stay with the agent: those read the dependency tree.
 """
 
-from __future__ import annotations
-
 import configparser
 import difflib
 import json

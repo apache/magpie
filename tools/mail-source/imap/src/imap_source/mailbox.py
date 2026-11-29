@@ -22,8 +22,6 @@ server (see ``tests/conftest.py``). Only :func:`connect` touches ``imaplib``
 itself.
 """
 
-from __future__ import annotations
-
 import contextlib
 import imaplib
 import re
@@ -111,7 +109,7 @@ class Mailbox:
         """Run ``UID SEARCH`` with IMAP quoted criteria and return numeric UIDs."""
         program = " ".join(_quote(part) if " " in part else part for part in criteria)
         # imaplib's documented way to omit the charset argument is None.
-        status, data = self._connection.uid("search", None, program)  # type: ignore[arg-type]
+        status, data = self._connection.uid("search", None, program)  # ty: ignore[invalid-argument-type]
         if status != "OK":
             raise ImapOperationError(f"UID SEARCH {program} failed")
         blobs = [chunk for chunk in data if isinstance(chunk, bytes)]

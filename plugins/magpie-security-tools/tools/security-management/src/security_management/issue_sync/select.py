@@ -31,8 +31,6 @@
   explicitly (numbers, CVE IDs): the pre-flight never skips those.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta

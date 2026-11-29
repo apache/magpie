@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -56,8 +56,6 @@ Usage::
     # Stamp every tracked Markdown file in the repository.
     tools/dev/add-license-headers.py --all
 """
-
-from __future__ import annotations
 
 import subprocess
 import sys

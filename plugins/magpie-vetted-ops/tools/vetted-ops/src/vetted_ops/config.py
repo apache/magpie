@@ -24,8 +24,6 @@ which operation. It is adopter-owned data, read from the adopter repo, and is
 never supplied on the command line — a caller cannot widen its own policy.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -120,7 +118,7 @@ def _approved(data: bytes) -> bool:
         try:
             if read_regular_file(root / name) == data:
                 return True
-        except (TamperedPath, OSError):
+        except TamperedPath, OSError:
             continue
     return False
 
@@ -400,7 +398,7 @@ def _short_name(base: Path) -> str | None:
     for layer in layers.config_layers(base):
         try:
             data = read_regular_file(layer / "project.md")
-        except (TamperedPath, OSError):
+        except TamperedPath, OSError:
             continue
         if data is None:
             continue

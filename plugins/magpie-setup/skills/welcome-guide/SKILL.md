@@ -16,7 +16,7 @@ argument-hint: "[family]"
 capability: capability:platform
 surface_hash: sha256:3dafaec43fc7bd00
 license: Apache-2.0
-measured_tokens: 1663
+measured_tokens: 1666
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -96,13 +96,13 @@ Every command uses the installed copy of the checker, as the pre-flight does:
 
 ```bash
 PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
-  python3 -P -m setup_preflight.welcome show --family <family>
+  magpie-python -P -m setup_preflight.welcome show --family <family>
 ```
 
 - **Exit 0** → show the output to the user **verbatim**, as Markdown.
   Do not summarise, reword or trim it, and substitute nothing in its placeholders.
 - **Exit 2, no such guide** → say there is no guide by that name and list the ones that ship,
-  from `python3 -P -m setup_preflight.welcome list` with the same `PYTHONPATH`.
+  from `magpie-python -P -m setup_preflight.welcome list` with the same `PYTHONPATH`.
   Never invent a guide.
 - **No such module** → the checker is not installed yet.
   Say so, and propose [`/magpie-setup:setup config`](../setup/config.md), which installs it.
@@ -119,7 +119,7 @@ clear its recorded choice so the pre-flight shows it again:
 
 ```bash
 PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
-  python3 -P -m setup_preflight.welcome enable --family <family>
+  magpie-python -P -m setup_preflight.welcome enable --family <family>
 ```
 
 It merges into the personal layer's `reconciled.json`, removing only `welcome.<family>`.

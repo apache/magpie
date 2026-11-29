@@ -124,7 +124,7 @@ lets this run unsandboxed rests on that shape. For any other shape
 — --verbose, --tag, a different --cli or --grader-cli — call the
 runner directly with the ! prefix, outside the sandbox:
 
-  PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --help
+  PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner --help
 EOF
   exit 2
 }
@@ -177,6 +177,6 @@ cli_cwd="$(mktemp -d)"
 
 export PYTHONPATH="$pythonpath"
 rc=0
-python3 -m skill_evals.runner --cli "claude -p" --cli-cwd "$cli_cwd" -- "$target" || rc=$?
+magpie-python -m skill_evals.runner --cli "claude -p" --cli-cwd "$cli_cwd" -- "$target" || rc=$?
 rmdir -- "$cli_cwd" 2>/dev/null || true
 exit "$rc"

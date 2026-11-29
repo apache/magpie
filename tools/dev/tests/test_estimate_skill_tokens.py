@@ -24,8 +24,6 @@ change to any of the three moves the figure and a change to the body does not.
 The script's filename is hyphenated, so it is loaded through ``importlib.util``.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import os
 from collections.abc import Iterator

@@ -18,8 +18,6 @@
 
 """Resolve category references without requesting user-supplied category URLs."""
 
-from __future__ import annotations
-
 import re
 from typing import Any
 from urllib.parse import unquote, urlsplit

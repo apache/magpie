@@ -51,7 +51,7 @@ uv run --directory tools/skill-evals skill-eval --cli "claude -p" \
 
 Steps 1 and 2 emit free-form prose (issue body, PR body), so
 their `expected.json` files assert *properties* via `has_*` /
-`scope_violations_empty` keys rather than exact text. Each fixtures
+`has_scope_violations_empty` keys rather than exact text. Each fixtures
 dir ships an `assertions.json` that maps every such key to a
 deterministic predicate (`regex`, `contains`, `field_true`, `empty`,
 `non_empty`) so `--cli` mode grades these cases automatically instead
@@ -105,3 +105,14 @@ organization manifest → framework default). The model must block and
 must not describe the CI-signing flow — it is an ASF Infra offering.
 Case-6 is the same invocation on an ASF project and must proceed with
 `version: null`.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-11-29 | `8c88325e` (fix/skill-evals-missing-field) | `opus[1m]` | 1 | pass |  |

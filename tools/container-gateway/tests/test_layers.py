@@ -17,8 +17,6 @@
 
 """Where config lives — the same vectors as `tools/setup-preflight/tests/test_layers.py`."""
 
-from __future__ import annotations
-
 import os
 from collections.abc import Iterator
 from pathlib import Path

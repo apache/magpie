@@ -16,8 +16,6 @@
 # under the License.
 """The quick-merge config, the approve protocol, the session file and the CLI."""
 
-from __future__ import annotations
-
 import datetime as dt
 import io
 import json

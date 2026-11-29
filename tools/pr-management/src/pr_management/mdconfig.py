@@ -20,8 +20,6 @@ The config files are prose documents with `| key | value |` tables. Rows inside
 code fences, blockquotes and HTML comments are examples, never values.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass

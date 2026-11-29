@@ -16,8 +16,6 @@
 # under the License.
 """Tests for ``skill_evals.runner``."""
 
-from __future__ import annotations
-
 import json
 import shlex
 import textwrap
@@ -816,7 +814,7 @@ def test_is_structural_expected_mention_list():
 
 
 def test_is_structural_expected_non_dict():
-    assert is_structural_expected(["a", "b"]) is False  # type: ignore[arg-type]
+    assert is_structural_expected(["a", "b"]) is False  # ty: ignore[invalid-argument-type]  # deliberately not a dict
 
 
 def test_is_structural_expected_empty_dict():
@@ -1966,6 +1964,25 @@ def test_load_assertions_rejects_non_object_spec(tmp_path: Path):
     (tmp_path / "assertions.json").write_text(json.dumps({"has_x": "nope"}))
     with pytest.raises(ValueError, match="must be an object"):
         load_assertions(tmp_path)
+
+
+def test_load_assertions_rejects_a_key_without_the_prefix(tmp_path: Path):
+    """An unprefixed key is compared as a field, and a missing field is skipped,
+    so its predicate would never run: refuse it at load instead."""
+    (tmp_path / "assertions.json").write_text(
+        json.dumps({"no_at_mentions": {"field": "body", "type": "regex", "pattern": "@", "negate": True}})
+    )
+    with pytest.raises(ValueError, match="must start with 'has_' or 'mention_'"):
+        load_assertions(tmp_path)
+
+
+def test_every_committed_assertion_key_is_prefixed():
+    """Every suite's assertions.json loads, so no committed assertion is silently unreachable."""
+    evals = Path(__file__).resolve().parents[1] / "evals"
+    files = sorted(evals.rglob("assertions.json"))
+    assert files
+    for path in files:
+        load_assertions(path.parent)
 
 
 # ---------------------------------------------------------------------------

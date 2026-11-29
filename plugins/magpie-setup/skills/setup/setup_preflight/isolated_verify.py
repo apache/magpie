@@ -52,8 +52,6 @@ lines.
     python3 -P -m setup_preflight.isolated_verify check [--project-root DIR] [--framework DIR]
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -148,7 +146,7 @@ def _run(argv: list[str]) -> str | None:
     """The command's combined output, or `None` when it cannot run or fails."""
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=20, check=False)
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return None
     if done.returncode != 0:
         return None
@@ -192,7 +190,7 @@ def load(path: Path, scope: str) -> Settings:
         return Settings(path, scope, "absent" if not os.path.lexists(path) else "unreadable")
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except UnicodeDecodeError, json.JSONDecodeError:
         return Settings(path, scope, "invalid")
     return Settings(path, scope, "read", data) if isinstance(data, dict) else Settings(path, scope, "invalid")
 
@@ -898,7 +896,7 @@ class Verifier:
             return ("absent" if not os.path.lexists(path) else "unreadable"), {}
         try:
             return "read", tomllib.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        except UnicodeDecodeError, tomllib.TOMLDecodeError:
             return "invalid", {}
 
     def sandbox_writable(self) -> list[tuple[str, str]]:

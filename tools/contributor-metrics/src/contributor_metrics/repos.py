@@ -8,8 +8,6 @@ that are the project's slug or start with `<slug>-` are kept; the others are rep
 excluded by name, never silently dropped.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Callable, Iterable
 from typing import Any

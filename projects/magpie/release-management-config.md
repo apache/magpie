@@ -100,7 +100,7 @@ only put contributors in conflict over one line.
 
 ```bash
 sed -i '' "s/^version = .*/version = \"0.9.0.dev$(date -u +%Y%m%d%H%M)\"/" pyproject.toml
-python3 tools/dev/check-family-plugins.py --fix
+magpie-python tools/dev/check-family-plugins.py --fix
 uv lock
 ```
 
@@ -126,7 +126,7 @@ So a bump is one edit plus one command:
 
 ```bash
 # edit project.version in pyproject.toml, then:
-python3 tools/dev/check-family-plugins.py --fix
+magpie-python tools/dev/check-family-plugins.py --fix
 ```
 
 `tools/dev/check-family-plugins.py` also runs as a prek hook in `--fix` mode:

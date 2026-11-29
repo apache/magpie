@@ -94,6 +94,7 @@ These are never run by the agent, whatever the plan says; each is printed with i
 
 - `git config --global …` changes.
 - Anything needing `sudo`.
+- Installing Python 3.14 or the `magpie-python` launcher (`uv python install 3.14`, `install -m 0755 … ~/.local/bin/magpie-python`): the sandbox may not write either place, and the launcher it installs is what every later hook runs.
 - Anything needing a physical device, such as `ykman`.
 - A claude-code upgrade: `npm install -g --no-save @anthropic-ai/claude-code@latest`.
 - A plugin or marketplace update, a framework `git pull`, or a snapshot bump (`/magpie-setup:setup update`).

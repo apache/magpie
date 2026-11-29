@@ -17,8 +17,6 @@
 
 """The mechanical checks of `setup-isolated-setup-verify`, as tests."""
 
-from __future__ import annotations
-
 import json
 import os
 from pathlib import Path

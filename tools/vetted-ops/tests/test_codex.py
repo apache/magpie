@@ -17,8 +17,6 @@
 # under the License.
 """Exercise generated read/write prefixes with Codex's own rule evaluator."""
 
-from __future__ import annotations
-
 import json
 import shutil
 import subprocess
