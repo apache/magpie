@@ -452,6 +452,21 @@ committed version with drift detection.
   shows nothing.
   Any error is a silent no-op; the `check-upgrade.sh` command hook stays
   wired beside it for sessions where mods do not load.
+- **Dangerous-permissions warning (Claude Code).** The same mod registers
+  `plugins/magpie-setup/hooks/permission-warning.ts` (a plugin loads one
+  hooks module and takes one hook per event, so `drift-check.ts` registers
+  it and calls into it from its `session.start` and `AbovePrompt` hooks).
+  It reads the live `permission_mode` from `classic.SessionStart`,
+  `classic.UserPromptSubmit` and `classic.PostToolUse`, and while it is
+  `bypassPermissions` (`--dangerously-skip-permissions`) it draws a red
+  warning above the prompt, ahead of any drift notice, with no dismiss
+  button, toasting once on entering the mode; leaving the mode clears it.
+  At session start it warns the same way for `permissions.defaultMode:
+  bypassPermissions` unless `disableBypassPermissionsMode` is `disable`,
+  and toasts a note for `skipDangerousModePermissionPrompt`.
+  A Bash call with `dangerouslyDisableSandbox: true` gets a toast.
+  It is observe-only: it never approves, denies or rewrites a call.
+  Every warning points at `docs/quick-start.md#choosing-how-much-it-asks`.
 - **The session-start command hook runs only code the sandbox cannot
   rewrite** (#1791, #1794).
   `check-upgrade.sh` prints `Apache Magpie updated (<old> -> <new>)` (or a
@@ -1105,6 +1120,12 @@ committed version with drift detection.
     failed; a refresh only fast-forwards to the checked `origin/main`
     (#2199, #2202;
     `plugins/magpie-setup/skills/isolated-setup-update/tests/test_comdev_mcp.py`).
+45. In Claude Code, a session whose live permission mode is
+    `bypassPermissions` shows the red dangerous-permissions warning above
+    the prompt, with no model call, and loses it once the mode changes; a
+    safe mode shows none; a Bash call with `dangerouslyDisableSandbox: true`
+    is toasted and passed on, never denied
+    (`plugins/magpie-setup/hooks/permission-warning.test.ts`).
 
 ## Validation
 

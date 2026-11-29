@@ -19,6 +19,11 @@
 
 import { atom, read, update } from 'claude-code';
 import { executeMagpieStatus } from './status-command.js';
+import {
+  checkPermissionSettings,
+  permissionWarningRow,
+  register as registerPermissionWarning,
+} from './permission-warning.js';
 
 export const driftNotice = atom(
   { plugin: 'magpie-setup', key: 'driftNotice' },
@@ -507,6 +512,12 @@ export async function checkSetupDrift(
  * Event hook registration entry point for Claude Code.
  */
 export function register(on: any): void {
+  // 0. The dangerous-permissions warning (permission-warning.ts). A plugin
+  // loads one hooks module and takes one hook per event, so this module
+  // registers that one's own hooks, and calls into it from session.start
+  // and the AbovePrompt band below.
+  registerPermissionWarning(on);
+
   // 1. Hook session.start to check for lockfile drift and register slash commands
   on('session.start', async ($: any, e: any, next: any) => {
     try {
@@ -544,6 +555,10 @@ export function register(on: any): void {
     } catch {
       // Safe no-op on exception
     }
+
+    // Settings that put every session in bypassPermissions (permission-warning.ts).
+    await checkPermissionSettings($);
+
     if (typeof next === 'function') {
       return next(e);
     }
@@ -578,23 +593,27 @@ export function register(on: any): void {
   // 3. Hook ui.render to display AbovePrompt drift banner if detected
   on('ui.render', { component: 'AbovePrompt' }, async ($: any, e: any, next: any) => {
     const notice = await read($, driftNotice);
-    if (!notice) {
-      if (typeof next === 'function') return next(e);
-      return;
-    }
 
     try {
       const { Box, Text } = $.ui.resolve(e);
-      if (Box && Text) {
-        return Box({
-          padding: 0,
-          children: [
+      // The dangerous-permissions warning (permission-warning.ts) leads.
+      const warningRow = Text ? await permissionWarningRow($, Text) : null;
+      if (Box && Text && (notice || warningRow)) {
+        const rows: unknown[] = [];
+        if (warningRow) rows.push(warningRow);
+        if (notice) {
+          rows.push(
             Text({
               children: [`\u26A0 ${notice}`],
               color: 'warning',
               bold: true,
-            }),
-          ],
+            })
+          );
+        }
+        return Box({
+          flexDirection: 'column',
+          padding: 0,
+          children: rows,
         });
       }
     } catch {

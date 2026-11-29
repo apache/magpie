@@ -294,6 +294,8 @@ The `dangerously…` switches are not a faster auto-allow; they remove gates thi
 Magpie's skills read text from strangers (issues, PRs, mail, security reports),
 so with these switches on, one prompt injection is enough to act in your name.
 Set `"permissions": { "disableBypassPermissionsMode": "disable" }` in `~/.claude/settings.json` so the mode cannot be switched on by accident.
+In Claude Code, the `magpie-setup` plugin shows a red warning above the prompt for as long as permissions are skipped,
+and a toast whenever a command asks to leave the sandbox; it warns only, and decides nothing.
 When the sandbox blocks a step you need, fix it with an allowlist entry or a [vetted operation](../tools/vetted-ops/README.md), not with a bypass.
 The one place the framework uses a skip flag is the headless [spec loop](spec-driven-development.md#security-and-unattended-agent-loops),
 which runs inside the sandbox wrapper with no write credentials; that is a contained batch job, not a way to run skills.
