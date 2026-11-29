@@ -17,15 +17,13 @@
 
 """SourceHut GraphQL API client."""
 
-from __future__ import annotations
-
 import json
 import os
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, override
 
 # Same default as the Bitbucket and GitLab bridges.
 DEFAULT_TIMEOUT_SECONDS = 30
@@ -43,6 +41,7 @@ _SERVICE = re.compile(r"[a-z][a-z0-9-]{0,30}")
 class NoAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Reject redirects so Authorization is not forwarded to another host."""
 
+    @override
     def redirect_request(
         self,
         req: urllib.request.Request,
@@ -120,7 +119,7 @@ def query_graphql(service: str, query: str, variables: dict[str, Any] | None = N
             if err_errors:
                 err_msgs = [e.get("message", "Unknown error") for e in err_errors]
                 err_msg = f"HTTP {exc.code}: {'; '.join(err_msgs)}"
-        except (ValueError, AttributeError, TypeError, OSError):
+        except ValueError, AttributeError, TypeError, OSError:
             # Ignore errors parsing the HTTP error response body as JSON. This is
             # a best-effort attempt to extract a nicer message from an untrusted
             # body, so failing to parse it must never be worse than not trying:

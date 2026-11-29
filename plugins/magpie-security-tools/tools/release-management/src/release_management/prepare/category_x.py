@@ -33,8 +33,6 @@ Prints the Step 2b hard-stop JSON when anything matches, otherwise
 (formerly a script beside the skill; now a `release-management prepare` command).
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 from typing import Any

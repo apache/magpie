@@ -43,8 +43,6 @@ pre-releases, post-releases and development releases compare and satisfy a
 specifier the way `packaging` says they do.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from typing import Any

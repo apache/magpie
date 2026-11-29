@@ -24,8 +24,6 @@ same guard decisions as the shared :func:`agent_guard.dispatch` core that
 backs the Claude Code hook and the OpenCode adapter.
 """
 
-from __future__ import annotations
-
 import io
 import json
 

@@ -25,8 +25,6 @@ connector ``Relay`` takes, so the relay talks to this fake through the same
 code path it uses for a real daemon socket in production.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import socket

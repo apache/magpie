@@ -16,8 +16,6 @@
 # under the License.
 """`load`: file resolution, markdown parsing, defaults and derived values."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -272,6 +270,23 @@ def test_convenience_yaml_parsed(project, load):
 )
 def test_render_dist_url(template, rc, bucket, expected):
     assert render_dist_url(template, "1.0.0", rc, bucket) == expected
+
+
+@pytest.mark.parametrize(
+    ("rc", "bucket", "expected"),
+    [
+        ("rc1", "dev", "https://dist.apache.org/repos/dist/dev/foo/1.0.0-rc1/"),
+        (None, "release", "https://dist.apache.org/repos/dist/release/foo/1.0.0/"),
+    ],
+)
+def test_render_dist_url_fills_the_project(rc, bucket, expected):
+    template = "https://dist.apache.org/repos/dist/<bucket>/<project>/<version>/"
+    assert render_dist_url(template, "1.0.0", rc, bucket, "foo") == expected
+
+
+def test_render_dist_url_leaves_the_project_without_a_name():
+    template = "https://dist.apache.org/repos/dist/<bucket>/<project>/<version>/"
+    assert render_dist_url(template, "1.0.0", None, "release") == "https://dist.apache.org/repos/dist/release/<project>/1.0.0/"
 
 
 def test_plus_one_hour_formats():

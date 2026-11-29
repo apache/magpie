@@ -21,8 +21,6 @@ replaces (`tools/skill-evals/evals/pr-management-merge-candidates/stage-{1,2,3}-
 named after it, with the same expected outcome.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

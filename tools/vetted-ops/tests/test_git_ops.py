@@ -17,8 +17,6 @@
 # under the License.
 """`vetted-op-git` against real repositories in a temporary directory."""
 
-from __future__ import annotations
-
 import dataclasses
 import fnmatch
 import json
@@ -30,6 +28,7 @@ import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -79,6 +78,7 @@ class LocalPolicy(GitPolicy):
 
     remotes: Path = Path("/nonexistent")
 
+    @override
     def push_url(self, repo: str) -> str:
         return str(self.remotes / f"{repo.replace('/', '__')}.git")
 
@@ -333,7 +333,7 @@ def test_git_older_than_2_42_is_refused(repo: Path, output: str, refused: bool) 
 
 
 def test_a_root_swapped_for_a_symlink_after_the_checks_cannot_redirect_the_worktree(
-    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     start = _git(repo, "rev-parse", "HEAD")
     root = policy.worktree_roots[0]
@@ -349,16 +349,13 @@ def test_a_root_swapped_for_a_symlink_after_the_checks_cannot_redirect_the_workt
             root.symlink_to(elsewhere, target_is_directory=True)
         return fd
 
-    git_ops.open_dir = swapping_open_dir
-    try:
-        git_ops.worktree_add(
-            git,
-            policy,
-            {"checkout": str(repo), "path": str(root / "wt"), "branch": "t", "start": start},
-            False,
-        )
-    finally:
-        git_ops.open_dir = real_open_dir
+    monkeypatch.setattr(git_ops, "open_dir", swapping_open_dir)
+    git_ops.worktree_add(
+        git,
+        policy,
+        {"checkout": str(repo), "path": str(root / "wt"), "branch": "t", "start": start},
+        False,
+    )
     assert list(elsewhere.iterdir()) == []
     assert (root.with_name("moved-root") / "wt" / "one").exists()
 
@@ -797,9 +794,11 @@ class _ExplodingGit(Git):
     def __init__(self) -> None:
         super().__init__(runner=_runner(os.devnull), protocols=("https", "ssh", "file"))
 
+    @override
     def run(self, *args: object, **kwargs: object) -> str:
         raise AssertionError("a dry run against an unapproved policy ran git")
 
+    @override
     def ok(self, *args: object, **kwargs: object) -> bool:
         raise AssertionError("a dry run against an unapproved policy ran git")
 

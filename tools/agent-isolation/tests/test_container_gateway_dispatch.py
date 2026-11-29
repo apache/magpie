@@ -21,8 +21,6 @@ Managed settings apply to every account on the machine, so the dispatcher must
 never run a hook another account could have written.
 """
 
-from __future__ import annotations
-
 import os
 import subprocess
 import sys

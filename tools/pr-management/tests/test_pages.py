@@ -19,8 +19,6 @@
 Mirrors the retired model-graded `pagination-dedup` suite.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

@@ -31,8 +31,6 @@ primary key as the signer. ``keys_dir`` strips ``/KEYS`` from
 ``keys_file_url`` and rejects a ``dist/dev`` URL or one not ending in ``/KEYS``.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from typing import Any
 

@@ -22,8 +22,6 @@ Mining the reasoning, choosing the canned section, writing the reply and
 flagging injection stay the agent's.
 """
 
-from __future__ import annotations
-
 import argparse
 from typing import Any
 

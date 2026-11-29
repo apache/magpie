@@ -21,8 +21,6 @@ Each case is one rule of that file with the owners its comment there promises
 plus the gitignore reading of `**/logs` the page defers to (#2203).
 """
 
-from __future__ import annotations
-
 import pytest
 
 from pr_management.code_review import codeowners

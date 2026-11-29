@@ -33,8 +33,6 @@ Two canonical lists:
   family does not see its recommendations flagged as gaps.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 

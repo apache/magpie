@@ -21,8 +21,6 @@ Mirrors the retired model-graded cases: `step-2-check-categories` cases 1, 2,
 imperative mood) and 6 (E, prompt injection) are agent judgement and stay.
 """
 
-from __future__ import annotations
-
 import subprocess
 from pathlib import Path
 

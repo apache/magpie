@@ -15,6 +15,7 @@
     - [A value the policy does not list](#a-value-the-policy-does-not-list)
     - [Where do the dispatchers start from?](#where-do-the-dispatchers-start-from)
     - [Is the policy approved?](#is-the-policy-approved)
+    - [One resolution, also used by the guard](#one-resolution-also-used-by-the-guard)
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
     - [Searching the upstream repository](#searching-the-upstream-repository)
     - [The Vulnogram CVE-tool operations](#the-vulnogram-cve-tool-operations)
@@ -47,7 +48,7 @@ needs *one* allowlist entry instead of a dozen wildcard `ask` rules.
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+ via `uv`.
+- **Runtime:** Python 3.14+ via `uv`.
 The package itself is stdlib-only.
 - **CLIs:** the `gh` CLI on `PATH`, authenticated for the repositories the policy names.
 HTTP operations do not use `gh` or `curl`; they use the `urllib.request` standard library module.
@@ -261,7 +262,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                           "pr-add-label", "git-delete-fork-branch"]
+                           "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 # The other skills that publish a change through vetted-op-git (each skill's
 # vetted-git-publish.md names its caller and every step granted here; a test
 # keeps the two in step). Grant only the skills the project runs; the
@@ -286,39 +287,40 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                             "git-worktree-remove", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
                             "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                            "pr-add-label", "git-delete-fork-branch"]
+                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "release-audit-report"  = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                           "pr-add-label", "git-delete-fork-branch"]
+                           "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "security-submit-to-oss-scan" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                                  "git-worktree-remove", "git-rebase", "git-cherry-pick",
                                  "git-switch", "git-switch-create",
                                  "git-stage", "git-commit", "git-push-branch",
-                                 "git-pr-create", "pr-add-label", "git-delete-fork-branch"]
+                                 "git-pr-create", "pr-add-label", "upstream-label-list",
+                                 "git-delete-fork-branch"]
 "committer-onboarding"  = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                           "pr-add-label", "git-delete-fork-branch"]
+                           "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 # Only in a policy whose [repos] upstream is the site repository / apache/magpie.
 "release-announce-draft" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                             "git-worktree-remove", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
                             "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                            "pr-add-label", "git-delete-fork-branch"]
+                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "setup-upstream-fix"    = ["repo-issue-search", "repo-pr-search", "repo-issue-view", "pr-view",
                            "git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                            "git-push-branch", "git-pr-create", "pr-add-label",
-                           "git-delete-fork-branch"]
+                           "upstream-label-list", "git-delete-fork-branch"]
 "setup-override-upstream" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                              "git-worktree-remove", "git-rebase", "git-cherry-pick",
                              "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                              "git-push-branch", "git-pr-create", "pr-add-label",
-                             "git-delete-fork-branch"]
+                             "upstream-label-list", "git-delete-fork-branch"]
 "security-issue-import" = ["issue-list-with-bodies", "issue-create-labeled", "rollup-append",
                            # Step 7: put the new tracker on the board in Needs triage.
                            "board-item", "board-add-item", "board-set-status",
@@ -394,7 +396,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "gql-main-recent-failures", "runs-action-required", "runs-at-head", "check-runs",
                            "compare-behind", "team-members", "upstream-permission", "viewer",
                            "pr-view-with-body", "pr-triage-recovery-state", "pr-triage-comment-receipt",
-                           "pr-add-label", "pr-remove-label", "pr-draft", "pr-ready",
+                           "pr-add-label", "upstream-label-list", "pr-remove-label", "pr-draft", "pr-ready",
                            "pr-comment", "pr-update-branch", "run-rerun-failed",
                            "workflow-approve"]
 "pr-management-code-review" = ["viewer", "upstream-permission", "pr-review-context",
@@ -685,6 +687,14 @@ It prints one JSON object and nothing else: `policy` (the discovered path, or `n
 - It exists on `vetted-op-read` only, which is allowlisted and excluded from the sandbox, so the check never prompts.
 
 When `approved` is `false`, the user reviews the policy and approves it again in their own terminal, with the command under [Configuration](#configuration).
+
+### One resolution, also used by the guard
+
+Which policy a command acts on, and which repository its `[repos] upstream` names, is decided in exactly one place:
+[`policy_source.py`](src/vetted_ops/policy_source.py).
+The CLI and batch dispatcher share the same discovery and checkout checks. The resolver also ships with the guard so it can use those rules to identify the label write's upstream.
+The guard cannot import this package (it runs as a single file, with no installed environment), so it carries a generated copy, `tools/agent-guard/src/agent_guard/policy_source.py`; `tools/dev/sync-policy-source.py` writes it, and its pre-commit hook fails when the two differ.
+Nothing in that path executes: the files are read, authorised and parsed, and the dispatcher is never run to ask it.
 
 ### Saving a read instead of printing it
 

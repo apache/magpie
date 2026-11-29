@@ -21,67 +21,23 @@ Reading files the agent must not be able to redirect.
 The write entry points run outside the sandbox, so every file they act on (the
 policy, a body to publish) is read without following a symlink anywhere on its
 path, from the very descriptor that was checked.
+
+The three read primitives themselves live in `policy_source`, because that
+module has to be importable on its own — `agent-guard` carries a generated copy
+of it — and a second implementation of the same safety rule is exactly what must
+not exist. They are re-exported here so every existing import keeps working, and
+`unlink_regular_file`, which only this side needs, stays beside them.
 """
 
 from __future__ import annotations
 
-import errno
 import os
 import stat
 from pathlib import Path
 
+from .policy_source import TamperedPath, read_regular_file, symlink_free
 
-def symlink_free(path: Path) -> bool:
-    """Whether no component of the absolute ``path`` is a symlink."""
-    lexical = os.path.abspath(path)
-    return os.path.realpath(lexical) == lexical
-
-
-class TamperedPath(RuntimeError):
-    """A symlink on the path, or something other than a regular file at its end."""
-
-
-def read_regular_file(path: Path) -> bytes | None:
-    """The bytes of the regular file at ``path``, or None if it does not exist.
-
-    Every component is opened relative to the previous one with ``O_NOFOLLOW``,
-    so a symlink anywhere on the path is refused and the file read is the very
-    one checked: no window between a check and an open for a swap to land in.
-    Raises `TamperedPath` for a symlink or a non-regular file.
-    """
-    parts = Path(os.path.abspath(path)).parts
-    dir_fd = os.open(parts[0], os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        for name in parts[1:-1]:
-            try:
-                next_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
-            except FileNotFoundError:
-                return None
-            except OSError as exc:
-                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-                    raise TamperedPath(
-                        f"{path}: {name!r} on its path is a symlink or not a directory"
-                    ) from None
-                raise
-            os.close(dir_fd)
-            dir_fd = next_fd
-        try:
-            fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
-        except FileNotFoundError:
-            return None
-        except OSError as exc:
-            if exc.errno == errno.ELOOP:
-                raise TamperedPath(f"{path} is a symlink") from None
-            raise
-    finally:
-        os.close(dir_fd)
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise TamperedPath(f"{path} is not a regular file")
-        with os.fdopen(fd, "rb", closefd=False) as handle:
-            return handle.read()
-    finally:
-        os.close(fd)
+__all__ = ["TamperedPath", "read_regular_file", "symlink_free", "unlink_regular_file"]
 
 
 def unlink_regular_file(path: Path, root: Path) -> bool:

@@ -17,8 +17,6 @@
 
 """Against a real backend, when one is present. Skipped otherwise."""
 
-from __future__ import annotations
-
 import json
 import os
 import platform

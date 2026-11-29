@@ -17,8 +17,6 @@
 
 """The `upgrade-pending` finding: every skill asks until `setup-upgrade` ran."""
 
-from __future__ import annotations
-
 import json
 from datetime import date
 from pathlib import Path
@@ -536,7 +534,7 @@ def test_skills_pass_the_skill_dir_only_through_the_environment(path: str) -> No
     """An installed checker older than the option would refuse an unknown flag and fail
     every pre-flight; an unknown environment variable it simply ignores."""
     text = (REPO / path).read_text(encoding="utf-8")
-    commands = [line for line in text.splitlines() if "python3 -P -m setup_preflight" in line]
+    commands = [line for line in text.splitlines() if "magpie-python -P -m setup_preflight" in line]
     assert commands
     assert not any("--skill-dir" in line for line in commands)
     assert f"{upgrade.SKILL_DIR_ENV}=" in text

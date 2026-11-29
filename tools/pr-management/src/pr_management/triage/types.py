@@ -16,8 +16,6 @@
 # under the License.
 """The records the triage table and the sweeps share."""
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass, field
 from typing import Any

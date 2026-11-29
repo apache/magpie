@@ -32,8 +32,6 @@
   project has none, and no scope label is applied).
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any

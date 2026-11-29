@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
-"""Jira REST v2 client, stdlib only — the Python counterpart of bridge.groovy.
+"""Jira REST v2 client, stdlib only — the one HTTP path of every Jira tool here.
 
-It keeps the bridge's conventions: Jira Data Center REST API v2, a token in
+Conventions: Jira Data Center REST API v2, a token in
 `JIRA_API_TOKEN` sent as `Authorization: <JIRA_AUTH_SCHEME> <token>` (`Basic` by default,
 `Bearer` for ASF personal access tokens), and anonymous reads when there is no token.
 With `JIRA_USER` set and a raw (not base64 `user:secret`) token, `Basic` encodes
 `user:token` itself.
 
 `get()` / `search()` only ever send GET requests.  `send()` is the one write path,
-used by the security tracker (`jira_bridge.security_tracker`): it applies every rule
+used by the bridge CLI and the security tracker: it applies every rule
 below, and refuses any non-GET request outright when the token was withheld, so a
 write can never go out anonymously or to an unconfirmed host.
 
@@ -30,11 +30,11 @@ write access, so a changed URL must never silently receive the token.  Four rule
 The token never appears in an error message or an exception.
 
 Consumers: the `jira` backend of tools/contributor-metrics (contributor-activity reads of
-`contract:tracker`), and the private-Jira security tracker (`contract:security-tracker`).
+`contract:tracker`), the general-tracker bridge CLI (`jira_bridge.bridge`), and the
+private-Jira security tracker (`contract:security-tracker`).
 """
 
-from __future__ import annotations
-
+from typing import override
 import base64
 import binascii
 import json
@@ -96,7 +96,7 @@ def _is_basic_encoded(token: str) -> bool:
 
 
 def authorization_header(token: str, scheme: str, user: str = "") -> str:
-    """The `Authorization` value for a token, the way bridge.groovy builds it.
+    """The `Authorization` value for a token.
 
     `Bearer` sends the token as-is.  `Basic` sends it as-is when it already is a
     base64 `user:secret` string; when `user` is set and the token is a raw secret,
@@ -108,6 +108,7 @@ def authorization_header(token: str, scheme: str, user: str = "") -> str:
 
 
 class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    @override
     def redirect_request(
         self,
         req: urllib.request.Request,
@@ -175,6 +176,7 @@ class JiraRest:
         self.opener: Opener = opener or _urlopen
         self.sleep: Callable[[float], None] = sleep or time.sleep
 
+    @override
     def __repr__(self) -> str:
         return f"JiraRest(url={self.url!r}, authenticated={bool(self._token)})"
 

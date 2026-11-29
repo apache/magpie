@@ -22,8 +22,6 @@ one negative case (rule does not fire). When the rule table grows,
 add the matching `test_rule_N_*` here.
 """
 
-from __future__ import annotations
-
 from datetime import UTC, datetime, timedelta
 
 import pytest

@@ -25,8 +25,6 @@
   announcement subject, and the length a shorter one must fit.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any

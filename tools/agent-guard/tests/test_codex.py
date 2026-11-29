@@ -17,12 +17,12 @@
 
 """Codex native PreToolUse contract: block guards, defer ordinary approvals."""
 
-from __future__ import annotations
-
 import io
 import json
+import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -100,7 +100,9 @@ def test_real_guard_blocks_before_side_effect(tmp_path):
     assert not marker.exists()
 
 
-def test_committed_registration_runs_from_a_subdirectory():
+def test_committed_registration_runs_from_a_subdirectory(
+    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+):
     import tomllib
 
     root = Path(__file__).resolve().parents[3]
@@ -110,6 +112,7 @@ def test_committed_registration_runs_from_a_subdirectory():
         command,
         shell=True,
         cwd=root / "docs",
+        env=launcher_env(dict(os.environ)),
         input=json.dumps(event("git commit --no-verify -m test", cwd=str(root))),
         capture_output=True,
         text=True,
@@ -118,7 +121,9 @@ def test_committed_registration_runs_from_a_subdirectory():
     assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_committed_hook_works_in_a_snapshot_adopter(tmp_path):
+def test_committed_hook_works_in_a_snapshot_adopter(
+    tmp_path: Path, launcher_env: Callable[[dict[str, str]], dict[str, str]]
+):
     import shutil
     import tomllib
 
@@ -135,6 +140,7 @@ def test_committed_hook_works_in_a_snapshot_adopter(tmp_path):
         command,
         shell=True,
         cwd=subdir,
+        env=launcher_env(dict(os.environ)),
         input=json.dumps(event("git commit --no-verify -m test", cwd=str(tmp_path))),
         capture_output=True,
         text=True,

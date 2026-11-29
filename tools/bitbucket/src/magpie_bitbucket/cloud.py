@@ -17,8 +17,6 @@
 
 """Bitbucket Cloud API operations."""
 
-from __future__ import annotations
-
 import re
 import urllib.error
 from typing import Any

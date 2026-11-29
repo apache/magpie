@@ -90,8 +90,6 @@ What makes running git outside the sandbox safe here, beyond the closed shapes:
   the previous commit is printed and stays in the reflog.
 """
 
-from __future__ import annotations
-
 import argparse
 import dataclasses
 import fnmatch
@@ -108,6 +106,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import layers, policy_source
 from .config import (
     OPERATOR_GIT_FILE,
     Config,
@@ -407,25 +406,14 @@ def operator_git_table(upstream_repo: str) -> dict[str, object] | None:
     return table
 
 
-def _operator_checkouts() -> dict[str, set[str]]:
-    """Each upstream's checkouts in the operator file, as absolute paths (no file-system access)."""
-    path = operator_git_path()
-    try:
-        data = read_regular_file(path)
-    except TamperedPath as exc:
-        raise ConfigError(str(exc)) from None
-    if data is None:
-        return {}
-    try:
-        raw = tomllib.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        raise ConfigError(f"{path} is not valid TOML: {exc}") from None
-    found: dict[str, set[str]] = {}
-    for repo, table in raw.items():
-        entries = table.get("checkouts", []) if isinstance(table, dict) else []
-        if isinstance(entries, list):
-            found[repo] = {os.path.abspath(_expand_home(e)) for e in entries if isinstance(e, str) and e}
-    return found
+def _operator() -> policy_source.Operator:
+    """The operator's own files, for `policy_source` (see its ``Operator``).
+
+    ``operator_git_path()`` is read through this module's namespace, so a test —
+    or an adopter — that points `approved_dir` at another directory authorises
+    against that directory's table too.
+    """
+    return policy_source.Operator(table=operator_git_path(), home=account_home())
 
 
 def policy_from_checkout(raw: Path) -> Path:
@@ -437,25 +425,31 @@ def policy_from_checkout(raw: Path) -> Path:
     ``checkouts`` entry of the operator's own `OPERATOR_GIT_FILE` (which only
     they write) is accepted, and the check runs before anything on disk is
     looked at, so an unlisted path learns nothing about the file system.
+
+    The rule itself lives in `policy_source.policy_from_checkout`, which
+    `agent-guard` runs too: a guard that checked a different directory than the
+    one the write reaches would report the wrong PR as clean.
     """
-    if not raw.is_absolute():
-        raise ConfigError("--policy-from must be an absolute directory")
-    wanted = os.path.abspath(raw)
-    if not any(wanted in paths for paths in _operator_checkouts().values()):
-        raise ConfigError(
-            f"--policy-from {wanted} is not a checkout your {operator_git_path().name} lists; "
-            "name the main checkout of a repository you configured there"
-        )
-    return Path(wanted)
+    return policy_source.policy_from_checkout(raw, _operator())
 
 
 def check_policy_from_upstream(config: Config, base: Path) -> None:
     """Refuse a policy found in ``base`` whose upstream's operator table does not list ``base``."""
-    if os.path.abspath(base) not in _operator_checkouts().get(config.upstream_repo, set()):
-        raise ConfigError(
-            f"the policy in {base} is for {config.upstream_repo}, whose table in "
-            f"{operator_git_path().name} does not list {base} as a checkout"
-        )
+    policy_source.check_upstream_checkout(config.upstream_repo, base, _operator())
+
+
+def load_source(policy_from: Path | None) -> policy_source.Source:
+    """The policy a write entry point acts on, once its directory is settled.
+
+    ``policy_from`` is a directory `policy_from_checkout` has already accepted, or
+    ``None`` for the working directory. What is read here is what `config.load`
+    then approves and validates — and what `agent-guard` checked the target
+    repository of independently. Both use the same discovery rules.
+    Parsing waits for `load`, after its approval check, where it always was.
+    """
+    if policy_from is None:
+        return policy_source.read_policy(Path.cwd(), layers.personal_layers)
+    return policy_source.read_policy(policy_from, layers.personal_layers, authorized=policy_from)
 
 
 def operator_git_draft(upstream_repo: str, base: Path | None = None) -> str:
@@ -577,7 +571,7 @@ def git_policy(config: Config, base: Path | None = None) -> GitPolicy:
     if not isinstance(host, str) or not _HOST.fullmatch(host):
         raise ConfigError(f"[git] host must be a host name, got {host!r}")
     transport = table.get("transport", "ssh")
-    if transport not in ("ssh", "https"):
+    if not isinstance(transport, str) or transport not in ("ssh", "https"):
         raise ConfigError(f"[git] transport must be 'ssh' or 'https', got {transport!r}")
     upstream_remote = table.get("upstream_remote", "upstream")
     if not isinstance(upstream_remote, str) or not _REMOTE_NAME.fullmatch(upstream_remote):
@@ -595,7 +589,7 @@ def git_policy(config: Config, base: Path | None = None) -> GitPolicy:
         raise ConfigError("[git] published_paths applies only with published_terms")
     site_hooks = table.get("site_hooks")
     if site_hooks is not None:
-        if site_hooks != "skip":
+        if not isinstance(site_hooks, str) or site_hooks != "skip":
             raise ConfigError(f'[git] site_hooks may only be "skip", got {site_hooks!r}')
         if not published_paths:
             raise ConfigError(
@@ -2248,7 +2242,7 @@ def switch_create(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
     git.run(worktree.path, "update-ref", f"refs/heads/{branch}", base, "0" * len(base))
     try:
         switched = switch_branch(git, policy, {"worktree": p["worktree"], "branch": branch}, False)
-    except (GitRefused, GitFailed):
+    except GitRefused, GitFailed:
         git._call(worktree.path, "update-ref", "-d", f"refs/heads/{branch}", base)
         raise
     return f"created {branch} at upstream {policy.pr_base} {base}; {switched}"
@@ -2390,7 +2384,7 @@ def _require_checked(git: Git, policy: GitPolicy, worktree: Worktree) -> None:
         raise GitRefused(f"no checks were recorded for {str(worktree.path)!r}: {hint}")
     try:
         record = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except UnicodeDecodeError, json.JSONDecodeError:
         raise GitRefused(f"the checks record {str(path)!r} is not valid JSON: {hint}") from None
     files = record.get("files") if isinstance(record, dict) else None
     if not isinstance(files, dict):

@@ -39,4 +39,4 @@ Never apply part of a refused block.
 When this skill hands off to one of them — invokes it, or names it as the next step — name both: *"next: `<magpie skill>` (delegated to the project's `<delegate>`, `<mode>`)."*
 Invoke the hand-off through the Magpie skill as usual; its own pre-flight reports `delegated` and wraps the delegate.
 Never run the project skill directly in its place: that would run it outside the wrapper.
-`python3 -m setup_preflight.delegation resolve <magpie skill>` re-resolves one name if the override files changed during the run.
+`magpie-python -m setup_preflight.delegation resolve <magpie skill>` re-resolves one name if the override files changed during the run.

@@ -25,8 +25,6 @@ rollup amend when the entry went out with the `<pending>` draft id. Stop at
 the first failure and ask; never retry silently.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 

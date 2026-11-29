@@ -69,7 +69,7 @@ A thread's key is the hash of the message that started it.
 The adapter stores the root Message-ID, which stays valid across backends, and derives the Hyperkitty key when it needs one:
 
 ```bash
-python3 -c 'import base64, email.utils, hashlib, sys; print(base64.b32encode(hashlib.sha1(email.utils.unquote(sys.argv[1]).encode()).digest()).decode())' '<87myycy5eh.fsf@uwakimon.sk.tsukuba.ac.jp>'
+magpie-python -c 'import base64, email.utils, hashlib, sys; print(base64.b32encode(hashlib.sha1(email.utils.unquote(sys.argv[1]).encode()).digest()).decode())' '<87myycy5eh.fsf@uwakimon.sk.tsukuba.ac.jp>'
 # JJIGKPKB6CVDX6B2CUG4IHAJRIQIOUTP
 ```
 

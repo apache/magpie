@@ -25,8 +25,6 @@ narrative and residue checks. The agent confirms, drops or re-grades
 candidates; `verdict` then decides from the confirmed list alone.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 SEVERITY_ORDER = {"blocking": 0, "major": 1, "minor": 2}

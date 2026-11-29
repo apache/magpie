@@ -49,8 +49,6 @@ the next marker records. Bodies of comments not written by the team come back
 as `body_untrusted`.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 

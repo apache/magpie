@@ -23,8 +23,6 @@ that is anything but a bare vote is left to the agent's judgement, and no
 reply text reaches the `[RESULT] [VOTE]` body.
 """
 
-from __future__ import annotations
-
 import re
 from typing import Any
 

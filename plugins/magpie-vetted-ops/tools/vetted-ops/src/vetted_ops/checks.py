@@ -29,8 +29,6 @@ write: it keeps an agent honest the way CI does, it is not a proof against
 one set on forging it.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -70,7 +68,7 @@ def unreadable_git_dir(worktree: Path) -> Path | None:
         return None
     try:
         first = marker.read_text(encoding="utf-8").splitlines()[0]
-    except (OSError, UnicodeDecodeError, IndexError):
+    except OSError, UnicodeDecodeError, IndexError:
         return None
     if not first.startswith("gitdir:"):
         return None

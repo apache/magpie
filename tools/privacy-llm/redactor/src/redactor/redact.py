@@ -26,8 +26,6 @@ content from a private source. See ``tools/privacy-llm/pii.md``
 for the lifecycle.
 """
 
-from __future__ import annotations
-
 import argparse
 import re
 import sys

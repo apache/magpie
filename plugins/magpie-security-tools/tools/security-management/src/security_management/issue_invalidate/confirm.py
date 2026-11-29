@@ -28,8 +28,6 @@ Anything else, a negation, or two forms at once is `ambiguous`: nothing
 applies and the agent asks again.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from typing import Any

@@ -17,12 +17,10 @@
 # under the License.
 """Batches of private-tracker writes: checked whole before anything runs, run in order, stopped at a failure.
 
-The policy is loaded from an explicit path and handed to the entry points by
-patching their `load`, so these tests never write a policy at a path the
-secure sandbox denies; discovery and approval have their own tests.
+Most tests pass an explicit policy to the entry points by patching `load`.
+The `--policy-from` tests exercise discovery and approval in temporary
+directories.
 """
-
-from __future__ import annotations
 
 import dataclasses
 import json
@@ -585,14 +583,25 @@ def test_batch_check_refuses_an_explicit_config(workspace: Path, capsys: Any) ->
     assert "--config" in capsys.readouterr().err
 
 
-def _operator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, table: str) -> None:
+def _operator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, upstream: str, checkout: Path) -> Path:
     """The operator's own operator-git.toml, which alone decides what --policy-from may name."""
     from vetted_ops import git_ops
 
     home = tmp_path / "operator"
     home.mkdir()
-    (home / "operator-git.toml").write_text(table)
+    table = f'["{upstream}"]\ncheckouts = [{json.dumps(str(checkout))}]\n'
+    (home / "operator-git.toml").write_text(table, encoding="utf-8")
     monkeypatch.setattr(git_ops, "approved_dir", lambda: home)
+    monkeypatch.setattr(config, "approved_dir", lambda: home)
+    return home
+
+
+def _write_checkout_policy(site: Path, workspace: Path) -> bytes:
+    policy = site / config.DEFAULT_RELATIVE_PATH
+    policy.parent.mkdir(parents=True)
+    data = POLICY.format(workspace=workspace, mode="batch").encode()
+    policy.write_bytes(data)
+    return data
 
 
 def _recording_load(cfg: config.Config, seen: list[dict[str, object]]) -> Any:
@@ -616,7 +625,7 @@ def test_policy_from_on_a_batch_names_only_a_listed_checkout(
     # The same confinement as vetted-op: an unlisted directory is refused before
     # anything on disk is looked at, so a batch cannot probe the host or read
     # through another project's policy.
-    _operator(monkeypatch, tmp_path, '["acme/product"]\ncheckouts = ["/somewhere/else"]\n')
+    _operator(monkeypatch, tmp_path, "acme/product", tmp_path / "somewhere-else")
     seen: list[dict[str, object]] = []
     monkeypatch.setattr(batch, "load", _recording_load(cfg, seen))
     manifest = _manifest(workspace, [{"op": "issue-add-label", "params": ["12", "needs triage"]}])
@@ -642,12 +651,12 @@ def test_policy_from_on_a_batch_names_only_a_listed_checkout(
 
 
 def test_policy_from_on_a_batch_needs_the_policy_to_list_that_checkout(
-    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: Any
+    workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: Any
 ) -> None:
     # Listed, but for another upstream than the approved policy found there names.
     site = tmp_path / "site"
-    _operator(monkeypatch, tmp_path, f'["acme/other"]\ncheckouts = ["{site}"]\n')
-    monkeypatch.setattr(batch, "load", _recording_load(cfg, []))
+    approved_dir = _operator(monkeypatch, tmp_path, "acme/other", site)
+    (approved_dir / "site.toml").write_bytes(_write_checkout_policy(site, workspace))
     manifest = _manifest(workspace, [{"op": "issue-add-label", "params": ["12", "needs triage"]}])
     argv = ["--caller", "security-issue-import", "--policy-from", str(site), "--expect", "0" * 16, manifest]
     assert cli.main_batch(argv) == 3
@@ -656,17 +665,22 @@ def test_policy_from_on_a_batch_needs_the_policy_to_list_that_checkout(
 
 
 def test_policy_from_on_a_batch_loads_the_approved_policy_of_a_listed_checkout(
-    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: Any
 ) -> None:
     site = tmp_path / "site"
-    _operator(monkeypatch, tmp_path, f'["acme/product"]\ncheckouts = ["{site}"]\n')
-    seen: list[dict[str, object]] = []
-    monkeypatch.setattr(batch, "load", _recording_load(cfg, seen))
+    approved_dir = _operator(monkeypatch, tmp_path, "acme/product", site)
+    data = _write_checkout_policy(site, workspace)
     manifest = _manifest(workspace, [{"op": "issue-add-label", "params": ["12", "needs triage"]}])
-    digest = _check(cfg, "security-issue-import", manifest).short
-    argv = ["--caller", "security-issue-import", "--policy-from", str(site), "--expect", digest, manifest]
-    assert cli.main_batch(argv) == 0
-    assert seen == [{"path": None, "cwd": site, "approved_only": True}]
+    argv = ["--caller", "security-issue-import", "--policy-from", str(site)]
+    assert cli.main_batch([*argv, "--expect", "0" * 16, manifest]) == 3
+    assert "not an approved copy" in capsys.readouterr().err
+    assert gh.writes == []
+
+    (approved_dir / "site.toml").write_bytes(data)
+    assert cli.main_read([*argv, "batch-check", manifest]) == 0
+    digest = json.loads(capsys.readouterr().out.splitlines()[-1])["digest"]
+    assert gh.writes == []
+    assert cli.main_batch([*argv, "--expect", digest, manifest]) == 0
     assert len(gh.writes) == 1
 
 

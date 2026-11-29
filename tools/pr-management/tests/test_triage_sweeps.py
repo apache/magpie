@@ -16,8 +16,6 @@
 # under the License.
 """Step 0.5 bot-draft promotion and the Step 5 stale sweeps (stale-sweeps.md)."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from pr_management import config, model, people

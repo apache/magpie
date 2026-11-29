@@ -18,8 +18,6 @@
 """The contract the shared pre-flight block depends on: one JSON verdict,
 exit 0 whenever a verdict was reached, non-zero only when it could not be."""
 
-from __future__ import annotations
-
 import json
 import subprocess
 from pathlib import Path

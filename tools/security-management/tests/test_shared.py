@@ -16,8 +16,6 @@
 # under the License.
 """References, titles, keywords and rollup entries."""
 
-from __future__ import annotations
-
 import subprocess
 
 import pytest

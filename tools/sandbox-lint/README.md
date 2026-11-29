@@ -115,7 +115,7 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+ run via `uv` (stdlib only, no third-party deps).
+- **Runtime:** Python 3.14+ run via `uv` (stdlib only, no third-party deps).
 - **CLIs:** None beyond the runtime.
 - **Credentials / auth:** None.
 - **Network:** Runs fully offline/local — it only reads local JSON, TOML, and rules files.
@@ -135,9 +135,16 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
    - `sandbox.filesystem.denyRead` contains `~/`.
    - `sandbox.filesystem.allowRead` contains no credential or root
      paths (`~/.aws`, `~/.ssh`, `~/.netrc`, `~/.docker`, `~/.kube`,
-     `~/.azure`, `~/.config/gcloud`, `/`, `~/`).
+     `~/.azure`, `~/.config/gcloud`, `/`, `~/`), and no path under one
+     (`~/.ssh/id_ed25519`). The Docker Desktop CLI sub-trees
+     (`~/.docker/bin`, `~/.docker/cli-plugins`) are the only exception,
+     because the baseline reads them on purpose.
    - `sandbox.filesystem.allowWrite` is a subset of `allowRead` and
-     contains no credential, config-root, or homedir-root path.
+     contains no credential, config-root, or homedir-root path, or a path
+     under one, with no exception.
+   - No `sandbox.filesystem.allowRead` or `allowWrite` entry has a `..`
+     segment: `~/x/../.ssh` names `~/.ssh` but would match no forbidden
+     path, so the segment is refused rather than resolved.
    - `permissions.deny` contains the verbatim entries listed in
      [`src/sandbox_lint/__init__.py`](src/sandbox_lint/__init__.py)
      (`REQUIRED_PERMISSIONS_DENY`).

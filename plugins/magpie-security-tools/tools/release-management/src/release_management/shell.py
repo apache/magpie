@@ -23,8 +23,6 @@ everything a shell would interpret inside them (or single-quotes a value
 holding `!`, which double quotes cannot protect from history expansion).
 """
 
-from __future__ import annotations
-
 import re
 import shlex
 

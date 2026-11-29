@@ -22,8 +22,6 @@ blank lines around it; the new block is appended after one blank line. Applying
 the same block twice yields the same body — exactly one block, always current.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import re

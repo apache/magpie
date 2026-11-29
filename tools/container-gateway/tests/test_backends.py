@@ -17,8 +17,6 @@
 
 """Backend discovery is table-driven and testable without a daemon."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 import socket

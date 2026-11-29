@@ -15,8 +15,6 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from __future__ import annotations
-
 from magpie_gitlab.client import load_config
 from magpie_gitlab.issues import get_issue, list_issues
 

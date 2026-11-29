@@ -23,8 +23,6 @@ before every Goose ``shell`` call; the hook forwards the command as
 use, and blocks the call on exit 2 with the reason on stdout.
 """
 
-from __future__ import annotations
-
 import json
 import subprocess
 import sys

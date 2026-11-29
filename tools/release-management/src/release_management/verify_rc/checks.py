@@ -16,8 +16,6 @@
 # under the License.
 """Step 4 (Apache RAT) and Step 7's `REVIEW` resolution, from what the agent saved."""
 
-from __future__ import annotations
-
 import re
 from typing import Any
 
