@@ -467,6 +467,7 @@ contract:change-request:
               - 'tools/bitbucket/**'
               - 'tools/change-request/**'
               - 'tools/forgejo/**'
+              - 'tools/gerrit/**'
               - 'tools/github/**'
               - 'tools/gitlab/**'
               - 'tools/jira-patch/**'
