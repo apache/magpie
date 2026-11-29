@@ -82,6 +82,7 @@ installable for other members to depend on it.
 | [`add-license-headers.py`](add-license-headers.py) | Stamps the SPDX licence header into Markdown files that lack one. |
 | [`agent-pre-commit.sh`](agent-pre-commit.sh) | Wrapper for `prek run --all-files`, for agent use. An agent running `pytest` / `ruff` / `mypy` individually still misses the rest of the CI gate (doctoc, markdownlint, typos, the checks above); this runs what CI runs. |
 | [`sync-forbidden-terms.py`](sync-forbidden-terms.py) | Derives the deterministic forbidden-term patterns from canonical `magpie_vcs.publication.DEFAULT_TERMS` and emits TypeScript definitions (`forbidden-terms.ts`) for the `magpie-security` Claude Code mod, preventing term drift. `--check` reports drift without writing. |
+| [`sync-policy-source.py`](sync-policy-source.py) | Copies vetted-ops' policy resolver into the agent-guard source and both plugin trees. `--check` reports drift without writing. |
 
 Each `check-doc-sync.py` check was added after the drift it catches had been
 found by hand. None of them break anything when wrong, which is precisely why
