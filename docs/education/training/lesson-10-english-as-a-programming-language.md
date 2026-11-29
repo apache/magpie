@@ -28,7 +28,7 @@
 
 **Source page:** [English as a programming language](../english-as-code.md)
 **Estimated time:** 30 minutes (10 min reading + 20 min exercises and self-check)
-**Lesson in sequence:** 10 of 11
+**Lesson in sequence:** 10 of 12
 
 ---
 

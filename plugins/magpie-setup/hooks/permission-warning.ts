@@ -22,7 +22,7 @@
 // and on every Bash call that asks to leave the sandbox. Observe-only: it
 // never approves, denies or rewrites a call, so the guard, the settings hooks
 // and the permission rules decide exactly as they would without it.
-// Why these modes are discouraged: docs/quick-start.md#choosing-how-much-it-asks.
+// Why these modes are discouraged: docs/quick-start/security.md.
 
 import { atom, read, update } from 'claude-code';
 
@@ -31,7 +31,7 @@ export const permissionWarning = atom(
   null as string | null
 );
 
-export const DOCS_POINTER = 'docs/quick-start.md#choosing-how-much-it-asks';
+export const DOCS_POINTER = 'https://magpie.apache.org/docs/quick-start/security';
 
 export const BYPASS_MODE_WARNING =
   '!!! PERMISSIONS SKIPPED (bypassPermissions): every call no ask/deny rule names runs without asking you. ' +

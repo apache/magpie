@@ -29,7 +29,7 @@
 
 **Source page:** [Writing portable skills](../portable-skills.md)
 **Estimated time:** 35 minutes (20 min reading + 15 min exercises and self-check)
-**Lesson in sequence:** 7 of 11
+**Lesson in sequence:** 7 of 12
 
 ---
 

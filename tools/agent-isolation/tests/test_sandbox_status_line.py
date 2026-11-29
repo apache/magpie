@@ -132,7 +132,14 @@ UV_PYTHON_DIR = subprocess.run(
 ).stdout.strip()
 
 
-def _run(cwd: Path, home: Path, tmp_path: Path, *, launcher: bool = True) -> str:
+def _run(
+    cwd: Path,
+    home: Path,
+    tmp_path: Path,
+    *,
+    launcher: bool = True,
+    parent_args: tuple[str, ...] = (),
+) -> str:
     env = dict(GIT_ENV)
     env["HOME"] = str(home)
     env["XDG_CACHE_HOME"] = str(tmp_path / "cache")
@@ -147,8 +154,16 @@ def _run(cwd: Path, home: Path, tmp_path: Path, *, launcher: bool = True) -> str
     payload = json.dumps({"cwd": str(cwd), "model": {"display_name": "Opus 5"}})
     start = tmp_path / "session"
     start.mkdir(exist_ok=True)
+    # `parent_args` stands in for the `claude` command line the script runs
+    # under: a parent shell carrying them, which the script finds with `ps`.
+    # The trailing `exit` keeps bash from exec-ing the child in its place.
+    argv = (
+        ["bash", "-c", 'bash "$1"; exit $?', "claude", str(SCRIPT), *parent_args]
+        if parent_args
+        else ["bash", str(SCRIPT)]
+    )
     result = subprocess.run(
-        ["bash", str(SCRIPT)],
+        argv,
         input=payload,
         capture_output=True,
         text=True,
@@ -213,6 +228,84 @@ class TestSandboxTag:
         repo = _init_repo(tmp_path / "repo")
         _settings(repo, {"enabled": True, "autoAllowBashIfSandboxed": True})
         assert _run(repo, home, tmp_path).startswith("[sandbox-auto] ")
+
+
+# ---------------------------------------------------------------------------
+# skipped-permissions tag — leads the sandbox tag, never replaces it
+# ---------------------------------------------------------------------------
+
+
+def _ps_works() -> bool:
+    """The agent's Bash sandbox refuses `ps` outright; the harness runs the
+    status line outside it, and CI has no sandbox, so only the flag cases
+    that need `ps` skip there."""
+    try:
+        return subprocess.run(["ps", "-o", "pid=", "-p", str(os.getpid())], capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+needs_ps = pytest.mark.skipif(not _ps_works(), reason="ps is not permitted here (agent sandbox)")
+
+
+class TestSkippedPermissionsTag:
+    TAG = "!!! PERMISSIONS SKIPPED !!! "
+
+    def test_no_signal_no_tag(self, tmp_path: Path, home: Path) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        assert "PERMISSIONS SKIPPED" not in _run(repo, home, tmp_path)
+
+    @needs_ps
+    def test_skip_flag_on_an_ancestor_leads_the_line(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        out = _run(repo, home, tmp_path, parent_args=("--dangerously-skip-permissions",))
+        assert out.startswith(self.TAG + "[sandbox] ")
+
+    @needs_ps
+    @pytest.mark.parametrize(
+        "args",
+        [("--permission-mode", "bypassPermissions"), ("--permission-mode=bypassPermissions",)],
+    )
+    def test_bypass_permission_mode_flag(
+        self, tmp_path: Path, home: Path, args: tuple[str, ...]
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        assert _run(repo, home, tmp_path, parent_args=args).startswith(self.TAG)
+
+    def test_a_safe_permission_mode_flag_is_not_flagged(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        out = _run(repo, home, tmp_path, parent_args=("--permission-mode", "acceptEdits"))
+        assert "PERMISSIONS SKIPPED" not in out
+
+    def test_bypass_default_mode_in_settings(self, tmp_path: Path, home: Path) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        (home / ".claude" / "settings.json").write_text(
+            json.dumps(
+                {"sandbox": {"enabled": True}, "permissions": {"defaultMode": "bypassPermissions"}}
+            )
+        )
+        assert _run(repo, home, tmp_path).startswith(self.TAG + "[sandbox] ")
+
+    def test_first_default_mode_in_the_walk_wins(self, tmp_path: Path, home: Path) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        claude = repo / ".claude"
+        claude.mkdir(parents=True, exist_ok=True)
+        (claude / "settings.local.json").write_text(
+            json.dumps({"permissions": {"defaultMode": "default"}})
+        )
+        (home / ".claude" / "settings.json").write_text(
+            json.dumps(
+                {"sandbox": {"enabled": True}, "permissions": {"defaultMode": "bypassPermissions"}}
+            )
+        )
+        out = _run(repo, home, tmp_path)
+        assert "PERMISSIONS SKIPPED" not in out
+        # The sandbox tag still comes from the first file that sets it.
+        assert out.startswith("[sandbox] ")
 
     def test_falls_through_to_user_scope(self, tmp_path: Path, home: Path) -> None:
         repo = _init_repo(tmp_path / "repo")

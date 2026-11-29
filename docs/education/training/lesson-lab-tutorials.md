@@ -54,7 +54,7 @@ By the end of this lab you will be able to:
 ## Prerequisite knowledge
 
 This is the capstone lab. It assumes you have worked through the full
-eleven-lesson sequence, or at minimum:
+twelve-lesson sequence, or at minimum:
 
 - **Lesson 4 — Your first skill.** The directory layout, frontmatter fields,
   three rules, and eval-suite structure this lab drills. The lab goes faster

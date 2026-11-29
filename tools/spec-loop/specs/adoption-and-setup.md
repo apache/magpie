@@ -466,7 +466,17 @@ committed version with drift detection.
   and toasts a note for `skipDangerousModePermissionPrompt`.
   A Bash call with `dangerouslyDisableSandbox: true` gets a toast.
   It is observe-only: it never approves, denies or rewrites a call.
-  Every warning points at `docs/quick-start.md#choosing-how-much-it-asks`.
+  Every warning points at the published `docs/quick-start/security.md`
+  page (`https://magpie.apache.org/docs/quick-start/security`).
+- **Skipped-permissions footer tag.** Where mods do not load, the
+  `sandbox-status-line.sh` status line leads with a white-on-red
+  `!!! PERMISSIONS SKIPPED !!!` ahead of the sandbox tag when the first
+  `permissions.defaultMode` in its settings walk is `bypassPermissions`,
+  or when an ancestor process's command line carries
+  `--dangerously-skip-permissions` or `--permission-mode bypassPermissions`
+  (the statusLine payload has no permission mode, and the status line runs
+  outside the Bash sandbox, so `ps` can read it). A mode switched on
+  in-session is not visible to it; the mod covers that.
 - **The session-start command hook runs only code the sandbox cannot
   rewrite** (#1791, #1794).
   `check-upgrade.sh` prints `Apache Magpie updated (<old> -> <new>)` (or a
@@ -1126,6 +1136,10 @@ committed version with drift detection.
     safe mode shows none; a Bash call with `dangerouslyDisableSandbox: true`
     is toasted and passed on, never denied
     (`plugins/magpie-setup/hooks/permission-warning.test.ts`).
+    The status line leads with `!!! PERMISSIONS SKIPPED !!!` under a
+    `--dangerously-skip-permissions` ancestor or a `bypassPermissions`
+    default mode, and shows none otherwise
+    (`tools/agent-isolation/tests/test_sandbox_status_line.py`).
 
 ## Validation
 
