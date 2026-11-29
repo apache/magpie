@@ -2,6 +2,7 @@
   "skill_md": "skills/setup-upgrade/SKILL.md",
   "step_heading": "## Plan",
   "also_include": [
+    "skills/setup-upgrade/plan-format.md",
     "skills/setup-upgrade/gather-fallbacks.md",
     "skills/setup-upgrade/isolated-setup.md",
     "skills/setup-upgrade/script-copies.md",

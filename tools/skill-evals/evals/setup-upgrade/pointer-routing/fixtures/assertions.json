@@ -3,5 +3,10 @@
     "type": "contains",
     "field": "files_to_open",
     "substring": "settings-items.md"
+  },
+  "has_hard_lines": {
+    "type": "contains",
+    "field": "files_to_open",
+    "substring": "hard-lines.md"
   }
 }
