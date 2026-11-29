@@ -39,7 +39,8 @@
 #   - it skips every interpreter, and refuses a uv, whose real path lies where
 #     a sandboxed agent can write: the launch directory and the directories
 #     above it (a checkout), temporary directories, ~/.cache. The same rule
-#     as `agent-iso.sh`'s trusted python3 (tools/agent-isolation);
+#     as `agent-iso.sh`'s trusted python3 (tools/agent-isolation). Started in
+#     home or above it, it refuses outright: the sandbox can then write home;
 #   - it runs the first one left in place, by its real path, so nothing comes
 #     from uv's cache either.
 # Installing an interpreter is `uv python install 3.14`, run by the user.
@@ -48,7 +49,7 @@
 # an agent hook, 2 blocks the tool call: a guard that cannot start must not
 # let the call through silently.
 
-MAGPIE_PYTHON_LAUNCHER_VERSION=4
+MAGPIE_PYTHON_LAUNCHER_VERSION=5
 required=3.14
 
 if [ "${1:-}" = "--launcher-version" ]; then
@@ -74,6 +75,20 @@ here=${_resolved%%"$nl"*}
 _rest=${_resolved#*"$nl"}
 home=${_rest%%"$nl"*}
 writable=${_rest#*"$nl"}
+
+# The sandbox can write the directory a session starts in. Started in home, or
+# above it, that is all of home, ~/.local/bin included, so no interpreter under
+# it can be trusted and the exemption below for home's own directories would
+# pass a planted one. Refuse rather than guess.
+case $here in
+  / | "$home") _home_writable=1 ;;
+  *) case "$home/" in "$here"/*) _home_writable=1 ;; *) _home_writable= ;; esac ;;
+esac
+if [ -n "$_home_writable" ] && [ -n "$home" ]; then
+  echo "magpie-python: started in $here, which holds your home directory: an agent sandboxed there can write every Python under home." >&2
+  echo "Start the session in a project directory instead, then retry." >&2
+  exit 2
+fi
 
 # True when real path $1 lies where a sandboxed agent can write. No subshells:
 # string matching only, against the directories resolved above.

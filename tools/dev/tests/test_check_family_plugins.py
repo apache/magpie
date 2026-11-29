@@ -29,6 +29,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -52,6 +53,34 @@ def _load() -> ModuleType:
 mod = _load()
 NAME = "magpie-agent-guard"
 
+
+def _hook_env(tmp_path: Path, home: Path, plugin: Path) -> dict[str, str]:
+    """The environment a plugin hook runs in, with ``magpie-python`` installed.
+
+    uv's Python directory is resolved before ``HOME`` moves, so uv still finds
+    the installed Python 3.14; the hook then runs from ``tmp_path`` (outside the
+    checkout), as the launcher refuses a uv under a directory above its start.
+    """
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not installed")
+    python_dir = subprocess.run(
+        [uv, "python", "dir", "--no-config"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    bin_dir = tmp_path / "launcher-bin"
+    bin_dir.mkdir(exist_ok=True)
+    launcher = bin_dir / "magpie-python"
+    if not launcher.exists():
+        launcher.symlink_to(REPO_ROOT / mod.LAUNCHER)
+    return {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "UV_PYTHON_INSTALL_DIR": python_dir,
+        "HOME": str(home),
+        "CLAUDE_PLUGIN_ROOT": str(plugin),
+    }
+
+
 SHARED = {
     "version": "9.9.9",
     "author": {"name": "Apache Magpie", "url": "https://magpie.apache.org/"},
@@ -69,6 +98,8 @@ def tree(tmp_path, monkeypatch):
     (tmp_path / "tools" / "agent-guard" / "src" / "agent_guard" / "__init__.py").write_text(
         "# engine\n", encoding="utf-8"
     )
+    (tmp_path / "plugins" / "magpie-setup" / "bin").mkdir(parents=True)
+    (tmp_path / mod.LAUNCHER).write_text("#!/bin/sh\n# launcher\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     mod.write_substrate(NAME, SHARED)
     return tmp_path
@@ -99,9 +130,15 @@ def test_generated_hook_config_wires_the_engine_under_the_plugin_root(tree):
     hooks = json.loads(_hooks(tree).read_text(encoding="utf-8"))
     command = hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}" in command
-    assert mod.AGENT_GUARD_ENGINE in command
-    # The path the command names must exist inside the generated plugin.
-    assert (tree / "plugins" / NAME / mod.AGENT_GUARD_ENGINE).is_file()
+    # The guard starts as a module through the launcher, never by file path.
+    assert command.endswith("exec magpie-python -m agent_guard")
+    assert "/tools/agent-guard/src" in command
+    # What the command names must exist inside the generated plugin: the
+    # engine package, and the launcher copy the missing-launcher message installs.
+    plugin = tree / "plugins" / NAME
+    assert (plugin / mod.AGENT_GUARD_ENGINE).is_file()
+    assert (plugin / "bin" / "magpie-python").is_file()
+    assert "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/bin/magpie-python" in command
 
 
 def test_altered_hook_wiring_is_reported(tree):
@@ -252,7 +289,8 @@ def test_vetted_plugin_startup_creates_the_dispatcher_path(tmp_path):
         input="{}",
         text=True,
         capture_output=True,
-        env={**os.environ, "HOME": str(tmp_path), "CLAUDE_PLUGIN_ROOT": str(plugin)},
+        cwd=tmp_path,
+        env=_hook_env(tmp_path, tmp_path, plugin),
     )
     assert result.returncode == 0, result.stderr
     link = tmp_path / ".claude/magpie/vetted-ops"
@@ -746,7 +784,8 @@ def test_every_stable_magpie_path_a_skill_runs_is_linked_by_vetted_ops(tmp_path)
     hook = plugin / "tools" / "vetted-ops" / "hooks" / "link-stable-path.sh"
     subprocess.run(
         ["bash", str(hook)],
-        env={**os.environ, "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(plugin)},
+        cwd=tmp_path,
+        env=_hook_env(tmp_path, home, plugin),
         input="",
         text=True,
         check=True,

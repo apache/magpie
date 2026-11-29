@@ -66,6 +66,16 @@ class _Rule(NamedTuple):
         return all(word in tokens for word in words)
 
 
+def _starts_the_guard(command: str) -> bool:
+    """True for a hook command that starts agent-guard.
+
+    The launcher form is ``magpie-python -m agent_guard``; the older form runs
+    the engine file by path, and installed configurations keep it until they
+    are updated.
+    """
+    return "agent_guard/__init__.py" in command or re.search(r"\s-m\s+agent_guard\b", command) is not None
+
+
 def _parse_rules(rules_text: str) -> list[_Rule]:
     """Parse prefix_rule declarations into pattern elements plus decision.
 
@@ -127,7 +137,7 @@ def check_codex_invariants(
             isinstance(handler, dict)
             and handler.get("type") == "command"
             and isinstance(handler.get("command"), str)
-            and "agent_guard/__init__.py" in handler["command"]
+            and _starts_the_guard(handler["command"])
             and "--codex" in handler["command"]
             and not handler.get("async", False)
             for handler in group.get("hooks", [])
@@ -157,10 +167,18 @@ def check_codex_invariants(
             and not handler.get("async", False)
         ]
         roots = ("$root/", "$(git rev-parse --show-toplevel)/")
+        # The launcher form names the engine's source directory (its PYTHONPATH),
+        # the older form the engine file itself.
+        source = engine.removesuffix("/agent_guard/__init__.py")
         candidates = [
-            repo_root / relative
-            for relative in (engine, ".apache-magpie/" + engine)
-            if any(root + relative in command for root in roots for command in commands)
+            repo_root / prefix / engine
+            for prefix in ("", ".apache-magpie/")
+            if any(
+                root + prefix + named in command
+                for root in roots
+                for command in commands
+                for named in (engine, source)
+            )
         ]
         for command in commands:
             try:
@@ -171,6 +189,11 @@ def check_codex_invariants(
                 Path(word)
                 for word in words
                 if Path(word).is_absolute() and word.endswith("/agent_guard/__init__.py")
+            )
+            candidates.extend(
+                Path(word.removeprefix("PYTHONPATH=")) / "agent_guard" / "__init__.py"
+                for word in words
+                if word.startswith("PYTHONPATH=/")
             )
         if not candidates:
             errors.append(

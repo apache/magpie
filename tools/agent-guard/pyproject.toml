@@ -26,9 +26,9 @@ description = "Deterministic Claude Code PreToolUse guard dispatcher: blocks gh/
 readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
-# stdlib-only on purpose — the hook fires on every Bash call and is invoked as
-# `python3 src/agent_guard/__init__.py`, never via `uv run`, so it must not need
-# a built/installed environment to run.
+# stdlib-only on purpose — the hook fires on every Bash call and is started as
+# `PYTHONPATH=<this>/src magpie-python -m agent_guard`, never via `uv run`, so it
+# must not need a built/installed environment to run.
 dependencies = []
 
 [project.scripts]
