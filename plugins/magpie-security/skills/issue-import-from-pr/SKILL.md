@@ -20,7 +20,7 @@ argument-hint: "[pr-number] [repo:owner/name]"
 capability: capability:intake
 surface_hash: sha256:26be912ca52168e5
 license: Apache-2.0
-measured_tokens: 6649
+measured_tokens: 6620
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -193,8 +193,6 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 
 ## Prerequisites
 
-Before running, the skill needs:
-
 - **`gh` authenticated** (`gh auth status`) with collaborator access to `<tracker>` and read access to `<upstream>`.
 - **Project-board write access**, for the `Assessed` column mutations in [`tools/github/project-board.md`](../../../../tools/github/project-board.md).
 - No Gmail or PonyMail: there is no inbound thread and no reporter to reply to.
@@ -237,7 +235,7 @@ A `CLOSED` (not merged) PR gets a one-line ask: confirm the user wants a tracker
 
 ## Step 2 — Detect scope from changed files
 
-The scope label is the load-bearing tracker field — it pins the release train, the milestone format, the CVE container, and the *Affected versions* shape
+The scope label pins the release train, the milestone format, the CVE container, and the *Affected versions* shape
 (see [`<project-config>/scope-labels.md`](../../../../<project-config>/scope-labels.md)).
 
 Write `scope_detection` from [`<project-config>/project.md`](../../../../<project-config>/project.md#scope-detection) to `<scratch>/scope-config.json`
@@ -368,8 +366,6 @@ and the explicit confirmation lets the user catch a wrong scope before any track
 Sequenced. Each step depends on the previous one's output.
 
 ### 7a — Create the tracker through vetted-ops
-
-Use `issue-create-labeled` instead of raw GitHub issue creation.
 
 Write the confirmed title, with the Write tool, to `<workspace>/import-pr-<N>-title.txt`
 and the confirmed `render-body` text to

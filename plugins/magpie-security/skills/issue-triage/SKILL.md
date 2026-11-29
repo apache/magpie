@@ -23,7 +23,7 @@ when_to_use: |
 capability: capability:triage
 surface_hash: sha256:4fb1fcfc79d7f275
 license: Apache-2.0
-measured_tokens: 6429
+measured_tokens: 6224
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -137,8 +137,6 @@ denied credential or socket):
 This skill is the **initial-triage discussion-starter** for [`<tracker>`](https://github.com/<tracker>) issues labelled `needs triage`:
 on the user's explicit confirmation, it posts a triage-proposal comment that invites the security team to react.
 
-Validity is the team's decision; this skill opens the discussion that reaches it, and the sibling skills below apply the state change.
-
 It composes with [`security-issue-import`](../issue-import/SKILL.md) (the on-ramp creating `Needs triage` trackers),
 the per-class skill the user invokes by hand once the team agrees (the Golden rule 4 table),
 and [`security-issue-sync`](../issue-sync/SKILL.md), which then flips `needs triage` to the scope label, records the disposition in the rollup and moves the board.
@@ -222,9 +220,8 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 
 ## Prerequisites
 
-- **`gh` CLI authenticated** with collaborator access to `<tracker>` (read + comment-write).
-- **Gmail MCP connected** to an account subscribed to `<security-list>`, for reporter activity (optional for markdown imports, which have no thread).
-- **Privacy-LLM gate-check** passes: classification reads tracker bodies, which may hold third-party PII ([`wiring.md`](../../../../tools/privacy-llm/wiring.md)).
+`gh`, Gmail and the Privacy-LLM gate, as Step 0 checks them, and:
+
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
   `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-triage X --input <scratch>/<file>.json`.
   It prints JSON and runs nothing; tracker text reaches it only in files written with the Write tool.
@@ -236,17 +233,15 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 
 Bare `triage` needs nothing more. When the invocation names issue numbers, a range, a `scope:` label, a CVE ID, `--retriage` or `--no-preflight`, read [`inputs.md`](inputs.md) for what each resolves to.
 
-No selector means `triage`; `--retriage` without a concrete selector is a hard error: ask for the issue(s).
-
 ---
 
 ## Step 0 — Pre-flight check
 
 Before reading any tracker state, verify:
 
-1. **Gmail MCP is reachable** (a `pageSize: 1` search): needed for any tracker with a Gmail `threadId`, recommended for markdown-only runs (a late parallel reply).
-2. **`gh` is authenticated**: `gh api repos/<tracker> --jq .name` returns `<tracker>`.
-3. **Privacy-LLM gate-check** passes: `uv run --project <framework>/tools/privacy-llm/checker privacy-llm-check`.
+1. **Gmail MCP is reachable** on an account subscribed to `<security-list>`, for reporter activity (a `pageSize: 1` search): needed for any tracker with a Gmail `threadId`, recommended for markdown-only runs (a late parallel reply).
+2. **`gh` is authenticated** with collaborator access to `<tracker>` (read + comment-write): `gh api repos/<tracker> --jq .name` returns `<tracker>`.
+3. **Privacy-LLM gate-check** passes, since classification reads tracker bodies, which may hold third-party PII ([`wiring.md`](../../../../tools/privacy-llm/wiring.md)): `uv run --project <framework>/tools/privacy-llm/checker privacy-llm-check`.
    The Step 2 body reads follow the [redact-after-fetch protocol](../../../../tools/privacy-llm/wiring.md#redact-after-fetch-protocol);
    this skill composes no outbound draft, so there is no reveal step.
 4. **Resolve the security-team roster** for `@`-mention routing:
@@ -261,9 +256,7 @@ If any check fails (Gmail aside, for markdown imports), stop and surface what is
 
 Write `{invocation, tracker, scope_labels}` and run `<sm> selector`: it applies the *Inputs* grammar and prints the plain `gh` `command` to run (none for explicit numbers).
 A CVE token not matching `^CVE-\d{4}-\d{4,7}$`, an undeclared scope label and a bare `--retriage` exit `2`: stop and ask; an unvalidated string never reaches a search argument.
-With `--retriage` the query drops the `needs triage` filter, relying on the explicit numbers or scope label.
 On a non-GitHub tracker, whose reads run through vetted-ops, read [`non-github-queue.md`](non-github-queue.md) for the queue and CVE-selector commands.
-A refusal naming the caller is a missing grant: stop and tell the user which one to add, never borrow another skill's caller.
 
 Then write `{selection, issues` (or the CVE search's `cve_matches`)`, tracker, scratch}` and run `<sm> queue`.
 **Echo** its one informational `echo` line (count, scope, oldest / newest) and continue to Step 2 without waiting: per [Golden rule 7](#golden-rules), Step 5 is the only decision point.
@@ -274,16 +267,13 @@ Stop and ask only when it sets `stop` (`empty`, `limit`, `ask`, `confirm`), surf
 
 ## Step 2 — Gather per-tracker state
 
-Step 2 follows Step 1 with no human checkpoint, per [Golden rule 7](#golden-rules).
-
 Per-tracker inputs, independent-public-fix detection, and bulk mode: [`gather.md`](gather.md).
 The item 1 read is `<sm> queue`'s `batches`: write each `query` to its `file` and run its `command`.
 
 **Pre-flight skip before any per-tracker work.**
-After each chunk returns, `<sm> preflight` drops the trackers whose newest comment is this skill's own unanswered proposal with no later activity;
+After each chunk returns, `<sm> preflight` drops each tracker whose newest activity is this skill's own unanswered proposal;
 skipped trackers get no further work and are listed at Step 5 and Step 7.
-`--retriage`, `--no-preflight` and explicit numbers disable the skip.
-Rules, the two-pass mail check and hard rules: [`gather.md` — Pre-flight skip](gather.md#pre-flight-skip--trackers-awaiting-reaction).
+Rules, what disables the skip, the two-pass mail check and hard rules: [`gather.md` — Pre-flight skip](gather.md#pre-flight-skip--trackers-awaiting-reaction).
 
 ---
 
@@ -326,7 +316,7 @@ The tool adds what each class always carries, links bare references, replaces ba
 
 ## Step 5 — Confirm with the user
 
-This is the **single human checkpoint**: the maintainer sees every proposal, decides once, and Step 6 then runs without further prompts.
+This is the **single human checkpoint**: the maintainer decides once, and Step 6 then runs without further prompts.
 
 Present every proposal as a numbered item, grouped by class, under the informational *"Pre-flight skipped (awaiting reaction)"* group (one line per skipped tracker: proposal date, rule; no decision asked).
 An explicitly-numbered tracker in `preflight`'s `explicit_notes` is proposed as usual, noting it already carries an unanswered proposal from `<date>`.
@@ -370,7 +360,7 @@ If an `issue-comment` call fails, stop and report it; do not retry blindly: the 
 
 ## Step 7 — Recap
 
-After the post loop, write `{tracker, posted: [{number, class, comment_url, kept}], skipped, failed, remaining}` and run `<sm> render-recap`; print its `text`: it carries the class distribution, one linked line per tracker, the *"Pre-flight skipped (awaiting reaction)"* group, the next command per class with its caveats, and the note that label flips and board moves stay with `security-issue-sync`.
+After the post loop, write `{tracker, posted: [{number, class, comment_url, kept}], skipped, failed, remaining}` and run `<sm> render-recap`; print its `text` (distribution, linked lines, the skipped group, the next command per class).
 Its `bare_refs` must be empty (the Golden rule 5 self-check).
 
 ---

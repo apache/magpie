@@ -23,7 +23,7 @@ capability:
   - capability:resolve
 surface_hash: sha256:2a75797e813d8c7e
 license: Apache-2.0
-measured_tokens: 6543
+measured_tokens: 6232
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -134,7 +134,7 @@ denied credential or socket):
 <!-- END MAGPIE BLOCK: sandbox-golden-rule -->
 
 This skill automates the "attempt a fix" step of the security handling process for issues in [`<tracker>`](https://github.com/<tracker>).
-It always runs [`security-issue-sync`](../issue-sync/SKILL.md) first, so the issue's state matches the mail thread and any existing PRs before any new work.
+It always runs [`security-issue-sync`](../issue-sync/SKILL.md) first (Step 1).
 
 **Golden rule:** Every state-changing action — writing files in the local `<upstream>` clone, committing, pushing to the user's fork, opening a public PR, editing or commenting on `<tracker>`, drafting mail on the `security@` thread — is a *proposal* that runs only on explicit user confirmation.
 Invoking the skill is not a blanket "yes".
@@ -185,8 +185,6 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 
 ## Inputs
 
-Before running the skill, you need:
-
 - **Issue number** in `<tracker>` (required) — e.g. `#216` or just `216`.
 - **Path to local `<upstream>` clone** (optional — resolved from `user.md` if omitted, see Step 4).
   On Git the clone must have a fork remote configured; the user's fork is the only push target the skill accepts.
@@ -205,7 +203,7 @@ When a Step 0 check fails, or the user asks what the environment needs, read [`p
 
 ## Source control
 
-The `git …` invocations in this skill are the **Git binding** of the framework's source-control capability ([`tools/github/source-control.md`](../../../../tools/github/source-control.md)), operating on the `<upstream>` working copy and its fork.
+The `git …` invocations in this skill are the **Git binding** of the framework's source-control capability ([`tools/github/source-control.md`](../../../../tools/github/source-control.md)).
 
 **Choose the flow first.** Read *Tools enabled → Source control* in [`<project-config>/project.md`](../../../../<project-config>/project.md) (`github` when unset) and run, once the working copy is resolved:
 
@@ -240,8 +238,6 @@ On the `patch-then-commit` flow, items 1–4 are replaced by [Step 0 (Subversion
 How to run each, and what each failure means: [`outcomes/preflight.md`](outcomes/preflight.md).
 On the `pull-request` flow, a clone this session cannot reach is not a stop: Steps 7–9 go to a session in it through a publication-neutral brief, per [`handoff.md`](handoff.md).
 On the `patch-then-commit` flow it still stops.
-
-Only after **every** check is green, proceed to Step 1.
 
 ---
 
@@ -326,7 +322,7 @@ After the user confirms the diff, run these as the vetted operations in [vetted-
 1. Stage only the intentional changes: write their paths to a `<workspace>` file and run `git-stage` (never everything in the worktree).
 2. Commit with the agreed message from 5c through `git-commit`, after `prek run --files <paths>` passes.
    The message file ends with the trailer the repository's commit-attribution convention names, resolved per [`commit-attribution.md`](../../../../docs/setup/commit-attribution.md)
-   (`Generated-by:` by default), as its own last paragraph, since `git-commit` takes no `--trailer`.
+   (`Generated-by:` by default), as its own last paragraph.
 3. Pick up anything that landed meanwhile: `git-fetch <checkout> <base-branch>`.
    When the base moved and the branch no longer applies cleanly, rebase it in a scratch clone (the golden rule above), then `git-worktree-sync` the worktree to the rebased commit.
 4. Push the branch to the **user's fork**, never to `<upstream>` directly: `git-push-branch <worktree> <branch-name> fork <branch-name> new` after the pre-push checks pass.
@@ -345,11 +341,7 @@ When the PR targets a base other than the policy's `pr_base` (a backport branch 
 
 **Run `<sm> scrub` on the PR title and body one more time** (the [5c forbidden terms](implementation-plan.md#5c-commit-message-and-pr-title)) before opening the PR.
 If it is not `clean`, abort and tell the user.
-`git-pr-create` also refuses a title or body holding a never-publish term, as a second backstop.
-When the framework's secure setup is installed, the agent-guard `security-language` guard ([`guards/security_language.py`](guards/security_language.py)) also blocks a `gh pr create` / `gh pr edit` whose title or body carries a CVE ID, `security fix` or a vulnerability-class name.
-It does not match the bare words `vulnerability` or `advisory`, which would block ordinary PRs everywhere the guard runs, so those rely on this manual check.
-It is a backstop, not a replacement for this check: it covers only a subset of the 5c list, and it does not see the commit message, the branch name, or a newsfragment.
-In Claude Code sessions with the `magpie-security` plugin enabled, the deterministic public-surface scrub mod ([`hooks/public-surface-scrub.ts`](../../hooks/public-surface-scrub.ts)) automatically intercepts and gates `git commit`, `git tag`, `git merge`, `gh pr create|edit|review|comment|merge|close`, `gh issue create|edit|comment|close`, `gh release create`, and `gh api` calls to prevent early disclosure across the full canonical forbidden term list.
+Its automated backstops, and what they miss: the end of [5c](implementation-plan.md#5c-commit-message-and-pr-title).
 
 Capture the PR URL for Step 10: `git-pr-create` prints it; after a browser submission, take it from the browser or `gh pr view --json url --jq .url`.
 
@@ -365,7 +357,7 @@ On the `patch-then-commit` flow, with the substitutions in [Step 10 (Subversion)
 ## Step 11 — Recap
 
 On the `patch-then-commit` flow, recap per [Step 11 (Subversion)](subversion-flow.md#step-11-subversion--recap).
-Otherwise write `{tracker, issue, pr_url, branch, files, tests, tracker_comment_url, backport_labels, next_step}` and run `<sm> render-recap`, which renders the recap and its default next step (wait for review, then re-run security-issue-sync after the merge).
+Otherwise write `{tracker, issue, pr_url, branch, files, tests, tracker_comment_url, backport_labels, next_step}` and run `<sm> render-recap` (default next step: wait for review, then re-run security-issue-sync after the merge).
 
 ---
 
