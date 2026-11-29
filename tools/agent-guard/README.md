@@ -310,7 +310,7 @@ that path is worktree- and repository-independent by construction. See
 ### Codex
 
 Codex supports native synchronous `PreToolUse` hooks with the canonical `Bash` event and `tool_input.command`.
-Register `magpie-python <engine-path>/__init__.py --codex` in `.codex/config.toml`, resolving the engine from the git root for source or snapshot installs.
+Register `PYTHONPATH=<engine-src> magpie-python -m agent_guard --codex` in `.codex/config.toml`, resolving `<engine-src>` (`tools/agent-guard/src`) from the git root for source or snapshot installs; this repository's [`.codex/config.toml`](../../.codex/config.toml) is the stock form, failing closed when the launcher is missing.
 The marketplace plugin’s existing Claude-compatible hook also works in Codex without a second registration.
 The explicit adapter emits a native JSON deny on guard hits and no output on ordinary calls, leaving Codex approvals in charge.
 See the [Codex adapter](../../docs/adapters/harnesses/codex.md#deterministic-guard-rules) for wiring, trust review, and verification.

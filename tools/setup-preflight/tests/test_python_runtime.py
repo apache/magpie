@@ -234,7 +234,12 @@ def test_a_python_planted_first_on_path_is_skipped(tmp_path: Path) -> None:
 
 def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
     bin_dir = _plant(tmp_path)
-    uv_dir = Path(shutil.which("uv") or "").resolve().parent
+    # uv alone in a directory, not uv's own: `uv python install` links a real
+    # python3.14 beside a standalone uv (~/.local/bin), and the launcher would
+    # rightly run that one instead of refusing the planted copy.
+    uv_dir = tmp_path / "uv-only"
+    uv_dir.mkdir()
+    (uv_dir / "uv").symlink_to(Path(shutil.which("uv") or "uv").resolve())
     env = {
         **os.environ,
         "HOME": REAL_HOME,

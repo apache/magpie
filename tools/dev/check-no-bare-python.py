@@ -84,17 +84,9 @@ ALLOWED: dict[str, str] = {
     # The agent-guard hooks and the other host-side launchers move to the
     # fail-closed `magpie-python` start in the follow-up that changes how a
     # missing launcher blocks each harness's hook (sandbox-lint parses them).
-    "plugins/magpie-agent-guard/hooks/hooks.json": "agent-guard hook; moves with the fail-closed hook launcher",
-    "tools/agent-isolation/antigravity/hooks.json": "agent-guard hook; moves with the fail-closed hook launcher",
-    "plugins/magpie-setup/templates/grok-agent-guard-hook.json": "agent-guard hook; moves with the fail-closed hook launcher",
-    ".github/hooks/magpie.json": "agent-guard hook; moves with the fail-closed hook launcher",
-    "tools/vetted-ops/hooks/": "harness hooks; move with the fail-closed hook launcher",
     "tools/agent-isolation/gpg-touch-overlay.sh": "probes for a python with tkinter for the touch window",
     "tools/agent-isolation/gpg-touch-overlay-window.py": "run by the overlay's tkinter-probed python, not by its shebang",
     "tools/agent-isolation/gpg-touch-overlay-window-macos.py": "run by the overlay's tkinter-probed python, not by its shebang",
-    "tools/agent-isolation/sandbox-status-line.sh": "status-line hook; moves with the fail-closed hook launcher",
-    "tools/agent-isolation/check-tool-updates.sh": "host-side updater; moves with the fail-closed hook launcher",
-    "tools/agent-guard/README.md": "`<engine-path>` placeholder for the hook command; moves with the hook launcher",
     # Documentation that quotes a command rather than starting framework code.
     "docs/release-management/atr-release-runbook.md": "the operator's own venv for the ATR client",
     "docs/setup/sandbox-troubleshooting.md": "a quoted session transcript",
@@ -113,7 +105,7 @@ EXCLUDED = (
     "tools/dev/check-no-bare-python.py",
     "tools/dev/tests/test_check_no_bare_python.py",
 )
-SCANNED_SUFFIXES = (".md", ".sh", ".yml", ".yaml", ".json", ".py")
+SCANNED_SUFFIXES = (".md", ".sh", ".yml", ".yaml", ".json", ".py", ".toml")
 
 
 def _excluded(path: str) -> bool:
