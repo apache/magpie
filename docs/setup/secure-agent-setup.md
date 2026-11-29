@@ -35,7 +35,7 @@
     - [Trade-offs](#trade-offs)
   - [Agent-guard deterministic guard hook](#agent-guard-deterministic-guard-hook)
     - [Extensible — any skill can contribute a guard](#extensible--any-skill-can-contribute-a-guard)
-    - [Install (user-scope)](#install-user-scope-1)
+    - [Install](#install)
     - [Verify](#verify-1)
   - [Public-surface scrub mod (Claude Code plugin / hook)](#public-surface-scrub-mod-claude-code-plugin--hook)
     - [Term canonicalization](#term-canonicalization)
@@ -50,7 +50,7 @@
   - [Sandbox-error hint hook](#sandbox-error-hint-hook)
     - [Why install it](#why-install-it)
     - [Why install it user-scope, not project-scope](#why-install-it-user-scope-not-project-scope-1)
-    - [Install (user-scope)](#install-user-scope-2)
+    - [Install (user-scope)](#install-user-scope-1)
     - [Verify](#verify-2)
     - [Trade-offs](#trade-offs-1)
   - [Sandbox-state status line](#sandbox-state-status-line)
@@ -60,14 +60,14 @@
     - [Point git and ssh at the key](#point-git-and-ssh-at-the-key)
     - [Agent side: never blind-run a signing commit](#agent-side-never-blind-run-a-signing-commit)
   - [Hardware-key touch overlay](#hardware-key-touch-overlay)
-    - [Install (user-scope)](#install-user-scope-3)
+    - [Install (user-scope)](#install-user-scope-2)
     - [Verify](#verify-3)
     - [From your own terminal — git's program config](#from-your-own-terminal--gits-program-config)
     - [Beyond git — ssh, scp, sftp and rsync you type yourself](#beyond-git--ssh-scp-sftp-and-rsync-you-type-yourself)
     - [Trade-offs](#trade-offs-2)
   - [Container gateway](#container-gateway)
     - [Why install it](#why-install-it-1)
-    - [Install (user-scope)](#install-user-scope-4)
+    - [Install (user-scope)](#install-user-scope-3)
     - [Linux needs `allowAllUnixSockets`](#linux-needs-allowallunixsockets)
     - [Egress](#egress)
     - [Verify](#verify-4)
@@ -2013,35 +2013,38 @@ command). The dispatcher is stdlib-only and invoked as
 
 ### Extensible — any skill can contribute a guard
 
-The hook is **wired once**. Additional guards are discovered at
-runtime from the `guards.d` directory next to the script (plus any
-dir in `$MAGPIE_GUARD_DIRS`). A skill contributes a guard by
-shipping one import-free `*.py` file that defines `guard(ctx)` (and
-an optional `TRIGGERS` list) — **no `settings.json` change**. The
-setup skills sync `guards.d` from the snapshot, so a new bundled or
-skill-contributed guard activates on the next `/magpie-setup` /
-`setup-isolated-setup-update`. See the
-[tool README](../../tools/agent-guard/README.md) for the contract and
-`guards.d/no_verify_commit.py` for the template.
+The hook is **wired once**, by the plugin. Additional guards are
+discovered at runtime: the bundled `guards.d`, the `skills/*/guards` of
+the family plugins installed beside it (plus any dir in
+`$MAGPIE_GUARD_DIRS`). A skill contributes a guard by shipping one
+import-free `*.py` file that defines `guard(ctx)` (and an optional
+`TRIGGERS` list) — **no `settings.json` change**, and nothing to sync:
+a new guard is active as soon as the plugin that ships it is updated.
+See the [tool README](../../tools/agent-guard/README.md) for the
+contract and `guards.d/no_verify_commit.py` for the template.
 
-### Install (user-scope)
+### Install
 
-```bash
-mkdir -p ~/.claude/scripts/guards.d
-cp /path/to/magpie/tools/agent-guard/src/agent_guard/__init__.py \
-    ~/.claude/scripts/agent-guard.py
-# Bundled (universal) guards…
-cp /path/to/magpie/tools/agent-guard/src/agent_guard/guards.d/*.py \
-    ~/.claude/scripts/guards.d/
-# …plus every skill-owned guard (mention, mark-ready, security-language, …)
-cp /path/to/magpie/skills/*/guards/*.py ~/.claude/scripts/guards.d/ 2>/dev/null || true
-chmod +x ~/.claude/scripts/agent-guard.py
+Install the `magpie-agent-guard` plugin — that is the whole installation:
+
+```text
+/plugin install magpie-agent-guard@apache-magpie
 ```
 
-Then wire it into `~/.claude/settings.json` (project-scope
-`.claude/settings.json` works too) under `PreToolUse`, matched on
-`Bash` — append to an existing `Bash` matcher's `hooks` array if one
-is already present (e.g. the bypass-visibility hook):
+The plugin registers the `PreToolUse` hook on `Bash` and runs the engine
+from its own root; nothing is copied into `~/.claude/scripts/` and no
+`settings.json` entry is written
+([Wiring](../../tools/agent-guard/README.md#wiring)).
+**Do not also wire the copy below while the plugin is enabled** — the
+guard would run twice on every command.
+
+#### Pre-plugin setups (legacy)
+
+A setup wired before the plugin shipped copied the engine to
+`~/.claude/scripts/agent-guard.py` with a `guards.d/` beside it, and
+wired this entry into `~/.claude/settings.json`.
+`setup-isolated-setup-update` still recognises that shape; once the
+plugin is enabled, remove both. For reference, the entry looked like:
 
 ```jsonc
 {
@@ -2064,14 +2067,11 @@ is already present (e.g. the bypass-visibility hook):
 
 ### Verify
 
-```bash
-echo '{"tool_name":"Bash","tool_input":{"command":"gh pr edit 5 --body \"@alice hi\""}}' \
-    | magpie-python ~/.claude/scripts/agent-guard.py
-```
-
-Expected: a JSON object with `permissionDecision: "deny"` and a
-reason mentioning the `mention` guard. A plain command
-(`{"tool_input":{"command":"ls"}}`) produces no output and `exit=0`.
+Run `/magpie-setup:isolated-setup-verify`, which checks the guard is
+wired. To see it refuse something, ask the agent to run a commit with
+an AI co-author trailer
+(`git commit -m x --trailer "Co-Authored-By: An Agent"`): the
+`commit-trailer` guard denies it before it runs, and nothing is committed.
 
 ## Public-surface scrub mod (Claude Code plugin / hook)
 

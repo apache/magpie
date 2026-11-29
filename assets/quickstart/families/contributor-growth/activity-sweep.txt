@@ -18,16 +18,19 @@
 # Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
 # strips this header. Edit here, never there.
 
-> /magpie-contributor-growth:activity-sweep alex-dev 90d
+> /magpie-contributor-growth:activity-sweep alex-dev window:3m
 
-  GitHub activity, last 90 days
+  Sweeping GitHub activity for alex-dev on example/widgets, 3 months.
+  Proceed? [Y/n]  y
 
-  Authored      7 PRs, 6 merged, 1 open
-  Reviewed      19 PRs, 14 with substantive comments
-  Issues        11 triaged, 3 reproduced
-  Comments      52 across issues and PRs
+  ⚠ GitHub-visible activity only. Not a ranking, and not a verdict.
 
-  Busiest area  providers/aws
+  PRs authored          7 opened, 6 merged (86% merge rate)
+  PR reviews given      19 total, 14 substantive
+  Issues filed          4
+  PR / issue comments   31 threads commented on
 
   This is what GitHub can see. Mailing lists, release votes and mentoring
   are not in here, and for most candidates they are half the picture.
+
+  [1] Save this card  [2] Continue to a nomination brief  [3] Done

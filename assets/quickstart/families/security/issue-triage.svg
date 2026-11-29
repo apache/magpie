@@ -23,27 +23,30 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 866 456"
-     width="866" height="456" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 834 534"
+     width="834" height="534" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: issue-triage">
   <title>issue-triage</title>
-  <rect width="866" height="456" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="866" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="866" height="10" fill="#2b2e31"/>
+  <rect width="834" height="534" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="834" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="834" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-security:issue-triage</text>
-    <text x="28" y="136" fill="#c5c8c6">  4 trackers carry needs triage</text>
-    <text x="28" y="188" fill="#c5c8c6">  #218  path traversal in the archive extractor        VALID</text>
-    <text x="28" y="214" fill="#c5c8c6">  #221  missing rate limit on the public status page   DEFENSE-IN-DEPTH</text>
-    <text x="28" y="240" fill="#c5c8c6">  #223  "your TLS certificate expires soon"            INFO-ONLY</text>
-    <text x="28" y="266" fill="#c5c8c6">  #224  same extractor bug, reported independently     PROBABLE-DUP of #218</text>
-    <text x="28" y="318" fill="#c5c8c6">  Proposed dispositions are comments, not decisions. Posting one invites</text>
-    <text x="28" y="344" fill="#c5c8c6">  the security team to react; no label is flipped, nothing is closed, and</text>
-    <text x="28" y="370" fill="#c5c8c6">  no CVE is allocated here.</text>
-    <text x="28" y="422" fill="#c5c8c6">  Post all four? [y/N]</text>
+    <text x="28" y="136" fill="#c5c8c6">  4 trackers carry needs triage on scratch/tracker</text>
+    <text x="28" y="188" fill="#c5c8c6">  1  scratch/tracker#218  path traversal in the archive extractor</text>
+    <text x="28" y="214" fill="#c5c8c6">     VALID              crosses the model's archive-input trust boundary</text>
+    <text x="28" y="240" fill="#c5c8c6">  2  scratch/tracker#221  no rate limit on the public status page</text>
+    <text x="28" y="266" fill="#c5c8c6">     DEFENSE-IN-DEPTH   real, but outside the model's adversary</text>
+    <text x="28" y="292" fill="#c5c8c6">  3  scratch/tracker#223  "your TLS certificate expires soon"</text>
+    <text x="28" y="318" fill="#c5c8c6">     INFO-ONLY          correct, but violates nothing in the model</text>
+    <text x="28" y="344" fill="#c5c8c6">  4  scratch/tracker#224  same extractor bug, reported independently</text>
+    <text x="28" y="370" fill="#c5c8c6">     PROBABLE-DUP       same root cause as scratch/tracker#218</text>
+    <text x="28" y="422" fill="#c5c8c6">  Each proposal is a comment citing the security model, for the team to</text>
+    <text x="28" y="448" fill="#c5c8c6">  react to. No label, body, board or CVE changes here.</text>
+    <text x="28" y="500" fill="#c5c8c6">  Post: all / 1,3 / 2:downgrade INFO-ONLY / 4:skip / cancel</text>
   </g>
 </svg>

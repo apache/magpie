@@ -117,7 +117,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-repo-health:dependency-vulnerability-audit
 ```
 
-![A dependency vulnerability audit run grouping findings into outdated-with-a-fix, unmaintained, and pinned-but-unused, having upgraded nothing](../../assets/quickstart/families/repo-health/dependency-vulnerability-audit.svg)
+![A dependency vulnerability audit run grouping pip-audit findings by severity, listing one with no fix separately, and proposing upgrades without applying any](../../assets/quickstart/families/repo-health/dependency-vulnerability-audit.svg)
 
 **Audit the Actions workflows.**
 
@@ -125,7 +125,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-repo-health:workflow-security-audit
 ```
 
-![A workflow-security-audit run: one failure where a workflow runs untrusted code with write permissions, two warnings about pinning and permissions, and nine clean files](../../assets/quickstart/families/repo-health/workflow-security-audit.svg)
+![A workflow-security-audit run: one high-severity zizmor finding where a fork-triggered workflow can reach secrets, and two medium findings about pinning and permissions, with nothing edited](../../assets/quickstart/families/repo-health/workflow-security-audit.svg)
 
 **Find the flaky tests.**
 
@@ -133,4 +133,4 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-repo-health:flaky-test-triage
 ```
 
-![A flaky-test-triage run separating two genuine flakes from a real regression that had been hiding among them](../../assets/quickstart/families/repo-health/flaky-test-triage.svg)
+![A flaky-test-triage run separating two intermittently failing CI jobs from one that fails every run, reporting job-level evidence rather than a diagnosis](../../assets/quickstart/families/repo-health/flaky-test-triage.svg)

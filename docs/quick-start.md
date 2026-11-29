@@ -23,7 +23,7 @@
 
 # Quick start
 
-![The baseline three plugins and one family installed, then a triage run: 38 open PRs, 12 untriaged, with a proposed action for each and a confirmation prompt](../assets/quickstart/install.svg)
+![The baseline four plugins, the tools plugin and one family installed, then a triage run: 38 open PRs, 12 untriaged, with a proposed action for each and a confirmation prompt](../assets/quickstart/install.svg)
 
 *Illustrative. The whole of it: install, run a skill, get an answer you confirm.*
 
@@ -92,7 +92,7 @@ is a nice-to-have. Five and six are what you do with it.
 Installing is a **one-time, per-machine** step for whichever agent you use. It
 writes nothing to any repository and your teammates are unaffected.
 
-![Adding the apache-magpie marketplace, then installing the baseline — magpie-setup, magpie-vetted-ops, magpie-agent-guard, magpie-utilities — and one family, with nothing written to the repository](../assets/quickstart/step-install.svg)
+![Adding the apache-magpie marketplace, then installing the baseline — magpie-setup, magpie-vetted-ops, magpie-agent-guard, magpie-utilities — then magpie-security-tools and one family, with nothing written to the repository](../assets/quickstart/step-install.svg)
 
 → [**Prerequisite: install Magpie from your agent's
 marketplace**](setup/marketplace-install.md) has the commands, one section per
@@ -191,7 +191,7 @@ Both reach the same skill. Use whichever you prefer; this page shows the slash
 form first because it is unambiguous, and the sentence beside it because that
 is what most people actually type.
 
-![A `/magpie-setup:setup` run in Claude Code: the picker with the baseline three already ticked, the plugins installed for the user, then the secure-agent setup proposing its changes and waiting for approval before writing anything](../assets/quickstart/magpie-setup.svg)
+![A `/magpie-setup:setup` run in Claude Code: the picker with the baseline four and the tools plugin already ticked, the plugins installed for the user, then the secure-agent setup proposing its changes and waiting for approval before writing anything](../assets/quickstart/magpie-setup.svg)
 
 Nothing is written before you approve it. Afterwards, `/magpie-setup:setup verify`
 (*check that Magpie is set up correctly here*) re-runs the health check and

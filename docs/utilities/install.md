@@ -86,7 +86,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-utilities:list-skills
 ```
 
-![A list-skills run showing the three plugins installed here and the seven families available in the marketplace but not installed](../../assets/quickstart/families/utilities/list-skills.svg)
+![A list-skills run grouping the installed skills by family, each with the name to invoke it by and the first sentence of its description](../../assets/quickstart/families/utilities/list-skills.svg)
 
 **Author a new skill.**
 
@@ -94,7 +94,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-utilities:write-skill
 ```
 
-![A write-skill run that drafted a new skill with conforming frontmatter, pre-flight and hard rules, and flagged the missing eval suite](../../assets/quickstart/families/utilities/write-skill.svg)
+![A write-skill run that scaffolded a new skill in its family plugin, passed the validator, and flagged a description over its always-on budget](../../assets/quickstart/families/utilities/write-skill.svg)
 
 **Report a framework bug upstream.**
 
@@ -102,4 +102,4 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-utilities:report-framework-issue
 ```
 
-![A report-framework-issue run that searched the framework repository for an existing report, found none, and drafted one](../../assets/quickstart/families/utilities/report-framework-issue.svg)
+![A report-framework-issue run that scrubbed the report for a public issue, found no existing one in the framework repository, and drafted a bug report to open in the browser](../../assets/quickstart/families/utilities/report-framework-issue.svg)

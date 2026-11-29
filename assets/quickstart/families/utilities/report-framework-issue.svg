@@ -23,25 +23,27 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 404"
-     width="856" height="404" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 823 508"
+     width="823" height="508" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: report-framework-issue">
   <title>report-framework-issue</title>
-  <rect width="856" height="404" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="856" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="856" height="10" fill="#2b2e31"/>
+  <rect width="823" height="508" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="823" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="823" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-utilities:report-framework-issue</text>
     <text x="28" y="136" fill="#c5c8c6">  You hit: setup-status misreports drift on a fork</text>
-    <text x="28" y="188" fill="#c5c8c6">  Searched apache/magpie</text>
-    <text x="28" y="214" fill="#c5c8c6">    no open issue matches</text>
-    <text x="28" y="240" fill="#c5c8c6">    no open PR matches</text>
-    <text x="28" y="292" fill="#c5c8c6">  Drafted an issue: what you were doing, what happened, what you expected,</text>
-    <text x="28" y="318" fill="#c5c8c6">  and the one command that reproduces it.</text>
-    <text x="28" y="370" fill="#c5c8c6">  This goes to the framework, not to your project. Open it? [y/N]</text>
+    <text x="28" y="188" fill="#c5c8c6">  Built from what you told me and pasted - never the session transcript</text>
+    <text x="28" y="240" fill="#d8a657">  SCRUB FOR A PUBLIC ISSUE</text>
+    <text x="28" y="266" fill="#c5c8c6">    local-path   2 home-directory paths shortened to ~</text>
+    <text x="28" y="292" fill="#c5c8c6">    safe to file</text>
+    <text x="28" y="344" fill="#c5c8c6">  Searched apache/magpie: no matching issue</text>
+    <text x="28" y="396" fill="#c5c8c6">  Rendered as a bug report: what broke, which layer, how to reproduce,</text>
+    <text x="28" y="422" fill="#c5c8c6">  expected vs actual. Labels: bug, family:setup</text>
+    <text x="28" y="474" fill="#c5c8c6">  File it? It opens in your browser for a last read first. [y/N]</text>
   </g>
 </svg>

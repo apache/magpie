@@ -20,13 +20,17 @@
 
 > /magpie-pairing:self-review
 
-  Reviewing 4 changed files against origin/main
+  Pre-flight self-review of 4 changed files against origin/main
 
-  BLOCKING
-    src/cache.py:88   unchecked dict access on a caller-supplied key
+  CORRECTNESS
+    [blocking] src/cache.py:88   unchecked dict access on a caller's key
+    [advisory] tests/test_cache.py:40   asserts the mock, not the behaviour
+  SECURITY
+    No findings.
+  CONVENTIONS
+    [advisory] src/cache_store.py:1   new file has no SPDX header
 
-  NON-BLOCKING
-    src/cache.py:12   module docstring omits the eviction policy
-    tests/test_cache.py:40   asserts the mock, not the behaviour
+  Blocking findings present - address before opening a PR.
 
-  Nothing was sent, posted, or merged - the report is the output.
+  No state was changed: nothing pushed, posted or opened. The report is
+  the output.

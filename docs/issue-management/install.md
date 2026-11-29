@@ -90,20 +90,20 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-issue:triage
 ```
 
-![A triage run sorting four needs-triage issues into a reproducible bug, a feature request routed to discussion, one needing more information, and a duplicate](../../assets/quickstart/families/issue/triage.svg)
+![A triage run sorting four issues into a bug, a feature request, one needing more information and a duplicate, each a proposal comment posted only on confirmation](../../assets/quickstart/families/issue/triage.svg)
 
-**Find the duplicates.**
+**Merge two duplicate issues.**
 
 ```text
-/magpie-issue:deduplicate
+/magpie-issue:deduplicate 3298 3324
 ```
 
-![A deduplicate run: one strong duplicate match proposed for merging, keeping the second reporter's detail, and one weaker pair flagged for a human to look at](../../assets/quickstart/families/issue/deduplicate.svg)
+![A deduplicate run: the kept and dropped issues, their shared root cause, and four numbered actions applied only on confirmation](../../assets/quickstart/families/issue/deduplicate.svg)
 
 **Try to reproduce one.**
 
 ```text
-/magpie-issue:reproducer
+/magpie-issue:reproducer 3312
 ```
 
-![A reproducer run that extracted an eleven-line stdlib probe from a bug report and reproduced the same error](../../assets/quickstart/families/issue/reproducer.svg)
+![A reproducer run that picks the reporter's script, asks before running it inside the isolated setup, and reproduces the reported error without touching the issue](../../assets/quickstart/families/issue/reproducer.svg)

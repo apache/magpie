@@ -23,25 +23,30 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 834 430"
-     width="834" height="430" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 534"
+     width="856" height="534" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: issue-import">
   <title>issue-import</title>
-  <rect width="834" height="430" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="834" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="834" height="10" fill="#2b2e31"/>
+  <rect width="856" height="534" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="856" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="856" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-security:issue-import</text>
-    <text x="28" y="136" fill="#c5c8c6">  Scanning security@ for reports with no tracker (last 14 days)</text>
-    <text x="28" y="188" fill="#c5c8c6">  2 threads to import, 3 already tracked, 1 already answered and closed</text>
-    <text x="28" y="240" fill="#c5c8c6">  "Extractor writes outside the destination directory"</text>
-    <text x="28" y="266" fill="#c5c8c6">    -&gt; new tracker, status Needs triage, receipt drafted to the reporter</text>
-    <text x="28" y="318" fill="#c5c8c6">  "Stack trace on malformed input"</text>
-    <text x="28" y="344" fill="#c5c8c6">    -&gt; new tracker, status Needs triage, receipt drafted to the reporter</text>
-    <text x="28" y="396" fill="#c5c8c6">  Import both and draft the receipts? [Y/n]</text>
+    <text x="28" y="136" fill="#c5c8c6">  Scanning security@ for threads with no tracker (last 14 days)</text>
+    <text x="28" y="162" fill="#c5c8c6">  3 already tracked, 1 already answered and closed on-thread</text>
+    <text x="28" y="214" fill="#d8a657">  IMPORT UNLESS YOU SAY OTHERWISE</text>
+    <text x="28" y="240" fill="#c5c8c6">  1  "Extractor writes outside the destination directory"</text>
+    <text x="28" y="266" fill="#c5c8c6">     -&gt; new tracker in Needs triage, receipt drafted on its thread</text>
+    <text x="28" y="292" fill="#c5c8c6">  2  "Stack trace on malformed input"</text>
+    <text x="28" y="318" fill="#c5c8c6">     -&gt; new tracker in Needs triage, receipt drafted on its thread</text>
+    <text x="28" y="370" fill="#d8a657">  NEEDS YOUR GO</text>
+    <text x="28" y="396" fill="#c5c8c6">  3  automated scanner output, many unrelated findings, no PoC</text>
+    <text x="28" y="422" fill="#c5c8c6">     -&gt; "Automated scanning results" canned reply, no tracker</text>
+    <text x="28" y="474" fill="#c5c8c6">  Reply go to apply all three, or deviate: skip 2, 1:title &lt;text&gt;, cancel.</text>
+    <text x="28" y="500" fill="#c5c8c6">  Every reply is a draft on its own thread. Nothing is sent.</text>
   </g>
 </svg>
