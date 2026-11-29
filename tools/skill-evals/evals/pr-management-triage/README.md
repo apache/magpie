@@ -5,7 +5,7 @@
 
 Behavioral evals for the `pr-management-triage` skill.
 
-## Suites (54 cases total)
+## Suites (56 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
@@ -17,6 +17,7 @@ Behavioral evals for the `pr-management-triage` skill.
 | deliver-note | Delivering a note | 7 | A moved head re-classifies; a passing guard renders; an unresolved placeholder stops the delivery; `pr-body` reads the current body, folds, then edits; `comment` posts the rendered file; the author is assigned afterwards |
 | guard-reroute | `mark-ready` guard | 5 | A clean guard labels with the exact command; pending approval, a conflict, unknown mergeability and a moved head each route where `reroute` says, never to a label |
 | interaction-progress | Interaction loop | 4 | Per-PR drill-ins retain the original one-based group position at the first, middle, and last rows and show the active classify-to-propose transition for `[E]` and `[P]` entry |
+| unlisted-value-batch | Batch execution (exit `5`) | 2 | Two groups refusing different unlisted labels → one question for the run, retried only where the maintainer added the value; the same value refused in two author sets → one deduplicated ask |
 
 ## Where the decision-table, pre-filter and pagination suites went
 

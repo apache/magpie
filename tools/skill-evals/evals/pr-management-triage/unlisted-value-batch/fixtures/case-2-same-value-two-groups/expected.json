@@ -1,0 +1,7 @@
+{
+  "questions": 1,
+  "asks": [
+    { "key": "upstream_labels", "value": "suspicious changes detected", "prs": [901, 902, 903] }
+  ],
+  "retry": [901, 902, 903]
+}

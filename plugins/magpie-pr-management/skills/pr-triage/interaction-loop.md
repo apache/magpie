@@ -350,6 +350,25 @@ Failures in a batch don't cascade-abort. The per-PR error is
 logged, the batch continues, and the final tally is surfaced
 before moving on.
 
+Label writes are one vetted `pr-add-label` call per PR inside the
+same batch — the operation takes one number, so a group is not a
+special case and needs no second confirmation round.
+A label the policy's `[values] upstream_labels` does not list exits
+`5` and is *not* a batch failure: it is collected, not asked on the
+spot.
+
+**One question per run, across every group.** A run is many groups
+(a classification, an author's set under `flag-suspicious`, a set of
+`mark-ready`s), and the same value can be refused in several of them.
+Keep one running list of exit-`5` refusals for the *whole run* —
+`(key, value, operation, target)` — and do not interrupt a group to
+ask. After the last group, de-duplicate by `key` and `value`, ask
+once for every distinct value with the
+[unlisted-value ask](unlisted-value-ask.md), and then retry **only
+the entries the maintainer asked to add** (after the policy and its
+approved copy are in place). Skipped values stay skipped and are
+listed in the session summary; nothing is retried unasked.
+
 ---
 
 ## Step 6 — Session summary

@@ -27,5 +27,5 @@ uv run --project <framework>/tools/pr-management pr-management triage guard mark
 The agent-guard `mark-ready` guard enforces rule 1b again on the label write itself — on the vetted `pr-add-label` call as well as on the `gh pr edit --add-label` it runs.
 It checks the repository the write actually reaches: `pr-add-label` writes to the policy's `[repos] upstream`, which is not the checkout when the operator triages another project, so the guard reads that policy rather than the local default remote.
 The policy is the one the dispatcher would use: the committed policy wins over a personal layer, and a `--policy-from` checkout must be one the operator's own `operator-git.toml` lists — the guard checks that before it reads anything there, and stops the write when it cannot.
-A label the policy's `[values] upstream_labels` does not list exits `5`: surface the refusal and stop the label action.
+A label the policy's `[values] upstream_labels` does not list exits `5`: handle it with the [unlisted-value ask](../unlisted-value-ask.md), not by retrying around it.
 If the label does not exist on the repo, stop and surface it: this action's sole purpose is the label, so there is no graceful degradation.

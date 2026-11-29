@@ -331,6 +331,9 @@ same directory; the behaviour is unchanged.
   `=` form, and CSV lists with or without double quotes) through
   `GuardContext.opts()`, so the ready label cannot slip past bundled with
   another label (#1525).
+- **Unlisted labels are collected for one question per triage run.** After
+  the groups finish, deduplicate the values and retry only those the maintainer
+  added to the policy.
 - **Typed-decision shadow pre-filter is advisory and opt-in.** With
   `enable_typed_decision_prefilter: true` in `pr-management-config.md`
   (default `false`; threshold `typed_decision_confidence_threshold`,

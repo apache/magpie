@@ -33,7 +33,7 @@ No note is posted: CI starting is what the contributor wanted.
 ## `flag-suspicious` — close all open PRs by the author
 
 The heaviest action in the skill, for a diff with clear tampering indicators (secret exfiltration, CI pipeline changes, `.env` writes, curl-to-shell outside a legitimate tool update — the list is in [`workflow-approval.md`](../workflow-approval.md)).
-The maintainer confirms **once per author**, then the whole set runs: this author's activity is being treated as a unit.
+The maintainer confirms **once for this author's whole set**, then it runs: this author's activity is being treated as a unit.
 
 ```bash
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save author-<login>.json gql-pr-triage-author <login>
@@ -47,6 +47,6 @@ gh pr close <M> --repo <upstream>
 uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label <M> "suspicious changes detected"
 ```
 
-If the label is outside the policy allowlist, report the refusal.
+The label goes through the vetted operation, so it passes the policy's `[values] upstream_labels` allowlist like every other label write: an unlisted value exits `5`. Collect this author's set's refusals into the run's single [unlisted-value question](../unlisted-value-ask.md) instead of asking on the spot — the question is asked once for the whole run, de-duplicated across every group, and only the values the maintainer adds are retried ([`interaction-loop.md`](../interaction-loop.md), one question per run); never retry with plain `gh`.
 
 The note is short and non-accusatory: the action is the message, the note is the receipt.
