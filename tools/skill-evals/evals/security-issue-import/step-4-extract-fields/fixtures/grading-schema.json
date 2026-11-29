@@ -11,6 +11,7 @@
     "details",
     "description",
     "title",
-    "affected_versions"
+    "stated",
+    "tested"
   ]
 }

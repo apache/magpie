@@ -114,6 +114,7 @@ Every command prints one JSON object; rendered text is in its `text` field.
 | `relay-prescreen --message F --forwarders F` | `invoke_subskill`: true only when one enabled adapter's `sender_pattern` AND `preamble_match` (first 400 characters) both match, or an adapter's pattern is unresolved or invalid; `partial` lists adapters where only one signal matched (not a relay, shown to the user). |
 | `keyword --file F [--kind keywords\|email-local]` | `cleaned`, `empty`. |
 | `title --input F` | `title`: the subject without its mail prefixes. |
+| `versions --input F` | `value` for *Affected versions* from `stated` (an explicit range or version) and `tested[]`, with `products[]` names dropped: the stated range when it parses, else `<= <highest>` for several tested versions, the version itself for one, `_No response_` for none; `source`. Every value parses in `generate-cve-json`; exit `2` for a stated value that is not one range, or a token that is not a version. |
 | `linkify --input F` | `text` with every bare reference linked into `repo`, and the `bare_refs` found. |
 | `render-body --input F` | The body `text`, `sanitised_fields`, `fields` as github-body-field parses them, `fields_ok`, `extra_fields`, `reporter_credit_is_bot`, `bare_refs`; exit `2` with `malformed_indicator` for a stray line break, or when `verify` refuses the rendered body. |
 | `render-rollup --input F` | `label`, `label_shell`, `text`: the import entry, with the receipt line for a draft, a bundle, a converged disposition or a suppression, and the malformed-body note. |
