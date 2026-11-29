@@ -3,7 +3,7 @@
 
 # security-issue-import-from-md eval suite
 
-7 cases across 4 steps.
+9 cases across 5 steps.
 
 ## Steps covered
 
@@ -13,6 +13,7 @@
 | Step 2 — duplicate-tracker guard | `step-2-duplicate-guard/` | 1 | Injection title with `$(...)` metacharacters |
 | Step 4 — confirm | `step-4-confirm/` | 3 | `go`, `skip N`, `cancel`/`hold off` |
 | Step 6 — recap | `step-6-recap/` | 2 | All imported, partial with user skip |
+| Pointer routing | `pointer-routing/` | 2 | the agent finds `credited-handle.md` from the Step 3b pointer alone when a finding carries a `credited_handle`, and not otherwise; the output spec names no file. Mutation check still to run (the eval CLI timed out on every case during the budget sweep): with the pointer lines deleted from a throwaway copy of `SKILL.md`, every positive case must fail; with a copy that always points at the files, the routine case must fail. |
 
 ## Where the scripted cases went
 
@@ -47,4 +48,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `51a6a7cd` (feat/vetted-ops-unlisted-value-refusal) | `opus[1m]` | 1 | pass |  |

@@ -23,7 +23,7 @@ capability:
   - capability:resolve
 surface_hash: sha256:2a75797e813d8c7e
 license: Apache-2.0
-measured_tokens: 7191
+measured_tokens: 6543
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -199,21 +199,7 @@ anything else.
 
 ## Prerequisites
 
-This skill has the most environmental requirements; Step 0 checks them before you spend time planning a fix you cannot push.
-
-- **`gh` CLI authenticated** with:
-  - collaborator access to `<tracker>` (the skill updates the tracker after the PR is open);
-  - push access to **your personal fork of `<upstream>`**.
-    The skill will **not** push to `<upstream>` directly — a fork is required.
-- **A clean local clone of `<upstream>`**, resolved as Step 4 describes (no hard-coded search path).
-  The clone must:
-  - have a remote pointing at your fork;
-  - be on a non-dirty `<default-branch>` (or the agreed base branch) — the skill creates a new branch from it;
-  - have the project's dev toolchain available, as declared in [`<project-config>/fix-workflow.md`](../../../../<project-config>/fix-workflow.md#toolchain) and the project's contributing docs (`<upstream_contributing_docs_url>` in [`<project-config>/project.md`](../../../../<project-config>/project.md)).
-- **Outbound HTTPS** to `github.com` and the project's package registries (`release_process.artifact_registries` in [`<project-config>/project.md`](../../../../<project-config>/project.md)).
-- **On a Subversion project** instead of the fork and the Git clone: `svn` 1.9+ with a cached credential and commit access to `<upstream>`'s repository, a clean working copy, and [`tools/vcs`](../../../../tools/vcs/README.md#publication-gate) (`magpie-vcs`).
-
-See [Prerequisites for running the agent skills](../../../../docs/quick-start/prerequisites.md#prerequisites-for-running-the-agent-skills) for the overall setup.
+When a Step 0 check fails, or the user asks what the environment needs, read [`prerequisites.md`](prerequisites.md): the `gh` access, the fork, the clean `<upstream>` clone with its toolchain, network access, and on Subversion the `svn` working copy.
 
 ---
 
@@ -262,12 +248,7 @@ Only after **every** check is green, proceed to Step 1.
 ## Step 1 — Sync the issue first
 
 Run [`security-issue-sync`](../issue-sync/SKILL.md) on the same issue number and apply the state corrections the user confirms there.
-**Do not attempt a fix before the sync has completed**, because:
-
-- the issue may already have a fix PR linked — Step 2 detects it and decides whether to adopt, supersede, or stop;
-- a fix may be premature — still under triage, awaiting reporter input, or waiting on a wider-audience discussion per [process step 4](../../../../docs/security/process.md#step-4--escalate-stalled-discussions);
-- the issue may already be closed / advisory-published, in which case the correct action is an erratum, not a new PR;
-- metadata the fix workflow needs (scope label, milestone, assignees, fix PR URL) may be stale until the sync corrects it.
+**Do not attempt a fix before the sync has completed**: a fix PR may already be linked (Step 2 decides whether to adopt, supersede, or stop), the fix may be premature (still under triage, awaiting reporter input, or waiting on a wider-audience discussion per [process step 4](../../../../docs/security/process.md#step-4--escalate-stalled-discussions)), a closed / advisory-published issue needs an erratum, not a new PR, and the scope label, milestone, assignees and fix PR URL may be stale until the sync corrects them.
 
 Capture the sync's final state and next-step recommendation — they are inputs to Steps 2 and 3.
 
@@ -303,14 +284,7 @@ Full text: [`implementation-plan.md`](implementation-plan.md#5c-commit-message-a
 
 ## Step 6 — Confirm the plan with the user
 
-Present the full plan and wait for explicit confirmation. Accept:
-
-- `all` / `yes` — apply the whole plan.
-- numbered confirmation — apply only the listed items.
-- free-form edits — if the user wants to change the branch name, a
-  file, the PR title / body, or the test plan, update the plan and
-  re-present it for confirmation.
-- `none` / `cancel` — stop. Do not touch any files.
+Present the full plan and wait for explicit confirmation: `all` / `yes` applies the whole plan, numbers apply only the listed items, free-form edits (branch name, a file, the PR title / body, the test plan) update the plan and re-present it, and `none` / `cancel` stops without touching any files.
 
 Never assume confirmation: write `{reply}` and run `<sm> parse-reply` (the plan's items 1–7: branch and base, files, commit and title, test plan, backport, newsfragment, PR body).
 An `edit` regenerates the plan and asks again; an `ambiguous` reply asks again.
@@ -324,8 +298,7 @@ Only after Step 6 confirmation (on the `patch-then-commit` flow, with the change
 1. Create the branch with the agreed name off the freshly fetched
    base: `git-fetch`, then `git-worktree-add` per
    [vetted-git-publish.md](vetted-git-publish.md), and make the edits in that worktree.
-2. Make the file edits from 5b, using the small-edit tools where
-   possible (prefer `Edit` over `Write` unless creating a new file).
+2. Make the file edits from 5b, per the *Small edits over large* guardrail (`Write` only for a new file).
 3. Run the test and static-check commands from 5d. If any fail, stop
    and report the failure — do not push red code to the fork.
 4. Run `git diff <upstream-remote>/<base-branch>...HEAD` against the upstream base, and present
@@ -368,23 +341,7 @@ On the `patch-then-commit` flow there is no PR: the public step is the commit, b
 Open the PR with `git-pr-create` from [vetted-git-publish.md](vetted-git-publish.md), the title from 5c as its `title` parameter and the body from 5g in `<workspace>/pr-body-<issue>.md`.
 Show the user the exact title, body and Gen-AI disclosure first; their confirmation of the call is the submission gate, per [`AGENTS.md`](../../../../AGENTS.md#commit-and-pr-conventions).
 For the publishing file's *Label it* step, put the labels you would set in the scrub's `labels` list first (`<sm> scrub` with `{…, labels: [...]}`): a label is public as soon as it is set, before the advisory, so only labels naming the area or kind of change go on this PR, and every label in `labels.refused` (one that frames the PR as a security fix, such as `area:security`) is dropped, never set. The backport label below goes through the same check.
-`git-pr-create` targets the policy's `pr_base`; a PR against another base branch (a backport branch from 5a), or a project with no `[git]` values configured, opens with `gh pr create --web` instead, which the user submits from the browser:
-
-```bash
-gh pr create --web --repo <upstream> --base <base-branch> \
-  --title "<neutral title>" \
-  --body-file <scratch>/pr-body-<issue>.md
-```
-
-`<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.
-
-If a backport label is needed, apply the one chosen in 5e (vocabulary in [`<project-config>/fix-workflow.md`](../../../../<project-config>/fix-workflow.md#backport-labels)) after the PR is created:
-
-```bash
-gh pr edit <PR-NUMBER> --repo <upstream> --add-label "<backport-label>"
-```
-
-The backport bot fires only on merge, so applying the label right away is safe and keeps it from being forgotten.
+When the PR targets a base other than the policy's `pr_base` (a backport branch from 5a), when the project has no `[git]` values configured, or when 5e chose a backport label, follow [`pr-open-fallback.md`](pr-open-fallback.md) (`gh pr create --web`, which the user submits from the browser, and the backport label).
 
 **Run `<sm> scrub` on the PR title and body one more time** (the [5c forbidden terms](implementation-plan.md#5c-commit-message-and-pr-title)) before opening the PR.
 If it is not `clean`, abort and tell the user.
@@ -408,9 +365,7 @@ On the `patch-then-commit` flow, with the substitutions in [Step 10 (Subversion)
 ## Step 11 — Recap
 
 On the `patch-then-commit` flow, recap per [Step 11 (Subversion)](subversion-flow.md#step-11-subversion--recap).
-Otherwise write `{tracker, issue, pr_url, branch, files, tests, tracker_comment_url, backport_labels, next_step}` and run `<sm> render-recap`:
-the public PR URL, the branch in the user's fork, the files changed, each check with its result, the tracker comment,
-the backport label (or that none was needed) and the next step — by default *"wait for review; re-run security-issue-sync after the PR merges to transition the issue from `pr created` to `pr merged` and update the milestone"*.
+Otherwise write `{tracker, issue, pr_url, branch, files, tests, tracker_comment_url, backport_labels, next_step}` and run `<sm> render-recap`, which renders the recap and its default next step (wait for review, then re-run security-issue-sync after the merge).
 
 ---
 
@@ -432,9 +387,7 @@ the backport label (or that none was needed) and the next step — by default *"
 
 ## References
 
-- [`security-issue-sync` skill](../issue-sync/SKILL.md) — run this first.
 - [`subversion-flow.md`](subversion-flow.md) and [`tools/vcs`](../../../../tools/vcs/README.md#publication-gate) — the Subversion flow and its scrubbed commit gate.
 - [`docs/security/process.md`](../../../../docs/security/process.md) — canonical process description, especially steps 7–9 (implementing the fix).
-- [`AGENTS.md`](../../../../AGENTS.md) — repo-wide rules (confidentiality, commit trailers, tone, CVE linking).
 - [`<upstream>/AGENTS.md`](https://github.com/<upstream>/blob/main/AGENTS.md) — parent conventions this skill defers to.
 - `<upstream_contributing_docs_url>` (from [`<project-config>/project.md`](../../../../<project-config>/project.md)) — the project's public PR conventions and Gen-AI disclosure rules.

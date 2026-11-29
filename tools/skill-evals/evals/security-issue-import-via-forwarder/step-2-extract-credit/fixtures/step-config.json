@@ -1,4 +1,8 @@
 {
   "skill_md": "skills/security-issue-import-via-forwarder/SKILL.md",
-  "step_heading": "## Step 2 — Extract reporter credit"
+  "step_heading": "## Step 2 — Extract reporter credit",
+  "also_include": [
+    "skills/security-issue-import-via-forwarder/bot-credit.md",
+    "skills/security-issue-import-via-forwarder/credit-null.md"
+  ]
 }

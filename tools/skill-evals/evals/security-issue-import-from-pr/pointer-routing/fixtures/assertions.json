@@ -1,0 +1,8 @@
+{
+  "has_no_split_file": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "pre-pr-adversarial-review\\.md|duplicate-hit\\.md|reporter-credit-rationale\\.md|scope-outcomes\\.md",
+    "negate": true
+  }
+}

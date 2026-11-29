@@ -3,7 +3,7 @@
 
 # security-issue-import-from-pr eval suite
 
-10 cases across 4 steps.
+16 cases across 4 steps.
 
 ## Steps covered
 
@@ -12,7 +12,7 @@
 | Step 3 — propose milestone | `step-3-milestone/` | 3 | Airflow scope with PR milestone, providers scope ignoring PR milestone, no milestone ask |
 | Step 6 — confirmation | `step-6-confirm/` | 3 | `go`, title override, `cancel`/`hold off` |
 | Step 8 — recap and hand-off | `step-8-recap/` | 2 | Merged PR, open PR |
-| Pointer routing | `pointer-routing/` | 2 | the agent finds `pre-pr-adversarial-review.md` from the pointer alone at the review point and opens nothing before it; the output spec names no file, so removing the pointer fails the case |
+| Pointer routing | `pointer-routing/` | 8 | the agent finds `pre-pr-adversarial-review.md` at the review point, `duplicate-hit.md` on a duplicate or truncated search (Step 4), `reporter-credit-rationale.md` when the user asks why the PR author is not credited, and `scope-outcomes.md` on several sub-packages or an unresolved scope (Step 2), each from its pointer alone; a routine Step 2 and the step before the review open none of them (an assertion, not `[]`). The output spec names no file. Mutation check still to run (the eval CLI timed out on every case during the budget sweep): with the pointer lines deleted from a throwaway copy of `SKILL.md`, every positive case must fail; with a copy that always points at the files, the routine case must fail. |
 
 ## Where the scripted cases went
 
@@ -45,4 +45,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `51a6a7cd` (feat/vetted-ops-unlisted-value-refusal) | `opus[1m]` | 1 | pass |  |
