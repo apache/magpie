@@ -172,6 +172,30 @@ class InventoryTest(unittest.TestCase):
         write(self.root, ".claude/CLAUDE.md", "@../AGENTS.md\n")
         self.assertEqual(checks(self.inv())["instructions-single-source"], "ok")
 
+    def test_imports_are_resolved_inside_the_root(self) -> None:
+        write(self.outside, "AGENTS.md", "# Elsewhere\n")
+        write(self.root, "AGENTS.md", "# Agents\n")
+        write(self.root, "CLAUDE.md", f"@{self.outside / 'AGENTS.md'}\n")
+        self.assertEqual(checks(self.inv())["instructions-single-source"], "improve")
+
+        write(self.root, "CLAUDE.md", "@AGENTS.md\x00\nRules.\n")
+        self.assertEqual(checks(self.inv())["instructions-single-source"], "improve")
+
+    def test_import_of_an_agents_md_that_leaves_the_root_is_not_linked(self) -> None:
+        write(self.outside, "AGENTS.md", "# Elsewhere\n")
+        os.symlink(self.outside / "AGENTS.md", self.root / "AGENTS.md")
+        write(self.root, "CLAUDE.md", "@AGENTS.md\n")
+        inv = self.inv()
+        self.assertFalse(
+            next(f for f in inv["instruction_files"] if f["path"] == "CLAUDE.md")["imports_agents_md"]
+        )
+
+    def test_link_to_an_agents_md_that_is_itself_a_link(self) -> None:
+        write(self.root, "docs/AGENTS.md", "# Agents\n")
+        os.symlink("docs/AGENTS.md", self.root / "AGENTS.md")
+        os.symlink("AGENTS.md", self.root / "CLAUDE.md")
+        self.assertEqual(checks(self.inv())["instructions-single-source"], "ok")
+
     def test_separate_copilot_instructions_need_consolidation(self) -> None:
         write(self.root, "AGENTS.md", "# Agents\n")
         write(self.root, ".github/copilot-instructions.md", "Use tabs.\n")
@@ -280,6 +304,80 @@ class InventoryTest(unittest.TestCase):
             json.dumps({"skill_md": ".agents/skills/notes/SKILL.md", "step_heading": "## Step 1"}),
         )
         self.assertEqual(checks(self.inv())["own-skill-evals"], "ok")
+
+    def test_skill_dirs_linked_to_one_tree_elsewhere_are_scanned_once(self) -> None:
+        write(self.root, "skills/release/SKILL.md", skill("release"))
+        for d in (".agents", ".claude"):
+            (self.root / d).mkdir()
+            os.symlink("../skills", self.root / d / "skills")
+        inv = self.inv()
+        self.assertEqual([s["name"] for s in inv["own_skills"]], ["release"])
+        self.assertEqual(inv["own_skills"][0]["sources"][0]["path"], "skills/release")
+        self.assertIn({"path": ".claude/skills", "alias_of": ".agents/skills"}, inv["skill_dirs"])
+        self.assertEqual(checks(inv)["skills-single-source"], "ok")
+
+    def test_difference_past_the_read_cap_is_diverged(self) -> None:
+        big = "x" * (inventory.MAX_READ + 10)
+        for d, tail in ((".agents", "a"), (".claude", "b")):
+            write(self.root, f"{d}/skills/release/SKILL.md", skill("release"))
+            write(self.root, f"{d}/skills/release/data.txt", big + tail)
+        self.assertIn("diverged copies", evidence(self.inv(), "skills-single-source"))
+
+    def test_copies_too_large_to_hash_are_never_identical(self) -> None:
+        for d in (".agents", ".claude"):
+            write(self.root, f"{d}/skills/release/SKILL.md", skill("release"))
+            for i in range(4):
+                write(self.root, f"{d}/skills/release/f{i}.txt", "same\n")
+        saved = inventory.MAX_FILES
+        inventory.MAX_FILES = 3
+        try:
+            inv = self.inv()
+        finally:
+            inventory.MAX_FILES = saved
+        self.assertIn("too large to compare in full", evidence(inv, "skills-single-source"))
+
+    def test_links_inside_a_skill_are_part_of_its_hash(self) -> None:
+        write(self.root, "data/a.txt", "a\n")
+        write(self.root, "data/b.txt", "b\n")
+        for d, target in ((".agents", "a.txt"), (".claude", "b.txt")):
+            write(self.root, f"{d}/skills/release/SKILL.md", skill("release"))
+            os.symlink(f"../../../data/{target}", self.root / d / "skills/release/data.txt")
+        self.assertIn("diverged copies", evidence(self.inv(), "skills-single-source"))
+
+    def test_magpie_entry_linked_outside_is_not_counted(self) -> None:
+        write(self.outside, "magpie-x/SKILL.md", skill("x"))
+        (self.root / ".agents/skills").mkdir(parents=True)
+        os.symlink(self.outside / "magpie-x", self.root / ".agents/skills/magpie-x")
+        inv = self.inv()
+        self.assertEqual(inv["skill_dirs"][0]["magpie_skills"], 0)
+        self.assertIn(".agents/skills/magpie-x", inv["skipped_links"])
+
+    def test_skill_md_linked_outside_is_not_a_skill(self) -> None:
+        write(self.outside, "SKILL.md", skill("big", body="b" * 30_000))
+        (self.root / ".agents/skills/big").mkdir(parents=True)
+        os.symlink(self.outside / "SKILL.md", self.root / ".agents/skills/big/SKILL.md")
+        inv = self.inv()
+        self.assertEqual(inv["own_skills"], [])
+        self.assertIn(".agents/skills/big/SKILL.md", inv["skipped_links"])
+
+    def test_linked_subdirectory_leaving_the_root_is_reported(self) -> None:
+        write(self.outside, "rule.mdc", "Use tabs.\n")
+        write(self.root, ".cursor/rules/style.mdc", "Use spaces.\n")
+        os.symlink(self.outside, self.root / ".cursor/rules/shared")
+        inv = self.inv()
+        self.assertIn(".cursor/rules/shared", inv["skipped_links"])
+        self.assertEqual(
+            next(f for f in inv["instruction_files"] if f["path"] == ".cursor/rules/")["files"], 1
+        )
+
+    def test_stale_eval_config_covers_nothing(self) -> None:
+        write(self.root, ".agents/skills/release/SKILL.md", skill("release"))
+        write(
+            self.root,
+            ".apache-magpie-overrides/evals/release/step-1/fixtures/step-config.json",
+            json.dumps({"skill_md": "gone/release/SKILL.md", "step_heading": "## Step 1"}),
+        )
+        self.assertEqual(checks(self.inv())["own-skill-evals"], "missing")
 
     # -- contributor docs --------------------------------------------------
 

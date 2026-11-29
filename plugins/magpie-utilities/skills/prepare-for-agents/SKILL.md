@@ -16,7 +16,7 @@ capability:
   - capability:platform
 surface_hash: sha256:08c29fc34b82511f
 license: Apache-2.0
-measured_tokens: 5382
+measured_tokens: 5488
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -190,20 +190,23 @@ It runs no repository code and never reads through a symlink that leaves the roo
 ## Step 1 — Show the scorecard and the plan
 
 Render the checks as one table: check, status, evidence, the phase that addresses it.
-Then list the phases below that have work, each with what it would change and which existing skill does the work.
-A phase has work when one of its checks is `missing` or `improve`; `families` always has work.
+Then plan two lists, each phase with what it would change and which existing skill does the work:
 
-| Phase | Checks it answers | Detail |
-|---|---|---|
-| `adopt` | `magpie-adopted`, `project-config` | Step 2 |
-| `families` | always offered; on update it lists only the changes | [`families.md`](families.md) |
-| `instructions` | `agents-md`, `instructions-single-source` | [`instructions.md`](instructions.md) |
-| `skills` | `own-skills-budget`, `skills-single-source`, `own-skill-evals`, and gaps found in Step 5 | Step 5 |
-| `harness` | `local-hooks`, `links-inside-repo`, harness config, skill-directory layout | [`harness-and-docs.md`](harness-and-docs.md#harness) |
-| `docs` | `contributing`, `ai-policy`, `pr-disclosure`, `commit-attribution`, `codeowners`, `security-policy` | [`harness-and-docs.md`](harness-and-docs.md#contributor-docs) |
+- **Fix**: every phase with a check that is `missing` or `improve`, plus `families`, which is always in it.
+- **Improve**: every other phase whose quality-pass condition below holds.
+  A check that passes says the artefact exists, not that it is good: an `AGENTS.md` can still name stale commands or cost more than it needs to.
 
-On update, name the phases whose checks are all `ok` in one line under the plan, as available for a quality pass (an `AGENTS.md` that exists may still be stale or wordy); they run only when the maintainer adds them.
-The maintainer picks the phases and their order. Read-only up to here; with `dry-run`, stop.
+| Phase | Checks it answers | Quality pass, when its checks pass | Detail |
+|---|---|---|---|
+| `adopt` | `magpie-adopted`, `project-config` | Magpie adopted (not the framework checkout): drift and version check | Step 2 |
+| `families` | always offered; on update it lists only the changes | — | [`families.md`](families.md) |
+| `instructions` | `agents-md`, `instructions-single-source` | `AGENTS.md` exists: freshness checks, then `optimize-agents-md` | [`instructions.md`](instructions.md) |
+| `skills` | `own-skills-budget`, `skills-single-source`, `own-skill-evals`, and gaps found in Step 5 | the project has its own skills: `optimize-skill` sweep and their evals | Step 5 |
+| `harness` | `local-hooks`, `links-inside-repo`, harness config, skill-directory layout | local hooks exist: settings, MCP config and CI review | [`harness-and-docs.md`](harness-and-docs.md#harness) |
+| `docs` | `contributing`, `ai-policy`, `pr-disclosure`, `commit-attribution`, `codeowners`, `security-policy` | a `CONTRIBUTING` file exists: deduplication and freshness | [`harness-and-docs.md`](harness-and-docs.md#contributor-docs) |
+
+Both lists are selected by default, on init and update alike; the maintainer drops what they do not want and picks the order.
+Read-only up to here; with `dry-run`, stop.
 
 ## Step 2 — Phase `adopt`
 

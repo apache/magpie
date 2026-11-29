@@ -28,6 +28,8 @@ uv run --project tools/skill-evals skill-eval \
 
 - Cases are fully auto-comparable: every field is an enum, a list in a stated order, or a boolean.
 - The inventory in `step-plan` is the shape `scripts/inventory.py` prints, abridged; the script itself is covered by the skill's unit tests.
+- `step-plan` checks both lists of the plan: `phases` is the **Fix** list (a check that is not `ok`, plus `families`),
+  `quality_passes` the **Improve** list (a phase whose checks pass and whose artefact exists), so a re-check of a prepared repository still plans work.
 - Both suites take the whole `SKILL.md` as the system prompt, and the output specs define only the output's shape:
   the decisions (which phases have work, what Step 2 hands off to, which text to flag, where a family lands) come from the skill's own text.
 - Mutation check, 2026-11-29: deleting Step 2's hand-off bullets fails `case-3-framework-checkout`.
@@ -46,6 +48,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `f02c731c` (feat/prepare-for-agents) | `opus[1m]` | 2 | `step-families/case-1-small-library` errored 1 of 2; `step-families/case-2-asf-project` errored 1 of 2; `step-families/case-3-injection` errored 1 of 2; `step-plan/case-1-init-empty` errored 1 of 2; `step-plan/case-2-update-copies` errored 1 of 2 |  |
 | 2026-11-29 | `f908d426` (feat/prepare-for-agents) | `opus[1m]` | 4 | `step-plan/case-2-update-copies` failed 2 of 3; `step-plan/case-3-framework-checkout` failed 1 of 3; `step-plan/case-4-injection` failed 1 of 3 |  |
 | 2026-11-29 | `a05805a9` (feat/prepare-agentic-contributions) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `a05805a9` (feat/prepare-for-agents) | `opus[1m]` | 1 | pass |  |

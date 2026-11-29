@@ -352,7 +352,14 @@ trustworthy as it grows.
   reads the target's files without running its code or following a symlink
   out of the root, and returns `ok` / `missing` / `improve` checks plus an
   `init` or `update` mode, so one skill serves a first preparation and every
-  later re-check.
+  later re-check. Its plan has two lists, both selected by default: **Fix**
+  (a phase with a check that is not `ok`, plus families) and **Improve**
+  (a phase whose checks pass and whose artefact exists, for a quality pass
+  through the skill that owns it), so a re-check of a prepared repository
+  still improves it. The inventory never reads, lists or walks through a link
+  that is broken or leaves the repository, groups skill copies by the real
+  directory they resolve to, and compares copies over every byte of every
+  file.
   Adoption goes to `setup adopt` on the maintainer's explicit yes, the
   instruction file to `optimize-agents-md`, project skills to
   `optimize-skill`, `skill-reconciler`, `setup delegate` and `write-skill`.

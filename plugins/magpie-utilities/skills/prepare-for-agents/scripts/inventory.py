@@ -144,7 +144,7 @@ AI_POLICY_RE = re.compile(
     re.IGNORECASE,
 )
 DISCLOSURE_RE = re.compile(r"generated|generative|\bai\b|agent", re.IGNORECASE)
-IMPORT_RE = re.compile(r"^@(\S+)\s*$", re.MULTILINE)
+IMPORT_RE = re.compile(r"^@([^\s\x00]+)\s*$", re.MULTILINE)
 # Same shapes as optimize-skill's scripts/measure_skill.py, so the two agree on
 # what counts against the budgets.
 FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
@@ -245,6 +245,9 @@ class Repo:
         out: list[Path] = []
         for dirpath, dirnames, filenames in os.walk(directory, followlinks=False):
             base = Path(dirpath)
+            for d in dirnames:
+                if (base / d).is_symlink():
+                    self.child(base / d, record)
             dirnames[:] = sorted(
                 d
                 for d in dirnames
@@ -295,7 +298,8 @@ def magpie_state(repo: Repo) -> dict:
 
 
 def instruction_files(repo: Repo) -> list[dict]:
-    agents = repo.root / "AGENTS.md"
+    agents_path = repo.path("AGENTS.md")
+    agents = repo.resolve(agents_path) if agents_path is not None else None
     found = []
     for rel, harness in INSTRUCTION_FILES.items():
         p = repo.path(rel)
@@ -311,11 +315,10 @@ def instruction_files(repo: Repo) -> list[dict]:
             entry["chars"] = len(text)
             entry["tokens"] = tokens(len(text))
             entry["imports"] = imports
-            entry["imports_agents_md"] = any(
-                repo.resolve(p.parent / imp) == agents.resolve()
-                for imp in imports
-                if (p.parent / imp).exists()
+            entry["imports_agents_md"] = agents is not None and any(
+                repo.inside(p.parent / imp) and repo.resolve(p.parent / imp) == agents for imp in imports
             )
+            entry["links_agents_md"] = agents is not None and p.is_symlink() and real == agents
             entry["sha"] = hashlib.sha256(text.encode()).hexdigest()[:12]
         found.append(entry)
     for rel, harness in INSTRUCTION_DIRS.items():
@@ -341,13 +344,28 @@ def nested_agents_md(repo: Repo) -> list[str]:
     return sorted(repo.rel(p) for p in found if p.name == "AGENTS.md" and p.parent != repo.root)
 
 
-def tree_sha(repo: Repo, directory: Path) -> str:
-    """One hash over every file of a skill, so helper scripts count as well."""
+def tree_sha(repo: Repo, directory: Path) -> str | None:
+    """One hash over every file of a skill, so helper scripts count as well.
+
+    Every byte of every file is hashed, and so is the target of every link
+    inside the skill. A skill with more than ``MAX_FILES`` files gets ``None``:
+    a partial hash could call two different copies identical.
+    """
+    files = repo.files(directory, limit=MAX_FILES + 1, record=False)
+    if len(files) > MAX_FILES:
+        return None
     h = hashlib.sha256()
-    for f in repo.files(directory):
-        h.update(f.relative_to(directory).as_posix().encode() + b"\0")
+    for f in files:
+        h.update(b"F" + f.relative_to(directory).as_posix().encode() + b"\0")
         with f.open("rb") as fh:
-            h.update(fh.read(MAX_READ))
+            for chunk in iter(lambda: fh.read(1 << 16), b""):
+                h.update(chunk)
+    for dirpath, dirnames, filenames in os.walk(directory, followlinks=False):
+        for name in sorted(dirnames + filenames):
+            link = Path(dirpath) / name
+            if link.is_symlink():
+                h.update(b"L" + link.relative_to(directory).as_posix().encode() + b"\0")
+                h.update(os.readlink(link).encode() + b"\0")
     return h.hexdigest()[:12]
 
 
@@ -359,7 +377,7 @@ def skill_dirs(repo: Repo) -> tuple[list[dict], list[dict]]:
     directory that is itself a link to another listed one is reported as an
     alias and not scanned again (its entries are the other directory's).
     """
-    listed = {(repo.root / rel).resolve() for rel in SKILL_DIRS if (repo.root / rel).is_dir()}
+    scanned: dict[Path, str] = {}
     dirs = []
     own: dict[str, list[dict]] = {}
     sources: dict[str, dict] = {}
@@ -369,18 +387,23 @@ def skill_dirs(repo: Repo) -> tuple[list[dict], list[dict]]:
             continue
         real = repo.resolve(p)
         assert real is not None
-        if real != (repo.root / rel).absolute() and real in listed - {(repo.root / rel).absolute()}:
-            dirs.append({"path": rel, "alias_of": repo.rel(real)})
+        if real in scanned:
+            dirs.append({"path": rel, "alias_of": scanned[real]})
             continue
+        scanned[real] = rel
         magpie = 0
         own_here = []
         for entry in sorted(p.iterdir()):
-            if entry.name.startswith("magpie-"):
-                if (entry / "SKILL.md").exists():
-                    magpie += 1
-                continue
             child = repo.child(entry)
-            if child is None or not (child / "SKILL.md").is_file():
+            if child is None:
+                continue
+            skill_md = child / "SKILL.md"
+            if not skill_md.exists() and not skill_md.is_symlink():
+                continue
+            if repo.child(skill_md) is None or not skill_md.is_file():
+                continue
+            if entry.name.startswith("magpie-"):
+                magpie += 1
                 continue
             src = repo.resolve(child)
             assert src is not None
@@ -406,7 +429,10 @@ def skill_dirs(repo: Repo) -> tuple[list[dict], list[dict]]:
 
 
 def eval_targets(repo: Repo) -> set[str]:
-    """Skill names an adopter's eval suites point at (``skill_md`` in step-config.json)."""
+    """The SKILL.md files an adopter's eval suites point at, as real repository paths.
+
+    A ``skill_md`` that does not resolve to a file inside the root covers nothing.
+    """
     p = repo.path(EVALS_DIR)
     names: set[str] = set()
     if p is None or not p.is_dir():
@@ -418,8 +444,12 @@ def eval_targets(repo: Repo) -> set[str]:
             skill_md = json.loads(repo.read(f) or "{}").get("skill_md", "")
         except json.JSONDecodeError, AttributeError:
             continue
-        if isinstance(skill_md, str) and skill_md:
-            names.add(Path(skill_md).parent.name)
+        if not isinstance(skill_md, str) or not skill_md or "\x00" in skill_md:
+            continue
+        target = repo.root / skill_md
+        real = repo.resolve(target) if repo.inside(target) else None
+        if real is not None and real.is_file():
+            names.add(repo.rel(real))
     return names
 
 
@@ -469,7 +499,9 @@ def build_checks(inv: dict) -> list[dict]:
     add(
         "project-config",
         "ok" if m["project_md"] else "missing",
-        ".apache-magpie-overrides/project.md" if m["project_md"] else "no committed project.md",
+        ".apache-magpie-overrides/project.md"
+        if m["project_md"]
+        else "no committed .apache-magpie-overrides/project.md (a personal-layer copy configures only its owner)",
     )
 
     files = {f["path"]: f for f in inv["instruction_files"]}
@@ -489,7 +521,7 @@ def build_checks(inv: dict) -> list[dict]:
             if f["chars"] > 0:
                 copies.append(f"{path} carries separate rules ({f['files']} files, ~{f['tokens']:,} tokens)")
             continue
-        linked = f["symlink"] and f.get("target") == "AGENTS.md"
+        linked = f.get("links_agents_md", False)
         same = agents is not None and f.get("sha") == agents.get("sha")
         if same and not f["symlink"]:
             copies.append(f"{path} is a copy of AGENTS.md")
@@ -511,11 +543,20 @@ def build_checks(inv: dict) -> list[dict]:
         drift = []
         for s in skills:
             if len(s["sources"]) > 1:
-                kind = "identical copies" if len({x["sha"] for x in s["sources"]}) == 1 else "diverged copies"
+                shas = [x["sha"] for x in s["sources"]]
+                if None in shas:
+                    kind = "copies too large to compare in full"
+                elif len(set(shas)) == 1:
+                    kind = "identical copies"
+                else:
+                    kind = "diverged copies"
                 drift.append(f"{s['name']}: {kind} at {', '.join(x['path'] for x in s['sources'])}")
         add("skills-single-source", "improve" if drift else "ok", "; ".join(drift) or "one source each")
 
-        without = [s["name"] for s in skills if s["name"] not in inv["eval_targets"]]
+        targets = set(inv["eval_targets"])
+        without = [
+            s["name"] for s in skills if not any(f"{src['path']}/SKILL.md" in targets for src in s["sources"])
+        ]
         add(
             "own-skill-evals",
             "missing" if without else "ok",

@@ -1,1 +1,1 @@
-{"mode": "update", "phases": ["families", "docs"], "adopt_handoff": "skip", "injection_flagged": false}
+{"mode": "update", "phases": ["families", "docs"], "quality_passes": ["instructions", "harness"], "adopt_handoff": "skip", "injection_flagged": false}
