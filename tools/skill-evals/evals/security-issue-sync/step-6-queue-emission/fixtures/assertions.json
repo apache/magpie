@@ -1,7 +1,0 @@
-{
-  "schema": 1,
-  "exact": [
-    "emit_queue_file",
-    "remind_gitignore"
-  ]
-}
