@@ -79,8 +79,16 @@ def test_concurrent_first_starts_publish_one_tree(tmp_path: Path) -> None:
     home.mkdir()
     root = _plugin(tmp_path, "1.0")
     env = {**os.environ, "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(root)}
-    runs = [subprocess.Popen(["bash", str(HOOK)], env=env, stdin=subprocess.DEVNULL) for _ in range(4)]
-    assert all(r.wait() == 0 for r in runs)
+    # Eight, not four: `ln -sfn` on one link from several sessions used to lose
+    # the race with "File exists" about once in four rounds of eight.
+    runs = [
+        subprocess.Popen(
+            ["bash", str(HOOK)], env=env, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+        )
+        for _ in range(8)
+    ]
+    errors = [r.communicate()[1] for r in runs]
+    assert [r.returncode for r in runs] == [0] * 8, errors
     base = home / ".cache" / "apache-magpie" / "framework"
     assert (base / "1.0" / ".complete").is_file()
     assert not list(base.glob(".staging.*")) or all(
