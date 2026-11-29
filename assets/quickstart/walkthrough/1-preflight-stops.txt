@@ -22,11 +22,14 @@
 
   Pre-flight
 
-  ✓ plugin installed        magpie-pr-management
   ✗ project configuration   3 required files, none found
+      project.md
+      pr-management-config.md
+      pr-management-triage-comment-templates.md
 
   Triage needs to know this project's committer team, its area-label
   prefix, and which labels mean "ready" - none of which I can infer.
 
-  Configuring now. This writes gitignored files in your clone only:
-  nothing staged, nothing committed, nobody else affected.
+  Running /magpie-setup:setup config for this skill now. It writes only
+  in this clone's git directory: nothing staged, nothing committed,
+  nobody else affected.

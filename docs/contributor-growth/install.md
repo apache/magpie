@@ -90,7 +90,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-contributor-growth:activity-sweep
 ```
 
-![An activity-sweep run: ninety days of authored PRs, reviews, issues and comments for one contributor, with a note that mailing lists and release votes are not in the total](../../assets/quickstart/families/contributor-growth/activity-sweep.svg)
+![An activity-sweep run: three months of authored PRs, reviews, issues and comments for one contributor, with a note that mailing lists and release votes are not on the card](../../assets/quickstart/families/contributor-growth/activity-sweep.svg)
 
 **Draft a nomination brief.**
 
@@ -98,7 +98,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-contributor-growth:nomination
 ```
 
-![A nomination run summarising a year of GitHub activity, naming the off-GitHub evidence it cannot see, and drafting the discussion thread without sending it](../../assets/quickstart/families/contributor-growth/nomination.svg)
+![A nomination run showing raw and discounted GitHub counts, the off-GitHub evidence the nominator fills in, and the follow-ups on offer, with nothing sent](../../assets/quickstart/families/contributor-growth/nomination.svg)
 
 **Onboard a new committer.**
 
@@ -106,4 +106,4 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-contributor-growth:committer-onboarding
 ```
 
-![A committer-onboarding run: two steps done, two waiting on a PMC chair, and the welcome announcement drafted but not sent](../../assets/quickstart/families/contributor-growth/committer-onboarding.svg)
+![A committer-onboarding run: the vote validated, the ICLA and account request done, and the remaining steps pending, each shown for confirmation before it goes out](../../assets/quickstart/families/contributor-growth/committer-onboarding.svg)

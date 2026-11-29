@@ -20,14 +20,18 @@
 
 > /magpie-security:issue-import
 
-  Scanning security@ for reports with no tracker (last 14 days)
+  Scanning security@ for threads with no tracker (last 14 days)
+  3 already tracked, 1 already answered and closed on-thread
 
-  2 threads to import, 3 already tracked, 1 already answered and closed
+  IMPORT UNLESS YOU SAY OTHERWISE
+  1  "Extractor writes outside the destination directory"
+     -> new tracker in Needs triage, receipt drafted on its thread
+  2  "Stack trace on malformed input"
+     -> new tracker in Needs triage, receipt drafted on its thread
 
-  "Extractor writes outside the destination directory"
-    -> new tracker, status Needs triage, receipt drafted to the reporter
+  NEEDS YOUR GO
+  3  automated scanner output, many unrelated findings, no PoC
+     -> "Automated scanning results" canned reply, no tracker
 
-  "Stack trace on malformed input"
-    -> new tracker, status Needs triage, receipt drafted to the reporter
-
-  Import both and draft the receipts? [Y/n]
+  Reply go to apply all three, or deviate: skip 2, 1:title <text>, cancel.
+  Every reply is a draft on its own thread. Nothing is sent.

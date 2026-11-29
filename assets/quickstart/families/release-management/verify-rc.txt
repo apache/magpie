@@ -20,15 +20,18 @@
 
 > /magpie-release-management:verify-rc 1.4.0-rc2
 
-  Pre-flight on the staged candidate
+  Staged candidate found, KEYS file fetched
 
   ✓ signatures       every artefact verifies against the KEYS file
-  ✓ checksums        sha512 matches for all 6 artefacts
+  ✓ checksums        sha512 matches for every artefact
   ✓ licence headers  Apache RAT reports no unapproved file
-  ✓ NOTICE/LICENSE   present, and NOTICE names every bundled dependency
+  ⚠ NOTICE/LICENSE   NOTICE adds one attribution since 1.3.0 - review it
   ✓ no binaries      no .pyc, no __pycache__, no jar in the source archive
-  ⚠ version strings  docs/conf.py still reads 1.3.0
+  ✓ source tree      no dangling symlink, no broken reference
+  ✓ version strings  every manifest file reads exactly 1.4.0
 
-  PASS WITH WARNINGS
+  PASS-WITH-WARNINGS
 
+  A mechanical aid, not a vote: it does not replace your own download,
+  build and test before a binding +1.
   Read-only. Nothing was posted to the planning issue.

@@ -23,26 +23,28 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 845 430"
-     width="845" height="430" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 791 482"
+     width="791" height="482" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: prepare">
   <title>prepare</title>
-  <rect width="845" height="430" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="845" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="845" height="10" fill="#2b2e31"/>
+  <rect width="791" height="482" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="791" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="791" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-release-management:prepare 1.4.0</text>
-    <text x="28" y="136" fill="#c5c8c6">  Reading the release train and the release-management config</text>
-    <text x="28" y="188" fill="#c5c8c6">  Drafted, nothing filed:</text>
-    <text x="28" y="240" fill="#c5c8c6">  Planning issue   "Release 1.4.0" - the 14-step checklist, the RM named,</text>
-    <text x="28" y="266" fill="#c5c8c6">                   the target date from the train</text>
-    <text x="28" y="292" fill="#c5c8c6">  Prep PR          version bump across 4 files, changelog assembled from</text>
-    <text x="28" y="318" fill="#c5c8c6">                   the merged PRs since 1.3.0</text>
-    <text x="28" y="370" fill="#c5c8c6">  Review both, then say the word. The agent never marks a PR ready and</text>
-    <text x="28" y="396" fill="#c5c8c6">  never merges one.</text>
+    <text x="28" y="136" fill="#c5c8c6">  Train 1.x from release-trains.md, previous tag 1.3.0</text>
+    <text x="28" y="162" fill="#c5c8c6">  Merged PRs since 1.3.0, numbered and grouped by label</text>
+    <text x="28" y="214" fill="#d8a657">  PLANNING ISSUE DRAFT</text>
+    <text x="28" y="240" fill="#c5c8c6">    "Release Widget 1.4.0"   label release-planning</text>
+    <text x="28" y="266" fill="#c5c8c6">    version, train, base branch, previous tag, the merged PRs,</text>
+    <text x="28" y="292" fill="#c5c8c6">    the lifecycle checklist, the artefact and timestamp sections</text>
+    <text x="28" y="344" fill="#c5c8c6">  Create it on the upstream repo? [y/N]</text>
+    <text x="28" y="396" fill="#c5c8c6">  Next: prepare prep 1.4.0 drafts the version-bump and changelog PR.</text>
+    <text x="28" y="422" fill="#c5c8c6">  Every PR starts as a draft. The agent never marks one ready, never</text>
+    <text x="28" y="448" fill="#c5c8c6">  merges one, and never closes the planning issue.</text>
   </g>
 </svg>

@@ -22,13 +22,15 @@
 
   What should the skill do?  Sweep stale release branches
 
-  Drafting against the framework's conventions
+  Three real invocations first: what you will say, what it does, and
+  what it changes once you confirm.
 
-  ✓ frontmatter      name, description, family, mode, status
-  ✓ pre-flight       the shared block every skill runs first
-  ✓ hard rules       read-only by default; every state change confirmed
-  ⚠ eval suite       none yet - a skill without one is unverifiable
+  Scaffolded plugins/magpie-release-management/skills/branch-sweep/
 
-  Wrote the draft to skills/release-branch-sweep/SKILL.md.
+  ✓ frontmatter      name, family, description, capability, license
+  ✓ state changes    every deletion is a proposal you confirm
+  ✓ outside content  none read - the body says so
+  ✓ validator        frontmatter, placeholders, SPDX header, links
+  ⚠ optimize-skill   the description is over its always-on budget
 
-  Next: the eval suite. It is the part that stops a rewrite breaking it.
+  The description is paid for in every session. Trim it before it ships.

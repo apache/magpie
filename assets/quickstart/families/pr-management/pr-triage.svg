@@ -23,28 +23,28 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 802 456"
-     width="802" height="456" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 834 534"
+     width="834" height="534" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: pr-triage">
   <title>pr-triage</title>
-  <rect width="802" height="456" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="802" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="802" height="10" fill="#2b2e31"/>
+  <rect width="834" height="534" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="834" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="834" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-pr-management:pr-triage</text>
-    <text x="28" y="136" fill="#c5c8c6">  38 open PRs, 12 untriaged</text>
-    <text x="28" y="188" fill="#c5c8c6">  #1421  first-time contributor, CI green, no reviewer</text>
-    <text x="28" y="214" fill="#c5c8c6">         -&gt; mark ready for maintainer review</text>
-    <text x="28" y="240" fill="#c5c8c6">  #1388  draft for 3 weeks, no commits since</text>
-    <text x="28" y="266" fill="#c5c8c6">         -&gt; comment asking whether it is still active</text>
-    <text x="28" y="292" fill="#c5c8c6">  #1402  branch 200 commits behind, conflicts</text>
-    <text x="28" y="318" fill="#c5c8c6">         -&gt; ask the author to rebase</text>
-    <text x="28" y="344" fill="#c5c8c6">  #1377  bot-authored dependency bump, CI green</text>
-    <text x="28" y="370" fill="#c5c8c6">         -&gt; promote out of draft</text>
-    <text x="28" y="422" fill="#c5c8c6">  Each action needs your confirmation. Walk them one at a time? [Y/n]</text>
+    <text x="28" y="136" fill="#c5c8c6">  38 open PRs fetched in one sweep, 31 already triaged or in grace</text>
+    <text x="28" y="188" fill="#c5c8c6">  Group 1 of 3  -  passing -&gt; mark-ready  -  2 PRs</text>
+    <text x="28" y="214" fill="#c5c8c6">    #1421  Fix retry on an empty response   @lena-k   CI✓  +12/-3</text>
+    <text x="28" y="240" fill="#c5c8c6">    #1430  Document the cache flag          @omar-t   CI✓  +40/-0</text>
+    <text x="28" y="292" fill="#c5c8c6">  Suggested: add the ready-for-maintainer-review label to both.</text>
+    <text x="28" y="344" fill="#c5c8c6">  [A]ll  [E]ach  [P]NN pull one out  [O]verride  [S]kip  [Q]uit</text>
+    <text x="28" y="396" fill="#c5c8c6">  Still to come</text>
+    <text x="28" y="422" fill="#c5c8c6">    merge conflict  -&gt; draft, with a note on how to rebase locally</text>
+    <text x="28" y="448" fill="#c5c8c6">    bot-authored draft, CI green  -&gt; promote to ready for review</text>
+    <text x="28" y="500" fill="#c5c8c6">  Nothing changes until you pick a key. Code review is a separate skill.</text>
   </g>
 </svg>

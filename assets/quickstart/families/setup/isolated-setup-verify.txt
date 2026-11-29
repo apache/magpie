@@ -20,15 +20,17 @@
 
 > /magpie-setup:isolated-setup-verify
 
-  Checking the secure-agent setup
+  Running the checker, then the live probes
 
-  ✓ settings wiring      sandbox, permissions and clean-env layers present
-  ✓ bubblewrap           installed, version recorded in the pin file
-  ✓ socat                installed
-  ✓ agent socket         reachable from inside the sandbox
-  ⚠ docker socket        not exposed - container work will fail in-session
+  ✓ settings      sandbox on, agent-guard hook wired, claude-iso sourced
+  ✓ pinned tools  claude-code at or above the floor
+  ✓ denials       credential files unreadable, env clean, curl denied
+  ✓ project root  in this worktree's sandbox allowlists
+  ✓ gh            runs outside the sandbox, as a bare command only
+  ✓ uv and prek   host-only cache and homes
+  ⚠ containers    podman installed, no container gateway wired
+    n/a           vetted-ops, eval harness, roborev
 
-  One warning. Entry 4 of the troubleshooting guide has the settings.json
-  change that exposes the runtime socket, if you need it.
+  One warning. Install step L wires the gateway, if you need containers.
 
   Nothing was modified: this check is read-only.
