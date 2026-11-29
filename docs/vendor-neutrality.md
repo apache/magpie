@@ -611,8 +611,8 @@ generated block below.
 
 | Skill neutrality | Count |
 |---|---|
-| capability-pure (names no backend) | 32 |
-| portable (named backends are swappable) | 54 |
+| capability-pure (names no backend) | 31 |
+| portable (named backends are swappable) | 55 |
 | vendor-coupled (sole-backend dependency) | 0 |
 
 Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 70.
