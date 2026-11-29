@@ -259,6 +259,45 @@ the guard wired in front of every shell command.
 After the tag comes the project, branch, model, and the branch's PR once it has
 one — so several sessions across worktrees stay apart.
 
+#### Pros and cons, in short
+
+| | Pro | Con |
+|---|---|---|
+| **Sandbox** | A wrong or hijacked command cannot read `~/.ssh`, your other projects or your cloud credentials, and cannot send data to a host you did not allow. | Some legitimate steps fail until they are allowlisted: an SSH push, a socket, a path outside the project. [`isolated-setup-doctor`](setup/sandbox-troubleshooting.md) names the fix. |
+| **Action guard** | Stops allowed-but-unwanted actions, such as a public comment, a push to `main` or an AI co-author trailer, before they run. | It is a pattern list, so it catches known shapes, not every mistake. You still read what you approve. |
+| **Clean environment** | Tokens in your shell environment never reach the agent. | Tools that expect an env-var token need the vetted path or a home-dir credential instead. |
+
+The cost is a one-time setup and the odd allowlist entry.
+Running without it puts every credential and every file on the machine within the agent's reach.
+
+#### Choosing how much it asks
+
+The sandbox decides what a command *can* reach.
+The permission mode decides whether you are *asked* first.
+From most to least prompting:
+
+| Mode | What happens | Use it when |
+|---|---|---|
+| **Sandbox, regular permissions** (`[sandbox]`) | Every command not already allowlisted asks first. | You are new to Magpie or to a skill, or working on a security tracker. Watch for prompt fatigue: approving without reading is worse than a narrower allowlist. |
+| **Sandbox, auto-allow** (`[sandbox-auto]`, `autoAllowBashIfSandboxed`) | Commands that stay inside the sandbox run without asking. Anything that needs to leave it falls back to a prompt. `deny` rules still block, a specific `ask` rule such as `Bash(gh pr comment *)` still prompts (a bare `Bash` ask rule does not), and the guard hook still runs before any prompt. | **The recommended day-to-day mode.** The sandbox bounds the blast radius, so skipping the prompt costs little. |
+| **Auto mode** (Claude Code's classifier-reviewed permission mode) | A model reviews each action and blocks the risky-looking ones instead of asking you. | Long unattended runs, **only on top of the sandbox**. The classifier is a judgement, not a boundary, so keep the sandbox under it. |
+
+**Do not skip permissions — strongly discouraged.**
+The `dangerously…` switches are not a faster auto-allow; they remove gates this step installs:
+
+- `--dangerously-skip-permissions` (`bypassPermissions` mode), Copilot's `--yolo` / `--allow-all`:
+  everything not explicitly listed as `ask` or `deny` runs at once, including file writes, protected paths and MCP tools such as a mail or Slack connector.
+  The lists only match the command as written, so the same `gh pr comment` run through a script or a different spelling gets no prompt.
+- Codex's `--dangerously-bypass-approvals-and-sandbox`, and a per-call `dangerouslyDisableSandbox: true`:
+  the sandbox goes too, and the command can read your keys and every other project.
+
+Magpie's skills read text from strangers (issues, PRs, mail, security reports),
+so with these switches on, one prompt injection is enough to act in your name.
+Set `"permissions": { "disableBypassPermissionsMode": "disable" }` in `~/.claude/settings.json` so the mode cannot be switched on by accident.
+When the sandbox blocks a step you need, fix it with an allowlist entry or a [vetted operation](../tools/vetted-ops/README.md), not with a bypass.
+The one place the framework uses a skip flag is the headless [spec loop](spec-driven-development.md#security-and-unattended-agent-loops),
+which runs inside the sandbox wrapper with no write credentials; that is a contained batch job, not a way to run skills.
+
 Confirm the install with `/magpie-setup:isolated-setup-verify` — *check my
 agent isolation* — which reports ✓/✗/⚠ for every piece.
 
