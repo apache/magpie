@@ -377,6 +377,161 @@ def test_step2_asf_podling_canned_body_gets_the_placeholder_and_warning() -> Non
     ]
 
 
+@pytest.mark.parametrize(
+    ("canned_body", "expected_body"),
+    [
+        (
+            "Send this from your @apache.org address.\n\nApache Airflow is out.\n-- \nAlice",
+            "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
+            "<incubation disclaimer>\n\n-- \nAlice",
+        ),
+        (
+            "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n-- \r\nAlice",
+            "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n\r\n"
+            "<incubation disclaimer>\r\n\r\n-- \r\nAlice",
+        ),
+        (
+            "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n-- \nAlice",
+            "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
+            "<incubation disclaimer>\n\n-- \nAlice",
+        ),
+        (
+            "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n\r\n-- \r\nAlice",
+            "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n\r\n"
+            "<incubation disclaimer>\r\n\r\n-- \r\nAlice",
+        ),
+        (
+            "Send this from your @apache.org address.\n-- \nFirst\n-- \nSecond",
+            "Send this from your @apache.org address.\n\n<incubation disclaimer>\n\n-- \nFirst\n-- \nSecond",
+        ),
+        (
+            "-- \nAlice\nSend this from your @apache.org address.",
+            "<incubation disclaimer>\n\n-- \nAlice\nSend this from your @apache.org address.",
+        ),
+        (
+            "Send this from your @apache.org address.\n\nApache Airflow is out.\n-- ",
+            "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
+            "<incubation disclaimer>\n\n-- ",
+        ),
+        (
+            "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n-- ",
+            "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n\r\n"
+            "<incubation disclaimer>\r\n\r\n-- ",
+        ),
+    ],
+)
+def test_step2_announce_list_inserts_disclaimer_before_first_signature_delimiter(
+    canned_body: str, expected_body: str
+) -> None:
+    out = render.step2(
+        announce(organization="ASF", config={"project_stage": "incubating"}),
+        download_page=DOWNLOAD,
+        changelog_url=CHANGELOG,
+        canned_body=canned_body,
+    )
+    assert out["body"] == expected_body
+    assert out["warnings"] == [render.INCUBATION_DISCLAIMER_WARNING]
+
+
+@pytest.mark.parametrize("lookalike", ["--", "--- ", "-- x"])
+def test_step2_announce_list_does_not_treat_signature_lookalikes_as_delimiters(lookalike: str) -> None:
+    canned = f"Send this from your @apache.org address.\n\nApache Airflow is out.\n{lookalike}\nAlice"
+    out = render.step2(
+        announce(organization="ASF", config={"project_stage": "incubating"}),
+        download_page=DOWNLOAD,
+        changelog_url=CHANGELOG,
+        canned_body=canned,
+    )
+    assert out["body"] == f"{canned}\n\n<incubation disclaimer>"
+
+
+@pytest.mark.parametrize(
+    ("canned_body", "skip_reason", "expected_body"),
+    [
+        (
+            "Send this from your @apache.org address.\n\nApache Airflow is out.\n-- \nAlice",
+            "mirrors are ready",
+            "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
+            "<incubation disclaimer>\n\n-- \nAlice\n\n[SKIP-PROMOTE-WAIT: promote-wait gate overridden; "
+            "the RM\naccepted this with the reason: mirrors are ready.]",
+        ),
+        (
+            "Send this from your @apache.org address.\n\nSkip reason: mirrors are ready.\n-- \nAlice",
+            "mirrors are ready",
+            "Send this from your @apache.org address.\n\nSkip reason: mirrors are ready.\n\n"
+            "<incubation disclaimer>\n\n-- \nAlice",
+        ),
+    ],
+)
+def test_step2_announce_list_signature_insertion_preserves_skip_reason_position(
+    canned_body: str, skip_reason: str, expected_body: str
+) -> None:
+    out = render.step2(
+        announce(organization="ASF", config={"project_stage": "incubating"}),
+        download_page=DOWNLOAD,
+        changelog_url=CHANGELOG,
+        skip_reason=skip_reason,
+        canned_body=canned_body,
+    )
+    assert out["body"] == expected_body
+    assert skip_reason in out["body"]
+
+
+def test_step2_existing_placeholder_below_signature_stays_put_with_position_warning() -> None:
+    canned = (
+        "Send this from your @apache.org address.\n\nApache Airflow is out.\n-- \nAlice\n\n"
+        "<incubation disclaimer>"
+    )
+    out = render.step2(
+        announce(organization="ASF", config={"project_stage": "incubating"}),
+        download_page=DOWNLOAD,
+        changelog_url=CHANGELOG,
+        canned_body=canned,
+    )
+    assert out["body"] == canned
+    assert out["warnings"] == [render.INCUBATION_DISCLAIMER_WARNING]
+    assert "check where the placeholder sits" in out["warnings"][0]
+
+
+def test_step2_non_announce_backend_keeps_signature_before_inserted_placeholder() -> None:
+    canned = "Apache Airflow is out.\n-- \nAlice"
+    out = render.step2(
+        announce(
+            backend="github-release-notes",
+            organization="ASF",
+            config={"project_stage": "incubating"},
+        ),
+        download_page=DOWNLOAD,
+        changelog_url=CHANGELOG,
+        canned_body=canned,
+    )
+    assert out["body"] == f"{canned}\n\n<incubation disclaimer>"
+
+
+def test_step2_non_podling_canned_body_keeps_trailing_signature_strip_behavior() -> None:
+    canned = "Send this from your @apache.org address.\n\nApache Airflow is out.\n-- "
+    out = render.step2(
+        announce(),
+        download_page=DOWNLOAD,
+        changelog_url=CHANGELOG,
+        canned_body=canned,
+    )
+    assert out["body"] == canned.strip()
+
+
+def test_step2_podling_trailing_signature_ignores_whitespace_only_lines() -> None:
+    canned = "Send this from your @apache.org address.\n\nApache Airflow is out.\n-- \n  \t\n"
+    out = render.step2(
+        announce(organization="ASF", config={"project_stage": "incubating"}),
+        download_page=DOWNLOAD,
+        changelog_url=CHANGELOG,
+        canned_body=canned,
+    )
+    assert out["body"] == (
+        "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n<incubation disclaimer>\n\n-- "
+    )
+
+
 def test_step2_asf_podling_canned_body_with_noncanonical_skip_note_appends_placeholder() -> None:
     reason = "mirrors are ready"
     canned = f"Send this from your @apache.org address.\n\nSkip reason: {reason}."

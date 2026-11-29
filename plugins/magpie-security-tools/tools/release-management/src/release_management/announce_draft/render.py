@@ -57,6 +57,7 @@ INCUBATION_DISCLAIMER_TEXT_WARNING = (
     "older release passes"
 )
 BACKENDS = ("announce-list", "github-release-notes", "site-post", "discord-channel")
+SIGNATURE_DELIMITER = re.compile(r"(?m)^-- (?=\r?$)")
 NON_ASF_BACKEND_UNSET = (
     "release_announce_backend is unset: announce-list is the default for ASF projects only, and this project is "
     "not one — set release_announce_backend in release-management-config.md to {choices}"
@@ -199,7 +200,22 @@ def _with_incubation_disclaimer(a: Announce, body: str, *, podling: bool, skip_r
             return body
     if not has_placeholder:
         suffix = f"\n\n{_skip_line(skip_reason)}" if skip_reason else ""
-        if suffix and body.endswith(suffix):
+        signature = SIGNATURE_DELIMITER.search(body) if a.backend == "announce-list" else None
+        if signature:
+            before = body[: signature.start()]
+            after_delimiter = signature.end()
+            newline = (
+                "\r\n"
+                if body.startswith("\r\n", after_delimiter)
+                or (after_delimiter == len(body) and before.endswith("\r\n"))
+                else "\n"
+            )
+            before = before.rstrip("\r\n")
+            spacer = newline * 2 if before else ""
+            body = (
+                before + spacer + INCUBATION_DISCLAIMER_PLACEHOLDER + newline * 2 + body[signature.start() :]
+            )
+        elif suffix and body.endswith(suffix):
             body = body[: -len(suffix)] + f"\n\n{INCUBATION_DISCLAIMER_PLACEHOLDER}" + suffix
         else:
             body += f"\n\n{INCUBATION_DISCLAIMER_PLACEHOLDER}"
@@ -343,7 +359,7 @@ def step2(
     if canned_body:
         announce_list = str(a.meta.get("announce_list") or "<announce_list>")
         cc = ", ".join(str(c) for c in a.meta.get("announce_cc_lists") or [])
-        body = a.sub(
+        substituted_body = a.sub(
             canned_body,
             {
                 "<announce_list>": announce_list,
@@ -359,7 +375,14 @@ def step2(
                 "<dev-list>": dev_list or "<dev-list>",
                 "<users-list>": users_list or "<users-list>",
             },
-        ).strip()
+        )
+        last_nonblank_line = next(
+            (line for line in reversed(substituted_body.splitlines()) if line.strip()), ""
+        )
+        trailing_signature = podling and backend == "announce-list" and last_nonblank_line == "-- "
+        body = substituted_body.strip()
+        if trailing_signature:
+            body += " "
         if backend == "announce-list" and not SENDER_REMINDER.search(body):
             body = REMINDER.format(announce_list=announce_list) + "\n\n" + body
             reminder_added = True
