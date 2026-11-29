@@ -881,8 +881,8 @@ Separate GitHub workflows:
   so the Actions UI nests their jobs under one run, and their checks
   are named `<caller job> / <job>`: the required ones are
   `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
-- **`pre-commit.yml`** — runs prek in CI as three parallel jobs
-  (the hooks, the workspace type check, and the link and Claude Code
+- **`pre-commit.yml`** — runs prek in CI as two parallel jobs
+  (the hooks; and the workspace type check with the link and Claude Code
   mod checks), gathered by its `prek-ok` job.
   Each runs in two shapes. On a pull
   request the hooks are scoped to the PR's own diff (`--from-ref` /
