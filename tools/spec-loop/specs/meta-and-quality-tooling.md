@@ -469,10 +469,10 @@ trustworthy as it grows.
   `codeql.yml` keeps its own weekly schedule, and its `codeql-ok` gate passes
   only when every selected analysis succeeded or the language selection was
   confirmed empty.
-- **The `prek-ok` gate gathers three parallel jobs.**
-  `pre-commit.yml` runs the hooks, the workspace type check, and lychee plus
-  the Claude Code mod and floor checks as separate jobs, and its `prek-ok` job
-  passes only when all three succeed.
+- **The `prek-ok` gate gathers two parallel jobs.**
+  `pre-commit.yml` runs the hooks in one job, and the workspace type check,
+  lychee and the Claude Code mod and floor checks in the other, and its
+  `prek-ok` job passes only when both succeed.
   The jobs share one uv cache and one prek hook-env cache, and only the hooks
   job saves them, after building every hook's environment, so parallel jobs
   never race to save the same key.
