@@ -32,6 +32,7 @@ import {
   processTriageCommand,
   renderTriageProgressBandComponent,
 } from './triage-progress-band.js';
+import type { TriageCommandOutcome } from './triage-progress-band.js';
 
 export interface CuratedFindingsPayload {
   schema_version: 1;
@@ -202,6 +203,33 @@ export async function setTriageProgressState(
 ): Promise<void> {
   try {
     await update($, triageProgressState, () => state);
+    try {
+      $.ui.invalidate('ui.render');
+    } catch {
+      // Invalidation optional in headless contexts
+    }
+  } catch {
+    // Fail-open
+  }
+}
+
+/**
+ * Applies a reducer to the band's state as it is now, in one update.
+ *
+ * The reducer runs on the value the atom holds at that moment, so a command
+ * that started before another one finished still counts its own effect: two
+ * label writes in flight add up, instead of the later one overwriting the
+ * earlier with a state read before either ran.
+ */
+export async function updateTriageProgressState(
+  $: any,
+  reduce: (current: TriageProgressState | null) => TriageProgressState | null | undefined
+): Promise<void> {
+  try {
+    await update($, triageProgressState, (current: TriageProgressState | null) => {
+      const next = reduce(current ?? null);
+      return next === undefined ? (current ?? null) : next;
+    });
     try {
       $.ui.invalidate('ui.render');
     } catch {
@@ -1694,9 +1722,12 @@ export function findMatchingExistingFinding(
  * Intercepts pr-management code-review disposition command executions,
  * reads the findings file from disk via $.fs.read, parses the findings,
  * and hydrates reviewFindingsState so the interactive pane mounts live findings.
- * Always delegates to next(e) to ensure tool execution proceeds normally.
+ * Delegates to next(e) to ensure tool execution proceeds normally, and the
+ * triage band is written from what that execution returned — not from the
+ * command text, which cannot say whether the write was refused.
  */
 export async function handleBashToolCall($: any, e: any, next: any): Promise<any> {
+  let recordTriage: TriageRecorder | null = null;
   if (e && typeof e.command === 'string') {
     try {
       const command = e.command;
@@ -1844,29 +1875,81 @@ export async function handleBashToolCall($: any, e: any, next: any): Promise<any
       }
 
       try {
+        // Read here only to decide whether this command starts a new sweep.
+        // The counts themselves are applied to whatever the state holds when
+        // the command returns, so two writes in flight cannot overwrite each
+        // other with a state read before either one ran.
         const currentTriage = await getTriageProgressState($);
-        let triageToProcess = currentTriage;
         if (currentTriage && (currentTriage.status === 'completed' || currentTriage.remaining === 0)) {
-          const isTriageFollowup = /\bgh\s+pr\s+(?:view|edit|close|comment|checkout)\b/i.test(command);
+          // A finished sweep stays on screen for the actions that belong to it:
+          // the last PR of a close group is closed first and labelled second,
+          // and that label write is still this sweep's. The vetted operation is
+          // in the list because the triage actions write labels through it.
+          const isTriageFollowup =
+            /\bgh\s+pr\s+(?:view|edit|close|comment|checkout)\b/i.test(command) ||
+            /\bvetted-op\b[\s\S]*\bpr-add-label\b/i.test(command);
           if (!isTriageFollowup) {
             await setTriageProgressState($, null);
-            triageToProcess = null;
           }
         }
-        const updatedTriage = processTriageCommand(command, triageToProcess);
-        if (updatedTriage !== undefined) {
-          await setTriageProgressState($, updatedTriage);
-        }
+        // Counted once the command has run: the label a policy refuses (exit
+        // `5`) or a write that fails must not move the band. The reducer reads
+        // the state at apply time, so a parallel command's count survives.
+        recordTriage = (outcome) => (current) => processTriageCommand(command, current, outcome);
       } catch {
-        // Safe no-op
+        recordTriage = null;
       }
     } catch {
       // Safe no-op on any parsing or I/O failure (fail-open)
     }
   }
 
-  if (typeof next === 'function') {
-    return next(e);
+  if (typeof next !== 'function') return undefined;
+
+  let result: any;
+  try {
+    result = await next(e);
+  } catch (err) {
+    await applyTriageOutcome($, recordTriage, { ok: false });
+    throw err;
+  }
+  await applyTriageOutcome($, recordTriage, triageCommandOutcome(result));
+  return result;
+}
+
+/** What one observed command does to the band, applied to the state as it is then. */
+type TriageReducer = (
+  current: TriageProgressState | null
+) => TriageProgressState | null | undefined;
+
+/** Builds that reducer from the outcome the harness reported. */
+type TriageRecorder = (outcome: TriageCommandOutcome) => TriageReducer;
+
+/** The outcome of a Bash tool call, in the shapes harnesses report it. */
+export function triageCommandOutcome(result: any): TriageCommandOutcome {
+  const res = result && typeof result === 'object' ? result : null;
+  const inner = res?.result && typeof res.result === 'object' ? res.result : null;
+  const exitCode =
+    typeof inner?.exitCode === 'number'
+      ? inner.exitCode
+      : typeof res?.exitCode === 'number'
+        ? res.exitCode
+        : undefined;
+  const isError = Boolean(inner?.isError || res?.isError);
+  return exitCode === undefined ? { ok: !isError } : { ok: !isError && exitCode === 0, exitCode };
+}
+
+/** Writes the band, if the command was one the band observes. Never throws. */
+async function applyTriageOutcome(
+  $: any,
+  record: TriageRecorder | null,
+  outcome: TriageCommandOutcome
+): Promise<void> {
+  if (!record) return;
+  try {
+    await updateTriageProgressState($, record(outcome));
+  } catch {
+    // Safe no-op
   }
 }
 
