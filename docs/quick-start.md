@@ -147,7 +147,7 @@ command for that family and a few things to try once it is in:
 
 **Check what landed** with `/plugin` → *Installed*, filtered to `magpie`:
 
-![The Claude Code /plugin Installed tab filtered to magpie: eleven plugins from the apache-magpie marketplace, each marked enabled, with its skill count and how many times its skills have been used](../assets/installed-plugins.png)
+![The Claude Code /plugin Installed tab filtered to magpie: the baseline four, magpie-security-tools and one family from the apache-magpie marketplace, each marked enabled, with how many times its skills have been used](../assets/quickstart/installed-plugins.svg)
 
 Every row names the marketplace it came from, whether it is enabled, and how
 many of its skills you have actually used — which is the honest way to decide
