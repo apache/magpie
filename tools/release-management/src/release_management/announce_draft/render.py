@@ -193,9 +193,10 @@ def _with_incubation_disclaimer(a: Announce, body: str, *, podling: bool, skip_r
     normalized = " ".join(body.split()).casefold()
     has_disclaimer = all(phrase in normalized for phrase in INCUBATION_DISCLAIMER_CORE)
     has_placeholder = INCUBATION_DISCLAIMER_PLACEHOLDER in body
-    if has_disclaimer and not has_placeholder:
+    if has_disclaimer:
         a.warnings.append(INCUBATION_DISCLAIMER_TEXT_WARNING)
-        return body
+        if not has_placeholder:
+            return body
     if not has_placeholder:
         suffix = f"\n\n{_skip_line(skip_reason)}" if skip_reason else ""
         if suffix and body.endswith(suffix):

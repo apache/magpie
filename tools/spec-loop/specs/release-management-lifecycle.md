@@ -91,8 +91,9 @@ code lands.
   the `[ANNOUNCE]` body and proposes the site-bump PR for a promoted
   release (Step 11), enforcing the one-hour promote-wait gate,
   `@apache.org` address reminder, Download Page link constraint,
-  incubation-disclaimer check for ASF podlings (placeholder or a warning to check
-  the final text against this release's disclaimer file and confirm published visibility), and
+  incubation-disclaimer check for ASF podlings (always warns; adds the placeholder when neither
+  wording nor the placeholder is present; matched wording also asks the release manager to check
+  against this release's disclaimer file and confirm published visibility), and
   no-send / no-auto-merge boundaries; `release-verify-rc` (`mode: Triage`)
   runs read-only RC pre-flight (signatures, checksums, RAT headers,
   NOTICE/LICENSE, prohibited binaries, published-JVM-artefact

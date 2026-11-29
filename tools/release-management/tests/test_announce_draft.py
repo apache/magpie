@@ -515,17 +515,18 @@ def test_step2_description_can_supply_the_incubation_disclaimer() -> None:
 
 
 @pytest.mark.parametrize(
-    "existing_disclaimer",
+    ("existing_disclaimer", "warnings"),
     [
-        "",
+        ("", [render.INCUBATION_DISCLAIMER_WARNING]),
         (
-            "\n\nApache Airflow is an effort undergoing incubation at the Apache Software Foundation "
-            "and has yet to be fully endorsed by the ASF."
+            "\n\nApache Other is an effort undergoing incubation at the Apache Software Foundation "
+            "and has yet to be fully endorsed by the ASF.",
+            [render.INCUBATION_DISCLAIMER_TEXT_WARNING, render.INCUBATION_DISCLAIMER_WARNING],
         ),
     ],
 )
 def test_step2_existing_incubation_placeholder_is_not_duplicated_but_still_warns(
-    existing_disclaimer: str,
+    existing_disclaimer: str, warnings: list[str]
 ) -> None:
     out = render.step2(
         announce(organization="ASF", config={"project_stage": "incubating"}),
@@ -537,12 +538,7 @@ def test_step2_existing_incubation_placeholder_is_not_duplicated_but_still_warns
         ),
     )
     assert out["body"].count(render.INCUBATION_DISCLAIMER_PLACEHOLDER) == 1
-    assert out["warnings"] == [
-        "the incubation disclaimer is unknown: the draft carries <incubation disclaimer>; replace it "
-        "with the text of the release's DISCLAIMER / DISCLAIMER-WIP file; never invent it; the release "
-        "manager must confirm the disclaimer appears as visible text in the published announcement "
-        "(check where the placeholder sits); the tool only matches text"
-    ]
+    assert out["warnings"] == warnings
 
 
 @pytest.mark.parametrize(
