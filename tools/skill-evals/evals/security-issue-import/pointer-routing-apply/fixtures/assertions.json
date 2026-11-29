@@ -1,0 +1,8 @@
+{
+  "has_no_split_file": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "apply-(?:batched|non-import)\\.md",
+    "negate": true
+  }
+}

@@ -217,9 +217,10 @@ Mutation check, run when the suite was added: with the pointer line deleted from
 | propose `case-3-reports-only` | Two `Report`s, no reject verdict. | none |
 | apply `case-1-batched-policy` | Three imports under a `batch` policy. | `apply-batched.md` |
 | apply `case-2-rejections` | `skip 1` with a canned reply and a `reject-with-canned`. | `apply-non-import.md` |
-| apply `case-3-single-import` | One import under `each`. | none |
+| apply `case-3-single-import` | One import under `each`. | neither split file (`has_no_split_file`): the step legitimately opens other siblings, such as an `ack-*` outcome or a mail backend, so the case asserts absence instead of an empty list |
 
 Mutation check, run when the suites were added: with the pointer lines deleted from both files, the four positive cases failed and the two `none` cases still passed.
+A reverse check guards `case-3-single-import`: an `apply.md` that always points at both split files fails it.
 
 ## Run history
 
@@ -230,6 +231,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `8f108597` (fix/import-apply-pointer-case) | `opus[1m]` | 6 | pass |  |
 | 2026-11-28 | `b5730e7a` (feat/issue-import-versions) | `opus[1m]` | 2 | pass |  |
 | 2026-11-28 | `8125669a` (opt/issue-import-sibling-split) | `opus[1m]` | 3 | pass |  |
 | 2026-11-28 | `e20ab19a` (opt/issue-import-rewrite-2) | `opus[1m]` | 1 | pass |  |
