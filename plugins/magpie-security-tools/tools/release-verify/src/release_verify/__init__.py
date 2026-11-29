@@ -807,7 +807,7 @@ def extract_version(path: Path, regex: str | None = None) -> tuple[str | None, s
 def _is_outside_tree(path: Path, tree: Path) -> bool:
     try:
         resolved_path, resolved_tree = path.resolve(), tree.resolve()
-    except (OSError, RuntimeError):
+    except OSError, RuntimeError:
         return False
     if resolved_path.is_relative_to(resolved_tree):
         return False
