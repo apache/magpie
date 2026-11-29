@@ -84,7 +84,7 @@ Magpie makes isolation part of the default setup, not a later hardening pass:
 - **The agent cannot reach what it should not.** A clean environment strips your tokens, and an OS sandbox keeps commands away from `~/.ssh`, your other projects and any network host you did not allow.
 - **Nothing public happens without you.** The action guard blocks known-bad commands, and every skill drafts a comment, review or mail and waits for your yes.
 - **Pick sandbox auto-allow (`[sandbox-auto]`) day to day.** Commands inside the sandbox run unasked; anything leaving it still asks.
-- **Never skip permissions.** `--dangerously-skip-permissions`, `--yolo` and their kin wave through everything your rules do not name; Magpie shows a red `PERMISSIONS SKIPPED` warning while they are on.
+- **Never skip permissions.** `--dangerously-skip-permissions`, `--yolo` and their kin wave through everything your rules do not name; Magpie prints a `PERMISSIONS SKIPPED` warning on every prompt while they are on.
 
 The cost is a one-time setup ([Step 3](#step-3--isolate--guard)) and the odd allowlist entry.
 **[Security for your setup](quick-start/security.md)** is the full chapter: what each layer stops and does not stop, the pros and cons, the permission modes, and how to read your posture.
@@ -316,7 +316,7 @@ The full comparison is in [Choosing how much it asks](quick-start/security.md#ch
 Magpie reads text from strangers, so one prompt injection is then enough to act in your name.
 Set `"permissions": { "disableBypassPermissionsMode": "disable" }` in `~/.claude/settings.json`,
 and fix a blocked step with an allowlist entry or a [vetted operation](../tools/vetted-ops/README.md), never a bypass.
-While permissions are skipped, Magpie shows a red `PERMISSIONS SKIPPED` warning above the prompt and in the footer
+While permissions are skipped, Magpie prints a `PERMISSIONS SKIPPED` message at session start and on every prompt, and the footer leads with it
 ([what each switch removes](quick-start/security.md#never-skip-permissions)).
 
 Confirm the install with `/magpie-setup:isolated-setup-verify` — *check my

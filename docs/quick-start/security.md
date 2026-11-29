@@ -86,9 +86,11 @@ so with these switches on, one prompt injection is enough to act in your name.
   which runs inside the sandbox wrapper with no write credentials; that is a contained batch job, not a way to run skills.
 
 **Magpie tells you when permissions are skipped.**
-In Claude Code, the `magpie-setup` plugin draws a red warning above the prompt for as long as the session runs in `bypassPermissions`, and toasts whenever a command asks to leave the sandbox.
-Where its mods do not load, the status line shows a white-on-red `!!! PERMISSIONS SKIPPED !!!` ahead of the sandbox tag, when the session was started with the flag or your settings default to the mode.
-Both only warn; neither decides anything.
+In Claude Code, the `magpie-setup` plugin prints a `!!! PERMISSIONS SKIPPED` message when the session starts and on every prompt for as long as the session runs in `bypassPermissions`.
+It comes from a plain settings hook, so it works whether or not mods load.
+Where its mods load, the plugin also draws a red warning above the prompt when your settings start every session in that mode (`permissions.defaultMode`), and a toast whenever a command asks to leave the sandbox.
+The status line shows a white-on-red `!!! PERMISSIONS SKIPPED !!!` ahead of the sandbox tag when the session was started with the flag or your settings default to the mode.
+All of them only warn; none decides anything.
 
 ## Reading your posture
 

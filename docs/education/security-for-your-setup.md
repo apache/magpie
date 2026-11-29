@@ -128,7 +128,8 @@ The status line at the bottom of each Claude Code session starts with a tag:
 | `[NO SANDBOX]` bold red | not sandboxed |
 | `!!! PERMISSIONS SKIPPED !!!` white on red | the session runs with permissions skipped |
 
-When permissions are skipped, the `magpie-setup` plugin also draws a red warning above the prompt that you cannot dismiss,
+When permissions are skipped, the `magpie-setup` plugin also prints a `!!! PERMISSIONS SKIPPED` message when the session starts and on every prompt, with or without mods.
+Where its mods load, it also draws a red warning above the prompt that you cannot dismiss when your settings start every session in that mode,
 and a toast appears whenever a command asks to leave the sandbox.
 These only warn; they never allow or refuse anything themselves.
 

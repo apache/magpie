@@ -452,19 +452,31 @@ committed version with drift detection.
   shows nothing.
   Any error is a silent no-op; the `check-upgrade.sh` command hook stays
   wired beside it for sessions where mods do not load.
-- **Dangerous-permissions warning (Claude Code).** The same mod carries
-  it: its hooks live in `drift-check.ts` (a plugin loads one hooks module
-  and takes one hook per event, and the oldest supported Claude Code
-  follows `$` only into functions of the module file itself), and the
-  pure decisions in `plugins/magpie-setup/hooks/permission-warning.ts`.
-  It reads the live `permission_mode` from `classic.SessionStart`,
-  `classic.UserPromptSubmit` and `classic.PostToolUse`, and while it is
-  `bypassPermissions` (`--dangerously-skip-permissions`) it draws a red
-  warning above the prompt, ahead of any drift notice, with no dismiss
-  button, toasting once on entering the mode; leaving the mode clears it.
-  At session start it warns the same way for `permissions.defaultMode:
-  bypassPermissions` unless `disableBypassPermissionsMode` is `disable`,
-  and toasts a note for `skipDangerousModePermissionPrompt`.
+- **Dangerous-permissions system message (Claude Code, mods or not).**
+  `plugins/magpie-setup/hooks/permission-mode-warn.sh`, a settings hook
+  wired in `hooks.json` on `SessionStart` (no matcher) and
+  `UserPromptSubmit`, prints a `systemMessage` starting
+  `!!! PERMISSIONS SKIPPED` whenever its input's `permission_mode` is
+  `bypassPermissions`, and nothing for any other mode. An event that
+  carries no `permission_mode` (`SessionStart` does not) is judged by the
+  launch flag instead: `--dangerously-skip-permissions` or
+  `--permission-mode bypassPermissions` on an ancestor process's command
+  line, read with `ps` (the hook runs outside the Bash sandbox). It is the
+  warning of record: a built-in hooks module can consume the `classic.*`
+  events before any user-tier mod sees them, and no mod render surface
+  carries the mode, but the settings hooks beneath still run. Warn-only,
+  `/bin/bash -p`, a fixed `PATH`, stdin and `ps` only.
+- **Dangerous-permissions warning band (Claude Code mods).** The mod does
+  not watch the live mode (no signal reaches it reliably). Its hooks live
+  in `drift-check.ts` (a plugin loads one hooks module and takes one hook
+  per event, and the oldest supported Claude Code follows `$` only into
+  functions of the module file itself), and the pure decisions in
+  `plugins/magpie-setup/hooks/permission-warning.ts`.
+  At session start it draws a red warning above the prompt, ahead of any
+  drift notice, with no dismiss button, and toasts it, for
+  `permissions.defaultMode: bypassPermissions` unless
+  `disableBypassPermissionsMode` is `disable`, and toasts a note for
+  `skipDangerousModePermissionPrompt`.
   A Bash call with `dangerouslyDisableSandbox: true` gets a toast.
   It is observe-only: it never approves, denies or rewrites a call.
   Every warning points at the published `docs/quick-start/security.md`
@@ -477,7 +489,7 @@ committed version with drift detection.
   `--dangerously-skip-permissions` or `--permission-mode bypassPermissions`
   (the statusLine payload has no permission mode, and the status line runs
   outside the Bash sandbox, so `ps` can read it). A mode switched on
-  in-session is not visible to it; the mod covers that.
+  in-session is not visible to it; the settings hook covers that.
 - **The session-start command hook runs only code the sandbox cannot
   rewrite** (#1791, #1794).
   `check-upgrade.sh` prints `Apache Magpie updated (<old> -> <new>)` (or a
@@ -1131,12 +1143,16 @@ committed version with drift detection.
     failed; a refresh only fast-forwards to the checked `origin/main`
     (#2199, #2202;
     `plugins/magpie-setup/skills/isolated-setup-update/tests/test_comdev_mcp.py`).
-45. In Claude Code, a session whose live permission mode is
-    `bypassPermissions` shows the red dangerous-permissions warning above
-    the prompt, with no model call, and loses it once the mode changes; a
-    safe mode shows none; a Bash call with `dangerouslyDisableSandbox: true`
-    is toasted and passed on, never denied
-    (`plugins/magpie-setup/hooks/permission-warning.test.ts`).
+45. In Claude Code, a session whose permission mode is `bypassPermissions`
+    gets the `!!! PERMISSIONS SKIPPED` system message at session start and
+    on every prompt, with or without mods (session start read from the
+    launch flag), and any other mode gets none, even when the session was
+    launched with the flag
+    (`tools/setup-preflight/tests/test_permission_mode_warn.py`).
+    With mods, a `permissions.defaultMode: bypassPermissions` setting also
+    draws the red warning above the prompt, with no model call; a Bash call
+    with `dangerouslyDisableSandbox: true` is toasted and passed on, never
+    denied (`plugins/magpie-setup/hooks/permission-warning.test.ts`).
     The status line leads with `!!! PERMISSIONS SKIPPED !!!` under a
     `--dangerously-skip-permissions` ancestor or a `bypassPermissions`
     default mode, and shows none otherwise

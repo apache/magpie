@@ -75,45 +75,40 @@ describe('permission-warning mod', () => {
       });
       on('ui.invalidate', () => ({ value: undefined }));
       on('tool.call', () => ({ result: {} }));
-      on('classic.UserPromptSubmit', () => ({}));
     }
 
-    test('a prompt submitted in bypassPermissions puts the warning above the prompt', async ($: any, on: any) => {
+    function sessionBeneath(on: any, permissions: Record<string, unknown>): void {
+      on('settings.read', () => ({ value: { permissions } }));
+      on('session.start', (_: any, e: any) => ({ cwd: e.cwd }));
+      on('session.root', () => ({ value: '/work' }));
+      on('command.register', () => ({ value: undefined }));
+      on('fs.exists', () => ({ value: false }));
+    }
+
+    test('a bypassPermissions default draws the red band and toasts', async ($: any, on: any) => {
       const toasts: string[] = [];
       engineBeneath(on, toasts);
+      sessionBeneath(on, { defaultMode: 'bypassPermissions' });
 
-      await $.classic.UserPromptSubmit({ prompt: 'hi', permission_mode: 'bypassPermissions' });
+      await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true });
 
       for (const surface of ['terminal', 'desktop'] as const) {
         const ui = await $.ui.mount({ plugin: 'magpie-setup', surface, component: 'AbovePrompt', props: {} });
-        const found = await ui.find({ type: 'Text', text: /PERMISSIONS SKIPPED/ });
-        assertStrictEqual(Boolean(found), true, `warning not drawn on ${surface}`);
+        assertStrictEqual(Boolean(await ui.find({ type: 'Text', text: /bypassPermissions \(permissions.defaultMode\)/ })), true, `band not drawn on ${surface}`);
         await ui.unmount();
       }
-      assertStrictEqual(toasts.some(t => t.includes('PERMISSIONS SKIPPED')), true, 'no toast on entering bypass');
+      assertStrictEqual(toasts.some(t => t.includes('permissions.defaultMode')), true, 'no toast for the default');
     });
 
-    test('a prompt in a safe mode draws no warning', async ($: any, on: any) => {
+    test('a bypass default that policy disables draws nothing', async ($: any, on: any) => {
       const toasts: string[] = [];
       engineBeneath(on, toasts);
+      sessionBeneath(on, { defaultMode: 'bypassPermissions', disableBypassPermissionsMode: 'disable' });
 
-      await $.classic.UserPromptSubmit({ prompt: 'hi', permission_mode: 'default' });
-
-      const ui = await $.ui.mount({ plugin: 'magpie-setup', surface: 'terminal', component: 'AbovePrompt', props: {} });
-      assertStrictEqual(await ui.find({ type: 'Text', text: /PERMISSIONS SKIPPED/ }), undefined);
-      await ui.unmount();
-      assertStrictEqual(toasts.length, 0);
-    });
-
-    test('leaving bypassPermissions clears the warning', async ($: any, on: any) => {
-      const toasts: string[] = [];
-      engineBeneath(on, toasts);
-
-      await $.classic.UserPromptSubmit({ prompt: 'a', permission_mode: 'bypassPermissions' });
-      await $.classic.UserPromptSubmit({ prompt: 'b', permission_mode: 'default' });
+      await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true });
 
       const ui = await $.ui.mount({ plugin: 'magpie-setup', surface: 'terminal', component: 'AbovePrompt', props: {} });
-      assertStrictEqual(await ui.find({ type: 'Text', text: /PERMISSIONS SKIPPED/ }), undefined);
+      assertStrictEqual(await ui.find({ type: 'Text', text: /bypassPermissions/ }), undefined);
       await ui.unmount();
     });
 
