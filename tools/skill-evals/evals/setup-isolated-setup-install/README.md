@@ -61,6 +61,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `8cec7efd` (docs/generated-installed-plugins) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | `pointer-routing/case-4-step-w` failed 1 of 1 |  |
 | 2026-11-28 | `e07de43e` (ci/uv-everywhere) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `6eba5a49` (opt/secure-setup-rules-checker) | `opus[1m]` | 2 | pass |  |
