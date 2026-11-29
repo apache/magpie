@@ -21,8 +21,6 @@ carries structured headers only; ``--with-body`` additionally fetches raw
 RFC822 payloads for the caller's own handling, as documented in the README.
 """
 
-from __future__ import annotations
-
 import argparse
 from typing import Any
 

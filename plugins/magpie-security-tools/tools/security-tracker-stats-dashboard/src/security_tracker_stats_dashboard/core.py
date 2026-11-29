@@ -22,8 +22,6 @@ effects, making them straightforwardly unit-testable without a cache
 directory or live GitHub credentials.
 """
 
-from __future__ import annotations
-
 import calendar
 import datetime as dt
 import re
@@ -280,7 +278,8 @@ def _minimal_yaml_load(text: str) -> Any:
         if s.lower() == "false":
             return False
         if s.startswith('"') and s.endswith('"') and len(s) >= 2:
-            return s[1:-1].encode().decode("unicode_escape")
+            # Preserve non-ASCII while unicode_escape decodes backslash escapes.
+            return s[1:-1].encode("latin-1", "backslashreplace").decode("unicode_escape")
         if s.startswith("'") and s.endswith("'") and len(s) >= 2:
             return s[1:-1]
         if s.startswith("[") and s.endswith("]"):
@@ -471,7 +470,7 @@ def eval_predicate(pred: Any, ctx: dict[str, Any]) -> bool:
     """
     if not isinstance(pred, dict):
         return False
-    scope_labels: set[str] = ctx.get("scope_labels") or set()  # type: ignore[assignment]
+    scope_labels: set[str] = ctx.get("scope_labels") or set()
     for key, val in pred.items():
         if key == "any_of":
             if not any(eval_predicate(p, ctx) for p in val):

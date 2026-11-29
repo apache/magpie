@@ -21,8 +21,6 @@ required by ``security-issue-sync``. Sent messages are matched on the thread
 root appearing in ``In-Reply-To:`` / ``References:``.
 """
 
-from __future__ import annotations
-
 import argparse
 from typing import Any
 

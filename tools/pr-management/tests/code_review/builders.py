@@ -16,8 +16,6 @@
 # under the License.
 """Build `gql-cr-open` / `gql-cr-pr` nodes for the code-review tests."""
 
-from __future__ import annotations
-
 import datetime as dt
 from typing import Any
 

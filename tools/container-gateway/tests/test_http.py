@@ -23,13 +23,11 @@ that drives its coroutine through the ``run()`` helper below instead of
 an ``@pytest.mark.asyncio``-marked ``async def``.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import socket
 from collections.abc import Coroutine
-from typing import Any, TypeVar
+from typing import Any
 
 import pytest
 
@@ -44,10 +42,8 @@ from container_gateway.http import (
     read_head,
 )
 
-_T = TypeVar("_T")
 
-
-def run(coro: Coroutine[Any, Any, _T]) -> _T:
+def run[T](coro: Coroutine[Any, Any, T]) -> T:
     """Drive a coroutine to completion without pytest-asyncio."""
     return asyncio.run(coro)
 
@@ -235,7 +231,7 @@ def test_i8_pipe_surfaces_a_copy_failure_as_http_error() -> None:
         a_r = reader_of(b"boom")
         b_r = reader_of(b"")
         with pytest.raises(HttpError):
-            await pipe(a_r, _FakeWriter(fail=True), b_r, _FakeWriter())  # type: ignore[arg-type]
+            await pipe(a_r, _FakeWriter(fail=True), b_r, _FakeWriter())
 
     run(scenario())
 
@@ -386,12 +382,12 @@ def test_i6_pump_raises_on_early_eof() -> None:
         head = await read_head(reader_of(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n"))
         assert head is not None
         with pytest.raises(HttpError, match="truncated"):
-            await pump(reader_of(b"short"), _FakeWriter(), head)  # type: ignore[arg-type]
+            await pump(reader_of(b"short"), _FakeWriter(), head)
 
         chead = await read_head(reader_of(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"))
         assert chead is not None
         with pytest.raises(HttpError):
-            await pump(reader_of(b"3\r\nab"), _FakeWriter(), chead)  # type: ignore[arg-type]
+            await pump(reader_of(b"3\r\nab"), _FakeWriter(), chead)
 
     run(scenario())
 

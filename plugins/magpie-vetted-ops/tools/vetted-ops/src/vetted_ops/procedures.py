@@ -44,8 +44,6 @@ tools (``rollup_format``, ``body_field_format``), so the shapes stay identical;
 a test fails if a vendored copy drifts from its source.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import subprocess

@@ -22,8 +22,6 @@ wrote with its Write tool. Judging fixability, finding existing PRs,
 planning files and tests, writing the code and the PR body stay the agent's.
 """
 
-from __future__ import annotations
-
 import argparse
 from collections.abc import Mapping
 from typing import Any

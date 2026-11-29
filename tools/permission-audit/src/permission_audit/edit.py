@@ -44,8 +44,6 @@ The function preserves every other key in the file verbatim
 is touched. Top-level keys are written in their original order.
 """
 
-from __future__ import annotations
-
 import fcntl
 import json
 import os

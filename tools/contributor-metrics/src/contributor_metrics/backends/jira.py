@@ -12,8 +12,6 @@ Jira has no pull requests, so this backend never answers the code-host side.
 Comment bodies are read here to find pushback candidates and never leave this module.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field

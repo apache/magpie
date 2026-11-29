@@ -27,8 +27,6 @@ generic `repo-file` path validator refuses (no leading dot), so each is its
 own operation with a fixed path.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 
 from . import ops as _ops

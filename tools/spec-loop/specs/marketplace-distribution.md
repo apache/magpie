@@ -318,7 +318,7 @@ adopter-facing page.
 ## Validation
 
 ```bash
-python3 tools/dev/check-family-plugins.py
+magpie-python tools/dev/check-family-plugins.py
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
 ```
 

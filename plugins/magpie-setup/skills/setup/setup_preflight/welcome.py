@@ -51,8 +51,6 @@ Run as a module:
     python3 -m setup_preflight.welcome write-constant      # framework repo only (prek)
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import hashlib
@@ -156,7 +154,7 @@ def guide(family: str) -> str | None:
 def _plugin_version(path: Path) -> str | None:
     try:
         loaded = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return None
     if not isinstance(loaded, dict) or loaded.get("name") != "magpie-setup":
         return None

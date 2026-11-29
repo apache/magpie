@@ -16,8 +16,6 @@
 # under the License.
 """Images are shared: read freely, remove or tag only what the project built."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

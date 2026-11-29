@@ -22,8 +22,6 @@ Write tool. Allocating the CVE, writing the reporter draft and flagging
 injection stay the agent's; the allocation itself is the user's.
 """
 
-from __future__ import annotations
-
 import argparse
 from typing import Any
 

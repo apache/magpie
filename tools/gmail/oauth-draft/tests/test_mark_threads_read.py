@@ -14,11 +14,10 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
-from __future__ import annotations
-
 import io
 import json
 import urllib.error
+from email.message import Message
 from unittest.mock import patch
 
 import pytest
@@ -120,7 +119,7 @@ def test_list_thread_ids_raises_on_http_error():
         url="https://x",
         code=429,
         msg="Too Many",
-        hdrs=None,  # type: ignore[arg-type]
+        hdrs=Message(),
         fp=io.BytesIO(b'{"error": "rate"}'),
     )
     with patch(
@@ -156,7 +155,7 @@ def test_modify_thread_raises_on_http_error():
         url="https://x",
         code=500,
         msg="Boom",
-        hdrs=None,  # type: ignore[arg-type]
+        hdrs=Message(),
         fp=io.BytesIO(b'{"error": "server"}'),
     )
     with patch(

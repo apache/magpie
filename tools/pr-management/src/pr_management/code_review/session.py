@@ -20,8 +20,6 @@ The file is scratch state for one session — the skill never writes a session
 log anywhere else.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import os

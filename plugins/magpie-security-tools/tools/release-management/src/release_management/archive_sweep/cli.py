@@ -20,8 +20,6 @@
 `--load` what `release-config load --skill archive-sweep` printed, each saved to a file.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys

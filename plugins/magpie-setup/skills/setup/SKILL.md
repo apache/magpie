@@ -21,7 +21,7 @@ argument-hint: "[install|config|adopt|unadopt|update|worktree-init|verify|reconc
 capability: capability:platform
 surface_hash: sha256:1c6f918a9dc3d71f
 license: Apache-2.0
-measured_tokens: 5834
+measured_tokens: 5831
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -80,13 +80,13 @@ Per-agent reference: [`docs/setup/marketplace.md`](../../../../docs/setup/market
 ## First — the welcome guide
 
 The setup family runs no shared pre-flight, so this skill checks for its first-run welcome guide itself, before any sub-action, silently.
-`<skill-dir>` is the directory holding this `SKILL.md`, which carries the checker even before `config` has copied it into its `checker_dir`.
+`<skill-dir>` holds this `SKILL.md` and carries the checker even before `config` copies it into its `checker_dir`.
 Append `:<skill-dir>` only when that directory is **outside** the project's working tree (a marketplace install's plugin cache);
 when this skill runs from inside the repository — the committed `.agents/skills/magpie-setup/` bootstrap — leave it off, so the check never imports code the repository ships:
 
 ```bash
 PYTHONPATH="$HOME/.cache/apache-magpie/preflight[:<skill-dir>]" \
-  python3 -P -m setup_preflight.welcome due --skill setup
+  magpie-python -P -m setup_preflight.welcome due --skill setup
 ```
 
 - **`{"verdict": "ok"}`**, or the command did not run at all → say nothing and go on to the sub-action.

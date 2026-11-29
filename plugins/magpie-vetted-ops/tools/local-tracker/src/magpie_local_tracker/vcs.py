@@ -8,8 +8,6 @@ and the commit-and-push that shares a session's work with the team. All of
 it is scoped to the tracker root — nothing outside it is ever staged.
 """
 
-from __future__ import annotations
-
 import os
 import re
 import shutil

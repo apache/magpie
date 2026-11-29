@@ -30,8 +30,6 @@ order for one tracker: rollup first (its URL feeds the closing comment),
 then comment, labels, close as `not planned`, archive, and the draft-id amend.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from typing import Any
 

@@ -24,8 +24,6 @@ the default canned response and the next step. The close state is
 `not planned` for every reason.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from typing import Any

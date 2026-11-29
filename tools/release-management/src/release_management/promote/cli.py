@@ -21,8 +21,6 @@
 saved to files by the agent; the planning-issue facts arrive as flags.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

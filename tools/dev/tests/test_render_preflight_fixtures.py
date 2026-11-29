@@ -9,8 +9,6 @@ the suite once drifted silently from the checker, so a check that cannot fail
 on a changed checker would be measuring nothing.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import json
 import shutil

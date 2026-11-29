@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Save one Gmail message's full RFC-5322 source to a local ``.eml`` file.
@@ -25,8 +25,6 @@ Prints one JSON object: the message and thread IDs, the path written, the
 byte count, and the ``Subject`` / ``From`` / ``Date`` / ``Message-ID``
 headers. The body is **not** printed.
 """
-
-from __future__ import annotations
 
 import argparse
 import base64

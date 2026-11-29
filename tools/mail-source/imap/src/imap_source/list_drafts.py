@@ -21,8 +21,6 @@ When ``IMAP_SOURCE_DRAFTS_FOLDER`` is unset/``none`` the op is **declined**
 (exit 3) rather than faked, so the skill's resolution chain can fall through.
 """
 
-from __future__ import annotations
-
 import argparse
 from typing import Any
 

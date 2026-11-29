@@ -22,8 +22,6 @@ gave findings in prose, the severities below are the agent's judgement the
 eval implied.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 import pytest

@@ -17,8 +17,6 @@
 
 """Tests for the spec validator."""
 
-from __future__ import annotations
-
 import re
 import textwrap
 from pathlib import Path

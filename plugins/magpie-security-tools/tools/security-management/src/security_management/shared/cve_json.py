@@ -23,8 +23,6 @@ vetted reads, the generator runs on those files (`--issue-json`,
 vetted `issue-edit-body` write puts the body back.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 

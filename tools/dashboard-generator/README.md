@@ -11,7 +11,7 @@
   - [Invocation](#invocation)
   - [Contract](#contract)
   - [When to use which](#when-to-use-which)
-  - [Parity implementations](#parity-implementations)
+  - [Determinism and escaping](#determinism-and-escaping)
   - [Cross-references](#cross-references)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -38,10 +38,8 @@ audit trails).
 
 ## Prerequisites
 
-- **Runtime:** Groovy (JVM) for the working `reference.groovy`
-  (`MarkupBuilder` + `JsonSlurper`); `reference.py` is a Python 3
-  stdlib-only stub.
-- **CLIs:** `groovy` to run the Groovy reference. None beyond that.
+- **Runtime:** Python 3.11+, standard library only; no install step.
+- **CLIs:** None beyond the runtime.
 - **Credentials / auth:** None.
 - **Network:** None — reads local `<campaign-dir>/<KEY>/verdict.json`
   files and emits self-contained HTML (inline CSS, no JS, no external
@@ -52,14 +50,13 @@ audit trails).
 ```text
 tools/dashboard-generator/
 ├── README.md          (this file)
-├── reference.groovy   (Groovy implementation — MarkupBuilder + JsonSlurper)
-└── reference.py       (Python stub — parity implementation welcome)
+└── reference.py       (reference implementation — Python stdlib only)
 ```
 
 ## Invocation
 
 ```bash
-groovy tools/dashboard-generator/reference.groovy <campaign-dir> [--output <file>]
+magpie-python tools/dashboard-generator/reference.py <campaign-dir> [--output <file>]
 ```
 
 Reads `<campaign-dir>/<KEY>/verdict.json` files, computes the
@@ -94,11 +91,16 @@ heavy dashboards, the agent-emitted version is better.
 | Reproducible audit dashboard | Reference implementation |
 | Custom layout for one campaign | Skill (with overrides) |
 
-## Parity implementations
+## Determinism and escaping
 
-The Groovy reference exists today. A Python reference is a stub —
-parity implementation welcome via PR. Other languages also welcome
-as long as they:
+Campaign subdirectories are read in sorted order, and the candidate
+lists and per-issue table are sorted by issue key, so the same
+campaign always renders byte-for-byte the same HTML.
+Every value taken from a `verdict.json` is HTML-escaped.
+A `verdict.json` that fails to parse, or whose top level is not an
+object, is skipped and listed in the footer instead of aborting the run.
+
+Implementations in other languages are welcome via PR, as long as they:
 
 1. Match the section ordering and threshold values.
 2. Accept the same CLI shape (`<campaign-dir> [--output <file>]`).

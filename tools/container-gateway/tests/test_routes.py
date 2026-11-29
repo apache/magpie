@@ -16,8 +16,6 @@
 # under the License.
 """API path routing covers both the compat and the libpod path families."""
 
-from __future__ import annotations
-
 import pytest
 
 from container_gateway.routes import ACT_BY_NAME, LIST_LIKE, Family, name_span, route, strip_version

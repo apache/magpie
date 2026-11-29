@@ -17,8 +17,6 @@
 
 """Tests for ``check-placeholders.sh``, run as a CLI against a miniature repository."""
 
-from __future__ import annotations
-
 import os
 import subprocess
 from pathlib import Path

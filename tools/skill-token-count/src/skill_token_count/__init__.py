@@ -25,8 +25,6 @@ two PRs edit the same skill, which they would anyway. The table is rendered on
 demand (``--table``) and by the website build, never committed.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import os

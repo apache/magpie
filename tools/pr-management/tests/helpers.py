@@ -16,8 +16,6 @@
 # under the License.
 """Build `TriagePR` nodes the way `gql-pr-triage-*` returns them."""
 
-from __future__ import annotations
-
 import datetime as dt
 import re
 from typing import Any

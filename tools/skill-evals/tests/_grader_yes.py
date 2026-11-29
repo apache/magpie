@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -14,8 +14,6 @@ Used by tests as a stand-in for ``claude -p --model haiku``. Reads the runner's
 batched rubric prompt on stdin, extracts every ``Field: <path>`` line, and
 emits a one-line JSON object mapping each path to ``{"match": true, ...}``.
 """
-
-from __future__ import annotations
 
 import json
 import re

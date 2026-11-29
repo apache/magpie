@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -17,8 +17,6 @@
 # under the License.
 
 """Render GitHub pull-request references for terminal output."""
-
-from __future__ import annotations
 
 import argparse
 import os

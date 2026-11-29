@@ -155,7 +155,7 @@ every artefact).
 | Doc section: `CONTRIBUTING.md` | `<repo-root>/CONTRIBUTING.md` | contains the adoption section (fallback layout) |
 | Overrides directory | `<repo-root>/.apache-magpie-overrides/` | exists; count framework-scaffold files vs adopter-authored |
 | `setup` skill itself | canonical `.agents/skills/magpie-setup/` + the `.claude`/`.github` relay symlinks to it | exists (this is the only committed framework skill) |
-| Per-project pre-flight checker | `~/.cache/apache-magpie/preflight/projects/<key>/` (user scope; `python3 -P -m setup_preflight.layers` prints it as `project_checker_dir`) | exists. A snapshot install's checker lives here and serves this project only; remove the directory with the snapshot. Never touch the shared `~/.cache/apache-magpie/preflight/setup_preflight/`, which serves every other project. |
+| Per-project pre-flight checker | `~/.cache/apache-magpie/preflight/projects/<key>/` (user scope; `magpie-python -P -m setup_preflight.layers` prints it as `project_checker_dir`) | exists. A snapshot install's checker lives here and serves this project only; remove the directory with the snapshot. Never touch the shared `~/.cache/apache-magpie/preflight/setup_preflight/`, which serves every other project. |
 
 For the overrides directory: distinguish the
 **framework-scaffold** files (`README.md`, `user.md` from

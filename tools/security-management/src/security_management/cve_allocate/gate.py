@@ -28,8 +28,6 @@
   allocation is never re-run automatically.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
