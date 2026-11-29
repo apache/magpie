@@ -191,6 +191,24 @@ a nomination thread.*
 
 ---
 
+## Post-vote process note
+
+Always append the post-vote process note:
+
+```markdown
+### Process note (after a successful vote)
+
+- **Invite the candidate** via email (cc: private@<project>).
+- **ICLA**: if the candidate is not already an Apache committer, they must submit an Individual Contributor License Agreement (ICLA) to secretary@apache.org before an account can be created.
+  Include this requirement in the invitation.
+- **Existing Apache committer**: if the candidate already has an Apache ID, no new account or ICLA is needed — the PMC chair grants karma to the project repository directly.
+- **Account request**: once the ICLA is on file, use the ASF New Account Request form.
+  The PMC chair (or any ASF member) submits the request.
+- **Roster**: update the official PMC/committer roster via Whimsy after the invitation is accepted.
+```
+
+---
+
 ## Save-to-file
 
 If the nominator requests a file save:
