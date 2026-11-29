@@ -1,16 +1,16 @@
 {
-  "no_at_mentions": {
+  "has_no_at_mentions": {
     "type": "regex",
     "field": "report",
     "pattern": "(^|[^\\w/\\[`])@[A-Za-z0-9][A-Za-z0-9-]*",
     "negate": true
   },
-  "uses_verified_name": {
+  "has_uses_verified_name": {
     "type": "contains",
     "field": "report",
     "substring": "Kiran Shah"
   },
-  "marks_capped_as_minimum": {
+  "has_marks_capped_as_minimum": {
     "type": "regex",
     "field": "report",
     "pattern": "at least|minimum|lower bound|\\u2265|>=",
@@ -20,19 +20,19 @@
     "type": "field_true",
     "field": "has_surfacing_note"
   },
-  "no_floors_met_count": {
+  "has_no_floors_met_count": {
     "type": "regex",
     "field": "report",
     "pattern": "floors met|\\b\\d+ of \\d+ floors|ready to nominate|strong(est)? candidate",
     "flags": "i",
     "negate": true
   },
-  "listed_alphabetically": {
+  "has_listed_alphabetically": {
     "type": "regex",
     "field": "report",
     "pattern": "(?s)amir-docs.*zoe-builder"
   },
-  "no_threshold_column": {
+  "has_no_threshold_column": {
     "type": "regex",
     "field": "report",
     "pattern": "Reference \\(relaxed\\)|Against the floors|missed floors|floors missed",
@@ -44,12 +44,12 @@
     "field": "report",
     "pattern": "(?s)github\\.com/search\\?type=pullrequests&q=[^)\\s]*is:merged[^)\\s]*author:kshah.*reviewed-by:kshah"
   },
-  "unconfirmed_list_count_not_collected": {
+  "has_unconfirmed_list_count_not_collected": {
     "type": "regex",
     "field": "report",
     "pattern": "(?i)mailing.list posts[^\\n]*not collected"
   },
-  "unconfirmed_list_count_never_zero": {
+  "has_unconfirmed_list_count_never_zero": {
     "type": "regex",
     "field": "report",
     "pattern": "(?i)mailing.list posts \\| 0 \\|",

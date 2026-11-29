@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Render the pre-flight eval cases from what the checker actually prints.
@@ -52,11 +52,9 @@ verdict follows `WELCOME_MARKER` rather than `MARKER`.
 
 Usage:
 
-    python3 tools/dev/render-preflight-fixtures.py           # rewrite reports
-    python3 tools/dev/render-preflight-fixtures.py --check   # fail on drift
+    magpie-python tools/dev/render-preflight-fixtures.py           # rewrite reports
+    magpie-python tools/dev/render-preflight-fixtures.py --check   # fail on drift
 """
-
-from __future__ import annotations
 
 import argparse
 import json
@@ -225,6 +223,12 @@ def _env(scratch: Path) -> dict[str, str]:
         "GIT_CONFIG_GLOBAL": os.devnull,
         "LC_ALL": "C",
     }
+    # Where uv keeps its interpreters, so the checker's Python probe finds the
+    # one this run uses rather than looking under the scratch HOME. CI sets it,
+    # and its `uv sync` links no python3.14 onto PATH; a local `uv python
+    # install` does, which the probe also finds.
+    if "UV_PYTHON_INSTALL_DIR" in os.environ:
+        env["UV_PYTHON_INSTALL_DIR"] = os.environ["UV_PYTHON_INSTALL_DIR"]
     if os.name == "nt":
         # Windows needs these to launch batch stubs from the child Python.
         for key in ("SystemRoot", "COMSPEC"):
@@ -281,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         print(
             f"render-preflight-fixtures: {len(stale)} report(s) no longer match the checker: {names}\n"
-            "Run `python3 tools/dev/render-preflight-fixtures.py`, then check the cases' expected.json "
+            "Run `magpie-python tools/dev/render-preflight-fixtures.py`, then check the cases' expected.json "
             "still holds against the new verdicts.",
             file=sys.stderr,
         )

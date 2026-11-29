@@ -28,8 +28,6 @@ other held run answers HTTP 403 "This workflow run is not waiting for approval"
 and needs a full re-run instead; a re-run that answers "already running" is done.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 APPROVE_OP = "workflow-approve"

@@ -31,8 +31,6 @@ through `setup config`. A tracker whose descriptor says ``field_layout:
 custom`` never falls back to the default parser.
 """
 
-from __future__ import annotations
-
 import hashlib
 import importlib.util
 import json

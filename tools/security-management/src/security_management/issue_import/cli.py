@@ -23,13 +23,20 @@ agent keeps classification, field extraction, PII identification, fuzzy
 duplicates, canned-response choice and injection flagging.
 """
 
-from __future__ import annotations
-
 import argparse
 from typing import Any
 
 from security_management.cli import emit, read_json, read_object, refuse
-from security_management.issue_import import ack, dedup, governance, prefilter, recap, relay, replies
+from security_management.issue_import import (
+    ack,
+    dedup,
+    governance,
+    prefilter,
+    recap,
+    relay,
+    replies,
+    versions,
+)
 from security_management.shared import body, grammar, keyword, refs, reuse, rollup, titles
 
 FAMILY = "issue-import"
@@ -73,7 +80,10 @@ def add_parsers(sub: Any) -> None:
     command(
         "relay-prescreen",
         "Step 3: whether the via-forwarder sub-skill can match this root message",
-        ("--message", "JSON: from, body (the root message)"),
+        (
+            "--message",
+            "JSON: from, body (the root message); optional cc, message_id (an adapter's list-rewrite path)",
+        ),
         ("--forwarders", "JSON: project.md forwarders block, patterns resolved"),
     )
     keyword_p = commands.add_parser("keyword", help="Steps 2a/2b/2c: allowlist-clean search keywords")
@@ -83,6 +93,11 @@ def add_parsers(sub: Any) -> None:
         "title",
         "Step 4: strip mail-subject prefixes (the paraphrase stays the model's)",
         ("--input", "JSON: subject"),
+    )
+    command(
+        "versions",
+        "Step 4: the Affected versions value from what the reporter stated and tested",
+        ("--input", "JSON: stated, tested[], products[]"),
     )
     command("linkify", "link every bare #NNN / owner/repo#NNN", ("--input", "JSON: text, repo, kind"))
     command(
@@ -177,7 +192,14 @@ def dispatch(args: argparse.Namespace) -> int:
 
     data = read_object(args.input)
     if command == "title":
-        emit({"title": titles.strip_mail_prefixes(str(data["subject"]))})
+        title = titles.strip_mail_prefixes(str(data["subject"]))
+        emit({"title": title, "length": titles.length_check(title)})
+        return 0
+    if command == "versions":
+        result = versions.affected(data)
+        if not result["ok"]:
+            return refuse(str(result["refused"]))
+        emit(result)
         return 0
     if command == "linkify":
         text = str(data["text"])

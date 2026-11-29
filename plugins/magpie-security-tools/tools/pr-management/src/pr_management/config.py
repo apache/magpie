@@ -29,8 +29,6 @@ Files read, each personal layer first (see `layers.config_layers`):
   rows win over `pr-management-config.md`.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -73,6 +71,8 @@ DEFAULT_MARKER = "Pull Request quality criteria"
 CONFIRMATION_MARKER = "ready for maintainer review confirmation"
 FOLD_OPEN = "pr-triage-fold"
 FOLD_CLOSE = "/pr-triage-fold"
+#: The first line of every triage comment: what the agent-guard `mention` guard keys on.
+COMMENT_MARKER = "<!-- pr-triage -->"
 
 
 @dataclass(frozen=True)

@@ -56,8 +56,6 @@ fingerprint into the stamp:
     python3 -m setup_preflight.isolated write-constant    # framework repo only (prek)
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import hashlib
@@ -76,9 +74,11 @@ from .layers import (
     OVERRIDES_DIR,
     adopted,
     config_layers,
-    personal_dir,
-    personal_layers,
+    merged_stamp,
+    own_stamp,
     project_settings,
+    stamp_dir,
+    write_stamp,
 )
 
 #: The files a secure-setup install copies or mirrors, relative to the
@@ -90,10 +90,16 @@ SOURCES: tuple[str, ...] = (
     "tools/agent-guard/src",
     "tools/agent-isolation",
     "tools/container-gateway/src",
+    # Installed to ~/.local/bin; every hook starts Python through it.
+    "plugins/magpie-setup/bin/magpie-python",
 )
 _SKIP_DIRS = frozenset({"__pycache__", "tests", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 _SKIP_SUFFIXES = (".md", ".pyc")
 _SKIP_NAMES = frozenset({".DS_Store"})
+#: Markdown that is installed rather than read: an agent definition's body
+#: is its prompt and its frontmatter its tools, so a change is a change on
+#: the user's machine.
+_COUNTED_MARKDOWN = ("tools/agent-isolation/agents/",)
 
 #: The directory whose presence marks a tree as carrying the framework source.
 _MARKER = "tools/agent-isolation"
@@ -120,7 +126,10 @@ def _files(base: Path) -> list[Path]:
             relative = candidate.relative_to(base)
             if not candidate.is_file() or _SKIP_DIRS.intersection(relative.parts):
                 continue
-            if candidate.name in _SKIP_NAMES or candidate.name.endswith(_SKIP_SUFFIXES):
+            if candidate.name in _SKIP_NAMES:
+                continue
+            counted = relative.as_posix().startswith(_COUNTED_MARKDOWN) and candidate.suffix == ".md"
+            if candidate.name.endswith(_SKIP_SUFFIXES) and not counted:
                 continue
             found.append(candidate)
     return sorted(found, key=lambda p: p.relative_to(base).as_posix())
@@ -163,7 +172,7 @@ def _sandbox_settings(paths: list[Path]) -> list[bool]:
     for path in paths:
         try:
             loaded = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except OSError, json.JSONDecodeError:
             continue
         sandbox = loaded.get("sandbox") if isinstance(loaded, dict) else None
         enabled = sandbox.get("enabled") if isinstance(sandbox, dict) else None
@@ -453,7 +462,7 @@ def _drop_from_local_settings(local: Path, stale: frozenset[str]) -> str | None:
         with os.fdopen(fd, encoding="utf-8") as handle:
             try:
                 loaded = json.load(handle)
-            except (json.JSONDecodeError, UnicodeDecodeError):
+            except json.JSONDecodeError, UnicodeDecodeError:
                 return None
         writes = _list_at(loaded, "sandbox", "filesystem", "allowWrite")
         if not isinstance(loaded, dict) or not any(w in stale for w in writes if isinstance(w, str)):
@@ -514,7 +523,7 @@ def drop_stale_uv_writes(root: Path, home: Path | None = None) -> list[str]:
 def _grants_in(settings: Path) -> list[str]:
     try:
         loaded = json.loads(settings.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except OSError, json.JSONDecodeError, UnicodeDecodeError:
         return []
     return [e for e in _list_at(loaded, "sandbox", "filesystem", "allowWrite") if isinstance(e, str)]
 
@@ -522,7 +531,7 @@ def _grants_in(settings: Path) -> list[str]:
 def _report_covering_grants(settings: Path, base: Path, home: Path, removable: frozenset[str]) -> list[str]:
     try:
         loaded = json.loads(settings.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return []
     if not isinstance(loaded, dict):
         return []
@@ -559,7 +568,7 @@ def _git_config(home: Path, *args: str) -> str | None:
             check=False,
             timeout=5,
         )
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return None
     return done.stdout.strip() if done.returncode == 0 else None
 
@@ -807,20 +816,12 @@ def interval_days(root: Path) -> int:
 
 
 def _stamp_path(root: Path) -> Path:
-    return personal_dir(root) / STAMP_NAME
+    return stamp_dir(root) / STAMP_NAME
 
 
 def _load_stamp(root: Path) -> dict[str, object]:
-    """The stamp as read: personal layer first, then the legacy in-tree one."""
-    for layer in personal_layers(root):
-        try:
-            loaded = json.loads((layer / STAMP_NAME).read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            continue
-        except (OSError, json.JSONDecodeError):
-            return {}
-        return loaded if isinstance(loaded, dict) else {}
-    return {}
+    """The stamp merged across the personal layers (`layers.merged_stamp`)."""
+    return merged_stamp(root)
 
 
 def record(root: Path, event: str, today: date | None = None) -> dict[str, object]:
@@ -835,12 +836,19 @@ def record(root: Path, event: str, today: date | None = None) -> dict[str, objec
     repository, never the working tree).  A stamp still in the legacy
     in-tree directory is read and carried over, not deleted.
     """
-    stamp = _load_stamp(root)
+    stamp = own_stamp(root)
     raw = stamp.get(BLOCK)
+    if not isinstance(raw, dict):
+        # The block is inherited whole (`layers.WHOLE_BLOCKS`), so a checkout's
+        # first record starts from the one it inherits, opt-out included.
+        raw = _load_stamp(root).get(BLOCK)
     block: dict[str, object] = dict(raw) if isinstance(raw, dict) else {}
     day = (today or date.today()).isoformat()
     fingerprint = current(root)
     if event == "update":
+        # The install or update skill ran here: an opt-out, own or inherited, no longer holds.
+        if block.get("enabled") is False:
+            del block["enabled"]
         block["updated_at"] = day
         if fingerprint:
             block["fingerprint"] = fingerprint
@@ -851,11 +859,7 @@ def record(root: Path, event: str, today: date | None = None) -> dict[str, objec
     if fingerprint:
         block["acknowledged"] = fingerprint
     stamp[BLOCK] = block
-    path = _stamp_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(stamp, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    write_stamp(stamp_dir(root), stamp)
     return block
 
 

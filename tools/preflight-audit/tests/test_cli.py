@@ -16,8 +16,6 @@
 # under the License.
 """CLI tests — exercises the live path (fake gh) and replay path."""
 
-from __future__ import annotations
-
 import json
 import subprocess
 from collections.abc import Iterator

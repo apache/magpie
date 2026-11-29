@@ -24,8 +24,6 @@ every edge case (legacy variants, missing rulers, embedded
 backticks, trailing whitespace) without mocking subprocess.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass

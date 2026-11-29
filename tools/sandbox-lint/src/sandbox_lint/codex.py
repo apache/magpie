@@ -17,8 +17,6 @@
 
 """Security invariants for Apache Magpie's project-scoped Codex profile."""
 
-from __future__ import annotations
-
 import re
 import shlex
 from pathlib import Path

@@ -39,8 +39,6 @@ Publishing a record (``vulnogram-api-record-publish``) is deliberately absent:
 it is the release manager's terminal step and stays a hand-run command.
 """
 
-from __future__ import annotations
-
 import os
 import shutil
 from pathlib import Path

@@ -16,8 +16,6 @@
 # under the License.
 """Tests for ``redactor.redact`` — the ``pii-redact`` CLI."""
 
-from __future__ import annotations
-
 import io
 import pathlib
 from collections.abc import Iterator

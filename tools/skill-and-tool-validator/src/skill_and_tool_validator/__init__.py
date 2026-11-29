@@ -152,8 +152,6 @@ Run from repo root:
     skill-and-tool-validate
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import glob
@@ -163,6 +161,7 @@ import subprocess
 import sys
 from collections.abc import Iterable
 from pathlib import Path
+from typing import override
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -808,6 +807,7 @@ class Violation:
         self.message = message
         self.category = category
 
+    @override
     def __str__(self) -> str:
         if self.line is not None:
             return f"{self.path}:{self.line}: {self.message}"
@@ -1698,7 +1698,7 @@ def _git_show(base_ref: str, rel_path: str, repo_root: Path) -> str | None:
             check=True,
         )
         return result.stdout
-    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+    except subprocess.CalledProcessError, FileNotFoundError, OSError:
         return None
 
 
@@ -3911,7 +3911,7 @@ def validate_pre_pr_review_block(root: Path | None = None) -> Iterable[Violation
         for path in files:
             try:
                 text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
+            except OSError, UnicodeDecodeError:
                 continue
             if path.suffix == ".md" and PRE_PR_REVIEW_MARKER in text:
                 has_block = True

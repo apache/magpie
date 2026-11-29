@@ -17,8 +17,6 @@
 
 """Tests for compute_attribution (the stats spec § Drafts & closes by person)."""
 
-from __future__ import annotations
-
 from pr_management.stats import dashboard, reference
 
 from .helpers import _iso, classify_all, comment, make_ctx, make_pr

@@ -11,8 +11,7 @@ description: |
   Review a GitHub stacked pull request as one unit on `<upstream>`: resolve
   the stack from any member PR or its stack number, check that the chain is
   linear and current, map every file to the layers that touch it, trace
-  definitions removed in one layer and still used in another, and read code
-  by tier with a coverage table instead of line by line. Drafts one rolling
+  definitions removed in one layer and still used in another. Drafts one rolling
   `COMMENT` on the lowest open layer and names the layers that deserve a
   `pr-management-code-review` pass. Never approves.
 when_to_use: |
@@ -24,7 +23,7 @@ argument-hint: "[pr:N | stack:N] [layers:a-b] [read-budget:LINES] [no-fetch] [dr
 capability: capability:review
 surface_hash: sha256:f0872f2cf794b6d2
 license: Apache-2.0
-measured_tokens: 5197
+measured_tokens: 5221
 ---
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
@@ -44,8 +43,7 @@ measured_tokens: 5197
 ## Pre-flight — is this project set up?
 
 Do this **first, before anything else in this skill**, and do it silently.
-One command answers it and carries its own rules; there is nothing else to
-read.
+One command answers it and carries its own rules.
 
 Run the checker with this skill's own frontmatter `name:` and
 `surface_hash:`, one `--requires` for each `requires_config:` entry, and the
@@ -54,9 +52,9 @@ it, e.g. Claude Code's "Base directory for this skill"; leave the variable
 out when you do not know it):
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's directory>" \
-  python3 -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
+  magpie-python -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
 ```
 
 `MAGPIE_SKILL_DIR` tells the checker which Magpie version this session runs:
@@ -68,7 +66,8 @@ The path finds the checker `/magpie-setup:setup config` installed under your
 per-user `~/.cache/apache-magpie/preflight/`: this project's own copy in
 `projects/<key>/` when there is one installed for this very tree (its
 `root-id` matches), else the shared copy. Pre-flight imports
-the checker only from outside the opened project: `python3 -I` picks the
+the checker only from outside the opened project: `magpie-python` never runs
+the project's own Python, `-I` picks the
 directory with the standard library alone, `-P` keeps the working tree off
 the import path, and no directory inside the project is on it — not even its
 `.git/` or `.svn/`, which a checkout or a tarball can carry as plain files.
@@ -80,8 +79,11 @@ Never add one.
   `rules` carries that section's text. Follow it. The `facts` are the
   inputs; what to propose, and what may not be done, are in the rules
   rather than here. **Act on a finding only through its rules.**
-- **The command did not run at all** — no such module, a non-zero exit, no
-  `python3` 3.11 or later — → never read that as a pass, and do not re-derive the check
+- **`magpie-python` not found, or a `magpie-python:` message** → propose
+  `/magpie-setup:upgrade` for the install commands (in that skill, go on),
+  then carry on without the checker.
+- **The command did not run at all** — no such module, a non-zero exit — →
+  never read that as a pass, and do not re-derive the check
   by hand: it lives in code so that there is one version of it. If the
   project has **no** `.apache-magpie.lock`, `.apache-magpie-overrides/`,
   or personal layer (any of the directories below),
@@ -180,7 +182,7 @@ Everything you infer from reading is `major` at most, and only after verificatio
 **Golden rule 6 — never re-derive what the tool decided.**
 Do not re-grade a finding the tool mapped, recompute the verdict, or pick the post target yourself; confirm or drop candidates, then let `verdict` and `post` decide.
 
-**Golden rule 7 — `pr-management-code-review`'s per-PR rules apply by reference:** its [Real-CI guard](../code-review/prerequisites.md#real-ci-guard), [mention policy](../code-review/posting.md#mention-policy), verbatim `COMMENT` [footer](../code-review/posting.md#ai-attribution-footer), full PR URLs, [confirm-never-retry](../code-review/posting.md#confirm-the-review-posted--never-re-run-on-empty-output) posting, and [triage actions](../code-review/scope.md) only pointed at.
+**Golden rule 7 — `pr-management-code-review`'s per-PR rules apply by reference:** its [Real-CI guard](../code-review/prerequisites.md#real-ci-guard), [mention policy](../code-review/posting.md#mention-policy), verbatim `COMMENT` [footer](../code-review/posting.md#ai-attribution-footer), full PR URLs, [confirm-never-retry](../code-review/posting.md#confirm-the-review-posted--never-re-run-it) posting, and [triage actions](../code-review/scope.md) only pointed at.
 
 ---
 

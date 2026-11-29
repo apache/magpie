@@ -16,8 +16,6 @@
 # under the License.
 """Step 6b: gate, recipe and classification of the `maven-artifact-verify` report."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

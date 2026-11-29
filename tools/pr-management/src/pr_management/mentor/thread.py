@@ -27,8 +27,6 @@ exits silently; otherwise the skill may pick an intervention, which stays the
 agent's call.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import re

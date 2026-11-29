@@ -2,8 +2,6 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """Data model shared by fetch and score."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
@@ -34,7 +32,8 @@ class Item:
 
     @classmethod
     def from_json(cls, d: Mapping[str, Any]) -> Item:
-        return cls(**{**d, "areas": tuple(d.get("areas", ()))})
+        fields: dict[str, Any] = {**d, "areas": tuple(d.get("areas", ()))}
+        return cls(**fields)
 
 
 _KEYS: dict[str, tuple[str, float]] = {
@@ -68,7 +67,7 @@ class Weights:
                 continue
             try:
                 v = float(raw)
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 notes.append(f"{key}={raw!r} is not a number; using default {default}")
                 values[attr] = default
                 continue

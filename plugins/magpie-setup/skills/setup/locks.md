@@ -210,6 +210,14 @@ anywhere**, because there is no configuration to have gone stale. A
 skill's own pre-flight treats that absence as nothing-to-reconcile,
 silently, not as a sweep to propose.
 
+**Where "the personal layer's `reconciled.json`" is written.** Every
+write, by a checker or by a JSON edit, goes to the `reconciled.json` in
+`stamp_dir` (`magpie-python -P -m setup_preflight.layers` prints it), never in
+`personal_dir`: in a linked worktree of an adopted project, `personal_dir`
+can be the main checkout's layer, which the worktree inherits and may
+only read. A JSON edit preserves every other key. Readers merge the
+stamps of every personal layer, the worktree's own first.
+
 **The personal layer's `reconciled.json` is a plain JSON object, never
 wrapped in a `reconciled:` key** — the filename already says what it
 is. A **configured-but-unadopted** project, which has nowhere else to
@@ -259,7 +267,7 @@ file. It records the last `setup-isolated-setup-update` run here (its
 secure-setup `fingerprint` and `updated_at`), the last time the
 pre-flight suggested it (`reminded_at`), and the fingerprint that
 suggestion was shown against (`acknowledged`); `"enabled": false` opts
-the machine out. Only `python3 -m setup_preflight.isolated
+the machine out. Only `magpie-python -m setup_preflight.isolated
 record-update` / `record-reminder` write it — see
 [`isolated-setup-update`](../isolated-setup-update/SKILL.md#when-the-pre-flight-proposes-this-skill).
 

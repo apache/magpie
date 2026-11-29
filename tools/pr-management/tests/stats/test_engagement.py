@@ -18,8 +18,6 @@
 # under the License.
 """Author timeline activity must not hide contributor PRs awaiting triage."""
 
-from __future__ import annotations
-
 import pytest
 
 from pr_management.stats import dashboard, reference

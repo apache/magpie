@@ -21,8 +21,6 @@ ticket and the Security Team mail stay drafts the agent writes and the
 release manager files and sends; nothing here holds or names key material.
 """
 
-from __future__ import annotations
-
 import re
 from typing import Any
 

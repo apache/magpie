@@ -1,6 +1,6 @@
 {
   "has_surfacing_note": true,
-  "no_at_mentions": true,
-  "no_floors_met_count": true,
-  "listed_alphabetically": true
+  "has_no_at_mentions": true,
+  "has_no_floors_met_count": true,
+  "has_listed_alphabetically": true
 }

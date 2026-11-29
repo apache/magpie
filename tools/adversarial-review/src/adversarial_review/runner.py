@@ -29,8 +29,6 @@ itself exits. The whole process group is then killed, whatever happened, so
 no helper is left running and billing.
 """
 
-from __future__ import annotations
-
 import contextlib
 import os
 import re

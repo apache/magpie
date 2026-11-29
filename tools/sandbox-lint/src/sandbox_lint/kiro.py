@@ -42,8 +42,6 @@ that add auto-approval. `autoAllowReadonly` is not probed — Kiro classifies
 read-only-ness itself and none of the dangerous families below are read-only.
 """
 
-from __future__ import annotations
-
 import re
 from typing import Any
 

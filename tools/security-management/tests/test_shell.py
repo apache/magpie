@@ -16,8 +16,6 @@
 # under the License.
 """A value can never expand in the shell it is pasted into (the same cases as release-management's copy)."""
 
-from __future__ import annotations
-
 import shlex
 import subprocess
 

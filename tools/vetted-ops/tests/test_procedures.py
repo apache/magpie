@@ -17,8 +17,6 @@
 # under the License.
 """The ``procedure`` backend: rollup and body-field writes on the tracker."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

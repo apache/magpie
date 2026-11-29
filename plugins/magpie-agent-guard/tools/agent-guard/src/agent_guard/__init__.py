@@ -92,8 +92,6 @@ own directory and they take effect as soon as the framework is installed —
 nothing collects, copies, or syncs them.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import json
 import os
@@ -1132,7 +1130,7 @@ def split_segments(command: str, _depth: int = 0, _bodies_stripped: bool = False
         # `_strip_heredoc_bodies` would strip it; elsewhere it may run.
         run_bodies = _strip_heredoc_bodies(command) == command
         commands = _Lexer(command, run_bodies).run()
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         without_bodies = command if _bodies_stripped else _strip_heredoc_bodies(command)
         if without_bodies != command:
             # a heredoc body is data, and its apostrophes are not quoting
@@ -1491,7 +1489,7 @@ def _run(args: list[str], cwd: str | None = None) -> str | None:
             timeout=GUARD_TIMEOUT,
             check=False,
         )
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return None
     if result.returncode != 0:
         return None
@@ -1741,7 +1739,7 @@ def git_common_dir(root: Path) -> Path | None:
         return None
     try:
         first = dotgit.read_text(encoding="utf-8").splitlines()[0].strip()
-    except (OSError, UnicodeDecodeError, IndexError):
+    except OSError, UnicodeDecodeError, IndexError:
         return None
     if not first.startswith("gitdir:"):
         return None
@@ -1756,7 +1754,7 @@ def git_common_dir(root: Path) -> Path | None:
         return gitdir
     try:
         common = commondir.read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return None
     if not common:
         return gitdir
@@ -1844,10 +1842,31 @@ def personal_dir(root: Path) -> Path:
     if adopted(root):
         own = root / LOCAL_DIR
         main = main_worktree(root)
-        if own.is_dir() or main is None or not (main / LOCAL_DIR).is_dir():
+        if _holds_config(own) or main is None or not (main / LOCAL_DIR).is_dir():
             return own
         return main / LOCAL_DIR
     return unadopted_home(root)
+
+
+#: Personal-layer entries that are bookkeeping, never configuration: the
+#: stamp, the pre-flight cache, the container gateway's run directory and a
+#: checker copy.  Dot-files (temporary files among them) never count either.
+BOOKKEEPING = frozenset({"reconciled.json", ".preflight-cache.json", "run", "setup_preflight"})
+
+
+def _holds_config(layer: Path) -> bool:
+    """Whether `layer` holds any configuration, not only bookkeeping.
+
+    A layer that exists but cannot be listed counts as holding some, so
+    configuration is never redirected away from it on a read error.
+    """
+    try:
+        names = [entry.name for entry in layer.iterdir()]
+    except FileNotFoundError, NotADirectoryError:
+        return False
+    except OSError:
+        return True
+    return any(name not in BOOKKEEPING and not name.startswith(".") for name in names)
 
 
 def personal_layers(root: Path) -> list[Path]:
@@ -2063,6 +2082,8 @@ VETTED_ENTRY_POINTS = {
     "vetted-op": "vetted-ops",
     "vetted-op-read": "vetted-ops",
     "vetted-op-tracker": "vetted-ops",
+    "vetted-op-tracker-batch": "vetted-ops",
+    "vetted-op-tracker-batch-unprompted": "vetted-ops",
     "vetted-op-git": "vetted-ops",
     "adversarial-review": "adversarial-review",
 }
@@ -2139,7 +2160,7 @@ def _account_home() -> str | None:
         import pwd  # POSIX only; the engine also runs on Windows.
 
         return pwd.getpwuid(os.getuid()).pw_dir
-    except (ImportError, KeyError, OSError):
+    except ImportError, KeyError, OSError:
         return None
 
 
@@ -2191,7 +2212,7 @@ def _codex_stable_roots() -> set[str]:
         import tomllib  # 3.11+, the engine's floor.
 
         data = tomllib.loads(config.read_text(encoding="utf-8"))
-    except (ImportError, OSError, ValueError):
+    except ImportError, OSError, ValueError:
         return roots
     for command in _toml_commands(data):
         if _CODEX_HOOK_SCRIPT not in command:
@@ -2510,7 +2531,7 @@ class GuardContext:
             return None
         try:
             return json.loads(Path(path).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return None
 
     def target_repo(self) -> str | None:
@@ -2636,7 +2657,7 @@ class GuardContext:
                 continue
             try:
                 texts.extend(_json_strings(json.loads(Path(path).read_text(encoding="utf-8"))))
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 readable = False
         return texts, readable
 
@@ -3062,7 +3083,7 @@ def main() -> int:
     """Claude Code ``PreToolUse`` entry point."""
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     return _claude_event(event)
 
@@ -3077,7 +3098,7 @@ def codex_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     if not isinstance(event, dict) or event.get("hook_event_name") != "PreToolUse":
         return ALLOW_EXIT
@@ -3119,7 +3140,7 @@ def opencode_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     if not isinstance(event, dict):
         return ALLOW_EXIT
@@ -3147,7 +3168,7 @@ def kiro_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     if not isinstance(event, dict):
         return ALLOW_EXIT
@@ -3184,7 +3205,7 @@ def antigravity_main() -> int:
     allow = json.dumps({"decision": "allow"})
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         sys.stdout.write(allow + "\n")
         return ALLOW_EXIT
     tool_call = event.get("toolCall") if isinstance(event, dict) else None
@@ -3270,7 +3291,7 @@ def _copilot_command(event: dict[str, object]) -> tuple[str, str | None] | None:
     if isinstance(args, str):
         try:
             args = json.loads(args)
-        except (json.JSONDecodeError, ValueError):
+        except json.JSONDecodeError, ValueError:
             return None
     if not isinstance(args, dict) or not isinstance(args.get("command"), str):
         return None
@@ -3305,7 +3326,7 @@ def copilot_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     if not isinstance(event, dict):
         return ALLOW_EXIT
@@ -3355,7 +3376,7 @@ def grok_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     return _grok_event(event)
 
@@ -3394,7 +3415,7 @@ def junie_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     return _junie_event(event)
 
@@ -3553,7 +3574,7 @@ def cli(argv: list[str] | None = None) -> int:
     if not args:
         try:
             event = json.load(sys.stdin)
-        except (json.JSONDecodeError, ValueError):
+        except json.JSONDecodeError, ValueError:
             return ALLOW_EXIT
         if isinstance(event, dict) and event.get("toolName") == "run_terminal_command":
             return _grok_event(event)

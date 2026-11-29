@@ -16,8 +16,6 @@
 # under the License.
 """CLI tests. Shells out to `gh` are stubbed via a fake subprocess.run."""
 
-from __future__ import annotations
-
 import json
 import subprocess
 from collections.abc import Iterator

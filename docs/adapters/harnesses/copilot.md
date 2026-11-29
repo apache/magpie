@@ -81,7 +81,7 @@ npm install -g @github/copilot
 Launch an interactive session under Magpie's clean-environment isolation wrapper:
 
 ```bash
-source <framework>/tools/agent-isolation/agent-iso.sh
+source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 agent-iso copilot
 ```
 
@@ -207,7 +207,7 @@ When using the Copilot CLI:
 To run the Copilot CLI under Magpie's standard credential isolation policy:
 
 ```bash
-source <framework>/tools/agent-isolation/agent-iso.sh
+source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 agent-iso copilot
 ```
 
@@ -294,9 +294,9 @@ uv run prek run doctoc --all-files
 
 # 5. Prove the hook: a guard hit denies, a read allows, a write stays silent
 echo '{"tool_name":"Bash","tool_input":{"command":"gh pr view 1"}}' \
-  | python3 tools/agent-guard/src/agent_guard/__init__.py --copilot   # permissionDecision: allow
+  | PYTHONPATH=tools/agent-guard/src magpie-python -m agent_guard --copilot   # permissionDecision: allow
 echo '{"tool_name":"Bash","tool_input":{"command":"gh pr create"}}' \
-  | python3 tools/agent-guard/src/agent_guard/__init__.py --copilot   # no output (prompt)
+  | PYTHONPATH=tools/agent-guard/src magpie-python -m agent_guard --copilot   # no output (prompt)
 ```
 
 ## Update

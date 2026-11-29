@@ -33,8 +33,6 @@ with :func:`re.fullmatch`.
 Pure data + classification — no I/O. The CLI layer reads the file and renders.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 

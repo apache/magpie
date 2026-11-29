@@ -45,7 +45,9 @@ by swapping the adapter, not the skill.
   sandboxed Bash, and sandbox-lint refuses an `allowRead` grant for it
   (#1681). A draft threads on the inbound message one of three ways
   (`tools/gmail/threading.md`): attached to its Gmail `thread_id`, with
-  `In-Reply-To` / `References` derived from the thread's last message;
+  `In-Reply-To` / `References` derived from the thread's last message
+  (a parent with no `References` but a single-id `In-Reply-To` passes that
+  id on, so the thread root stays first in the chain, #2316);
   header-threaded by an explicit `in_reply_to` / `references`
   (`--in-reply-to` / `--references` on `oauth-draft-create`) when the
   message is not in the user's Gmail but its `Message-ID` is known from
@@ -90,8 +92,9 @@ by swapping the adapter, not the skill.
   local-archive reader — a static mbox / Maildir / `.eml` export is
   `tools/maildir/` above, under `contract:mail-source`.
 - `tools/jira/` — issue-tracker adapter for projects on Jira.
-  Its `bridge.groovy` refuses a non-HTTPS base URL and does not follow
-  redirects (#1862).
+  Its `jira-bridge` CLI goes through the shared `jira_bridge.rest` client:
+  it refuses a non-HTTPS base URL, sends the token only to its confirmed
+  host, and does not follow redirects (#1862).
 - `tools/security-tracker/` — Markdown contract spec for
   `contract:security-tracker`: the operations the `security-*` skills perform
   on `<tracker>` (view, list, labels, field get/set, create, edit, comment,
@@ -230,6 +233,15 @@ by swapping the adapter, not the skill.
   pull-request comment, approve/unapprove, and
   request-changes/remove-request-changes writes cover Cloud and Data Center;
   fork and cross-repository creation is not supported.
+  Data Center also supports confirmed
+  `pr edit <id> --expected-version <n> [--title <title>] [--body-file <path>]`
+  for title/description changes through a versioned update.
+  The edit is refused before writing when the pull request's version differs
+  from the one the caller previewed.
+  An empty or whitespace-only file clears the description; an omitted flag preserves it.
+  Cloud editing fails closed, before the body file is read,
+  pending verification of preservation and concurrency guarantees.
+  Data Center reviewer/draft round-trip behavior still requires verification.
   Additional Cloud-only writes cover decline, backend-neutral `reject`,
   and `pr merge --strategy
   {merge,squash,rebase} --expected-source-commit <sha>`, which re-checks the
@@ -395,6 +407,11 @@ by swapping the adapter, not the skill.
   message whose `From` is not `IMAP_SOURCE_USER`, skipping a message with no
   sender, and only then the earliest message; that is a heuristic, not a proof
   (#1977).
+  The subject is decoded and unfolded, each RFC 2047 encoded word with its
+  own charset (so Shift_JIS or EUC-JP half-width katakana decode), keeping
+  the raw text when a charset is unknown and a raw 8-bit subject as it is,
+  so a folded subject no longer breaks `create_draft` (#2349); `maildir`'s
+  archive reader decodes `Subject` and `From` the same way (#2366).
   `tools/mail-source/mailman3/` is a doc-only, read-only backend over
   Hyperkitty's JSON API (`list_recent_threads`, `read_thread`,
   `thread_url`); it has no drafts or sent view, so it pairs with a drafting
@@ -565,7 +582,7 @@ uv run --all-packages --group dev pytest tools/github-rollup/tests
   the calling skill must obtain explicit user confirmation before invoking a
   mutation. The bridge executes only the confirmed action; current write
   coverage is Bitbucket Cloud and Data Center same-repository pull-request
-  creation, pull-request comment creation, approve/unapprove and
+  creation, Data Center-only versioned title/description editing, pull-request comment creation, approve/unapprove and
   request-changes/remove-request-changes, plus
   Bitbucket Cloud-only backend-neutral `post_review` through
   comment/approve/request-changes, backend-neutral `reject`, decline, and

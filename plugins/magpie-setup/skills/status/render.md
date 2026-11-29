@@ -7,7 +7,7 @@
 itself — do not hand-rebuild it.** Run:
 
 ```bash
-python3 <skill-dir>/scripts/collect_status.py --format md
+magpie-python <skill-dir>/scripts/collect_status.py --format md
 ```
 
 (`<skill-dir>` is the directory holding this skill's `SKILL.md`.)

@@ -23,6 +23,7 @@ The dispatcher.
 ``vetted-op-tracker --caller <name> <operation> [param …]``  (tracker procedures only, by construction)
 ``vetted-op-read approval-status``  (whether the discovered policy is an approved copy; JSON)
 ``vetted-op-read source``  (what ~/.claude/magpie/vetted-ops is: plugin, copy or checkout; JSON)
+``vetted-op-read --caller <name> batch-check <manifest.json>``  (check a tracker-write batch; runs nothing)
 
 Everything the caller supplies is a *parameter*, never a fragment of a command.
 The operation name selects a builder from the closed catalogue; the builder
@@ -51,8 +52,6 @@ rollup and body-field procedures, whose runner refuses any ``gh`` call outside
 cannot verify TLS) while its writes keep their confirmation.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -63,6 +62,7 @@ import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
 
+from . import batch as batch_mod
 from . import cve_tool, procedures, tracker_backends
 from . import ops as ops_mod
 from .config import Config, ConfigError, approval_status, describe, load
@@ -72,10 +72,15 @@ EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_POLICY = 3
 EXIT_COMMAND = 4
+#: A well-formed value the policy's [values] allowlist does not list: the one
+#: refusal a skill recovers from by asking the user (see `report_unlisted`).
+EXIT_UNLISTED = 5
 
 #: The `vetted-op-read` subcommand that reports whether the discovered policy is approved.
 APPROVAL_STATUS = "approval-status"
 SOURCE = "source"
+#: The `vetted-op-read` subcommand that checks a tracker-write batch (see batch.py).
+BATCH_CHECK = "batch-check"
 
 
 def _validate_params(
@@ -98,7 +103,22 @@ def _validate_params(
 
         if name in op.enums:
             key = op.enums[name]
-            resolved[name] = ops_mod.enum(config.enum_values(key), config.enum_patterns(key))(raw)
+            # A missing [values] key stays a ConfigError (exit 3): the policy is
+            # incomplete, which is not something one approved value fixes.
+            allowed, patterns = config.enum_values(key), config.enum_patterns(key)
+            try:
+                resolved[name] = ops_mod.enum(allowed, patterns)(raw)
+            except ops_mod.ParamError as exc:
+                # Only a plain name is a candidate for the policy; anything else
+                # (a control character, a quote, 101 characters) stays malformed.
+                if not ops_mod.plain_value(raw):
+                    raise
+                raise ops_mod.UnlistedValue(
+                    operation=op.name, parameter=name, key=key, values=[raw], detail=str(exc)
+                ) from None
+            if name == "pmc":
+                # A listed PMC still has to be a PMC name: it becomes a token file name.
+                resolved[name] = ops_mod.pmc(resolved[name])
         elif name in op.body_files:
             # Read the content here and hand `gh` a "-" so it takes the body on
             # stdin. The bytes that were validated are then, necessarily, the
@@ -172,6 +192,27 @@ def _validate_params(
     return resolved, body
 
 
+def report_unlisted(
+    exc: ops_mod.UnlistedValue, caller: str | None, config: Config, *, entry: int | None = None
+) -> None:
+    """Print an unlisted-value refusal: the human line, then one JSON object line per value.
+
+    Both go to stderr. A skill parses the JSON lines (each starts with ``{``),
+    never the prose, and asks the user whether to add the value to the named
+    ``[values]`` key or skip the write; it never edits the policy itself.
+    """
+    where = f"entry {entry} ({exc.operation}): " if entry is not None else ""
+    print(f"vetted-op: refused: {where}{exc}", file=sys.stderr)
+    approved = config.approved_copy()
+    for record in exc.records(
+        caller=caller,
+        policy=str(config.policy_path) if config.policy_path is not None else None,
+        approved_copy=str(approved) if approved is not None else None,
+        entry=entry,
+    ):
+        print(json.dumps(record), file=sys.stderr)
+
+
 def _without_file_titles(op: ops_mod.Op, params: dict[str, str], command: list[str]) -> list[str]:
     """A dry run's argv for display: like a body, a title read from a file shows only as its size."""
     hidden = {
@@ -229,6 +270,9 @@ def _reject_repeated_caller(argv: Sequence[str]) -> None:
     permission rule written against the read-only prefix. That turns a
     prefix-matched allow rule into a bypass, so repetition is an error rather
     than a last-wins convenience.
+
+    Counting the exact spelling is enough because the parser is built with
+    ``allow_abbrev=False``: a prefix such as ``--call`` never parses at all.
     """
     seen = sum(1 for a in argv if a == "--caller" or a.startswith("--caller="))
     if seen > 1:
@@ -263,9 +307,19 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
     else:
         prog = "vetted-op"
         description = "Run one fixed, policy-scoped GitHub operation. No pass-through arguments."
-    parser = argparse.ArgumentParser(prog=prog, description=description)
+    # allow_abbrev=False: every long option is matched exactly, as the checks on
+    # the raw argv (a single `--caller`) assume; a prefix such as `--call` is an error.
+    parser = argparse.ArgumentParser(prog=prog, description=description, allow_abbrev=False)
     parser.add_argument("--caller", help="the skill or plugin invoking this operation")
     parser.add_argument("--config", type=Path, default=None, help="path to the policy TOML")
+    parser.add_argument(
+        "--policy-from",
+        metavar="DIR",
+        type=Path,
+        default=None,
+        help="discover the policy from this absolute directory instead of the working directory "
+        "(only an approved policy is accepted from there, reads included)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="print the argv that would run, then exit")
     parser.add_argument(
         "--save",
@@ -277,7 +331,7 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         "operation",
         nargs="?",
         help="operation name, or 'list-ops' / 'policy'"
-        + (" / 'approval-status' / 'source'" if read_only else ""),
+        + (" / 'approval-status' / 'source' / 'batch-check'" if read_only else ""),
     )
     parser.add_argument("params", nargs="*", help="operation parameters, positionally")
     args = parser.parse_args(argv)
@@ -290,6 +344,9 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
             print(f"{kind}  {name:<22} {' '.join(op.params)}\n        {op.summary}")
         return EXIT_OK
 
+    if args.policy_from is not None and args.operation in (APPROVAL_STATUS, SOURCE):
+        print(f"{prog}: refused: {args.operation} takes no --policy-from", file=sys.stderr)
+        return EXIT_USAGE
     if read_only and args.operation == APPROVAL_STATUS:
         return _approval_status(args, prog)
     if read_only and args.operation == SOURCE:
@@ -311,11 +368,50 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         )
         return EXIT_POLICY
 
+    # `--policy-from` lets a session in one repository use another repository's
+    # policy (a site repository's) without a `cd`, which would put the call back
+    # in the sandbox. The read entry point runs unprompted, so the directory may
+    # only be a checkout the operator listed in their own operator-git.toml
+    # (checked before anything on disk is touched: no probing of the host), and
+    # the policy found there acts only when it is an approved copy whose
+    # upstream's table lists that checkout.
+    base: Path | None = None
+    if args.policy_from is not None:
+        if sum(1 for a in raw if a == "--policy-from" or a.startswith("--policy-from=")) > 1:
+            print(f"{prog}: refused: --policy-from given more than once", file=sys.stderr)
+            return EXIT_POLICY
+        if args.config is not None:
+            print(f"{prog}: refused: --policy-from and --config exclude each other", file=sys.stderr)
+            return EXIT_POLICY
+        from .git_ops import policy_from_checkout
+
+        try:
+            base = policy_from_checkout(args.policy_from)
+        except ConfigError as exc:
+            print(f"{prog}: refused: {exc}", file=sys.stderr)
+            return EXIT_POLICY
+
+    # After the --policy-from checks above (once, no --config, a listed
+    # checkout): the batch check loads the approved policy the same way the
+    # batch scripts do, including the upstream check.
+    if read_only and args.operation == BATCH_CHECK:
+        return _batch_check(args, prog)
+
     try:
         # The write entry points act only on a policy the user approved (see
         # `config.approved_dir`); dry runs and `policy` publish nothing.
-        approved_only = not read_only and not args.dry_run and args.operation != "policy"
-        config = load(args.config, approved_only=approved_only)
+        approved_only = (
+            not read_only and not args.dry_run and args.operation != "policy"
+        ) or base is not None
+        config = (
+            load(args.config, approved_only=approved_only)
+            if base is None
+            else load(args.config, cwd=base, approved_only=approved_only)
+        )
+        if base is not None:
+            from .git_ops import check_policy_from_upstream
+
+            check_policy_from_upstream(config, base)
     except ConfigError as exc:
         print(f"vetted-op: config error: {exc}", file=sys.stderr)
         return EXIT_POLICY
@@ -361,6 +457,9 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         # already keeps its bodies out of the caller's context.
         if args.save is not None and (op.writes or op.backend == "procedure"):
             raise ops_mod.ParamError(f"--save applies to read operations only, and {op.name!r} is not one")
+    except ops_mod.UnlistedValue as exc:
+        report_unlisted(exc, args.caller, config)
+        return EXIT_UNLISTED
     except (ops_mod.ParamError, ConfigError) as exc:
         print(f"vetted-op: refused: {exc}", file=sys.stderr)
         return EXIT_POLICY
@@ -413,6 +512,33 @@ def _source(args: argparse.Namespace, prog: str) -> int:
         return EXIT_USAGE
     print(json.dumps(stable_source()))
     return EXIT_OK
+
+
+def _batch_check(args: argparse.Namespace, prog: str) -> int:
+    """Check a tracker-write manifest against the approved policy and print its summary.
+
+    It runs nothing, so it lives on the read entry point and never prompts. It
+    takes the approved policy only (`--config` is refused): the summary it
+    prints, and the digest the batch run is held to, are about the policy the
+    run will act on. Body and title files show by size, never by content.
+    """
+    extra = [
+        flag
+        for flag, given in (
+            ("--config", args.config is not None),
+            ("--save", args.save is not None),
+            ("--dry-run", args.dry_run),
+        )
+        if given
+    ]
+    if extra or not args.caller or len(args.params) != 1:
+        print(
+            f"{prog}: refused: usage: {prog} --caller <name> [--policy-from DIR] {BATCH_CHECK} <manifest.json>"
+            + (f" (takes no {', '.join(extra)})" if extra else ""),
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    return batch_mod.check_main(args.caller, args.params[0], args.policy_from, BATCH_SINGLE)
 
 
 def _approval_status(args: argparse.Namespace, prog: str) -> int:
@@ -662,8 +788,13 @@ def _run_http(request_desc: dict[str, object], *, body: bytes | None, sink: byte
     # Optional request body from the descriptor
     desc_body = request_desc.get("body")
     payload: bytes | None = None
-    if desc_body is not None:
-        payload = desc_body.encode("utf-8") if isinstance(desc_body, str) else desc_body  # type: ignore[assignment]
+    if isinstance(desc_body, str):
+        payload = desc_body.encode("utf-8")
+    elif isinstance(desc_body, bytes):
+        payload = desc_body
+    elif desc_body is not None:
+        print("vetted-op: internal error: http body must be str or bytes", file=sys.stderr)
+        return EXIT_COMMAND
     elif body is not None:
         payload = body
 
@@ -710,3 +841,26 @@ def main_tracker(argv: list[str] | None = None) -> int:
     in `ask`, never in `allow`.
     """
     return main(argv, tracker_only=True)
+
+
+#: The single-call machinery a batch reuses, handed to `batch` so that the
+#: dependency runs one way (`cli` imports `batch`; `batch` imports nothing from
+#: `cli`) while every batch entry still goes through exactly this code.
+BATCH_SINGLE = batch_mod.SingleCall(
+    validate=_validate_params,
+    build=build_argv,
+    dispatch=_dispatch,
+    consume=_consume,
+    reject_repeated_caller=_reject_repeated_caller,
+    report_unlisted=report_unlisted,
+)
+
+
+def main_batch(argv: list[str] | None = None) -> int:
+    """The `vetted-op-tracker-batch` console script: a checked batch under a `batch` or `none` policy (see batch.py)."""
+    return batch_mod.main(argv, single=BATCH_SINGLE)
+
+
+def main_batch_unprompted(argv: list[str] | None = None) -> int:
+    """The `vetted-op-tracker-batch-unprompted` console script: the same, for a `none` policy only."""
+    return batch_mod.main(argv, single=BATCH_SINGLE, unprompted=True)

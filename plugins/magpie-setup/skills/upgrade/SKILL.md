@@ -13,9 +13,9 @@ when_to_use: >-
   saying Magpie changed since the last upgrade; the session-start
   notice that Magpie was updated.
 capability: capability:platform
-surface_hash: sha256:dca13f574cb22384
+surface_hash: sha256:cd43086d382a98cd
 license: Apache-2.0
-measured_tokens: 8150
+measured_tokens: 7467
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -56,15 +56,17 @@ This skill upgrades Magpie for this machine and this project in one run, in two 
 1. **Move the version**, when it has to move, by running [`setup update`](../setup/update.md).
 2. **Check and fix**: gather what five existing skills check, show one short plan, apply the approved items, re-check, and end with the exact commands for the rest.
 
-A new version can also arrive from outside any skill: a marketplace auto-update, `/plugin update`, or a framework `git pull`.
-Then phase 1 has nothing to do, and the run is phase 2 alone.
+After a version arrived some other way (an auto-update, `/plugin update`, a framework `git pull`), the run is phase 2 alone.
 This skill never `git pull`s the framework and never upgrades claude-code.
 
-**Offered on every skill run until it has run.**
-Every Magpie skill's pre-flight compares the Magpie version running now with the one this project was last installed, configured or upgraded to.
-While they differ, the skill asks whether to upgrade first (the `upgrade-pending` finding), and asks again on the next skill until this skill records its run (see [Re-check and record](#re-check-and-record)).
+**Offered until it has run**: while the running Magpie version differs from the one this project last recorded, every skill's pre-flight offers it (`upgrade-pending`), until this skill records its run ([Re-check and record](#re-check-and-record)).
 
 Invocation: `/magpie-setup:upgrade` (marketplace), `/magpie-setup-upgrade` (snapshot or self-adoption).
+
+## The launcher first
+
+First, in plain shell: `magpie-python -c pass`, and `magpie-python --launcher-version` against `sh "<this skill's directory>/../../bin/magpie-python" --launcher-version`.
+Not found or exit 2: give [`launcher.md`](launcher.md)'s commands and stop; another version: its install goes under *Run these yourself*.
 
 ## Move the version
 
@@ -76,7 +78,7 @@ Before gathering, decide whether the version has to move:
 - **A framework checkout** (`method: local`): `git pull` is its upgrade, which this skill does not run. Go straight to Gather.
 
 When it has to move, run [`setup update`](../setup/update.md) now, without a separate prompt: the user asked to upgrade.
-It is its own flow and keeps its own rules and confirmations: it runs only in the main checkout, it stages committed files only after showing them, and it never commits.
+It keeps its own rules: main checkout only, committed files staged only after showing them, never a commit.
 This skill's [golden rules](#golden-rules) govern the plan below, not that flow.
 
 Then:
@@ -84,8 +86,7 @@ Then:
 - **Pinned snapshot**: once `setup update` finishes, continue with Gather in this run.
   If it stopped (a worktree, a moved tag, a refused fetch), stop here too and show its reason: checking against a snapshot still on the old version would check the wrong thing.
 - **Marketplace**: the updated plugins load only in a new session.
-  Say so in one line, ask the user to restart the agent and run `/magpie-setup:upgrade` again, and stop.
-  The next session's pre-flight brings them back here, and phase 1 then has nothing to do.
+  Say so in one line, ask the user to restart the agent and run `/magpie-setup:upgrade` again, and stop; then phase 1 has nothing to do.
 
 ## Adopter overrides
 
@@ -145,7 +146,7 @@ Start from the checker's summary, with the same `PYTHONPATH` every skill's pre-f
 
 ```bash
 PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
-  python3 -P -m setup_preflight.upgrade gather
+  magpie-python -P -m setup_preflight.upgrade gather
 ```
 
 It prints `layers` (what `setup_preflight.layers` prints), `configured`, `install` (`local`, `marketplace`, `snapshot`, or `none` for no committed lock), `listing_known`, `project_findings` (the pre-flight's project-scope findings: snapshot drift, the adoption floor, a legacy in-tree layer), `shadowed` (personal files with a committed file of the same path) and `isolated`.
@@ -162,7 +163,7 @@ Read a section, not the whole file: find its heading with `grep -n` and read fro
 | Vetted-ops policy | [`setup verify` check 11a](../setup/verify.md#11a-vetted-ops-policy-approval) (`vetted-op-read approval-status`) | a vetted-ops policy exists (committed, or in the personal layer) |
 | Project configuration | [`setup config`](../setup/config.md): [Step 1](../setup/config.md#step-1--work-out-what-is-actually-needed) (`requires_config` per installed skill), [Step 2a](../setup/config.md#step-2a--install-the-pre-flight-checker) (pre-flight checker copy freshness) and [Step 3b](../setup/config.md#step-3b--record-what-this-run-reconciled) (the reconciliation stamp); `layers` answers Step 0 | `configured` is true |
 | Local changes | [`setup verify` 5d](../setup/verify.md#5d-local-configuration-and-what-it-shadows) (what a shadowing personal file means) | `shadowed` is not empty |
-| Local changes | the local agent settings against the template ([`setup update` → Reconcile the local agent settings](../setup/update.md#reconcile-the-local-agent-settings)) | always |
+| Local changes | the local agent settings against the template, and each family enabled for the user but not adopted here (keep or hide) ([`setup update` → Reconcile the local agent settings](../setup/update.md#reconcile-the-local-agent-settings)) | always |
 | Isolated setup | [`setup-isolated-setup-verify`](../isolated-setup-verify/SKILL.md) checks with [`conditional-checks.md`](../isolated-setup-verify/conditional-checks.md), and [`setup-isolated-setup-update` → What to check](../isolated-setup-update/SKILL.md#what-to-check) with [`script-inventory.md`](../isolated-setup-update/script-inventory.md) (script-copy drift, settings shape drift, comdev MCP checkouts, the vetted-ops split) | `isolated.attention` is true |
 
 The *Install health*, *Reconciliation* and *Vetted-ops policy* rows, with *Local changes* 5d, are the whole of [`setup verify`](../setup/verify.md) for this install, so a run of this skill is also a verify run.
@@ -179,11 +180,8 @@ A checker copy older than `gather` fails with `invalid choice: 'gather'`: read e
 The plan then carries the checker refresh that `setup config` Step 2a describes.
 
 **Where the personal layer is.**
-`layers.personal_dir` is the only place this run writes personal-layer files.
-If the call fails with `ModuleNotFoundError`, no checker copy exists yet: treat the repo as not configured (below), since `setup config` installs the checker.
-A location the plan still needs is then worked out without the plugin's copy, which Bash cannot read under the sandbox.
-In a framework checkout or on a pinned snapshot, run the in-tree package inside the sandbox (`plugins/magpie-setup/skills/setup/` or `.apache-magpie/tools/setup-preflight/src/` on `PYTHONPATH`).
-On a marketplace install, apply [`setup config` Step 2](../setup/config.md#step-2--keep-the-personal-layer-invisible-to-git)'s rule by hand: `.apache-magpie-local/` when `.apache-magpie.lock` is committed, otherwise `<git-common-dir>/apache-magpie/`.
+`layers.personal_dir` is the only place this run writes personal-layer configuration files; `reconciled.json` is written in `layers.stamp_dir` (this checkout's own layer, also in a linked worktree).
+If the call fails with `ModuleNotFoundError`, read [`gather-fallbacks.md` → No checker copy](gather-fallbacks.md#no-checker-copy).
 In a linked worktree of an adopted project that resolves to the main checkout's `.apache-magpie-local/`: name that path in the plan, and never create a `.apache-magpie-local/` in the worktree.
 
 **The sandbox write scope.**
@@ -193,23 +191,13 @@ The directories where that works make up the gathered sandbox write scope.
 A write outside them carries `[bypass]`.
 
 **Stale script copy or local edits.**
-A user-scope script copy that differs from its framework source may be an older shipped version or may carry the user's own edits.
-Where the framework's full git history is readable inside the sandbox (a framework checkout for which `git rev-parse --is-shallow-repository` prints `false`), look up the copy's blob hash (`git hash-object`) in `git log --raw --no-abbrev --format= -- <source>`.
-A match means the copy is an older shipped version: it is stale.
-No match means local edits.
-With no history to look in, or only part of it (a marketplace or snapshot install, or a shallow clone), the two cannot be told apart: record the lines only the installed copy has, for the plan to show.
+When a user-scope script copy differs from its framework source, read [`script-copies.md`](script-copies.md) for Gather, Plan and Apply.
 
-**Magpie installed but not configured here.**
-No personal layer (or no checker copy to ask), no `.apache-magpie-overrides/`, no committed lock: the plan carries one *Add* item, run [`setup config`](../setup/config.md) (personal, gitignored, needs nobody's permission).
-It mentions `/magpie-setup:setup adopt` as information only, one line saying adoption commits files for every contributor and is the project's decision; this skill never runs it.
+**Magpie installed but not configured here** (no personal layer or no checker copy, no `.apache-magpie-overrides/`, no committed lock):
+read [`gather-fallbacks.md` → Magpie installed but not configured here](gather-fallbacks.md#magpie-installed-but-not-configured-here).
 
 **No isolated setup.**
-When `isolated.state` is `unknown` (`python3 -P -m setup_preflight.isolated configured` printed `{"configured": false}` and the personal layer's `reconciled.json` does not carry `"isolated_setup": {"enabled": false}`), the state is *not known*: inside the sandbox the user-scope settings are read-denied.
-[Plan](#plan) holds the rule: a `[bypass]` *Check* item reads `~/.claude/settings.json` for `sandbox.enabled`, and the offer waits until that read confirms absence.
-The offer is two or three plain lines: the agent then runs in a sandbox that cannot read credentials or reach arbitrary hosts, forge and git operations go through guarded and audited paths, and pre-disclosure security content stays on the machine.
-It proposes [`setup-isolated-setup-install`](../isolated-setup-install/SKILL.md) after this run, as one question folded into the plan's approval message.
-On a decline, drop the *Isolated setup* area from gathering and the plan, complete every other area, and record the decline so the next run does not ask again: merge `"isolated_setup": {"enabled": false}` into the personal layer's `reconciled.json` as a JSON edit that preserves every other key (no CLI owns this key; [`setup-isolated-setup-update`](../isolated-setup-update/SKILL.md#when-the-pre-flight-proposes-this-skill) has users set it by hand).
-The summary says how to undo it: remove that key, or run `setup-isolated-setup-install`.
+When `isolated.state` is `unknown`, read [`isolated-setup.md` → No isolated setup](isolated-setup.md#no-isolated-setup) before the plan.
 
 **Probes the sandbox blocks are not run here.**
 A `~/.claude-config` diff, a `~/.zshrc` grep, the overlay `_gui_available` probe, the `~/.claude.json` MCP projection: each becomes a `[bypass]` *Check* item, so the bypass is approved before it is used.
@@ -236,16 +224,10 @@ A helper call is always `~/.claude/scripts/sandbox-add-project-root.sh`, never `
 Content copied out of a sandbox-writable source (a framework script copy, a merged settings file prepared in the scratch directory) has its SHA-256 recorded now and shown in `details <n>`.
 A `[bypass]` target the sandbox cannot read (such as `~/.claude/settings.json`) is compared and written in the item's one bypassed call; `details <n>` also names its post-apply re-check, one bypassed read covered by the same approval.
 
-**Script copies.** Only a copy listed under *Plain content diffs* in [`script-inventory.md`](../isolated-setup-update/script-inventory.md) can be a plan item.
-Anything else goes under *Run these yourself* as a re-run of the [`setup-isolated-setup-install`](../isolated-setup-install/SKILL.md) step that installs it:
-the `gpg-touch-wrap-*` symlinks and `shims/` are Step K, a `~/.claude/git-hooks/` flavour is Step P.3, the `container_gateway` package is Step L, the `skill_evals` package with `magpie-run-evals.sh` is Step M, and `agent-guard.py` with `guards.d` is the agent-guard wiring of Step P.
-A copy Gather found to be an older shipped version is stale: *Update*, or *Fix* when the framework copy carries a security fix.
-A copy with local edits goes under *Still open* with its diff path.
-A copy that could not be told apart (no history to compare, or only a shallow clone's) is an *Update* or *Fix* item whose line ends `(replaces N lines only this copy has)`.
-Its `details <n>` lists those lines, and its bypassed call saves the old copy to the scratch directory before writing.
-This deliberately relaxes `setup-isolated-setup-update`'s "never re-`cp`" for plain-content copies only, under the checksum rule.
+**Script copies** are classified as [`script-copies.md` → Plan: script copies](script-copies.md#plan-script-copies) describes.
 
 **Settings items** add only entries copied verbatim from the framework template (`tools/agent-isolation/claude-settings.local.template.json`) or reference config (the framework `.claude/settings.json`), or written by the helper that owns the write; never a value taken from gathered text.
+The one other entry allowed is `"<plugin>@apache-magpie": false` under `enabledPlugins`, for a family `local_families candidates` listed in `ask` that the user chose to hide, or listed in `apply`; and the one removal allowed is that same entry, for a family it listed in `restore`, from the file its `restore_files` names.
 
 An item a hard line blocks goes under *Run these yourself*, never under *Still open*: the vetted-ops policy, any committed file (a needed change to the committed `.claude/settings.json` is shown there as a diff), or a credential read.
 Two vetted-ops findings always land there, rendered as [`hard-lines.md` → 1](hard-lines.md#1-never-write-the-vetted-ops-policy) describes:
@@ -261,10 +243,10 @@ It names the bypass explicitly, so it covers the loud sandbox-bypass rule once, 
 A decline of the isolated-setup offer given in the same reply as the approval wins: every *Isolated setup* area item is dropped.
 On `no`, apply nothing, write no stamps, and show the summary with every item under *Still open*.
 
-The isolated-setup offer is made only when absence is confirmed: the user-scope settings, read outside the sandbox, enable no sandbox, and `reconciled.json` has no `"isolated_setup": {"enabled": false}` opt-out.
-A `configured: false` read inside the sandbox means *unknown*: the plan carries a `[bypass]` *Check* item that reads those settings with the harness's file-read tool or `/usr/bin/jq` (never the personal layer's `setup_preflight` outside the sandbox) and makes no offer yet; the offer may follow in the second plan once that *Check* confirms absence.
-A pending isolated-setup offer counts as actionable: a run whose only finding is that offer is not *nothing to do*; the plan message shows the offer and asks.
-Nothing is actionable only when no group has an item, nothing is under *Still open* or *Run these yourself*, and no isolated-setup offer is pending.
+The isolated-setup offer, and the *Check* item that comes before it while the state is unknown: [`isolated-setup.md` → The offer in the plan](isolated-setup.md#the-offer-in-the-plan).
+`local_families candidates` answering `user-settings-unreadable` inside the sandbox is *unknown* the same way: the plan carries a `[bypass]` *Check* item that reads the file at its `path` with the harness's file-read tool, and the keep-or-hide question follows in the second plan, from `candidates --user-settings -` given only `{"enabledPlugins": {…}}` on stdin, never a copy of the file; a file that does not exist means nothing to ask.
+A pending isolated-setup offer or keep-or-hide question counts as actionable: a run whose only finding is one of them is not *nothing to do*; the plan message shows it and asks.
+Nothing is actionable only when no group has an item, nothing is under *Still open* or *Run these yourself*, and no isolated-setup offer or keep-or-hide question is pending.
 In that case say so in one line, run [Re-check and record](#re-check-and-record), and stop.
 
 ## Apply
@@ -280,10 +262,7 @@ Work through the approved items in plan order:
    Content copied out of a sandbox-writable source (a framework script copy, a merged settings file in the scratch directory) is written by the one bypassed call that first re-verifies its SHA-256 against the value in the plan; check and write are one call.
    On a mismatch that call writes nothing: the item is skipped and listed under *Still open* as `changed`.
    Only a plain-content script copy is ever copied; every other script entry is already under *Run these yourself*.
-3. **Local edits are never a plain overwrite.**
-   A user-scope script copy with local edits is skipped with its diff written to the scratch directory; *Still open* names the diff path.
-   Gather should already have kept such a copy out of the plan; this is the last guard.
-   An item marked `(replaces N lines only this copy has)` saves the old copy to the scratch directory in the same bypassed call, before writing, and *Done* names that path.
+3. **Local edits are never a plain overwrite**: [`script-copies.md` → Apply](script-copies.md#apply-local-edits-are-never-a-plain-overwrite).
 4. **One Bash call per item**, with `dangerouslyDisableSandbox: true` only when the item carries `[bypass]` and the harness offers the flag.
    **Settings writes have exactly two targets**: each worktree's `.claude/settings.local.json` and the user-scope `~/.claude/settings.json`.
    The committed `.claude/settings.json` is never a target (hard line 2); its changes render as a diff under *Run these yourself*.
@@ -313,15 +292,16 @@ An item whose re-check still fails is *Still open*, never *Done*.
 Then write the stamps the existing skills own, each through its own definition, never by hand (after a `no`, none):
 
 - `verified_at`, as [`setup verify` → Writing `verified_at`](../setup/verify.md#writing-verified_at) defines it, because Gather ran every check of `setup verify` for this install.
-- The isolated-setup run record, through `python3 -P -m setup_preflight.isolated record-update` ([`setup-isolated-setup-update` → Record the run](../isolated-setup-update/SKILL.md#record-the-run)), only when this run gathered the *Isolated setup* area and no item of it was dropped, skipped or failed; otherwise leave that reminder armed and say so in the summary. Skip it when the isolated setup was declined, or when Gather left the area out because it needed no attention: the last run's record still stands.
-- The configuration entries exactly as [`setup config` Step 3b](../setup/config.md#step-3b--record-what-this-run-reconciled) defines them, in the personal layer's `reconciled.json`.
+- The isolated-setup run record, through `setup_preflight.isolated record-update` ([`setup-isolated-setup-update` → Record the run](../isolated-setup-update/SKILL.md#record-the-run)), only when this run gathered the *Isolated setup* area and no item of it was dropped, skipped or failed; otherwise leave that reminder armed and say so in the summary. Skip it when the isolated setup was declined, or when Gather left the area out because it needed no attention: the last run's record still stands.
+- The configuration entries exactly as [`setup config` Step 3b](../setup/config.md#step-3b--record-what-this-run-reconciled) defines them, in the `reconciled.json` in `layers.stamp_dir`.
+- Each family's keep-or-hide answer through `setup_preflight.local_families record`, as [`setup update` → Reconcile the local agent settings](../setup/update.md#reconcile-the-local-agent-settings) defines it: `keep` for each family the user chose to keep, even when no settings item was applied; `disable` only for a hide whose settings item was applied; `restored` only for a removal whose settings item was applied.
 
 Then record this skill's own run, which stops every skill's pre-flight from asking again until the version moves next:
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's base directory>" \
-  python3 -P -m setup_preflight.upgrade record
+  magpie-python -P -m setup_preflight.upgrade record
 ```
 
 Record it after a `yes` or a partial approval, even with items still open: the plan showed them and the summary lists them.

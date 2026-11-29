@@ -22,6 +22,8 @@
     - [A new tool under `tools/`](#a-new-tool-under-tools)
     - [A new skill under `.claude/skills/`](#a-new-skill-under-claudeskills)
     - [A new doc under `docs/`](#a-new-doc-under-docs)
+    - [Organization membership](#organization-membership)
+    - [An adopter's tracker](#an-adopters-tracker)
   - [Why this exists](#why-this-exists)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -72,7 +74,7 @@ every install; the other eight are opt-in (see
 | Label | Type | Covers |
 |---|---|---|
 | `family:setup` | always-on | `setup` plus the `setup-*` skills — framework adoption / upgrade / verify, isolated-agent sandbox setup, shared-config sync ([`docs/setup/`](setup/README.md)) |
-| `family:utilities` | always-on | Framework meta-skills: `write-skill`, `optimize-skill`, `skill-reconciler`, `report-framework-issue`, `list-skills`, `pre-release-sweep` ([`docs/utilities/`](utilities/README.md)) |
+| `family:utilities` | always-on | Framework meta-skills: `write-skill`, `optimize-skill`, `optimize-agents-md`, `skill-reconciler`, `report-framework-issue`, `list-skills`, `pre-release-sweep` ([`docs/utilities/`](utilities/README.md)) |
 | `family:security` | opt-in | `security-issue-*`, `security-cve-allocate`, `security-model-*`, `security-tracker-stats-dashboard` ([`docs/security/`](security/README.md)) |
 | `family:issue` | opt-in | `issue-*` skills (`issue-triage`, `issue-reproducer`, `issue-fix-workflow`, `issue-reassess`, `issue-reassess-stats`, `issue-stale-sweep`, `issue-deduplicate`, `issue-backlog-stats`) ([`docs/issue-management/`](issue-management/README.md)) |
 | `family:pr-management` | opt-in | `pr-management-*` skills plus `pr-stale-sweep`, `pre-first-pr-check`, `reviewer-routing` ([`docs/pr-management/`](pr-management/README.md)) |
@@ -122,7 +124,7 @@ phase a skill performs:
 | `capability:reassess` | Re-run resolved or end-of-life issues against current code to verify still-fixed / still-broken. |
 | `capability:stats` | Read-only dashboards, metrics, governance evidence, contributor nomination briefs. |
 | `capability:platform` | Framework / agent substrate skills: install, verify, update, doctor, override-upstream, status, shared-config-sync, the `setup` bootstrap. |
-| `capability:authoring` | Skills that author or maintain a durable framework artefact rather than acting on a queue item: other skills (`write-skill`, `optimize-skill`) and the project's own security model (`security-model-prepare`, `security-model-update`). |
+| `capability:authoring` | Skills that author or maintain a durable framework artefact rather than acting on a queue item: other skills (`write-skill`, `optimize-skill`), the agent-instruction file (`optimize-agents-md`) and the project's own security model (`security-model-prepare`, `security-model-update`). |
 
 **Axis 2 — tool capability** (`contract:*` / `substrate:*`) — the
 interface a tool/adapter provides. `contract:<name>` implements a
@@ -313,6 +315,7 @@ Capabilities for every skill currently in
 | `security-model-prepare` | `capability:authoring` *(produces the project's first security model in draft-first mode and lands it, plus its discoverability chain, as one reviewable PR per repository)* |
 | `write-skill` | `capability:authoring` |
 | `optimize-skill` | `capability:authoring` |
+| `optimize-agents-md` | `capability:authoring` |
 | `pre-release-sweep` | `capability:reconciliation` + `capability:triage` *(checks specs, docs, principles, tool shipping and evals against the code — reconciliation; finds open issues already resolved on `main` — triage)* |
 | `skill-reconciler` | `capability:reconciliation` *(compares two near-duplicate skill copies and classifies every difference as ALLOWED, DRIFT, or SAFETY-BASELINE; proposes convergence; never writes either copy)* |
 
@@ -342,7 +345,7 @@ or a contract-free mix of substrates (e.g. `tools/spec-inventory` is
 | [`tools/egress-gateway`](../tools/egress-gateway/) | `substrate:sandbox` | Egress-allowlist forward proxy (proxy.py plugin); host-level egress chokepoint — defence-in-depth for RFC-AI-0003 §4.4 |
 | [`tools/container-gateway`](../tools/container-gateway/) | `substrate:sandbox` | Per-project policy proxy for the podman / docker API; label-scoped, mount- and privilege-checked container access from inside the sandbox |
 | [`tools/forwarder-relay`](../tools/forwarder-relay/) | `contract:report-relay` | Adapter contract for inbound-relay backends (ASF Security relay, huntr.com, HackerOne triagers). Pure interface spec; adapters declare detection + credit-extraction + reporter-addressing rules. |
-| [`tools/bitbucket`](../tools/bitbucket/) | `contract:change-request` + `contract:tracker` | Coverage: `partial`. Bitbucket Cloud and Bitbucket Data Center bridge foundation for repository metadata context, branch restriction context for PR-management decisions, pull-request discovery/fetching, read-only commit fetching, read-only diff fetching, comments-only discussion fetching, read-only review-state fetching, Cloud-only pull-request task listing/fetching, read-only merge-check context fetching, and read-only status fetching, plus narrowly scoped same-repository pull-request creation, pull-request comment creation, approve/unapprove, and request-changes/remove-request-changes actions on Cloud and Data Center, and Cloud-only write actions: `pr review` (with a `comment`, `approve`, or `request-changes` verdict), decline, reject, and `pr merge` (with `pr merge-task-status` to follow an asynchronous merge). Native Bitbucket issue operations are not implemented: Atlassian removed the native Bitbucket Cloud Issue Tracker API on 2026-08-20 and Data Center native issues were never supported, so the historical issue CLI surface fails closed before any request. Data Center `pr jira-issues <id>` provides read-only discovery of Jira keys associated with pull-request commits and hands them to the Jira bridge (`tools/jira`) for tracker operations. The `partial` qualifier means this tool implements named contract operations but does not satisfy the complete contract and must not be counted as a complete/selectable backend. Broader linked Jira coverage and the remaining pull-request coverage are incomplete. |
+| [`tools/bitbucket`](../tools/bitbucket/) | `contract:change-request` + `contract:tracker` | Coverage: `partial`. Bitbucket Cloud and Bitbucket Data Center bridge foundation for repository metadata context, branch restriction context for PR-management decisions, pull-request discovery/fetching, read-only commit fetching, read-only diff fetching, comments-only discussion fetching, read-only review-state fetching, Cloud-only pull-request task listing/fetching, read-only merge-check context fetching, and read-only status fetching, plus narrowly scoped same-repository pull-request creation, Data Center-only versioned pull-request title/description editing (Cloud editing fails closed), pull-request comment creation, approve/unapprove, and request-changes/remove-request-changes actions on Cloud and Data Center, and Cloud-only write actions: `pr review` (with a `comment`, `approve`, or `request-changes` verdict), decline, reject, and `pr merge` (with `pr merge-task-status` to follow an asynchronous merge). Native Bitbucket issue operations are not implemented: Atlassian removed the native Bitbucket Cloud Issue Tracker API on 2026-08-20 and Data Center native issues were never supported, so the historical issue CLI surface fails closed before any request. Data Center `pr jira-issues <id>` provides read-only discovery of Jira keys associated with pull-request commits and hands them to the Jira bridge (`tools/jira`) for tracker operations. The `partial` qualifier means this tool implements named contract operations but does not satisfy the complete contract and must not be counted as a complete/selectable backend. Broader linked Jira coverage and the remaining pull-request coverage are incomplete. |
 | [`tools/forgejo`](../tools/forgejo/) | `contract:tracker` + `contract:source-control` + `contract:change-request` | Coverage: `partial`. Forgejo / Gitea REST API and `tea` CLI forge bridge foundation for issue listing/fetching, confirmed issue creation, body edits, comments, labels, and milestones under `contract:tracker`, git-backed branch/commit/push operations under `contract:source-control`, and pull-request creation via REST API / compare URL and label edits under `contract:change-request`. Project boards are unsupported (`no-op`) due to absence of REST card/column endpoints. The `partial` qualifier means this tool implements named contract operations but does not satisfy the complete contract and must not be counted as a complete/selectable backend. |
 | [`tools/fossil`](../tools/fossil/) | `contract:tracker` + `contract:source-control` | Fossil SCM forge bridge: integrates local SQLite-backed ticket tracking, wiki, and forum reads with the version-control shim |
 | [`tools/github`](../tools/github/) | `contract:tracker` + `contract:source-control` + `contract:change-request` + `contract:people` | GitHub REST / GraphQL tracker substrate (called by every lifecycle phase) plus the Git source-control binding documented in [`source-control.md`](../tools/github/source-control.md) (runnable backend in [`tools/vcs`](../tools/vcs/)), the pull-request review/merge gate (`change-request`; the ASF default backend, alongside `tools/jira-patch/` and `tools/mail-patch/` for SVN-first projects), and account profiles / collaborators / team membership (`people`) |
@@ -350,7 +353,7 @@ or a contract-free mix of substrates (e.g. `tools/spec-inventory` is
 | [`tools/github-body-field`](../tools/github-body-field/) | `contract:tracker` + `contract:body-field` | Reference implementation of the body-field contract. Read or rewrite one `### Field` section of a GitHub issue body without bringing the body into agent context — substrate helper for the security-sync skills |
 | [`tools/github-rollup`](../tools/github-rollup/) | `contract:tracker` | Append to (or create) the status-rollup comment on a GitHub issue without bringing the rollup body into agent context — substrate helper for every status-update-emitting skill |
 | [`tools/gmail`](../tools/gmail/) | `contract:mail-source` + `contract:mail-create` + `contract:mail-archive` | Gmail API substrate — inbound report intake (`mail-source`), thread / archive reads (`mail-archive`), plus outbound courtesy-reply drafting (`mail-create`); read + draft only, never sends |
-| [`tools/jira`](../tools/jira/) | `contract:tracker` + `contract:people` + `contract:security-tracker` + `contract:body-field` | JIRA REST substrate (general-tracker writes in the Groovy bridge, tracked in [#301](https://github.com/apache/magpie/issues/301)); the tracker's contributor-activity reads run in the `jira` backend of `tools/contributor-metrics`, and `people` provides profile lookup only (display name, existence). `magpie-jira-tracker` is the private-Jira security-tracker backend: `create` always sets the configured issue-security level, every write on an issue without one is refused, and all requests go through the shared host-bound-token REST client |
+| [`tools/jira`](../tools/jira/) | `contract:tracker` + `contract:people` + `contract:security-tracker` + `contract:body-field` | JIRA REST substrate (general-tracker reads and writes in the `jira-bridge` CLI); the tracker's contributor-activity reads run in the `jira` backend of `tools/contributor-metrics`, and `people` provides profile lookup only (display name, existence). `magpie-jira-tracker` is the private-Jira security-tracker backend: `create` always sets the configured issue-security level, every write on an issue without one is refused, and all requests go through the shared host-bound-token REST client |
 | [`tools/jira-patch`](../tools/jira-patch/) | `contract:change-request` | JIRA-patch change-request backend: patches attached to JIRA issues as the proposal, reviewed via JIRA comments, landed via `contract:source-control` (`svn patch` + `svn commit`). Composes `tools/jira/` (REST) + `tools/asf-svn/` (land). Implements the `tools/change-request/` contract |
 | [`tools/chat`](../tools/chat/) | `contract:chat` | Adapter contract for project chat (Slack, Discord): public-channel reads for community signals. Pure interface spec. |
 | [`tools/chat-slack`](../tools/chat-slack/) | `contract:chat` | Slack adapter for the `tools/chat/` contract, over the Slack MCP; public channels only, never posts. |
@@ -525,6 +528,7 @@ capability: capability:NAME
 ---
 ```
 
+The value is a string, or a YAML list for multi-capability skills.
 The [`write-skill`](../skills/write-skill/SKILL.md) skill
 prompts for this on every new-skill scaffold.
 
@@ -534,6 +538,21 @@ Capability-specific docs (e.g. a guide for a single skill family)
 should link to this page and name the capability in their first
 paragraph. Cross-cutting docs (`MISSION.md`, top-level READMEs) need
 no capability marker.
+
+### Organization membership
+
+Optional. An entity that *belongs to* one organization declares it
+(skills: `organization:` frontmatter; families: the scope banner in `docs/<family>/README.md`; tools: an `**Organization:** <org>` README line).
+The value must
+name an organization under [`organizations/`](../organizations/); omit it
+for organization-agnostic entities.
+
+### An adopter's tracker
+
+The taxonomy applies to *this framework repository*. Skills that create
+issues or PRs on an **adopter's tracker** (e.g. `security-issue-import`,
+`security-issue-fix`, `issue-fix-workflow`) use the adopter's own label
+scheme — adopters may mirror this taxonomy but are not required to.
 
 ---
 

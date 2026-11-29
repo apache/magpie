@@ -24,13 +24,10 @@ matches the wiring, a tool symlink pointing somewhere else, or an engine path
 that does not resolve through it. Each is silent at runtime — a guard that is
 not there does not raise, it just stops denying."""
 
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import json
 import os
-import pathlib
 import re
 import subprocess
 import sys
@@ -442,7 +439,7 @@ def test_the_family_plugin_owns_its_skills_and_the_flat_tree_mirrors_them(tree, 
 
     mirror = REPO_ROOT / "skills" / "security-issue-triage"
     assert mirror.is_symlink()
-    assert mirror.readlink() == pathlib.Path("../plugins/magpie-security/skills/issue-triage")
+    assert mirror.readlink() == Path("../plugins/magpie-security/skills/issue-triage")
     assert (mirror / "SKILL.md").is_file()
 
 
@@ -625,6 +622,21 @@ def test_a_copied_tool_pyproject_resolves_inside_the_plugin(tmp_path, monkeypatc
     assert "[tool.ruff]" in packaged  # only the dev group goes
 
 
+def test_a_copied_tool_drops_the_shared_ruff_base_it_cannot_ship(tmp_path, monkeypatch):
+    # `tools/dev/shared/ruff.toml` stays in the repository; ruff fails on an
+    # `extend` it cannot read, so the copy keeps only the tool's own settings.
+    (tmp_path / "tools" / "a").mkdir(parents=True)
+    (tmp_path / "tools" / "a" / "pyproject.toml").write_text(
+        '[project]\nname = "a"\n\n[tool.ruff]\nextend = "../dev/shared/ruff.toml"\nsrc = ["src"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    copies = {"tools/a/pyproject.toml": "tools/a/pyproject.toml"}
+    packaged = mod.packaged_file_bytes(Path("tools/a/pyproject.toml"), copies).decode()
+    assert "extend" not in packaged
+    assert tomllib.loads(packaged)["tool"]["ruff"] == {"src": ["src"]}
+
+
 def test_a_copied_tool_with_its_own_workspace_source_resolves_inside_the_plugin(tmp_path, monkeypatch):
     # typed-decision declares `checker = { workspace = true }` itself; shipped as is,
     # the copy names a workspace that does not exist and `uv run` refuses it.
@@ -682,6 +694,9 @@ def test_the_tools_plugin_ships_every_framework_tool_any_skill_names():
         named |= _framework_tools_named_by(family)
     shipped = {Path(dest).relative_to("tools").as_posix() for dest in mod.SECURITY_TOOLS} | {
         "security-tracker-stats-dashboard/run",
+        # Not a package: the gatherer agent, shipped as a file and copied from the
+        # installed plugin, never from `<framework>` (install Step V.2).
+        "agent-isolation/agents",
     }
     assert named - CHECKOUT_ONLY_TOOLS <= shipped, sorted(named - CHECKOUT_ONLY_TOOLS - shipped)
     assert not CHECKOUT_ONLY_TOOLS & shipped, (

@@ -77,13 +77,13 @@ so every wired harness enforces an identical rule set from one source of truth:
   adapter. See [Harness-neutral path (any runtime)](#harness-neutral-path-any-runtime).
 
 It is **stdlib-only** and is invoked directly as
-`python3 <path>/agent_guard/__init__.py` (never via `uv run`) so it returns in a
+`PYTHONPATH=<path> magpie-python -m agent_guard` (never via `uv run`) so it returns in a
 few milliseconds for any command that is not a guarded `gh` / `git commit` /
 `git push` or a `uv` / `uvx` dispatcher launch.
 
 ## Prerequisites
 
-- **Runtime:** Python stdlib only — the hook runs as `python3 .../agent_guard/__init__.py` (3.11+), never via `uv`, so it needs no built/installed environment. When that `python3` is older — typically an activated project virtualenv — the engine re-runs itself under the newest `python3.N` (3.11+) on `PATH`, or exits 1 with an actionable message when there is none. The test suite runs under `uv run --directory tools/agent-guard --group dev pytest`.
+- **Runtime:** Python stdlib only — the hook runs as `PYTHONPATH=... magpie-python -m agent_guard`: uv supplies the interpreter only, never a project environment, so nothing is built or installed. When that `python3` is older — typically an activated project virtualenv — the engine re-runs itself under the newest `python3.N` (3.11+) on `PATH`, or exits 1 with an actionable message when there is none. The test suite runs under `uv run --directory tools/agent-guard --group dev pytest`.
 - **CLIs:** `git` and `gh` — the guards shell out (via `ctx.run`) to inspect commits, branch state, and GitHub Actions runs. None otherwise.
 - **Credentials / auth:** None. The guards read local `git` / `gh` state; `gh` must be on `PATH` for the `mark-ready` guard's Actions lookup.
 - **Network:** None in the hot path; the `mark-ready` guard reaches `api.github.com` (via `gh`) when it checks for awaiting-approval Actions runs.
@@ -126,8 +126,8 @@ dispatcher spelling, on for every project):
 |---|---|---|
 | `commit-trailer` | `git commit` whose message contains `Co-Authored-By:`, unless the repository's [commit-attribution convention](../../docs/setup/commit-attribution.md) is `co-authored-by` | AGENTS.md: agents use the project's attribution trailer (default `Generated-by:`), not co-authorship |
 | `empty-rebase` | `git push --force[-with-lease]` of a branch with 0 commits over its base | an empty push to a PR head auto-closes it + revokes write |
-| `vetted-ops-source` (asks under Claude Code, denies elsewhere) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker` or `vetted-op-git` through `~/.claude/magpie/<tool>` when that path resolves outside `~/.claude` (a framework checkout's own `tools/`) | the dispatchers run outside the sandbox, and a checkout's code is the agent's to edit: every such launch is confirmed, even the otherwise allowed `vetted-op-read`. The `~` and the expanded or Codex-rewritten absolute spellings are all resolved. Claude Code asks; every other adapter (Codex, Copilot CLI, OpenCode, Antigravity, Kiro, Grok, Junie, and `--check` / `--exec`) denies, since their hooks cannot ask, and Copilot's read-only allowlist no longer lets such a launch through; override: `MAGPIE_ALLOW_VETTED_PATH=1` |
-| `vetted-ops-spelling` | `uv run --project` / `uvx --from` (options on either side of `run`) launching `vetted-op`, `vetted-op-read`, `vetted-op-tracker` or `adversarial-review` from anything but the literal `~/.claude/magpie/<tool>` — an expanded home path, `$HOME/…`, or a checkout path, relative (`tools/vetted-ops`) or absolute inside the working tree; a quoted or escaped `~`; the right spelling behind `env` / `command` (the exclusion matches a line by its start); and `~/.claude/scripts/magpie-run-evals.sh` launched by any other path | AGENTS.md golden rule: the sandbox exclusions and permission rules name only the `~` spelling. Under Codex, a `vetted-op-read` launched from the exact root its own [rewrite hook](../vetted-ops/hooks/codex-expand-stable-path.py) is registered with (`--stable-path` in the Codex configuration, else the account's home) is let through |
+| `vetted-ops-source` (asks under Claude Code, denies elsewhere) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted` or `vetted-op-git` through `~/.claude/magpie/<tool>` when that path resolves outside `~/.claude` (a framework checkout's own `tools/`) | the dispatchers run outside the sandbox, and a checkout's code is the agent's to edit: every such launch is confirmed, even the otherwise allowed `vetted-op-read`. The `~` and the expanded or Codex-rewritten absolute spellings are all resolved. Claude Code asks; every other adapter (Codex, Copilot CLI, OpenCode, Antigravity, Kiro, Grok, Junie, and `--check` / `--exec`) denies, since their hooks cannot ask, and Copilot's read-only allowlist no longer lets such a launch through; override: `MAGPIE_ALLOW_VETTED_PATH=1` |
+| `vetted-ops-spelling` | `uv run --project` / `uvx --from` (options on either side of `run`) launching `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted` or `adversarial-review` from anything but the literal `~/.claude/magpie/<tool>` — an expanded home path, `$HOME/…`, or a checkout path, relative (`tools/vetted-ops`) or absolute inside the working tree; a quoted or escaped `~`; the right spelling behind `env` / `command` (the exclusion matches a line by its start); and `~/.claude/scripts/magpie-run-evals.sh` launched by any other path | AGENTS.md golden rule: the sandbox exclusions and permission rules name only the `~` spelling. Under Codex, a `vetted-op-read` launched from the exact root its own [rewrite hook](../vetted-ops/hooks/codex-expand-stable-path.py) is registered with (`--stable-path` in the Codex configuration, else the account's home) is let through |
 | `excluded-chain` | A sandbox-excluded command — a `uv run --project` / `uvx --from` launch from `~/.claude/magpie/…`, or an excluded user-scope script — that is not the whole command line: chained with `&&`, `;` or a pipe, inside `$(…)`, or with a redirection | The exclusion applies only to a line that is that command alone; any other line runs it inside the sandbox, where it fails on something unrelated (uv cannot create its tool environment, `gh` cannot verify TLS). The refusal says to run it as a command of its own. Override: `MAGPIE_ALLOW_CHAINED_EXCLUSION=1` |
 
 **Skill-owned** (each lives in its skill's `guards/` dir, discovered the same
@@ -135,7 +135,7 @@ way — see [Contributing guards](#contributing-guards)):
 
 | Guard | Owner skill | Blocks | Rule it enforces |
 |---|---|---|---|
-| `mention` | `pr-management-triage` | `gh pr comment` / `gh issue comment` that `@`-mentions anyone other than the PR/issue author; **any** `@`-mention in `gh pr edit --body[-file]` | denoise: author-directed feedback never pings maintainers; body edits stay silent. Exempt: the operator commenting on their **own** PR/issue (author == authenticated `gh` user), and the `MAGPIE_ALLOW_MENTIONS=1` override |
+| `mention` | `pr-management-triage` | only bodies triage rendered (a `<!-- pr-triage -->` comment marker or a `pr-triage-fold` block; every other post passes): `gh pr comment` / `gh issue comment` that `@`-mentions anyone other than the PR/issue author; **any** `@`-mention in `gh pr edit --body[-file]` | denoise: author-directed feedback never pings maintainers; body edits stay silent. Exempt: the operator commenting on their **own** PR/issue (author == authenticated `gh` user), and the `MAGPIE_ALLOW_MENTIONS=1` override |
 | `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval | Golden rule 1b |
 | `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments) | public-PR scrubbing |
 | `lefthook-hooks-path` | `setup-isolated-setup-install` | `lefthook install --force` / `-f` or `--reset-hooks-path` / `-r` while the global `core.hooksPath` is the framework's, also behind global options and package runners (`npx`, `pnpm exec`, `yarn exec` / `dlx`, `bunx`, `corepack`), including a command line a runner hands to a shell (`npx -c`, `pnpm exec bash -c`) | the first writes over the dispatcher for every repository, the second unsets the whole-user setup; the shim hides the global path, so a plain `lefthook install` is all that is needed. Override: `MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1` |
@@ -289,7 +289,7 @@ per-repository copy:
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src/agent_guard/__init__.py\"", "timeout": 30 }
+          { "type": "command", "command": "PYTHONPATH=\"$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src\" magpie-python -m agent_guard", "timeout": 30 }
         ]
       }
     ]
@@ -310,7 +310,7 @@ that path is worktree- and repository-independent by construction. See
 ### Codex
 
 Codex supports native synchronous `PreToolUse` hooks with the canonical `Bash` event and `tool_input.command`.
-Register `python3 <engine-path>/__init__.py --codex` in `.codex/config.toml`, resolving the engine from the git root for source or snapshot installs.
+Register `magpie-python <engine-path>/__init__.py --codex` in `.codex/config.toml`, resolving the engine from the git root for source or snapshot installs.
 The marketplace plugin’s existing Claude-compatible hook also works in Codex without a second registration.
 The explicit adapter emits a native JSON deny on guard hits and no output on ordinary calls, leaving Codex approvals in charge.
 See the [Codex adapter](../../docs/adapters/harnesses/codex.md#deterministic-guard-rules) for wiring, trust review, and verification.
@@ -406,7 +406,7 @@ Register it in the agent configuration's `hooks` field
     "preToolUse": [
       {
         "matcher": "execute_bash",
-        "command": "python3 \"${MAGPIE_AGENT_GUARD:-.claude/hooks/agent-guard.py}\" --kiro"
+        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/bin/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/bin/magpie-python}\" >&2; exit 2; }; magpie-python \"${MAGPIE_AGENT_GUARD:-.claude/hooks/agent-guard.py}\" --kiro"
       }
     ]
   }
@@ -447,7 +447,7 @@ It points at the engine inside the installed Magpie plugin:
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src/agent_guard/__init__.py\" --antigravity",
+            "command": "PYTHONPATH=\"${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src\" magpie-python -m agent_guard --antigravity",
             "timeout": 30
           }
         ]
@@ -488,7 +488,7 @@ Manual registration, with the path replaced by the resolved framework directory:
     "preToolUse": [
       {
         "type": "command",
-        "bash": "python3 \"/absolute/path/to/magpie/tools/agent-guard/src/agent_guard/__init__.py\" --copilot",
+        "bash": "PYTHONPATH=\"/absolute/path/to/magpie/tools/agent-guard/src\" magpie-python -m agent_guard --copilot",
         "timeoutSec": 10
       }
     ]
@@ -563,7 +563,7 @@ a policy block. Shell scripts and wrappers can inspect the exit code before
 proceeding:
 
 ```bash
-reason=$(python3 /path/to/agent-guard.py --check git push origin main)
+reason=$(magpie-python /path/to/agent-guard.py --check git push origin main)
 if [ $? -eq 2 ]; then
   echo "blocked: $reason" >&2
   exit 1
@@ -579,15 +579,15 @@ invocation, making `--exec` suitable as a transparent wrapper:
 ```bash
 # Shell alias in project .envrc / .bashrc. Safe: aliases are invisible to the
 # execvp that --exec uses, so the bare name resolves to the real binary.
-alias git='python3 /path/to/agent-guard.py --exec git'
-alias gh='python3 /path/to/agent-guard.py --exec gh'
+alias git='magpie-python /path/to/agent-guard.py --exec git'
+alias gh='magpie-python /path/to/agent-guard.py --exec gh'
 
 # Wrapper script named 'git' earlier on $PATH than the real one. It MUST exec
 # the real git by ABSOLUTE path — passing the bare name 'git' would make --exec
 # re-resolve it through $PATH, find this wrapper again, and loop. Adjust the
 # path to your real git (`command -v git` with this wrapper off $PATH).
 #!/usr/bin/env bash
-exec python3 "${MAGPIE_AGENT_GUARD:-/path/to/agent-guard.py}" --exec /usr/bin/git "$@"
+exec magpie-python "${MAGPIE_AGENT_GUARD:-/path/to/agent-guard.py}" --exec /usr/bin/git "$@"
 ```
 
 Both modes use the same `dispatch()` core as the Claude Code and OpenCode

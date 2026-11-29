@@ -17,8 +17,6 @@
 
 """Tests for the harness-neutral audit-any subcommand."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

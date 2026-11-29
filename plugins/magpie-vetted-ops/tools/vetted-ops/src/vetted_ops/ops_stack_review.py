@@ -25,8 +25,6 @@ within it. The per-layer CI rollup and the comment list reuse the existing
 `pr-checks` and `pr-comments` operations.
 """
 
-from __future__ import annotations
-
 from .ops import GRAPHQL_QUERIES, Op, _owner_name, _register, _upstream, query_name
 
 

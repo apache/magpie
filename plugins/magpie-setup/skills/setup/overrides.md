@@ -74,7 +74,7 @@ for the full contract including the lookup protocol.
 
 If `--local` was passed, route to the personal surface:
 `<override-path>` = `<framework-skill>.md` in the personal layer — the
-`personal_dir` that `python3 -m setup_preflight.layers` prints.
+`personal_dir` that `magpie-python -m setup_preflight.layers` prints.
 
 If `--local` was not passed and the repo is adopted, offer a
 choice:

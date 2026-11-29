@@ -31,8 +31,6 @@ values. It is split out of ``policy.py`` to keep that module below the
 file's target size.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 

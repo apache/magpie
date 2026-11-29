@@ -32,8 +32,6 @@ sub-skill's Step 3. Nothing is ever sent: `[auto-ack]` is a hint to the
 triager, not an instruction to dispatch.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 

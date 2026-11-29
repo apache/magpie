@@ -50,7 +50,7 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 
 ## Install
 
-Use Goose **1.56.0 or later**, Node.js **22.18 or later** (the hook and launcher are TypeScript run by Node's type stripping), and Python 3.11+ (for the guard).
+Use Goose **1.56.0 or later**, Node.js **22.18 or later** (the hook and launcher are TypeScript run by Node's type stripping), and Python 3.14 via `uv` (for the guard).
 On Linux the sandbox also needs `bubblewrap`, `socat` and `ripgrep`; use the framework's [sandbox primitive versions](../../../tools/agent-isolation/pinned-versions.toml).
 
 ```bash
@@ -65,7 +65,7 @@ The second installs the sandbox runtime from the committed [`package-lock.json`]
 Then start every session through the clean-environment wrapper, passing the provider's key explicitly:
 
 ```bash
-source "<framework>/tools/agent-isolation/agent-iso.sh"
+source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 AGENT_ISO_ALLOW="ANTHROPIC_API_KEY" agent-iso goose session
 ```
 

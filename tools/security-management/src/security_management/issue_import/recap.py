@@ -24,8 +24,6 @@ bookkeeping total. A receipt covering several trackers from one thread is listed
 candidate it covers.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from typing import Any

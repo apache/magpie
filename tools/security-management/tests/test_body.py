@@ -16,8 +16,6 @@
 # under the License.
 """The tracker body: the untrusted report as an inert block, the field sections."""
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 

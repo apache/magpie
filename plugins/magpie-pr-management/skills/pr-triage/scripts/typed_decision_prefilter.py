@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -29,8 +29,6 @@ When enabled via ``enable_typed_decision_prefilter``:
   - Every call is logged to a structured JSON Lines file for precision/recall evaluation.
   - Preserves the human-in-the-loop (HITL) confirmation UX unchanged.
 """
-
-from __future__ import annotations
 
 import argparse
 import datetime
@@ -136,7 +134,7 @@ def git_common_dir(root: Path) -> Path | None:
         return None
     try:
         first = dotgit.read_text(encoding="utf-8").splitlines()[0].strip()
-    except (OSError, UnicodeDecodeError, IndexError):
+    except OSError, UnicodeDecodeError, IndexError:
         return None
     if not first.startswith("gitdir:"):
         return None
@@ -151,7 +149,7 @@ def git_common_dir(root: Path) -> Path | None:
         return gitdir
     try:
         common = commondir.read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return None
     if not common:
         return gitdir
@@ -239,10 +237,31 @@ def personal_dir(root: Path) -> Path:
     if adopted(root):
         own = root / LOCAL_DIR
         main = main_worktree(root)
-        if own.is_dir() or main is None or not (main / LOCAL_DIR).is_dir():
+        if _holds_config(own) or main is None or not (main / LOCAL_DIR).is_dir():
             return own
         return main / LOCAL_DIR
     return unadopted_home(root)
+
+
+#: Personal-layer entries that are bookkeeping, never configuration: the
+#: stamp, the pre-flight cache, the container gateway's run directory and a
+#: checker copy.  Dot-files (temporary files among them) never count either.
+BOOKKEEPING = frozenset({"reconciled.json", ".preflight-cache.json", "run", "setup_preflight"})
+
+
+def _holds_config(layer: Path) -> bool:
+    """Whether `layer` holds any configuration, not only bookkeeping.
+
+    A layer that exists but cannot be listed counts as holding some, so
+    configuration is never redirected away from it on a read error.
+    """
+    try:
+        names = [entry.name for entry in layer.iterdir()]
+    except FileNotFoundError, NotADirectoryError:
+        return False
+    except OSError:
+        return True
+    return any(name not in BOOKKEEPING and not name.startswith(".") for name in names)
 
 
 def personal_layers(root: Path) -> list[Path]:
@@ -324,7 +343,7 @@ def _parse_float(val: Any, default: float) -> float:
     try:
         f = float(val)
         return max(0.0, min(1.0, f))
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         return default
 
 
@@ -549,7 +568,10 @@ def build_triage_prompt(pr_data: Mapping[str, Any] | str) -> str:
 
 
 def _default_log_path(root: Path) -> Path:
-    return personal_dir(root) / "logs" / "pr-triage-typed-decision.jsonl"
+    # Runtime state follows the checkout: in an adopted project a linked
+    # worktree's `personal_dir` can be the main checkout's, read-only there.
+    home = root / LOCAL_DIR if adopted(root) else personal_dir(root)
+    return home / "logs" / "pr-triage-typed-decision.jsonl"
 
 
 def log_prefilter_call(

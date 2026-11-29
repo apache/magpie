@@ -16,8 +16,6 @@
 # under the License.
 """Tests for ``redactor.mapping`` — hashing, persistence, collisions."""
 
-from __future__ import annotations
-
 import json
 import pathlib
 

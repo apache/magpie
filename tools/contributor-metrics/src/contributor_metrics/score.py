@@ -2,8 +2,6 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """Pure scoring: weights, pushback penalty, areas, timeline."""
 
-from __future__ import annotations
-
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date

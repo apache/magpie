@@ -26,15 +26,13 @@ and does not cost the reviewer's other findings. A reply with no findings
 object at all is an error for that reviewer; the runner keeps its raw text.
 """
 
-from __future__ import annotations
-
 import contextlib
 import json
 import os
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, TypeGuard
 
 SEVERITIES = ("critical", "high", "medium", "low")
 
@@ -78,7 +76,7 @@ class Finding:
     evidence: str
 
 
-def _has_findings(obj: object) -> bool:
+def _has_findings(obj: object) -> TypeGuard[dict[str, Any]]:
     return isinstance(obj, dict) and "findings" in obj
 
 

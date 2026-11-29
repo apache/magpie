@@ -23,8 +23,6 @@ adopter's subject templates may still carry, so an existing config keeps
 rendering unchanged.
 """
 
-from __future__ import annotations
-
 PRODUCT_NAME = "<product-name>"
 PRODUCT_NAME_SPELLINGS = (PRODUCT_NAME, "<Product Name>", "<product_name>")
 

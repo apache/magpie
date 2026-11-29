@@ -22,6 +22,7 @@ import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -157,12 +158,15 @@ class FakeSvn(SubversionBackend):
         self._changes = list(changes)
         self._diff = diff
 
+    @override
     def changed_paths(self) -> list[tuple[str, str]]:
         return self._changes
 
+    @override
     def diff(self, base: str | None = None, cached: bool = False, paths: Sequence[str] = ()) -> str:
         return self._diff
 
+    @override
     def current_branch(self) -> str:
         return "trunk"
 

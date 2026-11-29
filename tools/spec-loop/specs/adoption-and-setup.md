@@ -59,8 +59,27 @@ acceptance:
     Its personal layers are its own `.apache-magpie-local/`, then the main
     checkout's when that exists, per file, first match wins
     (`personal_layers`), and its write target (`personal_dir`) is its own
-    directory if it exists, else the main checkout's if that exists, else
-    its own. The main checkout is found by reading files only
+    directory if it holds configuration, else the main checkout's if that
+    exists, else its own. A layer holding only bookkeeping
+    (`layers.BOOKKEEPING`: `reconciled.json`, the pre-flight cache, `run/`, a
+    checker copy, and any dot-file) never takes over as the configuration
+    layer, in every copy of the layer rule, so `setup config` run from a
+    worktree still writes to the main checkout's layer; one that cannot be
+    listed counts as holding configuration (#2372).
+    Bookkeeping is written elsewhere: `layers.stamp_dir` (printed by
+    `setup_preflight.layers`) is this checkout's own `.apache-magpie-local/`
+    in an adopted project, also in a linked worktree, whose sandbox may only
+    read the main checkout's, and `personal_dir` otherwise. Every
+    `reconciled.json` reader merges the personal layers
+    (`layers.merged_stamp`): each top-level key, and each entry of a block,
+    comes from the first layer holding it, so a worktree's own stamp adds to
+    its main checkout's instead of hiding it; `isolated_setup`
+    (`layers.WHOLE_BLOCKS`) comes whole, and running the install or update
+    skill in a worktree ends an inherited opt-out there only. An unadopted
+    repository's legacy in-tree stamp is never merged, only read whole when
+    no other layer has a stamp. Writers add only their own entries, through
+    a dot-named temporary file of their own (`layers.write_atomic`), as the
+    pre-flight cache is written too. The main checkout is found by reading files only
     (`main_worktree`: the common git directory is named `.git` and is its
     parent's `.git` directory; a main checkout, a bare repository, a
     submodule or no repository has none). It is located from the
@@ -72,7 +91,7 @@ acceptance:
     no fallback, since its git-directory home is already shared.
   - `config` writes only the personal layer: on an unadopted repository
     `<git-common-dir>/apache-magpie/` (located with
-    `python3 -P -m setup_preflight.layers`), nothing in the working tree and no `.git/info/exclude`
+    `magpie-python -P -m setup_preflight.layers`), nothing in the working tree and no `.git/info/exclude`
     line; on an adopted one `.apache-magpie-local/` (the main checkout's,
     from a linked worktree that has none). Only `adopt` creates
     `.apache-magpie-local/`, its `.gitignore` entry and
@@ -81,7 +100,7 @@ acceptance:
     into `.apache-magpie-local/`. `worktree-init` copies or links no
     personal config: the fallback covers it.
   - Every skill's pre-flight runs the checker with
-    `PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)"`
+    `PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)"`
     and `python3 -P`, so the copy is found only under the per-user
     `~/.cache/apache-magpie/preflight/`, with or without version control:
     the project's own `projects/<key>/` copy when it has one whose
@@ -134,6 +153,16 @@ acceptance:
     is offered once, recorded in `~/.cache/apache-magpie/companions-offered`
     outside every repository, so the record never marks a project as
     configured.
+    For an ASF project (the resolved `project.md` names
+    `organization: ASF`) the same recap and upgrade also offer the Apache
+    Incubator's marketplace: the skills the ASF catalogue
+    (`organizations/ASF/skill-sources.md`) lists for the agent, minus those
+    already installed, with the add command and `<skill>@apache-incubator`,
+    printed and never run, saying that a marketplace install tracks
+    `apache/incubator`'s default branch with no pin Magpie verified,
+    recorded as `apache-incubator <agent>`. A
+    pinned-snapshot update points once at that catalogue and
+    `setup skill-sources` instead (`apache-incubator snapshot`).
   - The default-set floor is seeded with four plugins (`magpie-setup`,
     `magpie-utilities`, `magpie-agent-guard`, `magpie-vetted-ops`) and never grows
     automatically — not to match which other families this maintainer
@@ -260,6 +289,10 @@ committed version with drift detection.
   The package also carries `isolated_verify`, the read-only checker
   `setup-isolated-setup-verify` runs for its mechanical checks, so it ships
   wherever the pre-flight checker does.
+  It also carries `local_families`, whose `candidates` / `record`
+  commands back the keep-or-hide question for families enabled for the
+  user but not adopted (#2373; tests in
+  `tools/setup-preflight/tests/test_local_families.py`).
 - Project templates: `plugins/magpie-setup/templates/` (#1410), the
   scaffold `setup config` copies adopter configuration from.
   `projects/_template` is a symlink to it, so older paths keep resolving;
@@ -272,7 +305,7 @@ committed version with drift detection.
   framework PR), `setup-shared-config-sync`.
 - Skill: `setup-welcome-guide` (`/magpie-setup:welcome-guide [<family>]`) —
   shows a welcome guide from `setup_preflight/guides/` verbatim through
-  `python3 -P -m setup_preflight.welcome show`, lists the guides that ship for
+  `magpie-python -P -m setup_preflight.welcome show`, lists the guides that ship for
   an unknown name, and runs `welcome enable` only when asked to bring a
   guide back. The `setup welcome` sub-action is an alias for it.
 - Skill: `setup-status` — renders a Markdown adoption dashboard: install
@@ -292,7 +325,7 @@ committed version with drift detection.
   runs `setup update` (renamed from `setup upgrade`; the old sub-action name
   routes here) under that flow's own rules; after a marketplace update it asks
   for a restart and a second run. Phase 2 gathers
-  the state of this machine and project from `python3 -P -m setup_preflight.upgrade gather`
+  the state of this machine and project from `magpie-python -P -m setup_preflight.upgrade gather`
   (read-only JSON: `layers`, `configured`, `install` branch, `listing_known`,
   project-scope findings, `shadowed` personal files, and `isolated` with
   `state`, `changed`, `due`, `attention`) and reads only the catalogue sections
@@ -322,7 +355,7 @@ committed version with drift detection.
   skipped on snapshot methods (the `step-2` drift finding covers them) and on
   `method: local`, and when either version is unknown. The skill asks
   "upgrade now?" on every run, with no suppression on a decline, until
-  `python3 -P -m setup_preflight.upgrade record` writes `upgraded`
+  `magpie-python -P -m setup_preflight.upgrade record` writes `upgraded`
   (`version`, `at`) to the personal layer's `reconciled.json` after an approved
   run.
   Hard lines, never crossed even with approval: never write the vetted-ops
@@ -528,6 +561,29 @@ committed version with drift detection.
   framework checkout's template plus the registry) and hands the write to
   the user, adding missing entries and removing dropped ones only on
   confirmation.
+- **A family enabled for the user but not adopted here is kept or hidden,
+  once** (#2373). Under Claude Code, a `magpie-<family>@apache-magpie`
+  enabled in the user-scope settings loads in every project; absence from a
+  marketplace floor never means *disable*. The same reconcile step runs
+  `magpie-python -P -m setup_preflight.local_families candidates` and asks, per
+  family in `ask`, keep it here or hide it here with
+  `"<plugin>@apache-magpie": false` in `.claude/settings.local.json`; a hide
+  already made in another worktree is in `apply`, added without asking.
+  Substrate plugins and any plugin a project settings file already names are
+  never candidates. Answers are recorded with `local_families record` under
+  `local_families.<plugin>` in `reconciled.json` (`keep` is never asked
+  again, `disable` lists the worktrees it was applied in), in the checkout's
+  own stamp and read merged. Once the floor adopts a hidden family, the step
+  offers to remove the hide (`restore`), but only a `false` Magpie applied
+  and recorded in that checkout's own stamp; a hide in the main checkout's
+  settings seen from a worktree (`restore_in_main`) is restored from the
+  main checkout. Inside a sandbox that denies the user-scope settings
+  (`user-settings-unreadable`), the agent reads the file with the harness's
+  file-read tool and passes back only `{"enabledPlugins": {…}}` on stdin
+  (`--user-settings -`), never a copy of the file. Separately, the
+  pre-flight's `family` finding `family-not-adopted` gives a one-time,
+  non-blocking hint under Claude Code (recorded as `hinted`), silent where
+  the sandbox hides the user-scope settings.
 - **Every skill's pre-flight brings the machine up to the floor** and
   then stops for a restart, and does so without asking only when the
   lock's `url` is `apache/magpie`. `magpie-vetted-ops` counts as part of
@@ -588,6 +644,16 @@ committed version with drift detection.
   with a *"Depends on #N"* line.
   `gh stack submit --auto` and letting `gh stack` generate titles or bodies
   are never used.
+- **`AGENTS.md` only, never `CLAUDE.md`.** `install` never creates a
+  `CLAUDE.md` or a `CLAUDE.md` → `AGENTS.md` symlink: Claude Code reads
+  `AGENTS.md` natively in every session from 2.1.281, and a `CLAUDE.md` in
+  the working directory or above makes it read `CLAUDE.md` files only. A root
+  `CLAUDE.md` that only points at `AGENTS.md` is proposed for removal in the
+  same commit; one with content of its own is left, and the user is told it
+  shadows `AGENTS.md`. The secure setup's `claude-code` floor is 2.1.281
+  (2.1.277 still read `CLAUDE.md` only on a third-party provider or with
+  telemetry off, and 2.1.277–2.1.280 reject Magpie's hook modules); verify
+  check 5 hard-fails below it.
 - **Commit attribution is a project choice** (#1385). `adopt` always asks
   the maintainer for the convention (`generated-by`, the default and the
   ASF convention; `assisted-by`; `co-authored-by`; `none`;
@@ -874,7 +940,7 @@ committed version with drift detection.
     fingerprint is computed from the framework source when the checkout
     carries it and otherwise read from a constant generated into the
     checker, kept current by the `isolated-setup-fingerprint` prek hook.
-    The stamp is written only by `python3 -P -m setup_preflight.isolated
+    The stamp is written only by `magpie-python -P -m setup_preflight.isolated
     record-update | record-reminder`, never by hand; the proposal never
     runs the update and never blocks the skill.
 28. The memoised project verdict is keyed on the lock files, the plugin
@@ -949,7 +1015,7 @@ committed version with drift detection.
     scan also resolves a mirror entry checked out as a plain text file
     holding its target path, as git writes it without symlink support. The answer
     is recorded under `welcome.<guide>` in the personal layer's
-    `reconciled.json` by `python3 -P -m setup_preflight.welcome record`, never
+    `reconciled.json` by `magpie-python -P -m setup_preflight.welcome record`, never
     by hand: `seen` shows again up to three recorded showings, `dismiss`
     until the framework version changes, `never` until
     `welcome enable` (the `setup-welcome-guide` skill). The guide never
@@ -960,7 +1026,7 @@ committed version with drift detection.
     guide names cannot select Markdown files outside the shipped guides.
     The setup family runs no shared pre-flight, so the `setup` skill alone
     checks for its guide, before any sub-action:
-    `python3 -P -m setup_preflight.welcome due --skill setup` answers
+    `magpie-python -P -m setup_preflight.welcome due --skill setup` answers
     `{"verdict": "ok"}` or the same `welcome` finding and rules the
     pre-flight would emit, built without importing `core`, and is silent
     when it cannot run; the other setup-family skills show no guide
@@ -1002,16 +1068,36 @@ committed version with drift detection.
     Without a `security_pages_url`, `security-issue-sync` sends no
     security-pages reminder and the release-manager hand-off asks for no
     website edit.
-43. Run from an adopter repository, `setup-upstream-fix` never clones the
-    framework inside the sandbox: it finishes Steps 1–3 and hands Steps 4–5
-    to a live session in the user's framework clone (ListAgents /
-    SendMessage in Claude Code), or else writes the brief to the scratch
-    directory for the user to paste, after scrubbing it for public
-    disclosure and showing it to the user (#2226; eval suite
-    `tools/skill-evals/evals/setup-upstream-fix/step-0-preflight`).
+43. Run from an adopter repository, `setup-upstream-fix` finishes Steps 1–3
+    and hands Steps 4–5 over through the shared
+    `handoff-to-another-checkout` block (also used by
+    `setup-override-upstream` and `security-issue-fix`): to a live idle
+    session in the user's framework clone (ListAgents / SendMessage in
+    Claude Code, `codex queue` in Codex 0.149.0+; a busy session gets an
+    offer of a sub-agent worktree or the other routes instead), to a sparse
+    scratch clone inside this sandbox that excludes the harness's read-only
+    paths and leaves it only as a `git bundle` the user fetches into a clone
+    of their own (nothing runs in the scratch clone outside the sandbox), or
+    to a brief file created private (umask 077, never overwritten) under
+    `~/.cache/apache-magpie/handoff/` (never the session scratch directory)
+    that the user opens a session on with a prompt naming no skill, after
+    scrubbing it for public disclosure and showing it to the user (#2226;
+    eval suites `tools/skill-evals/evals/setup-upstream-fix/step-0-preflight`
+    and `tools/skill-evals/evals/security-issue-fix/step-4-handoff`;
+    `tools/dev/tests/test_check_shared_blocks.py`).
+    What the receiver does is per skill: for `setup-upstream-fix` it re-checks
+    the Step 2 classification and the Step 3 duplicate search, then does
+    Steps 4–5; for `setup-override-upstream` it does only Steps 5–6, skipping
+    the adopter-only Step 0 checks; for `security-issue-fix`, on the
+    `pull-request` flow only and whenever the clone is unset or unreachable
+    whatever its `[git]` values, the brief is publication-neutral (desired
+    behaviour, files, tests and neutral commit and PR text; no symptom,
+    evidence, CVE, tracker, reporter or skill name), the receiver runs no
+    security skill and opens a neutral PR, and the sender resumes at Step 10;
+    on the Subversion flow an unreachable working copy still stops the run.
     The brief never hands over an action a permission rule or the user
-    refused, and the receiving session re-checks the classification and the
-    duplicate search.
+    refused, and the receiving session shows its user the brief before
+    acting on it.
 44. `setup-isolated-setup-update`'s comdev MCP check resolves each server's
     directory from the `index.js` its registration names (user, per-project
     or `./.mcp.json`), prints only resolved paths, and skips a checkout

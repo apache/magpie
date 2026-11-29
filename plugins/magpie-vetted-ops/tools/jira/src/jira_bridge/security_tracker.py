@@ -12,8 +12,6 @@ rules: `JIRA_API_TOKEN` or the token file, bound to a host the user confirmed
 (`JIRA_API_HOST` or a `host=` line), never sent elsewhere, and no write without it.
 """
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import json
@@ -124,7 +122,7 @@ def _date(now: str | None) -> str:
     if not now:
         return dt.datetime.now(dt.UTC).date().isoformat()
     try:
-        return dt.datetime.fromisoformat(now.replace("Z", "+00:00")).date().isoformat()
+        return dt.datetime.fromisoformat(now).date().isoformat()
     except ValueError as exc:
         raise UsageError(f"--now is not an ISO 8601 date/time: {now!r}") from exc
 

@@ -17,8 +17,6 @@
 #
 """Fail-closed organization check for optional ASF network permissions."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -85,7 +83,7 @@ def is_asf_project(root: Path) -> bool:
     try:
         config = resolve(root, "project.md")
         return config is not None and declares_asf(config.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError):
+    except OSError, UnicodeError:
         return False
 
 
@@ -125,7 +123,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--fragment", type=Path, default=Path(__file__).with_name("claude-settings.asf.fragment.json")
     )
+    parser.add_argument(
+        "--is-asf",
+        action="store_true",
+        help="print only whether the project declares organization: ASF (true or false), with the same parser",
+    )
     args = parser.parse_args(argv)
+
+    if args.is_asf:
+        print("true" if is_asf_project(args.project_root) else "false")
+        return 0
 
     try:
         settings = selected_asf_network_settings(args.project_root, args.fragment)

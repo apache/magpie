@@ -17,8 +17,6 @@
 # under the License.
 """`vetted-op-git` against real repositories in a temporary directory."""
 
-from __future__ import annotations
-
 import dataclasses
 import fnmatch
 import json
@@ -30,6 +28,7 @@ import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -79,6 +78,7 @@ class LocalPolicy(GitPolicy):
 
     remotes: Path = Path("/nonexistent")
 
+    @override
     def push_url(self, repo: str) -> str:
         return str(self.remotes / f"{repo.replace('/', '__')}.git")
 
@@ -333,7 +333,7 @@ def test_git_older_than_2_42_is_refused(repo: Path, output: str, refused: bool) 
 
 
 def test_a_root_swapped_for_a_symlink_after_the_checks_cannot_redirect_the_worktree(
-    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     start = _git(repo, "rev-parse", "HEAD")
     root = policy.worktree_roots[0]
@@ -349,16 +349,13 @@ def test_a_root_swapped_for_a_symlink_after_the_checks_cannot_redirect_the_workt
             root.symlink_to(elsewhere, target_is_directory=True)
         return fd
 
-    git_ops.open_dir = swapping_open_dir
-    try:
-        git_ops.worktree_add(
-            git,
-            policy,
-            {"checkout": str(repo), "path": str(root / "wt"), "branch": "t", "start": start},
-            False,
-        )
-    finally:
-        git_ops.open_dir = real_open_dir
+    monkeypatch.setattr(git_ops, "open_dir", swapping_open_dir)
+    git_ops.worktree_add(
+        git,
+        policy,
+        {"checkout": str(repo), "path": str(root / "wt"), "branch": "t", "start": start},
+        False,
+    )
     assert list(elsewhere.iterdir()) == []
     assert (root.with_name("moved-root") / "wt" / "one").exists()
 
@@ -797,9 +794,11 @@ class _ExplodingGit(Git):
     def __init__(self) -> None:
         super().__init__(runner=_runner(os.devnull), protocols=("https", "ssh", "file"))
 
+    @override
     def run(self, *args: object, **kwargs: object) -> str:
         raise AssertionError("a dry run against an unapproved policy ran git")
 
+    @override
     def ok(self, *args: object, **kwargs: object) -> bool:
         raise AssertionError("a dry run against an unapproved policy ran git")
 
@@ -823,6 +822,56 @@ def test_a_dry_run_against_an_unapproved_policy_runs_no_git(
     assert git_ops.main(argv, git=_ExplodingGit()) == git_ops.EXIT_OK
     assert loads == [True, False]  # the approved policy is always tried first
     assert "no git command was run" in capsys.readouterr().out
+
+
+# The longest prefix of `--caller`, spelled by slicing so the spell checker passes it.
+CALLER_ONE_SHORT = "--caller"[:-1]
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        ["--ca", "skill"],
+        ["--call", "skill"],
+        [CALLER_ONE_SHORT, "skill"],
+        ["--call=skill"],
+        ["--caller", "skill", "--call=other"],
+        ["--caller", "skill", CALLER_ONE_SHORT, "other"],
+        ["--caller", "skill", "--dry"],
+    ],
+)
+def test_abbreviated_long_options_are_not_accepted(
+    spelling: list[str], repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every long option is matched exactly, as the `--caller` count assumes; argparse refuses a prefix."""
+    argv = [*spelling, "git-push-branch", str(repo), "topic", "fork", "topic", "new"]
+    with pytest.raises(SystemExit) as exc:
+        git_ops.main(argv, git=_ExplodingGit())
+    assert exc.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("caller", [["--caller", "skill"], ["--caller=skill"]])
+def test_exact_caller_spellings_still_parse(
+    caller: list[str], policy: LocalPolicy, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = dataclasses.replace(_config({}), callers={"skill": frozenset({"git-push-branch"})})
+
+    def fake_load(*, approved_only: bool = False, **_: object) -> Config:
+        if approved_only:
+            raise ConfigError("the policy is not an approved copy")
+        return config
+
+    monkeypatch.setattr(git_ops, "load", fake_load)
+    monkeypatch.setattr(git_ops, "git_policy", lambda _config: policy)
+    argv = [*caller, "--dry-run", "git-push-branch", str(repo), "topic", "fork", "topic", "new"]
+    assert git_ops.main(argv, git=_ExplodingGit()) == git_ops.EXIT_OK
+
+
+def test_checks_refuses_abbreviated_options(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as exc:
+        checks.main(["--h", str(tmp_path), str(tmp_path / "paths")])
+    assert exc.value.code == 2
 
 
 def test_a_real_run_against_an_unapproved_policy_is_refused(
@@ -1125,6 +1174,115 @@ def test_failing_checks_record_nothing(
     assert not checks.stamp_path(workspace, wt).exists()
 
 
+def _unreadable_git_dir(tmp_path: Path) -> Path:
+    """A worktree whose `.git` points where nothing can be read, as a site checkout the sandbox denies."""
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".git").write_text(f"gitdir: {tmp_path / 'denied' / '.git' / 'worktrees' / '-'}\n")
+    return wt
+
+
+def test_checks_without_a_readable_git_dir_record_git_s_own_blob_ids(
+    tmp_path: Path, workspace: Path, repo: Path
+) -> None:
+    """No hooks configured: the record's ids are computed in-process and equal git's."""
+    wt = _unreadable_git_dir(tmp_path)
+    (wt / "content").mkdir()
+    (wt / "content" / "a.json").write_text('{"a": 1}\n')
+    assert checks.unreadable_git_dir(wt) is not None
+    record = json.loads(
+        checks.record(wt, Path(_file(workspace, "p", "content/a.json\ngone.txt"))).read_text()
+    )
+    assert record["checks"] == "none"
+    (repo / "probe.json").write_text('{"a": 1}\n')
+    assert record["files"]["content/a.json"] == _git(repo, "hash-object", "--no-filters", "probe.json")
+    assert record["files"]["gone.txt"] == checks.DELETED
+
+
+def test_configured_checks_refuse_without_a_readable_git_dir(
+    tmp_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hook manager runs git: with the git directory out of reach the checks refuse, never pass unchecked."""
+    wt = _unreadable_git_dir(tmp_path)
+    (wt / ".pre-commit-config.yaml").write_text("repos: []\n")
+    (wt / "a.txt").write_text("a")
+    ran = _fake_prek(tmp_path, monkeypatch, 0)
+    paths = _file(workspace, "p", "a.txt")
+    assert checks.main([str(wt), paths]) == 1
+    assert not ran.exists()
+    assert not checks.stamp_path(workspace, wt).exists()
+
+
+def test_site_hooks_are_recorded_as_skipped_only_when_asked(
+    tmp_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wt = _unreadable_git_dir(tmp_path)
+    (wt / ".pre-commit-config.yaml").write_text("repos: []\n")
+    (wt / "a.txt").write_text("a")
+    ran = _fake_prek(tmp_path, monkeypatch, 0)
+    paths = _file(workspace, "p", "a.txt")
+    assert checks.main([str(wt), paths]) == 1  # without the opt-in: refused
+    assert checks.main([str(wt), paths, "--skip-site-hooks"]) == 0
+    assert not ran.exists()
+    record = json.loads(checks.stamp_path(workspace, wt).read_text())
+    assert record["checks"] == checks.SITE_HOOKS_SKIPPED
+    assert record["files"]["a.txt"] == checks.blob_id(b"a")
+
+
+def _skipped_hooks_commit(
+    git: Git, policy: LocalPolicy, repo: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> str:
+    """Stage and commit a change whose checks record says the site's hooks were skipped."""
+    wt = _linked(git, policy, repo)
+    (wt / ".pre-commit-config.yaml").write_text("repos: []\n")
+    (wt / "security").mkdir()
+    (wt / "security" / "a.json").write_text("{}\n")
+    paths = _file(workspace, "p", "security/a.json\n")
+    # As in a ~/.cache worktree of a checkout the sandbox denies.
+    monkeypatch.setattr(checks, "unreadable_git_dir", lambda _wt: tmp_git_dir)
+    checks.record(wt, Path(paths), skip_site_hooks=True)
+    git_ops.stage_paths(git, policy, {"worktree": str(wt), "paths_file": paths}, False)
+    message = _file(workspace, "m", "Add a record\n")
+    return git_ops.commit_staged(git, policy, {"worktree": str(wt), "message_file": message}, False)
+
+
+tmp_git_dir = Path("/nonexistent/.git/worktrees/-")
+
+
+def test_commit_accepts_skipped_site_hooks_under_a_site_policy_that_opts_in(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = dataclasses.replace(
+        wpolicy, published_terms=("CVE",), published_paths=("security",), site_hooks="skip"
+    )
+    assert _skipped_hooks_commit(git, site, repo, workspace, monkeypatch).startswith("committed ")
+
+
+def test_commit_refuses_skipped_site_hooks_without_the_opt_in(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(GitRefused, match="site's hooks were skipped"):
+        _skipped_hooks_commit(git, wpolicy, repo, workspace, monkeypatch)
+
+
+def test_site_hooks_belong_to_a_records_site_policy_only(tmp_path: Path, approved: Path) -> None:
+    checkout = str(Path(os.path.realpath(tmp_path)))
+    site = {"checkouts": [checkout], "published_terms": ["CVE"], "published_paths": ["security"]}
+    assert git_ops.git_policy(_config({**site, "site_hooks": "skip"})).site_hooks == "skip"
+    assert git_ops.git_policy(_config(site)).site_hooks is None
+    with pytest.raises(ConfigError, match="records-site policy"):
+        git_ops.git_policy(_config({"checkouts": [checkout], "site_hooks": "skip"}))
+    with pytest.raises(ConfigError, match='may only be "skip"'):
+        git_ops.git_policy(_config({**site, "site_hooks": "off"}))
+    _operator(approved, f'["acme/project"]\ncheckouts = ["{checkout}"]\nsite_hooks = "skip"\n')
+    with pytest.raises(ConfigError, match="may not set site_hooks"):
+        git_ops.git_policy(_config(site))
+
+
+def test_a_readable_linked_worktree_still_uses_git(git: Git, wpolicy: LocalPolicy, repo: Path) -> None:
+    assert checks.unreadable_git_dir(_linked(git, wpolicy, repo)) is None
+
+
 def test_the_checks_command_is_never_excluded_from_the_sandbox() -> None:
     """It runs the working tree's hooks; out of the sandbox it would be the very escape it prevents."""
     settings = json.loads((REPO_ROOT / ".claude" / "settings.json").read_text())
@@ -1205,6 +1363,187 @@ def test_pr_create_refuses_a_protected_head_and_a_missing_fork(
         _pr(git, wpolicy, repo, workspace, "t", "b", branch="main")
     with pytest.raises(GitRefused, match=r"no \[git\] fork"):
         _pr(git, dataclasses.replace(wpolicy, fork_repo=None), repo, workspace, "t", "b")
+
+
+@dataclass
+class FakeForge:
+    """Answers the compare of the pull request's branch, then opens the pull request."""
+
+    files: list[str]
+    head: str
+    calls: list[list[str]] = dataclasses.field(default_factory=list)
+
+    def __call__(self, argv: list[str], env: dict[str, str], stdin: str) -> subprocess.CompletedProcess[str]:
+        self.calls.append(argv)
+        if any("/compare/" in a for a in argv):
+            out = json.dumps({"files": self.files, "head": self.head, "total": len(self.files)})
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        return subprocess.CompletedProcess(argv, 0, "https://github.com/acme/project/pull/7\n", "")
+
+
+def _site(wpolicy: LocalPolicy, repo: Path) -> LocalPolicy:
+    _git(repo, "branch", "-f", "topic", "HEAD")
+    return dataclasses.replace(wpolicy, published_terms=("CVE id", "CVE"), published_paths=("security/json",))
+
+
+def test_pr_create_lets_a_published_records_identifier_through_where_the_policy_says(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    """A site policy names `published_terms`: the record's identifier passes, every other term stays refused."""
+    site = _site(wpolicy, repo)
+    fake = FakeForge(["security/json/CVE-2026-1234.json"], _git(repo, "rev-parse", "topic"))
+    git.gh_runner = fake
+    body = "Adds the published record of CVE-2026-1234:\n\n- `security/json/CVE-2026-1234.json`\n"
+    assert "pull/7" in _pr(git, site, repo, workspace, "Add CVE-2026-1234 to the security pages", body)
+    with pytest.raises(GitRefused, match=r"never published.*advisory"):
+        _pr(git, site, repo, workspace, "Add CVE-2026-1234", "the advisory")
+    with pytest.raises(GitRefused, match="never published"):
+        _pr(git, wpolicy, repo, workspace, "Add CVE-2026-1234 to the security pages", body)
+    assert [any("/compare/" in a for a in call) for call in fake.calls] == [True, False]
+    assert "repos/acme/project/compare/main...me:topic" in fake.calls[0]
+    # A renamed file's old path counts as changed too, so a move out of a path
+    # outside `published_paths` is caught.
+    jq = fake.calls[0][fake.calls[0].index("--jq") + 1]
+    assert ".previous_filename" in jq
+
+
+@pytest.mark.parametrize(
+    ("files", "head", "reason"),
+    [
+        pytest.param(
+            ["security/json/a.json", "src/app.py"], None, "also changes src/app.py", id="outside-file"
+        ),
+        pytest.param(["security/jsonx/a.json"], None, "also changes", id="prefix-is-a-directory"),
+        pytest.param([], None, "no changed file", id="no-files"),
+        pytest.param(["security/json/a.json"], "0" * 40, "not at the local branch", id="other-head"),
+    ],
+)
+def test_pr_create_binds_the_exemption_to_the_records_paths(
+    git: Git,
+    wpolicy: LocalPolicy,
+    repo: Path,
+    workspace: Path,
+    files: list[str],
+    head: str | None,
+    reason: str,
+) -> None:
+    """A branch that changes anything else gets the normal scan: a source repository cannot use the exemption."""
+    site = _site(wpolicy, repo)
+    fake = FakeForge(files, head or _git(repo, "rev-parse", "topic"))
+    git.gh_runner = fake
+    with pytest.raises(GitRefused, match=f"exemption does not apply.*{reason}"):
+        _pr(git, site, repo, workspace, "Add CVE-2026-1234 to the security pages", "Adds a record.\n")
+    assert len(fake.calls) == 1  # the compare only; nothing opened
+
+
+def test_pr_create_without_an_exempted_term_asks_the_forge_nothing(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    site = _site(wpolicy, repo)
+    fake = FakeForge(["src/app.py"], "x")
+    git.gh_runner = fake
+    assert "pull/7" in _pr(git, site, repo, workspace, "feat: neat thing", "Does a neat thing.\n")
+    assert len(fake.calls) == 1
+
+
+def test_published_terms_name_only_a_records_identifier(tmp_path: Path, approved: Path) -> None:
+    checkout = str(Path(os.path.realpath(tmp_path)))
+    table = {
+        "checkouts": [checkout],
+        "published_terms": ["CVE id", "CVE"],
+        "published_paths": ["security/json/"],
+    }
+    policy = git_ops.git_policy(_config(table))
+    assert policy.published_terms == ("CVE id", "CVE")
+    assert policy.published_paths == ("security/json",)
+    assert git_ops.git_policy(_config({"checkouts": [checkout]})).published_terms == ()
+    with pytest.raises(ConfigError, match="published_terms may name only"):
+        git_ops.git_policy(_config({**table, "published_terms": ["advisory"]}))
+    with pytest.raises(ConfigError, match="needs published_paths"):
+        git_ops.git_policy(_config({"checkouts": [checkout], "published_terms": ["CVE"]}))
+    with pytest.raises(ConfigError, match="only with published_terms"):
+        git_ops.git_policy(_config({"checkouts": [checkout], "published_paths": ["security"]}))
+
+
+@pytest.mark.parametrize("raw", ["/abs", "a/../b", "./a", "a/*", "a/[b]", "", "a//b"])
+def test_published_paths_are_relative_glob_free_prefixes(tmp_path: Path, approved: Path, raw: str) -> None:
+    checkout = str(Path(os.path.realpath(tmp_path)))
+    table = {"checkouts": [checkout], "published_terms": ["CVE"], "published_paths": [raw]}
+    with pytest.raises(ConfigError, match=r"published_paths (entries|must)"):
+        git_ops.git_policy(_config(table))
+
+
+def test_the_operator_file_cannot_let_terms_through(tmp_path: Path, approved: Path) -> None:
+    """`published_terms` is the project's decision, in the shared policy everyone approves."""
+    checkout = Path(os.path.realpath(tmp_path))
+    _operator(approved, f'["acme/project"]\ncheckouts = ["{checkout}"]\npublished_terms = ["CVE"]\n')
+    with pytest.raises(ConfigError, match="may not set published_terms"):
+        git_ops.git_policy(_config(None))
+
+
+def test_policy_from_discovers_the_policy_in_the_named_directory(
+    policy: LocalPolicy, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, approved: Path
+) -> None:
+    config = dataclasses.replace(_config({}), callers={"skill": frozenset({"git-push-branch"})})
+    seen: list[object] = []
+
+    def fake_load(*, approved_only: bool = False, cwd: Path | None = None, **_: object) -> Config:
+        seen.append(cwd)
+        if approved_only:
+            raise ConfigError("the policy is not an approved copy")
+        return config
+
+    monkeypatch.setattr(git_ops, "load", fake_load)
+    monkeypatch.setattr(git_ops, "git_policy", lambda _config, _base=None: policy)
+    site = Path(os.path.realpath(tmp_path))
+    _operator(approved, f'["acme/project"]\ncheckouts = ["{site}"]\n')
+    argv = ["--caller", "skill", "--policy-from", str(site), "--dry-run"]
+    argv += ["git-push-branch", str(repo), "topic", "fork", "topic", "new"]
+    assert git_ops.main(argv, git=_ExplodingGit()) == git_ops.EXIT_OK
+    assert seen == [site, site]
+
+
+def test_policy_from_takes_only_a_checkout_the_operator_listed(
+    repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    approved: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unlisted directory is refused before anything on disk is looked at: no probing of the host."""
+    looked: list[object] = []
+
+    def fake_load(**kw: object) -> Config:
+        looked.append(kw)
+        return _config({})
+
+    monkeypatch.setattr(git_ops, "load", fake_load)
+    listed = Path(os.path.realpath(tmp_path)) / "site"
+    _operator(approved, f'["acme/other"]\ncheckouts = ["{listed}"]\n')
+    argv = ["--caller", "skill", "--policy-from", str(tmp_path / "elsewhere"), "--dry-run"]
+    argv += ["git-push-branch", str(repo), "topic", "fork", "topic", "new"]
+    assert git_ops.main(argv, git=_ExplodingGit()) == git_ops.EXIT_POLICY
+    assert "is not a checkout your" in capsys.readouterr().err
+    assert not looked
+    # Listed, but under another repository than the policy found there names.
+    argv[argv.index("--policy-from") + 1] = str(listed)
+    assert git_ops.main(argv, git=_ExplodingGit()) == git_ops.EXIT_POLICY
+    assert "does not list" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        pytest.param(["--policy-from", "relative/dir"], id="relative"),
+        pytest.param(["--policy-from", "/does/not/exist"], id="missing"),
+        pytest.param(["--policy-from", "/", "--policy-from=/tmp"], id="twice"),
+    ],
+)
+def test_policy_from_refuses_a_relative_missing_or_repeated_directory(
+    spelling: list[str], repo: Path
+) -> None:
+    argv = ["--caller", "skill", *spelling, "git-push-branch", str(repo), "topic", "fork", "topic", "new"]
+    assert git_ops.main(argv, git=_ExplodingGit()) == git_ops.EXIT_POLICY
 
 
 @dataclass

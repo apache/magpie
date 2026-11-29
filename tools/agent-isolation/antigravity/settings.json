@@ -2,9 +2,9 @@
   "enableTerminalSandbox": true,
   "toolPermission": "proceed-in-sandbox",
   "allowNonWorkspaceAccess": false,
+  "agentMode": "",
   "permissions": {
     "allow": [
-      "command(gh api graphql)",
       "command(gh pr view)",
       "command(gh pr list)",
       "command(gh pr diff)",

@@ -23,8 +23,6 @@ context. The skill's mutations — the nudge or close-notice comment and the
 close — stay confirmed `gh` calls.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 
 from . import ops as _ops

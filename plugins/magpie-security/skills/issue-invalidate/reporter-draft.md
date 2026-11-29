@@ -7,9 +7,9 @@
 
 ### 5d — Email draft (security@-imported only)
 
-`<sm> draft-plan` decides this substep from the Step 2 `import_path`, the channel (`via_forwarder`, `ghsa`), `security_cc`, the recipients, the root subject and anchors, the backend inputs and `existing_drafts`:
+`<sm> draft-plan` decides this substep from the Step 2 `import_path`, the channel (`via_forwarder`, `ghsa`), `security_cc`, `security_bcc` and `private_list`, the recipients, the root subject and anchors, the backend inputs and `existing_drafts`:
 it prints `action` (`skip`, `ask`, `surface_existing`, `blocked`, `create`), the Step 5e `notification_case`, and for `create` the `to`, `cc`, `subject`, `backend` and thread `anchor`.
-Before drafting, run `<sm> check-draft` on the composed body (`{body, tracker, disposition, canonical_cve, own_names, organization, cve_tool_url}`; `cve_tool_url` from `cve_authority.cve_tool_url`): it must come back `clean`.
+Before drafting, run `<sm> check-draft` on the composed body (`{body, tracker, disposition, canonical_cve, own_names, organization, cve_tool_url, to, cc, private_list}`; `cve_tool_url` from `cve_authority.cve_tool_url`): it must come back `clean`, which includes no private list in To or Cc.
 
 Skip this entire substep when the import path detected in Step 2
 is *PR-imported*. Two additional skip cases — both **must be
@@ -27,7 +27,7 @@ named explicitly** in the Step 5e rollup terminal entry:
   (`gh api repos/<upstream>/security-advisories/<GHSA-ID>` returns non-403).
   The GHSA advisory itself IS then the closure communication: post a closing comment on the GHSA, mark the advisory withdrawn or closed informational,
   posting the comment through the advisory comments API after confirmation
-  (`advisory-comment <GHSA> <body-file>` through vetted-ops, or `gh api --method POST repos/<upstream>/security-advisories/<GHSA>/comments -F body=@<body-file>`),
+  (`uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate advisory-comment <GHSA> <body-file>`, or `gh api --method POST repos/<upstream>/security-advisories/<GHSA>/comments -F body=@<body-file>`),
   and treating it as posted only on a `201`; where the comments API does not answer (a private repository), print the comment for the operator to paste.
   The comment is a regular one, so the reporter sees it: it carries the disposition rationale and nothing team-internal.
   and record in the rollup terminal entry: *"GHSA-relay-only reporter channel (GHSA-XXXX-XXXX-XXXX) — closure communicated as GHSA comment `<URL>` / advisory state set to `<withdrawn|informational>`; no Gmail reply needed."*
@@ -80,13 +80,16 @@ the **recipient** and the **body shape**.
    - `ccRecipients`: includes `security_cc` from the shared
      [security draft CC resolution](../../../../tools/mail-source/contract.md#security-draft-cc-resolution).
      If no address resolves, block draft creation.
+   - `bccRecipients`: the plan's `bcc` (`security_bcc`, the private list when the project has no dedicated security list).
+     The private list is never in To or Cc.
 2. **Subject:** `Re: <root subject>`.
    Never invent a fresh subject: the reply lands on the inbound thread
    (`replyToMessageId` for `claude_ai_mcp`, `thread_id` for `oauth_curl` —
    or its `in_reply_to` set to the inbound `Message-ID` when the report is not in this Gmail —
    `--in-reply-to` the inbound `Message-ID` for `maildir`).
 3. **Body:**
-   - Spine: the canned section picked in Step 4, verbatim.
+   - Spine: the canned section picked in Step 4, verbatim (the close reason's `canned_default` when no more specific section fits).
+   - **`defense-in-depth`:** say the report describes hardening rather than a CVE, and that a public PR for it is welcome.
    - Augmentation: a clearly-marked block filling the
      `HERE DETAILED EXPLANATION FOLLOWS` placeholder (or
      equivalent) with the case-specific reasoning gathered in

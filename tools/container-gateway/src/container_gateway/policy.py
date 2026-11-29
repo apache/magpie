@@ -35,8 +35,6 @@ after ``check_create`` returned ``None`` for the same body and ``libpod``
 flag, and it does not re-validate what ``check_create`` already accepted.
 """
 
-from __future__ import annotations
-
 import copy
 import os
 import posixpath
@@ -255,7 +253,7 @@ def _is_excluded(real: Path, ctx: PolicyContext) -> bool:
     for ex in ctx.excluded_bind_roots:
         try:
             rex = ex.resolve(strict=False)
-        except (OSError, RuntimeError):
+        except OSError, RuntimeError:
             return True  # cannot tell where it is: treat as excluded
         if real == rex or rex in real.parents:
             return True
@@ -265,7 +263,7 @@ def _is_excluded(real: Path, ctx: PolicyContext) -> bool:
 def resolve_bind_source(src: str, ctx: PolicyContext) -> bool:
     try:
         real = Path(src).resolve(strict=False)
-    except (OSError, RuntimeError):
+    except OSError, RuntimeError:
         return False
     if _is_excluded(real, ctx):
         return False
@@ -276,7 +274,7 @@ def _bind_deny(src: str, ctx: PolicyContext) -> Deny:
     """Why `src` was refused as a bind source (after `resolve_bind_source` said no)."""
     try:
         real = Path(src).resolve(strict=False)
-    except (OSError, RuntimeError):
+    except OSError, RuntimeError:
         real = None
     if real is not None and _is_excluded(real, ctx):
         return Deny(f"bind-mount: {src} is the gateway's run directory or the personal config layer")
@@ -340,7 +338,7 @@ def _worktree_git_dir(root: Path) -> Path | None:
         return None
     try:
         first = dotgit.read_text(encoding="utf-8").splitlines()[0].strip()
-    except (OSError, UnicodeDecodeError, IndexError):
+    except OSError, UnicodeDecodeError, IndexError:
         return None
     if not first.startswith("gitdir:"):
         return None
@@ -365,7 +363,7 @@ def write_protected_paths(*roots: Path) -> tuple[Path, ...]:
         out.append(path)
         try:
             real = path.resolve(strict=False)
-        except (OSError, RuntimeError):
+        except OSError, RuntimeError:
             return
         if real != path:
             out.append(real)
@@ -373,7 +371,7 @@ def write_protected_paths(*roots: Path) -> tuple[Path, ...]:
     for raw in roots:
         try:
             root = raw.resolve(strict=False)
-        except (OSError, RuntimeError):
+        except OSError, RuntimeError:
             root = Path(os.path.abspath(raw))
         for rel in _WRITE_PROTECTED_IN_TREE:
             add(root / rel)
@@ -433,7 +431,7 @@ def _write_protected_hit(src: str, ctx: PolicyContext) -> Path | None:
     """The first write-protected path the bind source `src` is, contains or sits under."""
     try:
         real = Path(src).resolve(strict=False)
-    except (OSError, RuntimeError):
+    except OSError, RuntimeError:
         return Path(src)  # cannot tell where it is: treat it as covering
     protected = _protected_set(ctx)
     for path in protected:
@@ -448,7 +446,7 @@ def _write_protected_hit(src: str, ctx: PolicyContext) -> Path | None:
     for root in (ctx.project_root, *ctx.bind_roots):
         try:
             base = root.resolve(strict=False)
-        except (OSError, RuntimeError):
+        except OSError, RuntimeError:
             base = Path(os.path.abspath(root))
         try:
             worktrees = [p for p in (base / _NESTED_WORKTREES).iterdir() if p.is_dir()]
@@ -458,7 +456,7 @@ def _write_protected_hit(src: str, ctx: PolicyContext) -> Path | None:
             nested = home / _NESTED_WORKTREES
             try:
                 spellings = (nested, nested.resolve(strict=False))
-            except (OSError, RuntimeError):
+            except OSError, RuntimeError:
                 spellings = (nested, nested)
             for spelling in spellings:
                 if _same_or_ancestor(real, spelling):
@@ -529,7 +527,7 @@ def split_writable_bind(src: str, ctx: PolicyContext) -> list[tuple[Path, bool]]
     """
     try:
         real = Path(src).resolve(strict=True)
-    except (OSError, RuntimeError):
+    except OSError, RuntimeError:
         return None
     if not real.is_dir() or not _is_checkout_root(real, ctx) or _is_or_under_protected(real, ctx):
         return None
@@ -1165,7 +1163,7 @@ def check_create(body: Any, ctx: PolicyContext, *, libpod: bool) -> Deny | None:
         return Deny("malformed: request body must be a JSON object")
     try:
         return _check_create(body, ctx, libpod=libpod)
-    except (TypeError, AttributeError, ValueError, KeyError):
+    except TypeError, AttributeError, ValueError, KeyError:
         return Deny("malformed: unexpected request shape")
 
 
@@ -1332,7 +1330,7 @@ def check_exec_create(body: Any) -> Deny | None:
             return denial
         if body.get("Privileged"):
             return Deny("privileged: drop --privileged; the gateway never grants it")
-    except (TypeError, AttributeError, ValueError, KeyError):
+    except TypeError, AttributeError, ValueError, KeyError:
         return Deny("malformed: unexpected request shape")
     return None
 
@@ -1352,7 +1350,7 @@ def check_update(body: Any) -> Deny | None:
         if spelling is not None:
             return spelling
         return allow_list_violation(body, UPDATE_ALLOWED_FIELDS, denied=_EXEC_DENIED_FIELDS)
-    except (TypeError, AttributeError, ValueError, KeyError):
+    except TypeError, AttributeError, ValueError, KeyError:
         return Deny("malformed: unexpected request shape")
 
 

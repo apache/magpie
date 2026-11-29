@@ -17,8 +17,6 @@
 # under the License.
 """The pr-management-stack-review reads."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest

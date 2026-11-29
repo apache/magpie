@@ -12,10 +12,10 @@
   (both optional — absent keys mean the defaults `git-archive` / `reproducibility_source: on` / `reproducibility_binaries: off`).
 - **Network reachable** — the staging URL and the `KEYS` file URL must be fetchable.
   If either is unreachable, the skill stops at the inventory step and reports `FAIL` with the URL that failed.
-- **`gpg` and Python 3.11+** — Steps 1–3, 5–8 and 10 run
+- **`gpg` and Python 3.14 via `uv`** — Steps 1–3, 5–8 and 10 run
   [`tools/release-verify`](../../../../tools/release-verify/README.md)
   (stdlib only; without `uv`, run
-  `python3 <framework>/tools/release-verify/src/release_verify/__init__.py`);
+  `PYTHONPATH=<framework>/tools/release-verify/src magpie-python -m release_verify`);
   every step's configuration, classification and report render runs
   [`tools/release-management`](../../../../tools/release-management/README.md#verify-rc)
   (`release-management verify-rc`, stdlib only, runs nothing).

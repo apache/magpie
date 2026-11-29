@@ -84,7 +84,7 @@ In Cursor:
 ## Deterministic guard rules and tool bridges
 
 Cursor runs tool commands through standard subshells in your project environment.
-Deterministic tool scripts under `tools/` (e.g. `tools/cve-tool-vulnogram/`, `tools/github/`, `tools/privacy-llm/`) execute with standard Python / Groovy runtimes.
+Deterministic tool scripts under `tools/` (e.g. `tools/cve-tool-vulnogram/`, `tools/github/`, `tools/privacy-llm/`) execute with standard Python and shell runtimes.
 
 When running in environments where `agent-guard` is enabled:
 - The command dispatcher checks shell calls before execution.
@@ -108,7 +108,7 @@ See the [spec-loop guide](../../../tools/spec-loop/README.md) for full options.
 To isolate sensitive tokens and run Cursor under the standard Magpie credential policy:
 
 ```bash
-source <framework>/tools/agent-isolation/agent-iso.sh
+source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 agent-iso cursor .
 ```
 

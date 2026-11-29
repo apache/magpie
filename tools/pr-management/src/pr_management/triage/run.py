@@ -21,8 +21,6 @@ modules — Sweep 4 re-runs the table live on a candidate — and this module is
 the only one that calls both, so neither imports the other's caller.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 from ..config import Config

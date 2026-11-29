@@ -49,8 +49,6 @@ This tool is the lock the write phase takes. It is deliberately small:
   prose treats 3 as "stop, this is not a failure of the sweep".
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -61,7 +59,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from .layers import personal_dir
+from .layers import LOCAL_DIR, adopted, personal_dir
 
 DEFAULT_TTL_SECONDS = 2 * 60 * 60
 LOCKS_SUBDIR = Path("run") / "locks"
@@ -100,6 +98,13 @@ def scope_name(skill: str, repo: str) -> str:
 
 
 def locks_dir(root: Path) -> Path:
+    """Runtime state of this checkout: its own `.apache-magpie-local/` when adopted.
+
+    Never `personal_dir` there: in a linked worktree that can be the main
+    checkout's layer, which the worktree's sandbox may only read.
+    """
+    if adopted(root):
+        return root / LOCAL_DIR / LOCKS_SUBDIR
     return personal_dir(root) / LOCKS_SUBDIR
 
 
@@ -130,7 +135,7 @@ def read_owner(lock: Path) -> dict | None:
     """The owner record, or None when the lock dir has none (racing starter)."""
     try:
         return json.loads((lock / OWNER_FILE).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return None
 
 

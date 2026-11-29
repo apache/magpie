@@ -82,8 +82,8 @@ When entered this way:
    it — the same `PYTHONPATH` as every skill's pre-flight:
 
    ```bash
-   PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
-     python3 -P -m setup_preflight.layers
+   PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+     magpie-python -P -m setup_preflight.layers
    ```
 
    and write to its `personal_dir`. Before the first install, derive it
@@ -174,11 +174,11 @@ that path is still the one it was installed for.
 Run this from the project root, with `source_dir` set to the package you
 are copying, and install into what it prints. For a per-project target it
 also creates the directory and writes `root-id`
-(`python3 -P -m setup_preflight.layers --install-source <source_dir>`
+(`magpie-python -P -m setup_preflight.layers --install-source <source_dir>`
 prints the same directory as `install_dir`, without writing anything):
 
 ```bash
-python3 -I -c 'import hashlib,os,sys;s,h,d,i,*k=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.path.realpath(s);t=not(s==r or s.startswith(r.rstrip(os.sep)+os.sep)) and any(s==x or s.startswith(x.rstrip(os.sep)+os.sep) for x in map(os.path.realpath,k));p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);st=os.stat(r);t or os.makedirs(p,0o700,exist_ok=True);t or open(os.path.join(p,i),"w").write("%d %d\n"%(st.st_dev,st.st_ino));print(h if t else p)' "$source_dir" "$HOME/.cache/apache-magpie/preflight" projects root-id "$HOME/.claude/plugins/cache/apache-magpie" "$HOME/.agents/plugins/magpie" "$HOME/.gemini/config/plugins" "$HOME/.cache/apache-magpie/framework"
+magpie-python -I -c 'import hashlib,os,sys;s,h,d,i,*k=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.path.realpath(s);t=not(s==r or s.startswith(r.rstrip(os.sep)+os.sep)) and any(s==x or s.startswith(x.rstrip(os.sep)+os.sep) for x in map(os.path.realpath,k));p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);st=os.stat(r);t or os.makedirs(p,0o700,exist_ok=True);t or open(os.path.join(p,i),"w").write("%d %d\n"%(st.st_dev,st.st_ino));print(h if t else p)' "$source_dir" "$HOME/.cache/apache-magpie/preflight" projects root-id "$HOME/.claude/plugins/cache/apache-magpie" "$HOME/.agents/plugins/magpie" "$HOME/.gemini/config/plugins" "$HOME/.cache/apache-magpie/framework"
 ```
 
 This is what every skill's pre-flight actually runs — the path finds this
@@ -186,8 +186,8 @@ project's own copy when there is one and its `root-id` matches, else the
 shared copy:
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
-  python3 -P -m setup_preflight --skill … --hash …
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+  magpie-python -P -m setup_preflight --skill … --hash …
 ```
 
 Pre-flight imports the checker only from outside the opened project.
@@ -226,8 +226,8 @@ Verify the copy answers before moving on; a checker that does not run
 makes every skill fall back to *step-0* of its `preflight-detail.md`:
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
-  python3 -P -m setup_preflight --skill magpie-setup --no-welcome
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+  magpie-python -P -m setup_preflight --skill magpie-setup --no-welcome
 ```
 
 ## Step 3 — Scaffold and fill
@@ -398,7 +398,7 @@ and the release-manager hand-off asks for no website edit; with one, both appear
 ## Step 3a.3 — Your git values for publishing (secure setup only)
 
 Run this only when the isolated setup is in use on this machine
-(`python3 -P -m setup_preflight.isolated configured` prints `{"configured": true}`, with the same `PYTHONPATH` as pre-flight),
+(`magpie-python -P -m setup_preflight.isolated configured` prints `{"configured": true}`, with the same `PYTHONPATH` as pre-flight),
 and some installed skill publishes changes (opens a pull request, pushes a branch).
 Without the secure setup, plain `git` and `gh` work and there is nothing to configure: skip this step silently.
 
@@ -416,6 +416,26 @@ The project-wide `[git]` keys and the publishing skills' grants stay in the shar
   Show it, with the line that appends it to the file, for the user to run in their own terminal:
   the sandbox denies that directory by design, and setup never writes it.
   `vetted-op-git` prints the same draft whenever it refuses for missing values.
+- **The security records site** (only when `project.md` declares [`advisory_records`](../../templates/project.md#advisory-records)
+  with `publish: pull-request`): `security-issue-sync` publishes each record to the site repository through `vetted-op-git`
+  ([`docs/security/advisory-records.md`](../../../../docs/security/advisory-records.md#publishing-through-vetted-op-git)),
+  against the site repository's own policy, so propose two more things, each for the user to apply themselves:
+  1. a `["<site repo>"]` table in the same `operator-git.toml`: `checkouts` is the site checkout
+     (`user.md → environment.advisory_records_clone`, else `advisory_records.working_copy`), `fork` the operator's fork
+     (`environment.advisory_records_fork`), and `worktree_roots` a directory the sandbox can write, such as
+     `~/.cache/apache-magpie/worktrees/<site name>` (the default `~/.cache/` grant covers it), created first with `mkdir -m 700`;
+  2. the site policy, drafted from the README's [second-policy example](../../../../tools/vetted-ops/README.md#configuration)
+     with the site repository as `[repos] upstream`, the project's `workspace`, and `[git] published_paths` set to the records directory
+     (the directory of `cve_json_file.path`, or of `release_page.path`), saved by the user at
+     `<site checkout>/.git/apache-magpie/tools/vetted-ops/config.toml` and approved with a copy into `~/.config/apache-magpie/vetted-ops/`
+     (the policy is `Edit`-denied to the agent, as above).
+     When the site repository has a hook configuration (`.pre-commit-config.yaml`; check with a `repo-file` read), ask whether to add `[git] site_hooks = "skip"`:
+     its hooks cannot run in the sandbox, which cannot read the site checkout's `.git`, so without it every record is handed over as commands;
+     with it, the hooks are skipped locally and the site's CI runs them on the pull request, which changes only the records files. Leave it out unless the user says yes;
+  No sandbox grant for the site checkout is needed or proposed: sync reads the site's files from the forge (`vetted-op-read --policy-from`)
+  and writes only in the worktree.
+  Until both are in place, sync hands over the `magpie-vcs` commands of the pull-request mode, as before;
+  it does the same for a site repository with a hook configuration and no `site_hooks = "skip"`, whose checks cannot run in the sandbox.
 
 A declined proposal is not a failure; record it like any other declined configuration.
 

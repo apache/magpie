@@ -22,8 +22,6 @@ the model's: the duplicate judgement, the credit decision under the bot/AI
 policy, and the confirmation reply.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
