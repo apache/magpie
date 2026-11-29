@@ -656,6 +656,19 @@ into its own cache, never a copy or a checkout link, and
 `vetted-op-read source` reports which of the three is in use (`setup verify`
 check 11b).
 
+Nothing in the sandbox stops a plain branch-moving `git` command before it half-applies,
+so agent-guard's `vetted-git-redirect` check answers `ask` for a `git rebase`, `git merge`, `git pull`,
+`git switch` or `git checkout <branch>` / `-b` that Claude Code would run sandboxed
+(sandbox enabled in its settings, no allowed `dangerouslyDisableSandbox`, no `excludedCommands` match)
+in a repository whose policy is approved (discovered through `policy_source` and matched byte for byte against an approved copy)
+and configures git operations (a `[git]` table, or the operator's table for its upstream);
+an unapproved policy makes the vetted operations refuse too, so it is not asked about.
+The question names the `vetted-op-git` operation, its parameters and the `~` launch:
+the harness files the sandbox keeps read-only make the plain command fail half-way when the new commit changes one,
+leaving the working tree on the new commit and HEAD and the index on the old.
+File restores, `--abort` / `--continue` of a rebase or merge under way and other `git` commands are not asked about;
+the deny-only adapters let it through, and `MAGPIE_ALLOW_SANDBOXED_GIT=1` skips it.
+
 ## Codex native integration
 
 The Codex marketplace advertises the self-contained vetted-ops substrate plugin.
