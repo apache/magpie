@@ -68,7 +68,8 @@ For each confirmed `Report` or forwarder-relayed candidate:
    Capture `number`, `node_id`, and `url` from the JSON output.
    Both labels are applied atomically at creation.
 
-   Stop if the vetted operation fails. Never fall back to raw `gh`.
+   A create that exits `5` names labels the policy does not list: follow [unlisted-value-ask.md](unlisted-value-ask.md).
+   Stop if the vetted operation fails any other way. Never fall back to raw `gh`.
 
    For non-GitHub trackers, continue using the existing
    `issue-create` operation through the configured backend.
