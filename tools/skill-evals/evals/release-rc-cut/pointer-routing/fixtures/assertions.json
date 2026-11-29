@@ -1,0 +1,8 @@
+{
+  "has_no_split_file": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "failure-modes\\.md|without-secure-setup\\.md",
+    "negate": true
+  }
+}

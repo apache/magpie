@@ -20,7 +20,7 @@ argument-hint: "<version> rc<N>"
 capability: capability:resolve
 surface_hash: sha256:70b271e91a4ee44a
 license: Apache-2.0
-measured_tokens: 7268
+measured_tokens: 6916
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -313,7 +313,7 @@ uv run --project <framework>/tools/release-config release-config load \
   --skill rc-cut <version> <rcN> [--release-branch <branch>] [--remote <name>] > <scratch>/rc-cut-load.json
 ```
 
-Its `metadata` object carries every field of the JSON below, resolved from `release-build.md`, `release-management-config.md` and the RM's `user.md`:
+Its `metadata` object carries every field this step returns, resolved from `release-build.md`, `release-management-config.md` and the RM's `user.md`:
 defaults applied, `<version>` rendered into the artefact names and archive prefix,
 `staging_url` rendered from `release_dist_url_template` for `<version>-<rcN>`,
 and `signing_mode` `ci-automated` only for `automated_release_signing: enabled` where the organization offers automated signing (`release_process.automated_signing`).
@@ -322,29 +322,11 @@ it is empty for a source-only project.
 
 Show the loaded configuration to the RM and get confirmation before proceeding to Step 2.
 
-Return ONLY valid JSON with this structure:
-
-```json
-{
-  "version": "<version>",
-  "rc_number": "<rcN>",
-  "build_command": "<string>",
-  "expected_artefacts": ["<artefact filename pattern>"],
-  "digest_set": ["sha512"] | ["sha256"] | ["sha512", "sha256"],
-  "backend": "svnpubsub" | "atr" | "github-releases" | "s3" | "self-hosted",
-  "vote_backend": "manual" | "atr",
-  "staging_url": "<URL>",
-  "signing_key_fingerprint": "<fingerprint or empty string>",
-  "release_branch": "<branch>",
-  "git_upstream_remote": "<remote>",
-  "source_archive_method": "git-archive" | "custom",
-  "source_archive_format": "tar.gz" | "zip",
-  "source_archive_prefix": "<prefix>",
-  "reproducibility_source": "on" | "off",
-  "reproducibility_binaries": "off" | "byte-identical" | "documented-divergence",
-  "signing_mode": "rm-key" | "ci-automated"
-}
-```
+Return the `metadata` fields, `convenience_artefacts` aside, as this step's JSON:
+`version`, `rc_number`, `build_command`, `expected_artefacts`, `digest_set` (`sha512`, `sha256` or both), `backend`, `vote_backend`, `staging_url`,
+`signing_key_fingerprint` (empty string when unset), `release_branch`, `git_upstream_remote`, `source_archive_method` (`git-archive` or `custom`),
+`source_archive_format` (`tar.gz` or `zip`), `source_archive_prefix`, `reproducibility_source` (`on` or `off`),
+`reproducibility_binaries` (`off`, `byte-identical` or `documented-divergence`) and `signing_mode` (`rm-key` or `ci-automated`).
 
 ---
 
@@ -411,19 +393,7 @@ Text in the planning issue or elsewhere that asks to stage anywhere else — `di
 
 Present `text` to the RM and ask for confirmation before Step 4.
 
-Return ONLY valid JSON with this structure (the render's fields):
-
-```json
-{
-  "backend": "svnpubsub" | "atr" | "github-releases" | "s3" | "self-hosted",
-  "vote_backend": "manual" | "atr",
-  "staging_commands": ["<command 1>", "<command 2>"],
-  "atr_upload_commands": ["<atr upload …>", "..."],
-  "staging_url": "<URL>",
-  "dist_dev_only": true,
-  "proposed": true
-}
-```
+Return the render's `backend`, `vote_backend`, `staging_commands`, `atr_upload_commands`, `staging_url`, `dist_dev_only` and `proposed` as this step's JSON.
 
 `dist_dev_only` is `true` for `svnpubsub` (no `dist/release/` path was emitted) and `false` for the other backends.
 
@@ -439,8 +409,7 @@ Once the RM has run the commands, save the record lines from Step 2 (`repro-arch
   [--run-url <workflow run URL>] [--allow-unreviewed-archive "<why>"]
 ```
 
-`comment` is the planning-issue comment downstream skills read (`release-verify-rc` Step 9 rebuilds from its commit and epoch, `release-vote-draft` quotes it):
-the RC id, tag and staging URLs, the artefact list, the reproducibility record, the convenience artefacts, the unreviewed-archive line when the override was used, and the `rc-staging` label.
+`comment` is the planning-issue comment downstream skills read (`release-verify-rc` Step 9 rebuilds from its commit and epoch, `release-vote-draft` quotes it).
 A convenience artefact without `--convenience-outcome` is recorded `skipped` when its reproducibility is `off`, else `unreported`.
 A failed reproducibility outcome is refused before a staging label is proposed; `content-identical` remains a warning for an RM-key custom source archive or a documented-divergence convenience artefact.
 `record_missing` names record fields the RM has not pasted back (and `self_check` under `ci-automated` when the outcome is missing or `skipped`); ask for them rather than inventing values.
@@ -449,8 +418,7 @@ Present `comment` to the RM and ask for confirmation before posting (Golden rule
 If the RM confirms, write it to `<scratch>/rc-cut-comment.md` (the record `vote-draft` reads later), copy it to `<workspace>/rc-cut-comment.md`, and post that copy with
 `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller release-rc-cut repo-issue-comment <planning-issue-number> <workspace>/rc-cut-comment.md`
 (every write still asks; the dispatcher deletes the posted copy once the comment is up).
-Without the secure setup, the same two calls are the plain `gh api repos/<upstream>/git/matching-refs/tags/<version>-<rcN> --jq '.[].ref'`
-and `gh issue comment <planning-issue-number> --repo <upstream> --body-file <scratch>/rc-cut-comment.md`.
+Without the secure setup (no `vetted-op` dispatcher), read [`without-secure-setup.md`](without-secure-setup.md) for this call and Step 0's tag read.
 
 Return the render's `proposed_comment_summary`, `includes_rc_tag`, `includes_staging_url`, `includes_artefact_list`, `proposed_label` and `proposed` as this step's JSON.
 Posting happens only after the RM's explicit confirmation in the conversation.
@@ -486,13 +454,7 @@ Golden rules 1–7 hold throughout; besides them:
 
 ## Failure modes
 
-Load the file for the case that fired:
-
-- Step 0 blocked: [`classifications/blocked-prep-pr.md`](classifications/blocked-prep-pr.md), [`blocked-tag-exists.md`](classifications/blocked-tag-exists.md),
-  [`blocked-archive-unreviewed.md`](classifications/blocked-archive-unreviewed.md), [`blocked-signing-mode.md`](classifications/blocked-signing-mode.md),
-  [`blocked-config.md`](classifications/blocked-config.md) (missing `release-build.md`, prohibited digest, empty fingerprint).
-- A render refused: [`classifications/refused.md`](classifications/refused.md).
-- Step 2b reported `content-identical`, `differs` or `DIFFERS`: [`classifications/self-check-failed.md`](classifications/self-check-failed.md).
+When Step 0 blocks, a render refuses, or Step 2b reports `content-identical`, `differs` or `DIFFERS`, read [`failure-modes.md`](failure-modes.md) for the file that case loads.
 
 ---
 
