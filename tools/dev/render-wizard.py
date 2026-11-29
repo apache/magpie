@@ -363,6 +363,7 @@ def step_guard_script() -> list[tuple[str, str]]:
         (FG, ""),
         (FG, "  Registering the deterministic guard:"),
         (FG, "    ~/.claude/scripts/agent-guard.py     the dispatcher"),
+        (FG, "    ~/.claude/scripts/policy_source.py   its resolver, installed as a pair"),
         (FG, "    ~/.claude/scripts/guards.d/          5 rules, bundled + skill-owned"),
         (FG, "    .claude/settings.json                PreToolUse hook on Bash"),
         (FG, ""),

@@ -18,7 +18,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:51ecb7683ea269cf
 license: Apache-2.0
-measured_tokens: 6210
+measured_tokens: 6209
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -150,7 +150,8 @@ Walk each:
    There is then no user-scope copy to diff and no `guards.d` to sync, and an absent `~/.claude/scripts/agent-guard.py` is **the expected shape, not drift** — reporting it missing sends the user to install a second copy of a guard already running.
    Surface instead the plugin's version against the framework's (refresh with `/plugin`), and any leftover user-scope copy from earlier hand-wiring.
 
-   Only when the plugin is **not** enabled does the user-scope wiring apply; diff it like any other script, per [`script-inventory.md`](script-inventory.md).
+   Otherwise check the user-scope guard files using
+   [`script-inventory.md`](script-inventory.md#the-four-that-are-not-a-plain-content-diff).
 
    **Either way, confirm the guard actually denies.**
    A `git commit --no-verify --dry-run` is the cheap canary: the bundled `no-verify` guard blocks it before the commit runs, so a command that goes through means the hook is not firing, whatever the files and settings say.

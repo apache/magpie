@@ -303,7 +303,11 @@ resolves in a worktree without seeding anything else. `/magpie-setup update`
 refreshes the engine with the rest of the snapshot.
 
 The user-scope secure setup installs the engine once at
-`~/.claude/scripts/agent-guard.py` and wires it from `~/.claude/settings.json`;
+`~/.claude/scripts/agent-guard.py` **with the generated `policy_source.py`
+beside it** — the engine loads the resolver from beside the running path
+(`Path(__file__).with_name`), so the two files are one pair from the same
+framework version and a copy of the engine alone fails every vetted label
+write closed — and wires it from `~/.claude/settings.json`;
 that path is worktree- and repository-independent by construction. See
 [`setup-isolated-setup-install`](../../skills/setup-isolated-setup-install/SKILL.md).
 
@@ -615,8 +619,10 @@ A skill owns its guards by shipping them under `skills/<skill>/guards/*.py`.
 The engine discovers them there — it resolves the framework tree it is running
 from and scans every `skills/*/guards` in it, alongside its own bundled
 `guards.d`. Nothing collects or copies them, so a new guard is live as soon as
-the framework is. (A single self-contained copy of the engine, with no framework
-tree above it, sees only its own `guards.d` and whatever `$MAGPIE_GUARD_DIRS`
+the framework is. (A single self-contained copy of the engine — which for the
+user-scope install means `agent-guard.py` **and** the `policy_source.py`
+beside it, with no framework tree above either — sees only its own `guards.d`
+and whatever `$MAGPIE_GUARD_DIRS`
 names.) A guard file is **import-free** — it defines:
 
 - `TRIGGERS` — optional list of command families to pre-filter on (`"gh"`,
@@ -641,7 +647,10 @@ names.) A guard file is **import-free** — it defines:
   `tools/vetted-ops/src/vetted_ops/policy_source.py`. The guard and the write
   dispatcher both use that module's discovery and checkout checks.
   Edit the vetted-ops file; `tools/dev/sync-policy-source.py` (and its
-  pre-commit hook) carries it across.
+  pre-commit hook) carries it across. A standalone copy of the engine (the
+  user-scope install) must carry that copy beside itself: without it the
+  vetted rules refuse every launch, naming the missing file — the engine and
+  the resolver install as a pair, never one without the other.
 
 A guard file that fails to import is skipped (a broken contribution never breaks
 the shell). See `guards.d/no_verify_commit.py` for the template, and

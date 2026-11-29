@@ -17,7 +17,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:c311b3e3fb82c31d
 license: Apache-2.0
-measured_tokens: 6512
+measured_tokens: 6431
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -141,16 +141,11 @@ Drift severity:
   are common — the skill must not blow away an unrelated
   pre-existing hook or `permissions.ask` rule. The desired merge
   **includes the agent-guard `hooks.PreToolUse` entry** (matcher
-  `Bash`, command running the user-scope `~/.claude/scripts/agent-guard.py`)
-  — the deterministic guard from
-  [`tools/agent-guard`](../../../../tools/agent-guard/README.md). Install
-  the script as `~/.claude/scripts/agent-guard.py` and populate
-  `~/.claude/scripts/guards.d/` from both the engine's bundled
-  `guards.d/*.py` and every skill-owned `skills/*/guards/*.py`
-  (so skill-owned guards like `mention` / `mark-ready` are active),
-  alongside the other user-scope scripts (Step P); wire the
-  `PreToolUse` entry once, and preserve any pre-existing `hooks`
-  entries.
+  `Bash`). For the user-scope wiring, follow the
+  [guard install procedure](../../../../docs/setup/secure-agent-setup.md#agent-guard-deterministic-guard-hook)
+  to install `agent-guard.py`, its sibling `policy_source.py` and
+  `guards.d/` from the same framework version. Wire the entry once
+  and preserve existing hooks.
 - **Stop on the first failure.** If a step fails (manifest read
   fails, framework path wrong, an existing file conflicts in a way
   the user has not yet decided about), stop and report. Do not
@@ -179,10 +174,10 @@ Before walking any install step, confirm with the user:
 4. **Sync repo (optional).** Whether the user maintains a
    private dotfile-style `~/.claude-config` repo per
    [Syncing user-scope config across machines](../../../../docs/setup/secure-agent-setup.md#syncing-user-scope-config-across-machines).
-   If yes, the skill installs user-scope scripts as **symlinks**
-   into `~/.claude-config/scripts/` rather than `cp`-ing into
-   `~/.claude/scripts/` — the symlink approach is what makes
-   sync push the upgrades to other machines automatically.
+   If yes, follow the linked procedure to refresh the checkout's
+   user-scope scripts and link them into `~/.claude/scripts/`.
+   For agent-guard, link both files and refresh the tracked
+   `scripts/guards.d/` in the checkout on install and upgrade.
    **Except `container-gateway-hook.sh`**, which is always a plain
    copy owned by the user: the managed-settings dispatcher that runs
    it refuses a symlink, whose target could be swapped after the

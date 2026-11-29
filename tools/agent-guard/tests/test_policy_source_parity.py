@@ -32,6 +32,11 @@ write entry point where it can, so the composition `cli` uses is covered too.
 from __future__ import annotations
 
 import importlib.util
+import itertools
+import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -574,3 +579,466 @@ def test_the_installed_engine_allows_a_clean_target(tmp_path, installed_guard, m
     monkeypatch.setattr(installed_guard, "_run", installed_runs(calls, pending="0"))
     assert installed_guard.dispatch(installed_command(), cwd=str(tmp_path)) is None
     assert calls  # the guard actually ran its lookups, not skipped by discovery
+
+
+# --- the user-scope standalone install ----------------------------------------
+
+
+ENGINE_SOURCE = REPO_ROOT / "tools/agent-guard/src/agent_guard/__init__.py"
+PLUGIN_MARK_READY = REPO_ROOT / "plugins/magpie-pr-management/skills/pr-triage/guards/mark_ready.py"
+BUNDLED_NO_VERIFY = REPO_ROOT / "tools/agent-guard/src/agent_guard/guards.d/no_verify_commit.py"
+
+_MODULE_NAMES = itertools.count()
+
+
+def lay_out_user_scope(scripts: Path, *, resolver: bool = True, rules: bool = True) -> Path:
+    """The user-scope layout the setup docs install, in a scratch ``scripts/``.
+
+    The engine and the generated resolver are a pair from one framework version
+    (`docs/setup/secure-agent-setup.md → Install (user-scope)`); ``guards.d``
+    collects the bundled guard and every skill-owned one. ``resolver=False``
+    lays out the *old* shape — an engine alone, which pre-#2438 installs have —
+    to pin the failure the pair exists to prevent; ``rules=False`` lays out the
+    shape the sync-repo docs described before ``guards.d`` was tracked — the
+    pair without any rule directory, which discovers nothing.
+    """
+    scripts.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ENGINE_SOURCE, scripts / "agent-guard.py")
+    if resolver:
+        shutil.copyfile(GUARD_COPY, scripts / "policy_source.py")
+    if rules:
+        guards_d = scripts / "guards.d"
+        guards_d.mkdir(exist_ok=True)
+        shutil.copyfile(BUNDLED_NO_VERIFY, guards_d / "no_verify_commit.py")
+        shutil.copyfile(PLUGIN_MARK_READY, guards_d / "mark_ready.py")
+    return scripts
+
+
+def load_standalone(script: Path) -> object:
+    """Import an installed ``agent-guard.py`` the way ``python3 agent-guard.py`` runs it.
+
+    A top-level script, not a package: ``__package__`` is empty, so
+    ``_load_policy_source`` can only find the resolver beside this file — the
+    exact load path the user-scope layout exercises.
+    """
+    spec = importlib.util.spec_from_file_location(f"user_scope_agent_guard_{next(_MODULE_NAMES)}", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(spec.name, None)
+        raise
+    return module
+
+
+def standalone_engine(scripts: Path, stand_in) -> tuple[object, object | None]:
+    """Load the laid-out install; stand the reader in where the real one cannot run."""
+    engine = load_standalone(scripts / "agent-guard.py")
+    resolver = getattr(engine, "policy_source", None)
+    if resolver is not None and stand_in is not None:
+        resolver.read_regular_file = stand_in(resolver)
+    return engine, resolver
+
+
+def test_the_user_scope_install_loads_its_resolver_beside_itself(tmp_path, policy_reader_stand_in) -> None:
+    scripts = lay_out_user_scope(tmp_path / "scripts")
+    _engine, resolver = standalone_engine(scripts, policy_reader_stand_in)
+    assert resolver is not None, "the installed engine did not load the resolver beside itself"
+    assert Path(resolver.__file__).resolve() == (scripts / "policy_source.py").resolve()
+
+
+def test_the_user_scope_install_blocks_the_label_write_until_approved(
+    tmp_path, policy_reader_stand_in, monkeypatch
+) -> None:
+    write_policy(tmp_path, "apache/up")
+    engine, _ = standalone_engine(lay_out_user_scope(tmp_path / "scripts"), policy_reader_stand_in)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(engine, "_run", installed_runs(calls, pending="2"))
+    reason = engine.dispatch(installed_command(), cwd=str(tmp_path))
+    assert reason and "awaiting approval" in reason and "apache/up" in reason
+    view = next(args for args in calls if args[:3] == ["gh", "pr", "view"])
+    assert view[view.index("--repo") + 1] == "apache/up"
+    assert not any(args[:3] == ["gh", "repo", "view"] for args in calls)
+
+
+def test_the_user_scope_install_allows_a_clean_target(tmp_path, policy_reader_stand_in, monkeypatch) -> None:
+    write_policy(tmp_path, "apache/up")
+    engine, _ = standalone_engine(lay_out_user_scope(tmp_path / "scripts"), policy_reader_stand_in)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(engine, "_run", installed_runs(calls, pending="0"))
+    assert engine.dispatch(installed_command(), cwd=str(tmp_path)) is None
+    assert calls
+
+
+def test_an_old_user_scope_install_reports_the_missing_resolver(
+    tmp_path, policy_reader_stand_in, monkeypatch
+) -> None:
+    """The pre-#2438 layout — engine alone, no resolver beside it — fails closed.
+
+    The refusal names the missing artifact, so the operator reads a repair
+    (reinstall the pair), not a verdict that the policy is invalid. It refuses
+    even a clean target: without the resolver the repository cannot be
+    established, and rule 1b does not guess.
+    """
+    write_policy(tmp_path, "apache/up")
+    engine, resolver = standalone_engine(
+        lay_out_user_scope(tmp_path / "scripts", resolver=False), policy_reader_stand_in
+    )
+    assert resolver is None, "the resolver loaded from somewhere it should not exist"
+    monkeypatch.setattr(engine, "_run", installed_runs([], pending="0"))
+    reason = engine.dispatch(installed_command(), cwd=str(tmp_path))
+    assert reason and "policy_source.py" in reason and "missing beside agent-guard" in reason
+    assert "install as a pair" in reason  # the refusal says how to repair it
+
+
+def link_sync_pair(store: Path, home: Path) -> Path:
+    """The fresh-host steps the sync docs give for the guard, and no more.
+
+    Exactly what "Setting up a fresh host" says: link the pair into
+    ``~/.claude/scripts``. Nothing else — ``guards.d`` is never linked; the
+    clone brought the tracked ``scripts/guards.d/`` beside the real engine,
+    which is where guard discovery looks. A helper that sneaks in extra
+    directories here would hide a doc that tracks too little.
+    """
+    scripts = home / ".claude" / "scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    for name in ("agent-guard.py", "policy_source.py"):
+        link = scripts / name
+        try:
+            link.symlink_to(store / name)
+        except OSError as exc:
+            pytest.skip(f"symlinks are not available on this account ({exc})")
+    return scripts
+
+
+def test_the_sync_repo_entry_serves_the_pair_and_the_rules_through_the_links(
+    tmp_path, policy_reader_stand_in, monkeypatch
+) -> None:
+    """The dotfiles sync installs symlinks, and the engine runs through the link.
+
+    ``_load_policy_source`` looks beside the *running path* (``Path(__file__)``),
+    not beside the link target, so both files must be linked into the same
+    directory — the pair travels together through the sync, and launching via
+    either the link or the target finds the resolver. Guard discovery works the
+    other way round: it resolves the real path, so the tracked ``guards.d/``
+    beside the checkout's ``agent-guard.py`` is what loads — the store the docs
+    now list, rules included, and the mark-ready guard with them.
+    """
+    store = lay_out_user_scope(tmp_path / ".claude-config" / "scripts")
+    scripts = link_sync_pair(store, tmp_path / "home")
+    engine, resolver = standalone_engine(scripts, policy_reader_stand_in)
+    assert resolver is not None
+    assert Path(resolver.__file__).resolve() == (store / "policy_source.py").resolve()
+
+    # The rules are found beside the *real* path, not the link's parent.
+    discovered = {fn.__module__.rsplit("_agentguard_", 1)[-1] for fn, _t in engine.discover_guards()}
+    assert {"no_verify_commit", "mark_ready"} <= discovered
+    assert engine.guard_dirs()[-1].resolve() == (store / "guards.d").resolve()
+
+    write_policy(tmp_path, "apache/up")
+    calls: list[list[str]] = []
+    monkeypatch.setattr(engine, "_run", installed_runs(calls, pending="2"))
+    reason = engine.dispatch(installed_command(), cwd=str(tmp_path))
+    assert reason and "awaiting approval" in reason
+
+
+# --- the user-scope hook, as the harness actually runs it ---------------------
+
+
+GH_STUB = """\
+#!/bin/sh
+# Test stub for the GitHub CLI. Answers the triage guard's two lookups; the
+# pending-run count arrives in $MAGPIE_STUB_PENDING_RUNS (default 0). Writes
+# nothing: it only answers reads, so the hook under test cannot touch GitHub.
+# When $MAGPIE_STUB_LOG is set, every invocation is appended there, one line
+# of space-joined arguments — how the subprocess tests assert which upstream
+# was asked and that the checkout's own repository never was.
+case "$1" in
+  pr) echo "deadbeefcafebabe1234" ;;
+  api) echo "${MAGPIE_STUB_PENDING_RUNS:-0}" ;;
+  *) exit 1 ;;
+esac
+if [ -n "${MAGPIE_STUB_LOG:-}" ]; then
+  printf '%s\\n' "$*" >> "$MAGPIE_STUB_LOG"
+fi
+"""
+
+
+def hook_event(command: str, cwd: Path) -> str:
+    """A Claude Code ``PreToolUse`` payload, as the user-scope hook receives it."""
+    return json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd)})
+
+
+def run_hook(
+    script: Path, command: str, cwd: Path, stub_dir: Path, home: Path, pending: str, log: Path | None = None
+) -> subprocess.CompletedProcess:
+    """Run the installed script's no-argument entry on a ``PreToolUse`` event."""
+    env = dict(os.environ)
+    for leaked in ("MAGPIE_ALLOW_MARK_READY", "MAGPIE_GUARD_OFF", "MAGPIE_GUARD_DIRS"):
+        env.pop(leaked, None)
+    env["MAGPIE_STUB_PENDING_RUNS"] = pending
+    if log is not None:
+        env["MAGPIE_STUB_LOG"] = str(log)
+    env["HOME"] = str(home)
+    env["PATH"] = f"{stub_dir}{os.pathsep}{env.get('PATH', '')}"
+    return subprocess.run(
+        [sys.executable, str(script)],
+        input=hook_event(command, cwd),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+    )
+
+
+def decision_of(result: subprocess.CompletedProcess) -> dict[str, object] | None:
+    """The hook's decision JSON, or ``None`` when it allowed silently."""
+    if not result.stdout.strip():
+        return None
+    parsed = json.loads(result.stdout)
+    assert isinstance(parsed, dict)
+    return parsed
+
+
+def gh_stub_dir(tmp_path: Path) -> Path:
+    """A directory on ``PATH`` whose ``gh`` answers the guard's lookups."""
+    stub_dir = tmp_path / "bin"
+    stub_dir.mkdir()
+    (stub_dir / "gh").write_text(GH_STUB)
+    (stub_dir / "gh").chmod(0o755)
+    return stub_dir
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the gh stub needs a POSIX shell on PATH")
+def test_the_user_scope_hook_denies_the_label_write_until_approved(tmp_path) -> None:
+    scripts = lay_out_user_scope(tmp_path / "scripts")
+    stub_dir = gh_stub_dir(tmp_path)
+    checkout = tmp_path / "checkout"
+    write_policy(checkout, "apache/up")
+
+    result = run_hook(
+        scripts / "agent-guard.py",
+        installed_command(),
+        checkout,
+        stub_dir,
+        tmp_path / "home",
+        pending="2",
+    )
+    assert result.returncode == 0, result.stderr  # the decision, not a crash, is the contract
+    decision = decision_of(result)
+    assert decision is not None, "a pending head must be refused"
+    output = decision["hookSpecificOutput"]
+    assert isinstance(output, dict)
+    assert output["permissionDecision"] == "deny"
+    reason = output["permissionDecisionReason"]
+    assert "awaiting approval" in reason and "apache/up" in reason
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the gh stub needs a POSIX shell on PATH")
+def test_the_user_scope_hook_allows_a_clean_head(tmp_path) -> None:
+    scripts = lay_out_user_scope(tmp_path / "scripts")
+    stub_dir = gh_stub_dir(tmp_path)
+    checkout = tmp_path / "checkout"
+    write_policy(checkout, "apache/up")
+
+    result = run_hook(
+        scripts / "agent-guard.py",
+        installed_command(),
+        checkout,
+        stub_dir,
+        tmp_path / "home",
+        pending="0",
+    )
+    assert result.returncode == 0, result.stderr
+    assert decision_of(result) is None, "a clean head must pass through without a decision"
+
+
+def test_the_user_scope_hook_reports_a_missing_resolver(tmp_path) -> None:
+    """The old layout through the real hook entry: a named missing artifact.
+
+    Runs everywhere, because the refusal happens before any ``gh`` call: the
+    hook denies the write — even a clean one — and the reason is the missing
+    ``policy_source.py``, not a verdict about the policy.
+    """
+    scripts = lay_out_user_scope(tmp_path / "scripts", resolver=False)
+    checkout = tmp_path / "checkout"
+    write_policy(checkout, "apache/up")
+
+    result = run_hook(
+        scripts / "agent-guard.py",
+        installed_command(),
+        checkout,
+        tmp_path / "bin",  # empty: no gh at all, and none is needed to refuse
+        tmp_path / "home",
+        pending="0",
+    )
+    assert result.returncode == 0, result.stderr
+    decision = decision_of(result)
+    assert decision is not None
+    output = decision["hookSpecificOutput"]
+    assert isinstance(output, dict)
+    assert output["permissionDecision"] == "deny"
+    reason = output["permissionDecisionReason"]
+    assert "policy_source.py" in reason and "missing beside agent-guard" in reason
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the gh stub needs a POSIX shell on PATH")
+def test_reinstalling_the_pair_repairs_an_old_install(tmp_path) -> None:
+    """The upgrade path, through the real hook: lay down the resolver, guard returns.
+
+    An old install (engine alone) refuses everything with the missing-artifact
+    reason; copying the resolver beside the engine — what the re-install does,
+    the rest of the layout untouched — restores the guard's real verdict on the
+    very next hook run, with no rewiring.
+    """
+    scripts = lay_out_user_scope(tmp_path / "scripts", resolver=False)
+    stub_dir = gh_stub_dir(tmp_path)
+    checkout = tmp_path / "checkout"
+    write_policy(checkout, "apache/up")
+
+    def run(pending: str) -> dict[str, object] | None:
+        return decision_of(
+            run_hook(
+                scripts / "agent-guard.py",
+                installed_command(),
+                checkout,
+                stub_dir,
+                tmp_path / "home",
+                pending=pending,
+            )
+        )
+
+    # Before the repair: the missing artifact, even though the head is clean.
+    before = run("0")
+    assert before is not None and "missing beside agent-guard" in str(before["hookSpecificOutput"])
+
+    # The re-install's action: the resolver joins the engine, nothing else moves.
+    shutil.copyfile(GUARD_COPY, scripts / "policy_source.py")
+
+    # After: the guard's own answer again — pending runs block, policy named.
+    after = run("2")
+    assert after is not None
+    output = after["hookSpecificOutput"]
+    assert isinstance(output, dict)
+    reason = output["permissionDecisionReason"]
+    assert "awaiting approval" in reason and "apache/up" in reason
+    assert "missing beside agent-guard" not in reason
+
+
+# --- the sync-repo fresh host, as the docs' steps actually build it -----------
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs real symlinks and a POSIX shell for the gh stub")
+def test_the_sync_repo_hook_denies_the_label_write_until_approved(tmp_path) -> None:
+    """The full fresh-host path the sync docs describe, through a real hook run.
+
+    The store carries exactly the artifacts the docs now track — the pair and
+    the rule directory; the fresh host performs exactly the documented steps —
+    link the pair, nothing else. The linked engine discovers the mark-ready
+    guard beside its real path, asks the policy's upstream about the head, and
+    refuses the write while runs await approval; the checkout's own repository
+    is never consulted.
+    """
+    store = lay_out_user_scope(tmp_path / ".claude-config" / "scripts")
+    scripts = link_sync_pair(store, tmp_path / "home")
+    stub_dir = gh_stub_dir(tmp_path)
+    checkout = tmp_path / "checkout"
+    write_policy(checkout, "apache/up")
+    log = tmp_path / "gh-calls.log"
+
+    result = run_hook(
+        scripts / "agent-guard.py",
+        installed_command(),
+        checkout,
+        stub_dir,
+        tmp_path / "home",
+        pending="2",
+        log=log,
+    )
+    assert result.returncode == 0, result.stderr
+    decision = decision_of(result)
+    assert decision is not None, "a pending head must be refused through the links"
+    output = decision["hookSpecificOutput"]
+    assert isinstance(output, dict)
+    assert output["permissionDecision"] == "deny"
+    reason = output["permissionDecisionReason"]
+    assert "awaiting approval" in reason and "apache/up" in reason
+
+    # The mark-ready guard actually ran: the policy's upstream was asked, the
+    # checkout's default repository was not.
+    asked = log.read_text().splitlines()
+    assert any(line.startswith("pr view") and "--repo apache/up" in line for line in asked)
+    assert not any(line.startswith("repo view") for line in asked)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs real symlinks and a POSIX shell for the gh stub")
+def test_the_sync_repo_hook_allows_a_clean_head(tmp_path) -> None:
+    store = lay_out_user_scope(tmp_path / ".claude-config" / "scripts")
+    scripts = link_sync_pair(store, tmp_path / "home")
+    stub_dir = gh_stub_dir(tmp_path)
+    checkout = tmp_path / "checkout"
+    write_policy(checkout, "apache/up")
+
+    result = run_hook(
+        scripts / "agent-guard.py",
+        installed_command(),
+        checkout,
+        stub_dir,
+        tmp_path / "home",
+        pending="0",
+    )
+    assert result.returncode == 0, result.stderr
+    assert decision_of(result) is None, "a clean head must pass through without a decision"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs real symlinks and a POSIX shell for the gh stub")
+def test_a_sync_repo_that_tracked_only_the_pair_intercepts_nothing(tmp_path) -> None:
+    """The shape the sync-repo docs described before ``guards.d`` was tracked.
+
+    A store with the pair and no rule directory, fresh-hosted per the old
+    steps: the linked engine loads its resolver but discovers no guard
+    anywhere, and the hook decides nothing — the write would pass through
+    silently. This is the regression the tracked ``guards.d`` exists to
+    prevent: discovery failing to find a rule directory is not an error, so
+    nothing names it; only the docs listing the directory (and the update
+    skill flagging its absence as drift) repairs it. Bringing the rules into
+    the checkout — what the update does — restores the real verdict on the
+    same wiring, with no relinking.
+    """
+    store = lay_out_user_scope(tmp_path / ".claude-config" / "scripts", rules=False)
+    scripts = link_sync_pair(store, tmp_path / "home")
+    stub_dir = gh_stub_dir(tmp_path)
+    checkout = tmp_path / "checkout"
+    write_policy(checkout, "apache/up")
+
+    def run(pending: str) -> dict[str, object] | None:
+        return decision_of(
+            run_hook(
+                scripts / "agent-guard.py",
+                installed_command(),
+                checkout,
+                stub_dir,
+                tmp_path / "home",
+                pending=pending,
+            )
+        )
+
+    # Before: no guard, no decision — a pending head passes through.
+    assert run("2") is None
+
+    # The update the docs now describe: the checkout gains the tracked guards.d.
+    guards_d = store / "guards.d"
+    guards_d.mkdir()
+    shutil.copyfile(BUNDLED_NO_VERIFY, guards_d / "no_verify_commit.py")
+    shutil.copyfile(PLUGIN_MARK_READY, guards_d / "mark_ready.py")
+
+    # After: the mark-ready guard's own answer, same wiring, nothing relinked.
+    after = run("2")
+    assert after is not None
+    output = after["hookSpecificOutput"]
+    assert isinstance(output, dict)
+    assert output["permissionDecision"] == "deny"
+    reason = output["permissionDecisionReason"]
+    assert "awaiting approval" in reason and "apache/up" in reason

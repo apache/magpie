@@ -477,6 +477,14 @@ a guard that never loads does not raise — it silently stops denying.
 3. **User-scope secure setup** — `~/.claude/scripts/agent-guard.py`
    wired from `~/.claude/settings.json`
    ([`setup-isolated-setup-install`](../isolated-setup-install/SKILL.md)).
+   - ✗ if the generated resolver `~/.claude/scripts/policy_source.py` is
+     missing, or differs from the engine's copy of the same framework
+     version (`tools/agent-guard/src/agent_guard/policy_source.py`): the
+     engine and the resolver install as a **pair**, and without its other
+     half every vetted label write fails closed naming the missing or
+     stale file. Remediate with the installer's Step P re-install —
+     it lays down both files together — never by hand-copying one file
+     or by an override.
 
 Skill-owned guards are **not** separately checked: the engine
 discovers every `skills/*/guards` in the framework tree it runs

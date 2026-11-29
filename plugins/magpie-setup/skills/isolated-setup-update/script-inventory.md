@@ -62,9 +62,26 @@ enabled, against the union of the engine's bundled
 missing framework or skill guards, and stale copies. A new skill guard
 present in the framework but absent here is the most common drift on
 that wiring, and re-syncing `guards.d` activates it with **no
-`settings.json` change**. The engine itself is
+`settings.json` change**. The engine itself is a **pair**:
 `~/.claude/scripts/agent-guard.py` against
-`tools/agent-guard/src/agent_guard/__init__.py`.
+`tools/agent-guard/src/agent_guard/__init__.py`, and
+`~/.claude/scripts/policy_source.py` against
+`tools/agent-guard/src/agent_guard/policy_source.py` (the copy
+`tools/dev/sync-policy-source.py` generates; the shipped trees in
+`plugins/magpie-agent-guard/…` carry the same bytes). A missing
+resolver causes vetted label writes to fail closed and names the
+missing file. Flag a missing or mismatched copy as drift. Reinstall
+both files together through the
+[`setup-isolated-setup-install`](../isolated-setup-install/SKILL.md)
+Step P re-install.
+On a **sync-repo** wiring the directory discovery actually reads is
+the checkout's `~/.claude-config/scripts/guards.d/` — diff that one
+(and the checkout's `agent-guard.py` / `policy_source.py`), and flag
+a checkout that carries only the pair without `guards.d/` as drift,
+since a fresh host cloning it discovers no guards at all. A
+`guards.d/` left under `~/.claude/scripts/` on that wiring is inert:
+the linked entry resolves the engine's real path, so it is never
+consulted.
 
 ## Rename migration: `claude-iso.sh` to `agent-iso.sh`
 

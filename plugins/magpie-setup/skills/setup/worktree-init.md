@@ -274,7 +274,9 @@ copy:
   and Step 1 above already points this worktree's `.apache-magpie/`
   at the main checkout's. The path therefore resolves here with no
   further work.
-- **User-scope secure setup** — `~/.claude/scripts/agent-guard.py`,
+- **User-scope secure setup** — `~/.claude/scripts/agent-guard.py`
+  (with the generated `policy_source.py` beside it — the engine and
+  its resolver install as one pair),
   wired from `~/.claude/settings.json`, is repository-independent
   by construction.
 

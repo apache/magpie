@@ -2313,9 +2313,15 @@ def vetted_policy(
         result["error"] = "--policy-from is given more than once; the dispatcher refuses that"
         return result
     if policy_source is None:
-        # A hand-assembled copy without the generated resolver: the target
-        # repository cannot be established, so rule 1b refuses (fail closed).
-        result["error"] = "the shared policy resolver (policy_source.py) is not beside agent-guard"
+        # A copy installed without the generated resolver beside it (the
+        # user-scope layout installs the engine and the resolver as a pair):
+        # the target repository cannot be established, so rule 1b refuses
+        # (fail closed) and names the missing artifact, not the policy.
+        result["error"] = (
+            "the shared policy resolver (policy_source.py) is missing beside agent-guard — "
+            "the engine and the resolver install as a pair; reinstall the user-scope copy "
+            "with setup-isolated-setup-install, or run the guard from the plugin"
+        )
         return result
 
     # The operator's own files, for the authorisation a `--policy-from` needs.

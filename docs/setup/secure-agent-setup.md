@@ -2030,6 +2030,13 @@ skill-contributed guard activates on the next `/magpie-setup` /
 mkdir -p ~/.claude/scripts/guards.d
 cp /path/to/magpie/tools/agent-guard/src/agent_guard/__init__.py \
     ~/.claude/scripts/agent-guard.py
+# The engine and its generated resolver install as a pair, from the same
+# framework version: the engine loads policy_source.py from beside itself
+# (Path(__file__).with_name), and without it every vetted label write fails
+# closed naming the missing file. tools/dev/sync-policy-source.py generates
+# the copy; check-family-plugins.py keeps the shipped trees in step.
+cp /path/to/magpie/tools/agent-guard/src/agent_guard/policy_source.py \
+    ~/.claude/scripts/policy_source.py
 # Bundled (universal) guards…
 cp /path/to/magpie/tools/agent-guard/src/agent_guard/guards.d/*.py \
     ~/.claude/scripts/guards.d/
@@ -3520,6 +3527,7 @@ paths). Track the artifacts you want shared, symlink them into
 | `CLAUDE.md` (personal collaboration prefs) | `~/.claude/.credentials.json` — ⚠ secret, never commit |
 | `scripts/sandbox-bypass-warn.sh`, `scripts/sandbox-error-hint.sh`, `scripts/sandbox-status-line.sh`, and any other hooks | `~/.claude/sessions/`, `~/.claude/history.jsonl` — session state |
 | `agent-isolation/agent-iso.sh` (if you globally installed it per the wrapper section) | `~/.claude/projects/<key>/` — per-project session state and tasks (the `memory/` subdir is optionally sharable, see [Extending `sync.sh`: share project memory across machines](#extending-syncsh-share-project-memory-across-machines)) |
+| If you adopt the [user-scope agent-guard](#agent-guard-deterministic-guard-hook): `scripts/agent-guard.py`, `scripts/policy_source.py`, and `scripts/guards.d/` — the engine, its resolver and the rule directory are one wiring. Populate `guards.d/` from the framework: the engine's bundled `tools/agent-guard/src/agent_guard/guards.d/*.py` **plus** every skill-owned `skills/*/guards/*.py` (so `mark_ready.py` and friends are active). All three travel together; a repo that tracks only the pair leaves every host's guard discovery empty (see the fresh-host note below) | The `~/.claude/scripts/` links themselves — created per host by the setup below |
 | Custom slash commands (`commands/<name>.md`) | `~/.claude/settings.json` — typically differs per host (plugins, statusLine paths, voice) |
 | MCP servers you've audited and want everywhere (`.mcp.json` shape, by hand) | `~/.claude/settings.local.json` — by design machine-specific |
 
@@ -3542,7 +3550,12 @@ A minimal repo layout:
 ├── CLAUDE.md                           # symlinked → ~/.claude/CLAUDE.md
 ├── scripts/
 │   ├── sandbox-bypass-warn.sh          # symlinked → ~/.claude/scripts/sandbox-bypass-warn.sh
-│   └── sandbox-status-line.sh          # symlinked → ~/.claude/scripts/sandbox-status-line.sh
+│   ├── sandbox-status-line.sh          # symlinked → ~/.claude/scripts/sandbox-status-line.sh
+│   ├── agent-guard.py                  # symlinked → ~/.claude/scripts/agent-guard.py
+│   ├── policy_source.py                # symlinked → ~/.claude/scripts/policy_source.py
+│   └── guards.d/                       # tracked, never linked — see the fresh-host note
+│       ├── no_verify_commit.py         #   bundled guards + skill-owned guards…
+│       └── mark_ready.py               #   …including the triage mark-ready guard
 ├── agent-isolation/
 │   └── agent-iso.sh                   # symlinked → ~/.claude/agent-isolation/agent-iso.sh
 ├── README.md                           # what's in the repo, install steps per machine
@@ -3572,6 +3585,20 @@ ln -sfn ~/.claude-config/scripts/sandbox-bypass-warn.sh \
     ~/.claude/scripts/sandbox-bypass-warn.sh
 ln -sfn ~/.claude-config/scripts/sandbox-status-line.sh \
     ~/.claude/scripts/sandbox-status-line.sh
+
+# Agent-guard engine + resolver — only if you adopt the user-scope
+# agent-guard wiring. One pair, linked into the same directory:
+# the engine loads policy_source.py from beside the running (linked) path.
+ln -sfn ~/.claude-config/scripts/agent-guard.py \
+    ~/.claude/scripts/agent-guard.py
+ln -sfn ~/.claude-config/scripts/policy_source.py \
+    ~/.claude/scripts/policy_source.py
+# The rule directory is NOT linked — and must NOT be placed under
+# ~/.claude/scripts/ alone. Guard discovery resolves the engine's real path
+# and looks for guards.d beside ~/.claude-config/scripts/agent-guard.py,
+# where the clone above already brought the tracked scripts/guards.d/.
+# Only these two links; if the repo you cloned does not track guards.d/
+# (only the pair), no guard is discovered and the hook decides nothing.
 
 # (Optional) global claude-iso wrapper — see the wrapper section
 mkdir -p ~/.claude/agent-isolation
