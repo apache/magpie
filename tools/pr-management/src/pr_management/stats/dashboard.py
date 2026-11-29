@@ -552,7 +552,7 @@ def compute_recommendations(open_prs, weekly, pressure, hero, ready_trend_growth
                 "icon": "🔥",
                 "title": f"Triage {len(untriaged_4w)} non-draft contributor PRs older than 4 weeks",
                 "detail": "Focus on the >4w bucket — those are the ones rotting longest.",
-                "action": "/magpie-pr-management:pr-triage all PR issues",
+                "action": "/magpie-pr-management:pr-triage",
                 "count": len(untriaged_4w),
             }
         )
@@ -563,7 +563,7 @@ def compute_recommendations(open_prs, weekly, pressure, hero, ready_trend_growth
                 "icon": "👀",
                 "title": f"Triage {len(untriaged_14)} non-draft PRs aged 1-4 weeks",
                 "detail": "The 1-4w bucket is the queue's leading edge.",
-                "action": "/magpie-pr-management:pr-triage all PR issues",
+                "action": "/magpie-pr-management:pr-triage",
                 "count": len(untriaged_14),
             }
         )
@@ -607,7 +607,7 @@ def compute_recommendations(open_prs, weekly, pressure, hero, ready_trend_growth
                 "icon": "🔄",
                 "title": f"{len(responded_no_ready)} triaged PRs have author responses awaiting re-triage",
                 "detail": "Surface as request-author-confirmation in next sweep.",
-                "action": "/magpie-pr-management:pr-triage all PR issues",
+                "action": "/magpie-pr-management:pr-triage",
                 "count": len(responded_no_ready),
             }
         )
