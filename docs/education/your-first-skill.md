@@ -145,7 +145,7 @@ The framework ships a script that creates a starter file for you. Run it from
 the repository root, passing the skill's short name (its alias) and its family:
 
 ```bash
-python3 skills/write-skill/scripts/init_skill.py <name> --family <family>
+magpie-python skills/write-skill/scripts/init_skill.py <name> --family <family>
 ```
 
 This creates `plugins/magpie-<family>/skills/<name>/SKILL.md` with the required settings keys,
@@ -290,11 +290,11 @@ prompts; add `--cli` with your agent's command to actually run and grade them
 
 ```bash
 # assemble the cases, no model call
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/<name>/
 
 # run and grade with your agent's CLI
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "<agent-command>" \
+PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner --cli "<agent-command>" \
     tools/skill-evals/evals/<name>/
 ```
 
@@ -312,7 +312,7 @@ Before you open it:
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
 
 # Confirm evals still pass (add --cli with your agent's command to grade)
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "<agent-command>" \
+PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner --cli "<agent-command>" \
     tools/skill-evals/evals/<name>/
 ```
 

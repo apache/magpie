@@ -17,8 +17,6 @@
 
 """Fossil repository client and SQLite helpers."""
 
-from __future__ import annotations
-
 import contextlib
 import os
 import sqlite3

@@ -52,8 +52,6 @@ rollup and body-field procedures, whose runner refuses any ``gh`` call outside
 cannot verify TLS) while its writes keep their confirmation.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -405,14 +403,15 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         approved_only = (
             not read_only and not args.dry_run and args.operation != "policy"
         ) or base is not None
-        config = (
-            load(args.config, approved_only=approved_only)
-            if base is None
-            else load(args.config, cwd=base, approved_only=approved_only)
-        )
-        if base is not None:
-            from .git_ops import check_policy_from_upstream
+        if base is None:
+            config = load(args.config, approved_only=approved_only)
+        else:
+            from .git_ops import check_policy_from_upstream, load_source
 
+            # `load_source` discovers through `policy_source`, as `agent-guard`
+            # does when resolving an upstream. Approve and validate the bytes
+            # discovered by this invocation.
+            config = load(args.config, approved_only=approved_only, source=load_source(base))
             check_policy_from_upstream(config, base)
     except ConfigError as exc:
         print(f"vetted-op: config error: {exc}", file=sys.stderr)
@@ -790,8 +789,13 @@ def _run_http(request_desc: dict[str, object], *, body: bytes | None, sink: byte
     # Optional request body from the descriptor
     desc_body = request_desc.get("body")
     payload: bytes | None = None
-    if desc_body is not None:
-        payload = desc_body.encode("utf-8") if isinstance(desc_body, str) else desc_body  # type: ignore[assignment]
+    if isinstance(desc_body, str):
+        payload = desc_body.encode("utf-8")
+    elif isinstance(desc_body, bytes):
+        payload = desc_body
+    elif desc_body is not None:
+        print("vetted-op: internal error: http body must be str or bytes", file=sys.stderr)
+        return EXIT_COMMAND
     elif body is not None:
         payload = body
 

@@ -17,8 +17,6 @@
 
 """Provider registry and configuration resolution for typed decisions."""
 
-from __future__ import annotations
-
 import os
 from typing import Any
 

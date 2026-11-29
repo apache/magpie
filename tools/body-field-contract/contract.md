@@ -157,7 +157,6 @@ The local-files tracker loads one only when its descriptor says `field_layout: c
 | [`tools/vetted-ops`](../vetted-ops/README.md) (`vetted_ops.body_field_format`) | Python | byte-identical copy | Pinned by `tests/test_body_field_parity.py`. |
 | [`tools/local-tracker`](../local-tracker/README.md) (`magpie_local_tracker.body_field_format`, used by `sections`) | Python | byte-identical copy | Pinned by `tests/test_vendored_parser.py`; lenient name lookup (BF-NAME-2). Writer: escape text (`sections.escape_field_lines`), escape body (`sections.escape_quoted_fields`). |
 | [`tools/jira`](../jira/README.md) (`jira_bridge.body_field_format`, used by `markup`) | Python | byte-identical copy | Pinned by `tests/test_vendored_parser.py`; reads wiki `h1.`–`h3.` headings outside closed blocks as `### <Heading>` first, lenient name lookup. Writer: escape body (`markup.escape_quoted_fields`). |
-| [`groovy/`](groovy/BodyFieldParser.groovy) (`BodyFieldParser`) | Groovy | basic implementation | Every operation, the writer operations included; exact name lookup. Dependency-free (the Groovy runtime only). Runs the suite through `groovy/conformance.groovy`. |
 | [`tools/security-management`](../security-management/README.md) (`security_management.shared.body.inert_block`) | Python | writer only | Escape text: the import's inert block, which escapes the lines inside its own fence. |
 
 ## Conformance suite
@@ -179,12 +178,3 @@ The local-files tracker loads one only when its descriptor says `field_layout: c
 A format adapter runs through the same suite: its own fixtures and the generic properties (BF-FMT-3), for every adapter in [`formats/`](formats/README.md) and any named by `BODY_FIELD_FORMAT_ADAPTERS` (paths separated by the platform's path separator).
 A new implementation (in another language, say) conforms by providing an adapter that, for each case, calls its own operation and returns the result in the `expect` shape — values compared exactly, errors by kind — and passes every case whose tags it does not opt out of.
 The simplest adapter is a program that reads `cases.jsonl` and prints one JSON object per line, `{"id", "result"}`, which the pytest runner compares; add it to the runner's adapter table with the condition under which it can run (a skip with a reason when its runtime is absent).
-The Groovy implementation is run this way:
-
-```bash
-groovy -cp tools/body-field-contract/groovy tools/body-field-contract/groovy/conformance.groovy \
-    tools/body-field-contract/conformance/cases.jsonl
-```
-
-`test_groovy_conformance` runs that command when `groovy` is on `PATH` and compares every line with the case's `expect`; without `groovy` it skips, saying so.
-No CI workflow installs Groovy, so in CI that check is skipped; it runs wherever a contributor has Groovy installed.

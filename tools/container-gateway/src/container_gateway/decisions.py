@@ -37,8 +37,6 @@ and a total ``try/except`` backstop around the whole function denies with a
 generic ``malformed`` reason rather than ever raising into the relay.
 """
 
-from __future__ import annotations
-
 import json as _json
 from dataclasses import dataclass
 from typing import Any
@@ -488,7 +486,7 @@ def _inject_build_proxy(query: dict[str, list[str]], ctx: PolicyContext) -> Deny
 def decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
     try:
         return _decide(req, ctx)
-    except (TypeError, AttributeError, ValueError, KeyError):
+    except TypeError, AttributeError, ValueError, KeyError:
         return Deny("malformed: unexpected request shape")
 
 

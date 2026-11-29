@@ -16,8 +16,6 @@
 # under the License.
 """Every row of the spec's create-time table, in compat and libpod shape."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 

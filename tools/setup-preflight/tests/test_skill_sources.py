@@ -16,8 +16,6 @@
 # under the License.
 """Comparing a project's skill-source pins with its organization's catalogue."""
 
-from __future__ import annotations
-
 import json
 import re
 from datetime import date

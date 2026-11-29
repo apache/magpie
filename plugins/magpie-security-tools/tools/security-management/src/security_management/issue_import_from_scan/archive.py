@@ -34,8 +34,6 @@ runs, builds or applies anything from it.
 - `discard_archive` deletes such a folder, and only such a folder.
 """
 
-from __future__ import annotations
-
 import lzma
 import os
 import re
@@ -197,8 +195,8 @@ class _CappedTarInfo(tarfile.TarInfo):
                 raise ArchiveError(
                     f"the archive's extended tar headers are over {MAX_EXTENDED_HEADERS_TOTAL} bytes"
                 )
-            tarfile_._magpie_extended = seen  # type: ignore[attr-defined]
-        return super()._proc_member(tarfile_)  # type: ignore[misc]
+            tarfile_._magpie_extended = seen  # ty: ignore[missing-attribute]
+        return super()._proc_member(tarfile_)  # ty: ignore[missing-attribute]
 
 
 def _extract(tarball: Path, out_dir: Path, max_bytes: int, max_members: int) -> tuple[int, int]:
@@ -226,14 +224,14 @@ def _extract(tarball: Path, out_dir: Path, max_bytes: int, max_members: int) -> 
 def _make_private(root: Path) -> int:
     """Owner-only, and no execute bit on any file: nothing in the archive is meant to run."""
     files = 0
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in root.walk():
         os.chmod(dirpath, 0o700)
         for name in filenames:
-            path = Path(dirpath) / name
+            path = dirpath / name
             if stat.S_ISREG(path.lstat().st_mode):
                 os.chmod(path, 0o600)
                 files += 1
-        dirnames[:] = [d for d in dirnames if not (Path(dirpath) / d).is_symlink()]
+        dirnames[:] = [d for d in dirnames if not (dirpath / d).is_symlink()]
     return files
 
 

@@ -3,17 +3,19 @@
 
 """A fake Jira transport that records requests and replays canned responses."""
 
-from __future__ import annotations
-
 import json
+import subprocess
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pytest
 from jira_bridge.security_tracker import main
 from jira_bridge.tracker_client import Response
+
+from tests._mock_jira import MockJira, run_bridge, serve
 
 BASE = "https://jira.example.org"
 
@@ -118,5 +120,33 @@ def run(fake: FakeJira, capsys: pytest.CaptureFixture[str]) -> Callable[..., Res
         code = main(list(argv), transport=fake, env=ENV if env is None else env)
         captured = capsys.readouterr()
         return Result(code, captured.out, captured.err)
+
+    return _run
+
+
+# -- jira-bridge CLI: a real local HTTP server, the bridge run as a subprocess --
+
+
+@pytest.fixture(scope="session")
+def _jira_server() -> Iterator[MockJira]:
+    yield from serve()
+
+
+@pytest.fixture
+def jira(_jira_server: MockJira) -> Iterator[MockJira]:
+    _jira_server.reset()
+    yield _jira_server
+    _jira_server.reset()
+
+
+BridgeRunner = Callable[..., subprocess.CompletedProcess[str]]
+
+
+@pytest.fixture
+def bridge(jira: MockJira, tmp_path: Path) -> BridgeRunner:
+    """`bridge(*args, url=..., token=..., token_host=..., env_extra=...)`."""
+
+    def _run(*args: str, url: str | None = None, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return run_bridge(url or jira.url, list(args), home=tmp_path, **kwargs)
 
     return _run

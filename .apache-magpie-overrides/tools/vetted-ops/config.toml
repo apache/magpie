@@ -304,6 +304,7 @@ close_reasons = ["completed", "not planned"]
     "git-push-branch",
     "git-pr-create",
     "pr-add-label",
+    "upstream-label-list",
     "git-delete-fork-branch",
 ]
 "setup-override-upstream" = [
@@ -321,6 +322,7 @@ close_reasons = ["completed", "not planned"]
     "git-push-branch",
     "git-pr-create",
     "pr-add-label",
+    "upstream-label-list",
     "git-delete-fork-branch",
 ]
 
@@ -412,6 +414,7 @@ close_reasons = ["completed", "not planned"]
     "git-push-branch",
     "git-pr-create",
     "pr-add-label",
+    "upstream-label-list",
     "git-delete-fork-branch",
 ]
 "release-audit-report" = [
@@ -428,6 +431,7 @@ close_reasons = ["completed", "not planned"]
     "git-push-branch",
     "git-pr-create",
     "pr-add-label",
+    "upstream-label-list",
     "git-delete-fork-branch",
 ]
 "committer-onboarding" = [
@@ -444,6 +448,7 @@ close_reasons = ["completed", "not planned"]
     "git-push-branch",
     "git-pr-create",
     "pr-add-label",
+    "upstream-label-list",
     "git-delete-fork-branch",
 ]
 # Only in a policy whose [repos] upstream is the site repository / apache/magpie.
@@ -461,6 +466,7 @@ close_reasons = ["completed", "not planned"]
     "git-push-branch",
     "git-pr-create",
     "pr-add-label",
+    "upstream-label-list",
     "git-delete-fork-branch",
 ]
 

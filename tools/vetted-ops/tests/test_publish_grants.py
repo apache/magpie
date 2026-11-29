@@ -26,8 +26,6 @@ step falls back to a pasted command. Magpie's own policy is checked the same
 way for the callers it declares.
 """
 
-from __future__ import annotations
-
 import re
 import tomllib
 from pathlib import Path
@@ -71,7 +69,7 @@ def _blocks() -> dict[str, str]:
 
 def _named_ops(block: str) -> set[str]:
     """The vetted operations a block names, as the catalogues spell them."""
-    assert cli  # importing the CLI registers every operation module
+    _ = cli  # importing the CLI registers every operation module
     known = set(ops_mod.OPS) | set(git_ops.OPS)
     words = set(re.findall(r"(?<![\w-])((?:git|pr)-[a-z]+(?:-[a-z]+)*)", block))
     return words & known
@@ -109,3 +107,18 @@ def test_magpies_own_policy_grants_what_the_block_asks() -> None:
         if caller in declared
     }
     assert not {c: m for c, m in missing.items() if m}, f"{OWN_POLICY.name} lacks: {missing}"
+
+
+def test_callers_that_label_a_pull_request_can_read_the_upstream_labels() -> None:
+    """The unlisted-value ask checks an upstream label with `upstream-label-list`
+    before offering to add it, so every caller that can `pr-add-label` needs it."""
+    for caller, granted in _template_grants().items():
+        if "pr-add-label" in granted:
+            assert "upstream-label-list" in granted, caller
+
+
+def test_magpies_own_policy_lets_labelling_callers_read_upstream_labels() -> None:
+    declared = tomllib.loads(OWN_POLICY.read_text(encoding="utf-8"))["callers"]
+    for caller, granted in declared.items():
+        if "pr-add-label" in granted:
+            assert "upstream-label-list" in granted, caller

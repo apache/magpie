@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -12,8 +12,6 @@
 
 Companion to ``_grader_yes.py`` for testing the runner's batched-grader path.
 """
-
-from __future__ import annotations
 
 import json
 import re

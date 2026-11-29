@@ -42,7 +42,7 @@
 name = "magpie-skills"
 version = "0.1.0"
 description = "Helper scripts and guards shipped alongside the agent-facing skill definitions in the family plugins."
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 # stdlib-only — the helper scripts deliberately carry no runtime dependencies
 # so an adopter can run them without installing anything.
@@ -54,46 +54,26 @@ dependencies = []
 package = false
 
 [tool.ruff]
-line-length = 110
-target-version = "py311"
-# A generated copy (tools/dev/check-family-plugins.py `copies`) whose source,
-# tools/jira, is linted and formatted under its own settings there.
-# The security tools are copies too, each linted under its own settings at its source.
-extend-exclude = ["magpie-vetted-ops/tools/jira", "magpie-security-tools/tools"]
+extend = "../tools/dev/shared/ruff.toml"
+# Generated copies (tools/dev/check-family-plugins.py `copies`) of workspace
+# tools, each linted and formatted under its own settings at its source. The
+# copies cannot be linted here: their pyproject drops the `extend` of the
+# shared base, which does not ship. Same set as mypy's `exclude` below.
+extend-exclude = ["magpie-agent-guard/tools", "magpie-vetted-ops/tools", "magpie-security-tools/tools"]
 
 [tool.ruff.lint]
-select = [
-  "E",     # pycodestyle errors
-  "W",     # pycodestyle warnings
-  "F",     # pyflakes
-  "I",     # isort
-  "B",     # flake8-bugbear
-  "UP",    # pyupgrade
-  "SIM",   # flake8-simplify
-  "C4",    # flake8-comprehensions
-  "RUF",   # ruff-specific
-]
-ignore = [
-  "E501",  # line-too-long — the 110-char limit above is already generous
-]
+# No annotation requirement here, as mypy had none for this member.
+ignore = ["ANN"]
 
-[tool.mypy]
-python_version = "3.11"
-files = ["."]
-# Same reason as pytest's `norecursedirs`: the substrate plugins' `tools/`
-# symlinks resolve into other workspace members that check themselves.
-exclude = "^magpie-(agent-guard|vetted-ops|security-tools)/tools/"
-ignore_missing_imports = true
-warn_unused_ignores = true
-warn_redundant_casts = true
-check_untyped_defs = true
-no_implicit_optional = true
-# Helper scripts and their tests are plain functions invoked by path, not a
-# typed library surface, so the annotation requirements the `tools/` members
-# apply would be noise here. `check_untyped_defs` above still type-checks the
-# bodies, which is where the value is.
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
+[tool.ty.src]
+# The tool copies are generated from workspace members that check themselves
+# (same set as ruff's `extend-exclude` above).
+exclude = ["magpie-agent-guard/tools/", "magpie-vetted-ops/tools/", "magpie-security-tools/tools/"]
+
+[tool.ty.rules]
+# Helper scripts import their siblings by path at run time, which ty cannot
+# follow; mypy ran here with `ignore_missing_imports` for the same reason.
+import-not-found = "ignore"
 
 [tool.pytest.ini_options]
 minversion = "8.0"

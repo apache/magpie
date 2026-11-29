@@ -16,8 +16,6 @@
 # under the License.
 """Shared test helpers for isolated-setup-doctor probe tests."""
 
-from __future__ import annotations
-
 import os
 import shutil
 import subprocess

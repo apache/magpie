@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -22,8 +22,6 @@ Runs TSV columns: name, event, conclusion, created_at, run_started_at, updated_a
 Jobs TSV columns: name, created_at, started_at, completed_at.
 Both are what the `gh api ... --jq '...|@tsv'` calls in SKILL.md Step 1 print.
 """
-
-from __future__ import annotations
 
 import argparse
 import statistics

@@ -30,9 +30,8 @@ PyPI, vulnerability registries). It is separate from the sandbox's
 dot means "this suffix and all sub-hosts").
 """
 
-from __future__ import annotations
-
 import os
+from typing import Any, override
 
 # Exact hostnames that do not fall under an allowed suffix.
 ALLOW_EXACT: frozenset[str] = frozenset(
@@ -128,10 +127,12 @@ from proxy.http.proxy import HttpProxyBasePlugin  # noqa: E402
 class EgressAllowlistPlugin(HttpProxyBasePlugin):
     """Reject any upstream host not on the allowlist (default-deny)."""
 
-    def __init__(self, *args: object, **kwargs: object) -> None:
+    # Pass-through to proxy.py's plugin constructor, whatever it takes.
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._extra_exact, self._extra_suffixes = _parse_extra(os.environ.get(_ENV_EXTRA))
 
+    @override
     def before_upstream_connection(self, request: HttpParser) -> HttpParser | None:
         host = text_(request.host) if request.host else ""
         if not host_allowed(
@@ -146,11 +147,14 @@ class EgressAllowlistPlugin(HttpProxyBasePlugin):
             )
         return request
 
+    @override
     def handle_client_request(self, request: HttpParser) -> HttpParser | None:
         return request
 
+    @override
     def handle_upstream_chunk(self, chunk: memoryview) -> memoryview:
         return chunk
 
+    @override
     def on_upstream_connection_close(self) -> None:
         pass

@@ -31,8 +31,6 @@ handles, a handle off the roster, a canned heading that is not in
 bare references. Flagging an injection attempt stays the agent's call.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any

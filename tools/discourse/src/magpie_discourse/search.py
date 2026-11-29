@@ -18,8 +18,6 @@
 
 """Find forum topics and the posts that matched a native Discourse query."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from magpie_discourse.client import DiscourseConfig, DiscourseError, get_json

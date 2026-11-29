@@ -17,8 +17,6 @@
 
 """The rules prose ships with the tool, and every finding can reach its own."""
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

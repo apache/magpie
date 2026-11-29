@@ -50,8 +50,6 @@ several PMCs uses this project's; without it the flag is left out, which still
 works for a user with tokens for one PMC only.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from collections.abc import Mapping

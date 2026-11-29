@@ -16,8 +16,6 @@
 # under the License.
 """Tests for scripts/measure_skill.py."""
 
-from __future__ import annotations
-
 import contextlib
 import io
 import sys

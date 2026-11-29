@@ -24,8 +24,6 @@ tools/release-verify). The scripted cases of the retired model-graded suites
 with the same scenario and the same assertions.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import re

@@ -21,8 +21,6 @@ any number of segments (zero included), and every other segment is an
 `fnmatch` pattern, so `*` never crosses a `/`. Matching is case-sensitive.
 """
 
-from __future__ import annotations
-
 from fnmatch import fnmatchcase
 from functools import lru_cache
 

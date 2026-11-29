@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Validate the one recording and the authored screenshots the docs embed.
@@ -72,8 +72,6 @@ asciinema would simply have got the hook disabled. One recording is a thing a
 person does once; a screenshot is a file you write. Neither needs an interim
 state, so a missing file is now an error rather than a note.
 """
-
-from __future__ import annotations
 
 import re
 import subprocess

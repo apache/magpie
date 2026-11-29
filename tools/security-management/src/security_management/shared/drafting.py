@@ -28,8 +28,6 @@
   project names. Writing the body stays the agent's job.
 """
 
-from __future__ import annotations
-
 import re
 import urllib.parse
 from collections.abc import Iterable, Mapping

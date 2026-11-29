@@ -24,8 +24,6 @@ different wall-clock times, with a different umask, are byte-identical,
 and `.gitattributes` `export-ignore` decides what is left out.
 """
 
-from __future__ import annotations
-
 import gzip
 import io
 import os

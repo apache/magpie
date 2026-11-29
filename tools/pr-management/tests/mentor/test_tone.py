@@ -21,8 +21,6 @@ One test per case of the retired model-graded `tone-checks` suite
 Case 14 (jargon, rule 13) stays a model-judgement case in that suite.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from pr_management.mentor import tone

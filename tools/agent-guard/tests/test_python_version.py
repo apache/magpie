@@ -17,8 +17,6 @@
 
 """Tests for the re-exec under a 3.11+ interpreter when ``python3`` is older."""
 
-from __future__ import annotations
-
 import os
 import shutil
 import sys

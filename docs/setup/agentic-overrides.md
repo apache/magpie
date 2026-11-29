@@ -135,7 +135,7 @@ The two directories:
 4. `.apache-magpie-overrides/`.
 
 A skill that has to write the personal layer resolves it with
-`python3 -m setup_preflight.layers`, which prints `personal_dir` and the
+`magpie-python -m setup_preflight.layers`, which prints `personal_dir` and the
 full `config_layers` list without creating anything.
 
 **Local wins, per file.** A skill reading `project.md` takes the personal
@@ -241,7 +241,7 @@ A project that already has a skill for something a Magpie skill does — its own
 The override file for that Magpie skill declares a **`delegate:` block** in its frontmatter, and the Magpie skill hands its work to the project's skill.
 Everything else about the file is unchanged: the `### Override N` sections below the frontmatter still apply.
 
-This is the one structured part of an override file, and it is structured on purpose: which skill runs is a routing decision every hand-off has to read the same way, so code resolves it (`python3 -m setup_preflight.delegation`) rather than each run's interpretation.
+This is the one structured part of an override file, and it is structured on purpose: which skill runs is a routing decision every hand-off has to read the same way, so code resolves it (`magpie-python -m setup_preflight.delegation`) rather than each run's interpretation.
 
 ### The `delegate:` block
 
@@ -309,7 +309,7 @@ The same holds when the pre-flight checker did not run at all: no resolver, no d
 Every skill's pre-flight reports the delegates it may hand off to (`handoff-delegates`), and the skill being delegated reports its own (`delegated`).
 When a Magpie skill hands off to another — `security-issue-sync` to `security-issue-triage`, `security-issue-fix` to opening a PR — it names the effective skill (*"next: `security-issue-triage`, delegated to the project's `triage-reports`"*) and invokes the **Magpie** skill, whose own pre-flight runs the delegate inside its wrapper.
 It never invokes the project skill directly in its place, which would run it outside the wrapper.
-`python3 -m setup_preflight.delegation resolve <skill>` answers for one name; `list` shows them all.
+`magpie-python -m setup_preflight.delegation resolve <skill>` answers for one name; `list` shows them all.
 
 ### Finding candidates
 

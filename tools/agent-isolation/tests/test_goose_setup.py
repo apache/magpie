@@ -24,8 +24,6 @@ goose`` hands Goose to the installed plugin's launcher, which runs it in the
 sandbox runtime, and refuses to start it unsandboxed.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

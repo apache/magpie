@@ -21,8 +21,6 @@ Recovery uses those receipts, not a guessed inverse of the action's name. The ol
 `prs` cache stays intact for classification and old caches remain viewable.
 """
 
-from __future__ import annotations
-
 import copy
 import datetime as dt
 import hashlib

@@ -17,8 +17,6 @@
 
 """Exceptions for typed decision operations."""
 
-from __future__ import annotations
-
 
 class TypedDecisionUnavailable(Exception):
     """Raised when a typed decision backend is unavailable or fails.

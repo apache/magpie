@@ -28,8 +28,6 @@ skills use to this absolute path before the rules see it
 (`hooks/codex-expand-stable-path.py`).
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import shlex
@@ -67,7 +65,7 @@ def render_hook(tool_root: Path) -> str:
     if not tool_root.is_absolute():
         raise ValueError("tool root must be an absolute installed path")
     script = tool_root / "hooks" / "codex-expand-stable-path.py"
-    command = f"python3 {shlex.quote(str(script))} --stable-path {shlex.quote(str(tool_root))}"
+    command = f"magpie-python {shlex.quote(str(script))} --stable-path {shlex.quote(str(tool_root))}"
     return (
         "\n".join(
             [

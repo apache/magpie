@@ -77,8 +77,6 @@ ever ``allow`` (see the design note
 docs/designs/2026-11-26-vetted-ops-batch-tracker-writes.md).
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import hashlib
@@ -92,7 +90,7 @@ from typing import TextIO
 from . import ops as ops_mod
 from . import procedures, tracker_backends
 from .config import Config, ConfigError, load
-from .git_ops import check_policy_from_upstream, policy_from_checkout
+from .git_ops import check_policy_from_upstream, load_source, policy_from_checkout
 from .safe_read import unlink_regular_file
 
 EXIT_OK = 0
@@ -172,16 +170,18 @@ class BatchUnlisted(BatchRefused):
     """Refused only because entries name values the policy's [values] does not list.
 
     ``unlisted`` holds each such entry's index and refusal, every one in the
-    manifest, so the skill asks the user about all of them at once.
+    manifest, so the skill asks the user about all of them at once. ``config``
+    is the policy the batch was checked against, which the report names.
     """
 
-    def __init__(self, unlisted: Sequence[tuple[int, ops_mod.UnlistedValue]]) -> None:
+    def __init__(self, unlisted: Sequence[tuple[int, ops_mod.UnlistedValue]], config: Config) -> None:
         self.unlisted = tuple(unlisted)
+        self.config = config
         super().__init__("; ".join(f"entry {index} ({exc.operation}): {exc}" for index, exc in self.unlisted))
 
-    def report(self, caller: str, config: Config, single: SingleCall) -> int:
+    def report(self, caller: str, single: SingleCall) -> int:
         for index, exc in self.unlisted:
-            single.report_unlisted(exc, caller, config, entry=index)
+            single.report_unlisted(exc, caller, self.config, entry=index)
         return EXIT_UNLISTED
 
 
@@ -355,7 +355,7 @@ def check(config: Config, caller: str, manifest: str, single: SingleCall) -> Bat
         feed(_built(command))
         entries.append(Entry(index, op, list(values), params, body, command))
     if unlisted:
-        raise BatchUnlisted(unlisted)
+        raise BatchUnlisted(unlisted, config)
     return Batch(Path(manifest), tuple(entries), digest.hexdigest())
 
 
@@ -480,12 +480,14 @@ def load_policy(policy_from: Path | None) -> Config:
     confinement as `vetted-op`: the directory must be a checkout the operator lists
     in their own operator-git.toml (checked as text before the file system is
     touched), and the approved policy found there must list that checkout for its
-    upstream.
+    upstream. Each step is the dispatcher's own (`git_ops`), and the discovery
+    in the middle runs through `policy_source` — the resolution `agent-guard`
+    checks a label write's target with.
     """
     if policy_from is None:
         return load(None, approved_only=True)
     base = policy_from_checkout(policy_from)
-    config = load(None, cwd=base, approved_only=True)
+    config = load(None, approved_only=True, source=load_source(base))
     check_policy_from_upstream(config, base)
     return config
 
@@ -497,7 +499,7 @@ def check_main(caller: str, manifest: str, policy_from: Path | None, single: Sin
         batch = check(config, caller, manifest, single)
         where = confirm_private(config, batch)
     except BatchUnlisted as exc:
-        return exc.report(caller, config, single)
+        return exc.report(caller, single)
     except (BatchRefused, ConfigError) as exc:
         print(f"vetted-op: refused: {exc}", file=sys.stderr)
         return EXIT_POLICY
@@ -570,7 +572,7 @@ def main(argv: Sequence[str] | None, *, single: SingleCall, unprompted: bool = F
             )
         where = confirm_private(config, batch)
     except BatchUnlisted as exc:
-        return exc.report(args.caller, config, single)
+        return exc.report(args.caller, single)
     except (BatchRefused, ConfigError, ops_mod.ParamError) as exc:
         print(f"vetted-op: refused: {exc}", file=sys.stderr)
         return EXIT_POLICY

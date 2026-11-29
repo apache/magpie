@@ -89,7 +89,7 @@ See the SECURITY notes in [`loop.sh`](loop.sh).
 ## Prerequisites
 
 - **Runtime:** Bash + coreutils (`loop.sh` is the runner); the
-  spec-side helper tools it drives are Python 3.11+ run via `uv`.
+  spec-side helper tools it drives are Python 3.14 run via `uv`.
 - **CLIs:** `git` (required — must run inside a git checkout), `gh`
   (for open-PR duplicate-work checks), and one supported headless agent
   CLI (`SPEC_LOOP_AGENT`, default `claude`; also supports `codex`,

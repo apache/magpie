@@ -18,12 +18,10 @@
 """The former skill-local scripts of release-prepare (prev_tag, category_x,
 next_dev_version), moved into `release_management.prepare` with their tests."""
 
-from __future__ import annotations
-
 import tempfile
 import unittest
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, override
 
 from release_management.prepare import category_x, next_dev_version, prev_tag
 
@@ -69,6 +67,7 @@ class PrevTagTest(unittest.TestCase):
 
 
 class CategoryXTest(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

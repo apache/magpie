@@ -15,12 +15,11 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from __future__ import annotations
-
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -86,6 +85,7 @@ class FrontmatterTest(unittest.TestCase):
 
 
 class DiscoveryTest(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)

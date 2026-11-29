@@ -26,8 +26,6 @@ the privacy-llm gate on that condition alone. Keep it that way:
 `test_input_builder_accepts_no_other_context` fails if a parameter is added.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import subprocess

@@ -17,8 +17,6 @@
 
 """Tests for the append-only eval run journal and the tables rendered from it."""
 
-from __future__ import annotations
-
 import json
 import os
 import shlex

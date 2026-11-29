@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Sync and check the canonical forbidden-term list for public surface scrubbing.
@@ -10,8 +10,6 @@ Usage:
     python tools/dev/sync-forbidden-terms.py          # Write updated file
     python tools/dev/sync-forbidden-terms.py --check  # Fail if drifted
 """
-
-from __future__ import annotations
 
 import argparse
 import json

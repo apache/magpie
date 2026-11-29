@@ -17,8 +17,6 @@
 
 """Tests for the HTML render helpers (the stats spec)."""
 
-from __future__ import annotations
-
 from pr_management.stats import dashboard
 
 from .helpers import make_ctx

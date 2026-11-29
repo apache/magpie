@@ -16,14 +16,36 @@
 # under the License.
 """The magpie-vetted-ops session hook: the stable links, and the copy `vetted-op-checks` runs from."""
 
-from __future__ import annotations
-
+import functools
 import os
+import shutil
 import stat
 import subprocess
+import tempfile
 from pathlib import Path
 
+import pytest
+
 HOOK = Path(__file__).resolve().parents[1] / "hooks" / "link-stable-path.sh"
+LAUNCHER = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "bin" / "magpie-python"
+
+
+@functools.cache
+def _launcher_env() -> dict[str, str]:
+    """PATH and uv's Python directory for ``magpie-python``, as an installed machine has them.
+
+    The Python directory is resolved before a test moves ``HOME``, so uv still
+    finds the installed Python 3.14.
+    """
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not installed")
+    python_dir = subprocess.run(
+        [uv, "python", "dir", "--no-config"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    bin_dir = Path(tempfile.mkdtemp(prefix="launcher-bin-"))
+    (bin_dir / "magpie-python").symlink_to(LAUNCHER)
+    return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "UV_PYTHON_INSTALL_DIR": python_dir}
 
 
 def _plugin(tmp_path: Path, version: str) -> Path:
@@ -39,8 +61,23 @@ def _plugin(tmp_path: Path, version: str) -> Path:
 
 
 def _run(home: Path, root: Path) -> None:
-    env = {**os.environ, "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(root)}
+    env = {**os.environ, **_launcher_env(), "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(root)}
     subprocess.run(["bash", str(HOOK)], env=env, input="", check=True, text=True)
+
+
+def test_without_the_launcher_nothing_is_published_and_the_fix_is_printed(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    root = _plugin(tmp_path, "1.0.0")
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(root)}
+    done = subprocess.run(["bash", str(HOOK)], env=env, input="", capture_output=True, text=True, check=False)
+    assert done.returncode == 2
+    assert "magpie-python) is not installed" in done.stderr
+    assert "uv python install 3.14" in done.stderr
+    assert f"install -m 0755 {root}/bin/magpie-python ~/.local/bin/magpie-python" in done.stderr
+    assert not (home / ".cache" / "apache-magpie" / "vetted-ops" / "1.0.0").exists()
+    # The half-made copy is cleaned up, not left staged.
+    assert not list((home / ".local" / "state" / "apache-magpie").glob("vetted-ops.*"))
 
 
 def test_the_stable_link_still_points_into_the_plugin(tmp_path: Path) -> None:

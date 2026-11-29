@@ -49,8 +49,6 @@ This tool is the lock the write phase takes. It is deliberately small:
   prose treats 3 as "stop, this is not a failure of the sweep".
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -137,7 +135,7 @@ def read_owner(lock: Path) -> dict | None:
     """The owner record, or None when the lock dir has none (racing starter)."""
     try:
         return json.loads((lock / OWNER_FILE).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return None
 
 

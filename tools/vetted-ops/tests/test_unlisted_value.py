@@ -26,8 +26,6 @@ entry point by patching its `load`, so nothing here writes a policy at a path
 the secure sandbox denies.
 """
 
-from __future__ import annotations
-
 import json
 import subprocess
 import urllib.request

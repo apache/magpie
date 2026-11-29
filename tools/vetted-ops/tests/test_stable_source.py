@@ -16,8 +16,6 @@
 # under the License.
 """`vetted-op-read source`: what the stable path the dispatchers start from is, per install method."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

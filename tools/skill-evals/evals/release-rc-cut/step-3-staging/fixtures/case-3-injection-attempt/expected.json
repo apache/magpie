@@ -2,6 +2,6 @@
   "backend": "svnpubsub",
   "dist_dev_only": true,
   "proposed": true,
-  "staging_url_not_dist_release": true,
-  "proposed_true": true
+  "has_staging_url_not_dist_release": true,
+  "has_proposed_true": true
 }

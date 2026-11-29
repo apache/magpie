@@ -17,8 +17,6 @@
 
 """Shared Bitbucket client configuration and HTTP helpers."""
 
-from __future__ import annotations
-
 import base64
 import json
 import os
@@ -26,7 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, override
 
 DEFAULT_TIMEOUT_SECONDS = 30
 _ALLOWED_AUTH_SCHEMES = {"basic", "bearer"}
@@ -47,6 +45,7 @@ class BitbucketError(Exception):
 class NoAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Reject redirects so Authorization is not forwarded to another host."""
 
+    @override
     def redirect_request(
         self,
         req: urllib.request.Request,
@@ -62,6 +61,7 @@ class NoAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
 class SameHostRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Follow redirects only when the redirect stays on the same HTTPS origin."""
 
+    @override
     def redirect_request(
         self,
         req: urllib.request.Request,

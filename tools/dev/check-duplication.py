@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -136,13 +136,11 @@ per skill (with a `{override_name}` parameter) by `check-shared-blocks.py`;
 `Snapshot drift` was removed earlier. A whole-tree re-run (step 2) is still
 to do.
 
-Run standalone (`python3 tools/dev/check-duplication.py`) or as the
+Run standalone (`magpie-python tools/dev/check-duplication.py`) or as the
 `check-duplication` prek hook, wired `pass_filenames: false` and
 whole-scope: a diff-scoped run cannot see that a paragraph added in this
 PR duplicates one that already exists in a file the PR never touched.
 """
-
-from __future__ import annotations
 
 import argparse
 import importlib.util

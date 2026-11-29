@@ -31,8 +31,6 @@ Three rules are enforced on every body, whatever the template says:
 * No placeholder survives silently: an unresolved `<placeholder>` is a warning.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import re
 from dataclasses import dataclass, field

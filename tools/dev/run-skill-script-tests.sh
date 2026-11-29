@@ -24,7 +24,7 @@ cd "$(dirname "$0")/../.."
 status=0
 shopt -s nullglob
 for dir in plugins/*/skills/*/tests; do
-    if ! PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s "$dir" -q; then
+    if ! PYTHONDONTWRITEBYTECODE=1 sh plugins/magpie-setup/bin/magpie-python -m unittest discover -s "$dir" -q; then
         echo "FAILED: $dir" >&2
         status=1
     fi

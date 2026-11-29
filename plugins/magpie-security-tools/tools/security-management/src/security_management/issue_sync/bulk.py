@@ -38,8 +38,6 @@ own confirmation after the apply and the end-of-sync sweep; any other reply
 gives `skip`, and there is null when the proposal carried none.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from typing import Any

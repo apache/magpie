@@ -37,8 +37,6 @@ list of more than a few thousand threads, refactor to refresh on
 401 / when ``time.monotonic() > token_acquired_at + 3000``.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
