@@ -515,18 +515,18 @@ def test_step2_description_can_supply_the_incubation_disclaimer() -> None:
 
 
 @pytest.mark.parametrize(
-    ("existing_disclaimer", "warnings"),
+    ("existing_disclaimer", "matched"),
     [
-        ("", [render.INCUBATION_DISCLAIMER_WARNING]),
+        ("", False),
         (
             "\n\nApache Other is an effort undergoing incubation at the Apache Software Foundation "
             "and has yet to be fully endorsed by the ASF.",
-            [render.INCUBATION_DISCLAIMER_TEXT_WARNING, render.INCUBATION_DISCLAIMER_WARNING],
+            True,
         ),
     ],
 )
 def test_step2_existing_incubation_placeholder_is_not_duplicated_but_still_warns(
-    existing_disclaimer: str, warnings: list[str]
+    existing_disclaimer: str, matched: bool
 ) -> None:
     out = render.step2(
         announce(organization="ASF", config={"project_stage": "incubating"}),
@@ -538,7 +538,8 @@ def test_step2_existing_incubation_placeholder_is_not_duplicated_but_still_warns
         ),
     )
     assert out["body"].count(render.INCUBATION_DISCLAIMER_PLACEHOLDER) == 1
-    assert out["warnings"] == warnings
+    text_warnings = [render.INCUBATION_DISCLAIMER_TEXT_WARNING] if matched else []
+    assert out["warnings"] == [*text_warnings, render.INCUBATION_DISCLAIMER_WARNING]
 
 
 @pytest.mark.parametrize(
