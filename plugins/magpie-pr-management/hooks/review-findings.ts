@@ -2365,7 +2365,7 @@ export async function loadPrStatsFromPath($: any, rawPath: string): Promise<PrSt
 
   await setPrStatsState($, parsed.state);
   try {
-    await $.ui.open('Pane');
+    await $.ui.open({ id: 'pr-stats', title: 'PR Backlog Stats' });
   } catch {
     // Optional in headless contexts
   }
@@ -2402,7 +2402,7 @@ export async function handlePrStatsCommand($: any, e: any): Promise<{ text: stri
   if (existing) {
     await setPrStatsState($, { ...existing, isOpen: true });
     try {
-      await $.ui.open('Pane');
+      await $.ui.open({ id: 'pr-stats', title: 'PR Backlog Stats' });
     } catch {
       // Optional in headless contexts
     }
@@ -2422,8 +2422,7 @@ export async function handleRenderPrStatsPane($: any, e: any, next: any): Promis
     return typeof next === 'function' ? next(e) : undefined;
   }
   try {
-    const resolved = await $.ui.resolve(['Box', 'Text', 'Button']);
-    const { Box, Text, Button } = resolved || {};
+    const { Box, Text, Button } = $.ui.resolve(e);
     if (!Box || !Text || !Button) {
       return typeof next === 'function' ? next(e) : undefined;
     }

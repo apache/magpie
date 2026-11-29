@@ -76,12 +76,21 @@ function createMockEngine(overrides: Record<string, any> = {}) {
     },
     ui: {
       invalidate: () => {},
-      open: async () => {},
-      resolve: () => ({
-        Box: (props: any) => ({ type: 'Box', props }),
-        Text: (props: any) => ({ type: 'Text', props }),
-        Button: (props: any) => ({ type: 'Button', props }),
-      }),
+      open: async (pane: any) => {
+        if (!pane || typeof pane !== 'object' || typeof pane.id !== 'string' || !pane.id) {
+          throw new Error('ui.open requires { id }');
+        }
+      },
+      resolve: (e: any) => {
+        if (!e || typeof e !== 'object' || typeof e.surface !== 'string') {
+          throw new Error('ui.resolve requires an event with surface');
+        }
+        return {
+          Box: (props: any) => ({ type: 'Box', props }),
+          Text: (props: any) => ({ type: 'Text', props }),
+          Button: (props: any) => ({ type: 'Button', props }),
+        };
+      },
       ...overrides.ui,
     },
     command: {
@@ -442,11 +451,11 @@ describe('pr-stats-pane mod (family:pr-management)', () => {
       };
 
       await handlePrStatsCommand(mock$, { args: jsonPath });
-      const statsRendered = JSON.stringify(await handleRenderPane(mock$, { site: 'Pane' }, async () => null));
+      const statsRendered = JSON.stringify(await handleRenderPane(mock$, { surface: 'Pane' }, async () => null));
       assert(statsRendered.includes('PR Backlog Stats — apache/magpie (Healthy)'));
 
       await handlePrStatsUiPress(mock$, { id: 'ps:close' }, async () => {});
-      const findingsRendered = JSON.stringify(await handleRenderPane(mock$, { site: 'Pane' }, async () => null));
+      const findingsRendered = JSON.stringify(await handleRenderPane(mock$, { surface: 'Pane' }, async () => null));
       assert(findingsRendered.includes('Existing review finding'));
     });
   });
