@@ -260,7 +260,7 @@ repos:
       - id: check-symlink-links
         name: check-symlink-links (no links through a symlinked directory)
         language: system
-        entry: python3 tools/dev/check-symlink-links.py
+        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-symlink-links.py
         files: ^docs/.*\.md$
   # Local placeholder linter — catches hardcoded references like
   # `apache/airflow` or `Apache Airflow` that should be the
