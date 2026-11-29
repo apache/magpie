@@ -221,6 +221,22 @@ class ProbeThreeContainerGateway(unittest.TestCase):
         )
         self.assertNotIn("reaches the container gateway", out)
 
+    def test_a_launcher_that_cannot_start_is_not_a_refusal(self) -> None:
+        # The launcher exits 2 when it cannot start, as `status` does on a
+        # run-directory refusal; the probe must name the launcher instead.
+        self.setup_stub_gateway(None)
+        launcher = self.bin / "magpie-python"
+        launcher.unlink()  # a symlink to the real launcher: never write through it
+        self.fake_cmd(
+            "magpie-python",
+            'echo "magpie-python: Magpie needs Python 3.14, which is not installed." >&2\nexit 2\n',
+        )
+        self.fake_cmd("docker")
+        out = self.run_probe({"DOCKER_HOST": "unix:///var/run/docker.sock"}, cwd=self.tmp)
+        self.assertIn("PROBE: docker-runtime → ✗ (the Magpie launcher cannot start", out)
+        self.assertIn("Magpie needs Python 3.14, which is not installed.", out)
+        self.assertNotIn("refused the run directory", out)
+
     def test_operator_install_source_used(self) -> None:
         self.setup_stub_gateway([], root=self.tmp / ".claude" / "scripts" / "container-gateway" / "src")
         self.fake_cmd("docker")
