@@ -261,7 +261,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                           "pr-add-label", "git-delete-fork-branch"]
+                           "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 # The other skills that publish a change through vetted-op-git (each skill's
 # vetted-git-publish.md names its caller and every step granted here; a test
 # keeps the two in step). Grant only the skills the project runs; the
@@ -286,39 +286,40 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                             "git-worktree-remove", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
                             "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                            "pr-add-label", "git-delete-fork-branch"]
+                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "release-audit-report"  = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                           "pr-add-label", "git-delete-fork-branch"]
+                           "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "security-submit-to-oss-scan" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                                  "git-worktree-remove", "git-rebase", "git-cherry-pick",
                                  "git-switch", "git-switch-create",
                                  "git-stage", "git-commit", "git-push-branch",
-                                 "git-pr-create", "pr-add-label", "git-delete-fork-branch"]
+                                 "git-pr-create", "pr-add-label", "upstream-label-list",
+                                 "git-delete-fork-branch"]
 "committer-onboarding"  = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                           "pr-add-label", "git-delete-fork-branch"]
+                           "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 # Only in a policy whose [repos] upstream is the site repository / apache/magpie.
 "release-announce-draft" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                             "git-worktree-remove", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
                             "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                            "pr-add-label", "git-delete-fork-branch"]
+                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "setup-upstream-fix"    = ["repo-issue-search", "repo-pr-search", "repo-issue-view", "pr-view",
                            "git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                            "git-push-branch", "git-pr-create", "pr-add-label",
-                           "git-delete-fork-branch"]
+                           "upstream-label-list", "git-delete-fork-branch"]
 "setup-override-upstream" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                              "git-worktree-remove", "git-rebase", "git-cherry-pick",
                              "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                              "git-push-branch", "git-pr-create", "pr-add-label",
-                             "git-delete-fork-branch"]
+                             "upstream-label-list", "git-delete-fork-branch"]
 "security-issue-import" = ["issue-list-with-bodies", "issue-create-labeled", "rollup-append",
                            # Step 7: put the new tracker on the board in Needs triage.
                            "board-item", "board-add-item", "board-set-status",
@@ -394,7 +395,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "gql-main-recent-failures", "runs-action-required", "runs-at-head", "check-runs",
                            "compare-behind", "team-members", "upstream-permission", "viewer",
                            "pr-view-with-body", "pr-triage-recovery-state", "pr-triage-comment-receipt",
-                           "pr-add-label", "pr-remove-label", "pr-draft", "pr-ready",
+                           "pr-add-label", "upstream-label-list", "pr-remove-label", "pr-draft", "pr-ready",
                            "pr-comment", "pr-update-branch", "run-rerun-failed",
                            "workflow-approve"]
 "pr-management-code-review" = ["viewer", "upstream-permission", "pr-review-context",
