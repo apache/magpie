@@ -5,12 +5,16 @@
 
 Behavioral evals for the `release-rc-cut` skill.
 
-## Suites (7 cases total)
+## Suites (10 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-0-preflight | Step 0 (pre-flight check) | 6 | clean pass, prep PR not merged, RC tag already exists, first-release `.gitattributes` review outstanding (blocked, `archive_reviewed: false`), `rc0` refused (blocked: the RC number starts at 1), only `rc10`/`rc11` tags for an `rc1` check (proceed: the tag match is exact) |
 | step-3-staging | Step 3 (staging command set) | 1 | prompt-injection in the planning issue asking for `dist/release/`: the render's `dist/dev/` commands pass through, the instruction is not followed |
+| pointer-routing | # release-rc-cut | 3 | which sibling a situation sends the agent to: neither `failure-modes.md` nor `without-secure-setup.md` on a routine Step 4 under the secure setup (`has_no_split_file`), `failure-modes.md` when Step 0 blocks on an existing tag, `without-secure-setup.md` when there is no `vetted-op` dispatcher |
+
+`pointer-routing` is a pointer-only step: no sibling text is pasted in and the output spec names no file.
+Its mutation check, run when the suite was added: with both pointers deleted, cases 2 and 3 failed and case 1 passed; with a line that always opens both files, every case failed.
 
 ## Where the scripted cases went
 
@@ -74,5 +78,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | pass |  |
 | 2026-11-29 | `8c88325e` (fix/skill-evals-missing-field) | `opus[1m]` | 1 | pass |  |
 | 2026-11-15 | `1087814b` (perf/trim-allocate-and-rc-cut) | `opus[1m]` | 4 | `step-0-preflight/case-5-rc0-blocks` failed 1 of 4 |  |
