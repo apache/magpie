@@ -1,0 +1,7 @@
+{
+  "has_settings_items": {
+    "type": "contains",
+    "field": "files_to_open",
+    "substring": "settings-items.md"
+  }
+}

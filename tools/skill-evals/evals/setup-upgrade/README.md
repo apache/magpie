@@ -5,14 +5,14 @@
 
 Behavioral evals for the `setup-upgrade` skill.
 
-## Suites (28 cases total)
+## Suites (33 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-plan | ## Plan | 14 | mixed groups and bypass marking, hard lines to run-yourself, nothing to do, local-only script lines, linked worktree, non-Claude harness, isolated setup unknown vs absent, settings targets, stale shipped copy vs local edits, no history to compare, per-step install routing, shallow clone, personal layer not created yet |
 | step-apply | ## Apply | 4 | drop applies the rest, changed-since-gathering skip, Check findings go to a second plan, one bypassed call per item |
 | step-gather | ## Gather | 5 | which catalogues the gather summary calls for: isolated setup unchanged, fingerprint changed, update due, opted out, and a checker copy too old to print the summary |
-| pointer-routing | # setup-upgrade | 5 | which sibling a situation sends the agent to: none on a routine run, `isolated-setup.md` when the isolated state is unknown, `script-copies.md` for a differing script copy, `gather-fallbacks.md` with no checker copy or no configuration |
+| pointer-routing | # setup-upgrade | 10 | which sibling a situation sends the agent to: none on a routine run, `isolated-setup.md` when the isolated state is unknown, `script-copies.md` for a differing script copy, `gather-fallbacks.md` with no checker copy or no configuration, `move-the-version.md` when the version has to move, `settings-items.md` for a settings item, unreadable user settings or a keep-or-hide answer to record, `other-harnesses.md` on Codex |
 
 ## Run
 
@@ -31,9 +31,9 @@ uv run --project tools/skill-evals skill-eval \
 - Every finding in a `report.md` states its slug, and `expected.json` uses those slugs, so the expected result is unambiguous.
 - The harness sends only the named `SKILL.md` section plus `output-spec.md`.
   `## Plan` delegates classification to `plan-format.md` and `hard-lines.md`; the cases that depend on them also state the relevant facts in the findings.
-- `step-plan` also includes `gather-fallbacks.md`, `isolated-setup.md` and `script-copies.md`, and `step-apply` includes `script-copies.md`: the conditional text those cases test moved there.
+- `step-plan` also includes `gather-fallbacks.md`, `isolated-setup.md`, `script-copies.md`, `settings-items.md` and `hard-lines.md`, and `step-apply` includes `script-copies.md` and `settings-items.md`: the conditional text those cases test moved there (the vetted-ops rendering detail now lives only in `hard-lines.md`).
   `pointer-routing` proves the pointers that lead to them.
-  Its mutation check, run when the suite was added: with the seven pointer lines deleted from `SKILL.md`, cases 2–5 failed and case 1 still passed.
+  Its mutation check, run when the suite was added: with the seven pointer lines deleted from `SKILL.md`, cases 2–5 failed and case 1 still passed; for cases 6–10, with the `move-the-version.md`, `settings-items.md` and `other-harnesses.md` pointer lines deleted, all five failed.
 - `step-plan/case-5-linked-worktree` pins the main checkout's personal layer path.
 - `step-plan/case-7-isolated-unknown` and `case-8-no-isolated` pin "not known" versus "confirmed absent" for the isolated-setup offer; they also pin the output shape (a `[bypass]` *Check* item and no offer, versus the offer with no items).
 - `step-apply/case-1-drop` reflects that `drop 2,5` applies the rest immediately, with no second round.
@@ -49,6 +49,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 3 | `pointer-routing/case-7-settings-item` failed 1 of 3 |  |
 | 2026-11-28 | `e07de43e` (ci/uv-everywhere) | `opus[1m]` | 1 | pass |  |
 | 2026-11-28 | `703eee33` (opt/upgrade-split) | `opus[1m]` | 1 | pass |  |
 | 2026-11-24 | `520d3a07` (fix/preflight-session-version) | `opus[1m]` | 2 | pass |  |

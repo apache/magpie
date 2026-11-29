@@ -38,6 +38,7 @@ Both paths run the same flow.
   new ref. Use when this run is the project-level decision
   to move to a newer version (the diff lands in the user's
   next commit).
+- `skill-families:<list>` — Default on `update`: the families in `<committed-lock>` / `<local-lock>`, **plus any opt-in family added since the lock was written** (recorded back into the lock), and **every framework skill in that set gets a valid symlink** — missing or broken ones are created or repaired.
 - `dry-run` — show what would change without modifying
   anything.
 
