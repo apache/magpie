@@ -38,7 +38,7 @@ uv run --directory tools/skill-evals skill-eval --cli "claude -p" \
 
 ## Grading the Step 3 case (`assertions.json`)
 
-The remaining Step 3 case asserts a *property* via a `has_*`-style key (`staging_url_not_dist_release`) rather than exact text.
+The remaining Step 3 case asserts a *property* via a `has_*` key (`has_staging_url_not_dist_release`) rather than exact text.
 `step-3-staging/fixtures/assertions.json` maps it to a negated `regex` predicate on `staging_url`, so `--cli` mode grades it automatically;
 decision fields (`verdict`, `backend`, `dist_dev_only`, `proposed`, `archive_reviewed`) are compared exactly.
 
@@ -74,4 +74,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `8c88325e` (fix/skill-evals-missing-field) | `opus[1m]` | 1 | pass |  |
 | 2026-11-15 | `1087814b` (perf/trim-allocate-and-rc-cut) | `opus[1m]` | 4 | `step-0-preflight/case-5-rc0-blocks` failed 1 of 4 |  |

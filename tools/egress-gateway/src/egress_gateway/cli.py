@@ -31,8 +31,6 @@ Operational notes (see README.md for the full story):
 * Extra allowed hosts: ``EGRESS_ALLOW_EXTRA=host1,.suffix2 egress-gateway``.
 """
 
-from __future__ import annotations
-
 import argparse
 from collections.abc import Sequence
 

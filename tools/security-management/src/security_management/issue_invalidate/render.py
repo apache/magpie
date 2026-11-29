@@ -29,8 +29,6 @@ applies), the board state and the terminal next step, every line at column
 0. The recap links every permalink and ends with the hand-off line.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any

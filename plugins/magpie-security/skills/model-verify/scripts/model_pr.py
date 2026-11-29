@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -43,8 +43,6 @@ and clicks Submit themselves. ``--submit`` creates it non-interactively and
 pushing, or opening anything.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import os
@@ -53,6 +51,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -294,12 +293,12 @@ def _run(cmd: list[str], cwd: str | None = None, capture: bool = False) -> str:
 def _remove_tree(path: Path) -> None:
     """Remove a directory tree or file, clearing read-only attributes on Windows."""
 
-    def _on_error(func: object, p: str, _: object) -> None:
+    def _on_error(func: Callable[[str], object], p: str, _: object) -> None:
         with contextlib.suppress(OSError):
             if not os.path.islink(p):
                 st = os.stat(p)
                 os.chmod(p, st.st_mode | stat.S_IWRITE)
-        func(p)  # type: ignore[operator]
+        func(p)
 
     if path.is_symlink():
         path.unlink()
@@ -308,10 +307,7 @@ def _remove_tree(path: Path) -> None:
             os.chmod(path, path.stat().st_mode | stat.S_IWRITE)
         path.unlink()
     elif path.is_dir():
-        if sys.version_info >= (3, 12):
-            shutil.rmtree(path, onexc=lambda func, p, exc: _on_error(func, p, exc))
-        else:
-            shutil.rmtree(path, onerror=_on_error)
+        shutil.rmtree(path, onexc=lambda func, p, exc: _on_error(func, p, exc))
 
 
 def _validate_model_name_lexical(model_name: str) -> Path:
@@ -362,7 +358,7 @@ def cmd_open(args: argparse.Namespace) -> int:
     elif args.dry_run:
         try:
             fork_owner = _run(["gh", "api", "user", "--jq", ".login"], capture=True)
-        except (SystemExit, FileNotFoundError):
+        except SystemExit, FileNotFoundError:
             fork_owner = "<fork-owner>"
     else:
         fork_owner = _run(["gh", "api", "user", "--jq", ".login"], capture=True)

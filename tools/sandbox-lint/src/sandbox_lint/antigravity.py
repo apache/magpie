@@ -12,16 +12,17 @@ not model Antigravity's rule matching, the account's permission preset, or a
 running session.
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 from typing import Any
 
 TOOL_PERMISSIONS = ("proceed-in-sandbox", "request-review", "strict")
-AGENT_MODES = (None, "default", "plan")
+# Since agy 1.5.7 an unset agentMode starts in Auto; "" is the Default mode.
+AGENT_MODES = ("", "plan")
 GH_API_MUTATION = "command(regex:^gh api( .*)? (-X|-f|-F|--method|--field|--raw-field|--input))"
-GUARD_SUFFIX = re.compile(r"""agent_guard/__init__\.py"?\s+--antigravity\s*$""")
+# The launcher form (`magpie-python -m agent_guard`), or the older engine-path form
+# installed hooks keep until the secure setup is updated.
+GUARD_SUFFIX = re.compile(r"""(?:agent_guard/__init__\.py"?|\s-m\s+agent_guard)\s+--antigravity\s*$""")
 # Agent-writable files that would let the agent change its own permissions,
 # hooks, MCP servers, global skills and rules, or the vetted-ops grants.
 CONFIG_WRITE_DENIES = (
@@ -126,8 +127,9 @@ def check_antigravity_settings(
         errors.append("settings.json: allowNonWorkspaceAccess must be false")
     if settings.get("agentMode") not in AGENT_MODES:
         errors.append(
-            "settings.json: agentMode must be unset, default or plan; "
-            "accept-edits and auto approve edits or commands without review"
+            'settings.json: agentMode must be "" (Default) or plan; since agy 1.5.7 an unset '
+            "agentMode starts in Auto, and accept-edits and auto approve edits or commands "
+            "without review"
         )
 
     allow = _rules(settings, "allow", home)

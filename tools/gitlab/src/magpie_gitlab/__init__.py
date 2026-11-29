@@ -17,8 +17,6 @@
 
 """GitLab forge, issue tracker, and merge request bridge."""
 
-from __future__ import annotations
-
 from .cli import main
 
 __all__ = ["main"]

@@ -16,8 +16,6 @@
 # under the License.
 """``thread_url(thread_id)`` — human-clickable archive deep-link (best-effort)."""
 
-from __future__ import annotations
-
 import argparse
 
 from imap_source.archive_url import thread_url as build_thread_url

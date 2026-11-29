@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -50,8 +50,6 @@ the user's keyring is never touched, nothing is signed, and nothing
 touches the network: every input is a local file. Stdlib only.
 """
 
-from __future__ import annotations
-
 import argparse
 import configparser
 import contextlib
@@ -69,7 +67,7 @@ import sys
 import tempfile
 import tomllib
 import xml.etree.ElementTree as ET
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -219,7 +217,7 @@ def _read_public_keys(source: str) -> bytes:
 
 
 @contextlib.contextmanager
-def _gnupghome() -> Iterator[Path]:
+def _gnupghome() -> Generator[Path]:
     """A throwaway GNUPGHOME: public keys only, no agent, no keyboxd, no network."""
     home = Path(tempfile.mkdtemp(prefix="rv-gpg-"))
     try:

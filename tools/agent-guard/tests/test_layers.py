@@ -17,8 +17,6 @@
 
 """Where config lives (inlined in the engine) — the same vectors as `tools/setup-preflight/tests/test_layers.py`."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import agent_guard as layers

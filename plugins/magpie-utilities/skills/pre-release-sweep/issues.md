@@ -11,7 +11,7 @@ The worked example is #2060: an audit table of resolved issues with the PRs and 
 List the open issues (`gh issue list --repo <upstream> --state open --limit 500 --json number,title,labels,updatedAt`), then find the commits on `main` that mention each:
 
 ```bash
-python3 <skill-dir>/scripts/issue_refs.py --ref <main-ref> <N> [<N> …]
+magpie-python <skill-dir>/scripts/issue_refs.py --ref <main-ref> <N> [<N> …]
 ```
 
 It splits the commits into those that close the issue by keyword and those that only reference it; it decides nothing more.

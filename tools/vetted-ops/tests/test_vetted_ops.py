@@ -15,8 +15,6 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
-from __future__ import annotations
-
 import json
 import tomllib
 import urllib.error
@@ -1658,6 +1656,8 @@ def test_upstream_search_passes_each_word_separately(policy: config.Config, name
         " --repo=other/repo",
         "",
         "x" * 201,
+        "credentials ) OR ( credentials",  # a group set apart from the pinned repo:
+        "token OR secret",
     ],
 )
 def test_upstream_search_refuses_qualifiers_and_flags(policy: config.Config, name: str, hostile: str) -> None:

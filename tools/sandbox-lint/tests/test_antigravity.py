@@ -17,8 +17,6 @@
 
 """Tests for the user-scope Antigravity profile checks of sandbox-lint."""
 
-from __future__ import annotations
-
 import copy
 import json
 from pathlib import Path
@@ -100,13 +98,20 @@ def test_absolute_home_paths_match_the_shipped_form() -> None:
         ("enableTerminalSandbox", False, "enableTerminalSandbox must be true"),
         ("toolPermission", "always-proceed", "toolPermission must be one of"),
         ("allowNonWorkspaceAccess", True, "allowNonWorkspaceAccess must be false"),
-        ("agentMode", "auto", "agentMode must be unset"),
-        ("agentMode", "accept-edits", "agentMode must be unset"),
+        ("agentMode", "auto", "agentMode must be"),
+        ("agentMode", "accept-edits", "agentMode must be"),
+        ("agentMode", "default", "agentMode must be"),
     ],
 )
 def test_weakened_setting_is_reported(key: str, value: object, message: str) -> None:
     settings = {**SETTINGS, key: value}
     assert any(message in e for e in check_antigravity_settings(settings, BASELINE))
+
+
+def test_unset_agent_mode_is_reported() -> None:
+    # agy 1.5.7 made Auto the default for a settings file with no agentMode.
+    settings = {k: v for k, v in SETTINGS.items() if k != "agentMode"}
+    assert any("unset agentMode starts in Auto" in e for e in check_antigravity_settings(settings, BASELINE))
 
 
 @pytest.mark.parametrize("key", ["deny", "ask"])
@@ -134,12 +139,17 @@ def _guard(command: str, matcher: str = "run_command", **extra: object) -> dict:
 
 
 GUARD = 'python3 "/opt/magpie/tools/agent-guard/src/agent_guard/__init__.py" --antigravity'
+LAUNCHED_GUARD = (
+    'PYTHONPATH="/opt/magpie/tools/agent-guard/src" exec magpie-python -m agent_guard --antigravity'
+)
 
 
 @pytest.mark.parametrize(
     "hooks, ok",
     [
         (_guard(GUARD), True),
+        (_guard(LAUNCHED_GUARD), True),
+        (_guard(LAUNCHED_GUARD.replace("--antigravity", "--grok")), False),
         (_guard(GUARD, matcher="*"), True),
         (_guard(GUARD, matcher="run_command|view_file"), True),
         (_guard(GUARD, matcher="view_file"), False),

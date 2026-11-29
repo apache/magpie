@@ -132,8 +132,8 @@ cleanly. The informational observations never change it.
 
 ## Prerequisites
 
-- **Runtime** — Python 3.11+ (stdlib only; can run as
-  `python3 -m maven_artifact_verify` or via `uv run --project`).
+- **Runtime** — Python 3.14 via `uv` (stdlib only; can run as
+  `magpie-python -m maven_artifact_verify` or via `uv run --project`).
 - **CLIs** — None beyond the runtime.
 - **Credentials / auth** — None.
 - **Network** — fully offline; reads local files only.

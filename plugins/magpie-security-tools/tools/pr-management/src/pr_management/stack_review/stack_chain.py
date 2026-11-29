@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -38,8 +38,6 @@ directory is used. ``--from`` is the lowest open position: merged layers
 below it are neither fetched nor analysed, and the trunk is its base.
 
 """
-
-from __future__ import annotations
 
 import argparse
 import hashlib

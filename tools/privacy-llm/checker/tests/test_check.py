@@ -16,8 +16,6 @@
 # under the License.
 """Tests for ``checker.check`` — gate-check verdict logic + CLI."""
 
-from __future__ import annotations
-
 import io
 import pathlib
 import textwrap

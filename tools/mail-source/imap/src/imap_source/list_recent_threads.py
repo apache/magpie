@@ -16,8 +16,6 @@
 # under the License.
 """``list_recent_threads(list, since)`` — ``IMAP SEARCH SINCE <date>`` against the list folder."""
 
-from __future__ import annotations
-
 import argparse
 from typing import Any
 

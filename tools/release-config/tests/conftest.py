@@ -16,8 +16,6 @@
 # under the License.
 """Build a throwaway adopter repo with `.apache-magpie-overrides/` config files."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -12,8 +12,6 @@
 
 Stand-in for ``claude -p --model haiku`` in batch_judge_assertions tests.
 """
-
-from __future__ import annotations
 
 import json
 import re

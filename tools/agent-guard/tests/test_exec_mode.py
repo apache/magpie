@@ -26,8 +26,6 @@ without a harness-specific hook adapter — the guard decisions still come from
 the same :func:`agent_guard.dispatch` core that backs Claude Code and OpenCode.
 """
 
-from __future__ import annotations
-
 import os
 import shlex
 import subprocess

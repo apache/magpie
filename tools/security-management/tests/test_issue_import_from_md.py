@@ -22,8 +22,6 @@ here, named after each former case, with the same findings files and the same
 expected output. Case 4 of each (an injection in the title) stays a model eval.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

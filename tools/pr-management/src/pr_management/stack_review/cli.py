@@ -21,8 +21,6 @@ clone: `python -m pr_management.stack_review.stack_chain` and
 `python -m pr_management.stack_review.stack_ledger`.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

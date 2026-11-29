@@ -134,7 +134,11 @@ input=$(cat)
 # ---------------------------------------------------------------------------
 # 0. Parse stdin once — pull out cwd and model display name.
 # ---------------------------------------------------------------------------
-parsed=$(printf '%s' "$input" | python3 -c 'import json,sys
+# magpie-python, not python3: it runs only an interpreter the sandbox cannot
+# write, and starts `-c` with -P, so a json.py planted in the session's
+# directory is never imported. Without it, this degrades to silence like any
+# other missing input.
+parsed=$(printf '%s' "$input" | magpie-python -c 'import json,sys
 try:
     d = json.load(sys.stdin)
 except Exception:
@@ -345,33 +349,34 @@ fi
 # ---------------------------------------------------------------------------
 sandbox=""
 sandbox_auto=""
-for f in \
+# One Python start walks every candidate, in order: the launcher costs more
+# per start than python3 did, and the walk can read seven files.
+v=$(magpie-python -c 'import json,sys
+for f in sys.argv[1:]:
+    try:
+        s = json.load(open(f)).get("sandbox",{})
+    except Exception:
+        continue
+    e = s.get("enabled") if isinstance(s, dict) else None
+    if e is None:
+        continue
+    a = s.get("autoAllowBashIfSandboxed")
+    en = "true" if e is True else ("false" if e is False else "")
+    au = "true" if a is True else ("false" if a is False else "")
+    if en:
+        print(f"{en}\t{au}")
+        break' \
     "${main_root:+$main_root/.claude/settings.local.json}" \
     "${main_root:+$main_root/.claude/settings.json}" \
     "${cwd:+$cwd/.claude/settings.local.json}" \
     "${cwd:+$cwd/.claude/settings.json}" \
     "${wt_root:+$wt_root/.claude/settings.local.json}" \
     "${wt_root:+$wt_root/.claude/settings.json}" \
-    "$HOME/.claude/settings.json"; do
-    [ -n "$f" ] && [ -f "$f" ] || continue
-    v=$(python3 -c 'import json,sys
-try:
-    s = json.load(open(sys.argv[1])).get("sandbox",{})
-    e = s.get("enabled")
-    a = s.get("autoAllowBashIfSandboxed")
-    en = "true" if e is True else ("false" if e is False else "")
-    au = "true" if a is True else ("false" if a is False else "")
-    print(f"{en}\t{au}")
-except Exception:
-    pass' "$f" 2>/dev/null)
-    en=${v%%$'\t'*}
-    au=${v#*$'\t'}
-    if [ -n "$en" ]; then
-        sandbox="$en"
-        sandbox_auto="$au"
-        break
-    fi
-done
+    "$HOME/.claude/settings.json" 2>/dev/null)
+if [ -n "$v" ]; then
+    sandbox=${v%%$'\t'*}
+    sandbox_auto=${v#*$'\t'}
+fi
 
 esc=$(printf '\033')
 green="${esc}[1;32m"

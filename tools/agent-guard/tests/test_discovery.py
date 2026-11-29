@@ -22,8 +22,6 @@ The failure these guard against is silent: a guard directory that stops being
 discovered does not raise, it simply stops denying, and the operator finds out
 when an unguarded command lands."""
 
-from __future__ import annotations
-
 import importlib.util
 import os
 from pathlib import Path

@@ -25,15 +25,13 @@ Only GET is ever sent, and redirects are not followed, since the one the
 dashboard issues to an API caller is to the login page.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 BASE_URL = "https://dash.security.apache.org"
 DEFAULT_SESSION_FILE = "~/.config/apache-magpie/asf-security-dash/session.json"
@@ -55,6 +53,7 @@ class SessionExpired(DashError):
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    @override
     def redirect_request(self, *args: Any, **kwargs: Any) -> urllib.request.Request | None:
         return None
 

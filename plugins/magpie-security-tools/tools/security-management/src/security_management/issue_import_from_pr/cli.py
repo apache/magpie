@@ -21,8 +21,6 @@ a command only in a file the agent wrote with its Write tool. The PR number
 travels in argv only as an integer.
 """
 
-from __future__ import annotations
-
 import argparse
 from typing import Any
 

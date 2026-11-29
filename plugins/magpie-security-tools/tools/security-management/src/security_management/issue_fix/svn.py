@@ -31,8 +31,6 @@
   only on an explicit yes.
 """
 
-from __future__ import annotations
-
 import shlex
 from collections.abc import Mapping
 from typing import Any

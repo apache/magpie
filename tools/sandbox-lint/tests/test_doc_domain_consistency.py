@@ -24,8 +24,6 @@ absence of a removed host as drift and walks adopters into re-adding dead
 allowlist entries. These tests read both sides and fail on that divergence.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """List the commits on a ref that mention each open issue.
@@ -12,8 +12,6 @@ is a candidate for the "already resolved" review; the script decides nothing
 more.  Output: one JSON object keyed by issue number.  Reads only the local
 git history, so fetch the branch first.
 """
-
-from __future__ import annotations
 
 import argparse
 import json

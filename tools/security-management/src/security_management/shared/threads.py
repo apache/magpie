@@ -25,8 +25,6 @@ recorded*; a field whose every line carries one, with more than one line, is
 left for the user to decide.
 """
 
-from __future__ import annotations
-
 import re
 from typing import Any
 

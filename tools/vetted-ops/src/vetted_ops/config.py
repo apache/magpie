@@ -24,8 +24,6 @@ which operation. It is adopter-owned data, read from the adopter repo, and is
 never supplied on the command line — a caller cannot widen its own policy.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -120,7 +118,7 @@ def _approved(data: bytes) -> bool:
         try:
             if read_regular_file(root / name) == data:
                 return True
-        except (TamperedPath, OSError):
+        except TamperedPath, OSError:
             continue
     return False
 
@@ -186,6 +184,16 @@ class Config:
     #: SHA-256 of the policy file's bytes: binds a checked batch to the very
     #: policy (and so the approved copy) it was checked against.
     policy_sha256: str = ""
+    #: The policy file this was loaded from (the discovered one, not its approved copy).
+    policy_path: Path | None = None
+    #: The directory discovery started from; names the approved copy (`approved_copy`).
+    base: Path | None = None
+
+    def approved_copy(self) -> Path | None:
+        """Where the user's approval command copies this policy to, slug filled in."""
+        if self.base is None:
+            return None
+        return approved_dir() / approved_copy_name(self.base)
 
     def as_mapping(self) -> dict[str, object]:
         """The mapping handed to an operation's ``build`` callable."""
@@ -390,7 +398,7 @@ def _short_name(base: Path) -> str | None:
     for layer in layers.config_layers(base):
         try:
             data = read_regular_file(layer / "project.md")
-        except (TamperedPath, OSError):
+        except TamperedPath, OSError:
             continue
         if data is None:
             continue
@@ -530,6 +538,8 @@ def load(path: Path | None = None, *, cwd: Path | None = None, approved_only: bo
         git=raw.get("git"),
         private_tracker_writes=_approval(raw.get("approval")),
         policy_sha256=hashlib.sha256(data).hexdigest(),
+        policy_path=Path(os.path.abspath(resolved)),
+        base=base,
     )
 
 

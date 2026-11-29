@@ -17,8 +17,6 @@
 
 """``python3 -m container_gateway`` -- serve, stop, status."""
 
-from __future__ import annotations
-
 import argparse
 import asyncio
 import json

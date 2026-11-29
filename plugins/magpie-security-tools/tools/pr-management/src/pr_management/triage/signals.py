@@ -16,8 +16,6 @@
 # under the License.
 """The precondition glossary of the triage decision table, as functions of one PR."""
 
-from __future__ import annotations
-
 import datetime as dt
 import re
 from dataclasses import dataclass, field

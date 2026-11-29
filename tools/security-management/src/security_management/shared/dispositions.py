@@ -21,8 +21,6 @@
 take them from here. `parse_time` reads the timestamps both compare.
 """
 
-from __future__ import annotations
-
 import re
 from datetime import UTC, datetime
 

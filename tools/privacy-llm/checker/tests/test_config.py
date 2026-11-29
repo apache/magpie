@@ -16,8 +16,6 @@
 # under the License.
 """Tests for ``checker.config`` — markdown parsing of privacy-llm.md."""
 
-from __future__ import annotations
-
 import pathlib
 import textwrap
 

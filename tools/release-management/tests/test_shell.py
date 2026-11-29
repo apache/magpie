@@ -16,8 +16,6 @@
 # under the License.
 """A configured value can never expand in the shell the release manager pastes into."""
 
-from __future__ import annotations
-
 import shlex
 import subprocess
 

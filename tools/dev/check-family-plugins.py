@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Validate the marketplace plugins against the skills' `family:` frontmatter —
@@ -57,8 +57,6 @@ Run with `--fix` to propagate the version from `pyproject.toml` and regenerate
 the family plugins + symlinks + marketplace entries from the frontmatter. A
 release bump therefore has one edit point: `pyproject.toml`, then `--fix`.
 """
-
-from __future__ import annotations
 
 import argparse
 import json
@@ -120,6 +118,10 @@ CODEX_HOOKS_FILE = Path("hooks/codex-hooks.json")  # relative to the plugin root
 # hook: its file exists so Codex does not fall back to the Claude-only
 # `hooks/hooks.json` and warn about it on every start.
 CODEX_FAMILY_HOOKS = {
+    "magpie-contributor-growth": {
+        "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
+        "hooks": {},
+    },
     "magpie-setup": {
         "description": "Apache Magpie — the upgrade check, for Codex. Claude Code reads hooks.json.",
         "hooks": {
@@ -317,6 +319,19 @@ DESC = {
 # on every single Bash call. One dedicated owner runs it exactly once, whatever
 # else is installed.
 AGENT_GUARD_ENGINE = "tools/agent-guard/src/agent_guard/__init__.py"
+# The launcher every hook starts Python through, copied into the plugin so a
+# hook that finds none installed can name an install source the sandbox cannot
+# have written (the plugin directory).
+LAUNCHER = "plugins/magpie-setup/bin/magpie-python"
+_GUARD_ROOT = "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"
+# Fail closed: a missing launcher blocks the call (exit 2) and prints the two
+# install commands itself, since the blocked agent cannot run a skill for them.
+# Kept on one line, so the check and its fix read together (check-no-bare-python tests this).
+_LAUNCHER_MISSING = "command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"@LAUNCHER@\" >&2; exit 2; }; "
+AGENT_GUARD_HOOK_COMMAND = (
+    _LAUNCHER_MISSING.replace("@LAUNCHER@", f"{_GUARD_ROOT}/bin/magpie-python")
+    + f'PYTHONPATH="{_GUARD_ROOT}/tools/agent-guard/src" exec magpie-python -m agent_guard'
+)
 # The dispatcher's entry point. `vetted-ops` publishes no hook — it is invoked
 # from a skill's Bash call — but it is a substrate plugin for the *other* half of
 # the reason: the tool must live where the agent cannot rewrite it. An agent that
@@ -373,6 +388,11 @@ SECURITY_TOOLS = {
     "tools/contributor-metrics": "contributor_metrics",
     "tools/permission-audit": "permission_audit",
     "tools/privacy-llm/redactor": "redactor",
+    # The eval runner `optimize-agents-md` and `optimize-skill` prove a pass
+    # with, run as `<framework>/tools/skill-evals` on an adopter's own suites
+    # under `.apache-magpie-overrides/evals/`. Its stdlib-only package is all
+    # an adopter needs; the framework's suites stay out.
+    "tools/skill-evals": "skill_evals",
 }
 SECURITY_STATS_DASHBOARD_FILES = (
     "run.sh",
@@ -440,10 +460,11 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
         # may drop symlinks whose targets escape the plugin root.
         "copies": {
             "tools/agent-guard/src/agent_guard": "tools/agent-guard/src/agent_guard",
+            "bin/magpie-python": LAUNCHER,
         },
         "links": {},
         # Files that must exist inside the generated plugin for the hook to fire.
-        "must_resolve": (AGENT_GUARD_ENGINE,),
+        "must_resolve": (AGENT_GUARD_ENGINE, "bin/magpie-python"),
         "hook_config": {
             "description": "Apache Magpie agent guard",
             "hooks": {
@@ -453,10 +474,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": (
-                                    f'python3 "${{GROK_PLUGIN_ROOT:-${{CLAUDE_PLUGIN_ROOT}}}}/'
-                                    f'{AGENT_GUARD_ENGINE}"'
-                                ),
+                                "command": AGENT_GUARD_HOOK_COMMAND,
                                 "timeout": 30,
                             }
                         ],
@@ -502,6 +520,9 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
             "tools/skill-lock/src/skill_lock": "tools/skill-lock/src/skill_lock",
             "tools/skill-lock/pyproject.toml": "tools/skill-lock/pyproject.toml",
             "tools/skill-lock/README.md": "tools/skill-lock/README.md",
+            # The launcher the session-start hook publishes through, and the
+            # install source its missing-launcher message names.
+            "bin/magpie-python": LAUNCHER,
         },
         # The entry points skills invoke, and the hook that keeps the fixed paths
         # permission rules name (~/.claude/magpie/vetted-ops, ~/.claude/magpie/skill-lock)
@@ -671,6 +692,10 @@ def _packaged_pyproject(src: Path, copies: dict[str, str]) -> bytes:
             shipped[str(data.get("project", {}).get("name", ""))] = candidate.parent
     text = src.read_text(encoding="utf-8")
     text = re.sub(r"(?ms)^\[dependency-groups\]\n.*?(?=^\[|\Z)", "", text).rstrip("\n") + "\n"
+    # The shared ruff base (`tools/dev/shared/ruff.toml`) does not ship either,
+    # and ruff fails on an `extend` it cannot read. The copy is linted at its
+    # source, so it needs none of those settings.
+    text = re.sub(r'(?m)^extend = "[^"\n]*dev/shared/ruff\.toml"\n', "", text)
     deps = tomllib.loads(text).get("project", {}).get("dependencies", [])
     names = [re.split(r"[\s<>=!~;\[]", dep, maxsplit=1)[0] for dep in deps]
     local = {n: shipped[n] for n in names if n in shipped}
@@ -1819,7 +1844,7 @@ def main() -> int:
         print("Family plugins are out of sync with skills' `family:` frontmatter:", file=sys.stderr)
         for e in errors:
             print(f"  - {e}", file=sys.stderr)
-        print("\nRun `python3 tools/dev/check-family-plugins.py --fix` to regenerate.", file=sys.stderr)
+        print("\nRun `magpie-python tools/dev/check-family-plugins.py --fix` to regenerate.", file=sys.stderr)
         return 1
     return 0
 

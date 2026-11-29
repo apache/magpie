@@ -2,8 +2,6 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """The committed floor, the local template, and the family MCP registry."""
 
-from __future__ import annotations
-
 import json
 import os
 from pathlib import Path

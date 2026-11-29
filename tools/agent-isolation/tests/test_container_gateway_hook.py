@@ -21,8 +21,6 @@ It runs outside the sandbox, so it must never execute an interpreter or a source
 tree that a sandboxed command could have written.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess
@@ -308,7 +306,7 @@ def test_override_under_a_granted_directory_is_refused(tmp_path: Path, key: str)
     lay = Layout(tmp_path)
     shared = lay.base / "shared"
     (shared / "src" / "container_gateway").mkdir(parents=True)
-    grant = ({"sandbox": {"filesystem": {"allowWrite": [f"{shared}/**"]}}} if key == "allowWrite"
+    grant: dict[str, object] = ({"sandbox": {"filesystem": {"allowWrite": [f"{shared}/**"]}}} if key == "allowWrite"
              else {"permissions": {"additionalDirectories": [str(shared)]}})
     lay.settings(grant)
     done = run("start", lay.project, {"MAGPIE_CONTAINER_GATEWAY_SRC": str(shared / "src")}, home=lay.home)
@@ -593,7 +591,7 @@ def test_a_stdlib_link_hopping_out_and_back_is_refused(tmp_path: Path) -> None:
 def test_a_stdlib_link_through_a_writable_dotdot_is_refused(tmp_path: Path) -> None:
     """Folding `..` first would hide the writable hop; each step must stay inside."""
     lay = Layout(tmp_path)
-    fake, stdlib, marker = _fake_runtime(lay)
+    _, stdlib, marker = _fake_runtime(lay)
     (stdlib / "safe.py").write_text("")
     hop = lay.home / ".cache" / "hop"
     hop.mkdir(parents=True)

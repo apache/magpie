@@ -23,8 +23,6 @@ agent-guard, privacy-llm checker, container-gateway, sandbox-lint,
 magpie-setup status).  Change them together.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import subprocess
@@ -361,6 +359,8 @@ def test_the_module_reports_the_main_checkout_fallback(tmp_path: Path, capsys) -
 # --- every copy of the helper stays identical ---------------------------------------
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+#: The in-repo launcher on PATH, standing in for the installed ~/.local/bin/magpie-python.
+LAUNCHER_PATH = f"{REPO_ROOT / 'plugins/magpie-setup/bin'}:"
 COPIES = (
     "tools/release-config/src/release_config/layers.py",
     "tools/pr-management/src/pr_management/layers.py",
@@ -472,7 +472,7 @@ def _run_block(root: Path, tmp_path: Path, module: str) -> subprocess.CompletedP
     import os
 
     env = {
-        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "PATH": LAUNCHER_PATH + os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": str(tmp_path),
         # Never let `git` find a repository above the test project.
         "GIT_CEILING_DIRECTORIES": str(tmp_path),
@@ -482,7 +482,7 @@ def _run_block(root: Path, tmp_path: Path, module: str) -> subprocess.CompletedP
         r'MAGPIE_SKILL_DIR="<[^>]*>"', 'MAGPIE_SKILL_DIR="/nonexistent skill dir"', _block_command()
     )
     head = command.split(" --skill", 1)[0]
-    assert head.endswith("python3 -P -m setup_preflight"), head
+    assert head.endswith("magpie-python -P -m setup_preflight"), head
     script = head.removesuffix("setup_preflight") + module
     return subprocess.run(
         ["sh", "-c", script], cwd=root, env=env, capture_output=True, text=True, check=False
@@ -491,7 +491,7 @@ def _run_block(root: Path, tmp_path: Path, module: str) -> subprocess.CompletedP
 
 @pytest.mark.skipif(not PREFLIGHT_BLOCK.is_file(), reason="needs the framework tree")
 def test_the_block_runs_the_checker_with_dash_p() -> None:
-    """`python3 -m` alone would put the opened project ahead of PYTHONPATH."""
+    """`python -m` alone would put the opened project ahead of PYTHONPATH."""
     assert " -P -m setup_preflight " in _block_command()
 
 
@@ -503,7 +503,7 @@ def test_the_block_pythonpath_names_no_in_tree_directory() -> None:
     assert '"$HOME/.cache/apache-magpie/preflight"' in pythonpath, (
         "a per-user directory, outside every project"
     )
-    assert "python3 -I " in pythonpath, "choosing the directory runs no code from the opened tree"
+    assert "magpie-python -I " in pythonpath, "choosing the directory runs no code from the opened tree"
 
 
 def _block_dir(root: Path, home: Path) -> str:
@@ -513,7 +513,7 @@ def _block_dir(root: Path, home: Path) -> str:
     done = subprocess.run(
         ["sh", "-c", f'PYTHONPATH={_documented_pythonpath()}; printf %s "$PYTHONPATH"'],
         cwd=root,
-        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home)},
+        env={"PATH": LAUNCHER_PATH + os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home)},
         capture_output=True,
         text=True,
         check=True,
@@ -742,7 +742,7 @@ def test_config_install_command_agrees_with_layers(
     command = next(
         line
         for line in CONFIG_DOC.read_text(encoding="utf-8").splitlines()
-        if line.startswith("python3 -I -c 'import hashlib,os,sys;s,h,d,i,*k=")
+        if line.startswith("magpie-python -I -c 'import hashlib,os,sys;s,h,d,i,*k=")
     )
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
@@ -756,7 +756,11 @@ def test_config_install_command_agrees_with_layers(
     done = subprocess.run(
         ["sh", "-c", command],
         cwd=root,
-        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "source_dir": str(source)},
+        env={
+            "PATH": LAUNCHER_PATH + os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": str(home),
+            "source_dir": str(source),
+        },
         capture_output=True,
         text=True,
         check=True,

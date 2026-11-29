@@ -16,8 +16,6 @@
 # under the License.
 """Tests for the Junie CLI PreToolUse adapter."""
 
-from __future__ import annotations
-
 import io
 import json
 

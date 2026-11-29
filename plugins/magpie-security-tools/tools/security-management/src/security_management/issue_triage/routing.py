@@ -35,8 +35,6 @@ positive lowers toward INVALID, the reverse raises toward VALID, anything
 else is neutral. A precedent never auto-classifies.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from typing import Any
 

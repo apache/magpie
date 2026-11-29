@@ -30,8 +30,6 @@ this backend raises rather than sending, because a message must never leave
 without a human reviewing (and freely editing) the draft first.
 """
 
-from __future__ import annotations
-
 import argparse
 import email.utils
 import mailbox

@@ -28,8 +28,6 @@ of those is caught at the boundary and re-raised as ``HttpError`` so the relay
 has exactly one exception type to catch and answer with ``error_response``.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import re
@@ -329,7 +327,7 @@ def _try_write_eof(writer: asyncio.StreamWriter) -> None:
     try:
         if writer.can_write_eof():
             writer.write_eof()
-    except (OSError, RuntimeError, NotImplementedError):
+    except OSError, RuntimeError, NotImplementedError:
         # Best effort by construction: half-closing is a courtesy to the
         # peer, not part of the relay's contract. The transport may
         # already be gone (OSError), the writer already closing

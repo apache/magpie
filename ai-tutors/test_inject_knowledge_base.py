@@ -21,8 +21,6 @@ Covers the nested-code-fence regression (#1008): a four-backtick block
 containing a bare three-backtick fence must not invert the parser state.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import sys
 from pathlib import Path

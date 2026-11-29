@@ -15,8 +15,6 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from __future__ import annotations
-
 import io
 import json
 import os
@@ -26,6 +24,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from typing import override
 
 from pr_management.stack_review import stack_chain
 
@@ -56,6 +55,7 @@ def _commit(repo: Path, path: str, content: str, message: str) -> str:
 
 @unittest.skipIf(shutil.which("git") is None, "git not installed")
 class ChainTest(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self._tmp.name) / "repo"
@@ -71,6 +71,7 @@ class ChainTest(unittest.TestCase):
         self._cwd = os.getcwd()
         os.chdir(self.repo)
 
+    @override
     def tearDown(self) -> None:
         os.chdir(self._cwd)
         self._tmp.cleanup()
