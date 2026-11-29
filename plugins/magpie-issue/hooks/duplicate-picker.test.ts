@@ -2056,7 +2056,7 @@ describe('Part 2 review hardening: absolute Write paths, symlink reads, fresh in
     }
   });
 
-  test('hydrateCandidatesFromFile invalidates leftover decision file on same-hash early return', async () => {
+  test('hydrateCandidatesFromFile preserves curated decision file on same-hash early return', async () => {
     const candidatePayload = JSON.stringify({
       schema_version: 1,
       target_issue: 101,
@@ -2101,9 +2101,9 @@ describe('Part 2 review hardening: absolute Write paths, symlink reads, fresh in
       throw new Error('expected same-hash re-hydration to succeed');
     }
     const afterRehydrate = JSON.parse(must(files['.magpie-issue-decision-101.json']));
-    if (afterRehydrate.invalidated !== true || afterRehydrate.status !== 'reviewing') {
+    if (afterRehydrate.invalidated === true || afterRehydrate.status !== 'curated') {
       throw new Error(
-        `expected same-hash re-hydration to invalidate leftover decision file, got ${JSON.stringify(afterRehydrate)}`
+        `expected same-hash re-hydration to preserve curated decision file, got ${JSON.stringify(afterRehydrate)}`
       );
     }
   });
@@ -2158,11 +2158,11 @@ describe('Part 2 review hardening: absolute Write paths, symlink reads, fresh in
       throw new Error('did not expect relative decision file in cwd');
     }
 
-    // Same-hash re-hydration should invalidate the decision file at absDecision
+    // Same-hash re-hydration (e.g. Step 2 shasum check) should preserve the curated decision at absDecision
     await hydrateCandidatesFromFile(test$, absCandidates);
-    const invalidated = JSON.parse(must(files[absDecision]));
-    if (invalidated.invalidated !== true || invalidated.status !== 'reviewing') {
-      throw new Error(`expected ${absDecision} invalidated, got ${JSON.stringify(invalidated)}`);
+    const preserved = JSON.parse(must(files[absDecision]));
+    if (preserved.invalidated === true || preserved.status !== 'curated') {
+      throw new Error(`expected ${absDecision} preserved as curated, got ${JSON.stringify(preserved)}`);
     }
   });
 });

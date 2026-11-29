@@ -1024,9 +1024,8 @@ export async function hydrateCandidatesFromFile($: any, filePath: string): Promi
       currentState.candidates &&
       currentState.candidates.length > 0
     ) {
-      // Same-hash re-hydration still starts a new run: invalidate any leftover
-      // decision file on disk so Step 2 cannot reuse it without a new click.
-      await invalidateDecisionFile($, payload.target_issue, filePath);
+      // Same-hash read/check (e.g. Step 2's shasum verification): keep existing
+      // state and any curated decision file intact.
       if (currentState.candidatesPath !== filePath) {
         await setDuplicatePickerState($, {
           ...currentState,
