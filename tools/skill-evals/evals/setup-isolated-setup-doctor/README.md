@@ -142,5 +142,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `6eba5a49` (worktree-agent-a124a99eb11265dac) | `opus[1m]` | 2 | pass |  |
 | 2026-11-15 | `062c72ed` (perf/optimize-isolated-setup-doctor) | `opus[1m]` | 2 | pass |  |

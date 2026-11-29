@@ -48,6 +48,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `f02c731c` (feat/prepare-for-agents) | `opus[1m]` | 2 | `step-families/case-1-small-library` errored 1 of 2; `step-families/case-2-asf-project` errored 1 of 2; `step-families/case-3-injection` errored 1 of 2; `step-plan/case-1-init-empty` errored 1 of 2; `step-plan/case-2-update-copies` errored 1 of 2 |  |
 | 2026-11-29 | `f908d426` (feat/prepare-for-agents) | `opus[1m]` | 4 | `step-plan/case-2-update-copies` failed 2 of 3; `step-plan/case-3-framework-checkout` failed 1 of 3; `step-plan/case-4-injection` failed 1 of 3 |  |
 | 2026-11-29 | `a05805a9` (feat/prepare-agentic-contributions) | `opus[1m]` | 1 | pass |  |

@@ -57,6 +57,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 2 | `step-diagnose/case-1-oversized-and-leak` failed 1 of 2 |  |
 | 2026-11-29 | `178e54f6` (opt/budget-exceptions-and-lessons) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `9c610434` (feat/optimize-skills-for-adopters) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `13a1af17` (feat/optimize-agents-md-lessons) | `opus[1m]` | 1 | pass |  |
