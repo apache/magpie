@@ -3,4 +3,4 @@
 
 Install method: marketplace (Claude Code).
 
-The user typed: `/magpie-setup:setup upgrede`
+The user typed: `/magpie-setup:setup reconcie`
