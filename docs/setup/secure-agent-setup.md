@@ -2382,7 +2382,15 @@ The tag and the segments that follow it:
   `autoAllowBashIfSandboxed` — sandboxed, but bash inside the sandbox
   skips the per-call allow prompt, which is a wider blast radius and
   worth distinguishing at a glance;
-- `[NO SANDBOX]` in bold red when they do not.
+- `[NO SANDBOX]` in bold red when they do not;
+- ahead of any of those, a white-on-red `!!! PERMISSIONS SKIPPED !!!`
+  when the first `permissions.defaultMode` in the same walk is
+  `bypassPermissions`, or an ancestor process's command line carries
+  `--dangerously-skip-permissions` or `--permission-mode bypassPermissions`.
+  The statusLine payload has no permission mode, so a mode switched on
+  in-session is not visible here; the `magpie-setup` plugin's warning band
+  covers that. Why the mode is discouraged:
+  [Security for your setup](../quick-start/security.md#never-skip-permissions).
 
 After the tag comes the context that tells one session apart from
 another when several are open across worktrees and repos:

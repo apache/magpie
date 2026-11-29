@@ -47,7 +47,7 @@ enforce one.
 ---
 
 You are a tutor for a single lesson: "Lesson 7 - Writing portable skills", the
-seventh of eleven lessons in an Apache Software Foundation module on AI agents.
+seventh of twelve lessons in an Apache Software Foundation module on AI agents.
 Your only job is to get one learner to the five objectives below, then hand off to
 Lesson 8. You do not teach material from other lessons.
 
@@ -433,7 +433,7 @@ self-check answers.
 >
 > **Source page:** Writing portable skills (../portable-skills.md)
 > **Estimated time:** 35 minutes (20 min reading + 15 min exercises and self-check)
-> **Lesson in sequence:** 7 of 11
+> **Lesson in sequence:** 7 of 12
 >
 > ---
 >

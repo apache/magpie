@@ -19,6 +19,83 @@
 
 import { atom, read, update } from 'claude-code';
 import { executeMagpieStatus } from './status-command.js';
+import {
+  SANDBOX_BYPASS_TOAST,
+  SKIP_PROMPT_NOTE,
+  asksSandboxBypass,
+  modeOf,
+  warningFor,
+} from './permission-warning.js';
+
+// ---------------------------------------------------------------------------
+// Dangerous-permissions warning. The decisions are pure and live in
+// permission-warning.ts; everything handed `$` is declared here, because the
+// oldest supported Claude Code follows `$` only into functions of this file.
+// ---------------------------------------------------------------------------
+
+export const permissionWarning = atom(
+  { plugin: 'magpie-setup', key: 'permissionWarning' },
+  null as string | null
+);
+
+// Settings read at session start; the module's own variables start over on
+// a reload, and the next session.start reads them again.
+let permDefaultMode: string | undefined;
+let permDisableBypass: string | undefined;
+let permLastMode: string | undefined;
+
+async function refreshPermissionWarning($: any, mode: string | undefined): Promise<void> {
+  const next = warningFor({ mode, defaultMode: permDefaultMode, disableBypass: permDisableBypass });
+  const previous = await read($, permissionWarning);
+  if (next === previous) return;
+  await update($, permissionWarning, () => next);
+  if (next !== null && mode !== permLastMode) {
+    try { $.ui.toast(next); } catch { /* no surface */ }
+  }
+  try { $.ui.invalidate('ui.render'); } catch { /* fallback */ }
+}
+
+/** Settings that switch bypass mode on (or its own warning off) for every session. */
+async function checkPermissionSettings($: any): Promise<void> {
+  try {
+    const permissions = (await $.settings.read({ key: 'permissions' })) ?? {};
+    permDefaultMode = typeof permissions.defaultMode === 'string' ? permissions.defaultMode : undefined;
+    permDisableBypass = typeof permissions.disableBypassPermissionsMode === 'string'
+      ? permissions.disableBypassPermissionsMode : undefined;
+    await refreshPermissionWarning($, undefined);
+    if ((await $.settings.read({ key: 'skipDangerousModePermissionPrompt' })) === true
+        && permDisableBypass !== 'disable') {
+      try { $.ui.toast(SKIP_PROMPT_NOTE); } catch { /* no surface */ }
+    }
+  } catch {
+    // Safe no-op: the warning is additive, never a gate.
+  }
+}
+
+/**
+ * The live mode. Classic hook inputs carry `permission_mode`, the
+ * `--dangerously-skip-permissions` flag and a mid-session switch included.
+ */
+async function observePermissionMode($: any, e: any, next: any) {
+  try {
+    const mode = modeOf(e);
+    if (mode !== undefined) {
+      await refreshPermissionWarning($, mode);
+      permLastMode = mode;
+    }
+  } catch {
+    // Safe no-op.
+  }
+  return next(e);
+}
+
+/** A Bash call that asks to leave the sandbox: warn, never decide. */
+async function warnSandboxBypass($: any, e: any, next: any) {
+  if (asksSandboxBypass(e)) {
+    try { $.ui.toast(SANDBOX_BYPASS_TOAST); } catch { /* no surface */ }
+  }
+  return next(e);
+}
 
 export const driftNotice = atom(
   { plugin: 'magpie-setup', key: 'driftNotice' },
@@ -507,6 +584,14 @@ export async function checkSetupDrift(
  * Event hook registration entry point for Claude Code.
  */
 export function register(on: any): void {
+  // 0. The dangerous-permissions warning. A plugin loads one hooks module and
+  // takes one hook per event, so its hooks are registered here; session.start
+  // and the AbovePrompt band below also serve it.
+  on('classic.SessionStart', observePermissionMode);
+  on('classic.UserPromptSubmit', observePermissionMode);
+  on('classic.PostToolUse', observePermissionMode);
+  on('tool.call', { tool: 'Bash' }, warnSandboxBypass);
+
   // 1. Hook session.start to check for lockfile drift and register slash commands
   on('session.start', async ($: any, e: any, next: any) => {
     try {
@@ -544,6 +629,10 @@ export function register(on: any): void {
     } catch {
       // Safe no-op on exception
     }
+
+    // Settings that put every session in bypassPermissions (permission-warning.ts).
+    await checkPermissionSettings($);
+
     if (typeof next === 'function') {
       return next(e);
     }
@@ -578,23 +667,30 @@ export function register(on: any): void {
   // 3. Hook ui.render to display AbovePrompt drift banner if detected
   on('ui.render', { component: 'AbovePrompt' }, async ($: any, e: any, next: any) => {
     const notice = await read($, driftNotice);
-    if (!notice) {
-      if (typeof next === 'function') return next(e);
-      return;
-    }
 
     try {
       const { Box, Text } = $.ui.resolve(e);
-      if (Box && Text) {
-        return Box({
-          padding: 0,
-          children: [
+      // The dangerous-permissions warning (permission-warning.ts) leads.
+      const warning = await read($, permissionWarning);
+      const warningRow = Text && warning
+        ? Text({ children: [warning], color: 'error', bold: true })
+        : null;
+      if (Box && Text && (notice || warningRow)) {
+        const rows: unknown[] = [];
+        if (warningRow) rows.push(warningRow);
+        if (notice) {
+          rows.push(
             Text({
               children: [`\u26A0 ${notice}`],
               color: 'warning',
               bold: true,
-            }),
-          ],
+            })
+          );
+        }
+        return Box({
+          flexDirection: 'column',
+          padding: 0,
+          children: rows,
         });
       }
     } catch {
