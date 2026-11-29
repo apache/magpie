@@ -23,7 +23,6 @@ import {
   SANDBOX_BYPASS_TOAST,
   SKIP_PROMPT_NOTE,
   asksSandboxBypass,
-  modeOf,
   warningFor,
 } from './permission-warning.js';
 
@@ -40,16 +39,21 @@ export const permissionWarning = atom(
 
 // Settings read at session start; the module's own variables start over on
 // a reload, and the next session.start reads them again.
+//
+// The live mode is not watched here: a built-in hooks module can consume the
+// `classic.*` events before any user-tier mod sees them, and no render surface
+// carries the mode, so the warning of record for the live mode is the settings
+// hook `permission-mode-warn.sh`. The mod adds the red band for what it can
+// see, a settings default of `bypassPermissions`.
 let permDefaultMode: string | undefined;
 let permDisableBypass: string | undefined;
-let permLastMode: string | undefined;
 
-async function refreshPermissionWarning($: any, mode: string | undefined): Promise<void> {
-  const next = warningFor({ mode, defaultMode: permDefaultMode, disableBypass: permDisableBypass });
+async function refreshPermissionWarning($: any): Promise<void> {
+  const next = warningFor({ defaultMode: permDefaultMode, disableBypass: permDisableBypass });
   const previous = await read($, permissionWarning);
   if (next === previous) return;
   await update($, permissionWarning, () => next);
-  if (next !== null && mode !== permLastMode) {
+  if (next !== null) {
     try { $.ui.toast(next); } catch { /* no surface */ }
   }
   try { $.ui.invalidate('ui.render'); } catch { /* fallback */ }
@@ -62,7 +66,7 @@ async function checkPermissionSettings($: any): Promise<void> {
     permDefaultMode = typeof permissions.defaultMode === 'string' ? permissions.defaultMode : undefined;
     permDisableBypass = typeof permissions.disableBypassPermissionsMode === 'string'
       ? permissions.disableBypassPermissionsMode : undefined;
-    await refreshPermissionWarning($, undefined);
+    await refreshPermissionWarning($);
     if ((await $.settings.read({ key: 'skipDangerousModePermissionPrompt' })) === true
         && permDisableBypass !== 'disable') {
       try { $.ui.toast(SKIP_PROMPT_NOTE); } catch { /* no surface */ }
@@ -70,23 +74,6 @@ async function checkPermissionSettings($: any): Promise<void> {
   } catch {
     // Safe no-op: the warning is additive, never a gate.
   }
-}
-
-/**
- * The live mode. Classic hook inputs carry `permission_mode`, the
- * `--dangerously-skip-permissions` flag and a mid-session switch included.
- */
-async function observePermissionMode($: any, e: any, next: any) {
-  try {
-    const mode = modeOf(e);
-    if (mode !== undefined) {
-      await refreshPermissionWarning($, mode);
-      permLastMode = mode;
-    }
-  } catch {
-    // Safe no-op.
-  }
-  return next(e);
 }
 
 /** A Bash call that asks to leave the sandbox: warn, never decide. */
@@ -587,9 +574,6 @@ export function register(on: any): void {
   // 0. The dangerous-permissions warning. A plugin loads one hooks module and
   // takes one hook per event, so its hooks are registered here; session.start
   // and the AbovePrompt band below also serve it.
-  on('classic.SessionStart', observePermissionMode);
-  on('classic.UserPromptSubmit', observePermissionMode);
-  on('classic.PostToolUse', observePermissionMode);
   on('tool.call', { tool: 'Bash' }, warnSandboxBypass);
 
   // 1. Hook session.start to check for lockfile drift and register slash commands
@@ -653,6 +637,7 @@ export function register(on: any): void {
 
       return await executeMagpieStatus(
         (argv, init) => $.process.run(argv, init),
+        joinPath(pluginDir, 'bin', 'magpie-python'),
         scriptPath,
         workspaceDir,
         e.args

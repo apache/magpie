@@ -17,9 +17,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Warns, loudly and without a dismiss button, while the session runs with
-// permissions skipped (`--dangerously-skip-permissions`, `bypassPermissions`),
-// and on every Bash call that asks to leave the sandbox. Observe-only: it
+// Warns, loudly and without a dismiss button, when the settings start every
+// session in `bypassPermissions`, and on every Bash call that asks to leave
+// the sandbox. Observe-only: it
 // never approves, denies or rewrites a call, so the guard, the settings hooks
 // and the permission rules decide exactly as they would without it.
 // Why these modes are discouraged: docs/quick-start/security.md.
@@ -28,6 +28,12 @@
 // that is handed `$`, lives in drift-check.ts, the plugin's one hooks module:
 // the oldest Claude Code the framework supports follows `$` only into
 // functions declared in the module file itself, never across an import.
+//
+// The mod does not watch the live mode: a built-in hooks module can consume
+// the `classic.*` events before any user-tier mod sees them, and no render
+// surface carries the mode. The warning of record for the live mode is the
+// settings hook `permission-mode-warn.sh` (hooks.json, SessionStart and
+// UserPromptSubmit), which needs no mods at all.
 
 export const DOCS_POINTER = 'https://magpie.apache.org/docs/quick-start/security';
 
@@ -78,11 +84,4 @@ export function warningFor(posture: PermissionPosture): string | null {
 export function asksSandboxBypass(input: unknown): boolean {
   return typeof input === 'object' && input !== null
     && (input as { dangerouslyDisableSandbox?: unknown }).dangerouslyDisableSandbox === true;
-}
-
-/** The live permission mode a classic hook input carries, if any. */
-export function modeOf(e: unknown): string | undefined {
-  if (typeof e !== 'object' || e === null) return undefined;
-  const mode = (e as { permission_mode?: unknown }).permission_mode;
-  return typeof mode === 'string' ? mode : undefined;
 }

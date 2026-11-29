@@ -2388,8 +2388,9 @@ The tag and the segments that follow it:
   `bypassPermissions`, or an ancestor process's command line carries
   `--dangerously-skip-permissions` or `--permission-mode bypassPermissions`.
   The statusLine payload has no permission mode, so a mode switched on
-  in-session is not visible here; the `magpie-setup` plugin's warning band
-  covers that. Why the mode is discouraged:
+  in-session is not visible here; the `magpie-setup` plugin's
+  `permission-mode-warn.sh` settings hook covers that, printing its warning
+  on every prompt. Why the mode is discouraged:
   [Security for your setup](../quick-start/security.md#never-skip-permissions).
 
 After the tag comes the context that tells one session apart from

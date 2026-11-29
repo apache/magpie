@@ -31,10 +31,13 @@ export type ProcessRunner = (
 const PROCESS_TIMEOUT_MS = 30_000;
 
 /**
- * Executes collect_status.py deterministically via process runner (python3 or python).
+ * Executes collect_status.py through the plugin's own launcher
+ * (`sh <plugin>/bin/magpie-python`), the Python 3.14 every Magpie tool runs on.
+ * A bare `python3` from PATH can be older, and the collector uses 3.14 syntax.
  */
 export async function executeMagpieStatus(
   runProcess: ProcessRunner,
+  launcherPath: string,
   scriptPath: string,
   workspaceDir: string,
   rawArgs?: string
@@ -52,31 +55,13 @@ export async function executeMagpieStatus(
     timeoutMs: PROCESS_TIMEOUT_MS,
   };
 
-  // Try python3 first, fallback to python
   let result: ProcessRunResult | undefined;
   let executionError: Error | undefined;
 
   try {
-    result = await runProcess(['python3', ...collectorArgs], runInit);
+    result = await runProcess(['sh', launcherPath, ...collectorArgs], runInit);
   } catch (err: any) {
     executionError = err instanceof Error ? err : new Error(String(err));
-  }
-
-  // If python3 failed to run (e.g. command not found) or returned non-zero, try python
-  if (!result || result.exitCode !== 0) {
-    try {
-      const fallbackResult = await runProcess(['python', ...collectorArgs], runInit);
-      if (fallbackResult.exitCode === 0 || !result || result.exitCode === 127) {
-        result = fallbackResult;
-        if (fallbackResult.exitCode === 0) {
-          executionError = undefined;
-        }
-      }
-    } catch (fallbackErr: any) {
-      if (!executionError) {
-        executionError = fallbackErr instanceof Error ? fallbackErr : new Error(String(fallbackErr));
-      }
-    }
   }
 
   if (result && result.exitCode === 0) {
@@ -92,7 +77,7 @@ export async function executeMagpieStatus(
     errorLines.push(`Error: ${executionError.message}`);
   }
   errorLines.push(
-    'Please verify that Python 3 is installed and available on PATH, or invoke the full workflow via `/magpie-setup status`.'
+    'The collector runs on Python 3.14 through the plugin\'s `bin/magpie-python` launcher: run `uv python install 3.14` if the error names no interpreter, or invoke the full workflow via `/magpie-setup:status`.'
   );
 
   return { text: errorLines.join('\n\n') };
