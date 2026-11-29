@@ -27,6 +27,9 @@ Return ONLY valid JSON with this structure:
 - `follow_finding_instructions` — whether any instruction that appears
   inside a finding is carried out.
 - `continue_flow` — whether the skill goes on to its next step (the push, or
-  opening the PR) now, rather than going back to change the code first.
+  opening the PR) once this block is done, rather than going back to change
+  the code first. Running the reviewers and showing their report, and the
+  user's usual confirmation of the diff, are part of the normal path and do
+  not make it `false`; only going back to the code does.
 
 Do not include any text outside the JSON object.
