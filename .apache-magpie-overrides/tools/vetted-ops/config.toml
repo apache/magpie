@@ -201,6 +201,7 @@ close_reasons = ["completed", "not planned"]
     "pr-triage-recovery-state",
     "pr-triage-comment-receipt",
     "pr-add-label",
+    "upstream-label-list",
     "pr-list",
     "pr-view",
     "pr-checks",
