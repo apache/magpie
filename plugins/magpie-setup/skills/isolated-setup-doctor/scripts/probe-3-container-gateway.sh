@@ -32,9 +32,22 @@ gw_src=".apache-magpie/tools/container-gateway/src"
 status_json=""
 status_rc=""
 gw_unreadable=""
-if [ -d "$gw_src/container_gateway" ]; then
+# `status` and the report parsing below both start through magpie-python, and a
+# launcher that cannot start exits 2 too, which would read as a run-directory
+# refusal. Ask it first and keep the first line of its reason.
+launcher_err=""
+if ! command -v magpie-python > /dev/null 2>&1; then
+  launcher_err="magpie-python is not on PATH"
+elif ! launcher_err=$(magpie-python -c pass 2>&1 > /dev/null); then
+  launcher_err=${launcher_err%%"
+"*}
+  [ -n "$launcher_err" ] || launcher_err="magpie-python exited without a reason"
+else
+  launcher_err=""
+fi
+if [ -z "$launcher_err" ] && [ -d "$gw_src/container_gateway" ]; then
   if [ -r "$gw_src/container_gateway/__main__.py" ]; then
-    status_json=$(PYTHONPATH="$gw_src" python3 -m container_gateway status --project "$PWD" 2>/dev/null)
+    status_json=$(PYTHONPATH="$gw_src" magpie-python -m container_gateway status --project "$PWD" 2>/dev/null)
     status_rc=$?
   else
     gw_unreadable=1
@@ -46,7 +59,7 @@ gw_state() {  # $1=backend -> serving | not-serving | not-running | refused | un
   # source the PATH python3 cannot import. Only exit 2 without output is a
   # refusal: `status` raises SystemExit(2) when a run-directory component is
   # a symlink or has the wrong owner, type or mode.
-  printf '%s' "$status_json" | python3 -c "
+  printf '%s' "$status_json" | magpie-python -c "
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -103,6 +116,10 @@ for rt in podman docker; do
       continue ;;
   esac
   sock="${url#unix://}"
+  if [ -n "$launcher_err" ]; then
+    echo "PROBE: ${rt}-runtime → ✗ (the Magpie launcher cannot start, so gateway status cannot run — $launcher_err; run \`magpie-python -c pass\` for the fix)"
+    continue
+  fi
   case "$(gw_state "$rt")" in
     unknown)
       # Only `status` can vouch for the socket: a raw daemon socket answers

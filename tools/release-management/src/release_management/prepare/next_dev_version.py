@@ -41,8 +41,6 @@ next version in the conversation. Exit 0 on success, 2 on bad input
 (formerly a script beside the skill; now a `release-management prepare` command).
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import PurePosixPath
 from typing import Any

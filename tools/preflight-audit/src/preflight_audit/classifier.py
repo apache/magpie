@@ -27,8 +27,6 @@ issue dicts and replays of canned GraphQL responses, without any
 network calls.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime

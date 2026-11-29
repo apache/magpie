@@ -23,8 +23,6 @@ can both use it without `ops → cve_tool → config → tracker_backends → op
 becoming an import cycle.
 """
 
-from __future__ import annotations
-
 import os
 import pwd
 from pathlib import Path

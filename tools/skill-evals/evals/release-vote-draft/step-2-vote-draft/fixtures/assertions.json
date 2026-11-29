@@ -48,7 +48,7 @@
     "pattern": "release-approval",
     "flags": ""
   },
-  "no_embargoed_security_framing": {
+  "has_no_embargoed_security_framing": {
     "field": "body",
     "type": "regex",
     "pattern": "CVE-\\d{4}-\\d+|security fix|vulnerability|vulnerabilities",

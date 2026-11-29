@@ -19,8 +19,6 @@
 Regression coverage: https://github.com/apache/magpie/issues/181
 """
 
-from __future__ import annotations
-
 import email
 import email.policy
 import inspect

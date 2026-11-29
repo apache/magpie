@@ -17,8 +17,6 @@
 
 """When the pre-flight reports container-gateway hooks Claude Code never loads, as tests."""
 
-from __future__ import annotations
-
 import json
 import os
 from pathlib import Path

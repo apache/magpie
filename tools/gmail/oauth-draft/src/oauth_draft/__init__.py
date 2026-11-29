@@ -32,8 +32,6 @@ The module-level entry points are re-exported here so callers can do
 the console-script form.
 """
 
-from __future__ import annotations
-
 from oauth_draft.create_draft import main as create_draft_main
 from oauth_draft.mark_threads_read import main as mark_threads_read_main
 from oauth_draft.setup_creds import main as setup_creds_main

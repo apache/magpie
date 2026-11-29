@@ -22,8 +22,6 @@ label (or that none was needed), and the next step — by default, wait for
 review and re-run `security-issue-sync` once the PR merges.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 

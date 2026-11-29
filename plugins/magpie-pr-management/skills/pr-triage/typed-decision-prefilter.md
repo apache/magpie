@@ -9,7 +9,7 @@ When enabled via `enable_typed_decision_prefilter: true`
 (default `0.85`), run the helper alongside `triage classify` to evaluate classifier accuracy.
 For each classified PR, write its state to a scratch file and invoke:
 ```bash
-uv run --project <framework>/tools/typed-decision python3 <skill-dir>/scripts/typed_decision_prefilter.py \
+uv run --project <framework>/tools/typed-decision magpie-python <skill-dir>/scripts/typed_decision_prefilter.py \
   --file <scratch>/pr-<N>.json \
   --table-classification <label>
 ```

@@ -16,8 +16,6 @@
 # under the License.
 """Operation tests against the fake IMAP backend."""
 
-from __future__ import annotations
-
 import pytest
 
 from conftest import FakeMailbox, build_message, make_config

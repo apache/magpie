@@ -13,8 +13,6 @@ A backend implements one side or both.  Whatever it reads, only links, dates and
 it: comment bodies are inspected inside the backend for pushback phrases and dropped.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Mapping
 from typing import Any
 

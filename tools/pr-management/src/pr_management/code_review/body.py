@@ -25,8 +25,6 @@ names; only the suggested reviewers stay backtick-quoted, since nothing is
 asked of them. `mention_scan` lists the live mentions in a draft.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from importlib import resources

@@ -23,8 +23,6 @@ source-tree validators as `--validator`, and the version manifests as
 `--manifest`. The agent runs the printed commands; this module runs nothing.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 from release_management.verify_rc.common import VerifyRc, dq, q

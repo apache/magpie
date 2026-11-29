@@ -45,8 +45,6 @@ Magpie skills itself and passes `--magpie-catalogue`: a JSON list of
 the frontmatter `name:` (or give the override name as `"override"`).
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

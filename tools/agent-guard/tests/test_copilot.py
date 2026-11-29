@@ -17,8 +17,6 @@
 
 """Tests for the Copilot CLI PreToolUse adapter and its read-only allow list."""
 
-from __future__ import annotations
-
 import io
 import json
 import subprocess

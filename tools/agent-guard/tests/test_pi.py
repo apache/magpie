@@ -22,8 +22,6 @@ command as ``{"command", "cwd"}`` on stdin, the transport the OpenCode plugin
 uses, and blocks the call on exit 2 with the reason on stdout.
 """
 
-from __future__ import annotations
-
 import json
 import subprocess
 import sys

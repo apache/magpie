@@ -17,8 +17,6 @@
 
 """Explicit, opt-in Claude Code replay benchmark and reported-usage summaries."""
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json

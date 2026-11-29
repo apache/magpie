@@ -197,7 +197,7 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
 uv run --project tools/pr-management --group dev pytest
 uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/issue-triage/
 uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/good-first-issue-sweep/
-python3 tools/dev/check-shared-blocks.py
+magpie-python tools/dev/check-shared-blocks.py
 uv run --project tools/spec-validator --group dev spec-validate
 ```
 

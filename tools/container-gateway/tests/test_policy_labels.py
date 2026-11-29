@@ -16,8 +16,6 @@
 # under the License.
 """decide(): deny lists, filter merging, label injection, act-by-name checks."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

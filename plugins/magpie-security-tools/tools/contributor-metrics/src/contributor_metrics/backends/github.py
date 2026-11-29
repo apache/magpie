@@ -7,8 +7,6 @@ exactly as the tool always has; with one side only it runs that side's streams, 
 backend can answer the other side (for example, issues kept in Jira).
 """
 
-from __future__ import annotations
-
 import json
 import re
 import subprocess

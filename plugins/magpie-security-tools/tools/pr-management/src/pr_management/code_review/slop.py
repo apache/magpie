@@ -24,8 +24,6 @@ the body template only?). `outcome` applies the threshold table, H3+H4
 correlation included, to whichever signals end up fired.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import re
 from collections.abc import Iterable

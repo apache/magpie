@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Keep every shared prose block present and identical between its one
@@ -80,8 +80,6 @@ opportunistically, the day a later task's own churn already touches all 65
 propagated copies for an unrelated reason, rather than as a standalone
 change whose entire diff would be that rewrite.
 """
-
-from __future__ import annotations
 
 import argparse
 import os

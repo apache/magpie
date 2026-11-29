@@ -22,8 +22,6 @@ next relevant files, not enough to replace direct verification. It is
 stdlib-only so the loop can run it cheaply through ``uv``.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -466,7 +464,7 @@ def skill_dir_aliases(repo_root: Path) -> dict[str, str]:
             continue
         try:
             target = entry.resolve().relative_to(root)
-        except (OSError, ValueError):
+        except OSError, ValueError:
             continue
         aliases[target.as_posix()] = entry.name
     return aliases

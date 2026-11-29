@@ -18,8 +18,6 @@
 `step-7b-review-body-attribution` suites case by case.
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest

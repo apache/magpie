@@ -52,8 +52,6 @@ Layer 3 as an in-process hook; for other runtimes the ``--exec`` wrapper path
 is the enforcement mechanism. Both paths call the same ``dispatch()`` core.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from pathlib import Path
 

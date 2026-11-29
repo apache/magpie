@@ -30,8 +30,6 @@ entries, 4 the `duplicate` label, 5 the close, 6 the CVE JSON (and its
 dropped side's CVE, only when both had one.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 

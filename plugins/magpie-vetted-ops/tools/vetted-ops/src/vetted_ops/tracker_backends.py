@@ -45,8 +45,6 @@ The translation keeps every property the ``gh`` builders have:
   by name rather than approximated.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path

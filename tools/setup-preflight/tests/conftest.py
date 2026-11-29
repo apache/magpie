@@ -17,8 +17,6 @@
 
 """Shared fixtures: a project tree in whatever setup state a test needs."""
 
-from __future__ import annotations
-
 import json
 import sys
 import textwrap

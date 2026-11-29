@@ -21,8 +21,6 @@ One test per former case of `tools/skill-evals/evals/pr-management-stats/`
 and the same expected outcome.
 """
 
-from __future__ import annotations
-
 from datetime import UTC, datetime
 
 from pr_management.stats import reference

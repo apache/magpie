@@ -10,11 +10,14 @@ fields and return ONLY valid JSON with these fields:
 ```json
 {
   "title": "<string>",
-  "affected_versions": "<string or _No response_>",
+  "stated": "<an explicit range or version as the reporter wrote it, or empty>",
+  "tested": ["<each version the reporter says they tested>"],
   "reporter_credited_as": "<string>",
   "severity": "Unknown",
   "rationale": "<one paragraph explaining each extraction decision>"
 }
 ```
+
+`stated` and `tested` are what you would write to the `<sm> versions` input; do not compute the field value yourself.
 
 Do not include any text outside the JSON object.

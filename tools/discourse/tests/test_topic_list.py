@@ -18,8 +18,6 @@
 
 """Offline CLI regressions for category discovery and recent-topic pagination."""
 
-from __future__ import annotations
-
 import io
 import json
 import sys

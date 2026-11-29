@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -36,8 +36,6 @@ Usage:
 back from the remote and sent as `expectedHeadOid`, so a concurrent push
 makes the mutation fail rather than silently clobber.
 """
-
-from __future__ import annotations
 
 import argparse
 import base64

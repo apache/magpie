@@ -17,8 +17,6 @@
 
 """When the pre-flight proposes `setup-isolated-setup-update`, as tests."""
 
-from __future__ import annotations
-
 import json
 import subprocess
 from datetime import date

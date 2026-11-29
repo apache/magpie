@@ -16,8 +16,6 @@
 # under the License.
 """Unit tests for the egress allowlist host-matching policy."""
 
-from __future__ import annotations
-
 import pytest
 
 from egress_gateway.allowlist import _parse_extra, host_allowed

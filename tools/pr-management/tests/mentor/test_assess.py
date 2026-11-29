@@ -21,8 +21,6 @@ the `intervention` suite (cases 4, 6, 8, 9); which template fits a thread stays
 the agent's call and that suite keeps those cases.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 from pathlib import Path
