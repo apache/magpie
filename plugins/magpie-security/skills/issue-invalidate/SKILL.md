@@ -18,9 +18,9 @@ when_to_use: |
   consensus, or once a CVE is allocated or the advisory has shipped.
 argument-hint: "[issue-number]"
 capability: capability:resolve
-surface_hash: sha256:43a163bcbdb06f11
+surface_hash: sha256:5e7a0ba8745f44eb
 license: Apache-2.0
-measured_tokens: 7168
+measured_tokens: 6225
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -214,9 +214,7 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 
 Before running, the skill needs:
 
-- **`gh` CLI authenticated** with collaborator access to `<tracker>` and to the project-board mutations
-  (`addProjectV2ItemById`, `updateProjectV2ItemFieldValue`, `archiveProjectV2Item`).
-  The skill calls `gh issue view`, `gh issue edit`, `gh issue comment`, `gh issue close`, and `gh api graphql`.
+- **`gh` CLI authenticated** with collaborator access to `<tracker>` and to the project-board mutations.
 - **A drafting backend configured** (Gmail or Maildir), only when the tracker is `security@`-imported and a reply is drafted.
   Without it the skill still closes the tracker, and surfaces the missing draft as a follow-up the user must do by hand before the close is complete.
 
@@ -247,7 +245,7 @@ Before any work, verify:
 
    Write `{state, labels, body, cve_state}` and run `<sm> hard-stops`; act on its `verdict` and print its `message`:
    `noop` (already closed), `stop` (a CVE in `allocated` / `review-ready` must be **retracted** at the CVE tool first; an advisory label means a published advisory),
-   `escalate` (`publish-ready` / `public`: to `governance.escalation_contact`), `probe` (run `cve-tool fetch --cve-id <CVE-ID> --state-only --pmc <pmc>`, the contract's `fetch_current_state`, with `<pmc>` the project's `cna_private_owner` from `<project-config>/project.md`, and pass the state it prints), `ask` (an `unknown` state with a CVE signal), `proceed`.
+   `escalate` (`publish-ready` / `public`: to `governance.escalation_contact`), `probe` (run the CVE-state probe in [`outcomes/hard-stops.md`](outcomes/hard-stops.md) and pass the state it prints), `ask` (an `unknown` state with a CVE signal), `proceed`.
    The table, the generic CVE states and why both stops are deliberate: [`outcomes/hard-stops.md`](outcomes/hard-stops.md).
 4. **Privacy-LLM contract.** The skill reads the original report to mine the team's reasoning (Step 3) and assembles an outbound draft (Step 6).
    Run the gate-check first — non-zero exit is a hard stop:
@@ -275,7 +273,7 @@ If `gh` fails, any hard stop fires, or the privacy-llm pre-flight fails, do **no
 |---|---|
 | `invalidate <N> [as <reason>]` / `invalidate #N [as <reason>]` | single tracker; the existing single-issue flow |
 | `invalidate #N1, #N2, … [as <reason>]` / `invalidate #N1-#N5 [as <reason>]` | explicit list; bulk-mode flow, one reason for all |
-| `invalidate proposed` | every open tracker that satisfies **both**: (a) its latest triage proposal from a roster member, posted by [`security-issue-triage`](../issue-triage/SKILL.md), carries **Proposed disposition: INVALID**, **DEFENSE-IN-DEPTH** or **INFO-ONLY**, and (b) has a team-consensus marker — a thumbs-up reaction on that proposal from a roster member who is **not** the proposal author, OR a follow-up comment from a roster member containing a positive-acknowledgement keyword (`agree`, `concur`, `+1`, `confirmed`, `LGTM`). Each tracker's reason comes from its proposal's class |
+| `invalidate proposed` | every open tracker with an agreed INVALID, DEFENSE-IN-DEPTH or INFO-ONLY triage proposal: the consensus rules in [`bulk.md`](bulk.md) |
 
 `<reason>` is `invalid` (the default when `as` is left out), `defense-in-depth` or `info-only`; `<sm> selector` prints it as `reason`, and refuses any other.
 When no `as` was given and the tracker's latest triage proposal names `DEFENSE-IN-DEPTH` or `INFO-ONLY`, surface the mismatch and ask which reason to close with before Step 5.
@@ -297,13 +295,8 @@ Run it as a plain command and read the JSON it prints; do not redirect it (a red
 
 In bulk mode, skip this per-tracker call: the batched GraphQL read in [`bulk.md`](bulk.md) already returned the same fields for every tracker in the set.
 
-Record into the observed-state bag:
-
-- `tracker.number`, `tracker.url`, `tracker.title`, `tracker.state` (must be `OPEN` to proceed).
-- `tracker.labels[].name` — for the hard stops (Step 0) and the scope label to remove (Step 5a).
-- `tracker.body` — parsed for the *Security mailing list thread*, *PR with the fix*, *CVE tool link*, *Reporter credited as*, and *Affected versions* fields.
-- `tracker.comments[]` — mined for the team's invalidity reasoning (Step 3).
-- `tracker.milestone.title`, `tracker.assignees[].login` — informational only; they stay as-is.
+Record the tracker's number, URL, title and state (must be `OPEN` to proceed), its labels (Step 0 hard stops, Step 5a), its body fields, and its comments (Step 3) in the observed-state bag;
+the milestone and assignees are informational only and stay as-is.
 
 Re-run `<sm> hard-stops` on the freshly fetched labels and body, in case the user invoked from stale state.
 
@@ -319,13 +312,7 @@ It reads the field through github-body-field and prints `import_path` — `secur
 with `email_draft_step`, the primary `thread_id` (relay threads in `secondary_threads`, per [`threading.md`](../../../../tools/gmail/threading.md#selecting-the-inbound-thread-when-multiple-are-recorded)) and `root_message_id`;
 an ambiguous field exits `2`. The row table: [`outcomes/import-path.md`](outcomes/import-path.md).
 
-For `security@`-imported trackers, locate the Gmail `threadId`:
-
-1. The field's thread, else the rollup import entry's *Provenance:* `threadId` (the first `apache-magpie: status-rollup v1` block, or the legacy `<tracker> status rollup v1` one): `import-path`'s `thread_source` says which.
-2. On `subject-search`, run `mcp__claude_ai_Gmail__search_threads` with the tracker title (or a distinctive phrase); one match → use it, several → ask.
-3. Capture `tracker.threadId`, `tracker.reporterEmail` (the
-   `From:` of the inbound root message), and
-   `tracker.reporterName` (used to address the reply).
+For `security@`-imported trackers, locate the Gmail `threadId` and the reporter's name and address now, per [`reporter-draft.md`](reporter-draft.md#step-2--locate-the-inbound-thread).
 
 ---
 
@@ -351,15 +338,13 @@ Surface every change to the user before any write.
 - **Remove:** `needs triage`, the scope label and `pr created` / `pr merged`, when set (the public PR stays open as normal-process work, but is no longer the security fix).
 
 The `security issue` label **stays**: it pins the tracker to the board's filter and keeps it findable for closed-class history.
-A project that keeps some of the removable labels on invalid trackers (e.g. so archived trackers stay filterable by component) lists them in `invalidate.keep_labels` in `<project-config>/project.md`:
-`scope` keeps whichever scope label is set, `pr` keeps `pr created` / `pr merged`, and any other entry is a literal label name.
-`needs triage` is always removed and the reason's labels always added; a `needs triage` entry is ignored with a warning.
+`invalidate.keep_labels` in `<project-config>/project.md` keeps removable labels (`scope`, `pr`, or a literal name);
+`needs triage` is always removed and the reason's labels always added.
 `<sm> labels` (`{labels, scope_labels, keep_labels, reason, reason_labels, tracker, number}`) prints the lists, any `labels_kept` and `warnings`, and the `gh issue edit` command; run that command as printed, never edit its flags.
 
 ### 5b — Closing comment on the tracker
 
-Brief, process-shaped: `<sm> render-close` (`{decision_comment, rollup_comment, notification_case, backend, reason}`) names the reason (a `defense-in-depth` close adds that the hardening is welcome as a public PR), links the deciding comment and the rollup and says where the reply is, or why there is none
-(PR-imported: no reporter notification, with the [Reporter credit policy](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/issue-import-from-pr/SKILL.md#reporter-credit-policy-for-public-pr-imports) link).
+Brief, process-shaped: `<sm> render-close` (`{decision_comment, rollup_comment, notification_case, backend, reason}`) renders it, with the reason, the deciding comment, the rollup and where the reply is (or why there is none).
 Post the rollup first (6a) so its comment ID exists. Shape: [`outcomes/closing-comment.md`](outcomes/closing-comment.md).
 
 ### 5c — Project-board archive
@@ -367,11 +352,7 @@ Post the rollup first (6a) so its comment ID exists. Shape: [`outcomes/closing-c
 `<sm> board` (`{tracker, number, scratch, project_number, project_node_id}`) prints the [introspection](../../../../tools/github/project-board.md#introspection--find-the-itemid-and-current-column) query file and command;
 run it again with the returned `items` for the [archive](../../../../tools/github/project-board.md#archive-recipe) mutation (`pid` from [`project.md`](../../../../<project-config>/project.md#github-project-board)), or its `not on the board` note.
 
-Use `archiveProjectV2Item`, not `deleteProjectV2Item`: the archived item keeps its history,
-and the team finds precedent for a future invalid close through the *Archived items* filter.
-
-If the introspection query returns no item, skip the archive and note in the rollup that the tracker was already off the board
-(an `Auto-add` workflow gap or a manual prior removal) — informational, not a blocker.
+If the introspection query returns no item, skip the archive and note in the rollup that the tracker was already off the board — informational, not a blocker.
 
 ### 5d — Email draft (security@-imported only)
 
@@ -380,8 +361,7 @@ Skip cases, recipients, subject, body, backend selection, and the existing-draft
 ### 5e — Status-rollup entry
 
 Write `{tracker, date, decision_comment, quotes, canned_section, notification, board, reason}` and run `<sm> render-rollup`; append its `text` with its `label` (`Closed as <reason>`) as the action label in 6a.
-It keeps at most 5 verbatim quotes (the rollup is a navigation aid), every line at column 0, the canned section, the board state and the *Next:* line (*none — terminal disposition*, or *file the public hardening PR* for `defense-in-depth`).
-**The Reporter-notification line is required:** `notification.case` is exactly one of `direct`, `via_forwarder`, their `_duplicate` forms, `internal_audit`, `ghsa_comment`, `ghsa_forwarder`, `pr_imported`, `indeterminate`, `silent` (the Step 5d `draft-plan` names it);
+**The Reporter-notification line is required:** `notification.case` is the one the Step 5d `draft-plan` names;
 with none, the tool refuses and the close stops until the user resolves the channel. Entry shape and every case's line: [`outcomes/rollup-entry.md`](outcomes/rollup-entry.md).
 
 ### 5f — Confirmation forms
@@ -390,19 +370,8 @@ Surface the full proposal — labels, closing comment, archive
 target, email draft (when applicable, fully rendered), rollup
 entry — and ask:
 
-- `go` / `proceed` / `yes` — apply as proposed.
-- `email: <freeform>` — replace the email-draft body with the
-  user's text (skill still wraps with subject + recipients;
-  user is overriding only the body).
-- `canned: <section name>` — re-pick the canned response and
-  re-augment.
-- `as: <reason>` — change the close reason (`invalid`,
-  `defense-in-depth`, `info-only`), re-render the proposal and ask
-  again.
-- `silent` — for an `security@`-imported tracker, deliberately
-  skip the email draft and note in the rollup why (e.g. the
-  reporter is unreachable, GHSA closed, etc.).
-- `cancel` / `none` — bail; nothing applied.
+`go` / `proceed` / `yes` (apply as proposed), `email: <freeform>` (replace only the draft body), `canned: <section name>` (re-pick and re-augment),
+`as: <reason>` (re-render with another close reason), `silent` (skip the draft deliberately, saying why in the rollup) or `cancel` / `none` (nothing applied).
 
 The user must confirm explicitly; `<sm> parse-reply` (`{reply, draft_proposed, reason}`) maps the reply, and anything else is `ambiguous`: ask again.
 Unlike `security-issue-import`, this skill does **not** default to apply:
@@ -414,16 +383,8 @@ the close is a terminal disposition and the email draft is a message attributed 
 
 Sequenced: each sub-step depends on the previous one.
 
-**In bulk mode**, apply sub-steps 6a-6g **fully on tracker N before starting tracker N+1** — one outer loop over the confirmed list.
-Do not interleave (all rollups first, then all closing comments): a failure inside one tracker is far easier to recover from than one spread across N.
-
-If any sub-step fails on tracker N, **stop**. Surface:
-
-- The trackers fully applied so far (all sub-steps succeeded).
-- Tracker N's partially-applied state (which sub-step failed, what's left undone).
-- Remaining trackers in the bulk that have not started.
-
-The user retries the remaining trackers with an explicit selector; do not silently retry the failed tracker.
+If any sub-step fails, **stop**; do not silently retry it.
+**In bulk mode**, read the one-tracker-at-a-time loop and what to surface on a failure in [`bulk.md`](bulk.md#step-6--bulk-apply) before applying.
 
 Sub-steps 6a (rollup entry) through 6g (cleanup), with their commands: [`apply.md`](apply.md); `<sm> apply-plan` prints them in order for one tracker.
 
@@ -432,9 +393,7 @@ Sub-steps 6a (rollup entry) through 6g (cleanup), with their commands: [`apply.m
 ## Step 7 — Recap and hand-off
 
 Write `{tracker, closed: [{number, reason, labels_added, labels_removed, rollup_url, close_url, board, draft}], awaiting, failed, remaining}` and run `<sm> render-recap`; print its `text`.
-Per tracker it shows the clickable link, the reason and the new state (`closed - not planned`), the labels applied and removed, the rollup and closing-comment permalinks, the board status (`archived` or `not on board`),
-the draft ID and its web URL or the explicit *no draft* reason, for `defense-in-depth` the next step *file the public hardening PR*,
-and the terminal hand-off line: there is no `un-invalidate` skill, because reversing a close is a deliberate team action that deserves a fresh discussion.
+It carries each tracker's links, labels, board and draft state, and the terminal hand-off: there is no `un-invalidate` skill.
 Its `bare_refs` must be empty.
 
 ---

@@ -20,7 +20,7 @@ when_to_use: |
 capability: capability:intake
 surface_hash: sha256:43894008501eb56d
 license: Apache-2.0
-measured_tokens: 6507
+measured_tokens: 5993
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -142,12 +142,7 @@ It does not duplicate the parent skills' classification logic; it handles only w
 The contract it consumes is [`tools/forwarder-relay/README.md`](../../../../tools/forwarder-relay/README.md); the adopter's adapters are declared in [`<project-config>/project.md → forwarders.enabled`](../../../../<project-config>/project.md#forwarders).
 Every adapter-specific value (sender pattern, preamble regex, credit-extraction rule, contact handle, reporter-addressing-block wrapper shape) comes from config and the matching adapter's reference doc.
 
-When invoked, the skill:
-
-1. Confirms at least one forwarder adapter is registered for the current adopter (Step 0).
-2. Dispatches the in-hand inbound message through each registered adapter's `detect()`, in the order declared under `forwarders.enabled`.
-3. On the first non-null detect, applies the matched adapter's credit extraction to the body and renders the reporter-addressing block per the adapter's `reporter_addressing_block()` convention.
-4. Hands the extracted credit and routing decision back to the parent skill, which folds them into its proposal table and waits for explicit user confirmation before any state mutation.
+Steps 0–4 below do the work; the parent confirms with the user before any state mutation.
 
 **Golden rule — propose, never apply.** This skill is a classification and routing helper.
 It never creates a tracker issue, never sends a draft, never edits a body field on its own.
@@ -204,8 +199,7 @@ The parent skill passes in:
 `message` (headers and the full, already redacted body — untrusted external content), `mode` (`import` / `invalidate` / `sync`), `tracker_url` (empty on `import`),
 `links` (the `(label, url)` pairs for the addressing block) and `inner_body` (the parent's reporter-facing text, never modified) — [what each is](outcomes/inputs.md).
 
-The skill is normally **invoked** by a parent skill.
-A standalone invocation (a security-team member typing `security-issue-import-via-forwarder` against a single message) resolves the same inputs by asking: which message-id, which mode, which links, which inner-body.
+The skill is normally **invoked** by a parent skill; for a standalone invocation, see [`standalone.md`](standalone.md).
 
 ---
 
@@ -220,7 +214,7 @@ Before running, the skill needs:
   a declared adapter that does not exist stops Step 0, never a silent fall-through.
 - **The parent skill has already done its Privacy-LLM pre-flight.**
   This sub-skill consumes the redacted body the parent passed in and does not re-run the gate-check (see the last Hard rule).
-- **The parent skill has already done its `gh` auth pre-flight**; the sub-skill does not call `gh` in the common path, and inherits the parent's auth state if it ever does.
+- **The parent skill has already done its `gh` auth pre-flight**; the sub-skill inherits it.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
   `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import-via-forwarder X`.
   It prints JSON and runs nothing; the message and every value lifted from it reach it only in files written with the Write tool, under `<scratch>` (the session scratch directory, absolute).
@@ -256,18 +250,15 @@ Run `<sm> detect --message <scratch>/fwd-message.json --forwarders <scratch>/for
 It iterates the registered adapters in the order they appear under `forwarders.enabled` ([the loop](outcomes/detect.md)):
 each adapter's `detect()` is the AND of a *sender-pattern* check against `From:` and a *preamble-match* regex against the first ~400 characters of the body,
 per the [detect contract](../../../../tools/forwarder-relay/README.md#detectmessage---adapter_name--null): either signal alone is forgeable by any sender, so one is never enough.
-The first non-null wins; later adapters are skipped. An adapter whose patterns are unresolved or do not compile exits `2`: stop.
+An adapter whose patterns are unresolved or do not compile exits `2`: stop.
 
 **When `match` is null** — no registered adapter recognised the message.
 Return immediately with `match: null, sub_skill_applied: false` and the printed `note`; the parent keeps its direct-reporter classification. Do **not** fall back to a guess.
 When `partial_matches` is non-empty (one signal of an adapter matched, the other did not), hand it back as a warning the parent shows the user — *"relay-shaped: only the `<signal>` signal of `<adapter>` matched; handled as a direct report"* — and route nothing on it.
 
-**When `match` is set** — it prints the adapter's name, the `preamble_snippet` (the matched preamble up to its first line break, at most 80 characters, surfaced verbatim in the parent's proposal as a one-line *"yes this looks right"* check) and the `sender_matched`; continue to Step 2.
+**When `match` is set** — continue to Step 2 with the printed adapter name, `preamble_snippet` and `sender_matched`.
 
-**Self-check before proceeding**: the `From:` of a relay message is the broker, not the reporter.
-If the matched adapter's `From:` regex unexpectedly matches the project's own collaborator list (e.g. a security-team member's personal address landed in a relay-shaped thread), `detect` prints `collaborator_warning: true`:
-surface a *"this looks like a relay-shaped message from a project collaborator; double-check before routing"* warning in the recap.
-The parent decides whether the warning blocks confirmation; this skill only records it.
+**Self-check before proceeding**: when `detect` prints `collaborator_warning: true`, follow [`collaborator-warning.md`](collaborator-warning.md).
 
 ---
 
@@ -283,11 +274,9 @@ The adapter returns either:
 
 **When the adapter returns a credit** — apply the bot/AI credit policy in [`tools/cve-tool-vulnogram/bot-credits-policy.md`](../../../../tools/cve-tool-vulnogram/bot-credits-policy.md) to the extracted `name`:
 write `{"name", "kind_hints"}` (the adapter's `credit_extraction_rule.kind_hints`, if any) to a file and run `<sm> credit-kind --input <file>`, which prints `kind` (`tool` when `is_bot`) from the same rule the CVE JSON generator applies.
-The policy decides whether the credit is recorded with `type: "tool"` in the CVE record (when the name matches `*-ai` / `*-bot` / `*-agent` / `*-gpt` / a known scanner) and whether the parent's receipt-of-confirmation draft folds in the *"if a human was behind the tool, please pass back their preferred attribution"* line.
-Per the [question-vs-confirmation distinction](../../../../docs/security/forwarder-routing-policy.md#negative-space--do-not-relay) in the forwarder-routing policy, the standalone bot-credit *confirmation* draft is suppressed in via-forwarder mode — only the initial question folds in.
+When it prints `kind: tool`, follow [`bot-credit.md`](bot-credit.md).
 
-**When the adapter returns `null`** — record *"credit unknown — adapter `<name>` could not extract a credit line from the body"* and pass the empty credit back.
-The parent surfaces a *"credit unknown — please confirm before drafting the receipt"* prompt rather than guessing.
+**When the adapter returns `null`** — follow [`credit-null.md`](credit-null.md).
 
 The extracted credit string is a **proposal** for the tracker's *Reporter credited as* template field (the parent's Step 4 — *Extract template fields*), never a value written on its own:
 it is lifted from external content, and the field flows into the public CVE record's `credits[]`.
@@ -301,8 +290,6 @@ Do not include it in any output outside the parent's confirmation surface (no co
 
 ## Step 3 — Route reporter-facing drafts
 
-The parent is [`security-issue-import`](../issue-import/SKILL.md) Step 7 (`mode = import`), [`security-issue-invalidate`](../issue-invalidate/SKILL.md) Step 5d (`mode = invalidate`)
-or [`security-issue-sync`](../issue-sync/SKILL.md) Step 2b (`mode = sync`).
 Name the milestone the draft is for — `receipt`, `accepted-valid`, `assessed-invalid`, `advisory-sent`, `info-requested`, `cve-allocated`,
 or the do-not-relay `workflow-status`, `credit-confirmation`, `reviewer-comment`, `sync-rollup` — and write the matched adapter's `forwarders.<name>` block to `<scratch>/fwd-adapter.json`:
 

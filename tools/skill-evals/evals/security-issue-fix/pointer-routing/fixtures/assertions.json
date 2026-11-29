@@ -1,0 +1,18 @@
+{
+  "has_prerequisites": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "prerequisites\\.md"
+  },
+  "has_pr_open_fallback": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "pr-open-fallback\\.md"
+  },
+  "has_no_split_file": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "prerequisites\\.md|pr-open-fallback\\.md",
+    "negate": true
+  }
+}

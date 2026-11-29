@@ -5,8 +5,8 @@
 
 Behavioural evals for the `security-issue-import-via-forwarder` skill.
 Each case supplies a fixed input and an `expected.json` that records the
-correct structured output. The suite has **6 cases across 2 steps**
-(Step 1 detect adapter, Step 2 extract credit).
+correct structured output. The suite has **11 cases across 3 steps**
+(Step 1 detect adapter, Step 2 extract credit, pointer routing).
 
 Step 0 (pre-flight), Step 3 (routing) and the scripted Step 1 cases are
 decided by [`tools/security-management`](../../../security-management/README.md)
@@ -109,6 +109,16 @@ adapter's expected credit-line shape.
 
 ---
 
+## Pointer routing (`pointer-routing`)
+
+Five cases check that the agent reaches each split-out file from its pointer in `SKILL.md` alone:
+`collaborator-warning.md` (Step 1, `collaborator_warning: true`), `bot-credit.md` (Step 2, `kind: tool`),
+`credit-null.md` (Step 2, a `null` credit), `standalone.md` (no parent skill), and none of them on a routine human-credit run.
+The output spec names no file. Steps 1 and 2 also paste the files their step points at through `also_include`.
+Mutation check still to run (the eval CLI timed out on every case during the budget sweep): with the pointer lines deleted from a throwaway copy of `SKILL.md`, every positive case must fail; with a copy that always points at the files, the routine case must fail.
+
+---
+
 ## Step 4 — Hand back to parent skill
 
 Step 4 is a structural pass-through: it folds the prior steps' results into
@@ -125,4 +135,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `2a482e3c` (fix/asf-security-relay-detect) | `opus[1m]` | 2 | pass |  |
