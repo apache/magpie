@@ -78,6 +78,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `9d208a41` (worktree-agent-af103e6cc8715c319) | `opus[1m]` | 9 | `step-7-adversarial-review/case-1-security-runs-under-mode-off` failed 3 of 9 |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 8 | `step-7-adversarial-review/case-1-security-runs-under-mode-off` failed 4 of 4; `step-9-svn-publication-gate/case-5-unrelated-change-would-ride-along` failed 2 of 3 |  |
 | 2026-11-27 | `92fbe17b` (feat/shared-handoff-block-2) | `opus[1m]` | 6 | `step-4-handoff/case-1-clone-writable` failed 1 of 5; `step-4-handoff/case-2-live-session` failed 2 of 5; `step-4-handoff/case-5-git-values-clone-unreachable` failed 2 of 5; `step-7-adversarial-review/case-1-security-runs-under-mode-off` failed 1 of 2 |  |
 | 2026-11-27 | `49523780` (feat/shared-handoff-block) | `opus[1m]` | 1 | pass |  |
