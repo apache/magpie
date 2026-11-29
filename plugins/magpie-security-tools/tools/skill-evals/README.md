@@ -40,7 +40,7 @@ Suites are currently implemented for:
 - **setup-upgrade** — 35 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
 - **setup-isolated-setup-doctor** — 33 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
 - **contributor-activity-sweep** — 13 cases across 3 steps (step-0-resolve-inputs, step-1-classify-reviews, step-2-render)
-- **optimize-skill** — 7 cases across 1 step (step-diagnose)
+- **optimize-skill** — 10 cases across 2 steps (step-diagnose, pointer-routing)
 - **optimize-agents-md** — 7 cases across 1 step (step-diagnose)
 - **prepare-for-agents** — 8 cases across 2 steps (step-plan, step-families)
 - **agents-md** — 23 cases across 2 suites (rules, pointer-routing); the repository's own `AGENTS.md` as the system prompt

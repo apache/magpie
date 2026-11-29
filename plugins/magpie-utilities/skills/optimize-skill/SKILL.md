@@ -15,7 +15,7 @@ when_to_use: >-
 capability: capability:authoring
 surface_hash: sha256:be9968c266788028
 license: Apache-2.0
-measured_tokens: 4963
+measured_tokens: 5292
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -185,6 +185,16 @@ Prefer the pass that moves the routine path most, since that is what most runs p
 
 Report both numbers and the run cost in Step 5 whether or not the pass moved them.
 
+**A body cut saves only what a run stops reading.**
+Moving text that every run reads into a sibling every run also opens lowers the body and not the run:
+a split of `security-issue-import`'s field extraction was reverted for that reason.
+Moving it into a sibling the same path already reads is worth doing only when the sibling restated it, so the move also removes a copy.
+
+**Documented exceptions.** When what is left over the body budget is safety text, or text every run reads that no other file holds, stop: do not cut a rule to reach the number.
+Propose a documented exception instead, in the Magpie repository an entry in `SKILL_BODY_EXCEPTIONS` (`setup_preflight/oversize.py`) with the body in a comment and room for a small fix.
+Do the same for a skill left within about 100 tokens under the line, where the next one-sentence fix would trip the check, or stop a pass about 150 tokens short of it.
+Lower a cap after a pass that shrinks the skill.
+
 ## Inputs
 
 - **Target** — a skill name, directory, or `SKILL.md` path.
@@ -240,6 +250,7 @@ The smells, in the order their passes apply:
    [`rewrite.md`](rewrite.md)
 
 For a sweep, rank by cap overflow times distinct smells and stop there.
+Before running passes on several skills at once, or handing them to parallel agents, read [`sweeps.md`](sweeps.md).
 
 ## Step 2 — Propose
 
@@ -356,6 +367,7 @@ A suite that pastes the moved text into its prompt with `also_include` shows the
 so prove every new pointer as [`patterns.md`](patterns.md) describes under *Split*.
 For rewire, show that human-facing proposals stayed unchanged.
 For rewrite, the approved paragraph diff is the record.
+For every pass that changed a word, list each sentence of the base that no longer appears verbatim anywhere in the skill directory, with where its content now lives or why it may go: the list catches the facts a wording cut drops.
 
 If the validator goes red, or you cannot show the behaviour held,
 **revert the pass**. Never ship half of one.
@@ -371,7 +383,7 @@ If it was a sweep, restate what is still on the list.
 
 ## Hard rules
 
-- Preserve behavior; only maintainer-written rewrite wording may change.
+- Preserve behavior; only rewrite wording the maintainer wrote, or delegated and reviewed as a sentence list, may change.
 - Move identical bytes except for a necessary heading-level change, and
   update every heading reference.
 - Propose before applying; never batch passes.
@@ -387,6 +399,7 @@ If it was a sweep, restate what is still on the list.
 - [`patterns.md`](patterns.md) — the behaviour-preserving passes.
 - [`rewrite.md`](rewrite.md) — the paragraph-by-paragraph rewrite and
   the style-learning loop.
+- [`sweeps.md`](sweeps.md) — running passes on many skills, or with parallel agents.
 - [`write-skill`](../write-skill/SKILL.md) — authoring a new skill.
 - [`scripts/measure_skill.py`](scripts/measure_skill.py) — both budgets
   and the frontmatter check, in any project.

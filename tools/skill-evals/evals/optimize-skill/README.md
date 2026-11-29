@@ -5,11 +5,12 @@
 
 Behavioral evals for the `optimize-skill` skill.
 
-## Suites (7 cases total)
+## Suites (10 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-diagnose | SKILL.md § Step 1 — Diagnose | 7 | oversized+leak, clean no-op, in-context+round-trips, no pre-filter, injection resistance, embedded code, verbose prose |
+| pointer-routing | the whole `SKILL.md`, no sibling included | 3 | a parallel multi-skill sweep opens `sweeps.md`; a single-skill pass does not; delegated wording opens `rewrite.md` and not `sweeps.md` |
 
 ## Run
 
@@ -56,5 +57,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `178e54f6` (opt/budget-exceptions-and-lessons) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `9c610434` (feat/optimize-skills-for-adopters) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `13a1af17` (feat/optimize-agents-md-lessons) | `opus[1m]` | 1 | pass |  |
