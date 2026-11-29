@@ -452,10 +452,11 @@ committed version with drift detection.
   shows nothing.
   Any error is a silent no-op; the `check-upgrade.sh` command hook stays
   wired beside it for sessions where mods do not load.
-- **Dangerous-permissions warning (Claude Code).** The same mod registers
-  `plugins/magpie-setup/hooks/permission-warning.ts` (a plugin loads one
-  hooks module and takes one hook per event, so `drift-check.ts` registers
-  it and calls into it from its `session.start` and `AbovePrompt` hooks).
+- **Dangerous-permissions warning (Claude Code).** The same mod carries
+  it: its hooks live in `drift-check.ts` (a plugin loads one hooks module
+  and takes one hook per event, and the oldest supported Claude Code
+  follows `$` only into functions of the module file itself), and the
+  pure decisions in `plugins/magpie-setup/hooks/permission-warning.ts`.
   It reads the live `permission_mode` from `classic.SessionStart`,
   `classic.UserPromptSubmit` and `classic.PostToolUse`, and while it is
   `bypassPermissions` (`--dangerously-skip-permissions`) it draws a red

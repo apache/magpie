@@ -23,13 +23,11 @@
 // never approves, denies or rewrites a call, so the guard, the settings hooks
 // and the permission rules decide exactly as they would without it.
 // Why these modes are discouraged: docs/quick-start/security.md.
-
-import { atom, read, update } from 'claude-code';
-
-export const permissionWarning = atom(
-  { plugin: 'magpie-setup', key: 'permissionWarning' },
-  null as string | null
-);
+//
+// This file holds the pure decisions only. Every hook, and every function
+// that is handed `$`, lives in drift-check.ts, the plugin's one hooks module:
+// the oldest Claude Code the framework supports follows `$` only into
+// functions declared in the module file itself, never across an import.
 
 export const DOCS_POINTER = 'https://magpie.apache.org/docs/quick-start/security';
 
@@ -82,95 +80,9 @@ export function asksSandboxBypass(input: unknown): boolean {
     && (input as { dangerouslyDisableSandbox?: unknown }).dangerouslyDisableSandbox === true;
 }
 
-function modeOf(e: unknown): string | undefined {
+/** The live permission mode a classic hook input carries, if any. */
+export function modeOf(e: unknown): string | undefined {
   if (typeof e !== 'object' || e === null) return undefined;
   const mode = (e as { permission_mode?: unknown }).permission_mode;
   return typeof mode === 'string' ? mode : undefined;
 }
-
-// Settings read at session start; the module's own variables start over on
-// a reload, and the next session.start reads them again.
-let defaultMode: string | undefined;
-let disableBypass: string | undefined;
-let lastMode: string | undefined;
-
-async function refreshWarning($: any, mode: string | undefined): Promise<void> {
-  const next = warningFor({ mode, defaultMode, disableBypass });
-  const previous = await read($, permissionWarning);
-  if (next === previous) return;
-  await update($, permissionWarning, () => next);
-  if (next !== null && mode !== lastMode) {
-    try { $.ui.toast(next); } catch { /* no surface */ }
-  }
-  try { $.ui.invalidate('ui.render'); } catch { /* fallback */ }
-}
-
-/**
- * Settings that switch bypass mode on (or its own warning off) for every
- * session. Called from the plugin's one `session.start` hook (drift-check.ts):
- * an event takes one hook per plugin.
- */
-export async function checkPermissionSettings($: any): Promise<void> {
-  try {
-    const permissions = (await $.settings.read({ key: 'permissions' })) ?? {};
-    defaultMode = typeof permissions.defaultMode === 'string' ? permissions.defaultMode : undefined;
-    disableBypass = typeof permissions.disableBypassPermissionsMode === 'string'
-      ? permissions.disableBypassPermissionsMode : undefined;
-    await refreshWarning($, undefined);
-    if ((await $.settings.read({ key: 'skipDangerousModePermissionPrompt' })) === true
-        && disableBypass !== 'disable') {
-      try { $.ui.toast(SKIP_PROMPT_NOTE); } catch { /* no surface */ }
-    }
-  } catch {
-    // Safe no-op: the warning is additive, never a gate.
-  }
-}
-
-/**
- * The live mode. Classic hook inputs carry `permission_mode`, the
- * `--dangerously-skip-permissions` flag and a mid-session switch included.
- */
-export async function observePermissionMode($: any, e: any, next: any) {
-  try {
-    const mode = modeOf(e);
-    if (mode !== undefined) {
-      await refreshWarning($, mode);
-      lastMode = mode;
-    }
-  } catch {
-    // Safe no-op.
-  }
-  return next(e);
-}
-
-/** A Bash call that asks to leave the sandbox: warn, never decide. */
-export async function warnSandboxBypass($: any, e: any, next: any) {
-  if (asksSandboxBypass(e)) {
-    try { $.ui.toast(SANDBOX_BYPASS_TOAST); } catch { /* no surface */ }
-  }
-  return next(e);
-}
-
-/**
- * The warning's row for the band above the prompt, or null when there is
- * none. The plugin's one `AbovePrompt` hook (drift-check.ts) draws it first,
- * above the drift notice.
- */
-export async function permissionWarningRow($: any, Text: any): Promise<unknown | null> {
-  const warning = await read($, permissionWarning);
-  if (!warning) return null;
-  return Text({ children: [warning], color: 'error', bold: true });
-}
-
-/**
- * Registers the hooks only this module owns. `session.start` and the
- * `AbovePrompt` band belong to drift-check.ts, which calls in here.
- */
-export function register(on: any): void {
-  on('classic.SessionStart', observePermissionMode);
-  on('classic.UserPromptSubmit', observePermissionMode);
-  on('classic.PostToolUse', observePermissionMode);
-  on('tool.call', { tool: 'Bash' }, warnSandboxBypass);
-}
-
-export default register;
