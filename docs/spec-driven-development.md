@@ -138,17 +138,19 @@ layered (see [`docs/rfcs/RFC-AI-0004.md`](rfcs/RFC-AI-0004.md) for the
 normative statement and `docs/setup/secure-agent-internals.md` for the
 mechanism). The harness-specific unattended flag
 (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`,
-`--force`, `--yolo`, etc.) only reaches the top two:
+`--force`, `--yolo`, etc.) only weakens the agent-level layers:
 
 | Layer | Mechanism | Bypassed by the flag? |
 |---|---|---|
 | 0. Clean environment | wrapper strips credential-shaped env vars before exec | **No** — it is the launching wrapper, not the agent |
 | 1. Filesystem + network sandbox | `bubblewrap` + SNI proxy (Linux) / `sandbox-exec` (macOS); default-deny egress | **No** — enforced by the OS, not the agent |
-| 2. Tool permissions | `.claude/settings.json` `permissions.deny` | **Yes** |
-| 3. Forced confirmation | `.claude/settings.json` `permissions.ask` on `git push`, `gh …` | **Yes** |
+| 2. Tool permissions | `.claude/settings.json` `permissions.deny` | **Weakened** — in Claude Code, deny rules still block in every mode, but they match only the command as written |
+| 3. Forced confirmation | `.claude/settings.json` `permissions.ask` on `git push`, `gh …`, plus the default prompt for everything else | **Mostly** — Claude Code still prompts on an explicit `ask` rule, but every call no rule names now runs without a prompt |
 
-So the unattended mode removes the *agent-level* gate (Layers 2–3), but the
-*OS-level* boundary (Layers 0–1) is untouched — it is enforced beneath
+So the unattended mode removes the *agent-level* gate (Layers 2–3) in all but
+name — the rules Claude Code still honours catch only the command forms they
+spell out, and other harnesses' flags may drop them entirely — while the
+*OS-level* boundary (Layers 0–1) is untouched: it is enforced beneath
 the agent and cannot be turned off from inside it. This is exactly the
 posture these flags' own guidance assumes: use them only inside an
 external sandbox.
