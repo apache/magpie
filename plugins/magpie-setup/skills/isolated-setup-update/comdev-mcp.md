@@ -109,3 +109,10 @@ It checks every checkout before changing any, and changes nothing in one where t
 It then runs `npm install` in every checked server's own directory, so two servers sharing a checkout end on the same commit, even when the first install rewrites a lockfile.
 A run after a failed install retries it; if that install left the lockfile modified, the run names the local changes, and `git -C <checkout> checkout -- .` clears them.
 Restart the agent afterwards so the servers reload.
+
+## After the report
+
+The follow-up [`SKILL.md` → After the report](SKILL.md#after-the-report) names for a comdev checkout:
+
+- comdev MCP checkout behind `origin/main` → run the printed `git pull --ff-only` + `npm install`; no manifest bump or cooldown (these track `main` by design).
+  If the checkout is on the wrong branch or installed from a non-`apache/comdev` remote, re-install per [`tools/ponymail/tool.md`](../../../../tools/ponymail/tool.md#keeping-the-checkout-current) / [`tools/apache-projects/tool.md`](../../../../tools/apache-projects/tool.md#keeping-the-checkout-current).

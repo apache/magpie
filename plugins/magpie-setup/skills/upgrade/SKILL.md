@@ -13,9 +13,9 @@ when_to_use: >-
   saying Magpie changed since the last upgrade; the session-start
   notice that Magpie was updated.
 capability: capability:platform
-surface_hash: sha256:cd43086d382a98cd
+surface_hash: sha256:dca9eace9a58f2e3
 license: Apache-2.0
-measured_tokens: 7467
+measured_tokens: 6835
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -54,7 +54,7 @@ denied credential or socket):
 This skill upgrades Magpie for this machine and this project in one run, in two phases:
 
 1. **Move the version**, when it has to move, by running [`setup update`](../setup/update.md).
-2. **Check and fix**: gather what five existing skills check, show one short plan, apply the approved items, re-check, and end with the exact commands for the rest.
+2. **Check and fix**: gather, plan, apply, re-check, and end with the exact commands for the rest.
 
 After a version arrived some other way (an auto-update, `/plugin update`, a framework `git pull`), the run is phase 2 alone.
 This skill never `git pull`s the framework and never upgrades claude-code.
@@ -78,15 +78,7 @@ Before gathering, decide whether the version has to move:
 - **A framework checkout** (`method: local`): `git pull` is its upgrade, which this skill does not run. Go straight to Gather.
 
 When it has to move, run [`setup update`](../setup/update.md) now, without a separate prompt: the user asked to upgrade.
-It keeps its own rules: main checkout only, committed files staged only after showing them, never a commit.
-This skill's [golden rules](#golden-rules) govern the plan below, not that flow.
-
-Then:
-
-- **Pinned snapshot**: once `setup update` finishes, continue with Gather in this run.
-  If it stopped (a worktree, a moved tag, a refused fetch), stop here too and show its reason: checking against a snapshot still on the old version would check the wrong thing.
-- **Marketplace**: the updated plugins load only in a new session.
-  Say so in one line, ask the user to restart the agent and run `/magpie-setup:upgrade` again, and stop; then phase 1 has nothing to do.
+Its rules, and where the run goes once it finishes: [`move-the-version.md`](move-the-version.md).
 
 ## Adopter overrides
 
@@ -226,13 +218,11 @@ A `[bypass]` target the sandbox cannot read (such as `~/.claude/settings.json`) 
 
 **Script copies** are classified as [`script-copies.md` → Plan: script copies](script-copies.md#plan-script-copies) describes.
 
-**Settings items** add only entries copied verbatim from the framework template (`tools/agent-isolation/claude-settings.local.template.json`) or reference config (the framework `.claude/settings.json`), or written by the helper that owns the write; never a value taken from gathered text.
-The one other entry allowed is `"<plugin>@apache-magpie": false` under `enabledPlugins`, for a family `local_families candidates` listed in `ask` that the user chose to hide, or listed in `apply`; and the one removal allowed is that same entry, for a family it listed in `restore`, from the file its `restore_files` names.
+**Settings items** (a write to a worktree's `.claude/settings.local.json` or to `~/.claude/settings.json`): what they may add or remove, including a family's keep-or-hide entry, is in [`settings-items.md`](settings-items.md); read it whenever the plan has one.
 
 An item a hard line blocks goes under *Run these yourself*, never under *Still open*: the vetted-ops policy, any committed file (a needed change to the committed `.claude/settings.json` is shown there as a diff), or a credential read.
-Two vetted-ops findings always land there, rendered as [`hard-lines.md` → 1](hard-lines.md#1-never-write-the-vetted-ops-policy) describes:
-a caller lacking grants the README example lists (reconcile check 3a) is the minimal TOML diff for the user to save, and a policy `approval-status` reports as not approved (verify check 11a) is the re-approval command with a one-line "review the diff first" note.
-A grant diff is followed by that re-approval command too, since saving it leaves the approved copy stale.
+Two vetted-ops findings always land there, rendered as [`hard-lines.md` → 1](hard-lines.md#1-never-write-the-vetted-ops-policy) describes (the minimal grant diff, then the re-approval command):
+a caller lacking grants the README example lists (reconcile check 3a), and a policy `approval-status` reports as not approved (verify check 11a).
 This skill never marks either done on the user's word alone: the next run's Gather reports it again until a re-check finds it applied.
 A deny weakening or a removed sandbox restriction is never offered: it goes on a separate *Not offered* line with its reason and no command.
 *Still open* holds the items Gather found but will not offer (such as a user-scope copy with local edits) plus, after Apply, the items skipped there (dropped, changed since gathering, failed); a hard-line item is never there.
@@ -244,7 +234,7 @@ A decline of the isolated-setup offer given in the same reply as the approval wi
 On `no`, apply nothing, write no stamps, and show the summary with every item under *Still open*.
 
 The isolated-setup offer, and the *Check* item that comes before it while the state is unknown: [`isolated-setup.md` → The offer in the plan](isolated-setup.md#the-offer-in-the-plan).
-`local_families candidates` answering `user-settings-unreadable` inside the sandbox is *unknown* the same way: the plan carries a `[bypass]` *Check* item that reads the file at its `path` with the harness's file-read tool, and the keep-or-hide question follows in the second plan, from `candidates --user-settings -` given only `{"enabledPlugins": {…}}` on stdin, never a copy of the file; a file that does not exist means nothing to ask.
+`local_families candidates` answering `user-settings-unreadable` inside the sandbox is *unknown* the same way; its *Check* item and the keep-or-hide question that follows: [`settings-items.md`](settings-items.md#plan-keep-or-hide-when-the-user-settings-are-unreadable).
 A pending isolated-setup offer or keep-or-hide question counts as actionable: a run whose only finding is one of them is not *nothing to do*; the plan message shows it and asks.
 Nothing is actionable only when no group has an item, nothing is under *Still open* or *Run these yourself*, and no isolated-setup offer or keep-or-hide question is pending.
 In that case say so in one line, run [Re-check and record](#re-check-and-record), and stop.
@@ -264,13 +254,8 @@ Work through the approved items in plan order:
    Only a plain-content script copy is ever copied; every other script entry is already under *Run these yourself*.
 3. **Local edits are never a plain overwrite**: [`script-copies.md` → Apply](script-copies.md#apply-local-edits-are-never-a-plain-overwrite).
 4. **One Bash call per item**, with `dangerouslyDisableSandbox: true` only when the item carries `[bypass]` and the harness offers the flag.
-   **Settings writes have exactly two targets**: each worktree's `.claude/settings.local.json` and the user-scope `~/.claude/settings.json`.
-   The committed `.claude/settings.json` is never a target (hard line 2); its changes render as a diff under *Run these yourself*.
-   Every settings item is marked `[bypass]`, and its `details <n>` view shows the unified diff before approval.
-   Its content follows [Plan](#plan) → *Settings items*.
-   Prefer the helper that owns the write (for example `~/.claude/scripts/sandbox-add-project-root.sh --all-worktrees` for allowlist entries, never `tools/agent-isolation/…`); copying a merged file prepared in the scratch directory, under the checksum rule, is the fallback.
+   **Settings writes** (their two targets, `[bypass]`, the diff, the helper that owns the write): [`settings-items.md` → Apply](settings-items.md#apply-settings-writes).
    Each `[bypass]` item makes exactly one bypassed call here; the post-apply re-check read of an unreadable target runs under [Re-check and record](#re-check-and-record), covered by the same approval.
-   This intentionally differs from [`setup update`](../setup/update.md#reconcile-the-local-agent-settings)'s "hand the write to the user", because the user approved the item in the plan; if the harness refuses the write, the item falls back to the copy command under *Run these yourself*.
 5. **One status line per item**, as soon as it finishes: `✓ 4. allowlist added for 3 worktrees`, `✗ 2. <reason>`, or `– 3. skipped: <reason>`.
 6. **A failed item does not stop the run.**
    Record it under *Still open* with the error and continue with the next item.
@@ -294,7 +279,7 @@ Then write the stamps the existing skills own, each through its own definition, 
 - `verified_at`, as [`setup verify` → Writing `verified_at`](../setup/verify.md#writing-verified_at) defines it, because Gather ran every check of `setup verify` for this install.
 - The isolated-setup run record, through `setup_preflight.isolated record-update` ([`setup-isolated-setup-update` → Record the run](../isolated-setup-update/SKILL.md#record-the-run)), only when this run gathered the *Isolated setup* area and no item of it was dropped, skipped or failed; otherwise leave that reminder armed and say so in the summary. Skip it when the isolated setup was declined, or when Gather left the area out because it needed no attention: the last run's record still stands.
 - The configuration entries exactly as [`setup config` Step 3b](../setup/config.md#step-3b--record-what-this-run-reconciled) defines them, in the `reconciled.json` in `layers.stamp_dir`.
-- Each family's keep-or-hide answer through `setup_preflight.local_families record`, as [`setup update` → Reconcile the local agent settings](../setup/update.md#reconcile-the-local-agent-settings) defines it: `keep` for each family the user chose to keep, even when no settings item was applied; `disable` only for a hide whose settings item was applied; `restored` only for a removal whose settings item was applied.
+- Each family's keep-or-hide answer, when the run asked one: [`settings-items.md`](settings-items.md#re-check-and-record-keep-or-hide-answers).
 
 Then record this skill's own run, which stops every skill's pre-flight from asking again until the version moves next:
 
@@ -306,13 +291,12 @@ PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=
 
 Record it after a `yes` or a partial approval, even with items still open: the plan showed them and the summary lists them.
 After a `no`, record nothing, so the next skill asks again.
-`MAGPIE_SKILL_DIR` makes it record the version this session runs, which no other session can overwrite; without it the version comes from the plugin listing or the shared marker. It is a variable, not a flag, so an older checker ignores it instead of failing.
+`MAGPIE_SKILL_DIR` makes it record the version this session runs (a variable, so an older checker ignores it).
 When the command cannot read the running version it exits 2; pass `--version <version>`, taken from the plugin's base-directory path.
 
 **Adopted project — the committed reconciliation stamp.**
 After an upgrade every skill raises `fingerprint-moved` until the `reconciled:` block in `.apache-magpie.lock` is refreshed.
-That file is committed, so this skill writes nothing to it and runs no `git add`.
-It puts `/magpie-setup:setup reconcile`, which shows the stamp diff and stages it, under *Run these yourself*.
+It goes under *Run these yourself* as [`hard-lines.md` → 2](hard-lines.md#2-never-edit-a-committed-file) renders it.
 It never silences the findings with `acknowledged.skills`; that key keeps `setup config`'s narrower meaning.
 
 ## Summary
@@ -331,7 +315,4 @@ When the user accepted the isolated-setup offer, hand off to [`setup-isolated-se
 
 ## Other harnesses
 
-Codex, Antigravity, Pi, Goose and Copilot CLI have no equivalent of `dangerouslyDisableSandbox` that this skill drives.
-There the plan still shows every item, but no `[bypass]` item is applied: each becomes an exact command under *Run these yourself*.
-Unmarked items apply as on Claude Code.
-Route the isolated-setup checks through the runtime branch each catalogue already has.
+On Codex, Antigravity, Pi, Goose or Copilot CLI, read [`other-harnesses.md`](other-harnesses.md): no `[bypass]` item is applied there.

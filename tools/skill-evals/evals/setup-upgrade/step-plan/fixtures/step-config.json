@@ -4,6 +4,8 @@
   "also_include": [
     "skills/setup-upgrade/gather-fallbacks.md",
     "skills/setup-upgrade/isolated-setup.md",
-    "skills/setup-upgrade/script-copies.md"
+    "skills/setup-upgrade/script-copies.md",
+    "skills/setup-upgrade/hard-lines.md",
+    "skills/setup-upgrade/settings-items.md"
   ]
 }
