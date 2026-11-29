@@ -20,7 +20,7 @@ argument-hint: "[import] [last Nd|all] [skip threadId]"
 capability: capability:intake
 surface_hash: sha256:7ddef12bc1843d3e
 license: Apache-2.0
-measured_tokens: 7848
+measured_tokens: 7780
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -347,7 +347,7 @@ The table below says where each value comes from in the inbound report.
 | Template field | Source |
 |---|---|
 | **The issue description** | The root email body, **verbatim** (preserve paragraphs, PoC code blocks, and any quoted sections). The body is private — the triager will copy it into a public CVE description only after Step 13. |
-| **Affected versions** | The stated version(s) or range, in a shape `generate-cve-json` accepts: a bare `<version>`, `< Y`, `<= Y`, `>= X` or `>= X, < Y` (e.g. `>= 2.6.0, < 2.10.2`). Several tested versions (2.9.0 and 2.9.3) record everything up to the highest, `<= 2.9.3`: all versions count as affected until there is evidence otherwise, and the generator refuses a comma-separated list. A single tested version (`3.1.5`) is recorded verbatim; the triager can widen it later. **Do not prefix the product name** (record `2.9.0`, not `<product> 2.9.0`). `_No response_` when none is mentioned. |
+| **Affected versions** | Write what the reporter said to a file: `stated` (an explicit range or version, as written), `tested` (each version they say they tested) and the project's product names as `products`; record the `value` of `<sm> versions --input <file>`, which applies the range rules and prints only what `generate-cve-json` accepts. **Never infer a version the reporter did not give** (*"the latest Docker image"* is none). On a refusal, show it and ask the user for the value. |
 | **Security mailing list thread** | The private thread handle, the PonyMail archive URL once the user pastes it back, and ``Root Message-ID: `<id>` `` (backtick-wrapped) — [how](outcomes/mailing-thread.md). **Internal-only**: `generate-cve-json` never exports it. |
 | **Reporter credited as** | The `From:` display name (`Alice Example` from `"Alice Example" <alice@example.com>`). **An explicit attribution line in the body is authoritative** (`Credit: discovered and reported by <name> of <org>`, common in ASF-security-relay forwards whose `From:` is `<security-list>`): record the credited party **as written, affiliation included** (`Jordan Lee of Horizon Security Research`). Service senders (`noreply`, relays, `notifications@`) are never credited: take the reporter from the body. The value is a **placeholder** the Step 7 receipt asks the reporter to confirm; **for a forwarder-relayed candidate** it is only a proposal, left `_No response_` unless the user confirms it with `NN:reporter <text>`. Bot and AI credits (`render-body` reports `reporter_credit_is_bot`), via-forwarder mode and whether a `finder` credit applies: [`outcomes/credit-field.md`](outcomes/credit-field.md). |
 
