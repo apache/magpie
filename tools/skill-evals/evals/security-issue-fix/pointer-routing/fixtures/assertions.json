@@ -9,6 +9,11 @@
     "field": "files_to_open",
     "pattern": "pr-open-fallback\\.md"
   },
+  "has_implementation_plan": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "implementation-plan\\.md"
+  },
   "has_no_split_file": {
     "type": "regex",
     "field": "files_to_open",

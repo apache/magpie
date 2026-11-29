@@ -8,3 +8,4 @@ Read from [`SKILL.md` Step 1](SKILL.md#step-1--resolve-selector-to-a-concrete-tr
 Where the read runs through vetted-ops (a non-GitHub tracker, per [`tracker-backend.md`](tracker-backend.md)), the queue is
 `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage issue-list-label open "<label>"`
 and the CVE selector `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage issue-search "<CVE-ID>"`.
+A refusal naming the caller is a missing grant: stop and tell the user which one to add, never borrow another skill's caller.
