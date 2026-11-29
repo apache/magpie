@@ -274,6 +274,26 @@ def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
     assert "uv python install 3.14" in done.stderr
 
 
+@pytest.mark.parametrize("start", ["home", "above-home"])
+def test_a_start_in_home_or_above_is_refused(tmp_path: Path, start: str) -> None:
+    # The sandbox can write the directory a session starts in; from home, or a
+    # parent of it, that is every Python under home, ~/.local/bin included.
+    home = tmp_path / "home" / "someone"
+    home.mkdir(parents=True)
+    cwd = home if start == "home" else home.parent
+    done = subprocess.run(
+        ["sh", str(LAUNCHER), "-c", "pass"],
+        cwd=cwd,
+        env={**os.environ, "HOME": str(home)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 2
+    assert "holds your home directory" in done.stderr
+    assert done.stdout == ""
+
+
 def test_the_launcher_needs_no_temporary_file() -> None:
     # sh writes a here-document to a temporary file; where it cannot (inside
     # the sandbox) a here-document loop sees an empty list, and an empty list of

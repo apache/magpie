@@ -145,6 +145,8 @@ def _run(cwd: Path, home: Path, tmp_path: Path, *, launcher: bool = True) -> str
         path = os.pathsep.join(d for d in path.split(os.pathsep) if not (Path(d) / "magpie-python").exists())
     env["PATH"] = f"{bin_dir}{os.pathsep}{path}"
     payload = json.dumps({"cwd": str(cwd), "model": {"display_name": "Opus 5"}})
+    start = tmp_path / "session"
+    start.mkdir(exist_ok=True)
     result = subprocess.run(
         ["bash", str(SCRIPT)],
         input=payload,
@@ -153,8 +155,10 @@ def _run(cwd: Path, home: Path, tmp_path: Path, *, launcher: bool = True) -> str
         env=env,
         # Started from outside the checkout, as the harness does from the
         # session's directory: with HOME moved, a start from inside this repo
-        # would make the launcher see the real home as a checkout.
-        cwd=tmp_path,
+        # would make the launcher see the real home as a checkout. Not from
+        # tmp_path itself either: that holds the fake home, and the launcher
+        # refuses to start in a directory above home.
+        cwd=start,
     )
     assert result.returncode == 0, result.stderr
     return ANSI.sub("", result.stdout)

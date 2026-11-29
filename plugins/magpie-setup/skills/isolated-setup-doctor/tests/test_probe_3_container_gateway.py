@@ -97,9 +97,18 @@ class ProbeThreeContainerGateway(unittest.TestCase):
         env_overrides: dict[str, str] | None = None,
         cwd: Path | None = None,
     ) -> str:
+        # HOME is the temporary tree (operator installs live under it), except
+        # for a probe started in that tree's root: the launcher refuses to
+        # start in home, which a session there could write, so those runs get a
+        # home of their own outside it.
+        home = self.tmp
+        if cwd is not None and Path(cwd).resolve() == self.tmp.resolve():
+            other = tempfile.TemporaryDirectory()
+            self.addCleanup(other.cleanup)
+            home = Path(other.name)
         env = {
             "TMPDIR": str(self.tmp),
-            "HOME": str(self.tmp),
+            "HOME": str(home),
             **(env_overrides or {}),
         }
         return run_probe_script(PROBE, env, bin_dir=self.bin, cwd=cwd).strip()
