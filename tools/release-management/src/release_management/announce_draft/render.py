@@ -29,6 +29,7 @@ from urllib.parse import urlparse
 
 from release_management.product import PRODUCT_NAME, fill_product
 from release_management.shell import dq, w
+from release_management.verify_rc.common import VerifyError, parse_project_stage
 
 NOT_PROMOTED = "planning issue does not carry the promoted label: complete Step 10 (release-promote) first"
 DEFAULT_SUBJECT = "[ANNOUNCE] <product-name> <version> released"
@@ -36,6 +37,23 @@ SITE_SKIP_REASON = (
     "site_repo is not configured in release-management-config.md; no site-bump PR will be opened."
 )
 DESCRIPTION_PLACEHOLDER = "<one-sentence description>"
+INCUBATION_DISCLAIMER_PLACEHOLDER = "<incubation disclaimer>"
+# Keep these phrases aligned with DISCLAIMER_CORE in tools/maven-artifact-verify;
+# duplicating the tiny contract keeps this package independent of that tool.
+INCUBATION_DISCLAIMER_CORE = (
+    "is an effort undergoing incubation at the apache software foundation",
+    "has yet to be fully endorsed by the asf",
+)
+INCUBATION_DISCLAIMER_WARNING = (
+    "the incubation disclaimer is unknown: the draft carries <incubation disclaimer>; replace it "
+    "with the text of the release's DISCLAIMER / DISCLAIMER-WIP file; never invent it; the release "
+    "manager must confirm the disclaimer appears as visible text in the published announcement "
+    "(check where the placeholder sits); the tool only matches text"
+)
+INCUBATION_DISCLAIMER_TEXT_WARNING = (
+    "the body contains the incubation disclaimer wording: the release manager must confirm it appears "
+    "as visible text in the published announcement; the tool only matches text"
+)
 BACKENDS = ("announce-list", "github-release-notes", "site-post", "discord-channel")
 NON_ASF_BACKEND_UNSET = (
     "release_announce_backend is unset: announce-list is the default for ASF projects only, and this project is "
@@ -100,6 +118,8 @@ class Announce:
     product_name: str = PRODUCT_NAME
     project_name: str = "<Project Name>"
     warnings: list[str] = field(default_factory=list)
+    config: dict[str, Any] = field(default_factory=dict)
+    organization: str = "independent"
 
     @classmethod
     def from_load(
@@ -113,11 +133,28 @@ class Announce:
             )
         product = product_name or PRODUCT_NAME
         project = project_name or (product.removeprefix("Apache ") if product_name else "<Project Name>")
-        return cls(version=str(version), meta=meta, product_name=product, project_name=project)
+        return cls(
+            version=str(version),
+            meta=meta,
+            config=loaded.get("config") or {},
+            organization=str(loaded.get("organization") or "independent"),
+            product_name=product,
+            project_name=project,
+        )
 
     @property
     def backend(self) -> str:
         return str(self.meta.get("release_announce_backend") or "announce-list")
+
+    @property
+    def is_podling(self) -> bool:
+        """Whether this is an ASF project whose config records the incubating stage."""
+        if self.organization.upper() != "ASF":
+            return False
+        try:
+            return parse_project_stage(self.config) == "incubating"
+        except VerifyError as exc:
+            raise RenderError(str(exc)) from None
 
     def sub(self, text: str, extra: dict[str, str] | None = None) -> str:
         """Substitute every spelling of the release placeholders a template may carry."""
@@ -145,6 +182,26 @@ def _skip_line(reason: str) -> str:
     return (
         f"[SKIP-PROMOTE-WAIT: promote-wait gate overridden; the RM\naccepted this with the reason: {reason}.]"
     )
+
+
+def _with_incubation_disclaimer(a: Announce, body: str, *, podling: bool, skip_reason: str | None) -> str:
+    """Require an explicit, RM-supplied disclaimer for ASF podling announcements."""
+    if not podling:
+        return body
+    normalized = " ".join(body.split()).casefold()
+    has_disclaimer = all(phrase in normalized for phrase in INCUBATION_DISCLAIMER_CORE)
+    has_placeholder = INCUBATION_DISCLAIMER_PLACEHOLDER in body
+    if has_disclaimer and not has_placeholder:
+        a.warnings.append(INCUBATION_DISCLAIMER_TEXT_WARNING)
+        return body
+    if not has_placeholder:
+        suffix = f"\n\n{_skip_line(skip_reason)}" if skip_reason else ""
+        if suffix and body.endswith(suffix):
+            body = body[: -len(suffix)] + f"\n\n{INCUBATION_DISCLAIMER_PLACEHOLDER}" + suffix
+        else:
+            body += f"\n\n{INCUBATION_DISCLAIMER_PLACEHOLDER}"
+    a.warnings.append(INCUBATION_DISCLAIMER_WARNING)
+    return body
 
 
 # Any wording of the sender reminder names a bare `@apache.org` (an address,
@@ -267,6 +324,7 @@ def step2(
     backend = a.backend
     if backend not in BACKENDS:
         raise RenderError(f"unknown release_announce_backend {backend!r}")
+    podling = a.is_podling
     subject = a.sub(str(a.meta.get("subject_template") or DEFAULT_SUBJECT))
     download = a.given(download_page, "<download_page_url>", "the Download Page URL")
     if is_dist_url(download):
@@ -336,6 +394,7 @@ def step2(
         )
     else:
         body = _discord(a, download=download, changelog=changelog, description=desc, skip_reason=skip_reason)
+    body = _with_incubation_disclaimer(a, body, podling=podling, skip_reason=skip_reason)
     return {
         "subject": subject,
         "body": body,

@@ -90,7 +90,8 @@ code lands.
   (`mode: Drafting`) drafts
   the `[ANNOUNCE]` body and proposes the site-bump PR for a promoted
   release (Step 11), enforcing the one-hour promote-wait gate,
-  `@apache.org` address reminder, Download Page link constraint, and
+  `@apache.org` address reminder, Download Page link constraint,
+  incubation-disclaimer check for ASF podlings (placeholder and/or warning), and
   no-send / no-auto-merge boundaries; `release-verify-rc` (`mode: Triage`)
   runs read-only RC pre-flight (signatures, checksums, RAT headers,
   NOTICE/LICENSE, prohibited binaries, published-JVM-artefact
