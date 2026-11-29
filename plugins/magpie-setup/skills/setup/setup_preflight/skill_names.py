@@ -79,6 +79,7 @@ FRONTMATTER_TO_OVERRIDE: dict[str, str] = {
     "pre-first-pr-check": "pre-first-pr-check",
     "pre-release-sweep": "pre-release-sweep",
     "prepare": "release-prepare",
+    "prepare-for-agents": "prepare-for-agents",
     "privacy-llm": "setup-privacy-llm",
     "promote": "release-promote",
     "rc-cut": "release-rc-cut",
