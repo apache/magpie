@@ -40,4 +40,4 @@ Recommend a family only on a signal the inventory or the forge shows; name the s
 
 A table with one row per recommended family: the signal, who runs it, the destination, and for a personal install the exact command for the maintainer's agent (from [`docs/setup/marketplace.md`](../../../../docs/setup/marketplace.md)).
 A family with no signal is not listed, so the table stays short.
-On update, compare with what `setup status` shows installed, and list only the additions and the families whose signal has gone.
+On update, compare with what the `setup-status` skill shows installed, and list only the additions and the families whose signal has gone.

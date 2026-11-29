@@ -17,7 +17,8 @@ Every other instruction file the inventory lists (`CLAUDE.md`, `GEMINI.md`, `.gi
 
 A rule that exists only in a harness file moves into `AGENTS.md` first, byte for byte, before the file becomes a link.
 Where two files state the same rule differently, show both to the maintainer and let them pick the wording; never merge by paraphrase.
-Prove nothing was lost with `optimize-agents-md`'s [`rule_inventory.py`](../optimize-agents-md/scripts/rule_inventory.py), the old harness files as `--before`, the new `AGENTS.md` as `--after`.
+Prove nothing was lost with `optimize-agents-md`'s [`rule_inventory.py`](../optimize-agents-md/scripts/rule_inventory.py), once per old harness file: `--before <base>:<old-file> --after AGENTS.md`.
+Always read the old file from the base revision: once it is a link to `AGENTS.md`, its working-tree path reads `AGENTS.md` itself, and the check passes without proving anything.
 
 ## Drafting a new AGENTS.md
 

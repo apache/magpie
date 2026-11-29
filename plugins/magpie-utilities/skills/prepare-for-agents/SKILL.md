@@ -16,7 +16,7 @@ capability:
   - capability:platform
 surface_hash: sha256:08c29fc34b82511f
 license: Apache-2.0
-measured_tokens: 5283
+measured_tokens: 5382
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -191,6 +191,7 @@ It runs no repository code and never reads through a symlink that leaves the roo
 
 Render the checks as one table: check, status, evidence, the phase that addresses it.
 Then list the phases below that have work, each with what it would change and which existing skill does the work.
+A phase has work when one of its checks is `missing` or `improve`; `families` always has work.
 
 | Phase | Checks it answers | Detail |
 |---|---|---|
@@ -198,10 +199,10 @@ Then list the phases below that have work, each with what it would change and wh
 | `families` | always offered; on update it lists only the changes | [`families.md`](families.md) |
 | `instructions` | `agents-md`, `instructions-single-source` | [`instructions.md`](instructions.md) |
 | `skills` | `own-skills-budget`, `skills-single-source`, `own-skill-evals`, and gaps found in Step 5 | Step 5 |
-| `harness` | `local-hooks`, harness config, skill-directory layout | [`harness-and-docs.md`](harness-and-docs.md#harness) |
+| `harness` | `local-hooks`, `links-inside-repo`, harness config, skill-directory layout | [`harness-and-docs.md`](harness-and-docs.md#harness) |
 | `docs` | `contributing`, `ai-policy`, `pr-disclosure`, `commit-attribution`, `codeowners`, `security-policy` | [`harness-and-docs.md`](harness-and-docs.md#contributor-docs) |
 
-On update, an `ok` row still earns a quality pass in its phase (an `AGENTS.md` that exists may still be stale or wordy); say so in the plan rather than skipping it silently.
+On update, name the phases whose checks are all `ok` in one line under the plan, as available for a quality pass (an `AGENTS.md` that exists may still be stale or wordy); they run only when the maintainer adds them.
 The maintainer picks the phases and their order. Read-only up to here; with `dry-run`, stop.
 
 ## Step 2 — Phase `adopt`
@@ -209,7 +210,7 @@ The maintainer picks the phases and their order. Read-only up to here; with `dry
 - **Framework checkout** (`magpie.framework_checkout`): skip, it adopts itself.
 - **Not adopted**: say what adoption commits for every contributor and that installing Magpie for oneself needs none of it ([`docs/setup/team-adoption.md`](../../../../docs/setup/team-adoption.md)).
   On the maintainer's explicit yes, hand off to `setup adopt` and let it run its own steps; then `setup config` for the maintainer's personal layer.
-- **Adopted**: run `setup status`, then `setup verify`; on drift propose `setup-upgrade`.
+- **Adopted**: run the `setup-status` skill, then `setup verify`; on drift propose `setup-upgrade`.
   A missing `project.md` goes to `setup config` or `setup adopt`, whichever wrote the rest.
 
 ## Step 3 — Phase `families`
@@ -229,6 +230,7 @@ For the project's own skills (the inventory's `own_skills`):
 1. **Over budget** → `optimize-skill` on each, one skill per commit.
 2. **Diverged copies** in several harness directories → `skill-reconciler` on each pair, then one copy in `.agents/skills/` with relay symlinks, the layout [`setup`'s agent registry](../../../magpie-setup/skills/setup/agents.md) uses.
    **Identical copies** go straight to the relay layout.
+   The inventory compares every file of each copy, and names copies by the real directory they resolve to: replace an entry only at that real path, and never through a directory the inventory reports as `alias_of` another, which would delete the copy it points at.
 3. **Overlap with a Magpie skill** → `setup delegate`, so Magpie's gates wrap the project's skill instead of two skills competing for one trigger.
 4. **No evals** → propose a suite per skill under `.apache-magpie-overrides/evals/` ([`tools/skill-evals/`](../../../../tools/skill-evals/README.md)).
 

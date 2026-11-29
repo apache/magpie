@@ -12,6 +12,8 @@ What the agents themselves load and run in this repository.
 
 - **Skill directories.** Project skills live once, in `.agents/skills/`, with relay symlinks from `.claude/skills/`, `.github/skills/` and the other harness directories, as [`setup`'s agent registry](../../../magpie-setup/skills/setup/agents.md) does for Magpie's own.
   A real copy in a second directory drifts; Step 5 handles it.
+- **Links that leave the repository** (`links-inside-repo`).
+  A broken link, or one pointing outside the checkout, works only on the machine that made it and was not inventoried; propose replacing it with a relative link inside the repository, or removing it.
 - **Committed settings** (`.claude/settings.json` and the like).
   Allow the read-only and test commands contributors run all the time, so they are not prompted for each one.
   Flag any broad allow (`Bash(*)`, a whole interpreter, network tools) and any `defaultMode` that skips confirmation.
