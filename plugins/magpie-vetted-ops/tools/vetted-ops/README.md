@@ -15,6 +15,7 @@
     - [A value the policy does not list](#a-value-the-policy-does-not-list)
     - [Where do the dispatchers start from?](#where-do-the-dispatchers-start-from)
     - [Is the policy approved?](#is-the-policy-approved)
+    - [One resolution, also used by the guard](#one-resolution-also-used-by-the-guard)
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
     - [Searching the upstream repository](#searching-the-upstream-repository)
     - [The Vulnogram CVE-tool operations](#the-vulnogram-cve-tool-operations)
@@ -685,6 +686,14 @@ It prints one JSON object and nothing else: `policy` (the discovered path, or `n
 - It exists on `vetted-op-read` only, which is allowlisted and excluded from the sandbox, so the check never prompts.
 
 When `approved` is `false`, the user reviews the policy and approves it again in their own terminal, with the command under [Configuration](#configuration).
+
+### One resolution, also used by the guard
+
+Which policy a command acts on, and which repository its `[repos] upstream` names, is decided in exactly one place:
+[`policy_source.py`](src/vetted_ops/policy_source.py).
+The CLI and batch dispatcher share the same discovery and checkout checks. The resolver also ships with the guard so it can use those rules to identify the label write's upstream.
+The guard cannot import this package (it runs as a single file, with no installed environment), so it carries a generated copy, `tools/agent-guard/src/agent_guard/policy_source.py`; `tools/dev/sync-policy-source.py` writes it, and its pre-commit hook fails when the two differ.
+Nothing in that path executes: the files are read, authorised and parsed, and the dispatcher is never run to ask it.
 
 ### Saving a read instead of printing it
 
