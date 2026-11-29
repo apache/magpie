@@ -221,3 +221,4 @@ uv run --project tools/spec-validator --group dev spec-validate
   capability contract in `tools/tracker/`, so each adapter maps its own
   status codes to the two classes; this spec does not pin the per-adapter
   tables.
+  <!-- gap-closes-when: none (narrative) -->

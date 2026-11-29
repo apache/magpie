@@ -237,7 +237,10 @@ bash tools/spec-loop/tests/test_runner_fixtures.sh
 
 - Cursor, Antigravity CLI, OpenCode, Kiro, Pi, and Goose rely on external policy/config plus
   the OS sandbox for push/PR denial. Claude Code and Grok Build additionally
-  receive per-invocation hard-deny rules from the runner.
+  receive per-invocation hard-deny rules from the runner (`lib.sh`:
+  `--deny "Bash(git push:*)"` / `--deny "Bash(gh:*)"` for Grok Build,
+  `--disallowedTools` for Claude Code; no other harness case passes one).
+  <!-- gap-closes-when: none (narrative) -->
 - The single-flight stop signals only the agent's own pid. Processes the
   agent started and does not stop on `SIGTERM` keep running after the
   runner exits, and a `SPEC_LOOP_AGENT` wrapper that does not `exec` the

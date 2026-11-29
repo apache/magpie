@@ -95,6 +95,16 @@ by swapping the adapter, not the skill.
   Its `jira-bridge` CLI goes through the shared `jira_bridge.rest` client:
   it refuses a non-HTTPS base URL, sends the token only to its confirmed
   host, and does not follow redirects (#1862).
+  Since #2489 the bridge is a stdlib Python CLI run as
+  `uv run --project tools/jira jira-bridge` (the Groovy `bridge.groovy` is
+  gone, and nothing in the framework needs a JVM); it keeps the former
+  subcommands, flags, JSON output and exit codes (`2` usage or
+  configuration, `3` HTTP, network or a refused redirect).
+  The confirmed host is `JIRA_API_HOST` or a `host=` line in the token file;
+  for any other host the token is withheld, reads go out anonymously and
+  writes exit `2`.
+  Its tests drive the CLI against a local mock Jira
+  (`tools/jira/tests/_mock_jira.py`) instead of skipping without `groovy`.
 - `tools/security-tracker/` — Markdown contract spec for
   `contract:security-tracker`: the operations the `security-*` skills perform
   on `<tracker>` (view, list, labels, field get/set, create, edit, comment,
@@ -409,9 +419,12 @@ by swapping the adapter, not the skill.
   (#1977).
   The subject is decoded and unfolded, each RFC 2047 encoded word with its
   own charset (so Shift_JIS or EUC-JP half-width katakana decode), keeping
-  the raw text when a charset is unknown and a raw 8-bit subject as it is,
+  the raw text when a charset is unknown,
   so a folded subject no longer breaks `create_draft` (#2349); `maildir`'s
   archive reader decodes `Subject` and `From` the same way (#2366).
+  A header carrying raw 8-bit bytes (RFC 6532) is decoded as UTF-8, or its
+  declared charset, rather than becoming U+FFFD per byte; bytes that are not
+  valid UTF-8 still become U+FFFD (#2461).
   `tools/mail-source/mailman3/` is a doc-only, read-only backend over
   Hyperkitty's JSON API (`list_recent_threads`, `read_thread`,
   `thread_url`); it has no drafts or sent view, so it pairs with a drafting
