@@ -10,6 +10,8 @@ Each rule below comes from the sweep that brought 19 of Magpie's 25 over-budget 
 
 - One git worktree per agent, created from the latest upstream default branch.
   A fresh worktree can start at a stale fork `main`: check its base and rebase before the first edit.
+- In a sandboxed session, rebase and switch through the vetted git operations (in the Magpie repository `vetted-op-git git-rebase`, `git-cherry-pick`, `git-switch-create`), never a plain `git rebase`, `git merge` or `git switch`.
+  The sandbox keeps the harness files (`.claude/` skills and settings, the vetted-ops policy) read-only, so a plain one fails half-way whenever the new base changes one: git rewrites the other files, then stops with the branch and index still on the old commit.
 - Never two agents, or an agent and the coordinator, in one checkout.
   Another session may be working in the main checkout with staged files, and a `git switch` there carries them onto the wrong branch.
 - Never a bare `git stash`: the stash stack is shared by every worktree and session.
