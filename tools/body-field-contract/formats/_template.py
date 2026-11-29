@@ -16,8 +16,6 @@ layout shares and against the adapter's own fixtures
 enabled.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field

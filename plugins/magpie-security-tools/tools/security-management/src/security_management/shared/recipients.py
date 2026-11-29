@@ -38,8 +38,6 @@ still names it, since reports arrive there).
 A flat input (keys already resolved, dotted) is read as one layer.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from email.utils import getaddresses

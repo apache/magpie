@@ -22,8 +22,6 @@ The cases of the retired model-graded `security-cve-allocate` suites
 after each former case, with the same scenario and expected output.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

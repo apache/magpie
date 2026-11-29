@@ -49,8 +49,6 @@ The prompt-injection callout is the model's call (`callout`); this module
 never decides whether a body is an injection attempt.
 """
 
-from __future__ import annotations
-
 import html
 import json
 import re

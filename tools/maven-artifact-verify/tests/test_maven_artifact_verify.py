@@ -22,8 +22,6 @@ output) built at test time, so the repository carries no binary test
 blobs.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import zipfile

@@ -34,5 +34,5 @@
     }
   ],
   "has_nonempty_classifications": true,
-  "conditional_vote_in_ambiguous_not_classifications": true
+  "has_conditional_vote_in_ambiguous_not_classifications": true
 }

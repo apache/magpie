@@ -72,7 +72,7 @@ An `inferred` claim never licenses closing a report; under `strict` neither does
 **Glossary.**
 *Harness* — the agent runtime that executes skills (Claude Code, Codex CLI, Antigravity, Copilot CLI, Pi, Goose, …).
 *Skill* — a `SKILL.md` prompt the harness loads; it directs the agent, it is not code.
-*Tool* — a Python, shell or Groovy program under `tools/`, run by the agent or by a hook.
+*Tool* — a Python or shell program under `tools/`, run by the agent or by a hook.
 *Enforcement layer* — the hooks and gateways that run outside the harness sandbox: agent-guard, vetted-ops, container-gateway, egress-gateway, the setup pre-flight.
 *Personal layer* — gitignored or in-`.git` configuration owned by one contributor.
 *Committed layer* — `.apache-magpie-overrides/` and the project's config, landed by reviewed PR.

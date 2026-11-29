@@ -16,8 +16,6 @@
 # under the License.
 """The Vulnogram CVE-tool operations: fixed argv, stdin record, scrubbed env."""
 
-from __future__ import annotations
-
 import json
 import os
 import re

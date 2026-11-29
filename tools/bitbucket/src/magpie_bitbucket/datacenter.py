@@ -17,8 +17,6 @@
 
 """Bitbucket Data Center API operations."""
 
-from __future__ import annotations
-
 import json
 from typing import Any
 from urllib.parse import urlencode

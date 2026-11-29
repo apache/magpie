@@ -29,8 +29,6 @@ so either could drift. These tests read the checklist itself:
   does not credit the softened phrasing on its own.
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 

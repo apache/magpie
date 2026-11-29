@@ -26,8 +26,6 @@ Read-only. It opens the Maildir without creating it and never changes,
 moves, or flags a message.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import mailbox

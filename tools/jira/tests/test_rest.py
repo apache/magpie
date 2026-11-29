@@ -2,8 +2,7 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """jira_bridge.rest: the read-only REST client, against recorded responses. No network."""
 
-from __future__ import annotations
-
+from typing import override
 import io
 import json
 import threading
@@ -11,6 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from email.message import Message
+from types import TracebackType
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -196,7 +196,8 @@ def test_a_redirect_never_forwards_the_token():
             self.end_headers()
             self.wfile.write(b"{}")
 
-        def log_message(self, *a):
+        @override
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     target = HTTPServer(("127.0.0.1", 0), Target)
@@ -210,7 +211,8 @@ def test_a_redirect_never_forwards_the_token():
             )
             self.end_headers()
 
-        def log_message(self, *a):
+        @override
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     origin = HTTPServer(("127.0.0.1", 0), Origin)
@@ -239,11 +241,18 @@ def test_a_redirect_never_forwards_the_token():
 class _Resp(io.BytesIO):
     status = 200
 
+    @override
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
-        return False
+    @override
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        return None
 
 
 def _capture():

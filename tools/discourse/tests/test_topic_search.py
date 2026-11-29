@@ -18,8 +18,6 @@
 
 """Exercise full-text search through the CLI with an offline Discourse transport."""
 
-from __future__ import annotations
-
 import io
 import json
 import urllib.error

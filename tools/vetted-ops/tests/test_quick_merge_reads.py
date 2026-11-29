@@ -17,8 +17,6 @@
 # under the License.
 """The pr-management-merge-candidates reads."""
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 

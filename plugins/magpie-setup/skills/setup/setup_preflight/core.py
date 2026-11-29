@@ -44,8 +44,6 @@ true; the wording, the proposals and the prohibitions stay in the skill's
 `preflight-detail.md`, which the agent reads only when a finding says to.
 """
 
-from __future__ import annotations
-
 import json
 import time
 from dataclasses import asdict, dataclass, field
@@ -243,7 +241,7 @@ def legacy_layout_findings(root: Path) -> list[Finding]:
             if exclude is not None and exclude.is_file()
             else []
         )
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         exclude_lines = []
     return [
         Finding(
@@ -314,7 +312,7 @@ def _merged_personal_map(root: Path, *keys: str) -> dict[str, str]:
             continue
         try:
             node: object = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             continue
         for key in keys:
             node = node.get(key) if isinstance(node, dict) else None
@@ -342,7 +340,7 @@ def _layer_configured(layer: Path) -> bool:
         return True
     try:
         stamp = json.loads((layer / STAMP_NAME).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return True
     return not (isinstance(stamp, dict) and set(stamp) <= {"welcome"})
 
@@ -452,7 +450,7 @@ def family_not_adopted_findings(root: Path, skill: str, harness: str | None) -> 
 
     try:
         plugin = local_families.hint_due(root, welcome.family_of(skill), harness)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         # An optional hint must not hide the actual setup findings.
         return []
     if plugin is None:

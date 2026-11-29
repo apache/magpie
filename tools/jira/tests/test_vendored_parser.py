@@ -2,8 +2,6 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """The vendored body-field parser stays identical to tools/github-body-field's."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest

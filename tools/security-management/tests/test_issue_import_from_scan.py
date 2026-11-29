@@ -20,8 +20,6 @@ The `step-c-bucket` suite stays a model eval (bucketing is judgement); its
 `creates_tracker` rule — Golden rule 3 — is pinned here for every bucket.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

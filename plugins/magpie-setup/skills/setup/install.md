@@ -442,7 +442,7 @@ Tell the user, in this order:
 
    **Apache Incubator skills, for an ASF project.** When the project
    declares `organization: ASF` — ask the pre-flight package,
-   `PYTHONPATH=<trusted-installed-setup-package-parent> python3 -P -m setup_preflight.organization_network --project-root . --is-asf`,
+   `PYTHONPATH=<trusted-installed-setup-package-parent> magpie-python -P -m setup_preflight.organization_network --project-root . --is-asf`,
    with `PYTHONPATH` the installed pre-flight checker's parent directory,
    as every other pre-flight call here; it prints `true` only for a real
    declaration (never for the template's examples or a `TODO` value) — also offer the Incubator's own
@@ -2181,7 +2181,7 @@ Four passes, in this order:
 
      ```json
      { "matcher": "Bash", "hooks": [ { "type": "command",
-       "command": "python3 \"$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src/agent_guard/__init__.py\"",
+       "command": "PYTHONPATH=\"$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src\" magpie-python -m agent_guard",
        "timeout": 30 } ] }
      ```
 
@@ -2255,9 +2255,9 @@ Four passes, in this order:
    `<repo-root>/.grok/hooks/magpie-agent-guard.json`.
    Create `.grok/hooks/` when absent, but never treat that directory as Magpie-owned and never modify or remove unrelated files already present there.
    Derive the adopter hook from the framework's committed `plugins/magpie-setup/templates/grok-agent-guard-hook.json`.
-   Preserve its event, `Bash` matcher, handler type, timeout, and `--grok` invocation.
-   For a pinned snapshot, change only the executable path to
-   `$GROK_WORKSPACE_ROOT/.apache-magpie/tools/agent-guard/src/agent_guard/__init__.py`.
+   Preserve its event, `Bash` matcher, handler type, timeout, its fail-closed launcher check, and the `magpie-python -m agent_guard --grok` start.
+   For a pinned snapshot, change only the two framework paths, from `$GROK_WORKSPACE_ROOT/` to `$GROK_WORKSPACE_ROOT/.apache-magpie/`:
+   the `PYTHONPATH` of the engine (`tools/agent-guard/src`) and the launcher copy its missing-launcher message compares against (`plugins/magpie-setup/bin/magpie-python`).
 
    If that exact hook file already exists and differs, surface the diff before replacement.
    Do not overwrite hand-edited content silently.

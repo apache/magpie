@@ -358,6 +358,16 @@ trustworthy as it grows.
   repository's gates. Learned house style goes to
   `.apache-magpie-overrides/optimize-skill.md`, which the rewrite pass reads
   first.
+- **Growth past a budget is caught at the change that causes it.** The
+  setup pre-flight's `oversize` finding (end-of-run) lists each `SKILL.md`,
+  `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` the branch grew past its budget
+  against its merge-base, and the agent proposes the matching optimize skill
+  once per file content (`acknowledged.oversize`). The diagnosis can go to the
+  `magpie-utilities` plugin's `optimizer` agent, whose only tools are `Read`,
+  `Grep` and `Glob`: it proposes and never applies.
+  The required `skill-size` pull-request check runs the same measurement
+  on every pull request and fails until the file is trimmed or a maintainer
+  adds the `skill-size-accepted` label.
 - **CI runs the prek hooks in two shapes.** On a pull request the hooks
   see only the PR's own diff (`--from-ref` / `--to-ref`); on a push to
   `main` they run `--all-files`. The lychee link check is exempt from the
@@ -421,12 +431,51 @@ trustworthy as it grows.
   in parallel (`pytest -n auto`), except that its file filter leaves out the
   root `pyproject.toml` and `uv.lock`, so a dev-version bump runs nothing
   locally (#1764).
-  The `ruff`, `ruff-format` and `mypy` workspace hooks match Python and
+  The `ruff`, `ruff-format` and `ty` workspace hooks match Python and
   `pyproject.toml` anywhere under `tools/`, `plugins/` and `ai-tutors/`,
   the scope `workspace-pytest` uses, so a pull request changing Python in a
   plugin or a member-root script no longer skips them;
   `tools/dev/tests/test_workspace_hook_filters.py` runs every member path from
   `git ls-files` through each hook's pattern (#2207).
+- **Members share their static-check settings; ty type-checks the workspace.**
+  Every member's ruff config `extend`s `tools/dev/shared/ruff.toml` (line
+  length, target, rule selection including the `ANN` rules that require
+  every function to be annotated) and keeps only its path-based settings,
+  which ruff would resolve against the base's directory; tests are exempt
+  from `ANN`.
+  The packages require Python 3.14 and the workspace runs on it (root
+  `.python-version`); ruff targets `py314` from the shared base, and ty checks
+  each member against its own `requires-python`.
+  Members whose code a bare `python3` still runs (a hook, a skill step, a
+  settings command, or code those import) keep `>=3.11` and a `py311` ruff
+  target, so no 3.14-only syntax reaches an older interpreter.
+  ty replaces mypy, pinned exactly while it is pre-1.0.
+  It runs on every member unless the member opts out with `skip = ["ty"]`,
+  with ty's default rules plus the unused-ignore, redundant-cast and
+  possibly-unbound rules, warnings failing the run, and `# type: ignore` not
+  honoured, so every suppression is an explicit `# ty: ignore[<rule>]` that
+  the unused-ignore rule checks.
+  Those shared settings live in `tools/dev/shared/ty.toml`, which
+  `run-workspace-check.sh` passes as flags, since `ty check --config-file`
+  would replace a member's own `[tool.ty]` (its path scope) instead of
+  merging with it.
+- **One CI workflow nests prek, the tests and CodeQL.**
+  `ci.yml` owns the pull-request / push triggers and the concurrency group,
+  and calls `pre-commit.yml`, `tests.yml` and `codeql.yml` as reusable
+  workflows (which declare no concurrency of their own: there
+  `github.workflow` is `ci.yml`'s name, so a group would cancel the caller).
+  Their checks are named `<caller job> / <job>`; `.asf.yaml` requires
+  `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+  `codeql.yml` keeps its own weekly schedule, and its `codeql-ok` gate passes
+  only when every selected analysis succeeded or the language selection was
+  confirmed empty.
+- **The `prek-ok` gate gathers three parallel jobs.**
+  `pre-commit.yml` runs the hooks, the workspace type check, and lychee plus
+  the Claude Code mod and floor checks as separate jobs, and its `prek-ok` job
+  passes only when all three succeed.
+  The jobs share one uv cache and one prek hook-env cache, and only the hooks
+  job saves them, after building every hook's environment, so parallel jobs
+  never race to save the same key.
   The pre-PR gate is `prek run --all-files --skip workspace-pytest` then
   `prek run workspace-pytest --from-ref origin/main --to-ref HEAD`
   (`AGENTS.md` § Local setup).

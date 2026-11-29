@@ -23,8 +23,6 @@ The scripted cases of the retired model-graded suites `step-0-preflight`
 and the same assertions.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

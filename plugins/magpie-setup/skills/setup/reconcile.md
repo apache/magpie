@@ -47,7 +47,7 @@ do not treat the absence as a finding.
 
 1. **Gate on nothing-configured.** Check for `.apache-magpie.lock`,
    the personal layer, and `.apache-magpie-overrides/`. The personal
-   layer is wherever `python3 -m setup_preflight.layers` says
+   layer is wherever `magpie-python -m setup_preflight.layers` says
    (`personal_layers`): `.apache-magpie-local/` when adopted — the main
    checkout's too, from a linked worktree — and
    `<git-common-dir>/apache-magpie/` (or a legacy in-tree

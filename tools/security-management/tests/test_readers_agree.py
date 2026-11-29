@@ -24,8 +24,6 @@ altogether (the defence-in-depth case the known-field escapes cover).
 Modules outside this member's dependencies are loaded from the source tree.
 """
 
-from __future__ import annotations
-
 import functools
 import importlib.util
 import re

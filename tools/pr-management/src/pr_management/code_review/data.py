@@ -28,8 +28,6 @@
 * `liveness-<N>.json` / `stack-<N>.json` — the SHA recheck and the stack probe.
 """
 
-from __future__ import annotations
-
 import base64
 import datetime as dt
 import hashlib

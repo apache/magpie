@@ -17,8 +17,6 @@
 # under the License.
 """Tracker operations translated to the local-files and Jira security trackers."""
 
-from __future__ import annotations
-
 import json
 import shutil
 import subprocess

@@ -22,8 +22,6 @@ three glob lists are the fenced blocks under the headings that name them;
 `#` lines and unfilled `<placeholder>` lines are not globs.
 """
 
-from __future__ import annotations
-
 import re
 import shlex
 from dataclasses import dataclass, field

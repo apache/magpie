@@ -17,8 +17,6 @@
 
 """Unit tests for the pure aggregation functions (the stats spec)."""
 
-from __future__ import annotations
-
 from pr_management.stats import dashboard, reference
 
 from .helpers import classify_all, comment, make_ctx, make_pr

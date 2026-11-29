@@ -30,8 +30,6 @@ chose". See the Task 10 round-1 review findings for the threat model
 each function below closes.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import fcntl
@@ -201,7 +199,7 @@ def _core_worktree(git_dir: Path) -> Path | None:
     """The resolved ``core.worktree`` of ``git_dir/config``, or None when unset or unreadable."""
     try:
         lines = (git_dir / "config").read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return None
     section = ""
     value = None
@@ -257,7 +255,7 @@ def _verified_common_dir(resolved_root: Path, common: Path) -> Path:
     if dotgit.is_file():
         try:
             first = dotgit.read_text(encoding="utf-8").splitlines()[0].strip()
-        except (OSError, UnicodeDecodeError, IndexError):
+        except OSError, UnicodeDecodeError, IndexError:
             _refuse(f"cannot read {dotgit}; refusing (pass --run-dir)")
         gitdir = (dotgit.parent / first.removeprefix("gitdir:").strip()).resolve()
         if gitdir == resolved_common:  # a submodule's gitdir is its own common dir
@@ -274,7 +272,7 @@ def _verified_common_dir(resolved_root: Path, common: Path) -> Path:
                 )
             try:
                 back = (gitdir / "gitdir").read_text(encoding="utf-8").strip()
-            except (OSError, UnicodeDecodeError):
+            except OSError, UnicodeDecodeError:
                 _refuse(f"{gitdir}/gitdir is missing or unreadable; refusing (pass --run-dir)")
             back_path = Path(back) if Path(back).is_absolute() else gitdir / back
             if back_path.resolve() != dotgit.resolve():

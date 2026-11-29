@@ -17,8 +17,6 @@
 # under the License.
 """The pr-management-triage reads, and `--save`."""
 
-from __future__ import annotations
-
 import json
 import os
 import re

@@ -77,13 +77,13 @@ so every wired harness enforces an identical rule set from one source of truth:
   adapter. See [Harness-neutral path (any runtime)](#harness-neutral-path-any-runtime).
 
 It is **stdlib-only** and is invoked directly as
-`python3 <path>/agent_guard/__init__.py` (never via `uv run`) so it returns in a
+`PYTHONPATH=<path> magpie-python -m agent_guard` (never via `uv run`) so it returns in a
 few milliseconds for any command that is not a guarded `gh` / `git commit` /
 `git push` or a `uv` / `uvx` dispatcher launch.
 
 ## Prerequisites
 
-- **Runtime:** Python stdlib only — the hook runs as `python3 .../agent_guard/__init__.py` (3.11+), never via `uv`, so it needs no built/installed environment. When that `python3` is older — typically an activated project virtualenv — the engine re-runs itself under the newest `python3.N` (3.11+) on `PATH`, or exits 1 with an actionable message when there is none. The test suite runs under `uv run --directory tools/agent-guard --group dev pytest`.
+- **Runtime:** Python stdlib only — the hook runs as `PYTHONPATH=... magpie-python -m agent_guard`: uv supplies the interpreter only, never a project environment, so nothing is built or installed. When that `python3` is older — typically an activated project virtualenv — the engine re-runs itself under the newest `python3.N` (3.11+) on `PATH`, or exits 1 with an actionable message when there is none. The test suite runs under `uv run --directory tools/agent-guard --group dev pytest`.
 - **CLIs:** `git` and `gh` — the guards shell out (via `ctx.run`) to inspect commits, branch state, and GitHub Actions runs. None otherwise.
 - **Credentials / auth:** None. The guards read local `git` / `gh` state; `gh` must be on `PATH` for the `mark-ready` guard's Actions lookup.
 - **Network:** None in the hot path; the `mark-ready` guard reaches `api.github.com` (via `gh`) when it checks for awaiting-approval Actions runs.
@@ -289,7 +289,7 @@ per-repository copy:
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src/agent_guard/__init__.py\"", "timeout": 30 }
+          { "type": "command", "command": "PYTHONPATH=\"$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src\" magpie-python -m agent_guard", "timeout": 30 }
         ]
       }
     ]
@@ -310,7 +310,7 @@ that path is worktree- and repository-independent by construction. See
 ### Codex
 
 Codex supports native synchronous `PreToolUse` hooks with the canonical `Bash` event and `tool_input.command`.
-Register `python3 <engine-path>/__init__.py --codex` in `.codex/config.toml`, resolving the engine from the git root for source or snapshot installs.
+Register `PYTHONPATH=<engine-src> magpie-python -m agent_guard --codex` in `.codex/config.toml`, resolving `<engine-src>` (`tools/agent-guard/src`) from the git root for source or snapshot installs; this repository's [`.codex/config.toml`](../../.codex/config.toml) is the stock form, failing closed when the launcher is missing.
 The marketplace plugin’s existing Claude-compatible hook also works in Codex without a second registration.
 The explicit adapter emits a native JSON deny on guard hits and no output on ordinary calls, leaving Codex approvals in charge.
 See the [Codex adapter](../../docs/adapters/harnesses/codex.md#deterministic-guard-rules) for wiring, trust review, and verification.
@@ -406,7 +406,7 @@ Register it in the agent configuration's `hooks` field
     "preToolUse": [
       {
         "matcher": "execute_bash",
-        "command": "python3 \"${MAGPIE_AGENT_GUARD:-.claude/hooks/agent-guard.py}\" --kiro"
+        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/bin/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/bin/magpie-python}\" >&2; exit 2; }; magpie-python \"${MAGPIE_AGENT_GUARD:-.claude/hooks/agent-guard.py}\" --kiro"
       }
     ]
   }
@@ -447,7 +447,7 @@ It points at the engine inside the installed Magpie plugin:
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src/agent_guard/__init__.py\" --antigravity",
+            "command": "PYTHONPATH=\"${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src\" magpie-python -m agent_guard --antigravity",
             "timeout": 30
           }
         ]
@@ -488,7 +488,7 @@ Manual registration, with the path replaced by the resolved framework directory:
     "preToolUse": [
       {
         "type": "command",
-        "bash": "python3 \"/absolute/path/to/magpie/tools/agent-guard/src/agent_guard/__init__.py\" --copilot",
+        "bash": "PYTHONPATH=\"/absolute/path/to/magpie/tools/agent-guard/src\" magpie-python -m agent_guard --copilot",
         "timeoutSec": 10
       }
     ]
@@ -563,7 +563,7 @@ a policy block. Shell scripts and wrappers can inspect the exit code before
 proceeding:
 
 ```bash
-reason=$(python3 /path/to/agent-guard.py --check git push origin main)
+reason=$(magpie-python /path/to/agent-guard.py --check git push origin main)
 if [ $? -eq 2 ]; then
   echo "blocked: $reason" >&2
   exit 1
@@ -579,15 +579,15 @@ invocation, making `--exec` suitable as a transparent wrapper:
 ```bash
 # Shell alias in project .envrc / .bashrc. Safe: aliases are invisible to the
 # execvp that --exec uses, so the bare name resolves to the real binary.
-alias git='python3 /path/to/agent-guard.py --exec git'
-alias gh='python3 /path/to/agent-guard.py --exec gh'
+alias git='magpie-python /path/to/agent-guard.py --exec git'
+alias gh='magpie-python /path/to/agent-guard.py --exec gh'
 
 # Wrapper script named 'git' earlier on $PATH than the real one. It MUST exec
 # the real git by ABSOLUTE path — passing the bare name 'git' would make --exec
 # re-resolve it through $PATH, find this wrapper again, and loop. Adjust the
 # path to your real git (`command -v git` with this wrapper off $PATH).
 #!/usr/bin/env bash
-exec python3 "${MAGPIE_AGENT_GUARD:-/path/to/agent-guard.py}" --exec /usr/bin/git "$@"
+exec magpie-python "${MAGPIE_AGENT_GUARD:-/path/to/agent-guard.py}" --exec /usr/bin/git "$@"
 ```
 
 Both modes use the same `dispatch()` core as the Claude Code and OpenCode

@@ -2,8 +2,6 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """contributor-metrics CLI: `fetch` from the code host and tracker, `score` offline."""
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json

@@ -17,8 +17,6 @@
 
 """Tests for ``magpie-vcs probe``: is the project Subversion-hosted, and where."""
 
-from __future__ import annotations
-
 import json
 import os
 import shutil

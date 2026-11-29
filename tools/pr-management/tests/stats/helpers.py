@@ -23,8 +23,6 @@ CLOSED_PRS_QUERY schemas so they can be fed straight through
 ``reference.classify`` and the dashboard aggregations.
 """
 
-from __future__ import annotations
-
 from datetime import UTC, datetime, timedelta
 
 from pr_management.stats import reference

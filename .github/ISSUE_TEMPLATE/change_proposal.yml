@@ -41,7 +41,6 @@ body:
         - Skill (`.claude/skills/<name>/`)
         - Tool / bridge (`tools/<system>/`)
         - Python package (`tools/*/` with `pyproject.toml`)
-        - Groovy reference impl
         - Cross-cutting (RFC, AGENTS.md, sandbox, privacy-LLM)
         - Documentation (`docs/`, `README.md`, `CONTRIBUTING.md`)
         - Project template (`projects/_template/`)

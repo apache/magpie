@@ -31,8 +31,6 @@ A newsfragment is not proposed by default for a security-adjacent fix; one
 carrying security framing is a violation either way.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from typing import Any

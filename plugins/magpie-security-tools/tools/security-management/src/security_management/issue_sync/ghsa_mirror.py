@@ -35,8 +35,6 @@ it was posted is proposed as an edit of the advisory comment. Nothing else on
 the tracker ever leaves it.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any

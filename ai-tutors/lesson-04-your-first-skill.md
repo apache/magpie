@@ -37,7 +37,7 @@ authoring rules, placeholders, and the eval-suite structure. The full source pag
 so the tutor teaches and regenerates from the real text. The lesson wrapper,
 exercise answer keys, and self-check answer keys sit alongside it. If the page
 changes upstream, refresh the embedded copy with
-`python3 ai-tutors/inject-knowledge-base.py lesson-04-your-first-skill.md`.
+`magpie-python ai-tutors/inject-knowledge-base.py lesson-04-your-first-skill.md`.
 
 ---
 
@@ -260,7 +260,7 @@ Apache-2.0 licensed.
 > the repository root, passing the skill's short name (its alias) and its family:
 >
 > ```bash
-> python3 skills/write-skill/scripts/init_skill.py <name> --family <family>
+> magpie-python skills/write-skill/scripts/init_skill.py <name> --family <family>
 > ```
 >
 > This creates `plugins/magpie-<family>/skills/<name>/SKILL.md` with the required settings keys,
@@ -405,11 +405,11 @@ Apache-2.0 licensed.
 >
 > ```bash
 > # assemble the cases, no model call
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 >     tools/skill-evals/evals/<name>/
 >
 > # run and grade with your agent's CLI
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "<agent-command>" \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner --cli "<agent-command>" \
 >     tools/skill-evals/evals/<name>/
 > ```
 >
@@ -427,7 +427,7 @@ Apache-2.0 licensed.
 > uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
 >
 > # Confirm evals still pass (add --cli with your agent's command to grade)
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "<agent-command>" \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner --cli "<agent-command>" \
 >     tools/skill-evals/evals/<name>/
 > ```
 >

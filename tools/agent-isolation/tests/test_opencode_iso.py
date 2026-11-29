@@ -23,8 +23,6 @@ OpenCode mode. Verify the clean-env strip is identical to the Claude path
 *and* that the Claude-only ``--settings`` sandbox injection is not applied.
 """
 
-from __future__ import annotations
-
 import os
 import shutil
 import stat

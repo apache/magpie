@@ -30,8 +30,6 @@ Invariants only, no baseline — an adopter's `opencode.json` is their own, so
 the lint asserts safety properties rather than an exact shape.
 """
 
-from __future__ import annotations
-
 from fnmatch import fnmatch
 from typing import Any
 

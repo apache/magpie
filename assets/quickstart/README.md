@@ -122,8 +122,8 @@ a terminal rather than as markup:
 all:
 
 ```bash
-python3 tools/dev/render-wizard.py           # write
-python3 tools/dev/render-wizard.py --check   # fail on drift
+magpie-python tools/dev/render-wizard.py           # write
+magpie-python tools/dev/render-wizard.py --check   # fail on drift
 ```
 
 `magpie-setup.svg` is one fixed arc — the agent detected, the families picked,

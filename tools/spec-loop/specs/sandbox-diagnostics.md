@@ -323,9 +323,9 @@ missing = anchors - toc
 print("hook anchors missing from catalog:", sorted(missing) or "none")
 sys.exit(1 if missing else 0)
 PY
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
   tools/skill-evals/evals/setup-isolated-setup-doctor/
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
   tools/skill-evals/evals/setup-isolated-setup-verify/
 ```
 

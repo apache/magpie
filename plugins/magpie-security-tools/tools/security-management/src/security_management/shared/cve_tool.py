@@ -27,8 +27,6 @@ spelling the secure setup lets out of the sandbox (with a prompt on every
 call), since `cve-tool` needs the CVE tool's session the sandbox denies.
 """
 
-from __future__ import annotations
-
 import os
 import shlex
 from collections.abc import Mapping

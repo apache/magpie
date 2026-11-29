@@ -18,7 +18,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:48f94e320677084d
 license: Apache-2.0
-measured_tokens: 5813
+measured_tokens: 5812
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -114,11 +114,11 @@ The canonical list lives in
 Walk each in order.
 
 **Run the checker first.** Checks 1 to 6, the static halves of 8 and 19, and 11 are mechanical, and so are the conditions that make 9, 10, 12, 13, 15, 16, 17 and 19 apply; a read-only checker decides them.
-Run it inside the sandbox from the project root, with the `PYTHONPATH` every skill's pre-flight uses:
+Run it in the sandbox from the project root, with every skill's pre-flight `PYTHONPATH`:
 
 ```bash
 PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
-  python3 -P -m setup_preflight.isolated_verify check --project-root .
+  magpie-python -P -m setup_preflight.isolated_verify check --project-root .
 ```
 
 In the framework checkout put `plugins/magpie-setup/skills/setup` on `PYTHONPATH` instead, and on a pinned snapshot `.apache-magpie/tools/setup-preflight/src`.

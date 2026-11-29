@@ -61,7 +61,7 @@ Where "system prompt" goes, by tool:
 Refresh the embedded teaching content with:
 
 ```bash
-python3 ai-tutors/inject-knowledge-base.py
+magpie-python ai-tutors/inject-knowledge-base.py
 ```
 
 The script scans `ai-tutors/lesson-*.md`, finds the same-named lesson under

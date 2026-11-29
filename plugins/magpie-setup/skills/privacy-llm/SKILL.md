@@ -19,7 +19,7 @@ capability:
   - capability:platform
 surface_hash: sha256:49a65c36a0dc49ab
 license: Apache-2.0
-measured_tokens: 2619
+measured_tokens: 2620
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -157,7 +157,7 @@ nothing else* — and let the user correct it.
 
 Then write `privacy-llm.md` from that variant's block, substituting
 the project's real list addresses, into the personal layer — the
-`personal_dir` that `python3 -m setup_preflight.layers` prints
+`personal_dir` that `magpie-python -m setup_preflight.layers` prints
 (`<git-common-dir>/apache-magpie/` on a project that has not adopted
 Magpie, so nothing lands in its working tree).
 **Local, always, on this step.** Writing the personal copy
