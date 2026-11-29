@@ -17,7 +17,7 @@
   - [Agent harnesses](#agent-harnesses)
   - [Code in this repo](#code-in-this-repo)
     - [Python (uv-managed)](#python-uv-managed)
-    - [Groovy](#groovy)
+    - [Per-runtime probe templates](#per-runtime-probe-templates)
     - [Shell scripts](#shell-scripts)
   - [Getting set up](#getting-set-up)
     - [Agent settings](#agent-settings)
@@ -93,7 +93,7 @@ A `SKILL.md` is no less code than a `.py` file — it is code at a
 **higher abstraction level**, interpreted by a more capable
 interpreter.
 
-Traditional programming languages (Python and Groovy in this
+Traditional programming languages (Python and shell in this
 repo) still have their place. They handle the deterministic
 pieces where bit-exact output matters more than judgement — CVE
 JSON emission, OAuth dance, archive parsing, dashboard rendering.
@@ -226,7 +226,7 @@ every piece of context it needs from some combination of the four
 │
 ├── tools/                # Project-agnostic adapters per external system
 │   ├── github/           # Forge + tracker bridge (read + write)
-│   ├── jira/             # Tracker bridge (read-only Groovy; write path = issue #301)
+│   ├── jira/             # Tracker bridge (read + write, Python stdlib)
 │   ├── gmail/            # Mail backend (read + write + drafts)
 │   ├── ponymail/         # Archive viewer (read-only)
 │   ├── mail-source/      # Abstract mail-backend contract; imap/ + mbox/ stubs
@@ -237,7 +237,7 @@ every piece of context it needs from some combination of the four
 │   ├── sandbox-lint/     # Lint settings.json for sandbox correctness
 │   ├── skill-and-tool-validator/  # Validate SKILL.md frontmatter + links + placeholders
 │   ├── skill-evals/      # Behavioral eval harness for skill steps
-│   ├── dashboard-generator/  # HTML dashboard reference impl (Groovy + Python)
+│   ├── dashboard-generator/  # HTML dashboard reference impl (Python stdlib)
 │   ├── pr-management/    # Deterministic core of the pr-management skills (triage, stats dashboard)
 │   ├── security-tracker-stats-dashboard/  # Security-side stats
 │   ├── probe-templates/  # Boilerplate for sandbox-probe scripts
@@ -312,7 +312,7 @@ needs to fill in.
 
 | Family | Tools | What they bridge to |
 |---|---|---|
-| Forge / tracker | `github/`, `jira/` | GitHub Issues + PRs (full); JIRA (read-only Groovy bridge — write path tracked at [#301](https://github.com/apache/magpie/issues/301)) |
+| Forge / tracker | `github/`, `jira/` | GitHub Issues + PRs (full); JIRA (read + write Python bridge) |
 | Mail | `gmail/`, `ponymail/`, `mail-source/imap/`, `mail-source/mbox/` | Gmail (full); PonyMail archive (read-only); IMAP + mbox stubs |
 | CVE workflow | `vulnogram/`, `cve-org/` | ASF Vulnogram (CVE allocation + JSON generation); MITRE CVE Services v2 |
 | Runtime / safety | `agent-isolation/`, `privacy-llm/`, `sandbox-lint/` | Bubblewrap + network-allowlist sandbox; redactor + checker for privacy-LLM gating; settings.json linter |
@@ -322,8 +322,7 @@ needs to fill in.
 
 New tool subtrees follow the same pattern: a `tool.md` or
 `README.md`, an adapter-surface declaration with variables the
-adopter fills in, and (for code) a `pyproject.toml` if Python or
-a self-contained `.groovy` if Groovy.
+adopter fills in, and (for code) a `pyproject.toml`.
 
 ## Cross-cutting concerns
 
@@ -490,42 +489,16 @@ PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m sk
     tools/skill-evals/evals/security-issue-import/
 ```
 
-### Groovy
+### Per-runtime probe templates
 
-Two Groovy reference implementations live in the tree. Groovy is
-used where a deterministic CLI is needed but Python's startup cost
-or async story is awkward — JVM warmup is a one-time cost per
-invocation, after which HTTP and JSON are fast and stdlib-only.
-
-| File | Purpose |
-|---|---|
-| [`tools/jira/bridge.groovy`](tools/jira/bridge.groovy) | Read-only JIRA REST bridge — `search <JQL>`, `issue <KEY>`, `projects`. Uses `@Grab` for HTTP deps, no separate install step. |
-| [`tools/dashboard-generator/reference.groovy`](tools/dashboard-generator/reference.groovy) | Reference impl of the issue-reassess-stats HTML dashboard. Reads `verdict.json` artefacts from a campaign directory and emits HTML. |
-
-Install Groovy 4.x or newer on `PATH` — `sdk install groovy` via
-[SDKMAN!](https://sdkman.io/) or your package manager. Then:
-
-```bash
-# JIRA bridge — list open issues for a project
-ISSUE_TRACKER_URL=https://issues.apache.org/jira \
-ISSUE_TRACKER_PROJECT=FOO \
-  groovy tools/jira/bridge.groovy \
-    search 'project = FOO AND status = Open AND resolution = Unresolved'
-
-# Dashboard generator
-groovy tools/dashboard-generator/reference.groovy \
-    /path/to/campaign-dir --output dashboard.html
-```
-
-The first invocation downloads `@Grab` dependencies into the
-local Grape cache; subsequent runs are fast.
-
-Both Groovy files have parallel Python reference implementations
-under the same subtree (`reference.py` for the dashboard;
-[#301](https://github.com/apache/magpie/issues/301) tracks
-the Python port of the JIRA bridge alongside the write path).
-**Languages other than Groovy or Python are welcome via PR** — the
-contract that matters is the CLI surface and the JSON output shape.
+[`tools/probe-templates/<runtime>/`](tools/probe-templates/) holds the
+probe scripts the [`issue-reproducer`](plugins/magpie-issue/skills/reproducer/SKILL.md)
+skill hands to adopters.
+They are written in the language of the project being probed
+(today `groovy/`), because they exist to exercise that language's
+semantics; they are templates, not framework code, and the framework
+never runs them.
+Templates for other runtimes are welcome via PR.
 
 ### Shell scripts
 
@@ -552,8 +525,6 @@ You need these tools on your machine:
   `uv tool install prek` or `pipx install prek`.
 - **`gh` CLI** — needed to drive tracker reads (and writes) if you
   run any skill end-to-end. `brew install gh` or equivalent.
-- **`groovy`** — only if you're working on a Groovy tool. SDKMAN!
-  (`sdk install groovy`) or your package manager.
 
 First-time clone:
 
@@ -722,8 +693,8 @@ What the project expects from an AI-assisted contribution — licensing, the `Ge
 **The framework is code at two abstraction levels.** The bulk —
 skills, tool contracts, RFCs — is English, executed by an agent
 (see [English as code](#english-as-code)). The minority — Python
-and Groovy bridges under [`tools/`](tools/) — is traditional-
-programming-language code, executed by `python` / `groovy`. Both
+and shell bridges under [`tools/`](tools/) — is traditional-
+programming-language code, executed by `python` / `bash`. Both
 layers are best authored by describing intent to the agent and
 reviewing the diff, not by typing each line by hand. The artefact
 you ship is text; the *method* by which the text gets produced is
@@ -807,14 +778,14 @@ or *"the eval case under `step-3-classify/` will fail with this
 change"*, listen — that's the agent earning its seat.
 
 **Where traditional programming languages enter the picture.** The
-Python and Groovy bridges under `tools/` are written in lower-level
+Python bridges under `tools/` are written in lower-level
 languages with stronger machine-checked feedback than the English
 layer gets. Both layers are code (see
 [English as code](#english-as-code)); they differ in what *catches*
 your mistakes — `pytest` / `ty` / `ruff` catch syntactic and type
 bugs deterministically; the eval suite catches semantic regressions
 in skill behaviour. The loop is the same — intent-first, iterate,
-probe edges — but for the Python / Groovy pieces the inner-loop
+probe edges — but for the Python pieces the inner-loop
 feedback is faster. When working on a Python bridge:
 
 - Run `uv run pytest` *between every revision*, not just at the
@@ -944,10 +915,11 @@ cd tools/skill-and-tool-validator
 uv run pytest
 ```
 
-To run a Groovy tool directly:
+To run a tool's command-line entry point directly:
 
 ```bash
-groovy tools/jira/bridge.groovy projects
+ISSUE_TRACKER_URL=https://issues.apache.org/jira \
+  uv run --project tools/jira jira-bridge projects
 ```
 
 To run skill-evals for one skill:
@@ -1192,7 +1164,7 @@ Good entry points, in rough order of ramp-up cost:
    with API design). Pick a `tool/*` stub or a `good first issue`
    bridge, follow the contract in `tools/<system>/tool.md` (or for
    mail backends, [`tools/mail-source/contract.md`](tools/mail-source/contract.md)),
-   land a Python or Groovy implementation, document the adapter
+   land a Python implementation, document the adapter
    surface variables, and add eval cases for any new skill steps
    that depend on it.
 
