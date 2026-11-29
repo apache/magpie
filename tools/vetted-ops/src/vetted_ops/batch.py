@@ -90,7 +90,7 @@ from typing import TextIO
 from . import ops as ops_mod
 from . import procedures, tracker_backends
 from .config import Config, ConfigError, load
-from .git_ops import check_policy_from_upstream, policy_from_checkout
+from .git_ops import check_policy_from_upstream, load_source, policy_from_checkout
 from .safe_read import unlink_regular_file
 
 EXIT_OK = 0
@@ -480,12 +480,14 @@ def load_policy(policy_from: Path | None) -> Config:
     confinement as `vetted-op`: the directory must be a checkout the operator lists
     in their own operator-git.toml (checked as text before the file system is
     touched), and the approved policy found there must list that checkout for its
-    upstream.
+    upstream. Each step is the dispatcher's own (`git_ops`), and the discovery
+    in the middle runs through `policy_source` — the resolution `agent-guard`
+    checks a label write's target with.
     """
     if policy_from is None:
         return load(None, approved_only=True)
     base = policy_from_checkout(policy_from)
-    config = load(None, cwd=base, approved_only=True)
+    config = load(None, approved_only=True, source=load_source(base))
     check_policy_from_upstream(config, base)
     return config
 
