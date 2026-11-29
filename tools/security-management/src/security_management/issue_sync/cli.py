@@ -23,8 +23,6 @@ thread means, writing comments and drafts, and flagging injection stay the
 agent's.
 """
 
-from __future__ import annotations
-
 import argparse
 from collections.abc import Mapping
 from typing import Any
@@ -35,6 +33,7 @@ from security_management.issue_sync import (
     bulk,
     ghsa_fields,
     ghsa_mirror,
+    issue_body,
     preflight,
     push,
     render,
@@ -64,6 +63,7 @@ COMMANDS = {
     "ghsa-backfill": "GHSA trackers: one ghsa-fields plan per advisory, for a backfill sweep",
     "ghsa-mirror": "GHSA trackers: the two-way comment sync between the advisory and the tracker",
     "push-decision": "Step 5b: skip, block, hand-off or push, and the next command",
+    "issue-body": "Step 1a: the saved issue's body without its embedded CVE JSON block (JSON: issue_file)",
     "disclosure": "Step 1a: the issue's age and the disclosure-window flags",
     "staleness": "Step 1c: whether the reporter thread is stale (JSON: now, messages, timeout_days)",
     "closed-announced": "Step 1g: the cve.org state, the security-pages markers and the advisory records",
@@ -117,6 +117,7 @@ def dispatch(args: argparse.Namespace) -> int:
         "ghsa-backfill": ghsa_fields.backfill,
         "ghsa-mirror": ghsa_mirror.mirror,
         "push-decision": push.decide,
+        "issue-body": issue_body.issue_body,
         "disclosure": state.disclosure,
         "staleness": state.staleness,
         "closed-announced": state.closed_announced,

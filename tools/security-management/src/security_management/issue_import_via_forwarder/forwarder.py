@@ -25,8 +25,6 @@ tokens are just text. Extracting the credit line, and saying which
 milestone a sync draft is, stay the model's.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from email.errors import HeaderParseError
@@ -148,7 +146,7 @@ def _single_mailbox(raw_from: str) -> str | None:
     """
     try:
         decoded = str(make_header(decode_header(raw_from)))
-    except (HeaderParseError, LookupError, UnicodeDecodeError):
+    except HeaderParseError, LookupError, UnicodeDecodeError:
         return None
     mailboxes = [(name, addr) for name, addr in getaddresses([decoded]) if addr.strip()]
     if len(mailboxes) != 1:

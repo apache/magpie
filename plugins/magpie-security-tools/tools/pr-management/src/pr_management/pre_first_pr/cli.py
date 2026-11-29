@@ -16,8 +16,6 @@
 # under the License.
 """`pr-management pre-first-pr …` — the checklist's deterministic categories and the report."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

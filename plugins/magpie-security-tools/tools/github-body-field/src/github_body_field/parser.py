@@ -69,8 +69,6 @@ field they open in, no repeated field) and reports what it changed and
 what it would not decide on its own.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -675,7 +673,7 @@ def _refuse_ambiguous(body: str, field_name: str) -> None:
     disputes = [d for d in normalise(body, [field_name]).needs_decision if d["kind"] == "container-heading"]
     if disputes:
         where = "; ".join(
-            f"{d['field']!r} at line(s) {', '.join(str(n) for n in d['lines'])}"  # type: ignore[attr-defined]
+            f"{d['field']!r} at line(s) {', '.join(str(n) for n in d['lines'])}"  # ty: ignore[not-iterable]
             for d in disputes
         )
         raise AmbiguousFieldError(

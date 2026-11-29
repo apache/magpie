@@ -251,7 +251,7 @@ unchanged.
 
 ```bash
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/issue-triage/ \
     tools/skill-evals/evals/issue-reassess/
 ```

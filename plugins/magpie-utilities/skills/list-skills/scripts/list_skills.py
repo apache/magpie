@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -10,7 +10,7 @@
 #   http://www.apache.org/licenses/LICENSE-2.0
 #
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.14"
 # dependencies = []
 # ///
 """Print a human-readable index of the skills installed for this repository.
@@ -59,8 +59,6 @@ Usage::
     python3 <path-to>/list_skills.py --root /path/to/repo
 """
 
-from __future__ import annotations
-
 import argparse
 import re
 import subprocess
@@ -107,7 +105,7 @@ def repo_root(explicit: str | None) -> Path:
             check=True,
         )
         return Path(out.stdout.strip()).resolve()
-    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+    except subprocess.CalledProcessError, FileNotFoundError, OSError:
         return Path.cwd().resolve()
 
 
@@ -192,7 +190,7 @@ def _rows_from_dir(
     for skill_md in sorted(skills_dir.glob(f"*/{SKILL_MD}")):
         try:
             text = skill_md.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except OSError, UnicodeDecodeError:
             continue
         meta = parse_frontmatter(text)
         dir_name = skill_md.parent.name

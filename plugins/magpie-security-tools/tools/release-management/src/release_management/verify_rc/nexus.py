@@ -25,8 +25,6 @@ which the rules then flag) is a `SKIP` naming the bad value. Every recipe is a
 runs one.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from typing import Any

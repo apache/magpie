@@ -16,8 +16,6 @@
 # under the License.
 """Save names built from repository paths."""
 
-from __future__ import annotations
-
 import re
 
 import pytest

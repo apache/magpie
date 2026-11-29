@@ -18,8 +18,6 @@
 """Tests for `skill-surface-hash.py`, the generator that stamps a
 reconciliation fingerprint into every `skills/*/SKILL.md`."""
 
-from __future__ import annotations
-
 import hashlib
 import importlib.util
 from pathlib import Path

@@ -17,7 +17,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:c311b3e3fb82c31d
 license: Apache-2.0
-measured_tokens: 6490
+measured_tokens: 6512
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -303,25 +303,27 @@ Rationale and the rules in full:
 
 ### Step U — Host-only uv state
 
-The excluded `uvx` / `uv run` commands, MCP servers launched with `uv`, hooks
-that call `python3` and the operator's own terminal all run uv-managed code
-outside the sandbox. None of it may come from a directory a sandboxed command
-can write:
+Excluded `uvx` / `uv run` commands, `uv`-launched MCP servers, hooks and the
+operator's terminal run uv-managed code outside the sandbox, so none of it may
+come from a directory a sandboxed command can write.
 
-- **`~/.local/share/uv` is read-only to the sandbox.** No scope may list it,
-  or a parent of it, in `allowWrite` or `additionalDirectories`. The Step P
-  helper removes the write an earlier version added; propose removing any other
-  by hand.
-- **The host gets its own uv cache.** Read `~/.config/uv/uv.toml`. Unless it
-  sets a `cache-dir` that is absolute and, symlinks resolved, outside every
-  directory a sandboxed command can write (every `allowWrite` and `additionalDirectories` entry in any scope, every project root, and the roots the sandbox writes without a grant (`/tmp`, `/private/tmp`, `/var/folders`, `/private/var/folders`, `$TMPDIR`)),
-  stage it with `cache-dir = "<resolved $HOME>/.local/share/uv-host/cache"`
-  added, keeping every other setting, and give the operator the copy command:
+Propose only what `setup-isolated-setup-verify`'s checker (§ *The checks*)
+reports as not `pass` in check 19 (19a–19e); 19b is usually `unknown`, since
+the sandbox cannot read `~/.config/uv/uv.toml`: read it with the file-reading
+tool and apply [check 19's rules](../isolated-setup-verify/manual-checks.md#check-19--host-only-uv-and-prek-state),
+as also with no checker.
+
+- **`~/.local/share/uv` is read-only to the sandbox** (19a). The Step P
+  helper drops an earlier version's write; propose removing any other.
+- **The host installs Python 3.14 and `magpie-python`** ([`launcher.md`](../upgrade/launcher.md)).
+- **The host gets its own uv cache** (19b). Stage `~/.config/uv/uv.toml` with
+  `cache-dir = "<resolved $HOME>/.local/share/uv-host/cache"`
+  added, keeping the rest, and give the operator the copy command:
   `Edit(~/.config/uv/**)` keeps the agent from writing it. Never `~` (uv does
-  not expand it there) and never a relative path.
+  not expand it there), nor a relative path.
 - **The sandbox cannot read that file.** `permissions.deny` carries
   `Read(~/.config/uv/uv.toml)` and `Edit(~/.config/uv/**)` (both in the
-  framework's `.claude/settings.json`, so Step 2's copy brings them). Sandboxed
+  framework's `.claude/settings.json`, which Step 2 copies). Sandboxed
   uv then keeps its default, writable cache.
 
 - **Sandboxed prek gets its own home.** The `env` entry is needed only where a
@@ -446,7 +448,7 @@ used on this machine and what it was installed against:
 
 ```bash
 PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
-  python3 -P -m setup_preflight.isolated record-update
+  magpie-python -P -m setup_preflight.isolated record-update
 ```
 
 It writes the `isolated_setup` block of the personal layer's

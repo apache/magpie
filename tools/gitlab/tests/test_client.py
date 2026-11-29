@@ -15,8 +15,6 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from __future__ import annotations
-
 import urllib.error
 import urllib.request as _ur
 from email.message import Message

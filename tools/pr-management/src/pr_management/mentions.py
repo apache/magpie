@@ -24,8 +24,6 @@ live everywhere — `mention_allowlist` in `<project-config>/pr-management-confi
 the two never disagree about a reviewed allowlist.
 """
 
-from __future__ import annotations
-
 import argparse
 from collections.abc import Iterable
 

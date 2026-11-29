@@ -37,7 +37,7 @@ The [Incubator release guide](https://incubator.apache.org/guides/releasemanagem
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+ (stdlib only); run via `uv run --project tools/release-verify` or as a plain `python3 <framework>/tools/release-verify/src/release_verify/__init__.py`.
+- **Runtime:** Python 3.14 via `uv` (stdlib only); run via `uv run --project tools/release-verify` or as a plain `PYTHONPATH=<framework>/tools/release-verify/src magpie-python -m release_verify`.
 - **CLIs:** `gpg` (GnuPG 2.2+) on `PATH` for `signatures`, `all` and `list-keys`; every other subcommand works on local files alone. No `gpg-agent` is needed — verification uses public keys only.
 - **Credentials / auth:** None.
 - **Network:** None — runs fully offline on a local copy of the staging directory, the `KEYS` file and the unpacked source artefact.

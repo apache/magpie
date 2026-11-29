@@ -56,8 +56,6 @@ fingerprint into the stamp:
     python3 -m setup_preflight.isolated write-constant    # framework repo only (prek)
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import hashlib
@@ -92,6 +90,8 @@ SOURCES: tuple[str, ...] = (
     "tools/agent-guard/src",
     "tools/agent-isolation",
     "tools/container-gateway/src",
+    # Installed to ~/.local/bin; every hook starts Python through it.
+    "plugins/magpie-setup/bin/magpie-python",
 )
 _SKIP_DIRS = frozenset({"__pycache__", "tests", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 _SKIP_SUFFIXES = (".md", ".pyc")
@@ -172,7 +172,7 @@ def _sandbox_settings(paths: list[Path]) -> list[bool]:
     for path in paths:
         try:
             loaded = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except OSError, json.JSONDecodeError:
             continue
         sandbox = loaded.get("sandbox") if isinstance(loaded, dict) else None
         enabled = sandbox.get("enabled") if isinstance(sandbox, dict) else None
@@ -462,7 +462,7 @@ def _drop_from_local_settings(local: Path, stale: frozenset[str]) -> str | None:
         with os.fdopen(fd, encoding="utf-8") as handle:
             try:
                 loaded = json.load(handle)
-            except (json.JSONDecodeError, UnicodeDecodeError):
+            except json.JSONDecodeError, UnicodeDecodeError:
                 return None
         writes = _list_at(loaded, "sandbox", "filesystem", "allowWrite")
         if not isinstance(loaded, dict) or not any(w in stale for w in writes if isinstance(w, str)):
@@ -523,7 +523,7 @@ def drop_stale_uv_writes(root: Path, home: Path | None = None) -> list[str]:
 def _grants_in(settings: Path) -> list[str]:
     try:
         loaded = json.loads(settings.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except OSError, json.JSONDecodeError, UnicodeDecodeError:
         return []
     return [e for e in _list_at(loaded, "sandbox", "filesystem", "allowWrite") if isinstance(e, str)]
 
@@ -531,7 +531,7 @@ def _grants_in(settings: Path) -> list[str]:
 def _report_covering_grants(settings: Path, base: Path, home: Path, removable: frozenset[str]) -> list[str]:
     try:
         loaded = json.loads(settings.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return []
     if not isinstance(loaded, dict):
         return []
@@ -568,7 +568,7 @@ def _git_config(home: Path, *args: str) -> str | None:
             check=False,
             timeout=5,
         )
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return None
     return done.stdout.strip() if done.returncode == 0 else None
 

@@ -22,8 +22,6 @@ file; `--prs` is what `gh pr list --json number,title,url,labels,mergedAt`
 printed.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys

@@ -31,8 +31,6 @@ explicitly named thread (`import thread:<id>`) is never dropped. Bodies are
 never read here: the body-line bookkeeping variant stays with Step 3.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable, Mapping
 from email.utils import parseaddr

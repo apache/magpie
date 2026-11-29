@@ -34,8 +34,6 @@ The default is ``max(3, 10%)``. A malformed value is an error, never a
 silent fallback to the default.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 

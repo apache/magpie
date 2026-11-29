@@ -28,6 +28,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -207,6 +208,7 @@ class ParserTest(unittest.TestCase):
 
 
 class CmdOpenSafetyTest(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.orig_run = model_pr._run
         self.commands: list[list[str]] = []
@@ -223,6 +225,7 @@ class CmdOpenSafetyTest(unittest.TestCase):
 
         model_pr._run = mock_run
 
+    @override
     def tearDown(self) -> None:
         model_pr._run = self.orig_run
 

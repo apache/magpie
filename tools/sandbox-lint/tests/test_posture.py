@@ -17,8 +17,6 @@
 
 """Tests for the harness-neutral posture check (sandbox_lint.posture)."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -87,7 +85,8 @@ def test_violation_is_frozen_dataclass() -> None:
     v = PostureViolation(layer="layer-0", detail="something missing")
     assert v.layer == "layer-0"
     with pytest.raises(Exception):
-        v.layer = "mutated"  # type: ignore[misc]
+        # `setattr`: the write the type checkers reject is what is under test.
+        setattr(v, "layer", "mutated")
 
 
 # ---------------------------------------------------------------------------

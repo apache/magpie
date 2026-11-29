@@ -25,8 +25,6 @@ the fetched key's text. Nothing here commits, uploads or touches the network
 quoted: the UID comes from the keyserver, which is external content.
 """
 
-from __future__ import annotations
-
 import re
 from typing import Any
 from urllib.parse import urlparse

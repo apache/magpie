@@ -29,8 +29,6 @@ in an adopted repository, `<git-common-dir>/apache-magpie/` otherwise, then
 a legacy in-tree `.apache-magpie-local/`), then `.apache-magpie-overrides/`.
 """
 
-from __future__ import annotations
-
 import os
 import re
 from dataclasses import dataclass, field

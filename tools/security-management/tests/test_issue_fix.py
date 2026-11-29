@@ -25,8 +25,6 @@ parts of `step-7-adversarial-review`, `step-8-svn-share-patch` and
 for what needs judgement (findings as data, injection flagging).
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

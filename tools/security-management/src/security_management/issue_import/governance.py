@@ -21,8 +21,6 @@ defaults (`manual`, 90 days). A value outside the vocabulary falls back to its
 default too, and is named in `warnings` so the agent can mention it.
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 from typing import Any

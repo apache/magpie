@@ -21,8 +21,6 @@ Both the pre-flight (`cli`) and `upgrade gather` read the installed plugin
 map; it lives here so neither has to import the other.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess
@@ -143,7 +141,7 @@ def read_installed(
             text=True,
             timeout=20,
         )
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         # The listing cannot be produced: the binary is missing from the
         # harness it belongs to, it times out, or the sandbox refuses to
         # execute it.  Unknown — never another harness's answer.

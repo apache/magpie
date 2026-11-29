@@ -17,8 +17,6 @@
 
 """Tests for the OpenCode permission-policy invariants of sandbox-lint."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

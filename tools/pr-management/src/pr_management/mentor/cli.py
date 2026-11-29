@@ -16,8 +16,6 @@
 # under the License.
 """`pr-management mentor …` — the deterministic half of pr-management-thread-mentor."""
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import json

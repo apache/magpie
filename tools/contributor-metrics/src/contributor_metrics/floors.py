@@ -2,8 +2,6 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """Threshold floors from past nomination outcomes — the arithmetic `calibrate` proposes."""
 
-from __future__ import annotations
-
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date

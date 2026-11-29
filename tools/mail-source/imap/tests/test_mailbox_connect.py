@@ -16,8 +16,6 @@
 # under the License.
 """``Mailbox.connect`` builds the TLS connection with a verifying context."""
 
-from __future__ import annotations
-
 import imaplib
 import ssl
 from unittest import mock

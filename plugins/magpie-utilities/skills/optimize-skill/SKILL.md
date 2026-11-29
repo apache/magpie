@@ -15,7 +15,7 @@ when_to_use: >-
 capability: capability:authoring
 surface_hash: sha256:be9968c266788028
 license: Apache-2.0
-measured_tokens: 4443
+measured_tokens: 4952
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -35,8 +35,7 @@ measured_tokens: 4443
 ## Pre-flight — is this project set up?
 
 Do this **first, before anything else in this skill**, and do it silently.
-One command answers it and carries its own rules; there is nothing else to
-read.
+One command answers it and carries its own rules.
 
 Run the checker with this skill's own frontmatter `name:` and
 `surface_hash:`, one `--requires` for each `requires_config:` entry, and the
@@ -45,9 +44,9 @@ it, e.g. Claude Code's "Base directory for this skill"; leave the variable
 out when you do not know it):
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's directory>" \
-  python3 -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
+  magpie-python -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
 ```
 
 `MAGPIE_SKILL_DIR` tells the checker which Magpie version this session runs:
@@ -59,7 +58,8 @@ The path finds the checker `/magpie-setup:setup config` installed under your
 per-user `~/.cache/apache-magpie/preflight/`: this project's own copy in
 `projects/<key>/` when there is one installed for this very tree (its
 `root-id` matches), else the shared copy. Pre-flight imports
-the checker only from outside the opened project: `python3 -I` picks the
+the checker only from outside the opened project: `magpie-python` never runs
+the project's own Python, `-I` picks the
 directory with the standard library alone, `-P` keeps the working tree off
 the import path, and no directory inside the project is on it — not even its
 `.git/` or `.svn/`, which a checkout or a tarball can carry as plain files.
@@ -71,8 +71,11 @@ Never add one.
   `rules` carries that section's text. Follow it. The `facts` are the
   inputs; what to propose, and what may not be done, are in the rules
   rather than here. **Act on a finding only through its rules.**
-- **The command did not run at all** — no such module, a non-zero exit, no
-  `python3` 3.11 or later — → never read that as a pass, and do not re-derive the check
+- **`magpie-python` not found, or a `magpie-python:` message** → propose
+  `/magpie-setup:upgrade` for the install commands (in that skill, go on),
+  then carry on without the checker.
+- **The command did not run at all** — no such module, a non-zero exit — →
+  never read that as a pass, and do not re-derive the check
   by hand: it lives in code so that there is one version of it. If the
   project has **no** `.apache-magpie.lock`, `.apache-magpie-overrides/`,
   or personal layer (any of the directories below),
@@ -133,16 +136,17 @@ rewiring, or extracting content: five live in
 The seventh, [`rewrite.md`](rewrite.md), changes wording with the
 maintainer writing each paragraph and teaching the skill their style.
 
-The validator must be green before and after an approved pass.
+The project's skill checks must be green before and after an approved pass
+(in the Magpie repository, the validator).
 For a new skill, use [`write-skill`](../write-skill/SKILL.md).
 
-This skill reads only framework files, so the external-content rules do
-not apply to it.
+This skill reads only the repository's own files, so the external-content
+rules do not apply to it.
 
 ## What counts as small enough
 
-Measure two budgets, set from the catalogue median when this skill was
-written.
+Measure two budgets, set from the Magpie catalogue median when this skill
+was written; they hold for any project's skills.
 A skill over either target is an outlier.
 
 | | target | why |
@@ -150,22 +154,27 @@ A skill over either target is an outlier.
 | `SKILL.md` body, pre-flight block excluded | **5,000 tokens** | paid on every invocation of that skill |
 | always-on: `name` + `description` + `when_to_use` | **200 tokens** | paid in *every session*, for every skill at once, invoked or not |
 
-The always-on figure is defined once, in
-[`docs/mode-economics.md`](../../../../docs/mode-economics.md#always-on-skill-tokens).
-Measure both before Step 1 and again at Step 4:
+Measure both before Step 1 and again at Step 4.
+In any project, [`scripts/measure_skill.py`](scripts/measure_skill.py) gives both, standard library only:
+
+```bash
+magpie-python <skill-dir>/scripts/measure_skill.py <SKILL.md or skills directory>…
+```
+
+In the Magpie repository, use its own tools instead, since a hook checks the stamped count:
 
 ```bash
 uv run --project tools/skill-token-count skill-token-count --write   # body
-python3 tools/dev/estimate-skill-tokens.py --per-skill               # always-on
+magpie-python tools/dev/estimate-skill-tokens.py --per-skill               # always-on
 ```
 
 Prioritize the always-on budget.
 The body costs only when invoked; frontmatter costs in every session for
 every skill.
 
-Reference baseline: 75 skills; body median 4,614 tokens, p90 10,613,
+Reference baseline, Magpie's own catalogue: 75 skills; body median 4,614 tokens, p90 10,613,
 largest 28,346; always-on median 200, largest 398.
-`PRINCIPLES.md` P15's 500-line structural cap still applies.
+Magpie also caps a `SKILL.md` at 500 lines (`PRINCIPLES.md` P15); use it as the structural cap elsewhere too.
 
 Also estimate the **run cost**: what one invocation actually reads, which the body alone understates.
 `security-issue-sync` has a body of about 6k tokens, yet a routine run reads about 46k and its heaviest path about 53k, before any tool output.
@@ -189,15 +198,18 @@ maintainer choose.
 
 ## Prerequisites
 
-`uv` runs the validator; stop if it is unavailable.
+`python3` 3.11 or later runs the measuring script and the eval runner.
+In the Magpie repository, `uv` runs the validator; stop if it is unavailable.
 Use `git` to isolate the diff, preferably on a clean tree or branch.
 Use `doctoc` when headings move, or report the manual step if it is
 unavailable.
 
 ## Step 0 — Check the ground
 
-Resolve the target to a real skill directory and require a **green**
-validator before editing.
+Resolve the target to a real skill directory and require **green** skill
+checks before editing: the validator in the Magpie repository; elsewhere the
+project's own, and at least `measure_skill.py`, which fails on a `SKILL.md`
+with no frontmatter or no `name`.
 Hand back baseline failures for correction; optimization starts from a
 working skill.
 Keep the diff isolated and reviewable.
@@ -247,9 +259,9 @@ a one-line pointer.
 
 **Rewire passes** (*out-of-context*, *fetch-upfront*,
 *preflight-classifier*) change execution, not decisions.
-Route through a deterministic tool such as
-[`github-body-field`](../../../../tools/github-body-field/README.md) or
-[`github-rollup`](../../../../tools/github-rollup/README.md).
+Route through a deterministic tool such as Magpie's
+`<framework>/tools/github-body-field` or `<framework>/tools/github-rollup`,
+or the project's own.
 If human-facing proposals change, stop and use normal review.
 Before cutting prose because a tool "already does this", compare the two line by line:
 where they disagree, cutting the prose changes behaviour, so fix the tool first, with a test that fails before the fix.
@@ -259,9 +271,10 @@ Keep the command's purpose and output interpretation in the body, then
 choose the destination by operational need:
 
 - **Sibling `scripts/`** — default for a dependency-free command.
-- **A `tools/` project** — for dependencies, tests, or reuse outside the
-  skill; follow `tools/AGENTS.md` for its README, declared capability and
-  prerequisites, and workspace entry.
+- **A tool project** — for dependencies, tests, or reuse outside the
+  skill; in the Magpie repository a `tools/` project per `tools/AGENTS.md`
+  (README, declared capability and prerequisites, workspace entry),
+  elsewhere wherever the project keeps its tools.
 - **The vetted-ops catalogue** — for a read-only operation with closed
   parameters that would otherwise prompt every run.
   Adding one requires reviewed changes to `ops.py` and the caller's
@@ -291,10 +304,11 @@ drafts.
 **A moved heading takes every reference with it:**
 
 - **Eval `step-config.json`** — update `skill_md` and `step_heading`.
-  Find matches with `grep -rl '<heading text>'
-  tools/skill-evals/evals/`.
-- **Anchor links** — update `other.md#the-heading` references; whole-tree
-  `lychee` verifies them.
+  Find matches with `grep -rl '<heading text>' <evals dir>`:
+  `tools/skill-evals/evals/` in the Magpie repository,
+  `.apache-magpie-overrides/evals/` in an adopting project.
+- **Anchor links** — update `other.md#the-heading` references; the
+  project's link checker verifies them (whole-tree `lychee` in Magpie).
 - **Heading levels** — a block cut from mid-body shifts one level so it
   can open its own file.
   This is the only byte a split may change, and its anchor and eval
@@ -303,19 +317,29 @@ drafts.
 Only the eval suite catches a stale `step-config.json` extraction.
 
 After each pass, regenerate the TOC if headings moved and re-run the
-validator. One pass per commit.
+skill checks. One pass per commit.
 
 ## Step 4 — Prove nothing broke
 
-Require the Step 0 validator result, and both budgets must have moved the
-right way.
+Require the Step 0 skill-check result, and both budgets must have moved
+the right way.
 
 **Run the skill's eval suite if it has one**, at
-`tools/skill-evals/evals/<skill>/`:
+`tools/skill-evals/evals/<skill>/` in the Magpie repository or
+`.apache-magpie-overrides/evals/<skill>/` in an adopting project.
+In a sandboxed session, run it only through the installed wrapper, as a
+bare command:
 
 ```bash
-tools/skill-evals/magpie-run-evals.sh tools/skill-evals/evals/<skill>
+~/.claude/scripts/magpie-run-evals.sh <evals dir>/<skill>
 ```
+
+It runs outside the sandbox from a copy the agent cannot edit. When it is
+missing, propose installing it; never hand the user a `!` command that runs
+the runner from `<framework>` or the repository, which the sandbox can
+write. With no sandbox in use, run
+`PYTHONPATH=<framework>/tools/skill-evals/src magpie-python -m skill_evals.runner`
+with `--cli "claude -p" --cli-cwd "$(mktemp -d)"` directly.
 
 Run it before the first pass and compare; an after-only run cannot
 distinguish regressions from baseline failures.
@@ -323,8 +347,8 @@ distinguish regressions from baseline failures.
 If an unchanged case flips, name it as nondeterministic and let the
 maintainer decide rather than claiming either result proves safety.
 
-A missing suite does not block the pass, but report that the validator
-was its only gate.
+A missing suite does not block the pass, but report that the skill checks
+were its only gate.
 
 For restructure, match body deletions to sibling additions plus the new
 pointer.
@@ -364,8 +388,9 @@ If it was a sweep, restate what is still on the list.
 - [`rewrite.md`](rewrite.md) — the paragraph-by-paragraph rewrite and
   the style-learning loop.
 - [`write-skill`](../write-skill/SKILL.md) — authoring a new skill.
-- [`tools/skill-and-tool-validator`](../../../../tools/skill-and-tool-validator/README.md)
-  — the gate.
+- [`scripts/measure_skill.py`](scripts/measure_skill.py) — both budgets
+  and the frontmatter check, in any project.
+- `tools/skill-and-tool-validator` — the gate in the Magpie repository.
 
 ## Learned style rules
 
@@ -380,4 +405,7 @@ over a wording preference.
 - Leave short paragraphs (one sentence, or two lines) as they are.
 - Keep an example that marks a boundary the model must not cross: dropping "one file under `^<scope-b>/` and one under `^<scope-a>/`" from a mixed-scope guard made a same-scope case fail; restoring it fixed the case.
 - In a wording pass, also fix any `gh` call that is piped, redirected or wrapped in `$(…)`, or that belongs in a vetted-ops read; that shape fails under the secure setup.
+- Drop promises about future work ("the registry will be updated"); keep what is true now, such as which file is the source of truth.
+- When an introduction restates a later section, cut it to a one-line pointer at that section.
+- Keep a rule stated in its own words even when a link carries the detail: "**Tone: polite but firm, no room to wiggle**", not just a link labelled "polite but firm".
 <!-- END LEARNED STYLE -->

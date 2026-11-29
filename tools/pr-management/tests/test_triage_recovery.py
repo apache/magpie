@@ -16,8 +16,6 @@
 # under the License.
 """Action receipts, per-PR history and guarded recovery, with no external writes."""
 
-from __future__ import annotations
-
 import copy
 import json
 import os

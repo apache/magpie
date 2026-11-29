@@ -24,11 +24,11 @@ name = "agent-guard"
 version = "0.1.0"
 description = "Deterministic Claude Code PreToolUse guard dispatcher: blocks gh/git commands that would ping maintainers, carry a Co-Authored-By trailer, mark-ready prematurely, leak security language publicly, or empty a PR via force-push."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
-# stdlib-only on purpose — the hook fires on every Bash call and is invoked as
-# `python3 src/agent_guard/__init__.py`, never via `uv run`, so it must not need
-# a built/installed environment to run.
+# stdlib-only on purpose — the hook fires on every Bash call and is started as
+# `PYTHONPATH=<this>/src magpie-python -m agent_guard`, never via `uv run`, so it
+# must not need a built/installed environment to run.
 dependencies = []
 
 [project.scripts]
@@ -38,39 +38,21 @@ agent-guard = "agent_guard:main"
 packages = ["src/agent_guard"]
 
 [tool.ruff]
-line-length = 110
-target-version = "py311"
+extend = "../dev/shared/ruff.toml"
 src = ["src", "tests"]
 # guards.d holds duck-typed `guard(ctx)` plugin files (a drop-dir, not part of
 # the typed package). They are exercised by the discovery tests, not linted as
 # package code — same contract a skill-contributed guard in an adopter repo has.
 extend-exclude = ["src/agent_guard/guards.d"]
 
-[tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RUF"]
-ignore = ["E501"]
-
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["B", "SIM"]
+"tests/**" = ["ANN", "B", "SIM"]
 
-[tool.mypy]
-python_version = "3.11"
+[tool.ty.src]
 # Type-check the shipped engine; tests are exercised by pytest. guards.d is a
 # duck-typed plugin drop-dir (see the [tool.ruff] note).
-files = ["src"]
-exclude = ['(^|/)guards\.d/']
-warn_unused_ignores = true
-warn_redundant_casts = true
-warn_unreachable = true
-check_untyped_defs = true
-no_implicit_optional = true
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
-
-[[tool.mypy.overrides]]
-module = "tests.*"
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
+include = ["src"]
+exclude = ["src/agent_guard/guards.d/"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"

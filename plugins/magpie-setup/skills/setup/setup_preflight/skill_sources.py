@@ -45,8 +45,6 @@ the operator says yes.
 Stdlib only, like the rest of the package.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

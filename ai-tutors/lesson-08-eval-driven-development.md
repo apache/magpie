@@ -261,19 +261,19 @@ Apache-2.0 licensed.
 >
 > ```bash
 > # All cases for a skill (from the repo root)
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 >     tools/skill-evals/evals/<skill-name>/
 >
 > # All cases for a single step
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 >     tools/skill-evals/evals/<skill-name>/<step-slug>/fixtures/
 >
 > # A single case (handy while writing)
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 >     tools/skill-evals/evals/<skill-name>/<step-slug>/fixtures/case-1-clear-bug
 >
 > # Automated mode: add --cli with your model's command to run and grade
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "<agent-command>" \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner --cli "<agent-command>" \
 >     tools/skill-evals/evals/<skill-name>/
 > ```
 >
@@ -565,7 +565,7 @@ Apache-2.0 licensed.
 >    producing wrong output for a certain kind of input, add a case for that input
 >    before you fix the skill. The case records the bug and stops it coming back.
 > 3. **Run the suite before every release.** The runner
->    (`python3 -m skill_evals.runner`) runs all cases in print mode with no
+>    (`magpie-python -m skill_evals.runner`) runs all cases in print mode with no
 >    credentials needed. Automated mode against a live model is optional, but
 >    worth doing before a major release.
 >

@@ -23,8 +23,6 @@ precedent strengths, the routing candidates and injection flagging stay the
 agent's.
 """
 
-from __future__ import annotations
-
 import argparse
 from typing import Any
 

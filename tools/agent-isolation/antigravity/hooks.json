@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src/agent_guard/__init__.py\" --antigravity",
+            "command": "command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 ${HOME}/.gemini/config/plugins/magpie/plugins/magpie-setup/bin/magpie-python ~/.local/bin/magpie-python\\n' >&2; exit 2; }; PYTHONPATH=\"${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src\" exec magpie-python -m agent_guard --antigravity",
             "timeout": 30
           }
         ]

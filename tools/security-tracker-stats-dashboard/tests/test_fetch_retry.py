@@ -31,8 +31,6 @@ root rather than a hardcoded `/tmp`, because a sandboxed run is granted its own
 scratch directory and cannot write `/tmp` at all.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import pathlib
 import subprocess

@@ -24,8 +24,6 @@ runs of spaces and drops the whole leading run of spaces and `-` (`-- --help` is
 as a `gh` flag. It reads only from a file: the raw keyword never travels in argv.
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 

@@ -66,8 +66,6 @@ Given `draft` (`{id, url}`) after the draft was created, it also returns
 the recap line.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date

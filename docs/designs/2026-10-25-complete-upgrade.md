@@ -105,7 +105,7 @@ Run, in this order, the checks the existing skills define — read their current
 | Local changes | `setup reconcile` sweep (anchors, `requires_config`), `setup verify` 5d (personal files shadowing committed ones), local agent settings vs the framework template (`setup upgrade` → reconcile the local agent settings) |
 | Isolated setup | `setup-isolated-setup-verify` checks 1–19, `setup-isolated-setup-update` items 1–6 (script-copy drift, settings shape drift, comdev MCP checkouts, the vetted-ops split) |
 
-**No isolated setup (user's decision).** When the isolated setup is not in use here — `python3 -m setup_preflight.isolated configured` prints `{"configured": false}`, and the opt-out below is not set.
+**No isolated setup (user's decision).** When the isolated setup is not in use here — `magpie-python -m setup_preflight.isolated configured` prints `{"configured": false}`, and the opt-out below is not set.
 Inside the sandbox the user-scope settings are read-denied, so `false` there means "not known", not "absent": confirm it by running the same command outside the sandbox as a *Check* item before making the offer —
 say in two or three plain lines why it matters (the agent runs inside a sandbox that cannot read credentials or reach arbitrary hosts; forge and git operations go through guarded, audited paths; pre-disclosure security content stays on the machine)
 and offer to add it, by handing off to `setup-isolated-setup-install` after this run.
@@ -154,7 +154,7 @@ A failed item does not stop the run; later items continue.
 ### 4. Re-check and record
 
 Re-run the checks for every applied item plus the standard denial probes (`setup-isolated-setup-verify` check 7, standalone calls) and the agent-guard canary (`git commit --no-verify --dry-run` must be blocked).
-Then write the stamps the existing skills own, through their own commands: `verified_at`, `python3 -m setup_preflight.isolated record-update`, the config entries exactly as `setup config` Step 3b defines them.
+Then write the stamps the existing skills own, through their own commands: `verified_at`, `magpie-python -m setup_preflight.isolated record-update`, the config entries exactly as `setup config` Step 3b defines them.
 There is no stamp of its own: the hook's version marker already makes the suggestion once per version.
 
 **Adopted project — the committed reconciliation stamp.** After an upgrade every skill raises `fingerprint-moved` until the `reconciled:` block in `.apache-magpie.lock` is refreshed.

@@ -20,8 +20,6 @@
 `step-3-structural-findings` suite; the judgement cases stay there.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import shlex
