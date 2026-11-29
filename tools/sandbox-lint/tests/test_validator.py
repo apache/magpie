@@ -600,6 +600,41 @@ def test_invariant_allow_read_does_not_reject_credential_path_lookalikes(
     assert check_invariants(settings) == []
 
 
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "~/.ssh/id_ed25519",
+        "~/.aws/credentials",
+        "~/.kube/config",
+        "~/.config/gh/hosts.yml",
+        "~/.config/gcloud/application_default_credentials.json",
+        "~/.docker/config.json",
+        "~/.docker/contexts/",
+    ],
+)
+def test_invariant_allow_read_rejects_paths_under_credential_roots(
+    baseline: dict[str, Any], entry: str
+) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(entry)
+    errors = check_invariants(settings)
+    assert any(entry.rstrip("/") in e and "is under" in e for e in errors)
+
+
+@pytest.mark.parametrize("entry", ["~/.docker/bin/docker", "~/.docker/cli-plugins/docker-compose"])
+def test_invariant_allow_read_keeps_docker_cli_subpaths(baseline: dict[str, Any], entry: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(entry)
+    assert check_invariants(settings) == []
+
+
+@pytest.mark.parametrize("entry", ["~/projects/note", "/etc/hosts"])
+def test_invariant_allow_read_roots_stay_exact_match(baseline: dict[str, Any], entry: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(entry)
+    assert check_invariants(settings) == []
+
+
 @pytest.mark.parametrize("spelling", ["//.", "/./"])
 def test_invariant_allow_read_rejects_root_dot_spellings(baseline: dict[str, Any], spelling: str) -> None:
     settings = copy.deepcopy(baseline)
@@ -655,6 +690,30 @@ def test_invariant_allow_write_normalises_credential_paths(
     fs["allowWrite"].append(spelling)
     errors = check_invariants(settings)
     assert any("allowWrite" in e and f"{canonical!r}" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "~/.ssh/id_ed25519",
+        "~/.aws/credentials",
+        "~/.config/gh/hosts.yml",
+        "~/.config/example",
+        "~/.kube/config",
+        "~/.docker/config.json",
+    ],
+)
+def test_invariant_allow_write_rejects_paths_under_credential_roots(
+    baseline: dict[str, Any], entry: str
+) -> None:
+    settings = copy.deepcopy(baseline)
+    fs = settings["sandbox"]["filesystem"]
+    fs["allowRead"].append(entry)
+    fs["allowWrite"].append(entry)
+    errors = check_invariants(settings)
+    assert any(
+        e.startswith("sandbox.filesystem.allowWrite:") and entry in e and "is under" in e for e in errors
+    )
 
 
 @pytest.mark.parametrize("spelling", ["~/./", "~//"])
