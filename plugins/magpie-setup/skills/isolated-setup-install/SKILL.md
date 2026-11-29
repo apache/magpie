@@ -17,7 +17,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:c311b3e3fb82c31d
 license: Apache-2.0
-measured_tokens: 5149
+measured_tokens: 5154
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -135,18 +135,17 @@ Drift severity:
   out makes every skill read prompt. Only read-only entries belong in
   `allow`. Re-installs / partial-state recoveries
   are common — the skill must not blow away an unrelated
-  pre-existing hook or `permissions.ask` rule. The desired merge
-  **includes the agent-guard `hooks.PreToolUse` entry** (matcher
-  `Bash`, command running the user-scope `~/.claude/scripts/agent-guard.py`)
-  — the deterministic guard from
-  [`tools/agent-guard`](../../../../tools/agent-guard/README.md). Install
-  the script as `~/.claude/scripts/agent-guard.py` and populate
-  `~/.claude/scripts/guards.d/` from both the engine's bundled
-  `guards.d/*.py` and every skill-owned `skills/*/guards/*.py`
-  (so skill-owned guards like `mention` / `mark-ready` are active),
-  alongside the other user-scope scripts (Step P); wire the
-  `PreToolUse` entry once, and preserve any pre-existing `hooks`
-  entries.
+  pre-existing hook or `permissions.ask` rule.
+- **The guard comes from the `magpie-agent-guard` plugin, never from
+  this merge.** The plugin registers the `PreToolUse` hook and resolves
+  every bundled and skill-owned guard from its own root
+  ([`tools/agent-guard` → Wiring](../../../../tools/agent-guard/README.md#wiring)).
+  When the installed plugin list lacks it, propose
+  `/plugin install magpie-agent-guard@apache-magpie`. Never copy
+  `agent-guard.py` or `guards.d/` into `~/.claude/scripts/`, and never
+  add a `PreToolUse` entry for it: beside the plugin that runs the
+  guard twice. A pre-plugin setup's copy and hook (Up-front
+  confirmation 3) are proposed for removal once the plugin is on.
 - **Stop on the first failure.** If a step fails (manifest read
   fails, framework path wrong, an existing file conflicts in a way
   the user has not yet decided about), stop and report. Do not
@@ -166,8 +165,8 @@ Before walking any install step, confirm with the user:
 3. **Fresh install or re-install.** For a re-install on a partial
    existing state, the skill must enumerate the existing wiring
    (project settings.json, user settings.json, hooks dir, the
-   agent-guard `hooks.PreToolUse` entry + `~/.claude/scripts/agent-guard.py`,
-   shell rc) before any merge so the user knows what is being
+   `magpie-agent-guard` plugin or a pre-plugin `hooks.PreToolUse` entry +
+   `~/.claude/scripts/agent-guard.py`, shell rc) before any merge so the user knows what is being
    preserved vs replaced.
 4. **Sync repo (optional).** Whether the user maintains a
    private dotfile-style `~/.claude-config` repo per

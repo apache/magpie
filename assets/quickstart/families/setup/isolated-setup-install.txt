@@ -24,10 +24,11 @@
 
   Proposed changes - nothing applied yet
 
-  1  .claude/settings.json        merged: sandbox, deny / ask / allow
-                                  rules, and the agent-guard hook
+  1  .claude/settings.json        merged: sandbox, deny / ask / allow rules
   2  .claude/settings.local.json  this project's root in the allowlists
-  3  ~/.claude/scripts/           agent-guard and the status line
+  3  ~/.claude/scripts/           the status line and hooks
+
+  ✓ agent-guard: the magpie-agent-guard plugin is on - nothing to copy
 
   Shown for you to add yourself, never written for you:
      the line in ~/.zshrc that sources agent-iso.sh

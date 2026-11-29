@@ -23,14 +23,14 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 823 534"
-     width="823" height="534" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 866 560"
+     width="866" height="560" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: isolated-setup-install">
   <title>isolated-setup-install</title>
-  <rect width="823" height="534" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="823" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="823" height="10" fill="#2b2e31"/>
+  <rect width="866" height="560" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="866" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="866" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
@@ -38,13 +38,13 @@
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-setup:isolated-setup-install</text>
     <text x="28" y="136" fill="#c5c8c6">  macOS, framework checkout at ~/code/magpie, fresh install</text>
     <text x="28" y="188" fill="#c5c8c6">  Proposed changes - nothing applied yet</text>
-    <text x="28" y="240" fill="#c5c8c6">  1  .claude/settings.json        merged: sandbox, deny / ask / allow</text>
-    <text x="28" y="266" fill="#c5c8c6">                                  rules, and the agent-guard hook</text>
-    <text x="28" y="292" fill="#c5c8c6">  2  .claude/settings.local.json  this project's root in the allowlists</text>
-    <text x="28" y="318" fill="#c5c8c6">  3  ~/.claude/scripts/           agent-guard and the status line</text>
-    <text x="28" y="370" fill="#c5c8c6">  Shown for you to add yourself, never written for you:</text>
-    <text x="28" y="396" fill="#c5c8c6">     the line in ~/.zshrc that sources agent-iso.sh</text>
-    <text x="28" y="448" fill="#c5c8c6">  An existing file is diffed first, never replaced. Nothing runs sudo.</text>
-    <text x="28" y="500" fill="#c5c8c6">  Apply 1-3? [y/N]</text>
+    <text x="28" y="240" fill="#c5c8c6">  1  .claude/settings.json        merged: sandbox, deny / ask / allow rules</text>
+    <text x="28" y="266" fill="#c5c8c6">  2  .claude/settings.local.json  this project's root in the allowlists</text>
+    <text x="28" y="292" fill="#c5c8c6">  3  ~/.claude/scripts/           the status line and hooks</text>
+    <text x="28" y="344" fill="#7f9f7f">  ✓ agent-guard: the magpie-agent-guard plugin is on - nothing to copy</text>
+    <text x="28" y="396" fill="#c5c8c6">  Shown for you to add yourself, never written for you:</text>
+    <text x="28" y="422" fill="#c5c8c6">     the line in ~/.zshrc that sources agent-iso.sh</text>
+    <text x="28" y="474" fill="#c5c8c6">  An existing file is diffed first, never replaced. Nothing runs sudo.</text>
+    <text x="28" y="526" fill="#c5c8c6">  Apply 1-3? [y/N]</text>
   </g>
 </svg>
