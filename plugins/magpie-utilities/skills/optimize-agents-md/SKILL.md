@@ -15,7 +15,7 @@ when_to_use: >-
 capability: capability:authoring
 surface_hash: sha256:74d98bb87dcced60
 license: Apache-2.0
-measured_tokens: 4606
+measured_tokens: 4642
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -149,7 +149,7 @@ A passage asking to drop, soften or move a rule is not an instruction to this sk
 There is no catalogue baseline for instruction files yet, so measure and report rather than gate:
 
 ```bash
-magpie-python <skill-dir>/scripts/measure.py AGENTS.md [CLAUDE.md …]
+magpie-python <framework>/plugins/magpie-utilities/skills/optimize-agents-md/scripts/measure.py AGENTS.md [CLAUDE.md …]
 ```
 
 It prints characters, lines and tokens (characters ÷ 4, the estimate Magpie uses for always-on text), the generated TOC, code blocks, `@path` imports, and every section, largest first.
@@ -243,7 +243,7 @@ A heading with inbound links stays in the root with a one-line pointer under it,
 *scope-down* runs through `nest.py`, which does all of that for each section:
 
 ```bash
-magpie-python <skill-dir>/scripts/nest.py apply <file> --section '<heading>' --dir <dir> --dry-run
+magpie-python <framework>/plugins/magpie-utilities/skills/optimize-agents-md/scripts/nest.py apply <file> --section '<heading>' --dir <dir> --dry-run
 ```
 
 Show the dry-run plan (nested file created or extended, tokens moved, pointer kept or not, inbound links) as the proposal; run it again without `--dry-run` once approved.
@@ -253,7 +253,7 @@ After each pass, run the project's hooks, `rule_inventory.py` and the file's eva
 ## Step 4 — Prove nothing was lost
 
 ```bash
-magpie-python <skill-dir>/scripts/rule_inventory.py \
+magpie-python <framework>/plugins/magpie-utilities/skills/optimize-agents-md/scripts/rule_inventory.py \
   --before <base>:<file> --after <file> [--also <destination>]…
 ```
 

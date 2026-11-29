@@ -78,8 +78,9 @@ TRUSTED_MARKETPLACE = "apache/magpie"
 #: dispatcher, so a floor committed before it joined the seed still gets it.
 ALWAYS_REQUIRED = ("magpie-vetted-ops",)
 #: A family plugin and the substrate it cannot run without: on a marketplace
-#: install every family that runs `<framework>/tools/<tool>` gets those tools
-#: from `magpie-security-tools` (the name is historical). Kept in step with the
+#: install every family that runs `<framework>/tools/<tool>`, or one of its own
+#: skills' scripts as `<framework>/plugins/…/scripts/`, gets them from
+#: `magpie-security-tools` (the name is historical). Kept in step with the
 #: skills by `tools/dev/tests/test_check_family_plugins.py`.
 COMPANIONS = dict.fromkeys(
     (
@@ -88,6 +89,7 @@ COMPANIONS = dict.fromkeys(
         "magpie-pr-management",
         "magpie-release-management",
         "magpie-contributor-growth",
+        "magpie-repo-health",
         "magpie-utilities",
     ),
     "magpie-security-tools",

@@ -7,10 +7,10 @@
 itself — do not hand-rebuild it.** Run:
 
 ```bash
-magpie-python <skill-dir>/scripts/collect_status.py --format md
+magpie-python <framework>/plugins/magpie-setup/skills/status/scripts/collect_status.py --format md
 ```
 
-(`<skill-dir>` is the directory holding this skill's `SKILL.md`.)
+(The script runs from its `<framework>` copy, not from this skill's own directory: on a marketplace install that directory sits in the plugin cache, which the sandbox cannot read.)
 
 and present that output **verbatim** as the dashboard. The
 `--format md` renderer owns the headline, the full agent-target

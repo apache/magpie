@@ -283,7 +283,9 @@ def magpie_state(repo: Repo) -> dict:
         data = json.loads(settings) if settings else {}
         floor = sorted(k for k, v in data.get("enabledPlugins", {}).items() if v and k.startswith("magpie-"))
     except json.JSONDecodeError, AttributeError:
-        pass
+        # A settings file that is not a JSON object declares no floor; the
+        # `magpie-adopted` check then reports the repository as not adopted.
+        floor = []
     state = {
         "committed_lock": repo.path(".apache-magpie.lock") is not None,
         "overrides_dir": repo.path(".apache-magpie-overrides") is not None,

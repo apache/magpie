@@ -15,7 +15,7 @@ when_to_use: >-
 capability: capability:authoring
 surface_hash: sha256:be9968c266788028
 license: Apache-2.0
-measured_tokens: 4952
+measured_tokens: 4963
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -158,7 +158,7 @@ Measure both before Step 1 and again at Step 4.
 In any project, [`scripts/measure_skill.py`](scripts/measure_skill.py) gives both, standard library only:
 
 ```bash
-magpie-python <skill-dir>/scripts/measure_skill.py <SKILL.md or skills directory>…
+magpie-python <framework>/plugins/magpie-utilities/skills/optimize-skill/scripts/measure_skill.py <SKILL.md or skills directory>…
 ```
 
 In the Magpie repository, use its own tools instead, since a hook checks the stamped count:

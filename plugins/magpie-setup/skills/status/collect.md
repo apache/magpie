@@ -16,10 +16,10 @@ The skill renders the dashboard via `--format md`
 json` form is the same data for tooling that wants the raw fields:
 
 ```bash
-magpie-python <skill-dir>/scripts/collect_status.py --format json --pretty
+magpie-python <framework>/plugins/magpie-setup/skills/status/scripts/collect_status.py --format json --pretty
 ```
 
-`<skill-dir>` is the directory holding this skill's `SKILL.md`.
+The script runs from its `<framework>` copy, not from this skill's own directory: on a marketplace install that directory sits in the plugin cache, which the sandbox cannot read.
 
 ## Top-level fields
 

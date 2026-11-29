@@ -152,7 +152,7 @@ A third, `magpie-security-tools`, carries the framework tools the skills run as
 `<framework>/tools/<tool>`: tracker field and rollup edits, CVE JSON and the scan
 importer for security; PR, release and contributor-metrics tools; the privacy gate;
 setup's permission audit. Despite the historical name it goes with every family that
-runs one of them, `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth` and `magpie-utilities`, and so with every marketplace install, since `magpie-setup`
+runs one of them, `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health` and `magpie-utilities`, and so with every marketplace install, since `magpie-setup`
 installs by default. Its session hook materialises a copy of
 them once per installed version under `~/.cache/apache-magpie/framework/` and points
 `~/.cache/apache-magpie/framework/current` at it, which is what `<framework>` means on a marketplace

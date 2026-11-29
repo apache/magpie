@@ -16,7 +16,7 @@ capability:
   - capability:platform
 surface_hash: sha256:08c29fc34b82511f
 license: Apache-2.0
-measured_tokens: 5488
+measured_tokens: 5500
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -181,7 +181,7 @@ Work in the main checkout of the target on a new branch with a clean tree; note 
 Run the inventory:
 
 ```bash
-magpie-python <skill-dir>/scripts/inventory.py <target>
+magpie-python <framework>/plugins/magpie-utilities/skills/prepare-for-agents/scripts/inventory.py <target>
 ```
 
 It returns the Magpie state, instruction files, skill directories and the project's own skills, harness config, contributor docs, hooks, build entry points, and a `checks` list, each `ok`, `missing` or `improve` with its evidence, plus `mode` (`init` or `update`).
