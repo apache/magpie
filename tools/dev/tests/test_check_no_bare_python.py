@@ -120,9 +120,20 @@ def test_python_files_are_checked_for_their_shebang_only() -> None:
 def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
     # A hook that blocks for a missing launcher blocks the agent too, so its
     # message carries the install commands; pointing at a skill would need the
-    # very agent it just blocked.
+    # very agent it just blocked. A skill's diagnostic script (the doctor's
+    # probes) checks for the launcher to report it, not to block, so it is
+    # not a hook.
     listed = subprocess.run(
-        ["git", "grep", "-l", "command -v magpie-python", "--", ".", ":!plugins/magpie-*/tools/**"],
+        [
+            "git",
+            "grep",
+            "-l",
+            "command -v magpie-python",
+            "--",
+            ".",
+            ":!plugins/magpie-*/tools/**",
+            ":!plugins/magpie-*/skills/*/scripts/**",
+        ],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
