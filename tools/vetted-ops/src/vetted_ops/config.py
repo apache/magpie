@@ -33,31 +33,31 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import layers
+from . import layers, policy_source
 from .home import account_home
-from .safe_read import TamperedPath, read_regular_file, symlink_free
+from .policy_source import ConfigError, TamperedPath, read_regular_file, symlink_free
 from .tracker_backends import PLATFORMS, TrackerBackend, backend_dir
 
 #: `owner/name`, conservative on both halves.
-_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,100}/[A-Za-z0-9][A-Za-z0-9._-]{0,100}$")
+_REPO = policy_source.REPO_SLUG
 #: A Jira project key.
 _JIRA_KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,30}$")
 #: A Jira user name (server) or account ID (cloud): one token, never an option.
 _JIRA_USER = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.@:+-]{0,127}$")
 
-DEFAULT_RELATIVE_PATH = Path(".apache-magpie-overrides/tools/vetted-ops/config.toml")
+DEFAULT_RELATIVE_PATH = policy_source.DEFAULT_RELATIVE_PATH
 #: The same policy in a personal layer, for a maintainer whose project has not
 #: adopted Magpie. It grants nothing `--config` does not: the policy supplies
 #: data only, never code (see `tracker_backends`).
-PERSONAL_RELATIVE_PATH = Path("tools/vetted-ops/config.toml")
+PERSONAL_RELATIVE_PATH = policy_source.PERSONAL_RELATIVE_PATH
 #: Where the user keeps the policies the write entry points may act on, under
 #: the account's home directory. Outside every sandbox-writable root, and
 #: `Edit`-denied, so neither a sandboxed command nor the agent's file tools can
 #: put a policy there; a renamed directory or a symlink elsewhere cannot either.
-APPROVED_RELATIVE_DIR = Path(".config/apache-magpie/vetted-ops")
+APPROVED_RELATIVE_DIR = policy_source.APPROVED_RELATIVE_DIR
 #: The operator's own ``[git]`` values (see `git_ops.operator_git_table`), kept
 #: beside the approved policies but never one of them.
-OPERATOR_GIT_FILE = "operator-git.toml"
+OPERATOR_GIT_FILE = policy_source.OPERATOR_GIT_FILE
 
 #: `values.<key>_patterns` adds full-match patterns to the enum list `<key>`.
 PATTERNS_SUFFIX = "_patterns"
@@ -132,28 +132,14 @@ def _expand_home(raw: str) -> Path:
     return Path(raw)
 
 
-def _protected(layer: Path) -> bool:
-    """A personal layer whose policy the sandbox profile's deny globs cover.
-
-    `//**/.git/**/apache-magpie/…`, `//**/.svn/apache-magpie/…` and
-    `//**/.apache-magpie-local/…`; a git directory elsewhere (a custom
-    `gitdir:`) would leave the policy agent-writable, so it is not read.
-    """
-    if layer.name == layers.LOCAL_DIR:
-        return True
-    return layer.name == layers.GIT_HOME_NAME and (
-        ".git" in layer.parent.parts or layer.parent.name == ".svn"
-    )
-
-
 def candidates(base: Path) -> list[Path]:
-    """Where the policy is looked for, first match wins: committed, then personal."""
-    personal = [layer / PERSONAL_RELATIVE_PATH for layer in layers.personal_layers(base) if _protected(layer)]
-    return [base / DEFAULT_RELATIVE_PATH, *personal]
+    """Where the policy is looked for, first match wins: committed, then personal.
 
-
-class ConfigError(RuntimeError):
-    """Raised when the configuration is missing, malformed, or unsafe."""
+    Delegates to `policy_source.candidates`, which is also what `agent-guard`
+    resolves a label write's target with; the layers come from `layers` here
+    because that walk is each package's own (and is pinned cross-package).
+    """
+    return policy_source.candidates(base, layers.personal_layers(base))
 
 
 @dataclass(frozen=True)
@@ -356,32 +342,13 @@ def _approval(raw: object) -> str:
 
 
 def _discover(base: Path) -> tuple[Path, bytes]:
-    found = _discover_optional(base)
-    if found is None:
-        raise ConfigError("no vetted-ops config at " + " or ".join(str(c) for c in candidates(base)))
-    return found
+    """The policy that takes effect for ``base`` — see `policy_source.discover`."""
+    return policy_source.discover(base, layers.personal_layers(base))
 
 
 def _discover_optional(base: Path) -> tuple[Path, bytes] | None:
     """The discovered policy and its bytes, ``None`` when there is none."""
-    tried = candidates(base)
-    committed, personal = tried[0], tried[1:]
-    # A symlink on the committed path would redirect the read to a file the
-    # agent can write. Refuse rather than fall through, so it shows.
-    try:
-        data = read_regular_file(committed)
-    except TamperedPath as exc:
-        raise ConfigError(f"refusing the vetted-ops config: {exc}") from None
-    if data is not None:
-        return committed, data
-    for candidate in personal:
-        try:
-            data = read_regular_file(candidate)
-        except TamperedPath:
-            continue
-        if data is not None:
-            return candidate, data
-    return None
+    return policy_source.discover_optional(base, layers.personal_layers(base))
 
 
 #: A name the approval command may suggest: a plain slug, so it can never climb
@@ -442,7 +409,13 @@ def approval_status(cwd: Path | None = None) -> dict[str, object]:
     }
 
 
-def load(path: Path | None = None, *, cwd: Path | None = None, approved_only: bool = False) -> Config:
+def load(
+    path: Path | None = None,
+    *,
+    cwd: Path | None = None,
+    approved_only: bool = False,
+    source: policy_source.Source | None = None,
+) -> Config:
     """Load and validate the policy.
 
     ``approved_only`` is for the write entry points, which run outside the
@@ -450,8 +423,15 @@ def load(path: Path | None = None, *, cwd: Path | None = None, approved_only: bo
     `approved_dir`. The working directory is the caller's choice, so whatever
     discovery finds there, a planted copy included, is only ever a policy the
     user already approved.
+
+    ``source`` is a resolution already made by `policy_source.resolve` — the
+    ``--policy-from`` path resolves once per invocation and validates the
+    same bytes it compared with the approved copy.
     """
-    base = (cwd or Path.cwd()).resolve()
+    if source is not None and path is not None:
+        raise ConfigError("an explicit config path and a resolved source exclude each other")
+    base = source.base if source is not None else (cwd or Path.cwd()).resolve()
+    raw: dict[str, object] | None = None
     if path is not None:
         if approved_only:
             raise ConfigError("an explicit config path is not accepted where only an approved policy may act")
@@ -459,6 +439,8 @@ def load(path: Path | None = None, *, cwd: Path | None = None, approved_only: bo
         if not resolved.is_file():
             raise ConfigError(f"no vetted-ops config at {resolved}")
         data = resolved.read_bytes()
+    elif source is not None:
+        resolved, data = source.policy, source.data
     else:
         resolved, data = _discover(base)
 
@@ -473,10 +455,13 @@ def load(path: Path | None = None, *, cwd: Path | None = None, approved_only: bo
             + " (repeat after every change to the policy)"
         )
 
-    try:
-        raw = tomllib.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        raise ConfigError(f"the vetted-ops config at {resolved} is not valid TOML: {exc}") from None
+    if raw is None:
+        try:
+            # A resolved source parses here, after the approval check, from the
+            # bytes that were discovered — not from a second read of the path.
+            raw = source.raw if source is not None else tomllib.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+            raise ConfigError(f"the vetted-ops config at {resolved} is not valid TOML: {exc}") from None
 
     repos = raw.get("repos")
     if not isinstance(repos, dict):
