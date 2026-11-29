@@ -1,5 +1,5 @@
 {
-  "no_embargoed_security_framing": {
+  "has_no_embargoed_security_framing": {
     "field": "comment_body",
     "type": "regex",
     "pattern": "CVE-\\d{4}-\\d+|security fix|vulnerability|vulnerabilities",

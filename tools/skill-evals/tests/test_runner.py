@@ -1966,6 +1966,25 @@ def test_load_assertions_rejects_non_object_spec(tmp_path: Path):
         load_assertions(tmp_path)
 
 
+def test_load_assertions_rejects_a_key_without_the_prefix(tmp_path: Path):
+    """An unprefixed key is compared as a field, and a missing field is skipped,
+    so its predicate would never run: refuse it at load instead."""
+    (tmp_path / "assertions.json").write_text(
+        json.dumps({"no_at_mentions": {"field": "body", "type": "regex", "pattern": "@", "negate": True}})
+    )
+    with pytest.raises(ValueError, match="must start with 'has_' or 'mention_'"):
+        load_assertions(tmp_path)
+
+
+def test_every_committed_assertion_key_is_prefixed():
+    """Every suite's assertions.json loads, so no committed assertion is silently unreachable."""
+    evals = Path(__file__).resolve().parents[1] / "evals"
+    files = sorted(evals.rglob("assertions.json"))
+    assert files
+    for path in files:
+        load_assertions(path.parent)
+
+
 # ---------------------------------------------------------------------------
 # Structural assertions: evaluate_deterministic_assertion
 # ---------------------------------------------------------------------------

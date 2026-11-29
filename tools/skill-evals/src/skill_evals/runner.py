@@ -306,6 +306,9 @@ def load_case_tags(case_dir: Path) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
+STRUCTURAL_PREFIXES = ("has_", "mention_")
+
+
 def is_structural_expected(expected: dict) -> bool:
     """Return True if expected.json describes prose properties, not exact output.
 
@@ -317,7 +320,7 @@ def is_structural_expected(expected: dict) -> bool:
     """
     if not isinstance(expected, dict):
         return False
-    return any(key.startswith(("has_", "mention_")) for key in expected)
+    return any(key.startswith(STRUCTURAL_PREFIXES) for key in expected)
 
 
 def extract_json_from_output(text: str) -> tuple[object | None, str | None]:
@@ -819,6 +822,14 @@ def load_assertions(fixtures_dir: Path) -> dict[str, dict]:
     if not isinstance(data, dict):
         raise ValueError(f"{path} must be a JSON object mapping assertion keys to specs")
     for key, spec in data.items():
+        if not key.startswith(STRUCTURAL_PREFIXES):
+            # A key without the prefix is never treated as an assertion: the
+            # case compares it as an ordinary field, and a field the model's
+            # output lacks is skipped, so the check would pass without running.
+            raise ValueError(
+                f"{path}: assertion {key!r} must start with 'has_' or 'mention_' "
+                "(otherwise it is compared as a field and never evaluated)"
+            )
         if not isinstance(spec, dict):
             raise ValueError(f"{path}: assertion {key!r} must be an object")
         atype = spec.get("type")
@@ -1041,7 +1052,7 @@ def compare_structural(
     prose, or pure exact when ``exact`` is set. Returns ``(ok, notes)`` with
     one note per failing field.
     """
-    structural = {k: v for k, v in expected.items() if k.startswith(("has_", "mention_"))}
+    structural = {k: v for k, v in expected.items() if k.startswith(STRUCTURAL_PREFIXES)}
     remainder = {k: v for k, v in expected.items() if k not in structural}
 
     ok = True
@@ -1438,18 +1449,19 @@ def main(argv: list[str] | None = None) -> int:
 
         # --cli mode: run the configured command and auto-compare.
         structural = isinstance(expected, dict) and is_structural_expected(expected)
-        assertions: dict[str, dict] = {}
-        if structural:
-            if fixtures_dir not in _assertions_cache:
-                _assertions_cache[fixtures_dir] = load_assertions(fixtures_dir)
-            assertions = _assertions_cache[fixtures_dir]
-            if not assertions:
-                # No assertions.json: preserve the manual-review fallback.
-                print(f"MANUAL  {case_label} (structural expected.json — review actual output by hand)")
-                if args.verbose:
-                    _print_prompts_and_run(args, case_system_prompt, user_prompt)
-                manual += 1
-                continue
+        # Load (and so validate) a suite's assertions.json even when this case
+        # is not structural: a misnamed key there must fail loudly, not leave
+        # the cases that use it silently unchecked.
+        if fixtures_dir not in _assertions_cache:
+            _assertions_cache[fixtures_dir] = load_assertions(fixtures_dir)
+        assertions: dict[str, dict] = _assertions_cache[fixtures_dir] if structural else {}
+        if structural and not assertions:
+            # No assertions.json: preserve the manual-review fallback.
+            print(f"MANUAL  {case_label} (structural expected.json — review actual output by hand)")
+            if args.verbose:
+                _print_prompts_and_run(args, case_system_prompt, user_prompt)
+            manual += 1
+            continue
 
         full_prompt = f"{case_system_prompt}\n\n{user_prompt}"
         graded_cases.append(case_label)
