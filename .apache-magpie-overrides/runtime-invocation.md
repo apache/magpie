@@ -41,7 +41,7 @@ Skip this section if the runtime is on `PATH` out-of-the-box.
 
 ## Run a single file
 
-Magpie: `uv run python <file> <args>` from the repo root (Python 3.11+). Placeholders
+Magpie: `uv run python <file> <args>` from the repo root (Python 3.14). Placeholders
 the skill resolves at runtime:
 
 - `<file>` — path to the source file the reproducer wrote.

@@ -39,8 +39,6 @@ Classes, first match wins:
 PRs idle less than `warn_days`, drafts and bot-authored PRs are not candidates.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 from dataclasses import dataclass, field

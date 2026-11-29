@@ -9,6 +9,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from email.message import Message
+from typing import override
 
 import pytest
 
@@ -269,6 +270,7 @@ def test_transient_errors_are_retried_then_fail():
     calls = {"n": 0}
 
     class Flaky(FakeJira):
+        @override
         def __call__(self, req):
             calls["n"] += 1
             if calls["n"] <= 2:

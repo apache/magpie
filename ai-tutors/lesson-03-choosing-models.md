@@ -34,7 +34,7 @@ The full source page (`docs/education/choosing-models.md`) is embedded in the
 KNOWLEDGE BASE section, so the tutor teaches and regenerates from the real text.
 The lesson wrapper, exercise answer keys, and self-check answer keys sit
 alongside it. If the page changes upstream, refresh the embedded copy with
-`python3 ai-tutors/inject-knowledge-base.py lesson-03-choosing-models.md`.
+`magpie-python ai-tutors/inject-knowledge-base.py lesson-03-choosing-models.md`.
 
 ---
 

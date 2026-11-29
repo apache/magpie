@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -41,8 +41,6 @@ Usage:
     refresh-reconciled-stamp.py            # rewrite .apache-magpie.lock
     refresh-reconciled-stamp.py --check    # exit 1 if a rewrite would change it
 """
-
-from __future__ import annotations
 
 import argparse
 import datetime as dt

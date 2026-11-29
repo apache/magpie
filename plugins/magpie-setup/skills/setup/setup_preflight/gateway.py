@@ -34,8 +34,6 @@ project's own settings stay readable, and the facts say which user files could
 be read so the rules can tell "not registered" from "not visible from here".
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -83,7 +81,7 @@ def _load(path: Path) -> dict | None:
     """The file's JSON object; `None` when it is missing, unreadable, not regular or not an object."""
     try:
         loaded = json.loads(_read_regular(path).decode("utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+    except OSError, UnicodeDecodeError, json.JSONDecodeError:
         return None
     return loaded if isinstance(loaded, dict) else None
 

@@ -28,8 +28,6 @@ and returns the gate decision, the headline table, the snapshot of heads, and
 the reads still missing (`needs`). Nothing here calls GitHub.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re

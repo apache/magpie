@@ -294,9 +294,9 @@ uv run prek run doctoc --all-files
 
 # 5. Prove the hook: a guard hit denies, a read allows, a write stays silent
 echo '{"tool_name":"Bash","tool_input":{"command":"gh pr view 1"}}' \
-  | python3 tools/agent-guard/src/agent_guard/__init__.py --copilot   # permissionDecision: allow
+  | PYTHONPATH=tools/agent-guard/src magpie-python -m agent_guard --copilot   # permissionDecision: allow
 echo '{"tool_name":"Bash","tool_input":{"command":"gh pr create"}}' \
-  | python3 tools/agent-guard/src/agent_guard/__init__.py --copilot   # no output (prompt)
+  | PYTHONPATH=tools/agent-guard/src magpie-python -m agent_guard --copilot   # no output (prompt)
 ```
 
 ## Update

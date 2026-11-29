@@ -19,7 +19,7 @@ capability:
   - capability:platform
 surface_hash: sha256:85dfb8b48739fc11
 license: Apache-2.0
-measured_tokens: 2787
+measured_tokens: 2788
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -168,7 +168,7 @@ The collector **renders the dashboard itself**. Run it (it never
 writes and never fetches):
 
 ```bash
-python3 <skill-dir>/scripts/collect_status.py
+magpie-python <skill-dir>/scripts/collect_status.py
 ```
 
 (`<skill-dir>` is the directory holding this skill's `SKILL.md`;

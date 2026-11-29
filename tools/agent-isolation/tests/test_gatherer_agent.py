@@ -21,15 +21,17 @@ The `tools:` line alone is not trusted to restrict Bash, so the agent's own
 These tests run that hook exactly as the agent file carries it.
 """
 
-from __future__ import annotations
-
 import json
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
 AGENT = Path(__file__).resolve().parents[1] / "agents" / "magpie-gatherer.md"
+#: The in-repo launcher, standing in for the installed `~/.local/bin/magpie-python`.
+LAUNCHER_DIR = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "bin"
+WITH_LAUNCHER = {**os.environ, "PATH": f"{LAUNCHER_DIR}{os.pathsep}{os.environ.get('PATH', '')}"}
 READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
 
 
@@ -66,6 +68,7 @@ def _decision(command: str) -> str:
         capture_output=True,
         text=True,
         check=True,
+        env=WITH_LAUNCHER,
     )
     if not result.stdout.strip():
         return "pass"
@@ -125,8 +128,8 @@ def test_anything_else_is_denied(command: str) -> None:
 @pytest.mark.parametrize(
     ("stdin", "env"),
     [
-        pytest.param("not json", None, id="malformed-input"),
-        pytest.param(json.dumps({"tool_input": {"command": "rm -rf ~"}}), {"PATH": "/nonexistent"}, id="no-python3"),
+        pytest.param("not json", WITH_LAUNCHER, id="malformed-input"),
+        pytest.param(json.dumps({"tool_input": {"command": "rm -rf ~"}}), {"PATH": "/nonexistent"}, id="no-launcher"),
     ],
 )
 def test_a_guard_that_cannot_run_blocks(stdin: str, env: dict[str, str] | None) -> None:
@@ -136,3 +139,35 @@ def test_a_guard_that_cannot_run_blocks(stdin: str, env: dict[str, str] | None) 
     )
     assert result.returncode == 2
     assert "blocked" in result.stderr
+
+
+def test_a_missing_launcher_prints_the_commands_that_install_it(tmp_path: Path) -> None:
+    """The fix must not depend on the agent: a blocked hook blocks the agent too."""
+    cache = tmp_path / ".claude" / "plugins" / "cache" / "magpie"
+    for version in ("0.9.0", "0.10.0"):
+        launcher = cache / "magpie-setup" / version / "bin" / "magpie-python"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    result = subprocess.run(
+        ["/bin/sh", "-c", _hook_command()],
+        input=json.dumps({"tool_input": {"command": "ls"}}),
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 2
+    assert "uv python install 3.14" in result.stderr
+    newest = cache / "magpie-setup" / "0.10.0" / "bin" / "magpie-python"
+    assert f'install -m 0755 "{newest}" ~/.local/bin/magpie-python' in result.stderr
+    assert "/magpie-setup:upgrade" not in result.stderr
+
+
+def test_with_no_plugin_copy_the_message_still_names_both_steps(tmp_path: Path) -> None:
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    result = subprocess.run(
+        ["/bin/sh", "-c", _hook_command()], input="{}", capture_output=True, text=True, env=env
+    )
+    assert result.returncode == 2
+    assert "uv python install 3.14" in result.stderr
+    assert "<the magpie-setup plugin>/bin/magpie-python" in result.stderr

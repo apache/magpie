@@ -75,8 +75,6 @@ row per batch, newest first, and reports each failing case as
 used.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -216,7 +214,7 @@ def git_text(args: list[str], cwd: Path) -> str | None:
             check=False,
             timeout=30,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError, subprocess.TimeoutExpired:
         return None
     return proc.stdout if proc.returncode == 0 else None
 
@@ -268,7 +266,7 @@ def _settings_model(path: Path) -> str | None:
     """The ``model`` a Claude Code settings file pins, or None."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
     model = data.get("model") if isinstance(data, dict) else None
     return model.strip() if isinstance(model, str) and model.strip() else None
@@ -277,7 +275,7 @@ def _settings_model(path: Path) -> str | None:
 def _is_claude_cli(cli: str) -> bool:
     try:
         first = shlex.split(cli)[0]
-    except (ValueError, IndexError):
+    except ValueError, IndexError:
         return False
     return Path(first).name == "claude"
 

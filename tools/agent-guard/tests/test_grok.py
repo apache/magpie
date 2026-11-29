@@ -17,12 +17,11 @@
 
 """Tests for Grok Build's PreToolUse adapter."""
 
-from __future__ import annotations
-
 import io
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -239,7 +238,9 @@ def test_default_invocation_routes_claude_payload_by_shape(
     assert agent_guard.cli([]) == 43
 
 
-def test_project_hook_template_runs_grok_adapter_end_to_end() -> None:
+def test_project_hook_template_runs_grok_adapter_end_to_end(
+    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+) -> None:
     """The setup template must invoke this adapter, not the tool command."""
     repo_root = Path(agent_guard.__file__).resolve().parents[4]
     hook_file = repo_root / "plugins" / "magpie-setup" / "templates" / "grok-agent-guard-hook.json"
@@ -256,7 +257,7 @@ def test_project_hook_template_runs_grok_adapter_end_to_end() -> None:
     handler = handlers[0]
     assert handler["type"] == "command"
     assert handler["timeout"] == 30
-    assert handler["command"].endswith('tools/agent-guard/src/agent_guard/__init__.py" --grok')
+    assert handler["command"].endswith("exec magpie-python -m agent_guard --grok")
 
     event = _captured_event(
         command="git commit -m 'x\\n\\nCo-Authored-By: A <a@b.c>'",
@@ -267,10 +268,7 @@ def test_project_hook_template_runs_grok_adapter_end_to_end() -> None:
         handler["command"],
         shell=True,
         cwd=repo_root,
-        env={
-            **os.environ,
-            "GROK_WORKSPACE_ROOT": str(repo_root),
-        },
+        env=launcher_env({**os.environ, "GROK_WORKSPACE_ROOT": str(repo_root)}),
         input=json.dumps(event),
         text=True,
         capture_output=True,

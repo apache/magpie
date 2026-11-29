@@ -23,13 +23,12 @@ test_guards.py and test_skill_guards.py. The event shape is the one Antigravity
 CLI 1.3.6 sent to a probe hook.
 """
 
-from __future__ import annotations
-
 import io
 import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -100,7 +99,9 @@ def test_cli_blocks_prohibited_trailer_without_executing_command(tmp_path: Path)
         ("git commit --dry-run --no-verify -m hook-probe", "agent-guard[no-verify]"),
     ],
 )
-def test_shipped_hook_command_runs_from_a_path_with_spaces(tmp_path: Path, command: str, reason: str) -> None:
+def test_shipped_hook_command_runs_from_a_path_with_spaces(
+    tmp_path: Path, command: str, reason: str, launcher_env: Callable[[dict[str, str]], dict[str, str]]
+) -> None:
     repo_root = Path(agent_guard.__file__).resolve().parents[4]
     hooks = json.loads((repo_root / "tools" / "agent-isolation" / "antigravity" / "hooks.json").read_text())
     (registered,) = [
@@ -122,7 +123,7 @@ def test_shipped_hook_command_runs_from_a_path_with_spaces(tmp_path: Path, comma
         registered,
         shell=True,
         cwd=hook_cwd,
-        env={**os.environ, "HOME": str(home)},
+        env=launcher_env({**os.environ, "HOME": str(home)}),
         input=json.dumps(_event(command, str(tmp_path))),
         text=True,
         capture_output=True,

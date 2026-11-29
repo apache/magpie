@@ -41,8 +41,6 @@ says no CVE is allocated), the milestone, the draft and its thread, and
 repeats the next step.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from typing import Any

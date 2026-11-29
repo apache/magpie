@@ -114,7 +114,7 @@ In the maintainer's fork of `anthropics/oss-scanner`, with the files in
 `projects/<name>/`; the host needs git, Docker, Python 3 and PyYAML.
 
 ```bash
-python3 tools/validate.py                 # schema and placement rules
+magpie-python tools/validate.py                 # schema and placement rules
 tools/check <name>                        # build the scanner's way, then a shell with no network
 # inside that shell:
 <the smoke slice from the Dockerfile>

@@ -20,8 +20,6 @@ Inside the sandbox /tmp is read-only. The probe holds any error output in a
 variable rather than redirecting to a file under /tmp.
 """
 
-from __future__ import annotations
-
 import os
 import stat
 import sys
@@ -29,6 +27,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import override
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import find_bash, run_probe_script, to_posix
@@ -38,6 +37,7 @@ OLD_OUTPUT = Path("/tmp/signing-key.err")
 
 
 class ProbeFiveSigningKey(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.bash = find_bash()
         if not self.bash:

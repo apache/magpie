@@ -17,8 +17,6 @@
 
 """Tests for the skill validator."""
 
-from __future__ import annotations
-
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -1081,7 +1079,7 @@ class TestTriggerPreservation:
                 check=True,
                 capture_output=True,
             )
-        except (subprocess.CalledProcessError, FileNotFoundError):
+        except subprocess.CalledProcessError, FileNotFoundError:
             pytest.skip("git not available")
 
         skills_dir = tmp_path / "skills"

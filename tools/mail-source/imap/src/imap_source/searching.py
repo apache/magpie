@@ -16,8 +16,6 @@
 # under the License.
 """Shared header-window search used by the read operations."""
 
-from __future__ import annotations
-
 import email
 import email.message
 import email.policy

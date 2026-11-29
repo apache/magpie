@@ -20,8 +20,6 @@ The fixture is synthetic and follows the real layout, including the hard
 line wrapping a mail client applies to the INDEX and `Location:` lines.
 """
 
-from __future__ import annotations
-
 import json
 from email.message import EmailMessage
 from pathlib import Path

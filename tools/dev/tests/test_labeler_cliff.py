@@ -16,8 +16,6 @@
 # under the License.
 """Tests for ``labeler-cliff.py``."""
 
-from __future__ import annotations
-
 import importlib.util
 import io
 from pathlib import Path

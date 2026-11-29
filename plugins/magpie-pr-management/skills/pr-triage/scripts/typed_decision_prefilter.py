@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -29,8 +29,6 @@ When enabled via ``enable_typed_decision_prefilter``:
   - Every call is logged to a structured JSON Lines file for precision/recall evaluation.
   - Preserves the human-in-the-loop (HITL) confirmation UX unchanged.
 """
-
-from __future__ import annotations
 
 import argparse
 import datetime
@@ -136,7 +134,7 @@ def git_common_dir(root: Path) -> Path | None:
         return None
     try:
         first = dotgit.read_text(encoding="utf-8").splitlines()[0].strip()
-    except (OSError, UnicodeDecodeError, IndexError):
+    except OSError, UnicodeDecodeError, IndexError:
         return None
     if not first.startswith("gitdir:"):
         return None
@@ -151,7 +149,7 @@ def git_common_dir(root: Path) -> Path | None:
         return gitdir
     try:
         common = commondir.read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return None
     if not common:
         return gitdir
@@ -259,7 +257,7 @@ def _holds_config(layer: Path) -> bool:
     """
     try:
         names = [entry.name for entry in layer.iterdir()]
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError, NotADirectoryError:
         return False
     except OSError:
         return True
@@ -345,7 +343,7 @@ def _parse_float(val: Any, default: float) -> float:
     try:
         f = float(val)
         return max(0.0, min(1.0, f))
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         return default
 
 

@@ -23,8 +23,8 @@ The contract — the block, the modes, the wrapper no delegate can remove, and h
 Every command below runs with the same `PYTHONPATH` as the pre-flight block:
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
-  python3 -P -m setup_preflight.discovery --project-root . [--magpie-skills <dir>]
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+  magpie-python -P -m setup_preflight.discovery --project-root . [--magpie-skills <dir>]
 ```
 
 ## Step 1 — Find and score the project's skills
@@ -66,7 +66,7 @@ Offer **skip the rest** at every match.
 For each accepted choice, render and validate the block first:
 
 ```bash
-python3 -P -m setup_preflight.delegation render --skill <magpie-skill> --delegate <project-skill> --mode <mode> \
+magpie-python -P -m setup_preflight.delegation render --skill <magpie-skill> --delegate <project-skill> --mode <mode> \
   [--path <SKILL.md>] [--step magpie:<ref> --step project:<ref> --step skip:<ref> ...] [--why "<reason>"]
 ```
 
@@ -77,7 +77,7 @@ Otherwise put the printed block at the top of `<surface>/<magpie-skill>.md` as i
 - **A file without a block** — add the block above the existing content; change nothing else.
 - **A file with a block** — show the difference and ask before replacing it.
 
-Then `python3 -P -m setup_preflight.delegation resolve <magpie-skill>` must answer `delegated`; anything else is reported and the file is restored.
+Then `magpie-python -P -m setup_preflight.delegation resolve <magpie-skill>` must answer `delegated`; anything else is reported and the file is restored.
 On the committed surface, `git add` each file and **never commit**.
 On the personal surface, nothing is staged.
 

@@ -20,8 +20,6 @@ The relay message, its sender and any extracted credit are attacker-controlled
 and reach a command only in files the agent wrote with its Write tool.
 """
 
-from __future__ import annotations
-
 import argparse
 from pathlib import Path
 from typing import Any

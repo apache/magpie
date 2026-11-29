@@ -22,8 +22,6 @@ JSON and executes nothing: the agent presents what it prints, and the release
 manager runs the commands on their own machine.
 """
 
-from __future__ import annotations
-
 import argparse
 import importlib
 import json

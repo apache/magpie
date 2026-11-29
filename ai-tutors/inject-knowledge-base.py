@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 #
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
@@ -27,8 +27,6 @@ Each tutor prompt in ``ai-tutors/`` maps to the same-named lesson in
 Hand-written answer keys below ``### Exercise answer keys``,
 ``### Self-check answer keys``, or ``### Summary`` are preserved.
 """
-
-from __future__ import annotations
 
 import argparse
 import re

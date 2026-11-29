@@ -23,8 +23,6 @@ so a project can carry a full ``tests/`` directory and never be executed by
 anything. There is no red tick to notice — the job is simply never emitted.
 """
 
-from __future__ import annotations
-
 import importlib.util
 from pathlib import Path
 from types import ModuleType

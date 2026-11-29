@@ -16,8 +16,6 @@
 # under the License.
 """`load`: file resolution, markdown parsing, defaults and derived values."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

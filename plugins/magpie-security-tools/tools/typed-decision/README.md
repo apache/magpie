@@ -29,7 +29,7 @@ See [`tool.md`](https://github.com/apache/magpie/blob/main/tools/typed-decision/
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+ via `uv`.
+- **Runtime:** Python 3.14 via `uv`.
   The implementation is stdlib-only (`urllib.request`), introducing zero third-party dependencies.
 - **CLIs:** None.
 - **Credentials / auth:** `TYPESAFE_API_KEY` (or `JEV_API_KEY`) environment variable or home-directory key at `~/.config/apache-magpie/typesafe.key`.

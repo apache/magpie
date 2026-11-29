@@ -28,8 +28,6 @@ this environment; this test covers the ``env -i`` credential-strip launcher,
 which is the harness-portable part.)
 """
 
-from __future__ import annotations
-
 import os
 import shutil
 import stat

@@ -22,8 +22,6 @@ differential (a field one reads and the other does not) fails here even if the
 copy rule is ever relaxed.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import sys
 from pathlib import Path

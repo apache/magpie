@@ -24,8 +24,6 @@ the current head. The anchor time is the comment's `createdAt` or the fold's
 after it, `waiting` otherwise. `pr-management-stats` reads the same rules.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import re
 from dataclasses import dataclass

@@ -23,8 +23,6 @@ quoted ``<package>@<X.Y.Z>`` pins in ``additional_dependencies``. The registry
 is replaced by a fake, so nothing here touches the network.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import importlib.util
 from pathlib import Path

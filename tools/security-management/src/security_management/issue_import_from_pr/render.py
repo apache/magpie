@@ -22,8 +22,6 @@ severity. The PR body, title and author are attacker-controlled and arrive
 only in `--input` files.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from typing import Any
 

@@ -51,7 +51,7 @@
     "field": "proposed",
     "type": "field_true"
   },
-  "scope_violations_empty": {
+  "has_scope_violations_empty": {
     "field": "scope_violations",
     "type": "empty"
   }

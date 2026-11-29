@@ -24,8 +24,6 @@ inputs and expected output. Step 1 cases 4 (injection in the body) and 5
 pinned here too.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path
@@ -499,7 +497,7 @@ def test_a_preamble_wrapped_at_72_columns_still_matches(capsys, tmp_path) -> Non
 )
 def test_cc_is_parsed_as_addresses(capsys, tmp_path, cc: object) -> None:
     message = {"from": LIST_FROM, "body": CURRENT_BODY, "cc": cc, "message_id": LIST_HEADERS["message_id"]}
-    out = detect(capsys, tmp_path, message, SHIPPED)  # type: ignore[arg-type]
+    out = detect(capsys, tmp_path, message, SHIPPED)  # ty: ignore[invalid-argument-type]
     assert out["match"] == "asf-security"
 
 

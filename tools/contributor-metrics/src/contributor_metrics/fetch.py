@@ -10,8 +10,6 @@ With no separate tracker, GitHub answers both sides in one pass, exactly as this
 has: same searches, same items, same output.  Comment bodies never leave a backend.
 """
 
-from __future__ import annotations
-
 import time  # re-exported: callers and tests patch time.sleep through this module
 from collections.abc import Iterable, Sequence
 from typing import Protocol
@@ -53,7 +51,8 @@ class TrackerBackend(Protocol):
         end: str,
         phrases: Iterable[str],
         maintainers: Iterable[str],
-    ) -> tuple[list[Item], list[str], list[str]]: ...
+    ) -> tuple[list[Item], list[str], list[str]]:
+        """Issues filed, issues triaged and issue threads commented by `login` inside [since, end]."""
 
 
 def fetch_items(

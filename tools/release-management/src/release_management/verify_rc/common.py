@@ -16,8 +16,6 @@
 # under the License.
 """What every verify-rc command reads from `release-config load --skill verify-rc <version>-rcN`."""
 
-from __future__ import annotations
-
 import re
 import shlex
 from dataclasses import dataclass, field

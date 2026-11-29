@@ -33,8 +33,6 @@ Verify:
   - empty first-arg (no CLI given) exits 1 with a usage hint.
 """
 
-from __future__ import annotations
-
 import os
 import shutil
 import stat

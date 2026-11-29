@@ -54,8 +54,6 @@ Scoring rule (substrates are Magpie's own machinery and never count):
 The overall score is ``green_contracts / total_contracts``.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

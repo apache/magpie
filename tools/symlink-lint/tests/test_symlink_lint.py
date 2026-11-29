@@ -27,8 +27,6 @@ Rule 3 (completeness): every skill under skills/ has a canonical entry in
 .agents/skills/, and every wired agent directory relays the full set.
 """
 
-from __future__ import annotations
-
 import os
 import subprocess
 from collections.abc import Iterable

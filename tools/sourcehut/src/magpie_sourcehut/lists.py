@@ -17,8 +17,6 @@
 
 """lists.sr.ht patchsets integration and mapping."""
 
-from __future__ import annotations
-
 import contextlib
 from typing import Any
 

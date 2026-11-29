@@ -33,8 +33,6 @@ that the rules are code: they are the half of the pre-flight that is
 still judgement, and the tool's own logic is deliberately the other half.
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 

@@ -28,8 +28,6 @@ existence, staging-URL reachability, KEYS contents) stay with the skill; the
 values they need are passed in as flags or returned for the skill to use.
 """
 
-from __future__ import annotations
-
 import argparse
 import re
 from collections.abc import Callable
