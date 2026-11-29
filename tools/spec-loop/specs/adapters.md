@@ -92,8 +92,9 @@ by swapping the adapter, not the skill.
   local-archive reader — a static mbox / Maildir / `.eml` export is
   `tools/maildir/` above, under `contract:mail-source`.
 - `tools/jira/` — issue-tracker adapter for projects on Jira.
-  Its `bridge.groovy` refuses a non-HTTPS base URL and does not follow
-  redirects (#1862).
+  Its `jira-bridge` CLI goes through the shared `jira_bridge.rest` client:
+  it refuses a non-HTTPS base URL, sends the token only to its confirmed
+  host, and does not follow redirects (#1862).
 - `tools/security-tracker/` — Markdown contract spec for
   `contract:security-tracker`: the operations the `security-*` skills perform
   on `<tracker>` (view, list, labels, field get/set, create, edit, comment,

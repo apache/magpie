@@ -48,7 +48,7 @@ convenience.
 
 Developer toolchain:
 
-- Python 3.14 via `uv` (per `pyproject.toml` `requires-python`), plus Groovy and shell scripts under `tools/`.
+- Python 3.14 via `uv` (per `pyproject.toml` `requires-python`), plus shell scripts under `tools/`.
 - `uv` (each `tools/<name>/` is its own uv project).
 - `prek` pre-commit hooks (`prek install`, `prek run --all-files`); skill evals under `tools/skill-evals/`.
 

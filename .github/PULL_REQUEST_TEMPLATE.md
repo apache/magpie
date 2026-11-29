@@ -18,7 +18,6 @@ restating the diff.
 - [ ] Skill change (`.claude/skills/<name>/`) — eval fixtures updated below
 - [ ] Tool / bridge contract (`tools/<system>/*.md`)
 - [ ] Python package (`tools/*/` with `pyproject.toml`)
-- [ ] Groovy reference impl
 - [ ] Cross-cutting (RFC, AGENTS.md, sandbox, privacy-LLM)
 - [ ] Documentation (`docs/`, `README.md`, `CONTRIBUTING.md`)
 - [ ] Project template (`projects/_template/`)
@@ -34,7 +33,7 @@ decide what to spot-check vs trust. Empty "ran the tests" doesn't help.
 
 - [ ] `prek run --all-files` passes
 - [ ] For Python packages touched: `uv run pytest` / `ruff check` / `ty check` passes
-- [ ] For Groovy bridges touched: command-line invocation tested end-to-end
+- [ ] For command-line tools touched: invocation tested end-to-end
 - [ ] For skill changes: eval suite passes for the affected skill
       (`PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner tools/skill-evals/evals/<skill>/`)
 - [ ] For skill *behaviour* changes: a new or updated eval fixture is included in this PR

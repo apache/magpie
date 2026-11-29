@@ -49,43 +49,38 @@ contribute a parallel `tools/<tracker>/` directory.
 The bridge provides both **read** and **write** subcommands.
 The read-only contributor-activity queries of `contract:tracker` run in Python, in the `jira` backend of [`tools/contributor-metrics`](../contributor-metrics/README.md#backends), through this package's REST client, `jira_bridge.rest`; the profile lookup of `contract:people` is a single REST read. See [People and contributor-activity reads](#people-and-contributor-activity-reads).
 The same package ships `magpie-jira-tracker`, the private-Jira backend of the [security-tracker contract](../security-tracker/contract.md), whose reads and writes go through that client too — see [Security tracker](#security-tracker-magpie-jira-tracker).
-Write operations require `JIRA_API_TOKEN` and follow the same
+Write operations require `JIRA_API_TOKEN`, confirmed for the tracker's host, and follow the same
 write-path discipline as the GitHub bridge: every mutation is
 gated on explicit user confirmation in the calling skill — the
 bridge only executes confirmed actions.
 
 ## Prerequisites
 
-- **Runtime:** Groovy 4.x+ on `PATH` (`groovy tools/jira/bridge.groovy …`); `@Grab` pulls the HTTP-client dependencies on first run, no separate install step. Python 3.14+ via `uv` (standard library only; body fields go through a vendored copy of `github-body-field`'s parser) for `jira_bridge.rest`, `magpie-jira-tracker` and the pytest harness.
-- **CLIs:** `groovy` (4.x — the `@Grab` coordinate uses the `org.apache.groovy` group ID); `uv` only to run the tests.
-- **Credentials / auth:** `ISSUE_TRACKER_URL` (required) and `ISSUE_TRACKER_PROJECT` exported by the caller; write subcommands require `JIRA_API_TOKEN` (`JIRA_AUTH_SCHEME` = `Basic` default, or `Bearer` for ASF PATs). Anonymous-read trackers need no auth for read subcommands.
-- **Network:** the configured `<issue-tracker>` JIRA host (e.g. `issues.apache.org/jira`); `@Grab` reaches Maven Central on first run to resolve dependencies.
-- **Optional:** `groovy` on `PATH` for the pytest suite — tests auto-skip when Groovy is absent.
+- **Runtime:** Python 3.14+ via `uv`, standard library only (body fields go through a vendored copy of `github-body-field`'s parser), for `jira-bridge`, `jira_bridge.rest`, `magpie-jira-tracker` and the pytest suite.
+- **CLIs:** `uv`.
+- **Credentials / auth:** `ISSUE_TRACKER_URL` (required) exported by the caller; write subcommands require `JIRA_API_TOKEN` confirmed for the tracker's host (`JIRA_API_HOST`, or a `host=` line in the token file), with `JIRA_AUTH_SCHEME` = `Basic` (default) or `Bearer` for ASF PATs. Anonymous-read trackers need no auth for read subcommands.
+- **Network:** the configured `<issue-tracker>` JIRA host (e.g. `issues.apache.org/jira`).
 
 ## Layout
 
 ```text
 tools/jira/
 ├── README.md          (this file)
-├── bridge.groovy      (Groovy reference implementation)
-├── pyproject.toml     (Python test harness config)
-├── src/jira_bridge/   (Python REST client, rest.py; the security tracker,
-│                       security_tracker.py + tracker_client.py + markup.py)
+├── pyproject.toml     (package config; the jira-bridge and magpie-jira-tracker scripts)
+├── src/jira_bridge/   (the REST client, rest.py; the bridge CLI, bridge.py;
+│                       the security tracker, security_tracker.py +
+│                       tracker_client.py + markup.py)
 └── tests/             (pytest test suite)
 ```
-
-Other languages (Python, Bash + curl) are welcome via PR.
 
 ## Invocation
 
 ```bash
-groovy tools/jira/bridge.groovy <subcommand> [args]
+uv run --project tools/jira jira-bridge <subcommand> [args]
 ```
 
-The Groovy implementation uses `@Grab` for HTTP client dependencies
-— no separate install step. Requires Groovy 4.x or newer on
-`PATH` (the `@Grab` coordinate uses `org.apache.groovy`, which
-is the Groovy 4 group ID).
+Standard library only, so there is nothing to install beyond `uv`.
+Every request goes through `jira_bridge.rest.JiraRest`, the client the security tracker and the contributor-activity reads use, so the bridge follows the same credential rules (see [Configuration](#configuration)).
 
 ## Read subcommands
 
@@ -95,7 +90,7 @@ Run a JQL query against `<issue-tracker>` and emit matching issues
 as JSON to stdout:
 
 ```bash
-groovy tools/jira/bridge.groovy search \
+uv run --project tools/jira jira-bridge search \
   'project = <KEY> AND status = Open AND resolution = Unresolved'
 ```
 
@@ -119,7 +114,7 @@ Fetch a single issue's full state (body, comments, attachments
 list, labels, fixVersion, etc.) as JSON:
 
 ```bash
-groovy tools/jira/bridge.groovy issue <KEY>-9999
+uv run --project tools/jira jira-bridge issue <KEY>-9999
 ```
 
 Output is the JIRA REST `/rest/api/2/issue/<KEY>` response,
@@ -132,7 +127,7 @@ List the JIRA projects available at the configured
 the project key is correct.
 
 ```bash
-groovy tools/jira/bridge.groovy projects
+uv run --project tools/jira jira-bridge projects
 ```
 
 ## Write subcommands
@@ -146,7 +141,7 @@ Post a comment on an issue. The comment body is read from a file
 to avoid shell-quoting issues:
 
 ```bash
-groovy tools/jira/bridge.groovy comment FOO-9999 --body-file /tmp/comment.txt
+uv run --project tools/jira jira-bridge comment FOO-9999 --body-file /tmp/comment.txt
 ```
 
 Output:
@@ -162,7 +157,7 @@ resolved case-insensitively against the issue's available
 transitions:
 
 ```bash
-groovy tools/jira/bridge.groovy transition FOO-9999 "Resolve Issue"
+uv run --project tools/jira jira-bridge transition FOO-9999 "Resolve Issue"
 ```
 
 Output:
@@ -180,7 +175,7 @@ Toggle labels on an issue. Both `--add` and `--remove` can be
 specified multiple times in a single call:
 
 ```bash
-groovy tools/jira/bridge.groovy label FOO-9999 --add security --remove needs-triage
+uv run --project tools/jira jira-bridge label FOO-9999 --add security --remove needs-triage
 ```
 
 Output:
@@ -197,7 +192,7 @@ Set the assignee on an issue. Data Center only — Cloud uses
 `accountId`, which is not currently supported:
 
 ```bash
-groovy tools/jira/bridge.groovy assign FOO-9999 jdoe
+uv run --project tools/jira jira-bridge assign FOO-9999 jdoe
 ```
 
 Output:
@@ -215,13 +210,13 @@ picker, etc.):
 
 ```bash
 # String value
-groovy tools/jira/bridge.groovy field FOO-9999 customfield_10100 --value "high"
+uv run --project tools/jira jira-bridge field FOO-9999 customfield_10100 --value "high"
 
 # Structured value (e.g. priority)
-groovy tools/jira/bridge.groovy field FOO-9999 priority --value-json '{"name":"High"}'
+uv run --project tools/jira jira-bridge field FOO-9999 priority --value-json '{"name":"High"}'
 
 # Array value (e.g. fixVersions)
-groovy tools/jira/bridge.groovy field FOO-9999 fixVersions --value-json '[{"name":"1.2.3"}]'
+uv run --project tools/jira jira-bridge field FOO-9999 fixVersions --value-json '[{"name":"1.2.3"}]'
 ```
 
 Output:
@@ -235,7 +230,7 @@ Output:
 Attach a file to an issue:
 
 ```bash
-groovy tools/jira/bridge.groovy attach FOO-9999 /tmp/report.txt
+uv run --project tools/jira jira-bridge attach FOO-9999 /tmp/report.txt
 ```
 
 Output:
@@ -334,8 +329,10 @@ The bridge reads its configuration from the environment:
 |---|---|
 | `ISSUE_TRACKER_URL` | required; must be `https://` (`http://` only for `localhost`, `127.0.0.1` or `::1`); e.g. `https://issues.apache.org/jira` |
 | `ISSUE_TRACKER_PROJECT` | project key (e.g. `FOO`) |
-| `JIRA_API_TOKEN` | required for write subcommands — see auth notes below |
+| `JIRA_API_TOKEN` | required for write subcommands (or `token=` in `~/.config/apache-magpie/jira-token`) — see auth notes below |
+| `JIRA_API_HOST` | the host the token is confirmed for (or `host=` in the token file); without a match the token is withheld |
 | `JIRA_AUTH_SCHEME` | `Basic` (default) or `Bearer` — see auth notes below |
+| `JIRA_USER` | with `Basic` and a raw (not base64 `user:secret`) token, the bridge encodes `user:token` |
 
 The caller is responsible for exporting these (a skill resolves them
 from [`<project-config>/issue-tracker-config.md`](../../plugins/magpie-setup/templates/issue-tracker-config.md)
@@ -343,18 +340,14 @@ and passes them in the environment). Direct file-fallback inside the
 bridge is a possible future enhancement — it is **not** implemented
 today; the bridge exits if `ISSUE_TRACKER_URL` is unset.
 
-The bridge checks `ISSUE_TRACKER_URL` before any request, the same way
-`jira_bridge.rest` does: anything but `https://` (or `http://` to a
-loopback host, for tests and local instances), or a URL carrying
-credentials, exits `2`, so `JIRA_API_TOKEN` is only ever sent to a server
-whose certificate is verified. Redirects are never followed — the
-connection would otherwise replay the `Authorization` header to the
-redirect target — and a `3xx` response exits `3` naming the target, so
-fix the configured URL instead.
+The bridge applies `jira_bridge.rest`'s rules before any request:
 
-For anonymous-read trackers, no auth is required for read
-subcommands. Write subcommands always require `JIRA_API_TOKEN` and
-exit with an error if it is unset.
+- anything but `https://` (or `http://` to a loopback host, for tests and local instances), or a URL carrying credentials, exits `2`, so the token only ever goes to a server whose certificate is verified;
+- the token is sent only to the host the user confirmed for it; for any other host it is withheld, reads go out anonymously with a note on stderr, and writes exit `2`;
+- redirects are never followed, since the `Authorization` header would otherwise follow the redirect to its target; a `3xx` response exits `3` naming the target, so fix the configured URL instead.
+
+For anonymous-read trackers, no auth is required for read subcommands.
+Write subcommands always require a confirmed `JIRA_API_TOKEN` and exit `2` without one.
 
 **Authentication:** This bridge targets JIRA Data Center (DC),
 specifically ASF JIRA at `issues.apache.org/jira`. Cloud is not
@@ -362,7 +355,8 @@ currently supported (`assign` uses DC `name`, not Cloud
 `accountId`).
 
 - **Basic auth (default):** set `JIRA_API_TOKEN` to the
-  base64-encoded `username:password` or `username:pat` string.
+  base64-encoded `username:password` or `username:pat` string,
+  or to the raw secret with `JIRA_USER` set.
 - **Bearer auth (ASF PATs):** set `JIRA_AUTH_SCHEME=Bearer` and
   `JIRA_API_TOKEN` to the raw PAT string. ASF JIRA DC PATs use
   `Authorization: Bearer <pat>`.
@@ -370,7 +364,9 @@ currently supported (`assign` uses DC `name`, not Cloud
 ## Output contract
 
 Every subcommand emits JSON to stdout on success, or a non-zero
-exit code with a human-readable error to stderr on failure.
+exit code with a human-readable error to stderr on failure:
+`2` for a usage or configuration error (including a withheld token on a write),
+`3` for an HTTP error, an unreachable host or a refused redirect.
 
 Write subcommands return `{"ok": true, "key": "<KEY>", ...}` with
 operation-specific fields as documented per subcommand above.
@@ -393,11 +389,8 @@ confirmation, then call the bridge to execute.
 
 ## Testing
 
-The Groovy bridge tests use a mock HTTP server and require `groovy` on
-`PATH`; they are skipped automatically when Groovy is not
-available. The Python tests (`test_rest.py`, `test_security_tracker.py`,
-`test_markup.py`) need no network: `JiraRest` takes a fake opener, and the
-security tracker a fake transport.
+The bridge tests (`test_bridge_read.py`, `test_bridge_write.py`) run `jira-bridge` as a subprocess against a mock HTTP server on `127.0.0.1`, so they cover the real request path: URL checks, the confirmed-host rule and redirect refusal.
+The other tests (`test_rest.py`, `test_security_tracker.py`, `test_markup.py`) need no network: `JiraRest` takes a fake opener, and the security tracker a fake transport.
 
 ```bash
 cd tools/jira

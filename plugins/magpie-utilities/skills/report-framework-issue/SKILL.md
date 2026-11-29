@@ -22,7 +22,7 @@ argument-hint: "[what broke, or a problem description]"
 capability: capability:platform
 surface_hash: sha256:f14640fa1249c172
 license: Apache-2.0
-measured_tokens: 5406
+measured_tokens: 5405
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -254,7 +254,7 @@ Collect, asking only for what is missing:
   known (e.g. `skills/security-issue-triage/SKILL.md`,
   `tools/cve-tool-vulnogram/generate-cve-json/...`).
 - **How to reproduce** — minimum steps; for a skill bug, the input
-  that triggers the wrong output; for a Python/Groovy bug, the
+  that triggers the wrong output; for a Python or shell bug, the
   command + error.
 - **Expected vs actual** — what the SKILL.md / tool.md / RFC says
   should happen, versus what did.

@@ -22,12 +22,12 @@ build-backend = "hatchling.build"
 [project]
 name = "jira-bridge"
 version = "0.1.0"
-description = "JIRA REST bridge: test harness for bridge.groovy, a stdlib Python REST client, and the private-Jira security tracker."
+description = "JIRA REST bridge: a stdlib Python REST client, the jira-bridge CLI for general-tracker reads and writes, and the private-Jira security tracker."
 readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
-# General-tracker writes live in bridge.groovy. The package ships a stdlib-only REST
-# client (jira_bridge.rest) and, on top of it, the security-tracker backend
+# The package ships a stdlib-only REST client (jira_bridge.rest) and, on top of it,
+# the general-tracker CLI (jira_bridge.bridge) and the security-tracker backend
 # (jira_bridge.security_tracker), whose writes go through the same client. Body
 # fields are read and written through a byte-identical copy of
 # tools/github-body-field's parser (src/jira_bridge/body_field_format.py): the
@@ -36,6 +36,7 @@ license = { text = "Apache-2.0" }
 dependencies = []
 
 [project.scripts]
+jira-bridge = "jira_bridge.bridge:main"
 magpie-jira-tracker = "jira_bridge.security_tracker:main"
 
 [tool.hatch.build.targets.wheel]
