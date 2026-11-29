@@ -17,7 +17,13 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { CANONICAL_FORBIDDEN_TERMS, type CanonicalForbiddenTerm } from './forbidden-terms.js';
+import {
+  ALWAYS_SCANNED_TERMS,
+  CANONICAL_FORBIDDEN_TERMS,
+  type CanonicalForbiddenTerm,
+  FRAMEWORK_IDENTIFIERS,
+  FRAMEWORK_REPO,
+} from './forbidden-terms.js';
 import { register as registerSecurityTriageQueuePane } from './security-triage-queue-pane.js';
 
 /**
@@ -50,34 +56,21 @@ export function isRepoContextRedirected(
   );
 }
 
-/** The framework's own repository: the only target where framework identifiers are ignored. */
-export const FRAMEWORK_REPO = 'apache/magpie';
-
-/**
- * Exact framework identifiers whose name happens to contain a forbidden term
- * (`\bCVEs?\b` matches inside `cve-allocate`, since `-` is a word boundary).
+/*
+ * The framework's own repository, and the exact framework identifiers whose name happens to
+ * contain a forbidden term (`\bCVEs?\b` matches inside `cve-allocate`, since `-` is a word
+ * boundary). Both are generated from tools/vcs/src/magpie_vcs/publication.py, which
+ * vetted-op-git git-pr-create reads too.
  *
- * They are ignored only on a command that targets {@link FRAMEWORK_REPO}: a
- * framework PR, issue or commit has to name its own skills and tools. On any
- * other repository they still block — in an adopter's public PR, a skill name
- * such as `security-cve-allocate` would itself reveal the security context.
- * The list is exact names, never a pattern, and matching is case-sensitive:
- * the bare word `CVE`, a CVE id and every other term are unaffected.
+ * The identifiers are ignored only on a command that targets FRAMEWORK_REPO: a framework PR,
+ * issue or commit has to name its own skills and tools, which its public tree and diffs show
+ * anyway. On any other repository they still block: in an adopter's public PR, a skill name such
+ * as `security-cve-allocate` would itself reveal the security context. The list is exact names,
+ * never a pattern or a phrase, and matching is case-sensitive: the bare word `CVE` and every
+ * other term are unaffected, and ALWAYS_SCANNED_TERMS (a CVE id, security-fix framing) are
+ * scanned on the text as written.
  */
-export const FRAMEWORK_IDENTIFIERS: ReadonlyArray<string> = [
-  'magpie-security:cve-allocate',
-  'security-cve-allocate',
-  'cve-allocate',
-  'cve_allocate',
-  'generate-cve-json',
-  'generate_cve_json',
-  'cve-tool-vulnogram',
-  'cve-tool',
-  'cve_tool',
-  'cve-check-published',
-  'cve-record-fetch',
-  'cve-record-update',
-];
+export { ALWAYS_SCANNED_TERMS, FRAMEWORK_IDENTIFIERS, FRAMEWORK_REPO };
 
 const FRAMEWORK_IDENTIFIER_RULES: ReadonlyArray<RegExp> = [...FRAMEWORK_IDENTIFIERS]
   .sort((a, b) => b.length - a.length)
@@ -101,7 +94,8 @@ export function stripFrameworkIdentifiers(text: string): string {
  * Finds all unique forbidden embargo terms that appear in the candidate text.
  *
  * With `frameworkTarget`, exact framework identifiers ({@link FRAMEWORK_IDENTIFIERS})
- * are removed first; callers set it only for a command aimed at {@link FRAMEWORK_REPO}.
+ * are removed first, except for {@link ALWAYS_SCANNED_TERMS}; callers set it only for a
+ * command aimed at {@link FRAMEWORK_REPO}.
  */
 export function findForbiddenTerms(text: string, options?: { frameworkTarget?: boolean }): string[] {
   if (!text || typeof text !== 'string') {
@@ -111,7 +105,10 @@ export function findForbiddenTerms(text: string, options?: { frameworkTarget?: b
   const scanned = options?.frameworkTarget ? stripFrameworkIdentifiers(text) : text;
   const matched: string[] = [];
   for (const rule of FORBIDDEN_TERM_RULES) {
-    if (rule.pattern.test(scanned)) {
+    // A CVE id and security-fix framing are matched on the text as written, so cutting out a
+    // framework identifier can never hide one.
+    const subject = ALWAYS_SCANNED_TERMS.includes(rule.name) ? text : scanned;
+    if (rule.pattern.test(subject)) {
       matched.push(rule.name);
     }
   }

@@ -2104,6 +2104,16 @@ and tracked by the pre-commit sync check).
   (`upstream_repo` in `project.md`) or operating within an upstream working tree
   are scrubbed. Commands targeting unrelated third-party or adopter documentation
   repositories pass unchecked.
+- **Framework names on the framework repository**: On a command provably aimed at
+  `apache/magpie` itself (an explicit `--repo apache/magpie`, or a checkout whose remote
+  is the upstream and whose directory is trusted; never anything in the message), the
+  exact security-family skill, tool and file names listed in
+  `magpie_vcs.publication.FRAMEWORK_IDENTIFIERS` (`generate-cve-json`, `cve-tool`,
+  `github-advisory.md`, `dependency-vulnerability-audit`, …) are cut out before the scan,
+  since the framework's public tree shows them anyway. Every other word is still scanned,
+  a CVE id and security-fix framing are matched on the text as written, and on any other
+  repository the same names block as before. `vetted-op-git git-pr-create` applies the
+  same rule when the approved policy's upstream is `apache/magpie`.
 - **`cd <dir>` transition tracking**: Tracks working directory transitions across
   composite subcommands (e.g. `cd ../upstream && git commit -m "..."`).
 - **Deterministic git remote verification**: Repository scope is determined by

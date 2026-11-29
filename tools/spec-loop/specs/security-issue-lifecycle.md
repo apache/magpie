@@ -477,6 +477,14 @@ publication, with a human gate and an audit-log entry at every step.
   A command aimed at `tracker_repo` by an explicit `--repo` is exempt;
   one aimed at `upstream_repo` or run in an upstream working tree is
   scanned, and unrelated repositories pass unchecked.
+  On a command provably aimed at the framework repository itself,
+  `apache/magpie` (an explicit `--repo`, or a trusted checkout whose remote
+  is the upstream; never the text), the exact names in
+  `publication.FRAMEWORK_IDENTIFIERS` (security-family skills, tools,
+  vetted operations and files such as `generate-cve-json` or
+  `github-advisory.md`) are cut out before the scan (#2134, #2143); a CVE
+  id and security-fix framing are still matched on the text as written,
+  and on every other repository the names block as before.
   `MAGPIE_ALLOW_EMBARGO_TERMS=1` is the maintainer's escape hatch after
   disclosure, and the block message does not tell the agent how to
   bypass it.

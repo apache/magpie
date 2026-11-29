@@ -2462,10 +2462,36 @@ def fetch_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
     return f"fetched {policy.upstream_repo} {branch} into {ref} at {head}"
 
 
-def _forbidden_hits(text: str) -> list[str]:
-    from .forbidden_terms import DEFAULT_TERMS
+def _strip_framework_identifiers(text: str) -> str:
+    """``text`` with each exact framework name (``FRAMEWORK_IDENTIFIERS``) replaced by a space.
 
-    return [label for label, pattern in DEFAULT_TERMS if re.search(pattern, text, re.IGNORECASE)]
+    Whole names only, case-sensitive, longest first: ``cve-tool`` is not cut out of
+    ``cve-tool-x``, nor ``cve-allocate`` out of ``xcve-allocate``. The same rule as the
+    publication guard's ``stripFrameworkIdentifiers``.
+    """
+    from .forbidden_terms import FRAMEWORK_IDENTIFIERS
+
+    for name in sorted(FRAMEWORK_IDENTIFIERS, key=len, reverse=True):
+        text = re.sub(rf"(?<![A-Za-z0-9_:-]){re.escape(name)}(?![A-Za-z0-9_-])", " ", text)
+    return text
+
+
+def _forbidden_hits(text: str, *, framework: bool = False) -> list[str]:
+    """The labels of the never-publish terms in ``text``.
+
+    With ``framework`` (the policy's upstream is the framework repository itself) the
+    framework's own skill and tool names are cut out first, so they cannot trip a term by
+    themselves; ``ALWAYS_SCANNED_TERMS`` (a CVE id, security-fix framing) are still matched
+    on the text as written.
+    """
+    from .forbidden_terms import ALWAYS_SCANNED_TERMS, DEFAULT_TERMS
+
+    scanned = _strip_framework_identifiers(text) if framework else text
+    return [
+        label
+        for label, pattern in DEFAULT_TERMS
+        if re.search(pattern, text if label in ALWAYS_SCANNED_TERMS else scanned, re.IGNORECASE)
+    ]
 
 
 def pr_create(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
@@ -2489,7 +2515,12 @@ def pr_create(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> 
     # repository of published records lets the record's identifier through
     # (`published_terms`, from `PUBLISHABLE_TERMS` only), and only for a branch
     # that changes nothing outside `published_paths`; every other term stays.
-    found = set(_forbidden_hits(title) + _forbidden_hits(body))
+    # On the framework repository itself, its own skill and tool names (`generate-cve-json`)
+    # may be named: the target is the approved policy's upstream, never the text.
+    from .forbidden_terms import FRAMEWORK_REPO
+
+    framework = policy.upstream_repo.lower() == FRAMEWORK_REPO
+    found = set(_forbidden_hits(title, framework=framework) + _forbidden_hits(body, framework=framework))
     hits = sorted(found - set(policy.published_terms))
     if hits:
         raise GitRefused(
