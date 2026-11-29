@@ -15,7 +15,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:dca9eace9a58f2e3
 license: Apache-2.0
-measured_tokens: 6835
+measured_tokens: 6342
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -51,15 +51,11 @@ denied credential or socket):
 
 <!-- END MAGPIE BLOCK: sandbox-golden-rule -->
 
-This skill upgrades Magpie for this machine and this project in one run, in two phases:
-
-1. **Move the version**, when it has to move, by running [`setup update`](../setup/update.md).
-2. **Check and fix**: gather, plan, apply, re-check, and end with the exact commands for the rest.
-
-After a version arrived some other way (an auto-update, `/plugin update`, a framework `git pull`), the run is phase 2 alone.
+This skill upgrades Magpie for this machine and this project in one run: it [moves the version](#move-the-version) when it has to move, then gathers, plans, applies, re-checks, and ends with the exact commands for the rest.
+A version that arrived some other way (an auto-update, `/plugin update`, a framework `git pull`) needs only the second part.
 This skill never `git pull`s the framework and never upgrades claude-code.
 
-**Offered until it has run**: while the running Magpie version differs from the one this project last recorded, every skill's pre-flight offers it (`upgrade-pending`), until this skill records its run ([Re-check and record](#re-check-and-record)).
+**Offered until it has run**: while the running Magpie version differs from the one this project last recorded, every skill's pre-flight offers it (`upgrade-pending`), until [Re-check and record](#re-check-and-record) records its run.
 
 Invocation: `/magpie-setup:upgrade` (marketplace), `/magpie-setup-upgrade` (snapshot or self-adoption).
 
@@ -158,8 +154,7 @@ Read a section, not the whole file: find its heading with `grep -n` and read fro
 | Local changes | the local agent settings against the template, and each family enabled for the user but not adopted here (keep or hide) ([`setup update` → Reconcile the local agent settings](../setup/update.md#reconcile-the-local-agent-settings)) | always |
 | Isolated setup | [`setup-isolated-setup-verify`](../isolated-setup-verify/SKILL.md) checks with [`conditional-checks.md`](../isolated-setup-verify/conditional-checks.md), and [`setup-isolated-setup-update` → What to check](../isolated-setup-update/SKILL.md#what-to-check) with [`script-inventory.md`](../isolated-setup-update/script-inventory.md) (script-copy drift, settings shape drift, comdev MCP checkouts, the vetted-ops split) | `isolated.attention` is true |
 
-The *Install health*, *Reconciliation* and *Vetted-ops policy* rows, with *Local changes* 5d, are the whole of [`setup verify`](../setup/verify.md) for this install, so a run of this skill is also a verify run.
-It writes `verified_at` for it (see [Re-check and record](#re-check-and-record)), and the pre-flight does not suggest a separate verify right after an upgrade.
+The *Install health*, *Reconciliation* and *Vetted-ops policy* rows, with *Local changes* 5d, are the whole of [`setup verify`](../setup/verify.md) for this install, so a run of this skill is also a verify run: it writes `verified_at` ([Re-check and record](#re-check-and-record)), and the pre-flight does not suggest a separate verify right after an upgrade.
 A verify finding becomes a plan item like any other; one with no fix this skill may apply goes under *Still open*.
 
 **The isolated setup** needs attention when `isolated.state` is `in-use` and either the secure-setup fingerprint `changed` since the last recorded `setup-isolated-setup-update` run, or that run is `due` (older than its interval, or never recorded).
@@ -177,10 +172,8 @@ If the call fails with `ModuleNotFoundError`, read [`gather-fallbacks.md` → No
 In a linked worktree of an adopted project that resolves to the main checkout's `.apache-magpie-local/`: name that path in the plan, and never create a `.apache-magpie-local/` in the worktree.
 
 **The sandbox write scope.**
-For each directory a plan item would write to (the personal layer, the main checkout's one from a linked worktree, the worktree itself), create a probe file there inside the sandbox, then remove it.
-When the directory does not exist yet (a personal layer `setup config` would create), probe its nearest existing parent instead, since the item creates the directory.
-The directories where that works make up the gathered sandbox write scope.
-A write outside them carries `[bypass]`.
+For each directory a plan item would write to (the personal layer, the main checkout's one from a linked worktree, the worktree itself), create and remove a probe file there inside the sandbox; for a directory the item would create (a personal layer `setup config` would create), probe its nearest existing parent instead.
+The directories where that works make up the gathered sandbox write scope; a write outside them carries `[bypass]`.
 
 **Stale script copy or local edits.**
 When a user-scope script copy differs from its framework source, read [`script-copies.md`](script-copies.md) for Gather, Plan and Apply.
@@ -204,40 +197,28 @@ Classify each item by the first rule that matches, in this order:
 2. The thing is absent (a file, an entry, a rule, a link): **Add**.
 3. It is present but wrong (broken, misconfigured, or lacking a security fix the framework copy has): **Fix**.
 4. It is present, works, and is only behind the framework's copy with no known defect: **Update**.
-Items are numbered across groups, in discovery order within a group, one line each under about 100 characters.
-A loud header line counts and lists the items that leave the sandbox, such as `!!! 3 of 5 items leave the sandbox: 1, 4, 5 !!!`; the *Run these yourself* preview and the isolated-setup offer, when it applies, are in the same message; values that cannot be derived are asked as one batched question.
+The loud header line that counts and lists the items leaving the sandbox, the item lines, the *Run these yourself* preview, and the questions asked in the same message are in that layout.
 
 An item carries `[bypass]` when its action writes outside the gathered sandbox write scope (the directories where Gather's sandboxed probe write succeeded, in the nearest existing parent for a directory not created yet) or reads a path the sandbox denies: any write to a settings file (each worktree's `.claude/settings.local.json`, `~/.claude/settings.json`), to `~/.claude-config/` or to `~/.claude/scripts/`, and any probe of those or other denied paths.
-A write inside the personal layer (including the main checkout's, from a linked worktree) or the worktree needs no bypass when it falls inside the gathered write scope; outside it, it carries `[bypass]`.
-A harness without a bypass (see [Other harnesses](#other-harnesses)) lists every such item under *Run these yourself* instead.
+A write to the personal layer (the main checkout's too, from a linked worktree) or the worktree inside that scope needs no bypass.
+A harness without a bypass ([Other harnesses](#other-harnesses)) lists every such item under *Run these yourself* instead.
 
-A `[bypass]` item executes only code the sandbox cannot write (see [Golden rules](#golden-rules)).
-A helper call is always `~/.claude/scripts/sandbox-add-project-root.sh`, never `tools/agent-isolation/…`; without that copy, the item goes under *Run these yourself*.
-Content copied out of a sandbox-writable source (a framework script copy, a merged settings file prepared in the scratch directory) has its SHA-256 recorded now and shown in `details <n>`.
-A `[bypass]` target the sandbox cannot read (such as `~/.claude/settings.json`) is compared and written in the item's one bypassed call; `details <n>` also names its post-apply re-check, one bypassed read covered by the same approval.
+A `[bypass]` item executes only code the sandbox cannot write (see [Golden rules](#golden-rules)); its helper call, copied content and an unreadable target: [`plan-format.md` → Layout](plan-format.md#layout).
 
 **Script copies** are classified as [`script-copies.md` → Plan: script copies](script-copies.md#plan-script-copies) describes.
 
 **Settings items** (a write to a worktree's `.claude/settings.local.json` or to `~/.claude/settings.json`): what they may add or remove, including a family's keep-or-hide entry, is in [`settings-items.md`](settings-items.md); read it whenever the plan has one.
 
 An item a hard line blocks goes under *Run these yourself*, never under *Still open*: the vetted-ops policy, any committed file (a needed change to the committed `.claude/settings.json` is shown there as a diff), or a credential read.
-Two vetted-ops findings always land there, rendered as [`hard-lines.md` → 1](hard-lines.md#1-never-write-the-vetted-ops-policy) describes (the minimal grant diff, then the re-approval command):
-a caller lacking grants the README example lists (reconcile check 3a), and a policy `approval-status` reports as not approved (verify check 11a).
-This skill never marks either done on the user's word alone: the next run's Gather reports it again until a re-check finds it applied.
+So do the two vetted-ops findings (a missing caller grant, an unapproved policy): [`hard-lines.md` → 1](hard-lines.md#1-never-write-the-vetted-ops-policy).
 A deny weakening or a removed sandbox restriction is never offered: it goes on a separate *Not offered* line with its reason and no command.
 *Still open* holds the items Gather found but will not offer (such as a user-scope copy with local edits) plus, after Apply, the items skipped there (dropped, changed since gathering, failed); a hard-line item is never there.
 
-The approval accepts `yes`, `drop <n>[,<n>…]`, `details <n>`, or `no`.
-`drop 2,5` is part of the one approval: it applies every other item immediately, with no extra round.
-It names the bypass explicitly, so it covers the loud sandbox-bypass rule once, for the listed `[bypass]` items only.
-A decline of the isolated-setup offer given in the same reply as the approval wins: every *Isolated setup* area item is dropped.
-On `no`, apply nothing, write no stamps, and show the summary with every item under *Still open*.
+The approval, and what `drop`, `details` and `no` do: [`plan-format.md` → Approval grammar](plan-format.md#approval-grammar).
 
 The isolated-setup offer, and the *Check* item that comes before it while the state is unknown: [`isolated-setup.md` → The offer in the plan](isolated-setup.md#the-offer-in-the-plan).
 `local_families candidates` answering `user-settings-unreadable` inside the sandbox is *unknown* the same way; its *Check* item and the keep-or-hide question that follows: [`settings-items.md`](settings-items.md#plan-keep-or-hide-when-the-user-settings-are-unreadable).
-A pending isolated-setup offer or keep-or-hide question counts as actionable: a run whose only finding is one of them is not *nothing to do*; the plan message shows it and asks.
-Nothing is actionable only when no group has an item, nothing is under *Still open* or *Run these yourself*, and no isolated-setup offer or keep-or-hide question is pending.
-In that case say so in one line, run [Re-check and record](#re-check-and-record), and stop.
+When nothing is actionable, as [`plan-format.md` → Nothing to do](plan-format.md#nothing-to-do) defines it, say so in one line, run [Re-check and record](#re-check-and-record), and stop.
 
 ## Apply
 
@@ -294,10 +275,7 @@ After a `no`, record nothing, so the next skill asks again.
 `MAGPIE_SKILL_DIR` makes it record the version this session runs (a variable, so an older checker ignores it).
 When the command cannot read the running version it exits 2; pass `--version <version>`, taken from the plugin's base-directory path.
 
-**Adopted project — the committed reconciliation stamp.**
-After an upgrade every skill raises `fingerprint-moved` until the `reconciled:` block in `.apache-magpie.lock` is refreshed.
-It goes under *Run these yourself* as [`hard-lines.md` → 2](hard-lines.md#2-never-edit-a-committed-file) renders it.
-It never silences the findings with `acknowledged.skills`; that key keeps `setup config`'s narrower meaning.
+**Adopted project — the committed reconciliation stamp** (`fingerprint-moved` after an upgrade) goes under *Run these yourself* as [`hard-lines.md` → 2](hard-lines.md#2-never-edit-a-committed-file) renders it.
 
 ## Summary
 

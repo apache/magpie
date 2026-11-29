@@ -35,7 +35,11 @@ Apply all? (yes / drop 2,5 / details 1 / no)
   Omit that line when no item carries `[bypass]`.
 - **Groups** and the `[bypass]` rule are defined in [`SKILL.md` → Plan](SKILL.md#plan); each group is omitted when empty.
 - **Items** are one line each: what is wrong, an arrow, what will be done.
-- **What each item may do** (what a `[bypass]` item executes, copied content, script copies, unreadable targets, settings items) is set in [`SKILL.md` → Plan](SKILL.md#plan); this file only renders it.
+  Items are numbered across groups, in discovery order within a group, one line each under about 100 characters.
+- **What each item may do**: script copies and settings items are set in [`SKILL.md` → Plan](SKILL.md#plan); a `[bypass]` item executes only code the sandbox cannot write ([`SKILL.md` → Golden rules](SKILL.md#golden-rules)), and:
+  A helper call is always `~/.claude/scripts/sandbox-add-project-root.sh`, never `tools/agent-isolation/…`; without that copy, the item goes under *Run these yourself*.
+  Content copied out of a sandbox-writable source (a framework script copy, a merged settings file prepared in the scratch directory) has its SHA-256 recorded now and shown in `details <n>`.
+  A `[bypass]` target the sandbox cannot read (such as `~/.claude/settings.json`) is compared and written in the item's one bypassed call; `details <n>` also names its post-apply re-check, one bypassed read covered by the same approval.
   `details <n>` shows a copied item's SHA-256 recorded at plan time, a settings item's unified diff, and an unreadable target's post-apply re-check.
   A script copy that cannot be told apart from an older shipped version ends its line with `(replaces N lines only this copy has)`.
 - **A lagging pinned snapshot** (local lock behind the committed lock) is never a *Fix* item; it goes to *Run these yourself* as `/magpie-setup:setup update`.
@@ -65,7 +69,11 @@ no                  apply nothing, write no stamps
 ```
 
 `details <n>` shows a long diff truncated, with the path of the full diff in the scratch directory.
-The header line names the bypass, so one `yes` covers the loud sandbox-bypass rule as [`SKILL.md` → Plan](SKILL.md#plan) states.
+The approval accepts `yes`, `drop <n>[,<n>…]`, `details <n>`, or `no`.
+`drop 2,5` is part of the one approval: it applies every other item immediately, with no extra round.
+It names the bypass explicitly, so it covers the loud sandbox-bypass rule once, for the listed `[bypass]` items only.
+A decline of the isolated-setup offer given in the same reply as the approval wins: every *Isolated setup* area item is dropped.
+On `no`, apply nothing, write no stamps, and show the summary with every item under *Still open*.
 
 ## Questions in the same message
 
@@ -76,10 +84,10 @@ The header line names the bypass, so one `yes` covers the loud sandbox-bypass ru
 
 ## Nothing to do
 
-When there is nothing actionable, as [`SKILL.md` → Plan](SKILL.md#plan) defines it:
+A pending isolated-setup offer or keep-or-hide question counts as actionable: a run whose only finding is one of them is not *nothing to do*; the plan message shows it and asks.
+Nothing is actionable only when no group has an item, nothing is under *Still open* or *Run these yourself*, and no isolated-setup offer or keep-or-hide question is pending.
+In that case say so in one line, run [Re-check and record](SKILL.md#re-check-and-record), and stop:
 
 ```text
 upgrade — Magpie 0.9.0.dev202610250024: this machine and this project are already in line.
 ```
-
-Then run the re-check, record the stamps, and stop.
