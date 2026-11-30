@@ -3339,6 +3339,10 @@ Three events, one script:
 - `PreToolUse` on `Bash` → `ensure` starts it again before a `docker` or `podman` command when it is gone mid-session.
   It exits after its idle timeout (default 4 h), when another session on the same project ends and stops it, or when it or its backend dies; without `ensure` it stays down until the next session.
   It is registered for every `Bash` call, with no `if` filter: a filter such as `Bash(docker *)` would miss `docker-compose`, `podman-compose` and `/usr/local/bin/docker`. The script reads the command itself and leaves within about 10 ms when it names neither CLI.
+  A tool that reaches containers without naming either CLI (Airflow's `breeze`, an `npm run` script that starts a Playwright container) can be declared in the project's `.claude/settings.json` or `.claude/settings.local.json` `env`, space-separated: `"MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS": "breeze"`.
+  Claude Code starts a managed-settings hook without the repository settings' `env`, so the hook reads that key from the two files itself; words in the hook's own environment are added to them.
+  Each word must be plain (`A-Z a-z 0-9 _ . : -`), and one that is not drops them all with one log line.
+  The words only decide whether `ensure` goes on to its checks, never what they accept, since any command can already do that by naming `docker`; a broad word such as `npm` costs that half-second check on every matching command.
   When the gateway is already running the check costs about half a second, on container commands only.
   `ensure` runs every check `start` does, so it can start nothing that `start` would refuse.
   It judges the directory the session started in, which Claude Code hands every hook as `CLAUDE_PROJECT_DIR`, never the directory the agent has `cd`'d into: judged from another directory, the session project's own write grants would go uncounted.
