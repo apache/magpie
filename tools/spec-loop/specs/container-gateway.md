@@ -198,7 +198,14 @@ session on the same project ending (its `SessionEnd` stops the one
 gateway both share), a crash — so the hook's `ensure` action, wired as a
 `PreToolUse` hook on `Bash`, starts it again before a `docker` /
 `podman` command finds it gone. `ensure` leaves at once for a command
-naming neither CLI, and judges the directory the session started in —
+naming neither CLI nor a word the project declares in
+`MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS` (space-separated plain words such
+as `breeze`, for tools that reach the gateway without naming a CLI). The
+hook reads that key from the `env` of the session project's
+`.claude/settings.json` and `.claude/settings.local.json` itself, regular
+files only, because Claude Code starts a managed-settings hook without the
+repository settings' `env`; words in its own environment are added, and one
+word outside `[A-Za-z0-9_.:-]` drops them all. It then judges the directory the session started in —
 `CLAUDE_PROJECT_DIR`, which Claude Code sets on every hook and a
 settings `env` entry cannot override — never the payload's `cwd`, which
 follows the agent's `cd` and, judged from elsewhere, would leave the

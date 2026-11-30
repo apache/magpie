@@ -193,6 +193,89 @@ def test_ensure_ignores_a_malformed_payload(tmp_path: Path, payload: str) -> Non
     assert done.returncode == 0 and done.stdout == ""
 
 
+ENSURE_WORDS = "MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS"
+
+
+@pytest.mark.parametrize(("words", "command"), [
+    ("breeze", "breeze testing tests"),
+    ("breeze", "cd airflow && breeze shell"),
+    ("test:browser:container", "npm run test:browser:container"),
+    ("breeze test:browser:container", "npm run test:browser:container -- --grep nav"),
+    ("tox.docker", "tox.docker -e py"),
+])
+def test_ensure_starts_the_gateway_before_a_declared_command(tmp_path: Path, words: str, command: str) -> None:
+    lay = Layout(tmp_path)
+    done = ensure(lay, command, env_extra={ENSURE_WORDS: words})
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == _serve(lay)
+
+
+@pytest.mark.parametrize(("words", "command"), [
+    ("breeze", "npm test"),
+    ("breeze", "cat breezeway.txt"),
+    ("breeze", "./breeze2 shell"),
+    # `.` is literal: `tox.docker` must not match `toxXdocker`.
+    ("tox.docker", "toxXdocker -e py"),
+])
+def test_ensure_ignores_commands_that_do_not_name_a_declared_word(
+    tmp_path: Path, words: str, command: str
+) -> None:
+    lay = Layout(tmp_path)
+    done = ensure(lay, command, env_extra={ENSURE_WORDS: words})
+    assert done.returncode == 0 and done.stdout == "" and done.stderr == ""
+
+
+@pytest.mark.parametrize("words", ["breeze (a|.*)", "breeze *", "breeze x$", "breeze a/b"])
+def test_an_invalid_word_drops_the_whole_variable(tmp_path: Path, words: str) -> None:
+    lay = Layout(tmp_path)
+    done = ensure(lay, "breeze shell", env_extra={ENSURE_WORDS: words})
+    assert done.returncode == 0 and done.stdout == ""
+    assert done.stderr.count(f"ignoring {ENSURE_WORDS}") == 1
+
+
+@pytest.mark.parametrize("name", ["settings.json", "settings.local.json"])
+def test_words_are_read_from_the_project_settings_env(tmp_path: Path, name: str) -> None:
+    """A managed hook starts without the repository settings' env, so the hook reads it itself."""
+    lay = Layout(tmp_path)
+    settings = lay.project / ".claude" / name
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    existing = json.loads(settings.read_text()) if settings.exists() else {}
+    existing.setdefault("env", {})[ENSURE_WORDS] = "breeze"
+    settings.write_text(json.dumps(existing))
+    done = ensure(lay, "breeze shell")
+    assert done.stdout.strip() == _serve(lay)
+
+
+def test_settings_words_combine_with_the_environment(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    settings = lay.project / ".claude" / "settings.local.json"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    existing = json.loads(settings.read_text()) if settings.exists() else {}
+    existing.setdefault("env", {})[ENSURE_WORDS] = "breeze"
+    settings.write_text(json.dumps(existing))
+    for command in ("breeze shell", "npm run test:browser:container"):
+        done = ensure(lay, command, env_extra={ENSURE_WORDS: "test:browser:container"})
+        assert done.stdout.strip() == _serve(lay), command
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_a_fifo_settings_file_is_not_read(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    fifo = lay.project / ".claude" / "settings.local.json"
+    fifo.parent.mkdir(parents=True, exist_ok=True)
+    if fifo.exists():
+        fifo.unlink()
+    os.mkfifo(fifo)
+    done = ensure(lay, "breeze shell")  # would block on the FIFO if read
+    assert done.returncode == 0 and done.stdout == ""
+
+
+def test_docker_still_counts_when_the_variable_is_dropped(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    done = ensure(lay, "docker ps", env_extra={ENSURE_WORDS: "bad|word"})
+    assert done.stdout.strip() == _serve(lay)
+
+
 def test_ensure_judges_the_session_project_not_the_cwd(tmp_path: Path) -> None:
     """The payload cwd follows `cd`; CLAUDE_PROJECT_DIR is where the session started."""
     lay = Layout(tmp_path)

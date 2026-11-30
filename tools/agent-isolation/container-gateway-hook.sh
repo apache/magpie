@@ -153,9 +153,44 @@ payload="$(cat 2>/dev/null || true)"
 # this word check is the only one, so anything not naming docker or podman
 # leaves here, before any of the checks below. The word may follow a path or an
 # operator (`/usr/local/bin/docker`, `cd x && podman run`).
+#
+# MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS adds the project's own container
+# commands, space-separated (`breeze`, `test:browser:container`): tools that
+# reach the gateway without naming either CLI. It is read from the hook's
+# environment and, by the hook itself, from the `env` of the session project's
+# .claude/settings.json and .claude/settings.local.json: Claude Code starts a
+# managed-settings hook without the repository settings' env, so a project
+# value would otherwise never arrive. The words are combined. Each must be plain
+# ([A-Za-z0-9_.:-]); one that is not drops them all. They only decide whether
+# `ensure` goes on to the checks below, never what those accept: any command
+# can already get this far by naming docker.
 if [[ $action == ensure ]]; then
     command_line="$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-    container_word='(^|[^A-Za-z0-9_.-])(docker|podman)(-compose)?([^A-Za-z0-9_.-]|$)'
+    container_names='(docker|podman)(-compose)?'
+    declared="${MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS:-}"
+    if [[ ${CLAUDE_PROJECT_DIR:-} == /* ]]; then
+        for settings in "$CLAUDE_PROJECT_DIR/.claude/settings.json" "$CLAUDE_PROJECT_DIR/.claude/settings.local.json"; do
+            # Regular files only: a FIFO planted there would block jq until the hook timed out.
+            [[ -f $settings && -r $settings ]] || continue
+            declared+=" $(jq -r '.env.MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS // empty | strings' "$settings" 2>/dev/null || true)"
+        done
+    fi
+    # Split on spaces with globbing off, so a word such as `*` is judged as
+    # written rather than expanded into file names first.
+    set -f
+    # shellcheck disable=SC2206  # word-splitting the list is the point
+    extra_words=($declared)
+    set +f
+    for word in ${extra_words[@]+"${extra_words[@]}"}; do
+        if [[ ! $word =~ ^[A-Za-z0-9_.:-]+$ ]]; then
+            log "ignoring MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS: \"$word\" is not a plain word"
+            container_names='(docker|podman)(-compose)?'
+            break
+        fi
+        # `.` is the only character the word check allows that a regex reads specially.
+        container_names+="|${word//./\\.}"
+    done
+    container_word="(^|[^A-Za-z0-9_.-])(${container_names})([^A-Za-z0-9_.-]|\$)"
     [[ $command_line =~ $container_word ]] || exit 0
 fi
 # The session's own project, never the payload's cwd (see the header).
