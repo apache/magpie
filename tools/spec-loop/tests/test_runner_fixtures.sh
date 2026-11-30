@@ -289,6 +289,9 @@ test_claude_allowed_tools_are_exact_prefixes() {
     assert_not_contains "$TMPDIR_TEST/allowed.txt" "tools/alpha/tests"
     assert_not_contains "$TMPDIR_TEST/allowed.txt" ".venv"
     assert_not_contains "$TMPDIR_TEST/allowed.txt" "Bash(uv run:*)"
+    # `bash -n +n -c …` executes, so no bash entry may be pre-approved.
+    assert_not_contains "$TMPDIR_TEST/allowed.txt" "Bash(bash"
+    assert_contains "$TMPDIR_TEST/allowed.txt" "Bash(shellcheck:*)"
     # No uv entry may carry a wildcard before its trailing `:*`.
     if printf '%s\n' "$out" | grep '^Bash(uv ' | sed 's/:\*)$//' | grep -q '\*'; then
         fail "a uv allow entry has an inner wildcard"
