@@ -99,7 +99,13 @@ test_harness_command_construction() {
     spec_loop_launch_agent claude "$TMPDIR_TEST/claude" /repo "$TMPDIR_TEST/prompt.md" sonnet stream-json
     wait "$SPEC_LOOP_AGENT_PID"
     assert_contains "$TMPDIR_TEST/claude.log" "<-p>"
-    assert_contains "$TMPDIR_TEST/claude.log" "<--dangerously-skip-permissions>"
+    assert_not_contains "$TMPDIR_TEST/claude.log" "<--dangerously-skip-permissions>"
+    assert_contains "$TMPDIR_TEST/claude.log" "<--permission-mode>"
+    assert_contains "$TMPDIR_TEST/claude.log" "<acceptEdits>"
+    assert_contains "$TMPDIR_TEST/claude.log" "<--allowedTools>"
+    assert_contains "$TMPDIR_TEST/claude.log" "<Bash(git commit:*)>"
+    assert_not_contains "$TMPDIR_TEST/claude.log" "<Bash(uv run:*)>"
+    assert_contains "$TMPDIR_TEST/claude.log" "<Bash(uv run --project tools/spec-validator --group dev spec-validate:*)>"
     assert_contains "$TMPDIR_TEST/claude.log" "<--disallowedTools>"
     assert_contains "$TMPDIR_TEST/claude.log" "<Bash(git push:*)>"
     assert_contains "$TMPDIR_TEST/claude.log" "<Bash(gh:*)>"
@@ -265,6 +271,32 @@ test_harness_command_construction() {
 # loop.sh validates SPEC_LOOP_EFFORT at startup (reject anything other than
 # low|medium|high|empty). That gate is not exercised here — these fixtures
 # only call lib.sh helpers — so keep a manual check in the PR test plan.
+
+test_claude_allowed_tools_are_exact_prefixes() {
+    # The root sits under a dot directory, like a .claude/worktrees checkout.
+    local root="$TMPDIR_TEST/.worktrees/allow-root" out
+    mkdir -p "$root/tools/alpha" "$root/tools/nested/beta" "$root/tools/bad name" \
+             "$root/tools/alpha/tests/fixture" "$root/tools/.venv/x"
+    touch "$root/tools/alpha/pyproject.toml" "$root/tools/nested/beta/pyproject.toml" \
+          "$root/tools/bad name/pyproject.toml" "$root/tools/alpha/tests/fixture/pyproject.toml" \
+          "$root/tools/.venv/x/pyproject.toml"
+    out="$(spec_loop_claude_allowed_tools "$root")"
+    printf '%s\n' "$out" > "$TMPDIR_TEST/allowed.txt"
+    assert_contains "$TMPDIR_TEST/allowed.txt" "Bash(uv run --project tools/alpha --group dev pytest:*)"
+    assert_contains "$TMPDIR_TEST/allowed.txt" "Bash(uv run --project tools/nested/beta python -m pytest:*)"
+    assert_contains "$TMPDIR_TEST/allowed.txt" "Bash(uv run --project tools/skill-evals skill-eval:*)"
+    assert_not_contains "$TMPDIR_TEST/allowed.txt" "bad name"
+    assert_not_contains "$TMPDIR_TEST/allowed.txt" "tools/alpha/tests"
+    assert_not_contains "$TMPDIR_TEST/allowed.txt" ".venv"
+    assert_not_contains "$TMPDIR_TEST/allowed.txt" "Bash(uv run:*)"
+    # `bash -n +n -c …` executes, so no bash entry may be pre-approved.
+    assert_not_contains "$TMPDIR_TEST/allowed.txt" "Bash(bash"
+    assert_contains "$TMPDIR_TEST/allowed.txt" "Bash(shellcheck:*)"
+    # No uv entry may carry a wildcard before its trailing `:*`.
+    if printf '%s\n' "$out" | grep '^Bash(uv ' | sed 's/:\*)$//' | grep -q '\*'; then
+        fail "a uv allow entry has an inner wildcard"
+    fi
+}
 
 test_last_sync_marker_helpers() {
     local marker="$TMPDIR_TEST/.last-sync"
@@ -566,6 +598,7 @@ test_prompt_assembly_update
 test_prompts_carry_the_evidence_rule
 test_update_pathspec_sees_skill_and_doc_edits
 test_harness_command_construction
+test_claude_allowed_tools_are_exact_prefixes
 test_last_sync_marker_helpers
 test_single_flight_lock_helpers
 test_lock_heartbeat

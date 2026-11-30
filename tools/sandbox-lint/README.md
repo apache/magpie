@@ -199,7 +199,8 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      `~/.cache/x.sh *` fail). A pinned runner is judged by the command it runs, so
      `uv run --project ~/x python *` and `uv run --project . anything *` both
      fail; every other `uv` subcommand (`sync`, `lock`, `pip`, `build`) counts
-     too, since each can run a project's build backend. No bare `Bash` allow; no `permissions.defaultMode: bypassPermissions`,
+     too, since each can run a project's build backend. No bare `Bash` allow; no `permissions.defaultMode: bypassPermissions`;
+     `permissions.disableBypassPermissionsMode` set to `"disable"`, so `--dangerously-skip-permissions` cannot switch every prompt off;
      and no `*` in `sandbox.network.allowedDomains`.
    - Every `sandbox.excludedCommands` entry, in any layer, is on the
      exclusion allowlist (`EXCLUDED_COMMAND_ALLOWLIST`: `gh *`, `roborev *`,

@@ -149,9 +149,10 @@ Each agent's spelling and update command: [Upgrading Magpie](docs/setup/marketpl
 
 **Marketplace install** (the recommended path above):
 
-- `/plugin marketplace update apache-magpie` then
-  `/plugin update <plugin>@apache-magpie` — refresh the marketplace
-  metadata, then bump the installed plugin(s) to its latest.
+- `/plugin marketplace update apache-magpie`, in a session, refreshes the marketplace
+  and updates the plugins you installed from it; restart the agent to load them.
+  In a terminal, `claude plugin marketplace update` refreshes the listing only:
+  follow it with `claude plugin update <plugin>@apache-magpie`.
   Auto-update does the same in the background once enabled.
 - Reconciliation needs no extra step.
   Each skill checks itself on its first run after an upgrade and proposes any fixes your configuration or overrides need.

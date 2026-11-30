@@ -339,8 +339,11 @@ Adding the marketplace clones the repo and reads
 `plugin.json`. Skills then arrive under the plugin namespace, e.g.
 `/magpie-release-management:vote-tally`.
 
-**Updating** is `/plugin marketplace update apache-magpie` followed by
-`/plugin update magpie-<family>@apache-magpie` for each family you installed.
+**Updating** is `/plugin marketplace update apache-magpie` in a Claude Code session:
+its **Update marketplace** action refreshes the listing and also updates the families you installed from it.
+The terminal form, `claude plugin marketplace update`, refreshes the listing only and leaves installed plugins where they were,
+so in a terminal follow it with `claude plugin update magpie-<family>@apache-magpie` for each family you installed.
+That command also moves a family the session form left behind; Claude Code has no session form of it.
 On a version change the `magpie-setup` plugin's bundled `SessionStart` hook
 also prompts you to run `/magpie-setup:upgrade`.
 
@@ -690,7 +693,7 @@ A run has two phases:
 1. **Move the version**, when it has to move.
    On a pinned snapshot that lags the committed `.apache-magpie.lock`, it runs [`setup update`](../../plugins/magpie-setup/skills/setup/update.md), which fetches the pinned version, refreshes the links and reconciles overrides.
    On a marketplace install with a newer version available, `setup update` runs the agent's plugin update (or prints the command where the agent has no CLI for it); the new plugins load in a new session, so you restart the agent and run `upgrade` again.
-   When the new version is already installed (auto-update, `/plugin update`, a framework `git pull`), this phase does nothing.
+   When the new version is already installed (auto-update, `claude plugin update`, a framework `git pull`), this phase does nothing.
 2. **Check and fix.**
    It checks this machine and this project against the running version: install health, project configuration, local changes and the secure agent setup.
    It shows one plan, applies only what you approve, re-checks, and prints the exact commands for anything a hard line keeps out of its reach, such as committed files.
@@ -704,7 +707,7 @@ A pinned snapshot is asked on every harness: a snapshot behind the committed loc
 
 | Agent | Invoke | How the version moves | Prompted on every skill |
 |---|---|---|---|
-| **Claude Code** | `/magpie-setup:upgrade` | `/plugin marketplace update apache-magpie`, then `/plugin update <plugin>@apache-magpie`, or auto-update | ✅ (session hook marker) |
+| **Claude Code** | `/magpie-setup:upgrade` | `/plugin marketplace update apache-magpie`, or auto-update | ✅ (session hook marker) |
 | **Codex CLI** | `$magpie-setup:upgrade` (Codex lists it under the plugin name on a snapshot too) | `codex plugin marketplace upgrade apache-magpie` | ✅ when `codex plugin list` is readable; the session hook prompts once ([trust it first](#automatic-upgrade-detection)) |
 | **Antigravity** | `/magpie-setup:upgrade` | re-run `agy plugin install https://github.com/apache/magpie` | ✅ when the plugin listing is readable |
 | **VS Code / Copilot, Cursor, Kiro (AP1 plugin)** | `/magpie-setup:upgrade` | the editor's plugin update | ❌ run it after updating |

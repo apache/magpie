@@ -76,8 +76,10 @@ adopted or merely configured; they are not specific to this branch.
    (Claude Code: `~/.claude/plugins/known_marketplaces.json`),
    and whether it tracks `main` or is pinned to a tag. ⚠ if it
    is registered but no Magpie plugin is installed.
-3. **Update path.** State the two commands for this client
-   (marketplace update, then plugin update) — a plugin compares
+3. **Update path.** State the update command for this client
+   (Claude Code: `/plugin marketplace update apache-magpie` in a session, which also updates the installed plugins;
+   in a terminal, `claude plugin marketplace update apache-magpie` refreshes the listing only,
+   so `claude plugin update <plugin>@apache-magpie` follows it, as it does for a plugin the session form left behind) — a plugin compares
    **version strings**, so a stale marketplace clone reports
    "already at the latest" indefinitely
    ([`marketplace.md`](../../../../docs/setup/marketplace.md#automatic-upgrade-detection)).

@@ -185,7 +185,7 @@ select. The end state and verification commands are documented in the
    of the secure-agent setup.
 5. When you want to be on the framework's latest: on the
    marketplace install, run `/plugin marketplace update
-   apache-magpie` then `/plugin update <plugin>@apache-magpie`; on
+   apache-magpie`, which updates the installed plugins too; on
    the pinned-snapshot fallback, run `/magpie-setup update` instead
    — pulls your local magpie checkout to origin/main with
    --ff-only, refuses to touch a dirty working tree, surfaces what
