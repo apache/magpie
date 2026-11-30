@@ -9,6 +9,35 @@ Read from [`SKILL.md` → Plan](SKILL.md#plan), [Apply](SKILL.md#apply) and [Re-
 
 **Settings items** add only entries copied verbatim from the framework template (`tools/agent-isolation/claude-settings.local.template.json`) or reference config (the framework `.claude/settings.json`), or written by the helper that owns the write; never a value taken from gathered text.
 The one other entry allowed is `"<plugin>@apache-magpie": false` under `enabledPlugins`, for a family `local_families candidates` listed in `ask` that the user chose to hide, or listed in `apply`; and the one removal allowed is that same entry, for a family it listed in `restore`, from the file its `restore_files` names.
+`attribution.commit`, and `attribution_hook: false` under `pluginConfigs["magpie-utilities@apache-magpie"].options`, are set only through `setup_preflight.attribution merge` ([Commit attribution](#gather-and-plan-commit-attribution)).
+
+## Gather and plan: commit attribution
+
+Claude Code adds the commit trailer named by its own `attribution.commit` setting.
+Magpie's convention is in `commit-attribution.toml` ([`docs/setup/commit-attribution.md`](../../../../docs/setup/commit-attribution.md)), so each worktree's `.claude/settings.local.json` carries the matching trailer.
+Ask the helper, with the pre-flight's `PYTHONPATH`, once per worktree:
+
+```bash
+PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
+  magpie-python -P -m setup_preflight.attribution check --project-root <worktree>
+```
+
+- `in-sync`: no item.
+- `missing` (no file, or no `attribution.commit`): an **Add** item; `differs`: a **Fix** item naming `current` and `wanted`.
+- `unreadable`: a `[bypass]` **Check** item that reads the file, then `check --settings -` with its content on stdin; a fix follows in the second plan.
+- `custom`: no item; under *Run these yourself*, the user sets `attribution.commit` to their own template's trailer, since the helper never writes text taken from a file.
+
+**The built-in mod.**
+Where Claude Code seats its built-in `sec-default` mod, that mod answers `attribution.text` ahead of every installed plugin, using `attribution.commit`.
+Magpie's own hook on that event then never runs, and Claude Code prints `magpie-utilities: its attribution.text hook was skipped. "cc-plugin-sec-default" runs first …`.
+Only that line, seen in this session, or the user's answer that it shows, counts as the mod being seated; never assume it from the Claude Code version or a plugin name.
+When it is seated and `hook_option` is not `false`, the item also turns the hook off (`merge --hook-off`), and names that in its line; an item is planned for it even when `status` is `in-sync`.
+When it is not seated, leave `hook_option` alone: the hook answers with the same trailer.
+
+## Apply: commit attribution
+
+`setup_preflight.attribution merge --project-root <worktree> --out <scratch>/settings.local.json` (add `--hook-off` when the item turns the hook off, `--settings -` when the file was read in a *Check* item) writes the merged file, every other key kept, and prints its `sha256`.
+The plan item carries that checksum; the one bypassed call re-verifies it and copies the file into place, as [Apply: settings writes](#apply-settings-writes) describes for a merged file.
 
 ## Plan: keep-or-hide when the user settings are unreadable
 

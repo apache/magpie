@@ -13,9 +13,9 @@ when_to_use: >-
   saying Magpie changed since the last upgrade; the session-start
   notice that Magpie was updated.
 capability: capability:platform
-surface_hash: sha256:dca9eace9a58f2e3
+surface_hash: sha256:8cb0726a79e3fd17
 license: Apache-2.0
-measured_tokens: 6465
+measured_tokens: 6506
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -152,6 +152,7 @@ Read a section, not the whole file: find its heading with `grep -n` and read fro
 | Project configuration | [`setup config`](../setup/config.md): [Step 1](../setup/config.md#step-1--work-out-what-is-actually-needed) (`requires_config` per installed skill), [Step 2a](../setup/config.md#step-2a--install-the-pre-flight-checker) (pre-flight checker copy freshness) and [Step 3b](../setup/config.md#step-3b--record-what-this-run-reconciled) (the reconciliation stamp); `layers` answers Step 0 | `configured` is true |
 | Local changes | [`setup verify` 5d](../setup/verify.md#5d-local-configuration-and-what-it-shadows) (what a shadowing personal file means) | `shadowed` is not empty |
 | Local changes | the local agent settings against the template, and each family enabled for the user but not adopted here (keep or hide) ([`setup update` → Reconcile the local agent settings](../setup/update.md#reconcile-the-local-agent-settings)) | always |
+| Local changes | Claude Code's commit attribution against the project's convention: [`settings-items.md` → Commit attribution](settings-items.md#gather-and-plan-commit-attribution) | the harness is Claude Code |
 | Isolated setup | [`setup-isolated-setup-verify`](../isolated-setup-verify/SKILL.md) checks with [`conditional-checks.md`](../isolated-setup-verify/conditional-checks.md), and [`setup-isolated-setup-update` → What to check](../isolated-setup-update/SKILL.md#what-to-check) with [`script-inventory.md`](../isolated-setup-update/script-inventory.md) (script-copy drift, settings shape drift, comdev MCP checkouts, the vetted-ops split) | `isolated.attention` is true |
 | Isolated setup | [`container-gateway-drift.md`](../isolated-setup-update/container-gateway-drift.md), its *`SessionEnd` gateway hook with no `timeout`* entry: a **Fix** item for each file in `gateway_sessionend.files`, the managed drop-in's under *Run these yourself* (it needs `sudo`) | `gateway_sessionend` is not null, whatever `isolated.attention` says |
 

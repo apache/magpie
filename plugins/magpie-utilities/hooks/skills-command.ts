@@ -150,7 +150,7 @@ export async function executeMagpieSkills(
 /**
  * Event hook registration entry point for Claude Code.
  */
-export function register(on: any): void {
+export function register(on: any, options: Record<string, unknown> = {}): void {
   // 1. Hook session.start to register slash command
   on('session.start', async ($: any, e: any, next: any) => {
     try {
@@ -196,7 +196,7 @@ export function register(on: any): void {
   });
 
   // 3. Register commit-attribution hooks (attribution.text, tool.call Bash guard)
-  registerCommitAttribution(on);
+  registerCommitAttribution(on, options);
 
   // 4. Hook ui.render (AbovePrompt) for live token-cost & context meter band
   on('ui.render', { component: 'AbovePrompt' }, handleRenderAbovePrompt);
