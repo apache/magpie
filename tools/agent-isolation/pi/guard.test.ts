@@ -1,0 +1,191 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+// Run with `node --test tools/agent-isolation/pi/guard.test.ts`;
+// tools/agent-isolation/tests/test_pi_policy.py wraps it.
+//
+// A stub magpie-python on a temporary PATH stands in for the launcher, so
+// these tests need neither Python nor the real launcher.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { GUARD_TIMEOUT_MS, LAUNCHER_MISSING, runGuard } from "./guard.ts";
+
+const ORIGINAL_PATH = process.env.PATH;
+const GUARD_SRC = fileURLToPath(new URL("../../agent-guard/src", import.meta.url));
+const LAUNCHER = fileURLToPath(new URL("../../../plugins/magpie-setup/bin/magpie-python", import.meta.url));
+const HOOK = fileURLToPath(new URL("../goose/hook.ts", import.meta.url));
+// Only the type-stripping flag (older Node needs it); not the test runner's own flags.
+const NODE_ARGS = process.execArgv.filter((arg) => arg.includes("strip-types"));
+
+const tempDirs: string[] = [];
+
+/** A temporary directory, removed after the test. */
+function tempDir(prefix: string): string {
+	const dir = mkdtempSync(join(tmpdir(), prefix));
+	tempDirs.push(dir);
+	return dir;
+}
+
+afterEach(() => {
+	process.env.PATH = ORIGINAL_PATH;
+	for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A PATH holding only a stub magpie-python that records its call and runs `body`. */
+function stub(body: string): { path: string; log: string } {
+	const dir = tempDir("magpie-guard-stub-");
+	const log = join(dir, "call.log");
+	writeFileSync(
+		join(dir, "magpie-python"),
+		`#!/bin/sh\nprintf '%s\\n' "$*" > '${log}'\nprintf '%s\\n' "$PYTHONPATH" >> '${log}'\n/bin/cat >> '${log}'\n${body}\n`,
+	);
+	chmodSync(join(dir, "magpie-python"), 0o755);
+	return { path: dir, log };
+}
+
+function withStub(body: string): string {
+	const { path, log } = stub(body);
+	process.env.PATH = path;
+	return log;
+}
+
+test("a missing launcher denies with the install hint", () => {
+	process.env.PATH = tempDir("magpie-guard-empty-");
+	for (const harness of ["pi", "goose"] as const) {
+		const reason = runGuard(harness, "git status", "/tmp");
+		assert.equal(reason, LAUNCHER_MISSING);
+	}
+	assert.match(LAUNCHER_MISSING, /magpie-python\) is not installed/);
+	assert.match(LAUNCHER_MISSING, /uv python install 3\.14/);
+	assert.ok(LAUNCHER_MISSING.includes(`install -m 0755 ${LAUNCHER} ~/.local/bin/magpie-python`));
+});
+
+test("exit 2 denies with the reason on stdout", () => {
+	withStub("echo 'agent-guard[no-verify]: no'; echo ignored >&2; exit 2");
+	assert.equal(runGuard("pi", "git commit --no-verify", "/tmp"), "agent-guard[no-verify]: no");
+});
+
+test("exit 2 with only stderr denies with stderr (a launcher failure)", () => {
+	withStub("echo 'magpie-python: no trusted Python 3.14; run uv python install 3.14' >&2; exit 2");
+	assert.equal(runGuard("goose", "git status", "/tmp"), "magpie-python: no trusted Python 3.14; run uv python install 3.14");
+});
+
+test("exit 2 with no output denies with a default reason", () => {
+	withStub("exit 2");
+	assert.equal(runGuard("pi", "git status", "/tmp"), "agent-guard denied this command");
+});
+
+test("exit 0 allows", () => {
+	withStub("exit 0");
+	assert.equal(runGuard("pi", "git status", "/tmp"), null);
+});
+
+test("any other engine status allows (the engine's documented fail-open)", () => {
+	withStub("echo 'Traceback ...' >&2; exit 1");
+	assert.equal(runGuard("goose", "git status", "/tmp"), null);
+});
+
+test("a failed exec of the interpreter (126, 127) denies", () => {
+	for (const status of [126, 127]) {
+		withStub(`echo 'exec: python3.14: Permission denied' >&2; exit ${status}`);
+		assert.equal(
+			runGuard("pi", "git status", "/tmp"),
+			`agent-guard: blocked, magpie-python could not start its Python (exit ${status}): exec: python3.14: Permission denied`,
+		);
+	}
+	withStub("exit 126");
+	assert.equal(runGuard("goose", "git status", "/tmp"), "agent-guard: blocked, magpie-python could not start its Python (exit 126)");
+});
+
+test("a guard that does not finish in time denies", () => {
+	assert.equal(GUARD_TIMEOUT_MS, 30_000);
+	withStub("exec /bin/sleep 10");
+	const started = Date.now();
+	assert.equal(runGuard("pi", "git status", "/tmp", 200), "agent-guard: blocked, magpie-python did not finish within 0.2 s");
+	assert.ok(Date.now() - started < 5_000);
+});
+
+test("a launcher killed by a signal denies", () => {
+	withStub("kill -9 $$");
+	for (const harness of ["pi", "goose"] as const) {
+		assert.equal(runGuard(harness, "git status", "/tmp"), "agent-guard: blocked, magpie-python was stopped by SIGKILL");
+	}
+});
+
+test("the launcher gets -m agent_guard, the harness flag, PYTHONPATH and the command on stdin", () => {
+	for (const harness of ["pi", "goose"] as const) {
+		const log = withStub("exit 0");
+		runGuard(harness, "git status", "/work");
+		const [args, pythonpath, stdin] = readFileSync(log, "utf8").split("\n");
+		assert.equal(args, `-m agent_guard --${harness}`);
+		assert.equal(pythonpath, GUARD_SRC);
+		assert.deepEqual(JSON.parse(stdin), { command: "git status", cwd: "/work" });
+	}
+});
+
+test("the Goose hook blocks a shell call the guard denies", () => {
+	const { path } = stub("echo 'agent-guard[no-verify]: no'; exit 2");
+	const result = spawnSync(process.execPath, [...NODE_ARGS, HOOK], {
+		input: JSON.stringify({ tool_name: "shell", tool_input: { command: "git commit --no-verify" }, working_dir: tmpdir() }),
+		encoding: "utf8",
+		env: { ...process.env, PATH: `${path}:${ORIGINAL_PATH}` },
+	});
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout), { decision: "block", reason: "agent-guard[no-verify]: no" });
+});
+
+test("the Goose hook blocks a shell call when the launcher is missing", () => {
+	const empty = tempDir("magpie-guard-empty-");
+	const result = spawnSync(process.execPath, [...NODE_ARGS, HOOK], {
+		input: JSON.stringify({ tool_name: "shell", tool_input: { command: "git status" }, working_dir: tmpdir() }),
+		encoding: "utf8",
+		env: { ...process.env, PATH: empty },
+	});
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout), { decision: "block", reason: LAUNCHER_MISSING });
+});
+
+// The Pi extension imports Pi itself, so it cannot run here; check its source
+// instead, so a regression to a bare python3 (#2545) or a dropped guard fails.
+const ADAPTERS = fileURLToPath(new URL("..", import.meta.url));
+
+test("the Pi extension and the Goose hook run the guard through runGuard with their own flag", () => {
+	const pi = readFileSync(join(ADAPTERS, "pi", "magpie.ts"), "utf8");
+	const goose = readFileSync(join(ADAPTERS, "goose", "hook.ts"), "utf8");
+	assert.match(pi, /^function guard\(command: string, cwd: string\): string \| null \{\n\treturn runGuard\("pi", command, cwd\);\n\}$/m);
+	assert.match(pi, /const denied = guard\(command, ctx\.cwd\);/);
+	assert.match(goose, /^function guard\(command: string, cwd: string\): string \| null \{\n\treturn runGuard\("goose", command, cwd\);\n\}$/m);
+	assert.match(goose, /const denied = guard\(command, cwd\);/);
+});
+
+test("no adapter starts Python other than through magpie-python", () => {
+	const sources = readdirSync(ADAPTERS, { recursive: true, encoding: "utf8" }).filter(
+		(file) => /\.(ts|js)$/.test(file) && !file.endsWith(".test.ts") && !file.includes("node_modules"),
+	);
+	assert.ok(sources.includes(join("pi", "magpie.ts")) && sources.includes(join("goose", "hook.ts")));
+	for (const file of sources) {
+		const text = readFileSync(join(ADAPTERS, file), "utf8");
+		assert.doesNotMatch(text, /\bspawn(?:Sync)?\(\s*["'`]python[\d.]*["'`]/, file);
+		assert.doesNotMatch(text, /__init__\.py/, file);
+	}
+});

@@ -20,13 +20,13 @@ Do not require or write Claude configuration.
 After completing the Antigravity branch, stop before the Claude-specific procedure below.
 
 When the selected runtime is Pi, follow
-[docs/adapters/harnesses/pi.md](../../../../docs/adapters/harnesses/pi.md#install): propose the one per-user package install, which brings the skills, the guard, the permission rules and the bash sandbox together; then guide the wrapper launch and verification.
+[docs/adapters/harnesses/pi.md](../../../../docs/adapters/harnesses/pi.md#install): propose the one per-user package install, which brings the skills, the guard, the permission rules and the bash sandbox together, and the per-user install of Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)), without which the guard blocks every bash call; then guide the wrapper launch and verification.
 The setup is per user: never install the package with `-l` and write nothing into the repository.
 Do not require or write Claude configuration.
 After completing the Pi branch, stop before the Claude-specific procedure below.
 
 When the selected runtime is Goose, follow
-[docs/adapters/harnesses/goose.md](../../../../docs/adapters/harnesses/goose.md#install): propose the per-user plugin install, which brings the skills and the guard hook, and the `npm ci` of the locked sandbox runtime into the plugin; then guide the `agent-iso goose` launch, which runs Goose in the sandbox in approve mode, and verification.
+[docs/adapters/harnesses/goose.md](../../../../docs/adapters/harnesses/goose.md#install): propose the per-user plugin install, which brings the skills and the guard hook, the `npm ci` of the locked sandbox runtime into the plugin, and the per-user install of Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)), without which the hook blocks every shell call; then guide the `agent-iso goose` launch, which runs Goose in the sandbox in approve mode, and verification.
 The setup is per user: install nothing into a project's `.agents/plugins/` and write nothing into the repository.
 Do not require or write Claude configuration.
 After completing the Goose branch, stop before the Claude-specific procedure below.
