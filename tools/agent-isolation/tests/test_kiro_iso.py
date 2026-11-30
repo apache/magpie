@@ -23,9 +23,8 @@ wrapper normalises the name. The fake binary is therefore ``kiro-cli``, and
 the banner/error use ``kiro-cli-iso``. Verifies the clean-env strip and that
 the Claude-only ``--settings`` injection is not applied.
 
-(The bubblewrap OS sandbox layer is not exercised here — it is unavailable in
-this environment; this test covers the ``env -i`` credential-strip launcher,
-which is the harness-portable part.)
+Magpie gives ``kiro-iso`` no OS sandbox layer, so this test covers its whole
+job: the ``env -i`` credential-strip launcher.
 """
 
 import os
