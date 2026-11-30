@@ -25,9 +25,9 @@ when_to_use: |
   already triaged or in its grace window.
 argument-hint: "[pr:N] [label:LBL] [author:LOGIN] [review-for-me] [stale] [repo:owner/name]"
 capability: capability:triage
-surface_hash: sha256:a72418ac1e5ebbf9
+surface_hash: sha256:7dd4ad7a778a646b
 license: Apache-2.0
-measured_tokens: 5885
+measured_tokens: 5959
 ---
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
@@ -226,7 +226,12 @@ actions: the `vetted-op-read` saves, the `pr-management` commands
 approval is pending.** Every code path that adds the ready label
 runs `triage guard` on fresh reads first
 ([`actions/mark-ready.md`](actions/mark-ready.md)); the agent-guard
-`mark-ready` guard enforces it again on the `gh` call.
+`mark-ready` guard enforces it again on the vetted `pr-add-label`
+write, and on the `gh pr edit --add-label` it runs — against the
+repository that write reaches (the policy's `[repos] upstream`), not
+the checkout's default. The policy is the one the dispatcher picks:
+committed first, and a `--policy-from` checkout only when the
+operator's own table lists it.
 
 **Golden rule 2 — propose in groups, fall back to per-PR.** Offer
 PRs needing the same action as a group accepted in one keystroke;

@@ -324,7 +324,9 @@ same directory; the behaviour is unchanged.
 - **The mark-ready guard sees every label.** The skill-contributed
   `guards/mark_ready.py` agent-guard guard enforces Golden rule 1b — no
   `ready for maintainer review` label while the head SHA has Actions runs
-  awaiting approval — and fails open when the lookup cannot be made.
+  awaiting approval. It checks the upstream from the policy for a vetted
+  `pr-add-label` write and blocks when it cannot establish the target or
+  CI state.
   It reads every `--add-label` value of a `gh pr edit` (repeated flags,
   `=` form, and CSV lists with or without double quotes) through
   `GuardContext.opts()`, so the ready label cannot slip past bundled with

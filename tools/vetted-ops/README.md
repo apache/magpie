@@ -209,7 +209,12 @@ upstream = "acme/product"
 labels        = ["needs triage", "security issue", "cve allocated", "pr merged"]
 # Issues *and* PRs. List every label a skill may set, by name: a publishing
 # skill labels the pull request it opened with pr-add-label, one per call.
-upstream_labels = ["ready for maintainer review", "area:scheduler"]
+# `pr-management-triage` adds three of these by name: mark-ready and
+# promote-bot-draft add "ready for maintainer review", flag-suspicious
+# "suspicious changes detected", and close the multiple-violations one.
+upstream_labels = ["ready for maintainer review", "area:scheduler",
+                   "suspicious changes detected",
+                   "closed because of multiple quality violations"]
 milestones    = ["1.2.3", "1.3.0"]
 # Optional: full-match patterns that widen the list above (see below).
 milestones_patterns = ['Providers \d{4}-\d{2}-\d{2}']
