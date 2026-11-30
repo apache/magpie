@@ -96,6 +96,8 @@ SPEC_LOOP_CLAUDE_ALLOWED_TOOLS=(
     "Bash(git show:*)"
     "Bash(git ls-tree:*)"
     "Bash(git rev-parse:*)"
+    "Bash(bash -n:*)"
+    "Bash(shellcheck:*)"
     "Bash(ls:*)"
     "Bash(date:*)"
 )
