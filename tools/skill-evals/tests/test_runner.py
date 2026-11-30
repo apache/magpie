@@ -338,6 +338,43 @@ def test_load_step_config_uses_step_config_json(tmp_path: Path):
     assert "Other Step" not in system_prompt
 
 
+def test_load_step_config_follows_a_symlink_checked_out_as_a_plain_file(tmp_path: Path):
+    """Windows clones without core.symlinks store the skills/ mirror as text.
+
+    The step-config still names ``skills/<skill>/SKILL.md``; the runner has to
+    read the link target from the plain file the checkout left behind.
+    """
+    repo_root = _make_repo(tmp_path)
+    skill_md = repo_root / "plugins" / "magpie-x" / "skills" / "my-skill" / "SKILL.md"
+    skill_md.parent.mkdir(parents=True)
+    skill_md.write_text("## Target Step\n\nPrompt content here.\n")
+    (repo_root / "skills").mkdir()
+    (repo_root / "skills" / "my-skill").write_text("../plugins/magpie-x/skills/my-skill")
+
+    fixtures_dir = _make_fixtures_dir(
+        repo_root / "step-dir",
+        step_config={"skill_md": "skills/my-skill/SKILL.md", "step_heading": "## Target Step"},
+    )
+    system_prompt, _ = load_step_config(fixtures_dir)
+    assert "Prompt content here" in system_prompt
+
+
+def test_load_step_config_refuses_a_plain_file_symlink_escaping_the_repo(tmp_path: Path):
+    repo_root = _make_repo(tmp_path)
+    outside = tmp_path.parent / f"{tmp_path.name}-outside-SKILL.md"
+    outside.write_text("## Step\n\nsecret content\n")
+    (repo_root / "skills").mkdir()
+    (repo_root / "skills" / "evil").write_text(str(outside))
+
+    fixtures_dir = _make_fixtures_dir(
+        repo_root / "step-dir",
+        step_config={"skill_md": "skills/evil/SKILL.md", "step_heading": "## Step"},
+    )
+    with pytest.raises(ValueError) as excinfo:
+        load_step_config(fixtures_dir)
+    assert "secret content" not in str(excinfo.value)
+
+
 def test_load_step_config_appends_output_spec(tmp_path: Path):
     repo_root = _make_repo(tmp_path)
     skill_md = repo_root / "SKILL.md"

@@ -240,6 +240,35 @@ def read_contained(path: Path, root: Path) -> str:
     return resolve_contained(path, root).read_text()
 
 
+def follow_plain_symlink(path: Path) -> Path:
+    """Follow a git symlink that was checked out as a plain file.
+
+    Git writes a symlink as a regular file holding its target when
+    ``core.symlinks`` is false, which is the default on Windows without
+    Developer Mode. A path that continues *through* such an entry (the
+    ``skills/<skill>/SKILL.md`` mirror, for example) then does not exist.
+    Walk up to the first existing entry, read the target it stores, and
+    rejoin the remaining components. Anything that is not a plain-file
+    symlink is returned unchanged.
+    """
+    remaining: list[str] = []
+    current = path
+    while not current.exists() and current != current.parent:
+        remaining.append(current.name)
+        current = current.parent
+    if not remaining or not current.is_file():
+        return path
+    try:
+        target = Path(current.read_text().strip())
+    except OSError, UnicodeDecodeError:
+        return path
+    if not target.is_absolute():
+        target = current.parent / target
+    for name in reversed(remaining):
+        target = target / name
+    return target
+
+
 def resolve_contained(path: Path, root: Path) -> Path:
     """Resolve ``path``, refusing anything whose real path escapes ``root``.
 
@@ -248,7 +277,7 @@ def resolve_contained(path: Path, root: Path) -> Path:
     supplies (``step-config.json`` → ``skill_md``) with enough ``..`` in it
     to walk out of the repository.
     """
-    resolved = path.resolve()
+    resolved = follow_plain_symlink(path).resolve()
     root_resolved = root.resolve()
     if not resolved.is_relative_to(root_resolved):
         raise ValueError(
