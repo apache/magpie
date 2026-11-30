@@ -273,6 +273,18 @@ repos:
         language: system
         entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-no-bare-python.py
         files: \.(md|sh|yml|yaml|json|py)$
+  # Claude Code has no `/plugin update` session command (it only opens the
+  # plugin screen): the in-session marketplace update moves the plugins, and a
+  # single plugin updates with `claude plugin update` in a terminal.
+  # The dated design records under docs/designs/ keep their history.
+  - repo: local
+    hooks:
+      - id: check-no-slash-plugin-update
+        name: check-no-slash-plugin-update (Claude Code has no /plugin update command)
+        language: pygrep
+        entry: '/plugin update\b'
+        files: \.md$
+        exclude: ^docs/designs/
   # Vendor-neutrality score — regenerate the block embedded in
   # docs/vendor-neutrality.md from repository metadata (tool README
   # `**Vendor:**` / `**Harness:**` fields, skill frontmatter, the
