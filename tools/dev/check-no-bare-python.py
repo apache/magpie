@@ -55,10 +55,11 @@ import sys
 from pathlib import Path
 
 #: An interpreter that starts code: `python`, `python3` or `python3.N`, then
-#: optional flags, then `-m <module>`, `-c` or a `.py` path.
+#: optional flags, then `-m <module>`, `-c`, `-` (a program on stdin) or a
+#: `.py` path.
 BARE = re.compile(
     r"""(?<![\w@./-])python(?:3(?:\.\d+)?)?(?=\s)"""
-    r"""(?:\s+-[A-Za-z]+)*\s+(?:-m\s+[\w.]+|-c\b|(?:\\?["'])?[^\s"'|;&)\\]*\.py\b)"""
+    r"""(?:\s+-[A-Za-z]+)*\s+(?:-m\s+[\w.]+|-c\b|-(?=\s|$)|(?:\\?["'])?[^\s"'|;&)\\]*\.py\b)"""
 )
 #: Running a package's `__init__.py` by path, under any interpreter.
 INIT_PATH = re.compile(
@@ -87,11 +88,18 @@ ALLOWED: dict[str, str] = {
     "tools/agent-isolation/gpg-touch-overlay.sh": "probes for a python with tkinter for the touch window",
     "tools/agent-isolation/gpg-touch-overlay-window.py": "run by the overlay's tkinter-probed python, not by its shebang",
     "tools/agent-isolation/gpg-touch-overlay-window-macos.py": "run by the overlay's tkinter-probed python, not by its shebang",
+    "tools/agent-isolation/hook-manager-shim.sh": (
+        "runs in adopter repos without the launcher; its stdlib composer.json read is optional and skipped without python3"
+    ),
+    "plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe-2-localhost-bind.sh": (
+        "a stdlib-only sandbox probe that must run when the launcher is broken; probe 3 reports the launcher"
+    ),
     # Documentation that quotes a command rather than starting framework code.
     "docs/release-management/atr-release-runbook.md": "the operator's own venv for the ATR client",
     "docs/setup/sandbox-troubleshooting.md": "a quoted session transcript",
     "docs/setup/secure-agent-internals.md": "an example of a command an attacker would run",
     "docs/setup/secure-agent-setup.md": "a screenshot's alt text quoting the old command",
+    "tools/spec-loop/specs/sandbox-diagnostics.md": "quotes doctor probe 2's command",
 }
 
 #: Never scanned: generated copies, history, and test inputs that quote

@@ -44,3 +44,14 @@ suite asserts that setup-action mismatches are high-confidence, broad
 macOS candidates are marked false-positive-prone, and runner findings
 are described as CI breakage / portability risks rather than security
 vulnerabilities.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-11-29 | `b78e655d` (fix/ci-runner-audit-framework-scripts) | `opus[1m]` | 1 | pass |  |

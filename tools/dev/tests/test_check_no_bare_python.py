@@ -45,6 +45,9 @@ _spec.loader.exec_module(mod)
         '"command": "python3 \\"$ROOT/tools/x.py\\""',
         "uv run python -m pkg",  # outside CI: the working directory's .venv
         "uv run --no-project --python 3.14 python x.py",
+        "flags=$(python3 - tools/dev/shared/ty.toml <<'PY'",
+        "python3 - <<'PY' 2>&1 || true",
+        "python3 -I -",
     ],
 )
 def test_a_direct_start_is_reported(line: str) -> None:
@@ -63,6 +66,9 @@ def test_a_direct_start_is_reported(line: str) -> None:
         "Python 3.14 on PATH",
         "the python3 on PATH resolves to uv's interpreter",
         "pip install foo  # python package",
+        "python3 --version",
+        "python3 -V",
+        "sh plugins/magpie-setup/bin/magpie-python - tools/dev/shared/ty.toml <<'PY'",
     ],
 )
 def test_the_launcher_member_runs_and_prose_are_not(line: str) -> None:

@@ -767,13 +767,24 @@ def _framework_plugin_paths_named_by(family_dir):
     return named
 
 
+# A command line that starts a skill's script by a checkout-relative path,
+# which resolves only in a framework checkout.
+CHECKOUT_RELATIVE_SCRIPT = re.compile(
+    r"^\s*(?:magpie-python\s+|python3?\s+|bash\s+|sh\s+)?(?:\./)?(?:skills|plugins/magpie-[a-z-]+/skills)/[a-z0-9-]+/scripts/"
+)
+
+
 def test_no_skill_runs_a_script_from_its_own_directory():
     # On a marketplace install a skill's own directory sits in the plugin cache,
     # which the sandbox cannot read; its scripts run from the `<framework>` copy.
     offenders = []
     for md in (REPO_ROOT / "plugins").glob("magpie-*/skills/**/*.md"):
         for n, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
-            if "<skill-dir>/scripts/" in line or "<skill-dir>/audit-record-schema" in line:
+            if (
+                "<skill-dir>/scripts/" in line
+                or "<skill-dir>/audit-record-schema" in line
+                or CHECKOUT_RELATIVE_SCRIPT.match(line)
+            ):
                 offenders.append(f"{md.relative_to(REPO_ROOT)}:{n}")
     assert not offenders, f"run these from <framework>/plugins/…: {offenders}"
 
