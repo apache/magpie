@@ -32,9 +32,12 @@
 #
 # SECURITY — read before running:
 #   Most profiles run the agent in unattended / auto-approval mode
-#   (for example Claude's `--dangerously-skip-permissions`, Codex's
+#   (for example Codex's
 #   `--dangerously-bypass-approvals-and-sandbox`, or Cursor's `--force`).
-#   Antigravity (`agy`) instead never gets --dangerously-skip-permissions;
+#   Claude never gets --dangerously-skip-permissions (the secure setup
+#   disables bypass mode): it runs with `--permission-mode acceptEdits` and
+#   a named `--allowedTools` list, and headless denies everything else.
+#   Antigravity (`agy`) never gets --dangerously-skip-permissions either;
 #   headless calls needing approval are soft-denied (exit 0, `denied_actions`).
 #   See docs/adapters/harnesses/antigravity.md#spec-loop-runner.
 #   Pi has no approval flag at all; Magpie's user-scope Pi extension refuses
@@ -598,13 +601,13 @@ while true; do
 
     # Run one iteration with a fresh context.
     #   -p                              headless / non-interactive
-    #   --dangerously-skip-permissions  let the agent edit + validate
-    #                                   unattended. Bypasses the AGENT
-    #                                   permission layer, NOT the OS sandbox
+    #   --permission-mode acceptEdits   let the agent edit unattended
+    #   --allowedTools …                pre-approve the git and `uv run`
+    #                                   commands it validates and commits
+    #                                   with; headless denies the rest
     #                                   (see the SECURITY header above).
     #   --disallowedTools …             defense-in-depth: hard-deny push and
-    #                                   gh so a stray call cannot reach the
-    #                                   remote even with permissions skipped.
+    #                                   gh even if an allow rule matches.
     # Claude CLI requires --verbose with -p when output-format is stream-json;
     # add it only in that case to keep the default `text` run quiet.
     # Harness-specific launch details live in lib.sh so fixture tests can

@@ -148,7 +148,7 @@ sandbox, and stop without pushing or opening a PR.
 
 | Harness | Prompt transport | Cwd contract | Unattended flag | Model override | Output mode | Extra denial |
 |---|---|---|---|---|---|---|
-| Claude Code | stdin to `claude -p` | launched from repo root | `--dangerously-skip-permissions` | `--model` | `--output-format` | `--disallowedTools` denies push and `gh` |
+| Claude Code | stdin to `claude -p` | launched from repo root | none — never `--dangerously-skip-permissions` (the secure setup disables bypass mode); `--permission-mode acceptEdits` plus a named `--allowedTools` list of git and `uv run` commands, headless denies the rest | `--model` | `--output-format` | `--disallowedTools` denies push and `gh`; project deny/ask rules apply |
 | Codex | stdin to `codex exec -` | `--cd "$ROOT"` | `--dangerously-bypass-approvals-and-sandbox` | `--model` | `--json` for stream JSON | external sandbox and exec policy |
 | Cursor | positional prompt to `cursor agent --print` or `cursor-agent --print` | `--workspace "$ROOT"` | `--force --trust` | `--model` | `--output-format` | external sandbox and Cursor policy |
 | Antigravity CLI | `-p "<prompt>"` to `agy` | launched from repo root | none — never `--dangerously-skip-permissions`; headless keeps `request-review` | `--model` | `--output-format` | user-scope terminal sandbox, permission rules and the agent-guard `--antigravity` hook; headless actions needing approval are soft-denied (exit `0`, listed in `denied_actions`) |

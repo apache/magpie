@@ -18,8 +18,8 @@ The loop drives a **headless agent CLI** and is not tied to one harness.
 `SPEC_LOOP_AGENT` picks the CLI (default `claude`) and `SPEC_LOOP_HARNESS`
 picks its run convention:
 
-- `claude` — `claude -p --dangerously-skip-permissions --output-format …`,
-  prompt on stdin.
+- `claude` — `claude -p --permission-mode acceptEdits --allowedTools … --output-format …`,
+  prompt on stdin; never `--dangerously-skip-permissions`.
 - `codex` — `codex exec --dangerously-bypass-approvals-and-sandbox -`,
   prompt on stdin.
 - `cursor` — `cursor agent --print --force --trust --workspace … "<prompt>"`
@@ -145,13 +145,15 @@ See the SECURITY notes in [`loop.sh`](loop.sh).
 
 ## Security
 
-The loop runs the agent with `--dangerously-skip-permissions`, so it
+The Claude profile never passes `--dangerously-skip-permissions`:
+the secure setup sets `permissions.disableBypassPermissionsMode` to `"disable"`, which makes the flag fail.
+It runs with `--permission-mode acceptEdits` and pre-approves, by name, the git and `uv run` commands the loop branches, commits and validates with
+(`SPEC_LOOP_CLAUDE_ALLOWED_TOOLS` in [`lib.sh`](lib.sh)).
+Headless `claude -p` denies every other call that needs approval, and the `.claude/settings.json` deny and ask rules keep applying;
+as defence in depth, the loop also hard-denies `git push` and `gh` via `--disallowedTools`.
+Other profiles still run in their harness's unattended mode, so the loop
 **must** be launched inside the project's sandbox harness, with no
-push/write credentials in the environment. The flag bypasses the agent
-permission layer (`.claude/settings.json` deny/ask) but **not** the OS
-sandbox (clean-env + filesystem/network), which stays the real boundary;
-for Claude, as defence in depth, the loop also hard-denies `git push` and
-`gh` via `--disallowedTools`. Full rationale:
+push/write credentials in the environment: the OS sandbox (clean-env + filesystem/network) stays the real boundary. Full rationale:
 [`docs/spec-driven-development.md` § Security and unattended agent loops](../../docs/spec-driven-development.md#security-and-unattended-agent-loops).
 
 ## One loop per checkout (single flight)

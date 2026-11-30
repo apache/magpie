@@ -78,6 +78,26 @@ SPEC_LOOP_UPDATE_PATHSPEC=(
     README.md
 )
 
+# Bash commands the Claude profile pre-approves, in place of the bypass mode.
+# The loop branches, stages, commits and reads history with git, and runs the
+# validation commands in tools/spec-loop/AGENTS.md through uv. `git push` and
+# `gh` stay hard-denied by --disallowedTools; anything else is denied headless.
+SPEC_LOOP_CLAUDE_ALLOWED_TOOLS=(
+    "Bash(git checkout:*)"
+    "Bash(git switch:*)"
+    "Bash(git add:*)"
+    "Bash(git commit:*)"
+    "Bash(git status:*)"
+    "Bash(git diff:*)"
+    "Bash(git log:*)"
+    "Bash(git show:*)"
+    "Bash(git ls-tree:*)"
+    "Bash(git rev-parse:*)"
+    "Bash(uv run:*)"
+    "Bash(ls:*)"
+    "Bash(date:*)"
+)
+
 spec_loop_update_pathspec() {
     printf '%s\n' "${SPEC_LOOP_UPDATE_PATHSPEC[@]}"
 }
@@ -425,8 +445,15 @@ spec_loop_launch_agent() {
             medium) claude_effort_args=(--effort medium) ;;
             high)   claude_effort_args=(--effort max) ;;
         esac
+        # No --dangerously-skip-permissions: the secure setup sets
+        # permissions.disableBypassPermissionsMode to "disable", which makes
+        # that flag fail. Headless `-p` denies any call needing approval, so
+        # edits are accepted by mode and the Bash commands the loop needs
+        # (branching, committing, the AGENTS.md validation commands) are
+        # pre-approved by name. The project's deny/ask rules still apply.
         "$agent" -p \
-            --dangerously-skip-permissions \
+            --permission-mode acceptEdits \
+            --allowedTools "${SPEC_LOOP_CLAUDE_ALLOWED_TOOLS[@]}" \
             --disallowedTools "Bash(git push:*)" "Bash(gh:*)" \
             --output-format="$output_format" \
             ${verbose_args[@]+"${verbose_args[@]}"} \

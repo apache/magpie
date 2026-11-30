@@ -99,7 +99,12 @@ test_harness_command_construction() {
     spec_loop_launch_agent claude "$TMPDIR_TEST/claude" /repo "$TMPDIR_TEST/prompt.md" sonnet stream-json
     wait "$SPEC_LOOP_AGENT_PID"
     assert_contains "$TMPDIR_TEST/claude.log" "<-p>"
-    assert_contains "$TMPDIR_TEST/claude.log" "<--dangerously-skip-permissions>"
+    assert_not_contains "$TMPDIR_TEST/claude.log" "<--dangerously-skip-permissions>"
+    assert_contains "$TMPDIR_TEST/claude.log" "<--permission-mode>"
+    assert_contains "$TMPDIR_TEST/claude.log" "<acceptEdits>"
+    assert_contains "$TMPDIR_TEST/claude.log" "<--allowedTools>"
+    assert_contains "$TMPDIR_TEST/claude.log" "<Bash(git commit:*)>"
+    assert_contains "$TMPDIR_TEST/claude.log" "<Bash(uv run:*)>"
     assert_contains "$TMPDIR_TEST/claude.log" "<--disallowedTools>"
     assert_contains "$TMPDIR_TEST/claude.log" "<Bash(git push:*)>"
     assert_contains "$TMPDIR_TEST/claude.log" "<Bash(gh:*)>"

@@ -123,22 +123,26 @@ submitting. The agent drafts; the human presses the button.
 
 ## Security and unattended agent loops
 
-The loop runs the agent headless with `--dangerously-skip-permissions`.
-That deserves a direct explanation, because it looks, at a glance, like
-it throws away the framework's permission gates.
+Headless iterations have no human to answer a per-tool-call prompt,
+and in non-interactive mode a call that needs approval is denied.
+The loop has to edit, validate and commit unattended anyway.
 
-**Why the flag is there.** Headless iterations have no human to answer a
-per-tool-call prompt. Without the flag, the agent would stall (or, in
-non-interactive mode, deny) the moment it tried to edit a file or run a
-validation command. The flag lets the loop do its job — edit, validate,
-commit — unattended.
+**Claude: no bypass mode.** The Claude profile never passes `--dangerously-skip-permissions`;
+the secure setup sets `permissions.disableBypassPermissionsMode` to `"disable"`, so the flag would fail.
+It runs with `--permission-mode acceptEdits` and a named `--allowedTools` list of the git and `uv run` commands the loop needs
+(`SPEC_LOOP_CLAUDE_ALLOWED_TOOLS` in [`tools/spec-loop/lib.sh`](../tools/spec-loop/lib.sh)).
+Everything else that needs approval is denied, and Layers 2–3 below stay in force.
+
+**Other harnesses: an unattended flag.** The other profiles still need their harness's unattended flag,
+which deserves a direct explanation, because it looks, at a glance, like
+it throws away the framework's permission gates.
 
 **What it bypasses, and what it does not.** The framework's sandbox is
 layered (see [`docs/rfcs/RFC-AI-0004.md`](rfcs/RFC-AI-0004.md) for the
 normative statement and `docs/setup/secure-agent-internals.md` for the
 mechanism). The harness-specific unattended flag
-(`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`,
-`--force`, `--yolo`, etc.) only weakens the agent-level layers:
+(`--dangerously-bypass-approvals-and-sandbox`, `--force`, `--yolo`, etc.)
+only weakens the agent-level layers:
 
 | Layer | Mechanism | Bypassed by the flag? |
 |---|---|---|
