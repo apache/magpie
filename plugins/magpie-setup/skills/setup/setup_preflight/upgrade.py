@@ -382,7 +382,15 @@ def gather(
         "project_findings": project,
         "shadowed": shadowed(root),
         "isolated": isolated_summary(root, today, home),
+        "gateway_sessionend": _gateway_sessionend(root, harness, home),
     }
+
+
+def _gateway_sessionend(root: Path, harness: str | None, home: Path | None) -> dict[str, object] | None:
+    """Loaded settings files whose container-gateway `SessionEnd` hook sets no `timeout`, under Claude Code."""
+    from . import gateway
+
+    return gateway.stop_without_timeout(root, home) if harness == "claude" else None
 
 
 def _listing_needed(root: Path) -> bool:

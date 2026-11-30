@@ -3336,6 +3336,8 @@ Three events, one script:
 
 - `SessionStart` → `start` brings the gateway up with the session.
 - `SessionEnd` → `stop` ends it.
+  Its `"timeout": 10` matters: Claude Code gives all `SessionEnd` hooks one shared budget, 1.5 s unless a settings file sets a longer per-hook `timeout` (up to 60 s; a plugin's own hook timeouts do not count).
+  `stop` vets its interpreter before stopping anything, which can take most of 1.5 s, and every `SessionEnd` hook still running when the budget runs out is cancelled, yours and other plugins' alike.
 - `PreToolUse` on `Bash` → `ensure` starts it again before a `docker` or `podman` command when it is gone mid-session.
   It exits after its idle timeout (default 4 h), when another session on the same project ends and stops it, or when it or its backend dies; without `ensure` it stays down until the next session.
   It is registered for every `Bash` call, with no `if` filter: a filter such as `Bash(docker *)` would miss `docker-compose`, `podman-compose` and `/usr/local/bin/docker`. The script reads the command itself and leaves within about 10 ms when it names neither CLI.
@@ -3352,7 +3354,7 @@ Three events, one script:
       { "hooks": [ { "type": "command", "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' start" } ] }
     ],
     "SessionEnd": [
-      { "hooks": [ { "type": "command", "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' stop" } ] }
+      { "hooks": [ { "type": "command", "timeout": 10, "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' stop" } ] }
     ],
     "PreToolUse": [
       { "matcher": "Bash", "hooks": [ { "type": "command", "timeout": 30, "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' ensure" } ] }
@@ -3373,7 +3375,7 @@ sudo install -d -m 0755 "$(dirname "$x")" "$d"
 sudo install -m 0755 tools/agent-isolation/container-gateway-dispatch.sh "$x"
 jq -n --arg x "$x" '($x | @sh) as $q | {hooks: {
   SessionStart: [{hooks: [{type: "command", command: ($q + " start")}]}],
-  SessionEnd: [{hooks: [{type: "command", command: ($q + " stop")}]}],
+  SessionEnd: [{hooks: [{type: "command", timeout: 10, command: ($q + " stop")}]}],
   PreToolUse: [{matcher: "Bash", hooks: [{type: "command", timeout: 30, command: ($q + " ensure")}]}]
 }}' | sudo tee "$d/50-magpie-container-gateway.json" > /dev/null
 sudo chmod 0644 "$d/50-magpie-container-gateway.json"

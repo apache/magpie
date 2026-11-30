@@ -15,7 +15,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:dca9eace9a58f2e3
 license: Apache-2.0
-measured_tokens: 6342
+measured_tokens: 6463
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -137,7 +137,7 @@ PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
   magpie-python -P -m setup_preflight.upgrade gather
 ```
 
-It prints `layers` (what `setup_preflight.layers` prints), `configured`, `install` (`local`, `marketplace`, `snapshot`, or `none` for no committed lock), `listing_known`, `project_findings` (the pre-flight's project-scope findings: snapshot drift, the adoption floor, a legacy in-tree layer), `shadowed` (personal files with a committed file of the same path) and `isolated`.
+It prints `layers` (what `setup_preflight.layers` prints), `configured`, `install` (`local`, `marketplace`, `snapshot`, or `none` for no committed lock), `listing_known`, `project_findings` (the pre-flight's project-scope findings: snapshot drift, the adoption floor, a legacy in-tree layer), `shadowed` (personal files with a committed file of the same path), `isolated`, and `gateway_sessionend` (the loaded settings `files` whose container-gateway `SessionEnd` hook sets no `timeout`, or null).
 Then run the checks in this order, reading only the sources whose condition holds, each in its current file; an item already in sync does not appear in the plan.
 Read a section, not the whole file: find its heading with `grep -n` and read from it to the next heading of the same level.
 
@@ -153,6 +153,7 @@ Read a section, not the whole file: find its heading with `grep -n` and read fro
 | Local changes | [`setup verify` 5d](../setup/verify.md#5d-local-configuration-and-what-it-shadows) (what a shadowing personal file means) | `shadowed` is not empty |
 | Local changes | the local agent settings against the template, and each family enabled for the user but not adopted here (keep or hide) ([`setup update` → Reconcile the local agent settings](../setup/update.md#reconcile-the-local-agent-settings)) | always |
 | Isolated setup | [`setup-isolated-setup-verify`](../isolated-setup-verify/SKILL.md) checks with [`conditional-checks.md`](../isolated-setup-verify/conditional-checks.md), and [`setup-isolated-setup-update` → What to check](../isolated-setup-update/SKILL.md#what-to-check) with [`script-inventory.md`](../isolated-setup-update/script-inventory.md) (script-copy drift, settings shape drift, comdev MCP checkouts, the vetted-ops split) | `isolated.attention` is true |
+| Isolated setup | [`container-gateway-drift.md`](../isolated-setup-update/container-gateway-drift.md), its *`SessionEnd` gateway hook with no `timeout`* entry: a **Fix** item for each file in `gateway_sessionend.files`, the managed drop-in's under *Run these yourself* (it needs `sudo`) | `gateway_sessionend` is not null, whatever `isolated.attention` says |
 
 The *Install health*, *Reconciliation* and *Vetted-ops policy* rows, with *Local changes* 5d, are the whole of [`setup verify`](../setup/verify.md) for this install, so a run of this skill is also a verify run: it writes `verified_at` ([Re-check and record](#re-check-and-record)), and the pre-flight does not suggest a separate verify right after an upgrade.
 A verify finding becomes a plan item like any other; one with no fix this skill may apply goes under *Still open*.

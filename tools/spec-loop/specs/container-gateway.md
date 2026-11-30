@@ -521,7 +521,7 @@ because it needs absolute socket paths:
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command",
       "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' start" }] }],
-    "SessionEnd":   [{ "hooks": [{ "type": "command",
+    "SessionEnd":   [{ "hooks": [{ "type": "command", "timeout": 10,
       "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' stop" }] }],
     "PreToolUse":   [{ "matcher": "Bash", "hooks": [{ "type": "command", "timeout": 30,
       "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' ensure" }] }]
