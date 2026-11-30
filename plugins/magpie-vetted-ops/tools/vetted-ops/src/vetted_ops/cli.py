@@ -155,6 +155,8 @@ def _validate_params(
             resolved[name] = raw  # Validated against policy by the operation builder.
         elif name == "title":
             resolved[name] = ops_mod.title(raw)
+        elif name == "thread":
+            resolved[name] = ops_mod.mail_thread(raw)
         elif name == "query":
             resolved[name] = ops_mod.query(raw)
         elif name == "attachment":

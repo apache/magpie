@@ -161,6 +161,13 @@ TRANSLATIONS: dict[str, Translate] = {
     "issue-set-milestone": lambda p: ["edit", p["number"], "--milestone", p["milestone"]],
     "issue-add-assignee": lambda p: ["edit", p["number"], "--add-assignee", p["login"]],
     "issue-remove-assignee": lambda p: ["edit", p["number"], "--remove-assignee", p["login"]],
+    "issue-add-link": lambda p: [
+        "link",
+        p["number"],
+        "--link-url",
+        f"https://lists.apache.org/thread/{p['thread']}",
+        f"--link-title={p['title']}",
+    ],
     "issue-comment": lambda p: ["comment", p["number"], "--body-file", "-"],
     "issue-edit-body": lambda p: ["edit", p["number"], "--body-file", "-"],
     "issue-edit-title": lambda p: ["edit", p["number"], f"--title={p['title']}"],
@@ -216,6 +223,9 @@ NOT_ON_BACKEND: dict[str, str] = {
 #: the project also holds ordinary issues, which are not trackers.
 JIRA_RESTRICTED_LISTS = {"issue-list", "issue-list-label", "issue-search"}
 
+#: Operations whose backend subcommand exists only on the Jira backend.
+JIRA_ONLY = {"issue-add-link"}
+
 #: Operations that only exist for a working-copy or non-GitHub backend.
 GITHUB_NOT_APPLICABLE = {
     "tracker-doctor": "check the GitHub tracker with `gh api repos/<tracker> --jq .name` and the collaborator roster",
@@ -233,6 +243,8 @@ def translate(backend: TrackerBackend, op_name: str, params: dict[str, str]) -> 
         raise ParamError(
             f"{op_name!r} is not available on the {backend.platform} tracker: {NOT_ON_BACKEND[op_name]}"
         )
+    if op_name in JIRA_ONLY and backend.platform != "jira":
+        raise ParamError(f"{op_name!r} is only available on the jira tracker, not {backend.platform}")
     if op_name in {"tracker-pending", "tracker-publish"} and backend.platform != "local-files":
         raise ParamError(
             f"{op_name!r} is not applicable on the {backend.platform} tracker: its writes are immediate"
