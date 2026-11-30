@@ -547,7 +547,12 @@ See `docs/adapters/harnesses/goose.md`.
   two merged and keeps every `deny` / `ask` in the floor. Its workflow also
   runs when `.claude/settings.local.json` changes and fails while that file
   is tracked, since a committed copy would load for everyone and its
-  scalars override the floor's (#1692). sandbox-lint refuses
+  scalars override the floor's (#1692). The floor sets
+  `permissions.disableBypassPermissionsMode` to `"disable"` and sandbox-lint
+  requires it, so `--dangerously-skip-permissions` and a switch into bypass
+  mode both fail; the spec loop's Claude profile runs with
+  `--permission-mode acceptEdits` and exact `--allowedTools` prefixes
+  instead. sandbox-lint refuses
   `~/.config/apache-magpie` in `allowRead`: the Gmail OAuth token there is
   read only by the drafting MCP server outside the sandbox, and the
   template no longer grants it or the Google API hosts (#1681).

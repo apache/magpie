@@ -368,6 +368,10 @@ once for every distinct value with the
 the entries the maintainer asked to add** (after the policy and its
 approved copy are in place). Skipped values stay skipped and are
 listed in the session summary; nothing is retried unasked.
+A retried ready label is a new ready-label write, so Golden rule 1b
+applies again: re-read liveness and re-run `triage guard mark-ready`
+([`actions/mark-ready.md`](actions/mark-ready.md)) on that fresh read
+first, and drop the entry when the guard does not say `proceed`.
 
 ---
 
