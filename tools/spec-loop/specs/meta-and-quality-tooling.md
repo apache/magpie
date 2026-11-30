@@ -257,6 +257,8 @@ trustworthy as it grows.
     from `.apache-magpie-overrides/commit-attribution.toml` and the personal layer
     as `docs/setup/commit-attribution.md` describes (default `generated-by`)
     and answers `attribution.text` with the sanitised trailer, falling back to `Generated-by:` on error.
+    That hook is registered unless the plugin's `attribution_hook` option is false,
+    which `setup-upgrade` sets where Claude Code's built-in `sec-default` mod answers the event first.
     Its `tool.call` hook on Bash denies a `git commit` carrying a `Co-Authored-By:` trailer
     unless the convention is `co-authored-by` (or `MAGPIE_ALLOW_COAUTHOR=1` / `MAGPIE_GUARD_OFF=1`),
     with the agent-guard `commit-trailer` message, and fails open on its own errors.

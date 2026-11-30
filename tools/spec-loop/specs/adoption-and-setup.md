@@ -295,6 +295,15 @@ committed version with drift detection.
   commands back the keep-or-hide question for families enabled for the
   user but not adopted (#2373; tests in
   `tools/setup-preflight/tests/test_local_families.py`).
+  It also carries `attribution`, whose `check` / `merge` commands let
+  `setup-upgrade` set Claude Code's `attribution.commit` in each worktree's
+  `.claude/settings.local.json` to the trailer of the resolved
+  commit-attribution convention (fixed strings only; `custom` is left to the
+  user). Where Claude Code's built-in `sec-default` mod is seated (the
+  session showed the "hook was skipped" line), `merge --hook-off` also sets
+  the `magpie-utilities` `attribution_hook` option to false, so its
+  `attribution.text` hook is not registered (tests in
+  `tools/setup-preflight/tests/test_attribution.py`).
 - Project templates: `plugins/magpie-setup/templates/` (#1410), the
   scaffold `setup config` copies adopter configuration from.
   `projects/_template` is a symlink to it, so older paths keep resolving;

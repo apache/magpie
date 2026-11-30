@@ -10,5 +10,13 @@
   "repository": "https://github.com/apache/magpie",
   "license": "Apache-2.0",
   "types": "./hooks/types.d.ts",
-  "skills": "./skills"
+  "skills": "./skills",
+  "userConfig": {
+    "attribution_hook": {
+      "type": "boolean",
+      "title": "Commit attribution hook",
+      "description": "Answer Claude Code's attribution.text with the project's commit-attribution trailer. The setup upgrade skill turns it off where Claude Code's built-in sec-default mod answers that event (it then sets attribution.commit instead).",
+      "default": true
+    }
+  }
 }

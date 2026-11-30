@@ -96,6 +96,25 @@ SETUP_HOOKS = {
         }
     ]
 }
+# Claude Code plugin options (`userConfig`), per family plugin: the values a
+# plugin's hooks module receives as `register(on, options)`, stored in settings
+# under `pluginConfigs["<plugin>@apache-magpie"].options`. magpie-utilities'
+# `attribution_hook` lets `setup-upgrade` turn its `attribution.text` hook off
+# where Claude Code's built-in sec-default mod answers that event first.
+USER_CONFIG = {
+    "magpie-utilities": {
+        "attribution_hook": {
+            "type": "boolean",
+            "title": "Commit attribution hook",
+            "description": (
+                "Answer Claude Code's attribution.text with the project's commit-attribution "
+                "trailer. The setup upgrade skill turns it off where Claude Code's built-in "
+                "sec-default mod answers that event (it then sets attribution.commit instead)."
+            ),
+            "default": True,
+        }
+    }
+}
 # The root plugin's Codex manifest. Nothing installs the repo root as a Codex
 # plugin (the Codex catalogue lists the family and substrate plugins only), so
 # it declares no `hooks`: the upgrade check is wired on magpie-setup, below.
@@ -1778,6 +1797,8 @@ def fix(fam: dict[str, set[str]]) -> int:
         manifest["skills"] = "./skills"
         if name == "magpie-setup" and not (pdir / "hooks" / "hooks.json").is_file():
             manifest["hooks"] = SETUP_HOOKS
+        if name in USER_CONFIG:
+            manifest["userConfig"] = USER_CONFIG[name]
         (pdir / ".claude-plugin" / "plugin.json").write_text(
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
         )
