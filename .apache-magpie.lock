@@ -6,8 +6,8 @@ method: local
 source: skills/
 
 reconciled:
-  version: 0.9.0.dev202611262347
-  at:      2026-11-26
+  version: 0.9.0.dev202611300938
+  at:      2026-11-30
   skills:
     activity-sweep:             sha256:a39919af92a37e2d
     announce-draft:             sha256:edffafcd9d9948ab
@@ -29,12 +29,12 @@ reconciled:
     good-first-issue-author:    sha256:ac2d0fda09c67231
     good-first-issue-sweep:     sha256:591ae352325ca83d
     identity-map:               sha256:78eccfcead182fca
-    isolated-setup-doctor:      sha256:f8a5db3da24024cb
+    isolated-setup-doctor:      sha256:cd9060f872e88f60
     isolated-setup-install:     sha256:c311b3e3fb82c31d
-    isolated-setup-update:      sha256:51ecb7683ea269cf
-    isolated-setup-verify:      sha256:3b9f2a6489ad6989
-    issue-fix:                  sha256:550eabe3b9bb3689
-    issue-import-from-scan:     sha256:7adfbe73f79606b1
+    isolated-setup-update:      sha256:30516ee122f1b6d3
+    isolated-setup-verify:      sha256:48f94e320677084d
+    issue-fix:                  sha256:2a75797e813d8c7e
+    issue-import-from-scan:     sha256:977aacb3bf57c160
     issue-import-via-forwarder: sha256:43894008501eb56d
     keys-sync:                  sha256:61e10c986bb0d3ec
     license-compliance-audit:   sha256:b40b2993e5f18f54
@@ -45,15 +45,17 @@ reconciled:
     model-verify:               sha256:03ecb6b8514583b2
     multi-agent-review:         sha256:d1b0ba75f03a00c1
     newcomer-issue-explainer:   sha256:8cfe453a3113abe2
-    nomination:                 sha256:f216f3944b7d94c2
+    nomination:                 sha256:27a90529f978d235
     onboarding-concierge:       sha256:4105a6571bcb70c2
+    optimize-agents-md:         sha256:74d98bb87dcced60
     optimize-skill:             sha256:be9968c266788028
-    override-upstream:          sha256:6aa9dd2488726450
+    override-upstream:          sha256:648571f721f7d32d
     pr-stale-sweep:             sha256:086e859fb8751476
     pr-triage:                  sha256:a72418ac1e5ebbf9
     pre-first-pr-check:         sha256:4219bd5fdce4e81d
     pre-release-sweep:          sha256:52048f763e3f5742
     prepare:                    sha256:9380580d6421d8b4
+    prepare-for-agents:         sha256:08c29fc34b82511f
     privacy-llm:                sha256:49a65c36a0dc49ab
     promote:                    sha256:ab771c43c0ecf0d6
     rc-cut:                     sha256:70b271e91a4ee44a
@@ -65,7 +67,7 @@ reconciled:
     self-review:                sha256:ea0a2e29bb2aa0e0
     sentiment:                  sha256:c325db1d99634a51
     setup:                      sha256:1c6f918a9dc3d71f
-    shared-config-sync:         sha256:bbd7ee552b42915f
+    shared-config-sync:         sha256:633026b4f5c9c3fb
     shepherd:                   sha256:cd4c424406623b33
     skill-reconciler:           sha256:964dbda42cb402ce
     stack-review:               sha256:f0872f2cf794b6d2
@@ -75,8 +77,8 @@ reconciled:
     submit-to-oss-scan:         sha256:cefbd533dc1009f2
     thread-mentor:              sha256:bdf8343d503d01ef
     triage:                     sha256:fb90bdc45aec5f8a
-    upgrade:                    sha256:dca13f574cb22384
-    upstream-fix:               sha256:ac2752440081dd6c
+    upgrade:                    sha256:dca9eace9a58f2e3
+    upstream-fix:               sha256:1170879305343034
     verify-rc:                  sha256:594e276d2b0a7906
     vote-draft:                 sha256:6d70a52ead840ca2
     vote-tally:                 sha256:34592bfacb7cf955
