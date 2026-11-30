@@ -50,6 +50,14 @@ artefact for leakage before emission.
   that a member of the project's governing body must sign off, not
   specifically a PMC member (#1796).
   The free-text Claude Code rule of the stack check does not apply to it.
+  The stack check applies the same exact-host rule to opt-in entries (#2403):
+  an opt-in whose name carries a URL or a leading hostname matches only a
+  configured-stack bullet whose URL has that exact host, and never a bullet
+  without a URL;
+  an opt-in naming no host still matches by name (or its short name) in the
+  bullet's text.
+  The default "Claude Code" rule approves only a bullet without a URL, so a
+  Claude Code bullet that names a third-party gateway URL needs its own opt-in.
 - `tools/privacy-llm/models.md` — the approved-model registry and its
   carve-outs.
 - `tools/privacy-llm/redactor/` — the PII redactor (name→`N-<hash>`,
@@ -58,6 +66,10 @@ artefact for leakage before emission.
   Gmail/PonyMail-reading skill follows.
 - `tools/privacy-llm/pii.md` — the PII pattern catalogue.
 - `docs/setup/privacy-llm.md` — adopter-facing setup.
+- `docs/security/agent-rules.md` § *Privacy-LLM — what data goes through
+  which model* — the agent-facing routing rule, moved byte for byte out of
+  the always-loaded `AGENTS.md`, which keeps a one-line link under its old
+  heading and a trigger pointer for security-tracker work (#2433).
 - Adopter config: `<project-config>/privacy-llm.md`, scaffolded from
   `plugins/magpie-setup/templates/privacy-llm.md` (moved from
   `projects/_template/` in #1410). Without `--config` or
@@ -119,6 +131,8 @@ artefact for leakage before emission.
   the opt-in approvals of `<project-config>/privacy-llm.md`, with a
   data-residency link and PMC sign-off; `docs/setup/privacy-llm.md` carries
   the recipe (Variant 7).
+  An opt-in naming a URL covers that host only, so the direct API and the
+  session proxy are separate opt-in entries (`models.md`, #2403).
 - **Redact before read; reveal locally.** Skills operate on hashed
   identifiers; the reverse map never goes to an LLM and is never committed.
 - **Reporter credit is preserved** (CVE `credits[]`) only after the
@@ -162,6 +176,7 @@ uv run --project tools/privacy-llm --group dev pytest
 
 - `stable`; gaps surface as new PII patterns or new public-emission
   surfaces not yet covered by the scrub — caught as drift by the plan pass.
+  <!-- gap-closes-when: none (narrative) -->
 - **Branch-name confidentiality validation is shipped** as a SOFT
   advisory in `tools/skill-and-tool-validator`
   (`validate_branch_name_confidentiality`, category
@@ -171,3 +186,4 @@ uv run --project tools/privacy-llm --group dev pytest
   CVE ID (`CVE-YYYY-NNNNN`), `security`, `vulnerability` / `vuln`, or
   `advisory`. Placeholder names and explicit bad-example lines are
   exempt. Advisory only unless `--strict`.
+  <!-- gap-closes-when: none (narrative) -->

@@ -27,7 +27,7 @@ argument-hint: "[pr:N] [label:LBL] [author:LOGIN] [review-for-me] [stale] [repo:
 capability: capability:triage
 surface_hash: sha256:a72418ac1e5ebbf9
 license: Apache-2.0
-measured_tokens: 5858
+measured_tokens: 5885
 ---
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
@@ -287,15 +287,15 @@ terminal-bound PR reference instead of constructing OSC 8 sequences
 inside individual output paths:
 
 ```bash
-magpie-python <skill-dir>/scripts/pr_link.py \
+magpie-python <framework>/plugins/magpie-pr-management/skills/pr-triage/scripts/pr_link.py \
   '<upstream>#NNN'
 
 # When the repository is obvious and only #NNN should be visible:
-magpie-python <skill-dir>/scripts/pr_link.py \
+magpie-python <framework>/plugins/magpie-pr-management/skills/pr-triage/scripts/pr_link.py \
   --repo '<upstream>' '#NNN'
 ```
 
-`<skill-dir>` is the directory holding this `SKILL.md`; `<framework>/skills/` does not exist on a marketplace install.
+The script runs from its `<framework>` copy, not from this skill's own directory: on a marketplace install that directory sits in the plugin cache, which the sandbox cannot read.
 
 The helper accepts `<upstream>#NNN`, the full GitHub pull-request URL, or
 `#NNN` with `--repo <upstream>`. It preserves the visible form and always

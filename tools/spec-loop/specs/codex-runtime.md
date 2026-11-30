@@ -83,14 +83,20 @@ tool adapters, and uses its own sandbox, rules, and approvals.
 10. The native Bash PreToolUse adapter uses Codex's canonical event and JSON
     deny schema, including unified exec. Ordinary commands never receive an
     implicit hook approval. Source and snapshot project registrations resolve
-    the engine from the git root; plugin-owned or user-scope engines outside
+    the engine source from the git root (`.apache-magpie/tools/agent-guard/src`
+    when the snapshot holds it, else `tools/agent-guard/src`) and start it as
+    `PYTHONPATH=<source> magpie-python -m agent_guard --codex`; with no
+    `magpie-python` installed the hook blocks with exit 2 and prints the two
+    install commands (#2488). Plugin-owned or user-scope engines outside
     writable roots are preferred for routine adopters.
 11. Project trust and /hooks definition trust are independent operator decisions.
     Hook errors can fail open, interactive write_stdin input is not rechecked,
     and editing a workspace-owned engine does not renew definition trust.
 12. Static lint checks the project engine's existence, accepts absolute
-    user-scope paths, and offers --guard-from-plugin for separately verified
-    plugin registration and trust without a duplicate project hook.
+    user-scope paths and the `magpie-python -m agent_guard` launcher form
+    beside the older engine-path form (#2488), and offers --guard-from-plugin
+    for separately verified plugin registration and trust without a
+    duplicate project hook.
 13. Vetted reads use exact installed paths for both uv launchers. Writes keep
     native prompt decisions; generated rules never allowlist a general uv
     command or a mutable checkout. Code and policy tamper limitations and the
@@ -146,16 +152,23 @@ codex execpolicy check --pretty \
 
 - The adapter remains experimental until the minimum Codex version is pinned
   and an end-to-end adopter pilot runs all acceptance checks.
+  <!-- gap-closes-when: none (narrative) -->
 - Codex exec-policy is an evolving interface.
+  <!-- gap-closes-when: none (narrative) -->
 - Static registration does not prove live hook trust. Workspace-owned engines
   remain mutable, and the profile supplies no home-directory read denylist.
+  <!-- gap-closes-when: none (narrative) -->
 - The container-gateway hook and optional eval/adversarial-review prefixes do
   not have native Codex wiring in this profile.
+  <!-- gap-closes-when: none (narrative) -->
 - The POSIX clean-environment wrapper needs WSL on Windows.
+  <!-- gap-closes-when: none (narrative) -->
 - User-scoped MCP registration and tool authentication remain outside
   repository policy.
+  <!-- gap-closes-when: none (narrative) -->
 - As a reviewer, `codex -s read-only` restricts writes and network but not
   reads, so an instruction injected into a reviewed diff could have it read
   files elsewhere on the machine; the adversarial-review README tells
   operators to leave `codex` out of the reviewer list on machines that hold
   private checkouts.
+  <!-- gap-closes-when: none (narrative) -->

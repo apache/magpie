@@ -5,6 +5,12 @@
 
 ## Step 7 — Apply confirmed imports
 
+### Policy-scoped tracker creation requirement
+
+GitHub imports need the vetted-ops `issue-create-labeled` operation, the `security-issue-import` caller grant and the policy-approved `needs triage` and `security issue` labels;
+an installation with older grants or an incomplete label allowlist goes through policy reconciliation first.
+**Never fall back to raw GitHub issue creation.**
+
 `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import X`
 ([`tools/security-management`](../../../../tools/security-management/README.md)); every command reads files the Write tool created, prints JSON and runs nothing.
 

@@ -43,6 +43,16 @@ Two things make this cheap to run: show the paragraph and stop, and
 keep your own commentary to the one sentence. A maintainer rewriting
 forty paragraphs will not read forty explanations.
 
+**When the maintainer delegates the drafting.**
+A maintainer may ask for the wording to be drafted without writing each paragraph, for a sweep across many skills.
+Then the review moves from paragraphs to sentences, and three rules hold:
+
+- **No fact is lost.** Every rule, condition, exception, command, flag, path, link, number and boundary-marking example survives, in the body or in a sibling the same path reads.
+  In the first delegated sweep, wording cuts silently dropped a `uv` install command, an adopter-neutral governance gate, a "rare, but possible" skip case and a README link from one skill, and conditions such as "when none is allocated" from others.
+- **Safety text and generated blocks are not reworded.** Confidentiality, embargo, external-content-as-data, never-post, isolation and consent rules stay as written, and so does every `<!-- BEGIN MAGPIE … -->` region.
+  Cut only a restatement of a rule, never the rule.
+- **The sentence list is the review.** List every sentence of the base that no longer appears verbatim, each with the wording that now carries it or why it may go; read the whole list against the base before the change is proposed, and restore what it shows missing.
+
 ## Learning as you go
 
 After each rewrite, compare their version with yours and name the

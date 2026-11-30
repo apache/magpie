@@ -12,6 +12,8 @@ Team consensus is *necessary but not sufficient*: the user still sees the full l
 A triage proposal without a second roster member's ack is **excluded** from the resolved set, with an explicit *"awaiting consensus on #NNN — skipped"* note in the recap;
 so is a tracker whose latest proposal (after a re-triage) is another class, with a note naming that class.
 
+`invalidate proposed` resolves to every open tracker that satisfies **both**: (a) its latest triage proposal from a roster member, posted by [`security-issue-triage`](../issue-triage/SKILL.md), carries **Proposed disposition: INVALID**, **DEFENSE-IN-DEPTH** or **INFO-ONLY**, and (b) has a team-consensus marker — a thumbs-up reaction on that proposal from a roster member who is **not** the proposal author, OR a follow-up comment from a roster member containing a positive-acknowledgement keyword (`agree`, `concur`, `+1`, `confirmed`, `LGTM`). Each tracker's reason comes from its proposal's class.
+
 **Bulk-mode `all` confirmation does not pre-authorise reporter drafts.** Each draft body is still surfaced in the combined proposal, per the "draft before send" rule in
 [`AGENTS.md`](../../../../AGENTS.md).
 Drafts are created during apply; sending stays with the triager in Gmail.
@@ -65,3 +67,16 @@ Check each triage-proposal comment's thumbs-up reactions and follow-up comments 
 each `agreed` entry carries the `reason` its `proposed_class` maps to, which every later step of that tracker takes.
 Drop trackers that fail the consensus check (`awaiting`), and surface them in the recap as awaiting consensus.
 The result is also each remaining tracker's Step 1 state: Step 1 reads its fields from here instead of running `gh issue view` per tracker.
+
+## Step 6 — bulk apply
+
+**In bulk mode**, apply sub-steps 6a-6g **fully on tracker N before starting tracker N+1** — one outer loop over the confirmed list.
+Do not interleave (all rollups first, then all closing comments): a failure inside one tracker is far easier to recover from than one spread across N.
+
+If any sub-step fails on tracker N, **stop**. Surface:
+
+- The trackers fully applied so far (all sub-steps succeeded).
+- Tracker N's partially-applied state (which sub-step failed, what's left undone).
+- Remaining trackers in the bulk that have not started.
+
+The user retries the remaining trackers with an explicit selector; do not silently retry the failed tracker.

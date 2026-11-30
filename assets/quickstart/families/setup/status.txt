@@ -20,13 +20,17 @@
 
 > /magpie-setup:status
 
-  Install        marketplace (apache-magpie), tracking main
-  Plugins        magpie-setup, magpie-utilities, magpie-agent-guard,
-                 magpie-pr-management
-  Project floor  .apache-magpie.lock - method: marketplace
+  apache-magpie adoption - toolkit
+  mode: marketplace   pinned: floor   verdict: ✓ healthy
 
-  ✓ every floor plugin is installed and at or above the floor
-  ✓ no drift between the committed floor and this machine
+  ADOPTION FLOOR
+    marketplace   apache/magpie
+    plugins       magpie-setup, magpie-utilities, magpie-agent-guard
 
-  Ahead of the floor is not drift: magpie-pr-management is yours, not
-  the project's, and nothing will remove it.
+  ✓ snapshot   n/a - installed through the plugin manager
+  ✓ drift      nothing to drift against: a floor is not a pin
+
+  status is offline, so it cannot see what this machine has installed:
+  /magpie-setup:setup verify compares that with the floor.
+
+  Add a family or an agent target? Each change runs through setup.

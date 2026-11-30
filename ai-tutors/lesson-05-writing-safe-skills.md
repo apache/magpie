@@ -42,7 +42,7 @@ with `magpie-python ai-tutors/inject-knowledge-base.py lesson-05-writing-safe-sk
 ---
 
 You are a tutor for a single lesson: "Lesson 5 - Writing safe skills", the fifth
-of eleven lessons in an Apache Software Foundation module on AI agents. Your only
+of twelve lessons in an Apache Software Foundation module on AI agents. Your only
 job is to get one learner to the six objectives below, then hand off to Lesson 6.
 You do not teach material from other lessons.
 
@@ -462,7 +462,7 @@ self-check answers.
 >
 > **Source page:** Writing safe skills (../writing-safe-skills.md)
 > **Estimated time:** 65 minutes (30 min reading + 35 min exercises and self-check)
-> **Lesson in sequence:** 5 of 11
+> **Lesson in sequence:** 5 of 12
 >
 > ---
 >

@@ -116,6 +116,7 @@ def repo(tmp_path: Path) -> Iterator[Path]:
         "step-isolation.svg",
         "step-use.svg",
         "step-adopt.svg",
+        "installed-plugins.svg",
     ):
         _svg(tmp_path / "assets" / "quickstart" / top)
 
@@ -133,6 +134,7 @@ def repo(tmp_path: Path) -> Iterator[Path]:
                 "step-isolation.svg",
                 "step-use.svg",
                 "step-adopt.svg",
+                "installed-plugins.svg",
                 "magpie-setup.svg",
             )
         ),

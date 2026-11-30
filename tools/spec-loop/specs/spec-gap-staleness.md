@@ -200,11 +200,14 @@ check that presumes an answer will be argued with rather than fixed.
 7. Running the validator on the live tree reproduces the known
    repo-health family discrepancy. When this spec was written it was
    three-way (`triage-mode.md` claimed five skills,
-   `repo-health-family.md` six); both specs now claim six, while seven
-   `SKILL.md` files carry `family: repo-health` in frontmatter. The
-   seventh, `audit-finding-fix`, appears in neither prose list, plausibly
-   because it fixes findings rather than producing them. The check must
-   report both numbers and name the disputed skill, not pick a winner.
+   `repo-health-family.md` six), while seven `SKILL.md` files then carried
+   `family: repo-health` in frontmatter; the seventh, `audit-finding-fix`,
+   appeared in neither prose list, plausibly because it fixes findings
+   rather than producing them. The check must report both numbers and name
+   the disputed skill, not pick a winner.
+   Eight skills carry `family: repo-health` at this sync, and
+   `triage-mode.md` calls it an eight-skill family, so the live tree no
+   longer reproduces the discrepancy.
 
 ## Validation
 
@@ -217,10 +220,12 @@ test -f tools/spec-loop/PROMPT_update.md
 
 ## Known gaps
 
-- **The existing bullets need a one-off backfill.** Nine bullets across
-  eight specs describe shipped capabilities, and eleven more are
-  narrative status notes needing the `none (narrative)` marker.
-  Annotating them is manual and independent of building the checks.
+- **The existing bullets still need a backfill.** Annotating is manual and
+  independent of the checks, and it is under way: `spec-validate` reports
+  each Known-gap bullet with no close condition as a SOFT advisory.
+  Its last run in this sync counted 33 across 11 specs, none of them this one;
+  it was 74 across 23 specs at the start of the same sync.
+  <!-- gap-closes-when: none (narrative) -->
 - **The HARD count check landed with its reconciliation.** On the day it
   shipped it fired, as acceptance criterion 7 requires, on the repo-health
   count in `triage-mode.md`, which lagged the frontmatter by two members;
@@ -235,7 +240,11 @@ test -f tools/spec-loop/PROMPT_update.md
   updating its predicate leaves a check that passes while describing
   something else. Mitigated by the HARD malformed-predicate rule but
   not eliminated.
+  <!-- gap-closes-when: none (narrative) -->
 - **The vocabulary will need extending.** Three predicates cover the
   nine observed cases. A fourth shape will appear; each addition is a
   parser branch plus tests, and the bar for adding one should be a real
   bullet that needs it rather than an anticipated one.
+  `tools/spec-validator` still parses exactly the three predicates
+  (`path-exists`, `symbol-called`, `skill-count`) plus the narrative marker.
+  <!-- gap-closes-when: none (narrative) -->

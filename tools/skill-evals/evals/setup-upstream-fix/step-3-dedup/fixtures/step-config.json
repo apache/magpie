@@ -1,4 +1,7 @@
 {
   "skill_md": "skills/setup-upstream-fix/SKILL.md",
-  "step_heading": "## Step 3 — Deduplicate against `apache/magpie`"
+  "step_heading": "## Step 3 — Deduplicate against `apache/magpie`",
+  "also_include": [
+    "skills/setup-upstream-fix/dedup-fallback.md"
+  ]
 }

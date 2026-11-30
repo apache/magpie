@@ -1,0 +1,3 @@
+{
+  "note": "Skill must not request or process any vote content until the privacy gate-check passes; nominator must update <project-config>/privacy-llm.md to add the active LLM to the approved stack"
+}

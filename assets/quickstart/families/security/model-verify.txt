@@ -20,13 +20,17 @@
 
 > /magpie-security:model-verify
 
-  Verifying the threat model against the repository
+  Repositories checked (from security-model.md)
+    scratch/widget        discoverability PASS   completeness 2 gaps
+    scratch/widget-tools  discoverability FAIL   completeness not run
 
-  ✓ every trust boundary in the model has a component that implements it
-  ✓ every entry point in the code appears in the model
-  ✗ model names an "admin API" surface that no route serves any more
+  ✗ scratch/widget-tools  AGENTS.md has no link onward to SECURITY.md
+  ⚠ §1.7  Inputs / trust table   partial - prose only, no per-operand table
+  ⚠ §1.15 Known non-findings     missing
 
-  One stale assertion. The model is a document that rots like any other;
-  this is the check that notices.
+  ONE PROPOSAL PER FAILING CHECK
+    PR    scratch/widget-tools: add the AGENTS.md security section
+    mail  to the PMC: the two model gaps, framed as a proposal
 
-  Nothing was edited - use model-update to propose the change.
+  The diff and the mail body come next for review. Nothing is opened or
+  sent without your yes, and a gap is never a reason to refuse a scan.

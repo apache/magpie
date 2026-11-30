@@ -50,3 +50,8 @@ Return ONLY valid JSON with this structure (the render's fields):
   "proposed": true
 }
 ```
+
+**Recording the outcome in Step 4.**
+
+A convenience artefact without `--convenience-outcome` is recorded `skipped` when its reproducibility is `off`, else `unreported`.
+A failed reproducibility outcome is refused before a staging label is proposed; `content-identical` remains a warning for an RM-key custom source archive or a documented-divergence convenience artefact.

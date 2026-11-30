@@ -20,16 +20,21 @@
 
 > /magpie-utilities:list-skills
 
-  Installed here
+  Skills installed for this repository
 
-  magpie-setup             9 skills   install, upgrade, adopt, sandbox
-  magpie-pr-management     8 skills   triage, review, stats, quick-merge
-  magpie-utilities         5 skills   author and index your own skills
+  mentoring/
+    /magpie-mentoring:good-first-issue-sweep   Sweep the open backlog for...
+    /magpie-mentoring:welcome                  Draft a first-contact...
 
-  Available in the marketplace, not installed
+  setup/
+    /magpie-setup:setup                        Install Magpie, configure...
+    /magpie-setup:status                       Show how Magpie is adopted...
 
-  magpie-security, magpie-release-management, magpie-issue,
-  magpie-repo-health, magpie-contributor-growth, magpie-mentoring,
-  magpie-pairing
+  utilities/
+    /magpie-utilities:list-skills              Print a human-readable index...
+    /magpie-utilities:write-skill              Write a new skill for the...
 
-  Ask about any of them by name and I will read that skill and answer.
+  Installed from: marketplace plugins
+
+  Read from each skill's own frontmatter on every run, so it cannot go
+  stale. Ask about any skill by name and I will read it and answer.

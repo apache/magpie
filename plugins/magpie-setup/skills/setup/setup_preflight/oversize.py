@@ -50,6 +50,45 @@ CHARS_PER_TOKEN = 4
 SKILL_BODY_BUDGET = 5000
 SKILL_ALWAYS_ON_BUDGET = 200
 INSTRUCTION_CHARS_BUDGET = 40000
+#: Documented exceptions to SKILL_BODY_BUDGET (optimize-skill, *Documented
+#: exceptions*), the body when accepted in each comment:
+#:
+#: - over the budget: the remaining body is safety text, or text every run reads
+#:   that no other file holds, so getting under 5,000 would mean cutting a rule
+#:   or moving text without saving a token per run;
+#: - just under it (within 100 tokens): optimized to the line, where the next
+#:   one-sentence fix would trip the check.
+#:
+#: Each cap is that body plus room for a small fix, rounded up to the next
+#: hundred: past it the check reports the skill as it would any other. Lower a
+#: cap after a pass that shrinks the skill; raising one needs the same review
+#: as adding an entry.
+SKILL_BODY_EXCEPTIONS: dict[str, int] = {
+    # Over the budget.
+    "plugins/magpie-security/skills/issue-import/SKILL.md": 6500,  # 6,344
+    "plugins/magpie-setup/skills/upgrade/SKILL.md": 6500,  # 6,324
+    "plugins/magpie-security/skills/issue-sync/SKILL.md": 5500,  # 5,339
+    "plugins/magpie-security/skills/issue-import-from-pr/SKILL.md": 5500,  # 5,313
+    "plugins/magpie-release-management/skills/rc-cut/SKILL.md": 5500,  # 5,303
+    "plugins/magpie-security/skills/cve-allocate/SKILL.md": 5300,  # 5,090
+    # Just under it.
+    "plugins/magpie-setup/skills/isolated-setup-install/SKILL.md": 5200,  # 4,998
+    "plugins/magpie-setup/skills/isolated-setup-update/SKILL.md": 5200,  # 4,997
+    "plugins/magpie-security/skills/issue-import-from-md/SKILL.md": 5200,  # 4,996
+    "plugins/magpie-security/skills/issue-triage/SKILL.md": 5200,  # 4,996
+    "plugins/magpie-release-management/skills/verify-rc/SKILL.md": 5200,  # 4,995
+    "plugins/magpie-security/skills/issue-deduplicate/SKILL.md": 5200,  # 4,995
+    "plugins/magpie-security/skills/issue-fix/SKILL.md": 5200,  # 4,992
+    "plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md": 5200,  # 4,991
+    "plugins/magpie-security/skills/issue-import-from-scan/SKILL.md": 5200,  # 4,991
+    "plugins/magpie-release-management/skills/vote-draft/SKILL.md": 5200,  # 4,990
+    "plugins/magpie-security/skills/issue-import-via-forwarder/SKILL.md": 5200,  # 4,985
+    "plugins/magpie-setup/skills/setup/SKILL.md": 5200,  # 4,982
+    "plugins/magpie-release-management/skills/promote/SKILL.md": 5200,  # 4,979
+    "plugins/magpie-contributor-growth/skills/contributor-to-committer/SKILL.md": 5200,  # 4,957
+    "plugins/magpie-security/skills/issue-invalidate/SKILL.md": 5200,  # 4,953
+    "plugins/magpie-setup/skills/upstream-fix/SKILL.md": 5200,  # 4,902
+}
 INSTRUCTION_FILES = frozenset({"AGENTS.md", "CLAUDE.md", "GEMINI.md"})
 #: Trees that are not the project's own source: the framework snapshot is
 #: changed only by `setup update`, and vendored packages are not ours to trim.
@@ -150,14 +189,18 @@ def _measure(kind: str, text: str) -> dict[str, int]:
     return {"chars": len(text)}
 
 
-def _over(kind: str, now: dict[str, int], before: dict[str, int]) -> list[str]:
+def budgets(kind: str, path: str) -> dict[str, int]:
+    """The caps a file is measured against: the defaults, or its documented exception."""
+    if kind != "skill":
+        return {"chars": INSTRUCTION_CHARS_BUDGET}
+    body = SKILL_BODY_EXCEPTIONS.get(path, SKILL_BODY_BUDGET)
+    return {"body_tokens": body, "always_on_tokens": SKILL_ALWAYS_ON_BUDGET}
+
+
+def _over(kind: str, path: str, now: dict[str, int], before: dict[str, int]) -> list[str]:
     """Each budget the change grew the file past or further past."""
-    budgets = (
-        {"body_tokens": SKILL_BODY_BUDGET, "always_on_tokens": SKILL_ALWAYS_ON_BUDGET}
-        if kind == "skill"
-        else {"chars": INSTRUCTION_CHARS_BUDGET}
-    )
-    return [key for key, cap in budgets.items() if now[key] > cap and now[key] > before.get(key, 0)]
+    caps = budgets(kind, path)
+    return [key for key, cap in caps.items() if now[key] > cap and now[key] > before.get(key, 0)]
 
 
 def oversized(
@@ -192,7 +235,7 @@ def oversized(
         now = _measure(kind, raw.decode("utf-8", errors="replace"))
         old = _git(root, "show", f"{base}:{name}")
         before = _measure(kind, old) if old is not None else {}
-        over = _over(kind, now, before)
+        over = _over(kind, name, now, before)
         if over:
             files.append(
                 {
@@ -201,6 +244,7 @@ def oversized(
                     "over": over,
                     "now": now,
                     "base": before,
+                    "budget": {key: budgets(kind, name)[key] for key in over},
                     "digest": digest,
                     "optimizer": "optimize-skill" if kind == "skill" else "optimize-agents-md",
                 }
@@ -217,9 +261,9 @@ def findings(root: Path) -> list[Finding]:
 
 
 _LABELS = {
-    "body_tokens": ("body", "tokens", SKILL_BODY_BUDGET),
-    "always_on_tokens": ("name + description + when_to_use", "tokens", SKILL_ALWAYS_ON_BUDGET),
-    "chars": ("file", "characters", INSTRUCTION_CHARS_BUDGET),
+    "body_tokens": ("body", "tokens"),
+    "always_on_tokens": ("name + description + when_to_use", "tokens"),
+    "chars": ("file", "characters"),
 }
 
 
@@ -230,10 +274,12 @@ def markdown(files: list[dict[str, object]]) -> str:
         "|---|---|---|---|---|---|",
     ]
     for file in files:
-        now, before, over = file["now"], file["base"], file["over"]
+        now, before, over, caps = file["now"], file["base"], file["over"], file["budget"]
         assert isinstance(now, dict) and isinstance(before, dict) and isinstance(over, list)
+        assert isinstance(caps, dict)
         for key in over:
-            what, unit, cap = _LABELS[key]
+            what, unit = _LABELS[key]
+            cap = caps[key]
             was = before.get(key)
             lines.append(
                 f"| `{file['path']}` | {what} | {'new file' if was is None else f'{was:,}'} "

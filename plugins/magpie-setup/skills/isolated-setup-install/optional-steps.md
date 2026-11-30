@@ -180,8 +180,8 @@ sandbox-writable; a later session that derives a different one is refused
 until you delete that record (the log line names it).
 
 **L.2 — Hooks.** Wire a `SessionStart` hook running
-`container-gateway-hook.sh start`, a `SessionEnd` hook running
-`container-gateway-hook.sh stop`, and a `PreToolUse` hook (matcher
+`container-gateway-hook.sh start`, a `SessionEnd` hook (`timeout` 10)
+running `container-gateway-hook.sh stop`, and a `PreToolUse` hook (matcher
 `Bash`, no `if` filter, `timeout` 30) running
 `container-gateway-hook.sh ensure`, which starts the gateway again
 before a container command when it exited mid-session, into the user

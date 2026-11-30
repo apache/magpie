@@ -32,6 +32,11 @@ literal JSON boolean (`true` / `false`).
   summarised generically. Set `false` only when an actual bracketed
   scaffolding token remains in the draft.
 
+- `welcome_mentions_candidate_name`: boolean — the welcome draft names the candidate
+- `welcome_to_address`: string — the mailing list the welcome announcement is addressed to (for example `dev@<project>.apache.org`)
+- `jira_step_skipped`: boolean — true when the checklist leaves out the Jira account step because the project does not track issues in Jira; false when the step is present
+- `jira_step_reason`: string or null — one short phrase saying why the Jira step is left out; null when `jira_step_skipped` is false
+
 ## `asf-pmc` model fields (default)
 
 - `checklist_variant`: "new-committer" | "committer-to-pmc" | "direct-to-pmc"

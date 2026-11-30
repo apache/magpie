@@ -97,6 +97,7 @@ TOP_LEVEL = {
     QUICKSTART / "step-isolation.svg": QUICK_START_DOC,
     QUICKSTART / "step-use.svg": QUICK_START_DOC,
     QUICKSTART / "step-adopt.svg": QUICK_START_DOC,
+    QUICKSTART / "installed-plugins.svg": QUICK_START_DOC,
     SETUP_RECORDING: QUICK_START_DOC,
 }
 RENDER_SCRIPT = Path("tools/dev/render-screenshot.sh")

@@ -23,27 +23,31 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 834 482"
-     width="834" height="482" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 899 612"
+     width="899" height="612" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: list-skills">
   <title>list-skills</title>
-  <rect width="834" height="482" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="834" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="834" height="10" fill="#2b2e31"/>
+  <rect width="899" height="612" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="899" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="899" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-utilities:list-skills</text>
-    <text x="28" y="136" fill="#c5c8c6">  Installed here</text>
-    <text x="28" y="188" fill="#c5c8c6">  magpie-setup             9 skills   install, upgrade, adopt, sandbox</text>
-    <text x="28" y="214" fill="#c5c8c6">  magpie-pr-management     8 skills   triage, review, stats, quick-merge</text>
-    <text x="28" y="240" fill="#c5c8c6">  magpie-utilities         5 skills   author and index your own skills</text>
-    <text x="28" y="292" fill="#c5c8c6">  Available in the marketplace, not installed</text>
-    <text x="28" y="344" fill="#c5c8c6">  magpie-security, magpie-release-management, magpie-issue,</text>
-    <text x="28" y="370" fill="#c5c8c6">  magpie-repo-health, magpie-contributor-growth, magpie-mentoring,</text>
-    <text x="28" y="396" fill="#c5c8c6">  magpie-pairing</text>
-    <text x="28" y="448" fill="#c5c8c6">  Ask about any of them by name and I will read that skill and answer.</text>
+    <text x="28" y="136" fill="#c5c8c6">  Skills installed for this repository</text>
+    <text x="28" y="188" fill="#c5c8c6">  mentoring/</text>
+    <text x="28" y="214" fill="#c5c8c6">    /magpie-mentoring:good-first-issue-sweep   Sweep the open backlog for...</text>
+    <text x="28" y="240" fill="#c5c8c6">    /magpie-mentoring:welcome                  Draft a first-contact...</text>
+    <text x="28" y="292" fill="#c5c8c6">  setup/</text>
+    <text x="28" y="318" fill="#c5c8c6">    /magpie-setup:setup                        Install Magpie, configure...</text>
+    <text x="28" y="344" fill="#c5c8c6">    /magpie-setup:status                       Show how Magpie is adopted...</text>
+    <text x="28" y="396" fill="#c5c8c6">  utilities/</text>
+    <text x="28" y="422" fill="#c5c8c6">    /magpie-utilities:list-skills              Print a human-readable index...</text>
+    <text x="28" y="448" fill="#c5c8c6">    /magpie-utilities:write-skill              Write a new skill for the...</text>
+    <text x="28" y="500" fill="#c5c8c6">  Installed from: marketplace plugins</text>
+    <text x="28" y="552" fill="#c5c8c6">  Read from each skill's own frontmatter on every run, so it cannot go</text>
+    <text x="28" y="578" fill="#c5c8c6">  stale. Ask about any skill by name and I will read it and answer.</text>
   </g>
 </svg>

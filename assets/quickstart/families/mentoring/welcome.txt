@@ -18,16 +18,18 @@
 # Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
 # strips this header. Edit here, never there.
 
-> /magpie-mentoring:welcome
+> /magpie-mentoring:welcome 1425
 
-  3 first-time contributors opened a PR today
+  #1425  opened by sam-builds   FIRST_TIME_CONTRIBUTOR
 
-  #1421  alex-dev      first PR to this project
-  #1425  sam-builds    first PR to this project
-  #1427  jo-writes     first PR, docs only
+  ✓ first-time contributor
+  ✓ no welcome on the thread yet
+  ✓ no maintainer has replied
+  ✓ not an out-of-scope topic
 
-  Drafted a welcome for each: what happens next, roughly how long review
-  takes, and who to ask if it stalls. No template stamping - each one
-  names what the PR actually changed.
+  Drafted the PR welcome: what review looks like, how to answer review
+  comments, and links to the contributing guide and community norms.
 
-  Review the three drafts before anything is posted? [Y/n]
+  A repeat contributor gets nothing: the run ends silently.
+
+  Post it? [y/N]

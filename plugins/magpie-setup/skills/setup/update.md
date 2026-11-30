@@ -38,6 +38,7 @@ Both paths run the same flow.
   new ref. Use when this run is the project-level decision
   to move to a newer version (the diff lands in the user's
   next commit).
+- `skill-families:<list>` — Default on `update`: the families in `<committed-lock>` / `<local-lock>`, **plus any opt-in family added since the lock was written** (recorded back into the lock), and **every framework skill in that set gets a valid symlink** — missing or broken ones are created or repaired.
 - `dry-run` — show what would change without modifying
   anything.
 
@@ -71,7 +72,7 @@ Both paths run the same flow.
 
    (Codex: `codex plugin marketplace upgrade apache-magpie`; Antigravity: re-run
    `agy plugin install https://github.com/apache/magpie`; Pi: `pi update --extensions`; Goose: `goose plugin update magpie`, then
-   `npm ci --omit=dev --legacy-peer-deps --ignore-scripts --prefix ~/.agents/plugins/magpie`.) When any of `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth` and `magpie-utilities` is installed
+   `npm ci --omit=dev --legacy-peer-deps --ignore-scripts --prefix ~/.agents/plugins/magpie`.) When any of `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health` and `magpie-utilities` is installed
    and `magpie-security-tools` is not, add
    `/plugin install magpie-security-tools@apache-magpie`: those families
    run their framework tools from it (the name is historical). After the plugin refresh,

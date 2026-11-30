@@ -30,7 +30,11 @@ honest:
 Each case feeds a `report.md` to the model against the named step
 of `SKILL.md` and asserts the JSON in `expected.json`.
 
-`pointer-routing/` (2 cases, whole body with no sibling text): the agent finds `pre-pr-adversarial-review.md` from the pointer alone at the review point and opens nothing before it; the output spec names no file, so removing the pointer fails the case.
+`pointer-routing/` (5 cases, whole body with no sibling text): the agent finds `pre-pr-adversarial-review.md` from the pointer alone at the review point and opens nothing before it; `dedup-fallback.md` when Step 3 has no vetted search route; `session-end-offer.md` before the session-end offer; and neither split file on a routine vetted search (a `has_` assertion, so other siblings may still be listed).
+The output spec names no file, so removing a pointer fails its case.
+Mutation check for cases 3–5, run when they were added: with the two pointer lines deleted, cases 3 and 4 failed; with both pointers made unconditional, case 5 failed.
+
+`step-3-dedup` pastes in `dedup-fallback.md` with `also_include`.
 
 ## Run history
 
@@ -41,6 +45,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 7 | `step-0-preflight/case-4-no-session-messaging` failed 1 of 2; `step-0-preflight/case-6-live-session-busy` failed 1 of 2 |  |
 | 2026-11-27 | `92fbe17b` (feat/shared-handoff-block-2) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `49523780` (feat/shared-handoff-block) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `493c5161` (fix/upstream-fix-vetted-dedup-search) | `opus[1m]` | 2 | pass |  |

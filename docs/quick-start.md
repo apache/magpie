@@ -7,6 +7,7 @@
 
 - [Quick start](#quick-start)
   - [Installation or Adoption?](#installation-or-adoption)
+  - [Security for your setup](#security-for-your-setup)
   - [The walkthrough](#the-walkthrough)
     - [Step 1 — install from the Apache Magpie Marketplace](#step-1--install-from-the-apache-magpie-marketplace)
     - [Step 2 — run `/magpie-setup:setup`](#step-2--run-magpie-setupsetup)
@@ -22,7 +23,7 @@
 
 # Quick start
 
-![The baseline three plugins and one family installed, then a triage run: 38 open PRs, 12 untriaged, with a proposed action for each and a confirmation prompt](../assets/quickstart/install.svg)
+![The baseline four plugins, the tools plugin and one family installed, then a triage run: 38 open PRs, 12 untriaged, with a proposed action for each and a confirmation prompt](../assets/quickstart/install.svg)
 
 *Illustrative. The whole of it: install, run a skill, get an answer you confirm.*
 
@@ -36,7 +37,7 @@ project and no opt-in from your teammates. Committing anything for other
 people is a separate act called **adoption** —
 [Installation or Adoption?](quick-start/two-ways.md) draws the line.
 
-**What you get.** 86 skills your agent can run, grouped into 10 **families** —
+**What you get.** 87 skills your agent can run, grouped into 10 **families** —
 PR triage and review, issue triage, security-report handling, release
 management, contributor mentoring. Install only the families you need; each one
 you add costs context in every session —
@@ -54,7 +55,40 @@ maintainers committing a floor that everyone who clones it picks up.
 
 The two differ in one thing only — whether anything is committed for other
 people — and you do not have to choose before installing.
-[**Installation or Adoption?**](quick-start/two-ways.md) compares them side by side.
+
+**Preparing the repository for agentic contributions** is a third, separate
+step, and it is the maintainers' too. The
+[`prepare-for-agents`](../skills/prepare-for-agents/SKILL.md) skill walks
+through it: a root `AGENTS.md` with every agent's instruction file pointing at
+it, the project's own skills, the harness settings and hooks, and the
+contributor docs (AI-contribution policy, PR disclosure, commit attribution).
+It works whether or not the repo has adopted Magpie (it proposes adoption as
+one of its steps), every change is a proposal you confirm, and running it again
+later re-checks and improves what an earlier run prepared. What it improves
+helps every contributor's agent, whether or not they use Magpie.
+
+[**Installation or Adoption?**](quick-start/two-ways.md) compares all three side by side.
+
+---
+
+## Security for your setup
+
+**Read this before you point a skill at anything real.**
+A maintainer's agent reads text written by strangers (issues, pull requests, mailing lists, pre-disclosure security reports)
+while the same session holds your SSH keys, your push rights, your tokens and your mail.
+Text it reads can try to give it orders, and a confused or hijacked agent acts in your name:
+a public comment that pings maintainers, a push you did not mean, an embargoed report pasted somewhere public.
+
+Magpie makes isolation part of the default setup, not a later hardening pass:
+
+- **The agent cannot reach what it should not.** A clean environment strips your tokens, and an OS sandbox keeps commands away from `~/.ssh`, your other projects and any network host you did not allow.
+- **Nothing public happens without you.** The action guard blocks known-bad commands, and every skill drafts a comment, review or mail and waits for your yes.
+- **Pick sandbox auto-allow (`[sandbox-auto]`) day to day.** Commands inside the sandbox run unasked; anything leaving it still asks.
+- **Never skip permissions.** `--dangerously-skip-permissions`, `--yolo` and their kin wave through everything your rules do not name; Magpie prints a `PERMISSIONS SKIPPED` warning on every prompt while they are on.
+
+The cost is a one-time setup ([Step 3](#step-3--isolate--guard)) and the odd allowlist entry.
+**[Security for your setup](quick-start/security.md)** is the full chapter: what each layer stops and does not stop, the pros and cons, the permission modes, and how to read your posture.
+To learn how it all works, with exercises, take [the lesson](education/security-for-your-setup.md).
 
 ---
 
@@ -70,7 +104,7 @@ is a nice-to-have. Five and six are what you do with it.
 Installing is a **one-time, per-machine** step for whichever agent you use. It
 writes nothing to any repository and your teammates are unaffected.
 
-![Adding the apache-magpie marketplace, then installing the baseline — magpie-setup, magpie-vetted-ops, magpie-agent-guard, magpie-utilities — and one family, with nothing written to the repository](../assets/quickstart/step-install.svg)
+![Adding the apache-magpie marketplace, then installing the baseline — magpie-setup, magpie-vetted-ops, magpie-agent-guard, magpie-utilities — then magpie-security-tools and one family, with nothing written to the repository](../assets/quickstart/step-install.svg)
 
 → [**Prerequisite: install Magpie from your agent's
 marketplace**](setup/marketplace-install.md) has the commands, one section per
@@ -113,7 +147,7 @@ command for that family and a few things to try once it is in:
 
 **Check what landed** with `/plugin` → *Installed*, filtered to `magpie`:
 
-![The Claude Code /plugin Installed tab filtered to magpie: eleven plugins from the apache-magpie marketplace, each marked enabled, with its skill count and how many times its skills have been used](../assets/installed-plugins.png)
+![The Claude Code /plugin Installed tab filtered to magpie: the baseline four, magpie-security-tools and one family from the apache-magpie marketplace, each marked enabled, with how many times its skills have been used](../assets/quickstart/installed-plugins.svg)
 
 Every row names the marketplace it came from, whether it is enabled, and how
 many of its skills you have actually used — which is the honest way to decide
@@ -169,7 +203,7 @@ Both reach the same skill. Use whichever you prefer; this page shows the slash
 form first because it is unambiguous, and the sentence beside it because that
 is what most people actually type.
 
-![A `/magpie-setup:setup` run in Claude Code: the picker with the baseline three already ticked, the plugins installed for the user, then the secure-agent setup proposing its changes and waiting for approval before writing anything](../assets/quickstart/magpie-setup.svg)
+![A `/magpie-setup:setup` run in Claude Code: the picker with the baseline four and the tools plugin already ticked, the plugins installed for the user, then the secure-agent setup proposing its changes and waiting for approval before writing anything](../assets/quickstart/magpie-setup.svg)
 
 Nothing is written before you approve it. Afterwards, `/magpie-setup:setup verify`
 (*check that Magpie is set up correctly here*) re-runs the health check and
@@ -181,7 +215,7 @@ draws the line.
 
 **Every skill configures itself on first use.** You do not have to remember
 which projects are set up, or run anything to prepare a family before you use
-it: 74 of the 86 skills open with a silent pre-flight — the twelve exceptions are
+it: 75 of the 87 skills open with a silent pre-flight — the twelve exceptions are
 the setup skills themselves, which are what you run to fix whatever it finds.
 
 The first time you call a skill in a project, that pre-flight works out how
@@ -209,6 +243,9 @@ links to all ten.
 hardening pass.** Magpie's skills read issues, pre-disclosure security reports
 and private mailing lists, so this belongs in place before you point a skill at
 anything real.
+
+> **Why it matters for a maintainer:** see [Security for your setup](#security-for-your-setup) above,
+> and the [full chapter](quick-start/security.md).
 
 One run installs two different protections: a **sandbox**, which confines what
 a command can reach, and the **action guard**, which decides whether a command
@@ -250,6 +287,7 @@ the guard wired in front of every shell command.
 
 | Tag | Means |
 |---|---|
+| `!!! PERMISSIONS SKIPPED !!!` white on red | permissions bypassed: stop, and restart without the flag |
 | `[sandbox]` green | sandboxed, still prompting per command |
 | `[sandbox-auto]` yellow | sandboxed, not prompting — auto-allow |
 | `[NO SANDBOX]` bold red | not sandboxed |
@@ -259,10 +297,34 @@ the guard wired in front of every shell command.
 After the tag comes the project, branch, model, and the branch's PR once it has
 one — so several sessions across worktrees stay apart.
 
+#### Pros and cons, in short
+
+The cost is a one-time setup, and the odd allowlist entry when a legitimate step (an SSH push, a socket, a path outside the project) is blocked.
+Running without it puts every credential and every file on the machine within the agent's reach.
+[Security for your setup](quick-start/security.md#the-layers-and-what-each-one-stops) has the full table: what each layer stops, and what it does not.
+
+#### Choosing how much it asks
+
+The sandbox decides what a command *can* reach; the permission mode decides whether you are *asked* first.
+**Sandbox with auto-allow (`[sandbox-auto]`) is the recommended day-to-day mode.**
+Commands inside the sandbox run unasked and anything leaving it still asks; `deny` rules, specific `ask` rules and the guard still apply.
+Plain `[sandbox]` asks for everything, and Claude Code's auto mode belongs only on top of the sandbox.
+The full comparison is in [Choosing how much it asks](quick-start/security.md#choosing-how-much-it-asks).
+
+**Never skip permissions.**
+`--dangerously-skip-permissions`, Codex's `--dangerously-bypass-approvals-and-sandbox`, Copilot's `--yolo` and a per-call `dangerouslyDisableSandbox` wave through everything your rules do not name, and some drop the sandbox too.
+Magpie reads text from strangers, so one prompt injection is then enough to act in your name.
+Set `"permissions": { "disableBypassPermissionsMode": "disable" }` in `~/.claude/settings.json`,
+and fix a blocked step with an allowlist entry or a [vetted operation](../tools/vetted-ops/README.md), never a bypass.
+While permissions are skipped, Magpie prints a `PERMISSIONS SKIPPED` message at session start and on every prompt, and the footer leads with it
+([what each switch removes](quick-start/security.md#never-skip-permissions)).
+
 Confirm the install with `/magpie-setup:isolated-setup-verify` — *check my
 agent isolation* — which reports ✓/✗/⚠ for every piece.
 
-→ **Why each layer exists, and what it does not stop:**
+→ **The dedicated page:** [Security for your setup](quick-start/security.md) ·
+**how it all works, with exercises:** [the lesson](education/security-for-your-setup.md) ·
+**why each layer exists, and what it does not stop:**
 [`setup/secure-agent-internals.md`](setup/secure-agent-internals.md) ·
 **full install walkthrough:** [`setup/secure-agent-setup.md`](setup/secure-agent-setup.md) ·
 **what the guard denies and why it is a hook rather than a rule:**

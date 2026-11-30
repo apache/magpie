@@ -17,7 +17,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Generated from tools/vcs/src/magpie_vcs/publication.py:DEFAULT_TERMS. Do not edit.
+// Generated from tools/vcs/src/magpie_vcs/publication.py by tools/dev/sync-forbidden-terms.py. Do not edit.
 
 export interface CanonicalForbiddenTerm {
   name: string;
@@ -47,3 +47,47 @@ export const CANONICAL_FORBIDDEN_TERMS: ReadonlyArray<CanonicalForbiddenTerm> = 
   { name: "buffer overflow", pattern: "\\b(?:buffer|heap|stack)[\\s_-]+overflow\\b", flags: "i" },
   { name: "use-after-free", pattern: "\\buse[\\s_-]+after[\\s_-]+free\\b", flags: "i" },
 ];
+
+/** The framework's own repository: the only target where `FRAMEWORK_IDENTIFIERS` are ignored. */
+export const FRAMEWORK_REPO = "apache/magpie";
+
+/** Exact framework names cut out of a text aimed at `FRAMEWORK_REPO` before the scan. */
+export const FRAMEWORK_IDENTIFIERS: ReadonlyArray<string> = [
+  "magpie-security:cve-allocate",
+  "magpie-security-cve-allocate",
+  "security-cve-allocate",
+  "cve-allocate",
+  "cve_allocate",
+  "magpie-repo-health:dependency-vulnerability-audit",
+  "magpie-dependency-vulnerability-audit",
+  "dependency-vulnerability-audit",
+  "generate-cve-json",
+  "generate_cve_json",
+  "cve-tool-vulnogram",
+  "cve-tool",
+  "cve_tool",
+  "cve-org",
+  "cve-check-published",
+  "cve-record-fetch",
+  "cve-record-update",
+  "advisory-comment",
+  "advisory-comments",
+  "advisory-view",
+  "github-advisory.md",
+  "advisory-records.md",
+  "advisory-closeout-apply.md",
+  "advisory-url-capture.md",
+  "post-advisory-records.md",
+  "advisory.py",
+  "cve-record-comments.md",
+  "cve-regen-push.md",
+  "cve-json-fallback.md",
+  "cve-tooling.md",
+  "step-c-cve-tool.md",
+  "cve-allocation-config.md",
+  "cve-json-config.toml",
+  "cve-json-config-providers.toml",
+];
+
+/** Terms scanned on the text as written, framework names included, on every repository. */
+export const ALWAYS_SCANNED_TERMS: ReadonlyArray<string> = ["CVE id", "security fix"];

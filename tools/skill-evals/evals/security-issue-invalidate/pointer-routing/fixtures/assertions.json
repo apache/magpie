@@ -1,0 +1,13 @@
+{
+  "has_bulk_file": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "bulk\\.md"
+  },
+  "has_no_split_file": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "bulk\\.md|reporter-draft\\.md",
+    "negate": true
+  }
+}

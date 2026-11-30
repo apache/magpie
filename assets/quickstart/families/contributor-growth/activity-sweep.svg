@@ -23,26 +23,28 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 845 430"
-     width="845" height="430" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 845 508"
+     width="845" height="508" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: activity-sweep">
   <title>activity-sweep</title>
-  <rect width="845" height="430" rx="10" fill="#1d1f21"/>
+  <rect width="845" height="508" rx="10" fill="#1d1f21"/>
   <rect x="0" y="0" width="845" height="34" rx="10" fill="#2b2e31"/>
   <rect x="0" y="24" width="845" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
-    <text x="28" y="84" fill="#8abeb7">&gt; /magpie-contributor-growth:activity-sweep alex-dev 90d</text>
-    <text x="28" y="136" fill="#c5c8c6">  GitHub activity, last 90 days</text>
-    <text x="28" y="188" fill="#c5c8c6">  Authored      7 PRs, 6 merged, 1 open</text>
-    <text x="28" y="214" fill="#c5c8c6">  Reviewed      19 PRs, 14 with substantive comments</text>
-    <text x="28" y="240" fill="#c5c8c6">  Issues        11 triaged, 3 reproduced</text>
-    <text x="28" y="266" fill="#c5c8c6">  Comments      52 across issues and PRs</text>
-    <text x="28" y="318" fill="#c5c8c6">  Busiest area  providers/aws</text>
-    <text x="28" y="370" fill="#c5c8c6">  This is what GitHub can see. Mailing lists, release votes and mentoring</text>
-    <text x="28" y="396" fill="#c5c8c6">  are not in here, and for most candidates they are half the picture.</text>
+    <text x="28" y="84" fill="#8abeb7">&gt; /magpie-contributor-growth:activity-sweep alex-dev window:3m</text>
+    <text x="28" y="136" fill="#c5c8c6">  Sweeping GitHub activity for alex-dev on example/widgets, 3 months.</text>
+    <text x="28" y="162" fill="#c5c8c6">  Proceed? [Y/n]  y</text>
+    <text x="28" y="214" fill="#d8a657">  ⚠ GitHub-visible activity only. Not a ranking, and not a verdict.</text>
+    <text x="28" y="266" fill="#c5c8c6">  PRs authored          7 opened, 6 merged (86% merge rate)</text>
+    <text x="28" y="292" fill="#c5c8c6">  PR reviews given      19 total, 14 substantive</text>
+    <text x="28" y="318" fill="#c5c8c6">  Issues filed          4</text>
+    <text x="28" y="344" fill="#c5c8c6">  PR / issue comments   31 threads commented on</text>
+    <text x="28" y="396" fill="#c5c8c6">  This is what GitHub can see. Mailing lists, release votes and mentoring</text>
+    <text x="28" y="422" fill="#c5c8c6">  are not in here, and for most candidates they are half the picture.</text>
+    <text x="28" y="474" fill="#c5c8c6">  [1] Save this card  [2] Continue to a nomination brief  [3] Done</text>
   </g>
 </svg>

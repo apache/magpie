@@ -28,7 +28,7 @@
 
 **Source page:** [Writing safe skills](../writing-safe-skills.md)
 **Estimated time:** 65 minutes (30 min reading + 35 min exercises and self-check)
-**Lesson in sequence:** 5 of 11
+**Lesson in sequence:** 5 of 12
 
 ---
 

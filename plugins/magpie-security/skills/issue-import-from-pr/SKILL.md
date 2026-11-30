@@ -20,7 +20,7 @@ argument-hint: "[pr-number] [repo:owner/name]"
 capability: capability:intake
 surface_hash: sha256:26be912ca52168e5
 license: Apache-2.0
-measured_tokens: 7042
+measured_tokens: 6620
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -193,8 +193,6 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 
 ## Prerequisites
 
-Before running, the skill needs:
-
 - **`gh` authenticated** (`gh auth status`) with collaborator access to `<tracker>` and read access to `<upstream>`.
 - **Project-board write access**, for the `Assessed` column mutations in [`tools/github/project-board.md`](../../../../tools/github/project-board.md).
 - No Gmail or PonyMail: there is no inbound thread and no reporter to reply to.
@@ -237,23 +235,17 @@ A `CLOSED` (not merged) PR gets a one-line ask: confirm the user wants a tracker
 
 ## Step 2 — Detect scope from changed files
 
-The scope label is the load-bearing tracker field — it pins the release train, the milestone format, the CVE container, and the *Affected versions* shape
+The scope label pins the release train, the milestone format, the CVE container, and the *Affected versions* shape
 (see [`<project-config>/scope-labels.md`](../../../../<project-config>/scope-labels.md)).
 
 Write `scope_detection` from [`<project-config>/project.md`](../../../../<project-config>/project.md#scope-detection) to `<scratch>/scope-config.json`
 (with `enabled: false`, add the `product` block's default scope label as `default_label`), then run
 `<sm> scope --files <scratch>/pr-<N>.json --scope-config <scratch>/scope-config.json`.
-It strips test files (any `tests/` path segment: they ride wherever the production code rides)
-and maps each remaining path to the label whose `path_prefix` regex matches it ([how](outcomes/mixed-scope.md#the-scope-mapping)).
+It strips test files and maps each remaining path to the label whose `path_prefix` regex matches it ([how](outcomes/mixed-scope.md#the-scope-mapping)).
 
 **Mixed-scope guard.** `stop: true` (`scope: mixed_scope_blocker`, the labels in `mixed_scopes`): **stop** and surface [the blocker](outcomes/mixed-scope.md).
-This is the per-scope split rule in [`scope-labels.md`](../../../../<project-config>/scope-labels.md).
 
-**Multiple sub-packages within one scope.** Not mixed: one tracker, with `sub_packages` and `packages` listing each,
-and the *Affected versions* field carries **one line per sub-package**; propose each in Step 5.
-A file two scopes' regexes both match is in `overlapping` and blocks too (no precedence exists).
-Paths no label matched are in `unmatched`; `detection: unresolved` (no scope matched) asks the user.
-`detection: disabled` is not unresolved: `scope` is the default label, or null when the project has none, and Step 5c applies no scope label.
+**Other outcomes** — `sub_packages` with more than one entry, a non-empty `overlapping` or `unmatched`, or a `detection` other than `matched`: follow [`scope-outcomes.md`](scope-outcomes.md).
 
 ---
 
@@ -284,14 +276,8 @@ Before proposing a tracker, check that none exists for this PR: once `security-i
 
 `<sm> dup-query --pr <N> --tracker <tracker>` prints the one `gh search issues` `command` (the PR URL OR the bare number, which catches hand-edited fields; `--limit 30`).
 `<N>` is the integer `pr.number` fetched in Step 1, never free text; the tool refuses anything else.
-Save the search output and re-run with `--hits <file>`: `truncated: true` (30 hits) means the bare number matches too broadly to rule a duplicate out —
-list the hits and ask the user rather than treating the absence of a `pull/<N>` hit as conclusive.
-
-If the search returns a hit (`duplicate: true`):
-
-- Surface the existing tracker(s) to the user with their `link`.
-- **Stop** — do not create a duplicate tracker. The user re-invokes `security-issue-sync NNN` to refresh it,
-  or, when it is closed and the fix needs re-tracking, invokes this skill again with an explicit `force` argument.
+Save the search output and re-run with `--hits <file>`.
+On `truncated: true` or `duplicate: true`, follow [`duplicate-hit.md`](duplicate-hit.md): a duplicate is a **stop**, never a second tracker.
 
 ---
 
@@ -314,22 +300,13 @@ propose a longer one that names the affected component.
 
 Write `<scratch>/body-<N>.json` — `upstream`, `pr` (`number`, `body`, `author`), `affected_versions`, `body_fields` (`tracker.body_fields` from `project.md`)
 and any Step 6 `reporter_credit` / `severity` override — and run `<sm> render-body --input <scratch>/body-<N>.json`.
-It renders the eleven [template fields](../../../../tools/github/issue-template.md) ([which value goes where](outcomes/body-fields.md)):
-*Reporter credited as* stays `_No response_` per the *[Reporter credit policy](#reporter-credit-policy-for-public-pr-imports)* below,
-and a bot author ([bot/AI credit policy](../../../../tools/cve-tool-vulnogram/bot-credits-policy.md)) prints `remediation_developer_is_bot: true` and leaves *Remediation developer* `_No response_`; Step 6 names the matched rule.
+It renders the eleven [template fields](../../../../tools/github/issue-template.md) ([which value goes where](outcomes/body-fields.md)); *Reporter credited as* stays `_No response_` (policy below), and a bot author ([bot/AI credit policy](../../../../tools/cve-tool-vulnogram/bot-credits-policy.md)) prints `remediation_developer_is_bot: true` and leaves *Remediation developer* `_No response_`; Step 6 names the matched rule.
 *Affected versions* is yours, per [`scope-labels.md`](../../../../<project-config>/scope-labels.md) and `scope_detection.labels.<scope>.packageName`.
 Exit `2` (a stray line-break character, or a rendered body that does not parse to exactly the template fields) stops: show the user. `fields_ok` must be true. Show the `text` inline in the proposal so the user can scan-and-redirect before any write.
 
 ### Reporter credit policy for public-PR imports
 
-Trackers imported by this skill **do not** credit the PR author as the CVE reporter:
-
-- **No responsible disclosure.** The contributor went straight to a public fix, so the team could not coordinate.
-  Finder credit recognises people who followed the disclosure process; it is not awarded after the fact.
-- **Incentives.** Crediting public-PR authors would teach the next contributor to skip `<security-list>`;
-  crediting only `security@` reports keeps disclosure the more attractive path.
-- **Remediation developer is different.** The public commit history already attributes the fix;
-  the `Remediation developer` credit in `credits[]` exposes nothing new.
+Trackers imported by this skill **do not** credit the PR author as the CVE reporter; when the user asks why or pushes back, give the reasons in [`reporter-credit-rationale.md`](reporter-credit-rationale.md).
 
 A triager with a project-specific reason to credit someone else overrides `Reporter credited as` at Step 6
 (for example, a team member who privately flagged the issue to the PR author). The default is always blank.
@@ -342,7 +319,7 @@ The author learns of the CVE, if at all, when the advisory ships.
 
 Apply at creation (7a).
 Write `{"scope", "state", "labels"}` (`labels`: `tracker.labels` from [`<project-config>/project.md`](../../../../<project-config>/project.md#tracker)) and run `<sm> labels --input <file>`:
-the scope label, `pr_open` / `pr_merged` by PR state, and the security marker (default `security issue`), which the board's *Auto-add to project* filter needs.
+the scope, PR-state and security-marker labels.
 It never adds `tracker.labels.needs_triage`: the validity assessment has already happened.
 
 ### 5d — Project board
@@ -355,7 +332,7 @@ The first entry on the tracker's status rollup ([`tools/github/status-rollup.md`
 Write `upstream`, `pr_number`, `scope`, `state`, `date`, `author_login`, `remediation_developer` (with `remediation_developer_is_bot`), `affected_versions`, `security_list`
 and the confirmed Step 6 `severity` / `reporter_credit` overrides, if any,
 to `<scratch>/rollup-<N>.json` and run `<sm> render-rollup --input <scratch>/rollup-<N>.json`.
-It prints the action `label` (`Import from PR (<scope>, <upstream>#<N>)`, refused when it would hold `<`, `>` or `·`) and the entry `text`, every line at column 0;
+It prints the action `label` (refused when it would hold `<`, `>` or `·`) and the entry `text`, every line at column 0;
 Step 7e's tool writes the `<details>` envelope and creates the rollup with its marker line.
 
 ---
@@ -367,16 +344,7 @@ Review the PR with `--target pr:<number> --repo <upstream>` and an export of the
 
 **Adversarial review by other models.** Run it now, per [pre-pr-adversarial-review.md](pre-pr-adversarial-review.md).
 
-Surface the full proposal:
-
-1. PR identification (number, title, author, state, merged-at).
-2. Detected scope and reasoning (which file paths drove it).
-3. Proposed milestone.
-4. Title (original → cleaned).
-5. Body (each of the eleven fields, inline).
-6. Labels.
-7. Target board column (`Assessed`).
-8. Rollup comment text.
+Surface the full proposal: the PR (number, title, author, state, merged-at), the detected scope and the file paths that drove it, the milestone, the title (original → cleaned), the body (each of the eleven fields, inline), the labels, the target board column (`Assessed`) and the rollup comment text.
 
 Confirmation forms:
 
@@ -398,8 +366,6 @@ and the explicit confirmation lets the user catch a wrong scope before any track
 Sequenced. Each step depends on the previous one's output.
 
 ### 7a — Create the tracker through vetted-ops
-
-Use `issue-create-labeled` instead of raw GitHub issue creation.
 
 Write the confirmed title, with the Write tool, to `<workspace>/import-pr-<N>-title.txt`
 and the confirmed `render-body` text to
@@ -453,7 +419,7 @@ It prints the rollup comment's URL (`…#issuecomment-<id>`); keep it for Step 8
 
 ### 7f — Cleanup
 
-Delete the title, body and rollup files under `<scratch>/import-pr-<N>-*`; they would otherwise accumulate.
+Delete the title, body and rollup files under `<workspace>/import-pr-<N>-*`; they would otherwise accumulate.
 
 ---
 
@@ -461,7 +427,7 @@ Delete the title, body and rollup files under `<scratch>/import-pr-<N>-*`; they 
 
 Write `tracker`, `number`, `pr_url`, `labels`, `milestone` (if set) and the 7e `rollup_url` to `<scratch>/recap-<N>.json`
 and print the `text` of `<sm> render-recap --input <scratch>/recap-<N>.json`:
-the clickable tracker link, the PR URL, the board column (`Assessed`), the labels, the milestone and the clickable rollup URL, then the one-line hand-off:
+the linked tracker, PR, board column, labels, milestone and rollup, then the one-line hand-off:
 
 > Next: allocate the CVE for this tracker. Run [`security-cve-allocate`](../cve-allocate/SKILL.md) on `<tracker>#NNN`.
 

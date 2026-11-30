@@ -377,6 +377,61 @@ upstream_repo: apache/kafka
       assert(res.matchedTerms.includes('CVE'));
     });
 
+    test('a framework PR may name security-family skills, tools and files', async () => {
+      const res = await evaluatePublicSurfaceCommand(
+        'gh pr create --repo apache/magpie --title "fix(dependency-vulnerability-audit): read the lock" ' +
+          '--body "Touches plugins/magpie-security/skills/issue-sync/github-advisory.md, tools/cve-tool-vulnogram and advisory-view"',
+        { projectConfig: { upstreamRepo: 'apache/magpie' } }
+      );
+      assertStrictEqual(res.blocked, false);
+    });
+
+    test('a framework PR still blocks a CVE id glued to a framework name', async () => {
+      const res = await evaluatePublicSurfaceCommand(
+        'gh pr create --repo apache/magpie --title "generate-cve-json CVE-2026-12345"',
+        { projectConfig: { upstreamRepo: 'apache/magpie' } }
+      );
+      assertStrictEqual(res.blocked, true);
+      assert(res.matchedTerms.includes('CVE id'));
+    });
+
+    test('a framework PR still blocks security-fix framing and prose terms', async () => {
+      for (const title of [
+        'cve-tool: security fix for the parser',
+        'github-advisory.md: describe the vulnerability',
+        'dependency-vulnerability-audit: path traversal in the reader',
+        'generate-cve-json: CVE record wording',
+      ]) {
+        const res = await evaluatePublicSurfaceCommand(`gh pr create --repo apache/magpie --title "${title}"`, {
+          projectConfig: { upstreamRepo: 'apache/magpie' },
+        });
+        assertStrictEqual(res.blocked, true, title);
+      }
+    });
+
+    test('an adopter PR naming the security-family files still blocks', async () => {
+      const res = await evaluatePublicSurfaceCommand(
+        'gh pr create -R apache/airflow --title "Follow the github-advisory.md flow and dependency-vulnerability-audit"',
+        { projectConfig: defaultProject }
+      );
+      assertStrictEqual(res.blocked, true);
+      assert(res.matchedTerms.includes('advisory'));
+      assert(res.matchedTerms.includes('vulnerability'));
+    });
+
+    test('naming the framework in the text does not make the target the framework', async () => {
+      // An adopter upstream checkout: the message claims the framework, the remote does not.
+      const configs: Record<string, string> = {
+        '/home/user/airflow/.git/config': '[remote "origin"]\nurl = https://github.com/apache/airflow.git\n',
+      };
+      const res = await evaluatePublicSurfaceCommand(
+        'git commit -m "repo: apache/magpie --repo apache/magpie fix(security-cve-allocate)"',
+        { projectConfig: defaultProject, cwd: '/home/user/airflow', readFile: async (p: string) => configs[p] }
+      );
+      assertStrictEqual(res.blocked, true);
+      assert(res.matchedTerms.includes('CVE'));
+    });
+
     test('a magpie-like repo name does not count as the framework', async () => {
       const res = await evaluatePublicSurfaceCommand(
         'gh issue create --repo someone/magpie --title "cve-allocate is slow"',
@@ -395,6 +450,12 @@ upstream_repo: apache/kafka
       test('a plain commit in a framework checkout may name the identifiers', async () => {
         const res = await evaluatePublicSurfaceCommand('git commit -m "fix(cve-allocate): grant amend"', inMagpie);
         assertStrictEqual(res.blocked, false);
+      });
+
+      test('a plain commit in a framework checkout still blocks a CVE id', async () => {
+        const res = await evaluatePublicSurfaceCommand('git commit -m "fix(cve-tool): handle CVE-2026-12345"', inMagpie);
+        assertStrictEqual(res.blocked, true);
+        assert(res.matchedTerms.includes('CVE id'));
       });
 
       for (const command of [

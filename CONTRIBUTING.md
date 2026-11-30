@@ -273,7 +273,7 @@ is loaded only after the decision.
 | Repository maintenance (`repo-health-*`) | Audits and `audit-finding-fix` | Audits and fixes for dependency, workflow, license, runner, and test-maintenance findings. See [`docs/repo-health/`](docs/repo-health/README.md). |
 | Local code review (`pairing-*`) | `pairing-self-review`, `pairing-multi-agent-review` | Developer-side self-review and multi-agent review before opening a pull request. See [`docs/pairing/`](docs/pairing/README.md). |
 | Committer readiness and onboarding (`contributor-growth-*`) | `contributor-*`, `committer-onboarding`, `onboarding-concierge` | Readiness signals, nomination support, and onboarding. ASF-specific. See [`docs/contributor-growth/`](docs/contributor-growth/README.md). |
-| Skill tools (`utilities-*`) | `write-skill`, `optimize-skill`, `optimize-agents-md`, `skill-reconciler`, `report-framework-issue`, `list-skills` | Discover, author, and maintain skills, and report framework bugs. See [`docs/utilities/`](docs/utilities/README.md). |
+| Skill tools (`utilities-*`) | `write-skill`, `optimize-skill`, `optimize-agents-md`, `prepare-for-agents`, `skill-reconciler`, `report-framework-issue`, `list-skills` | Discover, author, and maintain skills, prepare a repository for agentic contributions, and report framework bugs. See [`docs/utilities/`](docs/utilities/README.md). |
 | Releases (`release-*`) | `release-*` | ASF release lifecycle and records. ASF-specific. See [`docs/release-management/`](docs/release-management/README.md). |
 
 Each skill's frontmatter `description` is the agent-router contract.
@@ -881,8 +881,8 @@ Separate GitHub workflows:
   so the Actions UI nests their jobs under one run, and their checks
   are named `<caller job> / <job>`: the required ones are
   `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
-- **`pre-commit.yml`** — runs prek in CI as three parallel jobs
-  (the hooks, the workspace type check, and the link and Claude Code
+- **`pre-commit.yml`** — runs prek in CI as two parallel jobs
+  (the hooks; and the workspace type check with the link and Claude Code
   mod checks), gathered by its `prek-ok` job.
   Each runs in two shapes. On a pull
   request the hooks are scoped to the PR's own diff (`--from-ref` /

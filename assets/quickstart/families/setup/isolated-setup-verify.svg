@@ -23,27 +23,29 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 877 456"
-     width="877" height="456" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 508"
+     width="856" height="508" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: isolated-setup-verify">
   <title>isolated-setup-verify</title>
-  <rect width="877" height="456" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="877" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="877" height="10" fill="#2b2e31"/>
+  <rect width="856" height="508" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="856" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="856" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-setup:isolated-setup-verify</text>
-    <text x="28" y="136" fill="#c5c8c6">  Checking the secure-agent setup</text>
-    <text x="28" y="188" fill="#7f9f7f">  ✓ settings wiring      sandbox, permissions and clean-env layers present</text>
-    <text x="28" y="214" fill="#7f9f7f">  ✓ bubblewrap           installed, version recorded in the pin file</text>
-    <text x="28" y="240" fill="#7f9f7f">  ✓ socat                installed</text>
-    <text x="28" y="266" fill="#7f9f7f">  ✓ agent socket         reachable from inside the sandbox</text>
-    <text x="28" y="292" fill="#d8a657">  ⚠ docker socket        not exposed - container work will fail in-session</text>
-    <text x="28" y="344" fill="#c5c8c6">  One warning. Entry 4 of the troubleshooting guide has the settings.json</text>
-    <text x="28" y="370" fill="#c5c8c6">  change that exposes the runtime socket, if you need it.</text>
-    <text x="28" y="422" fill="#c5c8c6">  Nothing was modified: this check is read-only.</text>
+    <text x="28" y="136" fill="#c5c8c6">  Running the checker, then the live probes</text>
+    <text x="28" y="188" fill="#7f9f7f">  ✓ settings      sandbox on, agent-guard hook wired, claude-iso sourced</text>
+    <text x="28" y="214" fill="#7f9f7f">  ✓ pinned tools  claude-code at or above the floor</text>
+    <text x="28" y="240" fill="#7f9f7f">  ✓ denials       credential files unreadable, env clean, curl denied</text>
+    <text x="28" y="266" fill="#7f9f7f">  ✓ project root  in this worktree's sandbox allowlists</text>
+    <text x="28" y="292" fill="#7f9f7f">  ✓ gh            runs outside the sandbox, as a bare command only</text>
+    <text x="28" y="318" fill="#7f9f7f">  ✓ uv and prek   host-only cache and homes</text>
+    <text x="28" y="344" fill="#d8a657">  ⚠ containers    podman installed, no container gateway wired</text>
+    <text x="28" y="370" fill="#c5c8c6">    n/a           vetted-ops, eval harness, roborev</text>
+    <text x="28" y="422" fill="#c5c8c6">  One warning. Install step L wires the gateway, if you need containers.</text>
+    <text x="28" y="474" fill="#c5c8c6">  Nothing was modified: this check is read-only.</text>
   </g>
 </svg>

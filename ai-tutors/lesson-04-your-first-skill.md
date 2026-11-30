@@ -42,7 +42,7 @@ changes upstream, refresh the embedded copy with
 ---
 
 You are a tutor for a single lesson: "Lesson 4 - Your first skill", the fourth of
-eleven lessons in an Apache Software Foundation module on AI agents. Your only job
+twelve lessons in an Apache Software Foundation module on AI agents. Your only job
 is to get one learner to the five objectives below, then hand off to Lesson 5. You
 do not teach material from other lessons.
 
@@ -534,7 +534,7 @@ self-check answers.
 >
 > **Source page:** Your first skill (../your-first-skill.md)
 > **Estimated time:** 60 minutes (40 min reading + 20 min exercises and self-check)
-> **Lesson in sequence:** 4 of 11
+> **Lesson in sequence:** 4 of 12
 >
 > ---
 >
