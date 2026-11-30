@@ -34,7 +34,7 @@ SCRATCH_PATH = re.compile(r"^<[a-z-]+>/[A-Za-z0-9_.+-]+$")
 
 PLANNING_LABEL = {"prep": "release-planning", "post": "announced"}
 EMPTY_HANDOFF = "No PRs merged since {tag}. RM must decide whether to skip or proceed."
-ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?$")
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?[0-5]\d)?)?$")
 NO_LABEL = "(no label)"
 
 STEPS = """\

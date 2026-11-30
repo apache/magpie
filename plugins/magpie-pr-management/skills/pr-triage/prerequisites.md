@@ -92,6 +92,23 @@ A `saved` that is a symlink stays unusable: `--save` refuses it, so replace it w
 
 ---
 
+## 1c. The vetted-ops policy is approved (non-blocking)
+
+Label additions go through the vetted `pr-add-label`, which acts only on an approved copy of the policy, so a policy change that merged since the user last approved it makes the first label write fail with exit `3`.
+Check before the sweep:
+
+```bash
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
+```
+
+- `"approved": true` → nothing to do.
+- `"approved": false` → say once that label writes will be refused until the user re-approves, and give them the command to run themselves (`<policy>` and `<approved_dir>` from the output, `<project>` the [naming rule](../../../../tools/vetted-ops/README.md#configuration)):
+  `cp <policy> <approved_dir>/<project>.toml`.
+  Only the label additions are affected, so the sweep goes on; an action whose label is refused surfaces it and stops that action.
+- The call is refused or exits non-zero (a vetted-ops copy older than the subcommand) → say the check could not run, and go on.
+
+---
+
 ## 2–3. Viewer permission and the triage labels
 
 One read, one check:
