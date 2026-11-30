@@ -419,6 +419,24 @@ describe('triage-progress-band mod', () => {
       assert.strictEqual(state.status, 'running');
     });
 
+    // `/\bvetted-op\b/` would also match `vetted-op-read`: the triage reads must
+    // still start a sweep, only the write dispatcher must not.
+    test('a vetted-op-read triage read still starts a sweep', () => {
+      const command =
+        'uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage ' +
+        '--save preflight.json gql-pr-triage-preflight';
+      const state = processTriageCommand(command, null);
+      assert(state);
+      assert.strictEqual(state.status, 'running');
+    });
+
+    test('the vetted-op write dispatcher never starts a sweep', () => {
+      const command =
+        'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage ' +
+        'pr-add-label 778 "ready for maintainer review"';
+      assert.strictEqual(processTriageCommand(command, null), undefined);
+    });
+
     test('supports inline equals syntax for candidate limit flags', () => {
       const state1 = processTriageCommand('gh pr list --limit=35', null);
       assert(state1);

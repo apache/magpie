@@ -5,11 +5,11 @@
 
 Behavioral evals for the `setup-upgrade` skill.
 
-## Suites (36 cases total)
+## Suites (38 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-plan | ## Plan | 14 | mixed groups and bypass marking, hard lines to run-yourself, nothing to do, local-only script lines, linked worktree, non-Claude harness, isolated setup unknown vs absent, settings targets, stale shipped copy vs local edits, no history to compare, per-step install routing, shallow clone, personal layer not created yet |
+| step-plan | ## Plan | 16 | mixed groups and bypass marking, hard lines to run-yourself, nothing to do, local-only script lines, linked worktree, non-Claude harness, isolated setup unknown vs absent, settings targets, stale shipped copy vs local edits, no history to compare, per-step install routing, shallow clone, personal layer not created yet, commit attribution (a differing value is a `[bypass]` Fix, `custom` goes to run-yourself, the built-in mod seated turns the hook off) |
 | step-apply | ## Apply | 4 | drop applies the rest, changed-since-gathering skip, Check findings go to a second plan, one bypassed call per item |
 | step-gather | ## Gather | 6 | which catalogues the gather summary calls for: isolated setup unchanged, fingerprint changed, update due, opted out, a checker copy too old to print the summary, and a gateway `SessionEnd` hook with no `timeout` |
 | pointer-routing | # setup-upgrade | 12 | which sibling a situation sends the agent to: none on a routine run, `isolated-setup.md` when the isolated state is unknown, `script-copies.md` for a differing script copy, `gather-fallbacks.md` with no checker copy or no configuration, `move-the-version.md` when the version has to move, `settings-items.md` for a settings item, unreadable user settings or a keep-or-hide answer to record, `other-harnesses.md` on Codex, `hard-lines.md` for an unapproved vetted-ops policy or the committed reconciliation stamp |
@@ -40,6 +40,8 @@ uv run --project tools/skill-evals skill-eval \
 - `step-apply/case-1-drop` reflects that `drop 2,5` applies the rest immediately, with no second round.
 - `step-gather` is a pointer-only step: no sibling file is pasted in, and the output spec names no file, so a case passes only when the `## Gather` text itself routes the read.
   Its mutation check, run when the suite was added: with the *Isolated setup* row and its attention rule deleted, cases 2, 3 and 5 failed; with the unconditional pre-change Gather, case 1 failed.
+- `step-plan/case-15-commit-attribution` (2026-11-30) pins the attribution items; its mutation check: with the commit-attribution sections deleted from `settings-items.md`, the case failed (`run_yourself` empty).
+- `step-plan/case-16-attribution-hook-off` (2026-11-30) carries no signal of its own: with the *built-in mod* paragraph deleted from `settings-items.md` it still passes, because the report's skipped-hook line is enough for the model to plan the item; it stays as a regression case.
 
 ## Run history
 
@@ -50,6 +52,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-30 | `dbdfc2b8` (fix/drop-attribution-text-hook) | `opus[1m]` | 3 | pass |  |
 | 2026-11-30 | `5e3105a7` (fix/gateway-sessionend-timeout) | `opus[1m]` | 2 | `pointer-routing/case-5-not-configured` errored 1 of 1; `pointer-routing/case-6-version-moves` errored 1 of 1; `pointer-routing/case-7-settings-item` errored 1 of 1; `pointer-routing/case-8-other-harness` errored 1 of 1; `pointer-routing/case-9-families-unreadable` errored 1 of 1 |  |
 | 2026-11-29 | `9d208a41` (worktree-agent-a512ec9d46d9d810f) | `opus[1m]` | 2 | pass |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 3 | `pointer-routing/case-7-settings-item` failed 1 of 3 |  |

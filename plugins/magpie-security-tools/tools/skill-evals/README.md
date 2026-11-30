@@ -21,7 +21,7 @@ Suites are currently implemented for:
 - **security-issue-triage** — 28 cases across 8 suites (2, 2.5, 2.6, 3, 4, 6, item-failure-budget); Steps 1, 5 and 7 and the Step 6 bare-name scrub are decided and pytest-tested in `tools/security-management`
 - **security-issue-deduplicate** — 5 cases across 2 steps (3, the merge inputs); Steps 1, 2, 3 (the merged body), 4, 5 and 6 are decided and pytest-tested in `tools/security-management`
 - **security-cve-allocate** — 9 cases across 2 steps (4, the reporter draft); Steps 1, 2, 3, 4 (proposal and rollup), 5 and 7 are decided and pytest-tested in `tools/security-management`
-- **security-issue-sync**: 89 cases across 13 steps (1d, 1f, 2a, 2b, 2c, 5b judged gates, handoff-delegate, pointer-routing, pointer-routing-apply, pointer-routing-gather, pointer-routing-skill, D0 dashboard ASF-only gate, D4 dashboard proposals); bulk selection and pre-flight, the buckets, Steps 3 and 6, the Guardrails check, the security CC, the drafting backend, the GHSA tier and the Step 5b flow are decided and pytest-tested in `tools/security-management`
+- **security-issue-sync**: 91 cases across 14 steps (1d, 1f, 2a, 2b, 2c, 5b judged gates, handoff-delegate, pointer-routing, pointer-routing-apply, pointer-routing-gather, pointer-routing-skill, D0 dashboard ASF-only gate, D4 dashboard proposals); bulk selection and pre-flight, the buckets, Steps 3 and 6, the Guardrails check, the security CC, the drafting backend, the GHSA tier and the Step 5b flow are decided and pytest-tested in `tools/security-management`
 - **security-issue-fix** — 47 cases across 10 steps (2, 3, 4 hand-off, 5b, 5d, 5g, 7, Subversion steps 8 and 9, and pointer-routing); the flow choice, 5a, 5c, 5e, 5f, 6 and 11 are decided and pytest-tested in `tools/security-management`
 - **security-issue-invalidate** — 11 cases across 3 steps (3, 4); Steps 2, 5a, 5b, 5d, 5e, 5f and 7 are decided and pytest-tested in `tools/security-management`
 - **security-issue-import-from-md** — 9 cases across 5 steps (1, 2, 4, 6); the Step 1 parser and Step 2 keyword clean are pytest-tested in `tools/security-management`
@@ -37,7 +37,7 @@ Suites are currently implemented for:
 - **list-skills** — 8 cases across 2 steps (step-1-command, step-2-present)
 - **setup-isolated-setup-verify** — 47 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
 - **setup-isolated-setup-update** — 23 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
-- **setup-upgrade** — 36 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
+- **setup-upgrade** — 38 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
 - **setup-isolated-setup-doctor** — 33 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
 - **contributor-activity-sweep** — 13 cases across 3 steps (step-0-resolve-inputs, step-1-classify-reviews, step-2-render)
 - **optimize-skill** — 10 cases across 2 steps (step-diagnose, pointer-routing)

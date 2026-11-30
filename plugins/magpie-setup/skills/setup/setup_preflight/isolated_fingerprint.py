@@ -21,4 +21,4 @@ The isolated-setup fingerprint of the framework this package shipped with,
 for installs that do not carry the framework source (see `isolated.py`).
 """
 
-FRAMEWORK_FINGERPRINT = "sha256:42c081268c3f82ce"
+FRAMEWORK_FINGERPRINT = "sha256:937fca3766ab7ceb"

@@ -67,8 +67,12 @@ Both paths run the same flow.
 
    ```text
    /plugin marketplace update apache-magpie
-   /plugin update <plugin>@apache-magpie
    ```
+
+   In a Claude Code session that also updates the plugins installed from the marketplace; restart the agent to load them.
+   The terminal form, `claude plugin marketplace update apache-magpie`, refreshes the listing only and leaves the plugins where they were,
+   so in a terminal follow it with `claude plugin update <plugin>@apache-magpie` for each installed plugin.
+   That command also moves a plugin the session form left behind; Claude Code has no session form of it.
 
    (Codex: `codex plugin marketplace upgrade apache-magpie`; Antigravity: re-run
    `agy plugin install https://github.com/apache/magpie`; Pi: `pi update --extensions`; Goose: `goose plugin update magpie`, then
@@ -114,7 +118,9 @@ refresh and no local lock to rewrite.
 
 **Update the machine either way.** Run the agent's plugin update for
 every installed Magpie plugin and report the versions before and after.
-Where there is no such CLI, print the commands instead. When every
+Where there is no such CLI, print the commands instead.
+On Claude Code that is the one `/plugin marketplace update apache-magpie` of Step 0,
+with `claude plugin update <plugin>@apache-magpie` only for a plugin it left behind. When every
 installed plugin is already at the latest available version, that run
 changes nothing — say so plainly instead of claiming an update
 happened.

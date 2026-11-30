@@ -338,6 +338,9 @@ export function renderTriageProgressBandComponent(
   });
 }
 
+/** The vetted write dispatcher `vetted-op` as a command word, not `vetted-op-read` or a path segment. */
+export const VETTED_OP_WRITE = /(?:^|[\s/])vetted-op(?=\s|$)/i;
+
 /** What the harness reported about the command, once it has run. */
 export interface TriageCommandOutcome {
   /** The command's exit code, when the harness exposes one. */
@@ -377,7 +380,9 @@ export function processTriageCommand(
   // skill name in `vetted-op --caller pr-management-triage …` is an argument,
   // and reading it as a launch would turn the label write of a finished sweep's
   // last PR into a fresh one.
-  const isDispatcherCall = /\bvetted-op\b/i.test(command);
+  // The bare command only: `\b` sits between `p` and `-`, so `/\bvetted-op\b/`
+  // would also match `vetted-op-read`, and the triage reads do start a sweep.
+  const isDispatcherCall = VETTED_OP_WRITE.test(command);
   const isTriageInvocation =
     !isDispatcherCall && /\b(?:pr-triage|pr-stale-sweep|pr-management(?:\s+|-)triage)\b/i.test(command);
 
@@ -436,7 +441,7 @@ export function processTriageCommand(
   // the triage actions use instead.
   const labelAdded =
     (/\bgh\s+pr\s+edit\b/i.test(command) && /--add-label\b/i.test(command)) ||
-    (/\bvetted-op\b/i.test(command) && /\bpr-add-label\b/i.test(command));
+    (VETTED_OP_WRITE.test(command) && /\bpr-add-label\b/i.test(command));
   if (labelAdded && prNum) {
     updated.dispositions.labeled += 1;
     if (!processedPrs.includes(prNum)) {

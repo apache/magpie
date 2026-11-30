@@ -1106,6 +1106,13 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
             errors.append(
                 "permissions.defaultMode: must not be 'bypassPermissions' (it switches every prompt off)"
             )
+        # Without the lock, `--dangerously-skip-permissions` or a mid-session
+        # mode switch can still turn every prompt off; "disable" refuses both.
+        if perms.get("disableBypassPermissionsMode") != "disable":
+            errors.append(
+                "permissions.disableBypassPermissionsMode: must be 'disable' "
+                "(otherwise --dangerously-skip-permissions switches every prompt off)"
+            )
         for rule in perms.get("allow", []) or []:
             bare = isinstance(rule, str) and rule.replace(" ", "") == "Bash"
             inner = (

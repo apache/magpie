@@ -254,6 +254,17 @@ def test_wholesale_weakenings_fail_in_any_layer(addition: dict[str, Any], needle
     assert any(needle in e for e in errors), errors
 
 
+@pytest.mark.parametrize("value", [None, "allow", True])
+def test_bypass_permissions_mode_must_be_disabled(value: Any) -> None:
+    floor = _load(FLOOR)
+    if value is None:
+        floor["permissions"].pop("disableBypassPermissionsMode", None)
+    else:
+        floor["permissions"]["disableBypassPermissionsMode"] = value
+    errors = check_invariants(floor)
+    assert any("disableBypassPermissionsMode" in e for e in errors), errors
+
+
 def test_a_live_local_wholesale_weakening_fails_the_lint(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

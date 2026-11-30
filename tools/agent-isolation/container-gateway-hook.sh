@@ -210,6 +210,28 @@ cwd="$(cd "$cwd" 2>/dev/null && pwd -P)" || exit 0
 payload_cwd="$(cd "${payload_cwd:-$cwd}" 2>/dev/null && pwd -P)" || payload_cwd="$cwd"
 root="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$cwd")"
 root="$(cd "$root" 2>/dev/null && pwd -P)" || exit 0
+# `stop` with no gateway running is the common case, and every SessionEnd hook
+# on the machine shares one short budget in Claude Code, so leave before the
+# checks below (the interpreter vetting alone takes most of a second) unless a
+# pid file says a gateway may be serving this checkout: in
+# <root>/.apache-magpie-local/run, or under <git-common-dir>/apache-magpie/run/
+# for any worktree. Any pid file there, stale or planted, takes the full path.
+# Removing one grants nothing: the gateway's own `stop` finds what to stop
+# through that same pid file, and the idle timeout still ends the gateway.
+if [[ $action == stop ]]; then
+    run_dirs=("$root/.apache-magpie-local/run")
+    common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+    # An unmatched glob stays literal and names no pid file below.
+    [[ $common == /* ]] && run_dirs+=("$common"/apache-magpie/run/*)
+    gateway_pid_file=0
+    for run_dir in "${run_dirs[@]}"; do
+        if [[ -e $run_dir/container-gateway.pid || -L $run_dir/container-gateway.pid ]]; then
+            gateway_pid_file=1
+            break
+        fi
+    done
+    (( gateway_pid_file )) || exit 0
+fi
 # The session's cwd is sandbox-writable whatever git says; a toplevel elsewhere
 # (core.worktree in a writable .git/config) would leave it uncounted.
 if [[ $cwd != "$root" && $cwd != "$root"/* ]]; then
