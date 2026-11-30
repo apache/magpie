@@ -300,7 +300,7 @@ grade a step whose output is prose — either by declaring `raw_output`
 structural assertion's `field` at one of them in `assertions.json`.
 
 **If nothing asserts on a wrap key, the case is an ERROR, not a PASS.**
-The intersection-only comparator only checks keys present on both sides,
+The field comparator checks only the keys expected.json declares,
 so a wrap that nothing addresses compares nothing — and reporting PASS
 there means a CLI that never produced an answer yields a fully green
 run. That is not hypothetical: a sandboxed `claude -p` returns
@@ -390,13 +390,16 @@ PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m sk
 ```
 
 Decision fields (booleans, enums, counts, ordering, IDs) stay on exact
-equality. `expected.json` is treated as a description of values where
-the model speaks: only keys present in **both** expected and actual
-are asserted. Extra keys in the model's output are ignored, and keys
-declared in expected that the model didn't emit are skipped (not
-failed). Suite authors should keep expected.json focused on the keys
-that actually carry the eval's signal, since a model returning `{}`
-would match any expected. All prose-field mismatches for a single
+equality. Every key `expected.json` declares belongs in the answer;
+extra keys in the model's output are ignored, and an expected `null`
+is met by an absent key (both say "not set"). A declared key the model
+left out is, for now, a `WARN missing field` line under the case and a
+`missing_field_cases` entry in the run journal, not a failure: the
+runner used to skip such keys silently, so a case could pass without
+ever checking its field, and `MISSING_FIELDS_FAIL` in `runner.py` turns
+the warning into a failure once a round of runs shows the suites are in
+line. Keep a comment for reviewers out of `expected.json` (a `note` in
+`case-meta.json` instead): the model never emits it. All prose-field mismatches for a single
 case are batched into one rubric prompt and sent to the grader as a
 single call (so a case with N prose-field mismatches costs one Haiku
 call, not N). The grader returns a one-line JSON object mapping each
@@ -458,7 +461,8 @@ Cases can opt into runner filters with a `case-meta.json` file next to
 
 ```json
 {
-  "tags": ["local-smoke", "smoke"]
+  "tags": ["local-smoke", "smoke"],
+  "note": "free text for reviewers; the runner ignores it"
 }
 ```
 
@@ -652,6 +656,10 @@ live model runs remain an explicit pre-flight because they require provider cred
 
 `--check` builds every step's system prompt without running a case,
 and names each fixtures dir whose prompt cannot be built, such as a `step_heading` the `SKILL.md` no longer has.
+It also names each case whose `expected.json` compares a key the model is never shown as a key
+(in backticks, in quotes, or as a `key:` label opening a line, in the system prompt, the user prompt or the case's data):
+the model has no reason to emit such a key, so the case would check it only by luck.
+A nested key may instead be an identifier from the case's own data, such as a map keyed by post id.
 The `check-eval-prompts` prek hook runs it over `evals/` whenever a Markdown file changes.
 
 One challenge is model non-determinism. Most cases in this suite have clear, unambiguous correct answers and should pass reliably on a single run. A small number sit closer to a decision boundary — the MEDIUM dedup verdicts and DEFENSE-IN-DEPTH vs NOT-CVE-WORTHY edge cases in particular — and may benefit from being run twice before failing a build. Running every case multiple times would be excessive and slow; the better approach is to tag genuinely borderline cases explicitly and apply a retry budget only to those.
