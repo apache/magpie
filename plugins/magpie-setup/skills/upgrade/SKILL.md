@@ -15,7 +15,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:dca9eace9a58f2e3
 license: Apache-2.0
-measured_tokens: 6463
+measured_tokens: 6465
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -52,7 +52,7 @@ denied credential or socket):
 <!-- END MAGPIE BLOCK: sandbox-golden-rule -->
 
 This skill upgrades Magpie for this machine and this project in one run: it [moves the version](#move-the-version) when it has to move, then gathers, plans, applies, re-checks, and ends with the exact commands for the rest.
-A version that arrived some other way (an auto-update, `/plugin update`, a framework `git pull`) needs only the second part.
+A version that arrived some other way (an auto-update, `claude plugin update`, a framework `git pull`) needs only the second part.
 This skill never `git pull`s the framework and never upgrades claude-code.
 
 **Offered until it has run**: while the running Magpie version differs from the one this project last recorded, every skill's pre-flight offers it (`upgrade-pending`), until [Re-check and record](#re-check-and-record) records its run.

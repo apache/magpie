@@ -12,5 +12,7 @@ Then:
 
 - **Pinned snapshot**: once `setup update` finishes, continue with Gather in this run.
   If it stopped (a worktree, a moved tag, a refused fetch), stop here too and show its reason: checking against a snapshot still on the old version would check the wrong thing.
-- **Marketplace**: the updated plugins load only in a new session.
+- **Marketplace**: on Claude Code, `/plugin marketplace update apache-magpie` moves the plugins
+  (a plugin it leaves behind: `claude plugin update <plugin>@apache-magpie` in a terminal),
+  and the updated plugins load only in a new session.
   Say so in one line, ask the user to restart the agent and run `/magpie-setup:upgrade` again, and stop; then phase 1 has nothing to do.

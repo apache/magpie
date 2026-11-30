@@ -472,8 +472,8 @@ Tell the user, in this order:
    the record and say nothing. On an agent with no Incubator marketplace
    (any other than those three), skip it.
 4. **How it updates** — Claude Code:
-   `/plugin marketplace update apache-magpie` then
-   `/plugin update <plugin>@apache-magpie`; Codex:
+   `/plugin marketplace update apache-magpie`, which also updates
+   the installed plugins; Codex:
    `codex plugin marketplace upgrade apache-magpie`; Antigravity: re-run
    `agy plugin install https://github.com/apache/magpie`; Pi:
    `pi update --extensions`; Goose: `goose plugin update magpie`,
