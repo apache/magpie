@@ -254,7 +254,10 @@ def test_jira_translation_pins_the_target(
         "magpie-jira-tracker --url https://issues.example.org/jira --project FOOSEC --security-level Security Team"
         in line
     )
-    assert line.endswith(" ".join(EXPECTED_LOCAL[op_name]))
+    expected = " ".join(EXPECTED_LOCAL[op_name])
+    if op_name in tracker_backends.JIRA_RESTRICTED_LISTS:
+        expected += " --restricted"
+    assert line.endswith(expected)
 
 
 @pytest.mark.parametrize("op_name", ["tracker-pending", "tracker-publish"])

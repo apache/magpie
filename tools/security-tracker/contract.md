@@ -116,7 +116,7 @@ These are the backend CLIs' subcommands — what the vetted operations above run
 | Operation | Arguments | Output | Reached from |
 |---|---|---|---|
 | `view <id>` | `--comments` | `{id, title, state, labels, assignees, milestone, author, created, updated, body, url, comments?}`; with `--comments` the status rollup is the first comment (`kind: "rollup"`), as on GitHub | `issue-view`, `issue-comments` |
-| `list` | `--state open\|closed\|all` (default `open`), `--label L` (repeatable, AND), `--search TEXT`, `--limit N` | `[{id, title, state, labels, updated, url}]` | `issue-list`, `issue-list-label`, `issue-search` |
+| `list` | `--state open\|closed\|all` (default `open`), `--label L` (repeatable, AND), `--search TEXT`, `--limit N`; on Jira every list is scoped to issues at the project's security level | `[{id, title, state, labels, updated, url}]` | `issue-list`, `issue-list-label`, `issue-search` |
 | `labels` | — | `["<label>", …]` (labels in use) | `label-list` |
 | `field-get <id> <heading>` | — | `{id, heading, value}` (`value` is `null` when the section is missing) | `body-field-get` |
 | `create` | `--title T` or `--title-file F`, `--body-file F`, `--label L` (repeatable) | `{id, url}` | `issue-create` |

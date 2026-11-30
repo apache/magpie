@@ -206,6 +206,10 @@ NOT_ON_BACKEND: dict[str, str] = {
     "board-set-status": "this backend has no project board",
 }
 
+#: Listing operations that, on Jira, are scoped to issues at the security level:
+#: the project also holds ordinary issues, which are not trackers.
+JIRA_RESTRICTED_LISTS = {"issue-list", "issue-list-label"}
+
 #: Operations that only exist for a working-copy or non-GitHub backend.
 GITHUB_NOT_APPLICABLE = {
     "tracker-doctor": "check the GitHub tracker with `gh api repos/<tracker> --jq .name` and the collaborator roster",
@@ -230,4 +234,7 @@ def translate(backend: TrackerBackend, op_name: str, params: dict[str, str]) -> 
     translate_fn = TRANSLATIONS.get(op_name)
     if translate_fn is None:  # pragma: no cover - guarded by is_tracker_op
         raise ParamError(f"{op_name!r} has no {backend.platform} translation")
-    return BackendCall(argv=[*backend.prefix(), *translate_fn(params)], op=op_name)
+    argv = translate_fn(params)
+    if backend.platform == "jira" and op_name in JIRA_RESTRICTED_LISTS:
+        argv = [*argv, "--restricted"]
+    return BackendCall(argv=[*backend.prefix(), *argv], op=op_name)
