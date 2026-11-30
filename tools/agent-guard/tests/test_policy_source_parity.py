@@ -36,18 +36,37 @@ NOTE_HEAD = "# Generated from tools/vetted-ops/src/vetted_ops/policy_source.py b
 
 POLICY = Path("tools/vetted-ops/config.toml")
 COMMITTED = Path(".apache-magpie-overrides") / POLICY
+#: Where the resolution tests put the committed policy. The secure sandbox
+#: denies every write to a vetted-ops policy path, even under a test's
+#: temporary directory, so they read a stand-in; the `real` variant puts the
+#: real path back and runs wherever that write is allowed (CI, a terminal).
+STAND_IN = Path(".policy-under-test", "config.toml")
+STAND_IN_PERSONAL = Path("policy-under-test", "config.toml")
+
+
+@pytest.fixture(params=["stand-in", "real"])
+def committed(request, monkeypatch) -> Path:
+    """The committed policy's relative path the resolver reads in this run."""
+    if request.param == "real":
+        return COMMITTED
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "tools/vetted-ops/src"))
+    from vetted_ops import config, policy_source
+
+    for module in (policy_source, config):
+        monkeypatch.setattr(module, "DEFAULT_RELATIVE_PATH", STAND_IN)
+        monkeypatch.setattr(module, "PERSONAL_RELATIVE_PATH", STAND_IN_PERSONAL)
+    return STAND_IN
 
 
 def write_policy(base: Path, upstream: str, layer: Path = COMMITTED) -> Path:
     path = base / layer
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'[repos]\nupstream = "{upstream}"\n', encoding="utf-8")
     except PermissionError:
-        # The secure-setup sandbox protects every `.apache-magpie-overrides/tools/vetted-ops`
-        # path, a temporary one included, so a commit made from inside it cannot write here.
-        # CI, outside that sandbox, runs this test in full.
-        pytest.skip("the agent sandbox protects .apache-magpie-overrides/tools/vetted-ops paths")
-    path.write_text(f'[repos]\nupstream = "{upstream}"\n', encoding="utf-8")
+        if layer == COMMITTED:
+            pytest.skip("the sandbox denies writes to a vetted-ops policy path; CI runs this variant")
+        raise
     return path
 
 
@@ -86,14 +105,14 @@ def test_each_plugin_ships_the_file_it_was_built_from(bundled: Path, source: Pat
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="vetted_ops requires pwd")
-def test_the_write_entry_point_composes_the_same_resolution(tmp_path, monkeypatch) -> None:
+def test_the_write_entry_point_composes_the_same_resolution(tmp_path, monkeypatch, committed) -> None:
     """`git_ops.load_source` — what `cli.main` and `batch.load_policy` call."""
     vetted_src = REPO_ROOT / "tools/vetted-ops/src"
     monkeypatch.syspath_prepend(str(vetted_src))
     from vetted_ops import git_ops
 
     site = tmp_path / "site"
-    policy = write_policy(site, "site/up")
+    policy = write_policy(site, "site/up", committed)
     table = write_operator(tmp_path / "home", [site], upstream="site/up")
     monkeypatch.setattr(git_ops, "approved_dir", lambda: table.parent)
     monkeypatch.setattr(git_ops, "account_home", lambda: tmp_path / "home")
@@ -102,17 +121,17 @@ def test_the_write_entry_point_composes_the_same_resolution(tmp_path, monkeypatc
     assert (str(source.policy), source.upstream) == (str(policy.resolve()), "site/up")
 
     cwd = tmp_path / "checkout"
-    write_policy(cwd, "apache/up")
+    write_policy(cwd, "apache/up", committed)
     monkeypatch.chdir(cwd)
-    committed = git_ops.load_source(None)
-    assert (str(committed.policy), committed.upstream) == (
-        str((cwd / COMMITTED).resolve()),
+    found = git_ops.load_source(None)
+    assert (str(found.policy), found.upstream) == (
+        str((cwd / committed).resolve()),
         "apache/up",
     )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="vetted_ops requires pwd")
-def test_the_dispatcher_keeps_its_order_around_the_shared_steps(tmp_path, monkeypatch) -> None:
+def test_the_dispatcher_keeps_its_order_around_the_shared_steps(tmp_path, monkeypatch, committed) -> None:
     """Approval sits between discovery and the upstream check, where it always did.
 
     An adopted policy that is both unapproved and for an upstream whose table
@@ -126,7 +145,7 @@ def test_the_dispatcher_keeps_its_order_around_the_shared_steps(tmp_path, monkey
     from vetted_ops import policy_source as shipped
 
     site = tmp_path / "site"
-    write_policy(site, "site/up")
+    write_policy(site, "site/up", committed)
     table = write_operator(tmp_path / "home", [site], upstream="other/up")
     monkeypatch.setattr(git_ops, "approved_dir", lambda: table.parent)
     monkeypatch.setattr(git_ops, "account_home", lambda: tmp_path / "home")
