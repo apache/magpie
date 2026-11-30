@@ -236,7 +236,7 @@ EXPECTED_LOCAL = {
 
 
 def test_expected_table_covers_every_translation() -> None:
-    assert set(EXPECTED_LOCAL) == set(tracker_backends.TRANSLATIONS)
+    assert set(EXPECTED_LOCAL) | tracker_backends.JIRA_ONLY == set(tracker_backends.TRANSLATIONS)
 
 
 @pytest.mark.parametrize("op_name", sorted(EXPECTED_LOCAL))
@@ -251,6 +251,20 @@ def test_local_translation(local_policy: Path, op_name: str, capsys: pytest.Capt
     assert " ".join(argv[len(prefix) + 2 :]) == " ".join(EXPECTED_LOCAL[op_name])
     if ops.OPS[op_name].body_files:
         assert "(stdin: 6 bytes)" in out
+
+
+def test_fix_version_list_on_jira(jira_policy: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, err = _dry_run(jira_policy, "issue-list-fix-version", capsys)
+    assert code == cli.EXIT_OK, err
+    assert out.splitlines()[0].endswith("list --state open --fix-version 1.2.3 --limit 1000 --restricted")
+
+
+def test_fix_version_list_refused_on_local_files(
+    local_policy: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _, err = _dry_run(local_policy, "issue-list-fix-version", capsys)
+    assert code != cli.EXIT_OK
+    assert "only available on the jira tracker" in err
 
 
 @pytest.mark.parametrize("op_name", sorted(set(EXPECTED_LOCAL) - {"tracker-pending", "tracker-publish"}))

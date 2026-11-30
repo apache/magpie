@@ -64,6 +64,7 @@ The last two columns are what vetted-ops runs on a non-GitHub tracker.
 | `gh issue list --repo <tracker> --state S` | `issue-list S` | `list --state S` |
 | `gh issue list --repo <tracker> --state S --label L` | `issue-list-label S L` | `list --state S --label L` |
 | `gh search issues "<words>" --repo <tracker>`, `gh issue list --search …` | `issue-search "<words>"` (no `:` qualifiers) | `list --state all --search "<words>"` |
+| *(Jira only)* issues in a release | `issue-list-fix-version S M` | `list --state S --fix-version M` |
 | `gh label list --repo <tracker>` | `label-list` | `labels` |
 | `gh api repos/<tracker>/issues -F title=@… -F body=@…` | `issue-create "<title>" <body>` | `create --title "<title>" --body-file -` |
 | `gh issue edit <N> --add-label L` | `issue-add-label N L` | `edit N --add-label L` |

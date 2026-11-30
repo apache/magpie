@@ -1614,6 +1614,19 @@ _register(
 
 _register(
     Op(
+        name="issue-list-fix-version",
+        params=("state", "milestone"),
+        backend="tracker-cli",
+        summary="List tracker issues in a given state that carry one configured fix version (Jira only).",
+        enums={"state": "issue_states", "milestone": "milestones"},
+        build=_not_on_github(
+            "issue-list-fix-version", "GitHub issues have one milestone; use issue-list and filter"
+        ),
+    )
+)
+
+_register(
+    Op(
         name="tracker-doctor",
         params=(),
         backend="tracker-cli",

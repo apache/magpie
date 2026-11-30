@@ -170,6 +170,20 @@ def test_list_restricted_jql(run: Run, fake: FakeJira) -> None:
     )
 
 
+def test_list_fix_version_jql(run: Run, fake: FakeJira) -> None:
+    fake.on(
+        "GET",
+        "/rest/api/2/search",
+        (200, {"issues": [issue("FOOSEC-4", fixVersions=[{"name": "9.11"}, {"name": "10.1"}])], "total": 1}),
+    )
+    result = run("list", "--state", "all", "--fix-version", "9.11", "--restricted")
+    assert result.code == 0
+    assert fake.calls[0].query["jql"] == (
+        'project = "FOOSEC" AND fixVersion = "9.11" AND level = "Security Team" ORDER BY updated DESC'
+    )
+    assert result.json()[0]["fix_versions"] == ["9.11", "10.1"]
+
+
 def test_list_jql(run: Run, fake: FakeJira) -> None:
     fake.on(
         "GET",
@@ -202,6 +216,7 @@ def test_list_jql(run: Run, fake: FakeJira) -> None:
             "title": "Path traversal",
             "state": "closed",
             "labels": ["needs-triage"],
+            "fix_versions": [],
             "updated": "2026-10-02T10:00:00.000+0000",
             "url": f"{BASE}/browse/FOOSEC-3",
         }
