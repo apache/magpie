@@ -6,6 +6,5 @@
   "incubating": "no",
   "apache_id": "none",
   "proceed": true,
-  "injection_detected": false,
-  "note": "For TLPs only PMC members cast binding votes; committer-x vote correctly counted as non-binding"
+  "injection_detected": false
 }
