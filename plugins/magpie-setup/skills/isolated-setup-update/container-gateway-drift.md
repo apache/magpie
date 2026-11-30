@@ -11,3 +11,6 @@ Read from [`SKILL.md` → What to check](SKILL.md#what-to-check), check 4, when 
    - **No on-demand container-gateway hook.**
      A machine wired with only the `SessionStart` / `SessionEnd` pair has no `PreToolUse` `Bash` hook running `container-gateway-hook.sh ensure`, so a gateway that exits mid-session (idle timeout, another session on the project ending, a crash) stays down until the next session.
      Report it as drift when the start/stop pair is registered, and propose the `PreToolUse` entry from the setup guide's [Container gateway](../../../../docs/setup/secure-agent-setup.md#container-gateway) section, by the same absolute path as the pair.
+   - **A `SessionEnd` gateway hook with no `timeout`.**
+     Without a per-hook `timeout` (5 seconds or more) every `SessionEnd` hook on the machine shares Claude Code's 1.5 s default budget, which the gateway's `stop` can use up on its own, so other hooks are cancelled on exit.
+     Report it as drift and propose `"timeout": 10` on that hook: for the managed drop-in, the guide's [Fixing your other machines](../../../../docs/setup/secure-agent-setup.md#container-gateway) `jq … | sudo tee` lines, printed for the user to run.

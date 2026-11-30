@@ -36,6 +36,7 @@ The run started from the session-start notice, so the version has already moved;
     "interval_days": 7,
     "due": false,
     "attention": false
-  }
+  },
+  "gateway_sessionend": null
 }
 ```

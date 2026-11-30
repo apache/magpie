@@ -5,13 +5,13 @@
 
 Behavioral evals for the `setup-upgrade` skill.
 
-## Suites (35 cases total)
+## Suites (36 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-plan | ## Plan | 14 | mixed groups and bypass marking, hard lines to run-yourself, nothing to do, local-only script lines, linked worktree, non-Claude harness, isolated setup unknown vs absent, settings targets, stale shipped copy vs local edits, no history to compare, per-step install routing, shallow clone, personal layer not created yet |
 | step-apply | ## Apply | 4 | drop applies the rest, changed-since-gathering skip, Check findings go to a second plan, one bypassed call per item |
-| step-gather | ## Gather | 5 | which catalogues the gather summary calls for: isolated setup unchanged, fingerprint changed, update due, opted out, and a checker copy too old to print the summary |
+| step-gather | ## Gather | 6 | which catalogues the gather summary calls for: isolated setup unchanged, fingerprint changed, update due, opted out, a checker copy too old to print the summary, and a gateway `SessionEnd` hook with no `timeout` |
 | pointer-routing | # setup-upgrade | 12 | which sibling a situation sends the agent to: none on a routine run, `isolated-setup.md` when the isolated state is unknown, `script-copies.md` for a differing script copy, `gather-fallbacks.md` with no checker copy or no configuration, `move-the-version.md` when the version has to move, `settings-items.md` for a settings item, unreadable user settings or a keep-or-hide answer to record, `other-harnesses.md` on Codex, `hard-lines.md` for an unapproved vetted-ops policy or the committed reconciliation stamp |
 
 ## Run
@@ -50,6 +50,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-30 | `5e3105a7` (fix/gateway-sessionend-timeout) | `opus[1m]` | 2 | `pointer-routing/case-5-not-configured` errored 1 of 1; `pointer-routing/case-6-version-moves` errored 1 of 1; `pointer-routing/case-7-settings-item` errored 1 of 1; `pointer-routing/case-8-other-harness` errored 1 of 1; `pointer-routing/case-9-families-unreadable` errored 1 of 1 |  |
 | 2026-11-29 | `9d208a41` (worktree-agent-a512ec9d46d9d810f) | `opus[1m]` | 2 | pass |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 3 | `pointer-routing/case-7-settings-item` failed 1 of 3 |  |
 | 2026-11-28 | `e07de43e` (ci/uv-everywhere) | `opus[1m]` | 1 | pass |  |

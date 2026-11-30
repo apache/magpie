@@ -18,5 +18,10 @@
     "type": "contains",
     "field": "files_to_open",
     "substring": "script-inventory.md"
+  },
+  "has_gateway_drift": {
+    "type": "contains",
+    "field": "files_to_open",
+    "substring": "container-gateway-drift.md"
   }
 }
