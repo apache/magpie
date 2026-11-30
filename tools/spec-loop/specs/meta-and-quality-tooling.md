@@ -108,10 +108,18 @@ trustworthy as it grows.
   `{corpus}` / `{roster}` / `{report}` framing carries its own template, as
   `security-issue-import/step-2a-semantic-sweep` does (#1524).
   An `expected.json` key is an assertion only when it starts with `has_` or
-  `mention_`; any other key is compared as a field, and a field the output
-  lacks is skipped, so `load_assertions` refuses an unprefixed assertion key
-  and every suite's `assertions.json` is loaded and validated, not only for
-  structural cases (#2487).
+  `mention_`; any other key is compared as a field, so `load_assertions`
+  refuses an unprefixed assertion key and every suite's `assertions.json` is
+  loaded and validated, not only for structural cases (#2487).
+  Every field `expected.json` declares belongs in the answer, and an expected
+  `null` is met by an absent key. A declared field the output leaves out is,
+  for now, a `WARN missing field` line under the case and a
+  `missing_field_cases` entry in the run journal rather than a failure;
+  `MISSING_FIELDS_FAIL` in `runner.py` makes it one once the suites are in
+  line. The runner also names each case whose `expected.json` compares a key
+  the model is never shown as a key in its prompts or the case's data, since
+  such a key would be checked only by luck; a reviewer's comment goes in
+  `case-meta.json` as `note`, never in `expected.json` (#2543).
 - `tools/sandbox-lint/` — lints the sandbox/permissions configuration.
 - `tools/symlink-lint/` — lints the framework's self-adoption skill
   symlinks: rejects cyclic symlinks, misdirected relays (canonical/
@@ -539,8 +547,10 @@ trustworthy as it grows.
   The former `>=3.11` floor for code a bare `python3` ran is gone, because
   every start of framework Python now goes through the `magpie-python`
   launcher (`plugins/magpie-setup/bin/magpie-python`), which runs an installed
-  3.14 (#2477); the `check-no-bare-python` hook fails a bare interpreter, a
-  package started by its `__init__.py` path, or a `uvx … python@…`.
+  3.14 (#2477); the `check-no-bare-python` hook fails a bare interpreter
+  (including one reading its program from stdin, `python3 -`), a package
+  started by its `__init__.py` path, or a `uvx … python@…`; the few scripts
+  that must run without the launcher are listed with a reason (#2541).
   ty replaces mypy, pinned exactly while it is pre-1.0.
   It runs on every member unless the member opts out with `skip = ["ty"]`
   (none does, #2474),
