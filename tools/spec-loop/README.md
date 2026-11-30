@@ -147,8 +147,11 @@ See the SECURITY notes in [`loop.sh`](loop.sh).
 
 The Claude profile never passes `--dangerously-skip-permissions`:
 the secure setup sets `permissions.disableBypassPermissionsMode` to `"disable"`, which makes the flag fail.
-It runs with `--permission-mode acceptEdits` and pre-approves, by name, the git and `uv run` commands the loop branches, commits and validates with
-(`SPEC_LOOP_CLAUDE_ALLOWED_TOOLS` in [`lib.sh`](lib.sh)).
+It runs with `--permission-mode acceptEdits` and pre-approves, by name, the git commands the loop branches and commits with,
+plus exact `uv run --project tools/<x> …` prefixes for the spec validators and each tool project's pytest
+(`spec_loop_claude_allowed_tools` in [`lib.sh`](lib.sh)).
+There is no bare `uv run` entry and no wildcard before the trailing `:*`, so `uv run bash …` or an interpreter started through `uv run` is denied.
+pytest and the validators still run checkout code the agent edits, so this narrows the command surface without making it a code-execution boundary.
 Headless `claude -p` denies every other call that needs approval, and the `.claude/settings.json` deny and ask rules keep applying;
 as defence in depth, the loop also hard-denies `git push` and `gh` via `--disallowedTools`.
 Other profiles still run in their harness's unattended mode, so the loop

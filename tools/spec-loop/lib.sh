@@ -82,6 +82,9 @@ SPEC_LOOP_UPDATE_PATHSPEC=(
 # The loop branches, stages, commits and reads history with git, and runs the
 # validation commands in tools/spec-loop/AGENTS.md through uv. `git push` and
 # `gh` stay hard-denied by --disallowedTools; anything else is denied headless.
+# The uv entries are exact prefixes (spec_loop_claude_allowed_tools): a `*`
+# anywhere but the end also matches spliced-in words, so `uv run --project
+# tools/* …` would approve `uv run --project tools/x python -c …` too.
 SPEC_LOOP_CLAUDE_ALLOWED_TOOLS=(
     "Bash(git checkout:*)"
     "Bash(git switch:*)"
@@ -93,10 +96,48 @@ SPEC_LOOP_CLAUDE_ALLOWED_TOOLS=(
     "Bash(git show:*)"
     "Bash(git ls-tree:*)"
     "Bash(git rev-parse:*)"
-    "Bash(uv run:*)"
     "Bash(ls:*)"
     "Bash(date:*)"
 )
+
+# Validator entry points the specs' Validation blocks run, as `<project> <cmd>`.
+SPEC_LOOP_CLAUDE_VALIDATORS=(
+    "tools/skill-and-tool-validator skill-and-tool-validate"
+    "tools/spec-validator spec-validate"
+    "tools/skill-evals skill-eval"
+    "tools/sandbox-lint sandbox-lint"
+    "tools/symlink-lint symlink-lint"
+    "tools/vendor-neutrality-score vendor-neutrality-score"
+)
+
+# Print the full --allowedTools list for a checkout: the fixed entries, each
+# validator with and without `--group dev`, and the three pytest spellings for
+# every Python project under tools/. Every uv entry is a literal prefix with no
+# inner wildcard. pytest and the validators still run checkout code the agent
+# edits, so this narrows the command surface; the OS sandbox stays the boundary.
+spec_loop_claude_allowed_tools() {
+    local root=$1 entry project cmd pyproject
+    printf '%s\n' "${SPEC_LOOP_CLAUDE_ALLOWED_TOOLS[@]}"
+    for entry in "${SPEC_LOOP_CLAUDE_VALIDATORS[@]}"; do
+        project=${entry%% *}
+        cmd=${entry#* }
+        printf 'Bash(uv run --project %s %s:*)\n' "$project" "$cmd"
+        printf 'Bash(uv run --project %s --group dev %s:*)\n' "$project" "$cmd"
+    done
+    # find runs from the root so the hidden-directory filter sees only the
+    # path under tools/, not a checkout that itself sits under a dot directory.
+    while IFS= read -r pyproject; do
+        project=${pyproject%/pyproject.toml}
+        case "$project" in
+            *[!A-Za-z0-9/_.-]*) continue ;;
+        esac
+        printf 'Bash(uv run --project %s --group dev pytest:*)\n' "$project"
+        printf 'Bash(uv run --project %s pytest:*)\n' "$project"
+        printf 'Bash(uv run --project %s python -m pytest:*)\n' "$project"
+    done < <(cd "$root" 2>/dev/null && find tools -maxdepth 3 -name pyproject.toml \
+                 -not -path '*/.*' -not -path '*/tests/*' -not -path '*/fixtures/*' \
+                 -not -path '*/node_modules/*' 2>/dev/null | LC_ALL=C sort)
+}
 
 spec_loop_update_pathspec() {
     printf '%s\n' "${SPEC_LOOP_UPDATE_PATHSPEC[@]}"
@@ -451,9 +492,13 @@ spec_loop_launch_agent() {
         # edits are accepted by mode and the Bash commands the loop needs
         # (branching, committing, the AGENTS.md validation commands) are
         # pre-approved by name. The project's deny/ask rules still apply.
+        local claude_allowed_tools=() tool
+        while IFS= read -r tool; do
+            claude_allowed_tools+=("$tool")
+        done < <(spec_loop_claude_allowed_tools "$root")
         "$agent" -p \
             --permission-mode acceptEdits \
-            --allowedTools "${SPEC_LOOP_CLAUDE_ALLOWED_TOOLS[@]}" \
+            --allowedTools "${claude_allowed_tools[@]}" \
             --disallowedTools "Bash(git push:*)" "Bash(gh:*)" \
             --output-format="$output_format" \
             ${verbose_args[@]+"${verbose_args[@]}"} \

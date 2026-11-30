@@ -129,8 +129,10 @@ The loop has to edit, validate and commit unattended anyway.
 
 **Claude: no bypass mode.** The Claude profile never passes `--dangerously-skip-permissions`;
 the secure setup sets `permissions.disableBypassPermissionsMode` to `"disable"`, so the flag would fail.
-It runs with `--permission-mode acceptEdits` and a named `--allowedTools` list of the git and `uv run` commands the loop needs
-(`SPEC_LOOP_CLAUDE_ALLOWED_TOOLS` in [`tools/spec-loop/lib.sh`](../tools/spec-loop/lib.sh)).
+It runs with `--permission-mode acceptEdits` and a named `--allowedTools` list: the git commands the loop needs,
+and exact `uv run --project tools/<x> …` prefixes for the spec validators and each tool project's pytest, never a bare `uv run`
+(`spec_loop_claude_allowed_tools` in [`tools/spec-loop/lib.sh`](../tools/spec-loop/lib.sh)).
+pytest and the validators still run code the agent edits, so the OS sandbox below remains the code-execution boundary.
 Everything else that needs approval is denied, and Layers 2–3 below stay in force.
 
 **Other harnesses: an unattended flag.** The other profiles still need their harness's unattended flag,

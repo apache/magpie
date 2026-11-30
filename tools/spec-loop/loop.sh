@@ -602,9 +602,10 @@ while true; do
     # Run one iteration with a fresh context.
     #   -p                              headless / non-interactive
     #   --permission-mode acceptEdits   let the agent edit unattended
-    #   --allowedTools …                pre-approve the git and `uv run`
-    #                                   commands it validates and commits
-    #                                   with; headless denies the rest
+    #   --allowedTools …                pre-approve git and exact
+    #                                   `uv run --project tools/<x> …`
+    #                                   validator/pytest prefixes (never a
+    #                                   bare `uv run`); headless denies the rest
     #                                   (see the SECURITY header above).
     #   --disallowedTools …             defense-in-depth: hard-deny push and
     #                                   gh even if an allow rule matches.
