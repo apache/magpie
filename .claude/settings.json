@@ -261,7 +261,8 @@
       "Bash(gh project item-edit *)",
       "Bash(gh project item-archive *)",
       "Bash(gh codespace *)"
-    ]
+    ],
+    "disableBypassPermissionsMode": "disable"
   },
   "extraKnownMarketplaces": {
     "apache-magpie": {
