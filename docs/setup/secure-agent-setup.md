@@ -126,6 +126,7 @@ spots are — lives in the companion document
 [`secure-agent-internals.md`](secure-agent-internals.md). It is
 optional reading for adopters; required reading for anyone
 modifying the setup or debugging an unexpected denial.
+How the setup compares with other ways to isolate an agent, what it does not cover, and how to combine it with a sandbox around the whole agent is in [`agent-isolation-approaches.md`](agent-isolation-approaches.md).
 
 The framework's tracker repo and `<security-list>` thread content are
 **pre-disclosure CVE material**. A default agent session with
