@@ -339,6 +339,27 @@ def _read_or_none(path: Path) -> str | None:
     return path.read_text(encoding="utf-8") if path.exists() else None
 
 
+def _in_git_dir(root: Path, target: Path) -> bool:
+    """Whether ``target`` (resolved, inside ``root``) lies in the clone's ``.git``.
+
+    ``resolve()`` keeps the spelling the link used, so on a case-insensitive
+    filesystem ``.GIT/config`` names the real ``.git/config``. Names are compared
+    case-folded, and each ancestor is also matched by file identity against
+    ``root / ".git"``, which catches any other alias of that directory.
+    """
+    rel = target.relative_to(root)
+    if any(part.casefold() == ".git" for part in rel.parts):
+        return True
+    git_dir = root / ".git"
+    if not git_dir.exists():
+        return False
+    return any(
+        parent.exists() and os.path.samefile(parent, git_dir)
+        for parent in target.parents
+        if parent.is_relative_to(root)
+    )
+
+
 def _clone_doc(clone: Path, name: str) -> tuple[Path, str]:
     """Resolve ``clone / name`` to the file to read and rewrite, and its repo path.
 
@@ -353,7 +374,7 @@ def _clone_doc(clone: Path, name: str) -> tuple[Path, str]:
     if path.is_symlink():
         root = clone.resolve()
         target = path.resolve()
-        if not target.is_relative_to(root) or ".git" in target.relative_to(root).parts:
+        if not target.is_relative_to(root) or _in_git_dir(root, target):
             raise SystemExit(
                 f"{name} in the clone links outside the repository or into .git; add the section by hand instead."
             )
@@ -455,7 +476,7 @@ def cmd_open(args: argparse.Namespace) -> int:
             encoding="utf-8",
         )
 
-        _run(["git", "add", *files], cwd=str(clone))
+        _run(["git", "add", "--", *files], cwd=str(clone))
         _run(["git", "--no-pager", "diff", "--cached"], cwd=str(clone))
         if args.dry_run:
             print(f"\n[dry-run] would commit + push {branch} to {fork_owner} and open a PR on {args.repo}")

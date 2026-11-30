@@ -609,7 +609,8 @@ class CmdOpenSafetyTest(unittest.TestCase):
 
         ``plant`` is ``"outside"`` (a symlink to a file outside the clone),
         ``"inrepo"`` (a symlink to ``.github/<doc>`` inside it), ``"gitdir"``
-        (a symlink to ``.git/config``) or ``"dir"``.
+        (a symlink to ``.git/config``), ``"gitdir-upper"`` (the same link spelled
+        ``.GIT/config``) or ``"dir"``.
         Returns the outside file and the clone.
         """
         outside = Path(tmp) / "outside.txt"
@@ -624,10 +625,11 @@ class CmdOpenSafetyTest(unittest.TestCase):
             if len(cmd) >= 2 and cmd[0] == "git" and cmd[1] == "clone":
                 if plant == "outside":
                     (clone / doc).symlink_to(outside)
-                elif plant == "gitdir":
+                elif plant in ("gitdir", "gitdir-upper"):
                     (clone / ".git").mkdir()
                     (clone / ".git" / "config").write_text("[core]\n", encoding="utf-8")
-                    (clone / doc).symlink_to(Path(".git") / "config")
+                    spelling = ".git" if plant == "gitdir" else ".GIT"
+                    (clone / doc).symlink_to(Path(spelling) / "config")
                 elif plant == "inrepo":
                     (clone / ".github").mkdir()
                     (clone / ".github" / doc).write_text("# Existing\n", encoding="utf-8")
@@ -673,17 +675,21 @@ class CmdOpenSafetyTest(unittest.TestCase):
 
     def test_refuses_doc_linking_into_git_dir(self) -> None:
         for doc in ("SECURITY.md", "AGENTS.md"):
-            with self.subTest(doc=doc), tempfile.TemporaryDirectory() as tmp:
-                self.commands.clear()
-                with self.assertRaises(SystemExit) as ctx:
-                    try:
-                        self._open_with_planted_doc(tmp, doc, "gitdir")
-                    except NotImplementedError, OSError:
-                        self.skipTest("symlinks are not supported here")
-                self.assertIn("into .git", str(ctx.exception))
-                config = Path(tmp) / "work" / "widget" / ".git" / "config"
-                self.assertEqual(config.read_text(encoding="utf-8"), "[core]\n")
-                self.assertFalse(any("add" in cmd for cmd in self.commands))
+            for plant in ("gitdir", "gitdir-upper"):
+                self._check_git_dir_refused(doc, plant)
+
+    def _check_git_dir_refused(self, doc: str, plant: str) -> None:
+        with self.subTest(doc=doc, plant=plant), tempfile.TemporaryDirectory() as tmp:
+            self.commands.clear()
+            with self.assertRaises(SystemExit) as ctx:
+                try:
+                    self._open_with_planted_doc(tmp, doc, plant)
+                except NotImplementedError, OSError:
+                    self.skipTest("symlinks are not supported here")
+            self.assertIn("into .git", str(ctx.exception))
+            config = Path(tmp) / "work" / "widget" / ".git" / "config"
+            self.assertEqual(config.read_text(encoding="utf-8"), "[core]\n")
+            self.assertFalse(any("add" in cmd for cmd in self.commands))
 
     def test_follows_doc_linking_inside_the_clone(self) -> None:
         for doc in ("SECURITY.md", "AGENTS.md"):
@@ -700,6 +706,7 @@ class CmdOpenSafetyTest(unittest.TestCase):
                 add_calls = [cmd for cmd in self.commands if "add" in cmd]
                 self.assertTrue(add_calls)
                 self.assertIn(f".github/{doc}", add_calls[0])
+                self.assertLess(add_calls[0].index("--"), add_calls[0].index(f".github/{doc}"))
                 self.assertNotIn(doc, add_calls[0])
 
     def test_refuses_doc_that_is_a_directory(self) -> None:
