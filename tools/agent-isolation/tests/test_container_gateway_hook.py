@@ -34,8 +34,26 @@ PYTHON = os.path.realpath(sys.executable)  # a venv under the checkout would its
 SANDBOX_SCRATCH = ("/tmp/claude", "/private/tmp/claude")
 
 
+def _seed_pid_file(cwd: Path, env_extra: dict[str, str] | None) -> None:
+    """A pid file where `stop` looks, so it goes on to the checks a test is about.
+
+    `stop` leaves before every check when no pid file says a gateway may be
+    running; the root is worked out as the hook does, from CLAUDE_PROJECT_DIR
+    when set, else the cwd, through git's toplevel.
+    """
+    project = Path((env_extra or {}).get("CLAUDE_PROJECT_DIR") or cwd)
+    top = subprocess.run(["git", "-C", str(project), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True, check=False).stdout.strip()
+    run_dir = Path(top or project).resolve() / ".apache-magpie-local" / "run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "container-gateway.pid").write_text("12345\n")
+
+
 def run(action: str, cwd: Path, env_extra: dict[str, str] | None = None, home: Path | None = None,
-        dry_run: bool = True, payload: str | None = None, trace: bool = False) -> subprocess.CompletedProcess[str]:
+        dry_run: bool = True, payload: str | None = None, trace: bool = False,
+        gateway_running: bool = True) -> subprocess.CompletedProcess[str]:
+    if action == "stop" and gateway_running:
+        _seed_pid_file(cwd, env_extra)
     # The harness under test sets CLAUDE_PROJECT_DIR on hooks; never inherit the one running these tests.
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_TMPDIR", "CLAUDE_PROJECT_DIR")}
     if dry_run:
@@ -113,10 +131,48 @@ def test_start_runs_the_pinned_interpreter_isolated(tmp_path: Path) -> None:
     assert done.stdout.strip() == f"{PYTHON} -I -S {lay.src} container_gateway serve --project={lay.project} --daemon"
 
 
+def _pid_file(where: Path) -> Path:
+    where.mkdir(parents=True, exist_ok=True)
+    pid = where / "container-gateway.pid"
+    pid.write_text("12345\n")
+    return pid
+
+
 def test_stop_command(tmp_path: Path) -> None:
     lay = Layout(tmp_path)
-    done = run("stop", lay.project, home=lay.home)
+    _pid_file(lay.project / ".apache-magpie-local" / "run")
+    done = run("stop", lay.project, home=lay.home, gateway_running=False)
     assert done.stdout.strip() == f"{PYTHON} -I -S {lay.src} container_gateway stop --project={lay.project}"
+
+
+def test_stop_without_a_pid_file_leaves_at_once(tmp_path: Path) -> None:
+    """No gateway to stop: none of the slow checks run, so the shared SessionEnd budget is left to other hooks."""
+    lay = Layout(tmp_path)
+    done = run("stop", lay.project, home=lay.home, gateway_running=False)
+    assert done.returncode == 0 and done.stdout == "" and done.stderr == ""
+
+
+def test_stop_finds_a_pid_file_in_the_git_directory(tmp_path: Path) -> None:
+    """Not adopted: the gateway serves from <git-common-dir>/apache-magpie/run/<worktree-id>."""
+    lay = Layout(tmp_path)
+    _pid_file(lay.project / ".git" / "apache-magpie" / "run" / "0123abcd")
+    done = run("stop", lay.project, home=lay.home, gateway_running=False)
+    assert done.stdout.strip().endswith(f"container_gateway stop --project={lay.project}")
+
+
+def test_a_symlinked_pid_file_takes_the_full_path(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    run_dir = lay.project / ".apache-magpie-local" / "run"
+    run_dir.mkdir(parents=True)
+    (run_dir / "container-gateway.pid").symlink_to(lay.base / "nowhere")
+    done = run("stop", lay.project, home=lay.home, gateway_running=False)
+    assert done.stdout.strip().endswith(f"container_gateway stop --project={lay.project}")
+
+
+def test_start_does_not_need_a_pid_file(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    done = run("start", lay.project, home=lay.home)
+    assert done.stdout.strip().endswith(f"container_gateway serve --project={lay.project} --daemon")
 
 
 def test_env_override_is_preferred_and_args_appended(tmp_path: Path) -> None:

@@ -3336,6 +3336,7 @@ Three events, one script:
 
 - `SessionStart` → `start` brings the gateway up with the session.
 - `SessionEnd` → `stop` ends it.
+  With no gateway running for the project (no `container-gateway.pid` in its run directory), it leaves within a few tens of milliseconds, before any of its other checks: every `SessionEnd` hook on the machine shares Claude Code's short budget.
   Its `"timeout": 10` matters: Claude Code gives all `SessionEnd` hooks one shared budget, 1.5 s unless a settings file sets a longer per-hook `timeout` (up to 60 s; a plugin's own hook timeouts do not count).
   `stop` vets its interpreter before stopping anything, which can take most of 1.5 s, and every `SessionEnd` hook still running when the budget runs out is cancelled, yours and other plugins' alike.
 - `PreToolUse` on `Bash` → `ensure` starts it again before a `docker` or `podman` command when it is gone mid-session.
