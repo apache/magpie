@@ -21,6 +21,6 @@ Deliver the reasoning **first**, so the description already explains the close w
    uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label <N> "closed because of multiple quality violations"
    ```
 
-   A missing label is a one-line warning, not a failure; a label the policy's `[values] upstream_labels` does not list exits `5`; report the refusal and carry on with the close.
+   A missing label is a one-line warning, not a failure; a label the policy's `[values] upstream_labels` does not list exits `5` — group it into the run's [unlisted-value ask](../unlisted-value-ask.md) and carry on with the close.
 
 When `details.strip_ready_label` is set and the PR is being closed, remove the ready label after the note as in [`draft.md`](draft.md) step 1.
