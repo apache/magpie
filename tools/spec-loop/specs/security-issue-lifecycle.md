@@ -69,7 +69,14 @@ publication, with a human gate and an audit-log entry at every step.
   third-party disclosure platform) by applying preamble-detect,
   credit-extract, and routing rules declared in
   `tools/forwarder-relay/`; never mutates tracker state on its own.
-- **Local security triage queue pane (additive, Claude Code):** `plugins/magpie-security/hooks/security-triage-queue-pane.ts` provides a local-only `/magpie-security-queue` command (`$.fs.read` + `$.ui.open`) and interactive `Pane` UI with `[Sync]`, `[Allocate CVE]`, and `[Triage]` launcher buttons that stage commands to `.magpie-security-triage-action.json` under strict workspace confinement (Part 1; skill-side emission of `.magpie-security-triage-queue.json` is deferred to Part 2). On other harnesses or when the mod is absent, security triage skills continue normally.
+- **Local security triage queue pane (additive, Claude Code):** `plugins/magpie-security/hooks/security-triage-queue-pane.ts` provides a local-only `/magpie-security-queue` command (`$.fs.read` + `$.ui.open`) and interactive `Pane` UI with `[Sync]`, `[Allocate CVE]`, and `[Triage]` launcher buttons that stage commands to `.magpie-security-triage-action.json` under strict workspace confinement (Part 1; skill-side emission of `.magpie-security-triage-queue.json` is deferred to Part 2). On other harnesses or when the mod is absent, security triage skills continue normally. When writing the action file is refused or fails, the pane shows a warning instead of its "Staged" footer, so it never claims a command was staged (#2398).
+- The agent rules for tracker work (other ASF projects' issues never named,
+  Privacy-LLM routing, reporter-supplied scores informational only, CVE
+  references never pointing at non-public threads) live in
+  `docs/security/agent-rules.md`; the repository `AGENTS.md` keeps the
+  external-content and confidentiality rules always loaded and points at
+  that file before triage, import, sync, fix, proposing tracker field
+  values, building a record or editing a security skill (#2433).
 - Skill files live at `plugins/magpie-security/skills/<alias>/SKILL.md`
   (alias drops the `security-` prefix, e.g. `issue-import`), reached
   from `skills/security-<name>` symlinks.
@@ -91,6 +98,37 @@ publication, with a human gate and an audit-log entry at every step.
   each (#1499).
   Moved headings keep a one-line pointer in `SKILL.md` so anchors still
   resolve, and eval `step-config.json` files point at the sibling.
+  The token-budget passes (#2459, #2465, #2466, #2470–#2472, #2480,
+  #2482, #2484, #2506, #2518, #2520) went further, without changing what a
+  run does: text a routine run never needs moves verbatim into a sibling
+  read only on the path that needs it, behind a pointer that names the
+  trigger, and text restating a linked tool or sibling is dropped.
+  `security-issue-sync` reads `cve-regen-push.md` (Steps 5–5c) and
+  `advisory-closeout-apply.md` from `apply-and-push.md`;
+  `reporter-drafts.md`, `disclosure-escalation.md`,
+  `milestone-create-close.md` and `advisory-url-capture.md` from the
+  Step 2b lookup; and `multi-pr-fetch.md` (several fix PRs) and
+  `credit-policies.md` (an extracted credit) from Step 1.
+  `security-issue-import` reads `forwarder-prescreen.md` only when
+  `forwarders.enabled` is set, `apply-batched.md` only for a batched
+  apply, `apply-non-import.md` for non-import and rejection dispositions,
+  and `negative-drafts.md` before proposing a negative-response draft.
+  `security-issue-import-from-scan` reads `email-scan.md`,
+  `vetted-reads.md` and `batched-apply.md` only when a scanner email, a
+  vetted read or a batched apply is in play.
+  The same pattern gives `cve-allocate` `handoff.md`, `relay.md` and
+  `no-secure-setup.md`; `issue-fix` `prerequisites.md` and
+  `pr-open-fallback.md` (its Step 9 publication backstop now sits in
+  `implementation-plan.md` §5c, which Step 5 always reads);
+  `issue-triage` `inputs.md` and `non-github-queue.md`;
+  `issue-deduplicate` `without-secure-setup.md`; `issue-import-from-md`
+  `credited-handle.md`; `issue-import-from-pr` `duplicate-hit.md`,
+  `scope-outcomes.md` and `reporter-credit-rationale.md`; and
+  `issue-import-via-forwarder` `standalone.md`, `bot-credit.md`,
+  `credit-null.md` and `collaborator-warning.md`.
+  Every lifecycle skill has a `pointer-routing` eval suite whose cases
+  check that a run reads the sibling it needs (sync adds `-skill`,
+  `-gather` and `-apply` suites, import `-propose` and `-apply`).
 - `tools/security-management` (stdlib, runs nothing) holds the
   deterministic rules of the security skills, one CLI family per skill
   over a shared library (`body`, `rollup`, `refs`, `titles`, `grammar`,
@@ -258,6 +296,12 @@ publication, with a human gate and an audit-log entry at every step.
   The conditional Step 1 sub-steps live in `cve-record-comments.md` (1e),
   `closed-tracker-check.md` (1g) and `release-vote-detection.md` (1h), read
   when `gather.md` says so.
+  Step 1a reads the tracker body through `issue-sync issue-body` on the
+  vetted `issue-view --save` copy (#2496): it returns the body without the
+  embedded CVE JSON block, every other byte kept, using the generator's own
+  span logic, because only the regeneration step reads that block (from the
+  saved issue); malformed markers keep the body whole and return a `note`
+  that blocks the regeneration step.
   The Step 1 observations
   that are arithmetic are code too: the disclosure-window flags, reporter
   staleness, the closed-`announced` cve.org move with the security-pages
@@ -339,6 +383,9 @@ publication, with a human gate and an audit-log entry at every step.
   so `<framework>` on a marketplace install is
   `~/.cache/apache-magpie/framework/current` and every
   `uv run --project <framework>/tools/<tool>` works unchanged.
+  Sessions that start together share those links: a "File exists" from a
+  concurrent `ln -sfn` counts as success when the link already names the
+  wanted target, and the hook retries a few times before failing (#2494).
   Setup installs it with `magpie-security`; pre-flight and upgrade name it
   when missing.
 
@@ -477,6 +524,14 @@ publication, with a human gate and an audit-log entry at every step.
   A command aimed at `tracker_repo` by an explicit `--repo` is exempt;
   one aimed at `upstream_repo` or run in an upstream working tree is
   scanned, and unrelated repositories pass unchecked.
+  On a command provably aimed at the framework repository itself,
+  `apache/magpie` (an explicit `--repo`, or a trusted checkout whose remote
+  is the upstream; never the text), the exact names in
+  `publication.FRAMEWORK_IDENTIFIERS` (security-family skills, tools,
+  vetted operations and files such as `generate-cve-json` or
+  `github-advisory.md`) are cut out before the scan (#2134, #2143); a CVE
+  id and security-fix framing are still matched on the text as written,
+  and on every other repository the names block as before.
   `MAGPIE_ALLOW_EMBARGO_TERMS=1` is the maintainer's escape hatch after
   disclosure, and the block message does not tell the agent how to
   bypass it.
@@ -526,6 +581,8 @@ publication, with a human gate and an audit-log entry at every step.
   `security-issue-triage` posts each confirmed proposal, and `security-issue-import` its rejections-ledger
   record, with `vetted-op --caller <skill> issue-comment <N> <file>`, the body written to the vetted-ops
   workspace; never raw `gh issue comment` or `gh api …/comments`, which the agent guard blocks.
+  That workspace is the policy's own `workspace`, which `vetted-op-read policy` prints, not a fixed
+  path, and the scrub mod's block message names it the same way (#2396).
   The import adds a new tracker to the board with `board-item`, then `board-add-item` only when it is not
   already there, and `board-set-status … "Needs triage"`.
   A refusal naming the caller means the policy lacks that grant: the skill names the grant to add and never
@@ -538,6 +595,40 @@ publication, with a human gate and an audit-log entry at every step.
   a second backstop behind 5c; a PR against another base (a backport branch) or a project with no `[git]`
   values configured opens with `gh pr create --web` instead
   ([vetted command surface](vetted-command-surface.md)).
+- **A value the policy does not list stops one write, not the run (#2428, #2491).**
+  The skills that make vetted tracker or upstream writes (`security-issue-import`, `-from-md`,
+  `-from-pr`, `security-issue-sync`, `security-issue-fix`, `security-cve-allocate`,
+  `security-submit-to-oss-scan`) carry the generated `unlisted-value-ask.md` block:
+  on exit `5` (a well-formed label, milestone, assignee or other value missing from `[values]`) the skill
+  reads the JSON lines on stderr, says where the value came from (external content is never on its own a
+  reason to widen the policy), checks it exists with the matching `vetted-op-read` list read
+  (`label-list`, `upstream-label-list`, `milestone-list`, `collaborators`), and asks once per run, for all
+  refused values, whether to add each to the policy or skip it.
+  Adding means a minimal policy diff the user applies and re-approves themselves, then a retry of only the
+  refused write; the skill never edits the policy, retries with another value or borrows another caller.
+- **Fix tracker updates run through granted vetted operations (#2416).**
+  Under the secure setup, `security-issue-fix` Step 10 (`tracker-update.md`) sets the assignee, milestone
+  and labels with `--caller security-issue-fix` operations (`issue-add-assignee`, `milestone-list`,
+  `milestone-create`, `issue-set-milestone`, `label-list`, `issue-add-label`, `issue-remove-label`),
+  each confirmed and each value taken from the policy's `[values]`; label changes are one call per label.
+  Setting a closed milestone and creating a label have no vetted operation, so the user runs those
+  commands; without the secure setup the plain `gh` commands do the same steps.
+- **The governance list sees reporter replies in Bcc when there is no security list (#2409).**
+  `shared.recipients` resolves the security CC and Bcc for the reporter drafts of
+  `security-issue-import`, `security-issue-sync`, `security-cve-allocate` and `security-issue-invalidate`:
+  when `security_list` is unconfigured or is the foundation address, and `security_inbox.bcc_private_list`
+  resolves true (the ASF manifest sets it, `independent` does not), the project's `private_list` goes in
+  Bcc so the governance body sees what reporters are told.
+  The private list is dropped from To and Cc, and a `security_list` naming it counts as no dedicated list
+  (the CC falls back to the foundation address, with a warning, while list reads still use it).
+- **Reporter drafts thread by `Message-ID` when there is no Gmail thread (#2408).**
+  A report seen only in the PonyMail archive has no Gmail `threadId`; the tracker's mailing-thread field
+  keeps its ``Root Message-ID:`` line, and `shared.drafting` then anchors an `oauth_curl` draft by
+  `in_reply_to` and `references` set to that root (never a Gmail API message id), which the
+  `gmail-plaintext` server accepts without a `thread_id`; with neither, the plan reports why the draft
+  cannot attach.
+  The server now returns a tool's failure text (a Gmail API error, a rejected `Message-ID`) to the
+  caller instead of a bare crash.
 - **Import dedup searches follow a provisional class.**
   `security-issue-import` Steps 2a and 2c skip their searches for a
   candidate whose provisional class, read from the root message, is
@@ -629,6 +720,21 @@ publication, with a human gate and an audit-log entry at every step.
   patterns, a strict subset of the sub-skill's own *not a relay* outcome;
   a message matching only one is not a relay and is shown to the user,
   and relay-derived credit stays a proposal until a human confirms it.
+  The ASF default adapter recognises the current relay shape (#2401): a
+  sender at `apache.org` itself (never a `<project>.apache.org` list) and
+  a preamble whose greeting may name the project (*"Dear <Project> PMC,
+  The following security vulnerability report …"*, the older wording
+  still matching).
+  An adapter may also set a list-rewrite path for a project list that
+  rewrites every poster's `From:` to its own address
+  (`list_sender_pattern`, `list_cc_pattern`, `list_message_id_pattern`,
+  set together): the rewritten sender counts as the sender signal only
+  when all three match the `From:`, a `Cc:` address and the `Message-ID:`,
+  so the skill passes the root's `cc` and `message_id` to
+  `relay-prescreen`, and a message without them never takes that path.
+  A reply to a list-rewritten relay goes to the adapter's
+  `contact_handle`, never to the relay's `Reply-To:`
+  (`tools/gmail/asf-relay.md`).
   `security-issue-sync` accepts a *Public advisory URL* only after
   `issue-sync advisory-archive` validates it (thread on the advisory
   list, root subject `<CVE-ID>: …`), and always with user confirmation.
@@ -727,6 +833,15 @@ publication, with a human gate and an audit-log entry at every step.
   `security-issue-import` writes `<version>`, `< Y`, `<= Y`, `>= X` or
   `>= X, < Y`; several tested versions become `<=` the highest one, never a
   comma-separated list, which `generate-cve-json` refuses (#2300).
+  The value is decided in code (#2485): the model writes what the reporter
+  `stated` and `tested` plus the project's `products` to a file, and
+  `security-management issue-import versions --input <file>` returns the
+  stated range when it parses, else `<=` the highest of several tested
+  versions, the version itself for one, `_No response_` for none, product
+  names dropped; every value it prints parses in `generate-cve-json`, and
+  anything else exits `2`, which the skill shows and asks the user about.
+  The rule the tool cannot enforce stays with the model: never infer a
+  version the reporter did not give.
 - **Sync state markers are read from comments only (#1716).**
   `issue-sync closed-announced` decides "records done", "pages ticked" and
   "reporter notification drafted" from the tracker's comments, never its
@@ -852,6 +967,10 @@ publication, with a human gate and an audit-log entry at every step.
    This resolution never redirects list reads or changes `<security-list>`.
    Draft recipes fail before backend invocation if the resolved CC has not
    been materialized or is blank; valid addresses reach the backend unchanged.
+   With no dedicated security list and `security_inbox.bcc_private_list`
+   resolving true (ASF on, `independent` off), reporter drafts carry
+   `private_list` in Bcc, and the private list is never a To or Cc
+   recipient (#2409).
 5. A `sync CVE-…` selector picks only trackers whose *CVE tool link*
    field carries that ID, and the bulk pre-flight never prints a private
    comment body (#1554, #1558).

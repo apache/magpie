@@ -25,7 +25,7 @@
 
 **Source page:** [How to work with agents](../working-with-agents.md)
 **Estimated time:** 30 minutes (15 min reading + 15 min exercises and self-check)
-**Lesson in sequence:** 2 of 11
+**Lesson in sequence:** 2 of 12
 
 ---
 

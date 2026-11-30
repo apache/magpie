@@ -430,6 +430,9 @@ def _security_tool_copies() -> dict[str, str]:
         # audit-report's default schema, read framework-relative
         # (release_management/audit_report/record.py DEFAULT_SCHEMA).
         "plugins/magpie-release-management/skills/audit-report/audit-record-schema.md",
+        # The workflow template `release-prepare` passes as `--template` when it
+        # proposes ASF automated signing (prepare/automated-signing.md).
+        "plugins/magpie-setup/templates/workflows/release-candidate.yml",
     ):
         copies[path] = path
     # The organization manifests `release_config.org_manifest_chain` reads
@@ -446,6 +449,17 @@ def _security_tool_copies() -> dict[str, str]:
     for name in SECURITY_STATS_DASHBOARD_FILES:
         path = f"tools/security-tracker-stats-dashboard/{name}"
         copies[path] = path
+    # Every skill's `scripts/`: a skill runs them as
+    # `<framework>/plugins/magpie-<family>/skills/<alias>/scripts/…`, never from
+    # `<skill-dir>`, because on a marketplace install the skill directory sits in
+    # the plugin cache, which the sandbox cannot read; the session hook puts this
+    # copy under `<framework>`, which it can.
+    # Script files only: a README beside them links into the framework tree,
+    # where the copy cannot follow.
+    for script in sorted((repo / "plugins").glob("magpie-*/skills/*/scripts/**/*")):
+        if script.is_file() and script.suffix != ".md" and "__pycache__" not in script.parts:
+            rel = script.relative_to(repo).as_posix()
+            copies[rel] = rel
     return copies
 
 

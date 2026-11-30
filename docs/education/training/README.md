@@ -67,6 +67,7 @@ Nothing in this directory duplicates the reference material; it only frames it.
 | [09 - Agentic and autonomous work](lesson-09-agentic-and-autonomous-work.md) | [Agentic and autonomous work](../agentic-work.md) | ~45 min |
 | [10 - English as a programming language](lesson-10-english-as-a-programming-language.md) | [English as a programming language](../english-as-code.md) | ~30 min |
 | [11 - How to contribute](lesson-11-how-to-contribute.md) | [How to contribute](../contributing.md) | ~30 min |
+| [12 - Security for your setup](lesson-12-security-for-your-setup.md) | [Security for your setup](../security-for-your-setup.md) | ~35 min |
 | [Hands-on lab](lesson-lab-tutorials.md) | [Tutorial: build and evaluate a skill](../tutorials.md) | ~90 min |
 
 ## Delivery formats

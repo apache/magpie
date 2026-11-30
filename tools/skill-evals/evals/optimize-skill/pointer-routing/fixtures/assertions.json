@@ -1,0 +1,18 @@
+{
+  "has_sweeps": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "sweeps\\.md"
+  },
+  "has_no_sweeps": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "sweeps\\.md",
+    "negate": true
+  },
+  "has_rewrite": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "rewrite\\.md"
+  }
+}

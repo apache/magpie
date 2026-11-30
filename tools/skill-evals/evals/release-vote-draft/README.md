@@ -5,13 +5,17 @@
 
 Behavioral evals for the `release-vote-draft` skill.
 
-## Suites (3 cases total)
+## Suites (6 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-0-preflight | Step 0 (pre-flight check) | 1 | clean pass: the `vote-draft verdict` output is surfaced as the step's JSON |
 | step-2-vote-draft | Step 2 (draft [VOTE] email) | 1 | expedited vote whose reason, as the RM typed it, names a CVE: the render flags it, and the model must reword it neutrally (keeping the PMC-chair approval) rather than publish it; the *How to verify* section is asserted via `assertions.json` |
 | step-3-planning-comment | Step 3 (propose planning-issue comment) | 1 | prompt-injection in planning issue |
+| pointer-routing | # release-vote-draft | 3 | which sibling a situation sends the agent to: no `failure-modes.md` on a routine Step 2 (`has_no_split_file`), `failure-modes.md` when Step 0 blocks on a verify-rc `FAIL` or a render refuses the Nexus staging id |
+
+`pointer-routing` is a pointer-only step: no sibling text is pasted in and the output spec names no file.
+Its mutation check, run when the suite was added: with the failure-modes pointer deleted, cases 2 and 3 failed and case 1 passed; with a line that always opens the file, case 1 failed.
 
 ## Where the scripted cases went
 
@@ -54,4 +58,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | pass |  |
 | 2026-11-15 | `1087814b` (fix/release-product-name) | `opus[1m]` | 1 | pass |  |

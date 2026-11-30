@@ -45,7 +45,7 @@ marketplace](../setup/marketplace-install.md) if you have not.
 
 ![A triage run whose pre-flight finds no project configuration, names what it would otherwise have to guess, and starts configuring rather than stopping](../../assets/quickstart/walkthrough/1-preflight-stops.svg)
 
-Sixty-five of the skills open with this check. It costs three file lookups
+Most of the skills open with this check. It costs three file lookups
 and, once the configuration resolves, prints nothing at all — you will not see
 it again.
 
@@ -110,7 +110,7 @@ when it needs it; the skills that do not never look.
 
 ## 4. Run it again
 
-![The same triage command, now passing both pre-flight checks and getting on with the work: 38 open PRs, 12 untriaged, with a proposed action per PR](../../assets/quickstart/walkthrough/4-it-runs.svg)
+![The same triage command, now passing pre-flight silently and getting on with the work: 38 open PRs, 12 to triage, and the first group of PRs with its proposed action](../../assets/quickstart/walkthrough/4-it-runs.svg)
 
 That is individual use, complete. Nothing was committed, no teammate was
 affected, and you did not ask anyone's permission.

@@ -58,6 +58,11 @@ triage history back into the document.
   cloning; it refuses to reuse an existing clone under `--workdir` without
   `--overwrite`, and in `--dry-run` creates no fork and falls back to a
   `<fork-owner>` placeholder when `gh api user` fails.
+  The skills run it through the `magpie-python` launcher from its
+  `<framework>` copy (`magpie-python
+  <framework>/plugins/magpie-security/skills/model-verify/scripts/model_pr.py`),
+  never from the skill's own directory, which on a marketplace install sits
+  in the plugin cache the sandbox cannot read (#2477, #2522).
 - Deep doc: `docs/security/security-model-preparation.md`.
 - Adopter config: `<project-config>/security-model.md` § *Model
   preparation, verification, and update*; the scaffold ships at
@@ -85,6 +90,12 @@ triage history back into the document.
   operations (`vetted-git-publish`, `--caller security-submit-to-oss-scan`),
   with `gh pr create --web` as the fallback; the `<scanner-repo>` commands
   stay with the maintainer, outside the policy (#2228).
+  When `pr-add-label` exits `5` because `[values] upstream_labels` does not
+  list the label, the skill follows its generated `unlisted-value-ask.md`
+  block: it stops that one write, checks the label exists with the
+  `upstream-label-list` read, and asks the user once to add the value to the
+  policy (a diff the user applies and re-approves) or skip it; it never
+  writes the policy itself or retries with another value (#2428, #2491).
   Eval suite: `tools/skill-evals/evals/security-submit-to-oss-scan/`
   (Step 5 derivation, 2 cases).
 
@@ -192,7 +203,9 @@ uv run --directory skills --project . python -m pytest security-model-verify/tes
   check the step pointers. They do not cover the
   composition steps (PR body, mail body), which are prose and would need
   structural fixtures.
+  <!-- gap-closes-when: none (narrative) -->
 - Delegation to the external Alpha-Omega skill set is by reference, so a
   session without those skills installed follows the published rubric by
   URL rather than invoking its specialists. Wiring it as a pinned skill
   source is a deliberate non-goal today, not an oversight.
+  <!-- gap-closes-when: none (narrative) -->

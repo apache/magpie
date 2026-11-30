@@ -63,6 +63,12 @@ The PR description must describe the change, not the vulnerability.
 It should reference the public documentation being changed and include a test plan.
 Linking the tracker URL as a stable identifier is fine; characterising the change as *"this fixes a security issue"* or *"closes vulnerability X"* is **not** fine until the advisory has shipped.
 
+`git-pr-create` also refuses a title or body holding a never-publish term, as a second backstop.
+When the framework's secure setup is installed, the agent-guard `security-language` guard ([`guards/security_language.py`](guards/security_language.py)) also blocks a `gh pr create` / `gh pr edit` whose title or body carries a CVE ID, `security fix` or a vulnerability-class name.
+It does not match the bare words `vulnerability` or `advisory`, which would block ordinary PRs everywhere the guard runs, so those rely on this manual check.
+It is a backstop, not a replacement for this check: it covers only a subset of the 5c list, and it does not see the commit message, the branch name, or a newsfragment.
+In Claude Code sessions with the `magpie-security` plugin enabled, the deterministic public-surface scrub mod ([`hooks/public-surface-scrub.ts`](../../hooks/public-surface-scrub.ts)) automatically intercepts and gates `git commit`, `git tag`, `git merge`, `gh pr create|edit|review|comment|merge|close`, `gh issue create|edit|comment|close`, `gh release create`, and `gh api` calls to prevent early disclosure across the full canonical forbidden term list.
+
 ### 5d. Test plan
 
 List:

@@ -22,49 +22,53 @@
   Written by tools/dev/render-wizard.py. Illustrative of the shape of a
   run, not a recording of one.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 726 1048"
-     width="726" height="1048" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 726 1144"
+     width="726" height="1144" role="img"
      data-magpie-generated="render-wizard"
      aria-label="An animated first run of /magpie-setup:setup: the agent detected, the skill families picked, the install commands emitted, then the secure-agent setup applying the sandbox, the clean-environment wrapper, the hooks and the status line">
   <title>/magpie-setup:setup — the first run</title>
   <desc>Illustrative animation of a first /magpie-setup:setup run and the secure-agent setup that follows it. Not a recording.</desc>
-  <rect width="726" height="1048" rx="10" fill="#1d1f21"/>
+  <rect width="726" height="1144" rx="10" fill="#1d1f21"/>
   <rect x="0" y="0" width="726" height="34" rx="10" fill="#2b2e31"/>
   <rect x="0" y="24" width="726" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" xml:space="preserve">
-    <text x="26" y="80" fill="#8abeb7" opacity="0">&gt; /magpie-setup:setup<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0000;0.0010;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="128" fill="#8a8f94" opacity="0">  Agent      Claude Code<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0279;0.0289;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="152" fill="#8a8f94" opacity="0">  Installed  nothing yet<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0559;0.0569;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="176" fill="#8a8f94" opacity="0">  Repo       github.com/acme/toolkit, not adopted<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0838;0.0848;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="224" fill="#c5c8c6" opacity="0">  Which families? The baseline four are ticked already.<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.1118;0.1128;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="248" fill="#7f9f7f" opacity="0">    [x] setup            install, upgrade, adopt, sandbox<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.1397;0.1407;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="272" fill="#7f9f7f" opacity="0">    [x] vetted-ops       always - the skills run on it<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.1676;0.1686;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="296" fill="#7f9f7f" opacity="0">    [x] agent-guard      denies dangerous commands before they run<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.1956;0.1966;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="320" fill="#7f9f7f" opacity="0">    [x] utilities        author and index your own skills<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.2235;0.2245;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="344" fill="#7f9f7f" opacity="0">    [x] pr-management    you said "triage"<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.2515;0.2525;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="368" fill="#8a8f94" opacity="0">    [ ] security  [ ] issue  [ ] release-management  [ ] …<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.2794;0.2804;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="416" fill="#c5c8c6" opacity="0">  Installing 5 plugins for you - user scope:<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.3074;0.3084;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="440" fill="#7f9f7f" opacity="0">    ✓ apache-magpie marketplace added<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.3353;0.3363;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="464" fill="#7f9f7f" opacity="0">    ✓ magpie-setup   ✓ magpie-vetted-ops   ✓ magpie-agent-guard<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.3632;0.3642;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="488" fill="#7f9f7f" opacity="0">    ✓ magpie-utilities   ✓ magpie-pr-management<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.3912;0.3922;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="536" fill="#8a8f94" opacity="0">  Live in your next session. Nothing was written to the<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.4191;0.4201;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="560" fill="#8a8f94" opacity="0">  repository - that is the finished state.<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.4471;0.4481;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="608" fill="#d8a657" opacity="0">  One follow-up that is not optional - these skills read<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.4750;0.4760;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="632" fill="#d8a657" opacity="0">  pre-disclosure security content, so sandbox the agent:<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.5029;0.5039;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="680" fill="#8abeb7" opacity="0">&gt; /magpie-setup:isolated-setup-install<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.5309;0.5319;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="728" fill="#c5c8c6" opacity="0">  Proposed - nothing applied yet:<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.5588;0.5598;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="752" fill="#c5c8c6" opacity="0">    1  .claude/settings.json   sandbox on, 14 deny rules<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.5868;0.5878;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="776" fill="#c5c8c6" opacity="0">    2  ~/.claude/scripts/      3 hooks and the status line<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.6147;0.6157;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="800" fill="#c5c8c6" opacity="0">    3  ~/.zshrc                source agent-iso.sh<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.6426;0.6436;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="848" fill="#c5c8c6" opacity="0">  Apply 1-3? [y/N] y<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.6706;0.6716;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="896" fill="#7f9f7f" opacity="0">  ✓ sandbox        filesystem and network confined to this repo<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.6985;0.6995;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="920" fill="#7f9f7f" opacity="0">  ✓ clean env      credentials stripped before the agent starts<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.7265;0.7275;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="944" fill="#7f9f7f" opacity="0">  ✓ status line    shows the sandbox state and the Magpie version<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.7544;0.7554;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="992" fill="#8a8f94" opacity="0">  Run a skill when you are ready. The first one that needs project<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.7824;0.7834;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <text x="26" y="1016" fill="#8a8f94" opacity="0">  configuration writes it itself, into your personal layer.<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.8103;0.8113;1" dur="13.6s" repeatCount="indefinite"/></text>
-    <rect x="26" y="1003" width="10" height="17" fill="#c5c8c6"><animate attributeName="opacity" values="1;1;0;0;1" dur="1.2s" repeatCount="indefinite"/></rect>
+    <text x="26" y="80" fill="#8abeb7" opacity="0">&gt; /magpie-setup:setup<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0000;0.0010;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="128" fill="#8a8f94" opacity="0">  Agent      Claude Code<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0251;0.0261;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="152" fill="#8a8f94" opacity="0">  Installed  nothing yet<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0503;0.0513;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="176" fill="#8a8f94" opacity="0">  Repo       github.com/acme/toolkit, not adopted<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0754;0.0764;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="224" fill="#c5c8c6" opacity="0">  Which families? The baseline four are ticked already.<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.1005;0.1015;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="248" fill="#7f9f7f" opacity="0">    [x] setup            install, upgrade, adopt, sandbox<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.1257;0.1267;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="272" fill="#7f9f7f" opacity="0">    [x] vetted-ops       always - the skills run on it<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.1508;0.1518;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="296" fill="#7f9f7f" opacity="0">    [x] agent-guard      denies dangerous commands before they run<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.1759;0.1769;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="320" fill="#7f9f7f" opacity="0">    [x] utilities        author and index your own skills<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.2011;0.2021;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="344" fill="#7f9f7f" opacity="0">    [x] security-tools   the framework tools the skills run<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.2262;0.2272;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="368" fill="#7f9f7f" opacity="0">    [x] pr-management    you said "triage"<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.2513;0.2523;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="392" fill="#8a8f94" opacity="0">    [ ] security  [ ] issue  [ ] release-management  [ ] …<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.2765;0.2775;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="440" fill="#c5c8c6" opacity="0">  Installing for you - user scope:<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.3016;0.3026;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="464" fill="#7f9f7f" opacity="0">    ✓ apache-magpie marketplace added<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.3267;0.3277;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="488" fill="#7f9f7f" opacity="0">    ✓ magpie-setup   ✓ magpie-vetted-ops   ✓ magpie-agent-guard<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.3519;0.3529;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="512" fill="#7f9f7f" opacity="0">    ✓ magpie-utilities   ✓ magpie-security-tools<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.3770;0.3780;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="536" fill="#7f9f7f" opacity="0">    ✓ magpie-pr-management<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.4021;0.4031;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="584" fill="#8a8f94" opacity="0">  Live in your next session. Nothing was written to the<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.4272;0.4282;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="608" fill="#8a8f94" opacity="0">  repository - that is the finished state.<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.4524;0.4534;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="656" fill="#d8a657" opacity="0">  One follow-up that is not optional - these skills read<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.4775;0.4785;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="680" fill="#d8a657" opacity="0">  pre-disclosure security content, so sandbox the agent:<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.5026;0.5036;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="728" fill="#8abeb7" opacity="0">&gt; /magpie-setup:isolated-setup-install<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.5278;0.5288;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="776" fill="#c5c8c6" opacity="0">  Proposed - nothing applied yet:<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.5529;0.5539;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="800" fill="#c5c8c6" opacity="0">    1  .claude/settings.json        sandbox on, deny / ask / allow<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.5780;0.5790;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="824" fill="#c5c8c6" opacity="0">    2  .claude/settings.local.json  this project in the allowlists<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.6032;0.6042;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="848" fill="#c5c8c6" opacity="0">    3  ~/.claude/scripts/           the status line and hooks<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.6283;0.6293;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="872" fill="#8a8f94" opacity="0">    yours to add: the ~/.zshrc line that sources agent-iso.sh<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.6534;0.6544;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="920" fill="#c5c8c6" opacity="0">  Apply 1-3? [y/N] y<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.6786;0.6796;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="968" fill="#7f9f7f" opacity="0">  ✓ sandbox        filesystem and network confined to this repo<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.7037;0.7047;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="992" fill="#7f9f7f" opacity="0">  ✓ clean env      credentials stripped before the agent starts<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.7288;0.7298;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="1016" fill="#7f9f7f" opacity="0">  ✓ status line    sandbox state, folder, branch and PR<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.7540;0.7550;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="1064" fill="#8a8f94" opacity="0">  Day to day: /sandbox -&gt; auto-allow. Never skip permissions.<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.7791;0.7801;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="1088" fill="#8a8f94" opacity="0">  Run a skill when you are ready. The first one that needs project<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.8042;0.8052;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <text x="26" y="1112" fill="#8a8f94" opacity="0">  configuration writes it itself, into your personal layer.<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.8294;0.8304;1" dur="15.1s" repeatCount="indefinite"/></text>
+    <rect x="26" y="1099" width="10" height="17" fill="#c5c8c6"><animate attributeName="opacity" values="1;1;0;0;1" dur="1.2s" repeatCount="indefinite"/></rect>
   </g>
 </svg>

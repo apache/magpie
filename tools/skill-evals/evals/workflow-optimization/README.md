@@ -44,4 +44,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 2 | `step-2-classify/case-6-skipped-required-gate` failed 1 of 2 |  |
 | 2026-11-15 | `1087814b` (fix/failing-eval-cases) | `opus[1m]` | 8 | `step-2-classify/case-3-short-jobs-no-self-hosted` failed 1 of 8 |  |

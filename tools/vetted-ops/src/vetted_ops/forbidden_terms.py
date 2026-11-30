@@ -14,9 +14,10 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
-"""Terms never published before disclosure, matched case-insensitively.
+"""Terms never published before disclosure, matched case-insensitively, and the
+framework names a text aimed at the framework repository may carry.
 
-Generated from tools/vcs/src/magpie_vcs/publication.py:DEFAULT_TERMS by
+Generated from tools/vcs/src/magpie_vcs/publication.py by
 tools/dev/sync-forbidden-terms.py. Do not edit.
 """
 
@@ -41,3 +42,47 @@ DEFAULT_TERMS: tuple[tuple[str, str], ...] = (
     ("buffer overflow", r"\b(?:buffer|heap|stack)[\s_-]+overflow\b"),
     ("use-after-free", r"\buse[\s_-]+after[\s_-]+free\b"),
 )
+
+#: The framework's own repository: the only target where the names below are ignored.
+FRAMEWORK_REPO = "apache/magpie"
+
+#: Exact framework names cut out of a text aimed at FRAMEWORK_REPO before the scan.
+FRAMEWORK_IDENTIFIERS: tuple[str, ...] = (
+    "magpie-security:cve-allocate",
+    "magpie-security-cve-allocate",
+    "security-cve-allocate",
+    "cve-allocate",
+    "cve_allocate",
+    "magpie-repo-health:dependency-vulnerability-audit",
+    "magpie-dependency-vulnerability-audit",
+    "dependency-vulnerability-audit",
+    "generate-cve-json",
+    "generate_cve_json",
+    "cve-tool-vulnogram",
+    "cve-tool",
+    "cve_tool",
+    "cve-org",
+    "cve-check-published",
+    "cve-record-fetch",
+    "cve-record-update",
+    "advisory-comment",
+    "advisory-comments",
+    "advisory-view",
+    "github-advisory.md",
+    "advisory-records.md",
+    "advisory-closeout-apply.md",
+    "advisory-url-capture.md",
+    "post-advisory-records.md",
+    "advisory.py",
+    "cve-record-comments.md",
+    "cve-regen-push.md",
+    "cve-json-fallback.md",
+    "cve-tooling.md",
+    "step-c-cve-tool.md",
+    "cve-allocation-config.md",
+    "cve-json-config.toml",
+    "cve-json-config-providers.toml",
+)
+
+#: Terms scanned on the text as written, framework names included, on every repository.
+ALWAYS_SCANNED_TERMS: tuple[str, ...] = ("CVE id", "security fix")

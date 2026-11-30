@@ -51,13 +51,13 @@ def test_recommendations_render_titles_and_actions():
             "icon": "🔥",
             "title": "Triage 3 PRs",
             "detail": "do it",
-            "action": "/magpie-pr-management:pr-triage all PR issues",
+            "action": "/magpie-pr-management:pr-triage",
             "count": 3,
         }
     ]
     out = dashboard.render_recommendations(recs)
     assert "Triage 3 PRs" in out
-    assert "/magpie-pr-management:pr-triage all PR issues" in out
+    assert "/magpie-pr-management:pr-triage" in out
     assert 'class="action high"' in out
 
 

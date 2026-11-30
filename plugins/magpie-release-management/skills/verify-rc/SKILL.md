@@ -23,7 +23,7 @@ argument-hint: "<version>-rcN [--post-to <planning-issue-url>] [--skip-repro] [-
 capability: capability:triage
 surface_hash: sha256:594e276d2b0a7906
 license: Apache-2.0
-measured_tokens: 6437
+measured_tokens: 6334
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -260,8 +260,7 @@ Return ONLY valid JSON with this structure:
 ```
 
 `verdict` is `"proceed"` only when all blockers resolve.
-`staging_url` is the derived URL when parseable; `null` when the URL cannot be derived.
-`post_to` is the planning issue URL when `--post-to` was passed; `null` otherwise.
+`post_to` is `null` when `--post-to` was not passed.
 
 ---
 
@@ -350,9 +349,7 @@ The tool's `status` is `FAIL` when either file is absent from the root of the cu
 That is a defect of this RC, whatever any previous release contains:
 the diff counts are `null` because there is nothing to diff, not because a previous release is missing.
 It is `PASS` when both are present and there is no previous release or no change.
-When `args` added `--podling` (a recorded `project_stage: incubating`), `disclaimer_present` reports whether `DISCLAIMER` or `DISCLAIMER-WIP` is a file at the RC root.
-If neither exists, the tool returns `FAIL`; a file in a previous release does not satisfy this check.
-Presence alone does not validate the disclaimer wording or approve a release.
+When `args` added `--podling` (a recorded `project_stage: incubating`), read [`podling-disclaimer.md`](podling-disclaimer.md) for the `disclaimer_present` check.
 `REVIEW` means a diff exists and the call is yours:
 read `notice_diff` / `license_diff`, surface them to the RM, and decide.
 
@@ -374,7 +371,7 @@ on `FAIL`, name the missing file; only say there is nothing to diff for a missin
 Scan the unpacked source artefact for prohibited binaries with `commands.binaries`:
 the tool's fixed baseline (`.class`, `.jar`, `.so`, `.dylib`, `.dll`, `.exe`, `.pyc`, `__pycache__`)
 plus `release-build.md § Binary-exclude list` (extra prohibited globs as `--prohibit`, known-and-accepted exceptions as `--accept`).
-`<unpacked-dir>` is `args`' `unpacked_dir`: the source artefact filename without its archive extension (`-source-release` kept).
+`<unpacked-dir>` is `args`' `unpacked_dir`.
 
 `expected_binaries` are the known-and-accepted hits; any path in `prohibited_found` is a hard `FAIL`.
 A `.pyc` or `__pycache__` is never accepted:
@@ -439,7 +436,6 @@ The `--post-to` comment is a proposal, posted only after the RM confirms it (Gol
 ## Interactive verification checklist pane (Claude Code)
 
 Under Claude Code, the `verify-rc-pane` mod shows each step's live status from the commands above.
-Other harnesses see the plain command output.
 
 ---
 
@@ -472,5 +468,4 @@ the likely cause and the RM remediation of each outcome, loaded only for that ca
 
 ## References
 
-The process and per-skill specification, the adopter config files, the tools behind each step and the ASF policies they implement:
-[`references.md`](references.md).
+Specs, adopter config, tools and ASF policy this skill draws on: [`references.md`](references.md).

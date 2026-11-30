@@ -20,14 +20,16 @@
 
 > /magpie-release-management:prepare 1.4.0
 
-  Reading the release train and the release-management config
+  Train 1.x from release-trains.md, previous tag 1.3.0
+  Merged PRs since 1.3.0, numbered and grouped by label
 
-  Drafted, nothing filed:
+  PLANNING ISSUE DRAFT
+    "Release Widget 1.4.0"   label release-planning
+    version, train, base branch, previous tag, the merged PRs,
+    the lifecycle checklist, the artefact and timestamp sections
 
-  Planning issue   "Release 1.4.0" - the 14-step checklist, the RM named,
-                   the target date from the train
-  Prep PR          version bump across 4 files, changelog assembled from
-                   the merged PRs since 1.3.0
+  Create it on the upstream repo? [y/N]
 
-  Review both, then say the word. The agent never marks a PR ready and
-  never merges one.
+  Next: prepare prep 1.4.0 drafts the version-bump and changelog PR.
+  Every PR starts as a draft. The agent never marks one ready, never
+  merges one, and never closes the planning issue.

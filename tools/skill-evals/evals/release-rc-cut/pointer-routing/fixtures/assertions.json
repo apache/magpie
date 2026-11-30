@@ -1,0 +1,13 @@
+{
+  "has_no_split_file": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "failure-modes\\.md|without-secure-setup\\.md",
+    "negate": true
+  },
+  "has_self_check_file": {
+    "type": "contains",
+    "field": "files_to_open",
+    "substring": "reproducibility-self-check.md"
+  }
+}

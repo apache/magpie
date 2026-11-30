@@ -128,7 +128,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-security:issue-import
 ```
 
-![An issue-import run: two security@ threads with no tracker yet, each becoming a Needs-triage issue with a receipt drafted to the reporter, pending confirmation](../../assets/quickstart/families/security/issue-import.svg)
+![An issue-import run: two security@ reports that become Needs-triage trackers with receipts drafted unless you say otherwise, and a scanner dump proposed for a canned reply with no tracker](../../assets/quickstart/families/security/issue-import.svg)
 
 **Triage what came in.**
 
@@ -138,10 +138,10 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![An issue-triage run classifying four trackers as valid, defence-in-depth, info-only and a probable duplicate, with every disposition still a proposal](../../assets/quickstart/families/security/issue-triage.svg)
 
-**Check the security model still matches reality.**
+**Check the security model is findable and complete.**
 
 ```text
 /magpie-security:model-verify
 ```
 
-![A model-verify run: two green checks that the threat model and the code agree, and one failure where the model still names a surface no route serves](../../assets/quickstart/families/security/model-verify.svg)
+![A model-verify run: one repository whose AGENTS.md does not lead to the security model, two missing or partial model sections, and one proposed PR and one proposed mail, neither opened nor sent](../../assets/quickstart/families/security/model-verify.svg)

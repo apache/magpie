@@ -349,23 +349,30 @@ fi
 # ---------------------------------------------------------------------------
 sandbox=""
 sandbox_auto=""
+default_mode=""
 # One Python start walks every candidate, in order: the launcher costs more
-# per start than python3 did, and the walk can read seven files.
+# per start than python3 did, and the walk can read seven files. The same
+# walk reports the first `permissions.defaultMode` it meets (section 5b).
 v=$(magpie-python -c 'import json,sys
+en = au = dm = ""
 for f in sys.argv[1:]:
     try:
-        s = json.load(open(f)).get("sandbox",{})
+        d = json.load(open(f))
     except Exception:
         continue
+    if not isinstance(d, dict):
+        continue
+    p = d.get("permissions")
+    if not dm and isinstance(p, dict) and isinstance(p.get("defaultMode"), str):
+        dm = p["defaultMode"]
+    s = d.get("sandbox")
     e = s.get("enabled") if isinstance(s, dict) else None
-    if e is None:
+    if en or e is None:
         continue
     a = s.get("autoAllowBashIfSandboxed")
     en = "true" if e is True else ("false" if e is False else "")
     au = "true" if a is True else ("false" if a is False else "")
-    if en:
-        print(f"{en}\t{au}")
-        break' \
+print(f"{en}\t{au}\t{dm}")' \
     "${main_root:+$main_root/.claude/settings.local.json}" \
     "${main_root:+$main_root/.claude/settings.json}" \
     "${cwd:+$cwd/.claude/settings.local.json}" \
@@ -375,7 +382,44 @@ for f in sys.argv[1:]:
     "$HOME/.claude/settings.json" 2>/dev/null)
 if [ -n "$v" ]; then
     sandbox=${v%%$'\t'*}
-    sandbox_auto=${v#*$'\t'}
+    rest=${v#*$'\t'}
+    sandbox_auto=${rest%%$'\t'*}
+    default_mode=${rest#*$'\t'}
+fi
+
+# ---------------------------------------------------------------------------
+# 5b. Skipped permissions — a white-on-red `!!! PERMISSIONS SKIPPED !!!` tag
+#     ahead of the sandbox tag. The statusLine payload carries no permission
+#     mode (Claude Code re-runs this script when the mode changes, but does
+#     not say what it is), so two signals stand in for it:
+#       - `permissions.defaultMode: bypassPermissions` in the settings walk;
+#       - `--dangerously-skip-permissions` or `--permission-mode
+#         bypassPermissions` on the command line of an ancestor process
+#         (the `claude` that runs this script, through a shell or a wrapper).
+#     This script runs outside the Bash sandbox, so `ps` can see them. A mode
+#     switched on in-session (shift+tab) is not visible here; the
+#     magpie-setup plugin's warning band covers that.
+#     Why bypass is discouraged: docs/quick-start/security.md.
+# ---------------------------------------------------------------------------
+skip_perms=""
+[ "$default_mode" = "bypassPermissions" ] && skip_perms=1
+if [ -z "$skip_perms" ]; then
+    pid=$PPID
+    for _ in 1 2 3 4 5 6; do
+        case "$pid" in ''|0|1) break ;; esac
+        line=$(ps -o ppid= -o args= -p "$pid" 2>/dev/null) || break
+        [ -z "$line" ] && break
+        args=${line#"${line%%[![:space:]]*}"}
+        ppid=${args%%[[:space:]]*}
+        args=${args#"$ppid"}
+        case "$args" in
+            *--dangerously-skip-permissions*|*"--permission-mode bypassPermissions"*|*--permission-mode=bypassPermissions*)
+                skip_perms=1
+                break
+                ;;
+        esac
+        pid=$ppid
+    done
 fi
 
 esc=$(printf '\033')
@@ -392,6 +436,9 @@ if [ "$sandbox" = "true" ]; then
     fi
 else
     sandbox_tag="${red}[NO SANDBOX]${reset}"
+fi
+if [ -n "$skip_perms" ]; then
+    sandbox_tag="${esc}[1;97;41m!!! PERMISSIONS SKIPPED !!!${reset} $sandbox_tag"
 fi
 
 model_info=""

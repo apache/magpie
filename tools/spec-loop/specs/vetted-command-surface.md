@@ -28,10 +28,11 @@ dispatcher whose operations are a **closed catalogue** of fixed shapes:
   check matches the whole value (`fullmatch`), so a trailing newline is
   refused, in the operations, the git operations and the policy loader alike
   (#2270, #2314);
-- every parser (the four dispatchers, `vetted-op-checks` and
-  `vetted-ops-codex-rules`) sets `allow_abbrev=False`, so a long option is
-  matched by its exact spelling, as the pre-parse checks assume, and a
-  prefix such as `--call` for `--caller` is a usage error (#2363);
+- every parser (the four dispatchers, both batch dispatchers,
+  `vetted-op-checks` and `vetted-ops-codex-rules`) sets `allow_abbrev=False`,
+  so a long option is matched by its exact spelling, as the pre-parse checks
+  assume, and a prefix such as `--call` for `--caller` or `--policy-f` for a
+  second `--policy-from` is a usage error (#2363, #2386);
 - builders return `list[str]` executed without a shell for forge operations, or a request descriptor executed via Python stdlib `urllib.request` for HTTP read operations;
 - the repository is policy, never a parameter;
 - value-bearing parameters (labels, milestones, assignees, columns, close
@@ -70,6 +71,14 @@ from a working directory the agent picks.
 That directory sits outside every sandbox-writable root and is `Edit`-denied,
 and its home comes from the password database, not `$HOME`.
 `vetted-op-read` still takes `--config`.
+The refusal names the approved copy to make, `~/.config/apache-magpie/vetted-ops/<project>.toml`, with the name filled in (#2394, #2402):
+the project's slug (`short_name` in `project.md`, lowercased, else the main checkout's basename),
+used only when it is plain (lowercase letters, digits, `-` and `_`), else `policy.toml`, because both sources are agent-writable text that lands in a `cp` the user runs.
+Any `.toml` name there approves except `operator-git.toml`; the fixed name only makes each approval replace the stale copy.
+Discovery, the personal-layer shapes and the `--policy-from` checkout checks are decided in one module, `policy_source.py`, which the CLI, the batch dispatcher and `vetted-op-git` share (#2499).
+It imports only the standard library, so agent-guard carries a generated copy (`tools/agent-guard/src/agent_guard/policy_source.py`), written by `tools/dev/sync-policy-source.py`;
+its `check-policy-source-sync` pre-commit hook and `tests/test_policy_source_parity.py` fail when the copies differ.
+No guard module imports that copy yet.
 `safe_read.py` opens every policy and body one path component at a time from
 the checked descriptor, following no symlink, and a `workspace` with a symlink
 on its path is refused.
@@ -235,7 +244,8 @@ The `security-issue-sync` and `security-issue-triage` bulk agents stay
 Every call spells the base `~/.claude/magpie/<tool>` (AGENTS.md golden rule):
 the agent-guard `vetted-ops-spelling` guard refuses an expanded home path,
 `$HOME/…` or a relative checkout path for `vetted-op`, `vetted-op-read`,
-`vetted-op-tracker` and `adversarial-review`, and names the `~` command.
+`vetted-op-tracker`, both batch dispatchers and `adversarial-review`, and
+names the `~` command.
 The `excluded-chain` guard covers the other half of the exclusion contract:
 a sandbox-excluded command (a `~/.claude/magpie/…` `uv run --project` /
 `uvx --from` launch, or an excluded user-scope script) runs outside the
@@ -357,7 +367,9 @@ per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
    search the upstream repository with `repo-pr-search` and `repo-code-search`,
    so "was this already fixed upstream?" needs no raw `gh search` outside the
    dispatcher. Like `issue-search`, each pins the repository from policy and
-   takes one plain-word `query` (no `:`, one line, no leading `-`, after `--`).
+   takes one plain-word `query`: one line, at most 200 characters, no `:`,
+   no `(` or `)` and no uppercase `OR` / `AND` / `NOT` word (so no clause can
+   be set apart from the pinned `repo:`), no leading `-`, after `--` (#2430).
    The README's caller example grants each security skill the reads its own
    docs run under its caller, so a gatherer never borrows another skill's
    caller: `security-issue-triage` reads its queue (`issue-list-label`),
@@ -531,7 +543,10 @@ the policy of a site repository whose pull requests add records already public;
 it requires `[git] published_paths`, relative glob-free path prefixes, and
 applies only when the forge's compare of the pushed branch against `pr_base`
 lists every changed file under one of them, with the branch's head at the local
-branch's commit, so a source-repository change never gets it).
+branch's commit, so a source-repository change never gets it; when the policy's
+upstream is the framework repository itself, `apache/magpie`, the exact framework
+names in `FRAMEWORK_IDENTIFIERS` are cut out before the scan, while a CVE id and
+security-fix framing are still matched on the text as written).
 `--policy-from <absolute dir>` (on `vetted-op-git`, and on `vetted-op`,
 `vetted-op-read` and `vetted-op-tracker`, where it makes even a read require an
 approved policy; on all of them the directory must be a `checkouts` entry of
@@ -636,6 +651,9 @@ Everything else keeps exit `3` with no JSON line: an unknown operation, a caller
 a malformed value (an unlisted value that is not a plain name included), and a policy with no list for the key at all.
 The allowlist is unchanged; skills recover through the shared `unlisted-value-ask` block,
 which asks the user to add the value permanently (a minimal diff the user applies and re-approves; the agent never writes the policy or its approved copy) or to skip that one write.
+Before offering to add a value the block checks it exists with a read the caller is granted:
+`label-list`, `milestone-list` or `collaborators` on the tracker, and `upstream-label-list` (the upstream repository's labels, at most 200) for an `upstream_labels` value;
+the README example and `test_publish_grants.py` grant `upstream-label-list` to every caller that holds `pr-add-label` (#2491).
 `tests/test_unlisted_value.py` pins the shape for every enum-gated operation.
 
 Every install method provides the stable path the dispatchers start from,
@@ -652,6 +670,19 @@ and the other deny-only adapters) refuses it instead, unless
 into its own cache, never a copy or a checkout link, and
 `vetted-op-read source` reports which of the three is in use (`setup verify`
 check 11b).
+
+Nothing in the sandbox stops a plain branch-moving `git` command before it half-applies,
+so agent-guard's `vetted-git-redirect` check answers `ask` for a `git rebase`, `git merge`, `git pull`,
+`git switch` or `git checkout <branch>` / `-b` that Claude Code would run sandboxed
+(sandbox enabled in its settings, no allowed `dangerouslyDisableSandbox`, no `excludedCommands` match)
+in a repository whose policy is approved (discovered through `policy_source` and matched byte for byte against an approved copy)
+and configures git operations (a `[git]` table, or the operator's table for its upstream);
+an unapproved policy makes the vetted operations refuse too, so it is not asked about.
+The question names the `vetted-op-git` operation, its parameters and the `~` launch:
+the harness files the sandbox keeps read-only make the plain command fail half-way when the new commit changes one,
+leaving the working tree on the new commit and HEAD and the index on the old.
+File restores, `--abort` / `--continue` of a rebase or merge under way and other `git` commands are not asked about;
+the deny-only adapters let it through, and `MAGPIE_ALLOW_SANDBOXED_GIT=1` skips it.
 
 ## Codex native integration
 

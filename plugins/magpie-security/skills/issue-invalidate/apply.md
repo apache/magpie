@@ -66,6 +66,9 @@ Use `not planned`, never `completed`, for every reason: the report was not resol
 Run the introspection query and the `archiveProjectV2Item` mutation from Step 5c.
 Capture the returned `isArchived: true`, and record in the rollup if it differs.
 
+Use `archiveProjectV2Item`, not `deleteProjectV2Item`: the archived item keeps its history,
+and the team finds precedent for a future invalid close through the *Archived items* filter.
+
 ### 6f — Create the Gmail draft (security@-imported only)
 
 Skip if PR-imported or the user chose `silent`.

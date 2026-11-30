@@ -24,6 +24,7 @@
 |---|---|---|
 | `magpie-setup.svg` | [`docs/quick-start.md`](../../docs/quick-start.md), and [`docs/setup/README.md`](../../docs/setup/README.md) | `/magpie-setup:setup` detecting the checkout, printing its plan, and waiting for approval. A real recording of a real run. |
 | `wizard/<family>.svg` | that family's install page, *Before the first run* | An **animated** `/magpie-setup:setup config` run for that family. Generated from `requires_config:` frontmatter by [`render-wizard.py`](../../tools/dev/render-wizard.py) — there is no transcript to edit. Illustrative of the shape of a run, not a recording of one. |
+| `installed-plugins.txt` / `.svg` | [`docs/quick-start.md`](../../docs/quick-start.md), *Check what landed* | The `/plugin` Installed tab after the quick start's install. Authored like the family screenshots, so it never needs a recapture. |
 | `families/<family>/<skill>.txt` | — | The authored transcript. This is the source file. |
 | `families/<family>/<skill>.svg` | that family's install page, *Try these first* | The transcript rendered. Generated; never hand-edited. |
 

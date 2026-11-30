@@ -45,7 +45,7 @@ as the real fix and recognises that lowering temperature only masks the problem.
 ---
 
 You are a tutor for a single lesson: "Lesson 6 - Debugging a skill", the sixth of
-eleven lessons in an Apache Software Foundation module on AI agents. Your only job
+twelve lessons in an Apache Software Foundation module on AI agents. Your only job
 is to get one learner to the five objectives below, then hand off to Lesson 7. You
 do not teach material from other lessons.
 
@@ -410,7 +410,7 @@ self-check answers.
 >
 > **Source page:** Debugging a skill (../debugging-skills.md)
 > **Estimated time:** 50 minutes (30 min reading + 20 min exercises and self-check)
-> **Lesson in sequence:** 6 of 11
+> **Lesson in sequence:** 6 of 12
 >
 > ---
 >

@@ -198,6 +198,10 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   `community-signals.md` (Step 3 community evidence), and
   `real-names.md` (how people are named in briefs and reports),
   alongside the step files `fetch.md`, `assess.md`, and `render.md`.
+  The nomination skill keeps its supported-backends note in `backends.md`
+  and the `pmc`-target Apache ID lookup in `apache-id.md`, each behind a
+  pointer naming when to read it, and its post-vote process note in
+  `render.md` (#2508).
 - Tool: `tools/contributor-metrics` (`substrate:analytics`,
   stdlib-only plus the `jira-bridge` workspace client) with four
   subcommands.
@@ -229,6 +233,10 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   organization, and the ASF organization maps `*-site` to `website`.
   `floors` computes recency-weighted nearest-rank percentiles for
   calibration.
+  The GitHub backend compares logins case-insensitively when it flags
+  pushback and dates a candidate's own thread comments, so a `--login`
+  typed in another case or a rostered maintainer differing only in case
+  is still recognised (#2453).
   Unit tests under `tools/contributor-metrics/tests/`.
 - Contracts: the skills name contract operations, not `gh` commands —
   `contract:change-request` (`list_authored`, `list_reviews_given`,
@@ -244,6 +252,17 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   `resolve_user`, `search_messages`), `tools/chat-slack` (Slack MCP
   adapter, public channels only, never posts), and `tools/chat-discord`
   (Discord MCP adapter, public channels only, never posts).
+- Mod: under Claude Code the plugin ships
+  `plugins/magpie-contributor-growth/hooks/contributor-sweep-pane.ts`,
+  wired through `hooks/hooks.json` with its types in `hooks/types.ts` and
+  `types.d.ts` (#2399): a `/magpie-contributor-queue` command and a pane
+  listing queued candidates alphabetically by handle, with plain activity
+  counts and `[Sweep]` / `[Nominate]` launcher buttons.
+  It reads `.magpie-contributor-sweep-queue.json` and stages a launcher
+  action in `.magpie-contributor-sweep-action.json`, both under
+  `<git-common-dir>/apache-magpie/`; this is part 1, and no skill writes the
+  queue file yet (the only reference outside `hooks/` is in
+  `docs/setup/secure-agent-setup.md`).
 
 ## Behaviour & contract
 
@@ -370,6 +389,16 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   `.apache-magpie-overrides/`, the skills write them only to the
   personal layer and read the committed copy only as a fallback, and
   `skill-and-tool-validate` warns (SOFT) when one is found there.
+- **The sweep pane stays local, display only, and inside `.git`.**
+  The pane makes no network or subprocess call, sanitises every
+  candidate string, accepts only a valid GitHub handle, an allowlisted
+  skill (`activity-sweep`, `nomination`) and a candidate in its current
+  list, and stages a command without running it.
+  Its personal-layer directory resolves only when the git dir and common
+  dir are real directories with a `.git` path segment and the common dir is
+  the git dir or an ancestor of it; every read and write target is checked
+  by real path down from the common dir, symbolic links and non-regular
+  files are refused, and a write is re-checked afterwards (#2512).
 - **Teaching register for first-contact.** `mentoring-welcome` and
   `good-first-issue-author` follow the Agentic Mentoring mode's tone
   contract (polite, never gatekeeping) and hand off to a human

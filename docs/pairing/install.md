@@ -104,12 +104,12 @@ Both skills are read-only: nothing is sent, merged, or posted.*
 /magpie-pairing:self-review
 ```
 
-![A self-review run over four changed files: one blocking finding and two non-blocking ones, with nothing sent, posted or merged](../../assets/quickstart/families/pairing/self-review.svg)
+![A self-review run over four changed files: findings grouped by correctness, security and conventions, one of them blocking, with nothing pushed, posted or opened](../../assets/quickstart/families/pairing/self-review.svg)
 
-**Send it through an adversarial panel.**
+**Review it in three independent passes.**
 
 ```text
 /magpie-pairing:multi-agent-review
 ```
 
-![A multi-agent-review run showing what two independent reads of the same diff each found, and what only one of them found](../../assets/quickstart/families/pairing/multi-agent-review.svg)
+![A multi-agent-review run: correctness, security and conventions passes run in parallel and merged into one report, with a finding two passes shared annotated once](../../assets/quickstart/families/pairing/multi-agent-review.svg)

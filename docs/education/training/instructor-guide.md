@@ -17,9 +17,9 @@
     - [In-person](#in-person)
     - [Virtual](#virtual)
   - [Schedule templates](#schedule-templates)
-    - [One-day workshop (~8 hours with breaks)](#one-day-workshop-8-hours-with-breaks)
+    - [One-day workshop (~8.5 hours with breaks)](#one-day-workshop-85-hours-with-breaks)
     - [Two-session intensive](#two-session-intensive-1)
-    - [Weekly reading group (~11 weeks)](#weekly-reading-group-11-weeks)
+    - [Weekly reading group (~12 weeks)](#weekly-reading-group-12-weeks)
   - [Per-lesson facilitator notes](#per-lesson-facilitator-notes)
     - [Lesson 01: What agents are](#lesson-01-what-agents-are)
     - [Lesson 02: Working with agents](#lesson-02-working-with-agents)
@@ -32,6 +32,7 @@
     - [Lesson 09: Agentic and autonomous work](#lesson-09-agentic-and-autonomous-work)
     - [Lesson 10: English as a programming language](#lesson-10-english-as-a-programming-language)
     - [Lesson 11: How to contribute](#lesson-11-how-to-contribute)
+    - [Lesson 12: Security for your setup](#lesson-12-security-for-your-setup)
   - [Customising for your project](#customising-for-your-project)
     - [Replacing placeholders](#replacing-placeholders)
     - [Adapting examples](#adapting-examples)
@@ -67,7 +68,7 @@ moves that turn static reading material into an active learning session.
 
 ## Module overview
 
-Eleven lessons totalling approximately 7.5 hours of learner time:
+Twelve lessons totalling approximately 8 hours of learner time:
 
 | Lesson | Topic | Learner time |
 |---|---|---|
@@ -82,6 +83,7 @@ Eleven lessons totalling approximately 7.5 hours of learner time:
 | 9 | Agentic and autonomous work | 45 min |
 | 10 | English as a programming language | 30 min |
 | 11 | How to contribute | 30 min |
+| 12 | Security for your setup | 35 min |
 
 Each lesson follows the same structure: read the source page → work through
 four or five exercises (20–40 min) → answer the self-check questions. Exercises need
@@ -101,7 +103,7 @@ groups.** Lowest facilitation overhead; high learner flexibility.
 
 ### Instructor-led workshop (one day)
 
-Cover all eleven lessons in a single day. Use the one-day schedule in the
+Cover all twelve lessons in a single day. Use the one-day schedule in the
 [Schedule templates](#schedule-templates) section. Requires a dedicated room
 or video-conference session. Best for initial project on-boarding, conference
 tutorials, or intensive team training.
@@ -109,8 +111,8 @@ tutorials, or intensive team training.
 ### Two-session intensive
 
 Split the module across two half-days or two evenings. Lessons 1–5 (concepts
-and first skill) in session one; lessons 6–11 (safety, portability, evals,
-autonomy, prose discipline, and contributing) in session two. A natural break point: session two
+and first skill) in session one; lessons 6–12 (safety, portability, evals,
+autonomy, prose discipline, contributing, and setup security) in session two. A natural break point: session two
 builds on working skills, so learners have time between sessions to write one
 for their own project.
 
@@ -155,7 +157,7 @@ questions in the discussion forum.
 
 ## Schedule templates
 
-### One-day workshop (~8 hours with breaks)
+### One-day workshop (~8.5 hours with breaks)
 
 | Time | Activity |
 |---|---|
@@ -174,20 +176,21 @@ questions in the discussion forum.
 | 16:20–17:05 | Lesson 9 — Agentic and autonomous work |
 | 17:05–17:35 | Lesson 10 — English as a programming language |
 | 17:35–18:05 | Lesson 11 — How to contribute |
-| 18:05–18:20 | Wrap-up and next steps |
+| 18:05–18:40 | Lesson 12 — Security for your setup |
+| 18:40–18:55 | Wrap-up and next steps |
 
 Reduce to a half-day by covering lessons 1–5 only (concepts and first
-skill). Lessons 6–11 form a natural second half.
+skill). Lessons 6–12 form a natural second half.
 
 ### Two-session intensive
 
 **Session 1 (~3.75 hours):** Welcome (15 min), lessons 1–5 (200 min), wrap-up
 (10 min). Assign: write one skill for your project between sessions.
 
-**Session 2 (~4.75 hours):** Review and share skills from the between-session
-assignment (20 min), lessons 6–11 (250 min), retrospective (15 min).
+**Session 2 (~5.25 hours):** Review and share skills from the between-session
+assignment (20 min), lessons 6–12 (285 min), retrospective (15 min).
 
-### Weekly reading group (~11 weeks)
+### Weekly reading group (~12 weeks)
 
 One lesson per week, 45 minutes per session. Learners read the source page
 and lesson file before the session. The session time is for exercises and
@@ -206,6 +209,7 @@ debrief only.
 | 9 | Agentic and autonomous work | Read `agentic-work.md` and lesson 9 |
 | 10 | English as a programming language | Read `english-as-code.md` and lesson 10 |
 | 11 | How to contribute | Read `contributing.md` and lesson 11 |
+| 12 | Security for your setup | Read `security-for-your-setup.md` and lesson 12 |
 
 ---
 
@@ -561,6 +565,38 @@ same spec-first, eval-backed, reviewed path.
   suite is not finished, and a PR that defers the evals will not pass review.
   The eval suite ships in the same PR as the skill.
 
+### Lesson 12: Security for your setup
+
+**Core idea.** A maintainer's agent reads text from strangers while working
+with the maintainer's keys, push rights and mail. Safe skills are the first line
+of defence; the setup (clean environment, sandbox, action guard, permission
+rules, and approval for public writes) is the second, and each layer stops a
+different problem.
+
+**Timing.** 35 min: 10 min reading, 20 min exercises, 5 min debrief.
+
+**Discussion prompts.**
+
+- "Which of `<PROJECT>`'s inputs could carry an injected instruction: issues,
+  PRs, mailing lists, security reports? Which of your credentials sit on the
+  same machine?"
+- "Walk the layers table. For each layer, name one thing it would not stop for
+  `<PROJECT>`."
+- "Someone on the team runs with `--dangerously-skip-permissions` because the
+  prompts are slow. What would you suggest instead?"
+
+**Common misconceptions.**
+
+- *"My `deny` rules still work, so skipping permissions is fine."* `deny` and
+  explicit `ask` rules do still apply, but everything no rule names runs at
+  once, and rules match only the command as written.
+- *"The sandbox makes the guard unnecessary."* No: the sandbox stops reaching
+  things, the guard stops allowed-but-unwanted actions. A legal public comment
+  is within the sandbox's rules.
+- *"Disabling the sandbox for one command is a small exception."* It opens that
+  step for anything else that runs. The fix is an allowlist entry or a vetted
+  operation.
+
 ---
 
 ## Customising for your project
@@ -593,7 +629,7 @@ illustrative context changes.
 
 ### Selecting lessons
 
-You do not need to teach all eleven lessons in one sitting. A team that already
+You do not need to teach all twelve lessons in one sitting. A team that already
 has experience with agent concepts and wants to focus on safety can start at
 lesson 5. A team writing its first eval suite can teach lessons 1, 4, and 8
 as a standalone mini-module. The lessons reference each other but are
@@ -634,7 +670,7 @@ that passes — not a quiz score.
 
 **"Do learners need a running agent installation?"**
 No. The exercises are paper-based or whiteboard-based. Learners can work
-through all eleven lessons without installing any software. Lesson 4 (your first
+through all twelve lessons without installing any software. Lesson 4 (your first
 skill) suggests writing a skill file; that requires only a text editor.
 
 **"Can I skip the exercises and just present the source pages?"**

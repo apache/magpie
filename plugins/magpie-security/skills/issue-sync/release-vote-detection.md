@@ -27,7 +27,7 @@ Trackers outside this window are skipped:
 
 - `cve allocated` only (no public PR yet) — too early; nothing to vote on.
 - `fix released` — too late; the release shipped, and any remaining `rc voting` label is removed
-  by the existing `pr merged` → `fix released` transition (see the Step 2b *Labels* bullet).
+  by the existing `pr merged` → `fix released` transition (see [Step 2b](#step-2b--release-vote-label-proposals) below).
 - `announced` / closed — out of scope entirely.
 
 **Backend selection.** PonyMail is the primary read source here, since `<dev-list>` is public;
@@ -62,3 +62,20 @@ Never add `rc voting` silently: the next regen flips `CNA_private.state` to `REV
 so the human read of *"yes, that vote is for our carrier release"* is the required gate.
 
 ---
+
+## Step 2b — release-vote label proposals
+
+Read by Step 2b's *Labels* bullet in [`signals-to-actions.md`](signals-to-actions.md).
+
+**Release-vote label (opt-in, ASF projects only).** When release-vote gating is enabled (`[workflow].release_vote_gating = true` in the CVE-JSON generator's config),
+Step 1h's detection adds two proposal shapes:
+
+- *Add* the configured `rc voting` label (default `"rc voting"`) when a matching open `[VOTE]` thread was detected on `<dev-list>` and the tracker is in the `pr merged` window.
+  Quote the PonyMail thread URL as the rationale so the team can spot-check the match —
+  *"detected active vote thread: `<thread-url>` carrying version X.Y.Z, matches fix-PR milestone"*.
+- *Remove* the `rc voting` label when the existing `pr merged` → `fix released` transition fires (the release shipped),
+  as part of that same numbered item, so the user confirms one combined label flip.
+  Sync does not detect *failed* votes; the team removes the label by hand when it re-cuts an RC.
+
+Projects that did not opt in never see the label proposed, added, or referenced,
+and the generator's legacy *"ready ⇒ REVIEW"* behaviour applies.

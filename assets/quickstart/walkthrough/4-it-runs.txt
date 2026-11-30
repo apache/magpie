@@ -20,13 +20,16 @@
 
 > /magpie-pr-management:pr-triage
 
-  Pre-flight  ✓ plugin installed   ✓ project configuration
+  38 open PRs, 12 to triage, in 3 groups
 
-  38 open PRs, 12 untriaged
+  Group 1 of 3  -  passing -> mark ready for maintainer review  -  4 PRs
 
-  #1421  first-time contributor, CI green, no reviewer
-         -> mark ready for maintainer review
-  #1388  draft for 3 weeks, no commits since
-         -> comment asking whether it is still active
+    #1421  Fix retry backoff in the client    @sam-builds  CI✓  +12/-3
+    #1426  Add a test for empty headers       @jo-writes   CI✓  +40/-0
+    …  (2 more)
 
-  Each action needs your confirmation. Walk them one at a time? [Y/n]
+  Suggested action: add the ready-for-review label to all 4.
+
+    [A]ll  [E]ach  [P]NN pull one out  [O]verride  [S]kip  [Q]uit
+
+  Nothing is labelled, commented or closed until you choose.

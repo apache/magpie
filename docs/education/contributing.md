@@ -20,8 +20,7 @@
 
 # How to contribute to Magpie
 
-This is the last page of the progression, and it turns everything before it into
-action. You now know what an agent is, how to work with one, how to pick a model,
+This page turns everything before it into action. You now know what an agent is, how to work with one, how to pick a model,
 how to write a skill, keep it safe, and test it with evals, how autonomy works,
 and why the words you write *are* the program. This page is about giving that
 work back, contributing to Magpie itself.
@@ -166,6 +165,9 @@ The short version (the long version is [`CONTRIBUTING.md`](../../CONTRIBUTING.md
   reference, covering process, repository layout, and the dev loop CI enforces.
 - **[`docs/spec-driven-development.md`](../../docs/spec-driven-development.md)** is
   the spec-first workflow the framework is built on.
+- **[Security for your setup](security-for-your-setup.md)** is the next and last
+  page of the progression: the machine your skills run on, and how to keep it
+  from acting in your name.
 
 ## Licence
 

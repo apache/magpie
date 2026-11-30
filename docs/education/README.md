@@ -105,6 +105,7 @@ each builds on the ones before it.
 | 9 | [Agentic and autonomous work](agentic-work.md) | Letting an agent run a whole task, and the guardrails that make that safe |
 | 10 | [English as a programming language](english-as-code.md) | The mindset underneath it all: the words you write *are* the program |
 | 11 | [How to contribute to Magpie](contributing.md) | Giving your work back: contributing skills, patterns, and docs to the framework |
+| 12 | [Security for your setup](security-for-your-setup.md) | The machine your skills run on: why a maintainer's agent is a target, the sandbox and guard layers, permission modes, and why you never skip permissions |
 
 **Supporting references for the skill-writing steps (4–7):**
 

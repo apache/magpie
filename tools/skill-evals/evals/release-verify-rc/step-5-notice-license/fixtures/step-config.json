@@ -1,4 +1,7 @@
 {
   "skill_md": "skills/release-verify-rc/SKILL.md",
-  "step_heading": "## Step 5 — NOTICE / LICENSE presence and diff"
+  "step_heading": "## Step 5 — NOTICE / LICENSE presence and diff",
+  "also_include": [
+    "skills/release-verify-rc/podling-disclaimer.md"
+  ]
 }

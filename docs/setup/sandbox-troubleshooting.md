@@ -37,69 +37,74 @@
     - [Root cause](#root-cause-5)
     - [Fix](#fix-5)
     - [Notes](#notes-5)
-  - [Temp files fail with "Read-only file system" under `/tmp`](#temp-files-fail-with-read-only-file-system-under-tmp)
+  - [Playwright / Chromium aborts with `bootstrap_check_in … Permission denied`](#playwright--chromium-aborts-with-bootstrap_check_in--permission-denied)
     - [Symptom](#symptom-6)
     - [Root cause](#root-cause-6)
     - [Fix](#fix-6)
     - [Notes](#notes-6)
-  - [`gh` fails with TLS `OSStatus -26276` or `HTTP 401` inside the sandbox](#gh-fails-with-tls-osstatus--26276-or-http-401-inside-the-sandbox)
+  - [Temp files fail with "Read-only file system" under `/tmp`](#temp-files-fail-with-read-only-file-system-under-tmp)
     - [Symptom](#symptom-7)
     - [Root cause](#root-cause-7)
     - [Fix](#fix-7)
     - [Notes](#notes-7)
-  - [`prek` or `uv` not found, or cannot write its cache, inside the sandbox](#prek-or-uv-not-found-or-cannot-write-its-cache-inside-the-sandbox)
+  - [`gh` fails with TLS `OSStatus -26276` or `HTTP 401` inside the sandbox](#gh-fails-with-tls-osstatus--26276-or-http-401-inside-the-sandbox)
     - [Symptom](#symptom-8)
     - [Root cause](#root-cause-8)
     - [Fix](#fix-8)
     - [Notes](#notes-8)
-  - [`uv python install` or `uv tool install` fails inside the sandbox](#uv-python-install-or-uv-tool-install-fails-inside-the-sandbox)
+  - [`prek` or `uv` not found, or cannot write its cache, inside the sandbox](#prek-or-uv-not-found-or-cannot-write-its-cache-inside-the-sandbox)
     - [Symptom](#symptom-9)
     - [Root cause](#root-cause-9)
     - [Fix](#fix-9)
     - [Notes](#notes-9)
-  - [`pnpm install` fails with `EPERM` inside the sandbox](#pnpm-install-fails-with-eperm-inside-the-sandbox)
+  - [`uv python install` or `uv tool install` fails inside the sandbox](#uv-python-install-or-uv-tool-install-fails-inside-the-sandbox)
     - [Symptom](#symptom-10)
     - [Root cause](#root-cause-10)
     - [Fix](#fix-10)
     - [Notes](#notes-10)
-  - [Git hooks silently skipped for commits made inside the sandbox](#git-hooks-silently-skipped-for-commits-made-inside-the-sandbox)
+  - [`pnpm install` fails with `EPERM` inside the sandbox](#pnpm-install-fails-with-eperm-inside-the-sandbox)
     - [Symptom](#symptom-11)
     - [Root cause](#root-cause-11)
     - [Fix](#fix-11)
     - [Notes](#notes-11)
-  - [`lefthook install` refuses with "Custom hooks paths are not supported by default"](#lefthook-install-refuses-with-custom-hooks-paths-are-not-supported-by-default)
+  - [Git hooks silently skipped for commits made inside the sandbox](#git-hooks-silently-skipped-for-commits-made-inside-the-sandbox)
     - [Symptom](#symptom-12)
     - [Root cause](#root-cause-12)
     - [Fix](#fix-12)
     - [Notes](#notes-12)
-  - [`pre-commit install` refuses with "Cowardly refusing to install hooks with core.hooksPath set"](#pre-commit-install-refuses-with-cowardly-refusing-to-install-hooks-with-corehookspath-set)
+  - [`lefthook install` refuses with "Custom hooks paths are not supported by default"](#lefthook-install-refuses-with-custom-hooks-paths-are-not-supported-by-default)
     - [Symptom](#symptom-13)
     - [Root cause](#root-cause-13)
     - [Fix](#fix-13)
     - [Notes](#notes-13)
-  - [CaptainHook's Composer plugin replaced the shared hook directory](#captainhooks-composer-plugin-replaced-the-shared-hook-directory)
+  - [`pre-commit install` refuses with "Cowardly refusing to install hooks with core.hooksPath set"](#pre-commit-install-refuses-with-cowardly-refusing-to-install-hooks-with-corehookspath-set)
     - [Symptom](#symptom-14)
     - [Root cause](#root-cause-14)
     - [Fix](#fix-14)
     - [Notes](#notes-14)
-  - [Reads of `~/.claude/magpie` or `/tmp/claude-<uid>` ask for approval every time](#reads-of-claudemagpie-or-tmpclaude-uid-ask-for-approval-every-time)
+  - [CaptainHook's Composer plugin replaced the shared hook directory](#captainhooks-composer-plugin-replaced-the-shared-hook-directory)
     - [Symptom](#symptom-15)
     - [Root cause](#root-cause-15)
     - [Fix](#fix-15)
     - [Notes](#notes-15)
-  - [Every Bash call fails with `bwrap: Can't create file … Read-only file system`](#every-bash-call-fails-with-bwrap-cant-create-file--read-only-file-system)
+  - [Reads of `~/.claude/magpie` or `/tmp/claude-<uid>` ask for approval every time](#reads-of-claudemagpie-or-tmpclaude-uid-ask-for-approval-every-time)
     - [Symptom](#symptom-16)
     - [Root cause](#root-cause-16)
     - [Fix](#fix-16)
-  - [`git status` shows files you never created, such as `.mcp.json` or `.bash_profile`](#git-status-shows-files-you-never-created-such-as-mcpjson-or-bash_profile)
+    - [Notes](#notes-16)
+  - [Every Bash call fails with `bwrap: Can't create file … Read-only file system`](#every-bash-call-fails-with-bwrap-cant-create-file--read-only-file-system)
     - [Symptom](#symptom-17)
     - [Root cause](#root-cause-17)
     - [Fix](#fix-17)
-  - [Writes to a `tools/vetted-ops` policy directory fail anywhere on disk](#writes-to-a-toolsvetted-ops-policy-directory-fail-anywhere-on-disk)
+  - [`git status` shows files you never created, such as `.mcp.json` or `.bash_profile`](#git-status-shows-files-you-never-created-such-as-mcpjson-or-bash_profile)
     - [Symptom](#symptom-18)
     - [Root cause](#root-cause-18)
     - [Fix](#fix-18)
-    - [Notes](#notes-16)
+  - [Writes to a `tools/vetted-ops` policy directory fail anywhere on disk](#writes-to-a-toolsvetted-ops-policy-directory-fail-anywhere-on-disk)
+    - [Symptom](#symptom-19)
+    - [Root cause](#root-cause-19)
+    - [Fix](#fix-19)
+    - [Notes](#notes-17)
   - [Adding a new entry](#adding-a-new-entry)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -814,6 +819,60 @@ The user decides, for example to run the tool from their own terminal.
 
 ---
 
+## Playwright / Chromium aborts with `bootstrap_check_in … Permission denied`
+
+### Symptom
+
+```text
+FATAL:base/apple/mach_port_rendezvous_mac.cc:159] Check failed: kr == KERN_SUCCESS. bootstrap_check_in org.chromium.Chromium.MachPortRendezvousServer.<pid>: Permission denied (1100)
+```
+
+…on macOS, from every Playwright test at browser launch; the same suite passes outside the sandbox.
+A related failure usually comes first: `browserType.launch: Executable doesn't exist`, because Playwright's default browser directory, `~/Library/Caches/ms-playwright`, is both read- and write-denied inside the sandbox.
+
+### Root cause
+
+At startup Chromium *registers* a Mach bootstrap service (`bootstrap_check_in`), and the Seatbelt profile denies registration.
+`sandbox.network.allowMachLookup` does not get past it.
+Claude Code documents that setting for services the sandbox may *look up*, and says nothing about registering one;
+allowing `org.chromium.*` there was tested, with the settings change confirmed live in the session, and Chromium failed the same way
+(macOS, Claude Code, `playwright-core` 1.65.0).
+The browser directory denial is the framework's blanket `~/` read denial plus the write allowlist, and moving the browsers alone (`PLAYWRIGHT_BROWSERS_PATH` under `~/.cache`) only gets you as far as the Mach error.
+
+### Fix
+
+Run only the browser in a container, through the [container gateway](secure-agent-setup.md#container-gateway), and keep the build, the server and the tests in the sandbox:
+
+1. Start Playwright's own server from the official image, at exactly the version the project uses, with the project's `playwright-core` mounted read-only so server and client match:
+
+   ```bash
+   docker run --rm -d \
+     --publish 127.0.0.1::3000 \
+     -v "$PWD/node_modules/playwright-core:/pw:ro" \
+     mcr.microsoft.com/playwright:v<playwright-core version>-noble \
+     node /pw/cli.js run-server --port 3000 --host 0.0.0.0
+   ```
+
+2. Point the tests at it, and let the browser reach the host-side test servers back through Playwright's tunnel, so the container needs no network of its own:
+
+   ```bash
+   PW_TEST_CONNECT_WS_ENDPOINT=ws://127.0.0.1:<published port>/ \
+   PW_TEST_CONNECT_EXPOSE_NETWORK='<loopback>' \
+     npx playwright test
+   ```
+
+The reference implementation is apache/magpie-site's `scripts/quality/browser-container.mjs`, under which its full browser suite passes with the build, server and tests sandboxed.
+A test server on the host also needs local binding, per [Test cannot bind to a localhost port](#test-cannot-bind-to-a-localhost-port).
+
+### Notes
+
+- **Never fix this by adding the test command to `sandbox.excludedCommands`.**
+  The test command runs repository code an agent can edit, so excluding it hands that code an unsandboxed process.
+- To install a browser locally for other uses, set `PLAYWRIGHT_BROWSERS_PATH` to a directory under `~/.cache`, which the sandbox can write; Chromium itself still needs the container route above.
+- The container gateway's policy still applies: the mount source must sit under the project, and the port is published on loopback only.
+
+---
+
 ## Temp files fail with "Read-only file system" under `/tmp`
 
 ### Symptom
@@ -947,9 +1006,14 @@ are fine — Python's `urllib` through the same proxy returns 200 — and
 nothing on the Go side can route around the framework: the Homebrew
 `gh` does not embed Go's fallback root store, so
 `GODEBUG=x509usefallbackroots=1` is inert, and Go ignores
-`SSL_CERT_FILE` on darwin. Claude Code exposes no setting for mach
-services (`enableWeakerNetworkIsolation` is about the proxy, not the
-trust store).
+`SSL_CERT_FILE` on darwin. Claude Code does have a setting for mach
+services, `sandbox.network.allowMachLookup` (a list of service names,
+a trailing `*` matching a prefix), but listing `trustd` and `securityd`
+would be a wide grant: per Claude Code's own warning, the sandbox does
+not confine what an allowed service does for the command, and these two
+are the keychain and the trust store. Excluding `gh` stays the
+recommended fix (`enableWeakerNetworkIsolation` is about the proxy, not
+the trust store).
 
 That is why the framework reference runs `gh` **outside** the sandbox
 with `sandbox.excludedCommands: ["gh *"]`

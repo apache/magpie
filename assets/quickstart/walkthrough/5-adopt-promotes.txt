@@ -26,11 +26,11 @@
     [x] project.md                   upstream repo, tracker, mail lists
     [x] pr-management-config.md      committers team, label prefix
     [ ] pr-management-triage-comment-templates.md
-          still has 4 TODOs - promote it once it says something
+          left out: still 4 TODOs, so it stays yours
 
   Staged, not committed:
-    .apache-magpie.lock              method: marketplace, floor 0.2.0
-    .claude/settings.json            marketplace + 3 plugins, merged
+    .apache-magpie.lock              method: marketplace, the floor
+    .claude/settings.json            marketplace + floor plugins, merged
     .apache-magpie-overrides/        the 2 files above
     .gitignore                       /.apache-magpie-local/
 
