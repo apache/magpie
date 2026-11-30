@@ -517,6 +517,42 @@ def test_load_step_config_refuses_a_skill_md_path_escaping_the_repo(tmp_path: Pa
     assert "secret content" not in str(excinfo.value)
 
 
+def test_load_step_config_follows_a_git_symlink_stub(tmp_path: Path):
+    """A Windows clone without `core.symlinks` checks `skills/<name>` out as a
+    text file holding the link target, so `skills/<name>/SKILL.md` is missing."""
+    repo = _make_repo(tmp_path)
+    real = repo / "plugins" / "fam" / "skills" / "my-skill" / "SKILL.md"
+    real.parent.mkdir(parents=True)
+    real.write_text("## Step\n\nFrom the plugin.\n")
+    (repo / "skills").mkdir()
+    (repo / "skills" / "my-skill").write_text("../plugins/fam/skills/my-skill")
+
+    fixtures_dir = _make_fixtures_dir(
+        repo / "step-dir",
+        step_config={"skill_md": "skills/my-skill/SKILL.md", "step_heading": "## Step"},
+    )
+    system_prompt, _ = load_step_config(fixtures_dir)
+    assert "From the plugin." in system_prompt
+
+
+def test_load_step_config_refuses_a_git_symlink_stub_escaping_the_repo(tmp_path: Path):
+    (tmp_path / "repo").mkdir()
+    repo = _make_repo(tmp_path / "repo")
+    outside = tmp_path / "outside" / "SKILL.md"
+    outside.parent.mkdir()
+    outside.write_text("## Step\n\nsecret content\n")
+    (repo / "skills").mkdir()
+    (repo / "skills" / "my-skill").write_text("../../outside")
+
+    fixtures_dir = _make_fixtures_dir(
+        repo / "step-dir",
+        step_config={"skill_md": "skills/my-skill/SKILL.md", "step_heading": "## Step"},
+    )
+    with pytest.raises(ValueError) as excinfo:
+        load_step_config(fixtures_dir)
+    assert "secret content" not in str(excinfo.value)
+
+
 def test_load_case_tags_missing_meta_returns_empty_set(tmp_path: Path):
     fixtures_dir = tmp_path / "fixtures"
     fixtures_dir.mkdir()

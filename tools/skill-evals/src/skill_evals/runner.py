@@ -85,7 +85,7 @@ import sys
 import time
 from collections.abc import Sequence, Sized
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import cast
 
 from skill_evals import journal as run_journal
@@ -198,10 +198,12 @@ def load_step_config(fixtures_dir: Path) -> tuple[str, str]:
         repo_root = find_repo_root(fixtures_dir)
         # `skill_md` comes out of the fixture, so it is contained against the
         # repository rather than trusted as written.
-        skill_md_path = resolve_contained(repo_root / config["skill_md"], repo_root)
+        skill_md_path = follow_symlink_stubs(repo_root / config["skill_md"], repo_root)
+        skill_md_path = resolve_contained(skill_md_path, repo_root)
         section = extract_skill_section(skill_md_path, config["step_heading"])
         for extra in config.get("also_include", []):
-            extra_path = resolve_contained(repo_root / extra, repo_root)
+            extra_path = follow_symlink_stubs(repo_root / extra, repo_root)
+            extra_path = resolve_contained(extra_path, repo_root)
             section += "\n\n" + extra_path.read_text().strip()
         output_spec_path = fixtures_dir / "output-spec.md"
         if output_spec_path.exists():
@@ -255,6 +257,53 @@ def resolve_contained(path: Path, root: Path) -> Path:
             f"{path.name}: resolves outside {root_resolved} (to {resolved}); refusing to read it"
         )
     return resolved
+
+
+_MAX_SYMLINK_STUB_HOPS = 40
+
+
+def follow_symlink_stubs(path: Path, root: Path) -> Path:
+    """Follow git symlink stubs on the way from ``root`` to ``path``.
+
+    The ``skills/<name>`` entries are git symlinks. A Windows clone without
+    ``core.symlinks`` checks each one out as a small text file holding the
+    link target, so ``skills/<name>/SKILL.md`` does not exist there. When
+    ``path`` is missing, walk it from ``root`` and, where a regular file sits
+    in place of a directory, continue from the target it names.
+
+    Returns ``path`` unchanged when it exists or when no stub explains the
+    miss. The result still goes through :func:`resolve_contained`, so a stub
+    cannot point a read outside the repository.
+    """
+    if path.exists():
+        return path
+    parts = list(path.relative_to(root).parts)
+    current = root
+    hops = 0
+    while parts:
+        candidate = current / parts.pop(0)
+        if parts and candidate.is_file() and not candidate.is_symlink():
+            target = _symlink_stub_target(candidate)
+            hops += 1
+            if target is None or hops > _MAX_SYMLINK_STUB_HOPS:
+                return path
+            parts[:0] = PurePosixPath(target).parts
+            continue
+        current = candidate
+    return current
+
+
+def _symlink_stub_target(stub: Path) -> str | None:
+    """Return the relative link target a git symlink stub holds, else None."""
+    if stub.stat().st_size > 1024:
+        return None
+    try:
+        target = stub.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None
+    if not target or "\n" in target or PurePosixPath(target).is_absolute():
+        return None
+    return target
 
 
 def load_case(case_dir: Path) -> tuple[list[dict], dict, str, str, dict]:
