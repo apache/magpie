@@ -46,7 +46,17 @@ on:  # yamllint disable-line rule:truthy
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  # Only a push or the `skill-size-accepted` label can change the result, so only
+  # those replace an in-flight run. Any other label (the labeler adds several as
+  # a pull request opens) measures the same commit to the same answer: its run
+  # gets a group of its own, so it neither cancels the run measuring the commit
+  # nor is cancelled by it. It is never skipped, since a skipped required check
+  # would count as passed.
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number }}-${{
+    contains(fromJSON('["labeled","unlabeled"]'), github.event.action)
+    && github.event.label.name != 'skill-size-accepted'
+    && github.run_id || 'measure' }}
   cancel-in-progress: true
 
 jobs:
