@@ -568,10 +568,13 @@ reviewing it, and again after every change:
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
-`<project>` is the project's slug: `short_name` in its `project.md`, lowercased,
+`<project>` is the project's slug: the policy's own `[repos] tracker`, else `[repos] upstream`, as `<owner>__<name>`, lowercased (`apache__magpie-security.toml`).
+Two projects that share a `short_name`, such as a project and its private security tracker, therefore never compete for one file, where approving one would replace the other's copy.
+When the policy's `[repos]` gives no usable name, it is `short_name` in the project's `project.md`, lowercased,
 or the basename of the main checkout when there is no `project.md` (`foo.toml`).
-Only a plain slug is used (lowercase letters, digits, `-` and `_`), else `policy.toml`:
-both sources are text the agent can write, and the name lands in a `cp` you run.
+Only a plain slug is used (lowercase letters, digits, `-` and `_`, at most 64 characters), else the next source, and finally `policy.toml`:
+every source is text the agent can write, and the name lands in a `cp` you run.
+A copy approved under an earlier name (`magpie.toml`, say) still approves the same bytes, so the naming rule changing asks nobody to re-approve.
 The write dispatchers print their refusal with this name filled in, and a skill that renders the command does the same, since it cannot list the directory.
 Any `.toml` name approves except `operator-git.toml`, which holds the operator's `[git]` table;
 the fixed name only makes each approval replace the stale copy instead of adding one beside it.

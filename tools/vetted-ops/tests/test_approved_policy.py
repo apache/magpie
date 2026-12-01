@@ -87,7 +87,8 @@ def test_an_unapproved_policy_is_refused_on_the_write_entry_points(
     err = capsys.readouterr().err
     assert "not an approved copy" in err and str(approved) in err
     # The copy command names the file, as the docs do: no placeholder to fill in.
-    assert str(approved / "checkout.toml") in err and "NAME" not in err
+    # Named for the policy's own tracker, not the checkout's basename.
+    assert str(approved / "acme__tracker.toml") in err and "NAME" not in err
 
 
 def test_an_approved_copy_lets_the_write_run(
@@ -416,3 +417,49 @@ def test_approved_copy_name_never_suggests_an_unsafe_name(tmp_path: Path, hostil
     root = tmp_path / "operator-git"  # the checkout name is no escape either
     _manifest(root, hostile)
     assert config.approved_copy_name(root) == config.FALLBACK_COPY_NAME
+
+
+def test_projects_sharing_a_short_name_get_distinct_copies(tmp_path: Path) -> None:
+    """A project and its private tracker often share `short_name`; one approval must not replace the other."""
+    public, private = tmp_path / "magpie", tmp_path / "magpie-security"
+    _manifest(public, "Magpie")
+    _manifest(private, "Magpie")
+    public_name = config.approved_copy_name(public, "apache/magpie")
+    private_name = config.approved_copy_name(private, "apache/magpie-security")
+    assert (public_name, private_name) == ("apache__magpie.toml", "apache__magpie-security.toml")
+    assert config._COPY_SLUG.fullmatch(public_name.removesuffix(".toml"))
+
+
+@pytest.mark.parametrize("repo", [None, "", "not-a-repo", "../x/y", "acme/name.with.dots", "a/" + "b" * 70])
+def test_approved_copy_name_falls_back_without_a_usable_repo(tmp_path: Path, repo: str | None) -> None:
+    root = tmp_path / "checkout"
+    _manifest(root, "Magpie")
+    assert config.approved_copy_name(root, repo) == "magpie.toml"
+
+
+@pytest.mark.parametrize(
+    ("policy", "expected"),
+    [
+        (b'[repos]\ntracker = "acme/tracker"\nupstream = "acme/product"\n', "acme/tracker"),
+        (b'[repos]\nupstream = "acme/product"\n', "acme/product"),
+        (b'workspace = "/w"\n', None),
+        (b"repos = 3\n", None),
+        (b"[repos\n", None),
+        (b"\xff\xfe", None),
+    ],
+)
+def test_policy_repo_prefers_the_tracker_and_tolerates_a_broken_policy(
+    policy: bytes, expected: str | None
+) -> None:
+    assert config._policy_repo(policy) == expected
+
+
+def test_a_copy_under_the_old_name_still_approves(
+    project: Path, approved: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Approval compares bytes with every copy, so nobody re-approves after the naming change."""
+    (approved / "checkout.toml").write_bytes((project / config.DEFAULT_RELATIVE_PATH).read_bytes())
+    monkeypatch.setattr(cli.subprocess, "run", lambda *_a, **_k: type("Done", (), {"returncode": 0})())
+    assert (
+        cli.main(["--caller", "security-issue-sync", "issue-add-label", "7", "needs triage"]) == cli.EXIT_OK
+    )

@@ -36,7 +36,7 @@ When `vetted-op-read approval-status` reports `"approved": false`, or a grant ch
   mkdir -p ~/.config/apache-magpie/vetted-ops && cp '<policy>' ~/.config/apache-magpie/vetted-ops/<project>.toml   (stale approved copy: writes are refused until you re-approve)
 ```
 
-Render `<project>` as the concrete name, never the placeholder: the project's slug, `short_name` in `project.md` lowercased, else the main checkout's basename ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)).
+Render `<project>` as the concrete name, never the placeholder: the project's slug, the policy's `[repos] tracker` (else `upstream`) as `<owner>__<name>` lowercased, else `short_name` in `project.md` lowercased, else the main checkout's basename ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)).
 Add one line: an earlier approved copy under another name approves nothing now, so the user may delete it.
 A missing operator `[git]` table is not this skill's finding: `vetted-op-git` reports it in its own refusal.
 

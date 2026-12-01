@@ -179,7 +179,7 @@ class Config:
         """Where the user's approval command copies this policy to, slug filled in."""
         if self.base is None:
             return None
-        return approved_dir() / approved_copy_name(self.base)
+        return approved_dir() / approved_copy_name(self.base, self.tracker_repo or self.upstream_repo)
 
     def as_mapping(self) -> dict[str, object]:
         """The mapping handed to an operation's ``build`` callable."""
@@ -374,17 +374,41 @@ def _short_name(base: Path) -> str | None:
     return None
 
 
-def approved_copy_name(base: Path) -> str:
+def _policy_repo(data: bytes) -> str | None:
+    """`[repos] tracker`, else `[repos] upstream`, from a policy's bytes, if readable.
+
+    Read from the bytes because the refusal that names the approved copy comes
+    before the policy is parsed; anything unreadable means no repository.
+    """
+    try:
+        repos = tomllib.loads(data.decode("utf-8")).get("repos")
+    except UnicodeDecodeError, tomllib.TOMLDecodeError:
+        return None
+    if not isinstance(repos, dict):
+        return None
+    for key in ("tracker", "upstream"):
+        value = repos.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def approved_copy_name(base: Path, repo: str | None = None) -> str:
     """The file name the approval command suggests: `<project>.toml`.
 
-    `<project>` is `short_name` from `project.md`, lowercased, else the main
-    checkout's basename, as the README's *Configuration* defines it, so each
-    approval replaces the earlier copy instead of adding one beside it. Both
-    sources are text the agent can write, and the name lands in a `cp` the user
+    `<project>` is the policy's own repository, ``repo`` (its tracker, else its
+    upstream), as `<owner>__<name>`, lowercased: two projects that share a
+    `short_name` (a project and its private tracker, say) then never compete for
+    one file, where approving one would replace the other's copy. Without a
+    usable ``repo`` it is `short_name` from `project.md`, lowercased, else the
+    main checkout's basename, as the README's *Configuration* defines it, so each
+    approval replaces the earlier copy instead of adding one beside it. Every
+    source is text the agent can write, and the name lands in a `cp` the user
     runs, so only a plain slug is used; anything else falls back to a fixed name.
     """
     root = layers.main_worktree(base) or base
-    for raw in (_short_name(base), root.name):
+    from_repo = repo.replace("/", "__") if repo and _REPO.fullmatch(repo) else None
+    for raw in (from_repo, _short_name(base), root.name):
         slug = (raw or "").strip().lower()
         if _COPY_SLUG.fullmatch(slug) and f"{slug}.toml" != OPERATOR_GIT_FILE:
             return f"{slug}.toml"
@@ -451,7 +475,9 @@ def load(
             "Review it, then in your own terminal: "
             + shlex.join(["mkdir", "-p", str(approved_dir())])
             + " && "
-            + shlex.join(["cp", str(resolved), str(approved_dir() / approved_copy_name(base))])
+            + shlex.join(
+                ["cp", str(resolved), str(approved_dir() / approved_copy_name(base, _policy_repo(data)))]
+            )
             + " (repeat after every change to the policy)"
         )
 

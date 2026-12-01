@@ -72,8 +72,9 @@ That directory sits outside every sandbox-writable root and is `Edit`-denied,
 and its home comes from the password database, not `$HOME`.
 `vetted-op-read` still takes `--config`.
 The refusal names the approved copy to make, `~/.config/apache-magpie/vetted-ops/<project>.toml`, with the name filled in (#2394, #2402):
-the project's slug (`short_name` in `project.md`, lowercased, else the main checkout's basename),
-used only when it is plain (lowercase letters, digits, `-` and `_`), else `policy.toml`, because both sources are agent-writable text that lands in a `cp` the user runs.
+the project's slug (the policy's `[repos] tracker`, else `[repos] upstream`, as `<owner>__<name>`, lowercased; else `short_name` in `project.md`, lowercased; else the main checkout's basename),
+each used only when it is plain (lowercase letters, digits, `-` and `_`), else the next, finally `policy.toml`, because every source is agent-writable text that lands in a `cp` the user runs.
+Naming by repository keeps two projects that share a `short_name` (a project and its private tracker) from overwriting each other's approved copy; a copy under an earlier name still approves the same bytes.
 Any `.toml` name there approves except `operator-git.toml`; the fixed name only makes each approval replace the stale copy.
 Discovery, the personal-layer shapes and the `--policy-from` checkout checks are decided in one module, `policy_source.py`, which the CLI, the batch dispatcher and `vetted-op-git` share (#2499).
 It imports only the standard library, so agent-guard carries a generated copy (`tools/agent-guard/src/agent_guard/policy_source.py`), written by `tools/dev/sync-policy-source.py`;
