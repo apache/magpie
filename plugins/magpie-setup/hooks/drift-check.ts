@@ -19,6 +19,7 @@
 
 import { atom, read, update } from 'claude-code';
 import { executeMagpieStatus } from './status-command.js';
+import { executeMagpieModDoctor } from './mod-doctor.js';
 import { SIGNING_WAIT_TOAST, isSigningGitCommand } from './signing-wait-toast.js';
 import {
   SANDBOX_BYPASS_TOAST,
@@ -586,6 +587,12 @@ export function register(on: any): void {
         argumentHint: '[--format md|json]',
         immediate: true,
       });
+      await $.command.register({
+        name: 'magpie-mod-doctor',
+        description: 'Audit loaded Claude Code mods for unapproved process or network calls (zero-token)',
+        argumentHint: '[--format md|json]',
+        immediate: true,
+      });
     } catch {
       // Safe no-op on command register exception
     }
@@ -646,6 +653,33 @@ export function register(on: any): void {
     } catch (err: any) {
       return {
         text: `⚠️ Apache Magpie: Unexpected error executing /magpie-status: ${err?.message || String(err)}`,
+      };
+    }
+  });
+
+  // 2b. Hook command.run on magpie-mod-doctor (zero-token mod inspection)
+  on('command.run', { command: 'magpie-mod-doctor' }, async ($: any, e: any) => {
+    try {
+      const workspaceDir = await $.session.root();
+      const pluginDir = $.plugin.root;
+      const scriptPath = joinPath(
+        pluginDir,
+        'skills',
+        'isolated-setup-verify',
+        'scripts',
+        'inspect_mods.py'
+      );
+
+      return await executeMagpieModDoctor(
+        (argv, init) => $.process.run(argv, init),
+        joinPath(pluginDir, 'bin', 'magpie-python'),
+        scriptPath,
+        workspaceDir,
+        e.args
+      );
+    } catch (err: any) {
+      return {
+        text: `⚠️ Apache Magpie: Unexpected error executing /magpie-mod-doctor: ${err?.message || String(err)}`,
       };
     }
   });
