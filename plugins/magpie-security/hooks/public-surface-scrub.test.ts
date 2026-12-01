@@ -23,6 +23,7 @@ import {
   denyOnEvaluationError,
   evaluatePublicSurfaceCommand,
   findForbiddenTerms,
+  frameworkNameHint,
   inspectDirectoryRemote,
   parseProjectManifest,
   parseSubcommand,
@@ -2654,6 +2655,77 @@ upstream_repo: apache/kafka
     test('the tracker exemption is unchanged', async () => {
       const res = await evaluate('gh api -X PATCH repos/airflow-s/airflow-s/issues/comments/987 -F body=@/tmp/b.md');
       assertStrictEqual(res.blocked, false, JSON.stringify(res));
+    });
+  });
+
+  describe('a block caused only by framework names explains itself, in the framework only', () => {
+    const HINT = 'Every matched term is part of a framework name';
+    const MAGPIE_GIT = '[remote "origin"]\nurl = https://github.com/apache/magpie.git\n';
+    const TRACKER_GIT = '[remote "origin"]\nurl = https://github.com/apache/magpie-security.git\n';
+    const AIRFLOW_GIT = '[remote "origin"]\nurl = https://github.com/apache/airflow.git\n';
+    const withRemotes = (gitConfig: string | null, extra: object = {}) => ({
+      projectConfig: { trackerRepo: 'apache/magpie-security', upstreamRepo: 'apache/magpie' },
+      cwd: '/home/dev/checkout',
+      isSessionRootFallback: true,
+      readFile: async (p: string) => (p === '/home/dev/checkout/.git/config' ? gitConfig : null),
+      ...extra,
+    });
+
+    // The one case the hint is for: a session-root fallback inside a framework checkout.
+    for (const command of [
+      'git commit -m "fix(generate-cve-json): tidy"',
+      'gh pr create -t "fix(generate-cve-json): tidy" -b "Body"',
+    ]) {
+      test(`a framework checkout on a session-root fallback gets the rewording only: ${command}`, async () => {
+        const res = await evaluatePublicSurfaceCommand(command, withRemotes(MAGPIE_GIT));
+        assertStrictEqual(res.blocked, true, JSON.stringify(res));
+        assert(res.reason?.includes(HINT), res.reason);
+        assert(res.reason?.includes('Describe the change neutrally instead'), res.reason);
+        assert(!/remote|checkout|--repo/i.test(res.reason ?? ''), res.reason);
+      });
+    }
+
+    // Everything else gets the plain block. Each case must still block, so none passes vacuously.
+    const plain: Array<[string, string, object]> = [
+      ['an adopter session in its own checkout', 'git commit -m "fix(generate-cve-json): tidy"', withRemotes(AIRFLOW_GIT, { projectConfig: { upstreamRepo: 'apache/airflow' } })],
+      ['an explicit target other than the framework', 'gh pr create --repo alice/magpie -t "fix(generate-cve-json): tidy" -b "Body"', withRemotes(MAGPIE_GIT)],
+      ['a directory whose remotes were not read', 'git commit -m "fix(generate-cve-json): tidy"', withRemotes(null)],
+      ['the tracker checkout', 'gh issue comment 12 -b "Ran security-cve-allocate"', withRemotes(TRACKER_GIT)],
+      ['a tracker clone with an upstream remote added', 'gh issue comment 12 -b "Ran security-cve-allocate"', withRemotes(TRACKER_GIT + MAGPIE_GIT.replace('origin', 'upstream'))],
+      ['a redirected command in the tracker checkout', 'git pull && gh issue comment 12 -b "Ran security-cve-allocate"', withRemotes(TRACKER_GIT, { isSessionRootFallback: false })],
+      ['an earlier command on the line', 'pytest && git commit -m "fix(generate-cve-json): tidy"', withRemotes(MAGPIE_GIT)],
+      ['a cd to a directory that is not a framework checkout', 'cd /elsewhere && git commit -m "fix(generate-cve-json): tidy"', withRemotes(MAGPIE_GIT)],
+      ['a --git-dir redirect', 'git --git-dir=/elsewhere/.git commit -m "fix(generate-cve-json): tidy"', withRemotes(MAGPIE_GIT)],
+      ['gh api', 'gh api repos/{owner}/{repo}/issues/1/comments -f body="generate-cve-json: tidy"', withRemotes(MAGPIE_GIT)],
+      ['a real term beside the name', 'git commit -m "fix(generate-cve-json): handle CVE-2026-12345"', withRemotes(MAGPIE_GIT)],
+      ['a vulnerability word beside the name', 'git commit -m "fix(cve-tool): the vulnerability"', withRemotes(MAGPIE_GIT)],
+    ];
+    for (const [name, command, options] of plain) {
+      test(`${name} gets the plain block`, async () => {
+        const res = await evaluatePublicSurfaceCommand(command, options as any);
+        assertStrictEqual(res.blocked, true, JSON.stringify(res));
+        assert(!res.reason?.includes(HINT), res.reason);
+      });
+    }
+
+    test('called directly on text with no forbidden term, it returns nothing', () => {
+      const parsed = parseSubcommand('git commit -m "fix: tidy"');
+      const hint = frameworkNameHint(parsed, {
+        configuredUpstream: 'apache/magpie',
+        remotesAreFramework: true,
+        remotesAreTracker: false,
+        redirected: false,
+        text: 'fix: tidy',
+      });
+      assertStrictEqual(hint, undefined);
+    });
+
+    test('called directly for a directory that is not a framework checkout, it returns nothing', () => {
+      const parsed = parseSubcommand('git commit -m "fix(generate-cve-json): tidy"');
+      const context = { configuredUpstream: 'apache/magpie', remotesAreTracker: false, redirected: false };
+      const text = 'fix(generate-cve-json): tidy';
+      assert(frameworkNameHint(parsed, { ...context, remotesAreFramework: true, text }) !== undefined);
+      assertStrictEqual(frameworkNameHint(parsed, { ...context, remotesAreFramework: false, text }), undefined);
     });
   });
 
