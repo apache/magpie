@@ -941,6 +941,319 @@ def test_security_override():
     assert dispatch(cmd) is None
 
 
+def _manifest(tracker="airflow-s/airflow-s", private=None, upstream="apache/airflow"):
+    rows = f"| Key | Value | Purpose |\n|---|---|---|\n| `tracker_repo` | `{tracker}` | |\n"
+    if upstream:
+        rows += f"| `upstream_repo` | `{upstream}` | |\n"
+    if private is not None:
+        rows += f"| `private_repos` | {private} | |\n"
+    return rows
+
+
+def github(manifests, private_repos=()):
+    """A `_run` stub for a GitHub that serves each repository's committed project.md
+    (``manifests``: repo -> text, or an exception to raise) and reports
+    ``private_repos`` as private; anything else is not found. The checkout the
+    command runs in has ``manifests["__local__"]`` committed at HEAD, by default
+    the tracker's manifest (the adopter's tracker checkout)."""
+
+    def _stub(args, cwd=None):
+        _stub.calls.append(args)
+        if args[:2] == ["git", "show"]:
+            local = manifests.get("__local__", manifests.get(TRACKER))
+            if isinstance(local, BaseException):
+                raise local
+            return local
+        for a in args:
+            if a.startswith("repos/") and a.endswith("/contents/.apache-magpie-overrides/project.md"):
+                answer = manifests.get(
+                    a[len("repos/") : -len("/contents/.apache-magpie-overrides/project.md")]
+                )
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
+        if args[:2] == ["gh", "api"] and "--jq" in args and args[2].startswith("repos/"):
+            repo = args[2][len("repos/") :]
+            return (
+                private_repos.get(repo, "private")
+                if isinstance(private_repos, dict)
+                else ("private" if repo in private_repos else "public")
+            )
+        return None
+
+    _stub.calls = []
+    return _stub
+
+
+TRACKER = "airflow-s/airflow-s"
+PRIVATE = "airflow-s/airflow-private"
+SECURITY_PR = '--title "Fix CVE-2026-1234" --body "backports the SSRF security fix"'
+
+
+@pytest.fixture
+def private_world(monkeypatch):
+    for name in ("GH_HOST", "GH_REPO", "GH_CONFIG_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), PRIVATE: _manifest()}
+    stub = github(manifests, {TRACKER, PRIVATE})
+    monkeypatch.setattr(agent_guard, "_run", stub)
+    return stub
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"gh pr create -R {PRIVATE} {SECURITY_PR}",
+        f"gh pr create --repo={PRIVATE} --head fix-1 --draft -B main -l bug -a alice -r bob {SECURITY_PR}",
+        f"gh pr create -R {PRIVATE} --title=Fix --body-file notes.md --no-maintainer-edit -m 1 -p board",
+        f"gh pr edit 7 --repo {TRACKER} {SECURITY_PR}",
+        f"gh pr edit --repo {PRIVATE} 7 --add-label bug --remove-reviewer bob {SECURITY_PR}",
+    ],
+)
+def test_security_language_passes_a_plain_pr_on_a_private_destination(
+    private_world, tmp_path, monkeypatch, command
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "notes.md").write_text("Fix CVE-2026-1234", encoding="utf-8")
+    assert dispatch(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"env gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"command gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"bash -c 'gh pr create --repo {TRACKER} --title \"Fix CVE-2026-1234\"'",
+        f"FOO=1 gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"GH_HOST=ghe.example.com gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"true; gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"true && gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"true\ngh pr create --repo {TRACKER} {SECURITY_PR}",
+        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234 {{a,b}}"',
+        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234 $HOME"',
+        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234 (backport)"',
+        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234" > out.txt',
+        f"gh pr create --repo {TRACKER} --fill-first {SECURITY_PR}",
+        f"gh pr create --repo {TRACKER} --repo {TRACKER} {SECURITY_PR}",
+        f"gh pr create --repo {TRACKER} -R {PRIVATE} {SECURITY_PR}",
+        f'gh pr create --body "-R{TRACKER}" --title "Fix CVE-2026-1234"',
+        f"gh pr create -dR {TRACKER} {SECURITY_PR}",
+        f"gh pr create --repo {TRACKER} extra {SECURITY_PR}",
+        f"gh pr edit https://github.com/{TRACKER}/pull/7 {SECURITY_PR}",
+        f"gh pr edit 7 8 --repo {TRACKER} {SECURITY_PR}",
+        f"gh --repo {TRACKER} pr create {SECURITY_PR}",
+        f"gh pr create --repo https://github.com/{TRACKER} {SECURITY_PR}",
+        f"gh pr create --repo {TRACKER}/x {SECURITY_PR}",
+        f"gh pr create {SECURITY_PR}",
+    ],
+)
+def test_security_language_disqualifiers_keep_the_block(private_world, command):
+    reason = dispatch(command)
+    assert reason and "security-language" in reason
+
+
+def test_security_language_explicit_repo_refuses_wrapped_lines():
+    """`sudo` and `eval` lines never reach the guard as `gh pr` (agent-guard does
+    not unwrap them); the exemption's own parser refuses them as well."""
+    from types import SimpleNamespace
+
+    spec = importlib.util.spec_from_file_location(
+        "security_language_under_test", SECURITY_GUARDS / "security_language.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def ctx(line, wrapped=False, env=None):
+        return SimpleNamespace(seg=SimpleNamespace(command=line, wrapped=wrapped, env=env or {}))
+
+    plain = f"gh pr create --repo {TRACKER} --title Fix"
+    assert module._explicit_repo(ctx(plain)) == TRACKER
+    for line in (f"sudo {plain}", f"eval {plain}", f"exec {plain}", f"nohup {plain}"):
+        assert module._explicit_repo(ctx(line)) is None, line
+    assert module._explicit_repo(ctx(plain, wrapped=True)) is None
+    assert module._explicit_repo(ctx(plain, env={"X": "1"})) is None
+
+
+@pytest.mark.parametrize("name", ["GH_HOST", "GH_REPO", "GH_CONFIG_DIR"])
+def test_security_language_gh_context_in_the_environment_keeps_the_block(private_world, monkeypatch, name):
+    monkeypatch.setenv(name, "x")
+    assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
+
+
+def test_security_language_repository_listing_itself_is_ignored(monkeypatch):
+    repo = "someone/public-repo"
+    manifests = {TRACKER: _manifest(), repo: _manifest(private=f"`{repo}`")}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, repo}))
+    assert dispatch(f"gh pr create --repo {repo} {SECURITY_PR}") is not None
+
+
+@pytest.mark.parametrize("repo", ["apache/airflow", "someone/airflow", "apache/magpie"])
+def test_security_language_never_exempts_upstream_fork_or_framework(monkeypatch, repo):
+    manifests = {TRACKER: _manifest(private=f"`{repo}`"), repo: _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, repo}))
+    assert dispatch(f"gh pr create --repo {repo} {SECURITY_PR}") is not None
+
+
+def test_security_language_private_mirror_under_the_tracker_owner(monkeypatch):
+    mirror = "airflow-s/airflow"
+    manifests = {TRACKER: _manifest(private=f"`{mirror}`"), mirror: _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, mirror}))
+    assert dispatch(f"gh pr create --repo {mirror} {SECURITY_PR}") is None
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
+    assert dispatch(f"gh pr create --repo {mirror} {SECURITY_PR}") is not None
+
+
+def test_security_language_needs_github_to_report_private(monkeypatch):
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), PRIVATE: _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
+    assert dispatch(f"gh pr create --repo {PRIVATE} {SECURITY_PR}") is not None
+    monkeypatch.setattr(agent_guard, "_run", github({"someone/x": _manifest(tracker="someone/x")}))
+    assert dispatch(f"gh pr create --repo someone/x {SECURITY_PR}") is not None
+
+
+@pytest.mark.parametrize(
+    "cell",
+    ["TODO: e.g. `foo-s/x`", "e.g. `foo-s/x`", "`<owner/name>`", "*TODO*", "`foo-s/x` (see notes)"],
+)
+def test_security_language_placeholder_cells_declare_nothing(monkeypatch, cell):
+    manifests = {TRACKER: _manifest(private=cell), "foo-s/x": _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, "foo-s/x"}))
+    assert dispatch(f"gh pr create --repo foo-s/x {SECURITY_PR}") is not None
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        None,
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+        OSError("gone"),
+        ValueError("x"),
+    ],
+)
+def test_security_language_unreadable_manifest_keeps_the_block(monkeypatch, failure):
+    manifests = {TRACKER: failure, PRIVATE: _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, PRIVATE}))
+    for repo in (TRACKER, PRIVATE):
+        reason = dispatch(f"gh pr create --repo {repo} {SECURITY_PR}")
+        assert reason and "security-language" in reason
+
+
+def test_security_language_internal_visibility_is_not_private(monkeypatch):
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), PRIVATE: _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER: "private", PRIVATE: "internal"}))
+    assert dispatch(f"gh pr create --repo {PRIVATE} {SECURITY_PR}") is not None
+    assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is None
+
+
+def test_security_language_asks_github_only_when_needed(private_world):
+    # No hits: nothing to exempt, nothing asked.
+    assert dispatch(f'gh pr create --repo {TRACKER} --title "Add retry" --body "x"') is None
+    # Hits, but the command does not qualify (or names the framework): nothing asked.
+    assert dispatch(f"gh pr create --repo {TRACKER} --fill-first {SECURITY_PR}") is not None
+    assert dispatch(f"gh pr create --repo apache/magpie {SECURITY_PR}") is not None
+    assert private_world.calls == []
+
+
+def _guard_module():
+    spec = importlib.util.spec_from_file_location(
+        "security_language_under_test", SECURITY_GUARDS / "security_language.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_security_language_lookups_share_one_budget(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    module = _guard_module()
+    monkeypatch.setattr(module, "LOOKUP_BUDGET", 0.2)
+    for name in ("GH_HOST", "GH_REPO", "GH_CONFIG_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    release = threading.Event()
+
+    def slow_run(args):
+        release.wait(5)
+        return None
+
+    ctx = SimpleNamespace(
+        seg=SimpleNamespace(command=f"gh pr create --repo {TRACKER} --title x", wrapped=False, env={}),
+        run=slow_run,
+    )
+    try:
+        assert module._exempt(ctx) is False
+    finally:
+        release.set()
+
+
+def test_security_language_failed_manifest_fetch_is_not_cached():
+    from types import SimpleNamespace
+
+    module = _guard_module()
+    answers = [None, "text"]
+    ctx = SimpleNamespace(run=lambda args: answers.pop(0))
+    assert module._manifest(ctx, TRACKER) is None
+    assert module._manifest(ctx, TRACKER) == "text"
+    assert module._manifest(ctx, TRACKER) == "text"
+
+
+def test_security_language_reads_each_manifest_once(private_world):
+    assert dispatch(f"gh pr create --repo {PRIVATE} {SECURITY_PR}") is None
+    fetched = [a for a in private_world.calls if any("/contents/" in x for x in a)]
+    # Only the tracker's manifest is fetched from GitHub; the target's is never read.
+    assert fetched == [
+        [
+            "gh",
+            "api",
+            f"repos/{TRACKER}/contents/.apache-magpie-overrides/project.md",
+            "-H",
+            "Accept: application/vnd.github.raw",
+        ]
+    ]
+    assert [a for a in private_world.calls if a[:2] == ["git", "show"]] == [
+        ["git", "show", "HEAD:.apache-magpie-overrides/project.md"]
+    ]
+
+
+def test_security_language_tracker_comes_from_the_local_checkout(monkeypatch):
+    # A private repository whose own manifest names itself the tracker is not exempt:
+    # the tracker is the one the local checkout's committed manifest names.
+    rogue = "someone/private-thing"
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), rogue: _manifest(tracker=rogue)}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, PRIVATE, rogue}))
+    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is not None
+    # Run from the rogue repository's checkout, whose HEAD names itself, it is.
+    local = dict(manifests, __local__=_manifest(tracker=rogue))
+    monkeypatch.setattr(agent_guard, "_run", github(local, {TRACKER, PRIVATE, rogue}))
+    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is None
+    # ...but a public one never is.
+    monkeypatch.setattr(agent_guard, "_run", github(local, {TRACKER, PRIVATE}))
+    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is not None
+
+
+def test_security_language_tracker_must_confirm_itself_on_github(monkeypatch):
+    # Local HEAD names X the tracker, but X's committed manifest on GitHub does not.
+    other = "someone/elsewhere"
+    for remote in (None, _manifest(tracker=other), "no table here"):
+        manifests = {"__local__": _manifest(), TRACKER: remote}
+        monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
+        assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
+    # An upstream named only in the tracker's GitHub manifest is refused as well.
+    manifests = {"__local__": _manifest(upstream=None), TRACKER: _manifest(upstream="airflow-s/airflow-s")}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
+    assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
+
+
+@pytest.mark.parametrize("local", [None, "no table here", _manifest(tracker="TODO: e.g. `foo-s/foo-s`")])
+def test_security_language_no_local_tracker_no_exemption(monkeypatch, local):
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), "__local__": local}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, PRIVATE}))
+    for repo in (TRACKER, PRIVATE):
+        assert dispatch(f"gh pr create --repo {repo} {SECURITY_PR}") is not None
+
+
 @pytest.mark.parametrize("prefix", ["env ", "env -i ", "env FOO=1 ", "command ", "env command "])
 def test_prefix_wrappers_reach_the_mention_guard(monkeypatch, prefix):
     monkeypatch.setattr(agent_guard, "_run", fake_run(gh_stub(author="alice")))

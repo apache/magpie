@@ -88,6 +88,7 @@ produces.
 | `tracker_repo` | TODO: e.g. `foo-s/foo-s` | Private security tracker (this repo) |
 | `tracker_repo_url` | TODO | |
 | `tracker_default_branch` | TODO: e.g. `main` | Default PR target for the tracker repo |
+| `private_repos` | none | Optional. Other private repositories (space- or comma-separated `owner/name` slugs, case-insensitive), such as a private staging fork, on which agent-guard's `security-language` guard lets a plain `gh pr create` or `gh pr edit` with `--repo <owner/name>` carry security wording, as on `tracker_repo`. The guard takes the tracker from `tracker_repo` of the `project.md` committed in the checkout it runs in, reads this row only from that tracker's committed `.apache-magpie-overrides/project.md` on GitHub, and needs GitHub to report the listed repository's visibility as `private`; the command must name the repository with `--repo`. Never applied to `upstream_repo`, a fork of it (same name under another owner, unless under the tracker's own owner) or `apache/magpie`. The cell must hold slugs only: a TODO note or an `e.g.` example declares nothing. The `public-surface-scrub` hook does not read this key |
 | `tracker_project_board_url` | TODO: URL of the GitHub Project V2 board, if any | Security board |
 | `upstream_repo` | TODO: e.g. `apache/foo` (auto-sourced from repo name/git remote) | Public codebase where fixes land |
 | `upstream_repo_url` | TODO | |

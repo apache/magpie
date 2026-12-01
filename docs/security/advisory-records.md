@@ -261,7 +261,7 @@ Until both are there, `vetted-op-git` refuses and sync hands over the `magpie-vc
 The pull request is opened only after the planner's gate (the confirmed announcement URL as the record's `vendor-advisory` reference, or cve.org `PUBLISHED` and a `vendor-advisory` reference), so naming the CVE is right.
 Four guards look at publishing commands; each was checked against the commands above:
 
-- **agent-guard's `security-language` guard** refuses a CVE ID in the title or body of any `gh pr create`, whatever the repository.
+- **agent-guard's `security-language` guard** refuses a CVE ID in the title or body of any `gh pr create`, whatever the repository, except a private destination (`tracker_repo` or `private_repos`), which a site repository is not.
   Its documented exemption for a disclosure that is already public is the inline `MAGPIE_ALLOW_SECURITY_LANG=1`,
   so the planner puts it on step 11, where the user sees it in the command they confirm.
   Without it the default title (`Add {cve_id} to the security pages`) is refused.
