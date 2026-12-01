@@ -17,6 +17,7 @@ Each proposed change is a **numbered item** that says *what* will change and *wh
 Group them by category:
 
 - **Labels to add / remove** — e.g. *"remove `needs triage`; add `<scope-a>`"*. Reason: one scope label is required by the process once triage is complete.
+  When `tracker.board_fields.area` is on and the triage proposal named an area label the team agreed with, propose adding it too.
 
   **Release-vote label (opt-in, ASF projects only).** When release-vote gating is enabled (`[workflow].release_vote_gating = true` in the CVE-JSON generator's config),
   the add and remove proposals for the `rc voting` label are in [`release-vote-detection.md`](release-vote-detection.md#step-2b--release-vote-label-proposals).

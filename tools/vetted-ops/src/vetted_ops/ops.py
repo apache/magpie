@@ -785,6 +785,87 @@ def _board(cfg: dict[str, str]) -> str:
     return board
 
 
+#: The board's optional single-select fields beside `Status`, each opt-in:
+#: field name -> (the policy key of its field id, its [values] option table).
+#: A project turns on either, or both; the board view groups by one of them.
+BOARD_LANE_FIELDS: dict[str, tuple[str, str]] = {
+    "area": ("board_area_field_id", "board_areas"),
+    "product": ("board_product_field_id", "board_products"),
+}
+#: Every board field `board-clear-field` may clear, mapped to its field-id key.
+BOARD_FIELDS: dict[str, str] = {
+    "status": "board_status_field_id",
+    **{name: key for name, (key, _) in BOARD_LANE_FIELDS.items()},
+}
+
+
+def board_field(value: str) -> str:
+    """One of the board fields the catalogue knows; the policy still has to configure it."""
+    if value not in BOARD_FIELDS:
+        raise ParamError(f"board field must be one of {', '.join(sorted(BOARD_FIELDS))}, got {value!r}")
+    return value
+
+
+def _board_field_id(cfg: dict[str, str], name: str) -> str:
+    """The id of a configured board field, or a refusal: Area and Product are opt-in."""
+    key = BOARD_FIELDS[name]
+    field_id = cfg.get(key)
+    if not field_id:
+        options = BOARD_LANE_FIELDS.get(name, (key, "board_columns"))[1]
+        raise ParamError(
+            f"this operation addresses the board's {name.capitalize()} field, which the policy does not configure. "
+            f"Declare `{key}` and `[values.{options}]` to enable it "
+            "(setup's board step fills them in when the project turns the field on)."
+        )
+    return field_id
+
+
+#: The item's single-select values with their field ids, read only when the
+#: policy configures an Area or Product field, so the default output shape is unchanged.
+_LANE_VALUES = (
+    "fieldValues(first:30){nodes{... on ProjectV2ItemFieldSingleSelectValue{"
+    "name field{... on ProjectV2SingleSelectField{id}}}}} "
+)
+
+
+def _lane_query_part(cfg: dict[str, str]) -> str:
+    return _LANE_VALUES if any(cfg.get(key) for key, _ in BOARD_LANE_FIELDS.values()) else ""
+
+
+def _lane_jq(cfg: dict[str, str]) -> str:
+    """`, area: <name or null>` / `, product: …` for each configured lane field, or nothing."""
+    parts = []
+    for name, (key, _) in BOARD_LANE_FIELDS.items():
+        field_id = cfg.get(key)
+        if field_id:
+            parts.append(
+                f', {name}: ([.fieldValues.nodes[]? | select(.field.id == "{field_id}") | .name] | first // null)'
+            )
+    return "".join(parts)
+
+
+def _set_lane_argv(cfg: dict[str, str], field: str, item_id: str, value: str) -> list[str]:
+    """Set a lane field (Area or Product) to a configured option, by name."""
+    options = cast("dict[str, str]", cfg[BOARD_LANE_FIELDS[field][1]])
+    return [
+        "gh",
+        "api",
+        "graphql",
+        "-F",
+        f"project={_board(cfg)}",
+        "-F",
+        f"item={item_id}",
+        "-F",
+        f"field={_board_field_id(cfg, field)}",
+        "-F",
+        f"option={options[value]}",
+        "-f",
+        "query=mutation($project:ID!,$item:ID!,$field:ID!,$option:String!)"
+        "{updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,"
+        "fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}",
+    ]
+
+
 def _owner_name(repo: str) -> tuple[str, str]:
     """Split ``owner/name``. The value comes from policy, validated on load."""
     owner, _, name = repo.partition("/")
@@ -907,7 +988,7 @@ _register(
     Op(
         name="label-list",
         params=(),
-        summary="List the tracker's labels.",
+        summary="List the tracker's labels, each with its colour.",
         build=lambda cfg: [
             "gh",
             "label",
@@ -917,7 +998,7 @@ _register(
             "--limit",
             "200",
             "--json",
-            "name",
+            "name,color",
         ],
     )
 )
@@ -1566,12 +1647,13 @@ _register(
 )
 
 #: The tracker issue's node id and its items on any project, archived included;
-#: the jq filter below keeps only the configured board's item.
+#: the jq filter below keeps only the configured board's item. `{area}` is
+#: empty unless the policy configures an Area or Product field.
 _BOARD_ITEM_QUERY = (
-    "query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){"
-    "issue(number:$n){id projectItems(first:20,includeArchived:true){nodes{"
-    "id isArchived project{id} "
-    'fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}'
+    "query($owner:String!,$name:String!,$n:Int!){{repository(owner:$owner,name:$name){{"
+    "issue(number:$n){{id projectItems(first:20,includeArchived:true){{nodes{{"
+    "id isArchived project{{id}} {area}"
+    'fieldValueByName(name:"Status"){{... on ProjectV2ItemFieldSingleSelectValue{{name}}}}}}}}}}}}}}'
 )
 
 
@@ -1581,7 +1663,8 @@ def _board_item_argv(cfg: dict[str, str], number: str) -> list[str]:
     jq = (
         ".data.repository.issue as $i | {node_id: $i.id, item: ("
         f'[$i.projectItems.nodes[] | select(.project.id == "{board}") '
-        "| {item_id: .id, status: (.fieldValueByName.name // null), archived: .isArchived}]"
+        "| {item_id: .id, status: (.fieldValueByName.name // null), archived: .isArchived"
+        f"{_lane_jq(cfg)}}}]"
         " | first // null)}"
     )
     return [
@@ -1595,7 +1678,7 @@ def _board_item_argv(cfg: dict[str, str], number: str) -> list[str]:
         "-F",
         f"n={number}",
         "-f",
-        f"query={_BOARD_ITEM_QUERY}",
+        f"query={_BOARD_ITEM_QUERY.format(area=_lane_query_part(cfg))}",
         "--jq",
         jq,
     ]
@@ -1613,19 +1696,24 @@ _register(
 #: Every item on the board, every page: what it is and where it comes from,
 #: so a sweep can archive anything that is not a security tracker.
 _BOARD_ITEMS_QUERY = (
-    "query($board:ID!,$endCursor:String){node(id:$board){... on ProjectV2{"
-    "items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{"
-    "id isArchived type content{"
-    "... on Issue{number state repository{nameWithOwner} labels(first:30){nodes{name}}} "
-    "... on PullRequest{number state repository{nameWithOwner}}} "
-    'fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}'
+    "query($board:ID!,$endCursor:String){{node(id:$board){{... on ProjectV2{{"
+    "items(first:100,after:$endCursor){{pageInfo{{hasNextPage endCursor}} nodes{{"
+    "id isArchived type {area}content{{"
+    "... on Issue{{number state repository{{nameWithOwner}} labels(first:30){{nodes{{name}}}}}} "
+    "... on PullRequest{{number state repository{{nameWithOwner}}}}}} "
+    'fieldValueByName(name:"Status"){{... on ProjectV2ItemFieldSingleSelectValue{{name}}}}}}}}}}}}'
 )
-_BOARD_ITEMS_JQ = (
-    ".data.node.items.nodes[] | select(.isArchived | not) | "
-    "{item_id: .id, type: .type, repo: (.content.repository.nameWithOwner // null), "
-    "number: (.content.number // null), state: (.content.state // null), "
-    "labels: [.content.labels.nodes[]?.name], status: (.fieldValueByName.name // null)}"
-)
+
+
+def _board_items_jq(cfg: dict[str, str]) -> str:
+    return (
+        ".data.node.items.nodes[] | select(.isArchived | not) | "
+        "{item_id: .id, type: .type, repo: (.content.repository.nameWithOwner // null), "
+        "number: (.content.number // null), state: (.content.state // null), "
+        "labels: [.content.labels.nodes[]?.name], status: (.fieldValueByName.name // null)"
+        f"{_lane_jq(cfg)}}}"
+    )
+
 
 _register(
     Op(
@@ -1640,9 +1728,9 @@ _register(
             "-F",
             f"board={_board(cfg)}",
             "-f",
-            f"query={_BOARD_ITEMS_QUERY}",
+            f"query={_BOARD_ITEMS_QUERY.format(area=_lane_query_part(cfg))}",
             "--jq",
-            _BOARD_ITEMS_JQ,
+            _board_items_jq(cfg),
         ],
     )
 )
@@ -1732,6 +1820,52 @@ _register(
             "query=mutation($project:ID!,$item:ID!,$field:ID!,$option:String!)"
             "{updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,"
             "fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}",
+        ],
+    )
+)
+
+_register(
+    Op(
+        name="board-set-area",
+        params=("item_id", "area"),
+        writes=True,
+        summary="Set a project-board item's Area to a configured area.",
+        enums={"area": "board_areas"},
+        build=lambda cfg, item_id, area: _set_lane_argv(cfg, "area", item_id, area),
+    )
+)
+
+_register(
+    Op(
+        name="board-set-product",
+        params=("item_id", "product"),
+        writes=True,
+        summary="Set a project-board item's Product to a configured product.",
+        enums={"product": "board_products"},
+        build=lambda cfg, item_id, product: _set_lane_argv(cfg, "product", item_id, product),
+    )
+)
+
+_register(
+    Op(
+        name="board-clear-field",
+        params=("item_id", "board_field"),
+        writes=True,
+        summary="Clear a project-board item's Status, Area or Product (a field the policy configures).",
+        build=lambda cfg, item_id, board_field: [
+            "gh",
+            "api",
+            "graphql",
+            "-F",
+            f"project={_board(cfg)}",
+            "-F",
+            f"item={item_id}",
+            "-F",
+            f"field={_board_field_id(cfg, board_field)}",
+            "-f",
+            "query=mutation($project:ID!,$item:ID!,$field:ID!)"
+            "{clearProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field})"
+            "{projectV2Item{id}}}",
         ],
     )
 )

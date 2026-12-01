@@ -79,6 +79,12 @@ board_status_field_id = "PVTSSF_status"
 [values.board_columns]
 "Assessed" = "opt1"
 
+[values.board_areas]
+"Sandbox" = "opt_area1"
+
+[values.board_products]
+"Apache Foo" = "opt_product1"
+
 [approval]
 private_tracker_writes = "batch"
 
@@ -131,6 +137,8 @@ def _args(name: str, *, enum_value: str = UNLISTED) -> tuple[list[str], str, str
         "ecosystems": "PyPI",
         "pmcs": "airflow",
         "board_columns": "Assessed",
+        "board_areas": "Sandbox",
+        "board_products": "Apache Foo",
     }
     values = []
     for p in op.params:

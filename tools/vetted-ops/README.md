@@ -233,6 +233,15 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "Assessed"      = "aee65beb"
 "CVE allocated" = "aae2beb3"
 
+# Optional: Product and Area fields (see "The project board"). Leave a
+# field's pair out to keep it off; the default board has neither.
+# board_area_field_id    = "PVTSSF_…"   # its Area field id
+# board_product_field_id = "PVTSSF_…"   # its Product field id
+# [values.board_areas]                  # area name -> single-select option id
+# "Sandbox" = "5f1c2a9e"
+# [values.board_products]               # product name -> single-select option id
+# "Acme Product" = "8d0e4b17"
+
 [callers]                        # caller -> operations it may run
 "security-issue-sync"   = ["issue-view", "issue-comments", "issue-add-label",
                            # Step 5: the saved issue and roster the generator reads,
@@ -247,6 +256,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "cve-record-fetch", "cve-record-update",
                            "board-item", "board-items", "board-add-item", "board-set-status",
                            "board-archive-item",
+                           # Only with the Product / Area fields (their field ids set).
+                           "board-set-area", "board-set-product", "board-clear-field",
                            # Advisory close-out: close the announced tracker and, when
                            # it was the last open one, its milestone.
                            "issue-close", "milestone-close",
@@ -392,6 +403,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "issue-list-label", "issue-search",
                            # Step 2: linked and independent upstream fixes.
                            "repo-pr-search", "repo-code-search",
+                           # Step 4: the tracker's labels and colours, to name an existing area or product label.
+                           "label-list",
                            # Step 6: the confirmed triage-proposal comment.
                            "issue-comment"]
 "security-issue-deduplicate" = ["rollup-append", "rollup-fold",
@@ -835,10 +848,25 @@ policy without them is refused by name.
 | `board-items` | read | — | Every item still on the board, every page, one JSON line each: `{item_id, type, repo, number, state, labels, status}`. The sweep uses it to find anything that is not a security tracker. |
 | `board-add-item` | write | `content_id` | Add an issue (by its node id, from `board-item`) to the board; returns the item id. Idempotent. |
 | `board-set-status` | write | `item_id column` | Move an item to a configured column. |
+| `board-set-area` | write | `item_id area` | Set an item's `Area` to a configured area. Needs `board_area_field_id` and `[values.board_areas]`; refused by name without them. |
+| `board-set-product` | write | `item_id product` | Set an item's `Product` to a configured product. Needs `board_product_field_id` and `[values.board_products]`. |
+| `board-clear-field` | write | `item_id board_field` | Clear an item's `status`, `area` or `product`: one of those three names, and a field the policy configures. |
 | `board-archive-item` | write | `item_id` | Archive an item off the board (a closed tracker). Idempotent. |
 
+**Product and Area fields (opt-in).** Beside `Status`, a board may keep a `Product` field (from the scope label)
+and an `Area` field (from the area label), either or both; the view groups by one of them.
+Each needs its field id and option table: `board_product_field_id` with `[values.board_products]`,
+`board_area_field_id` with `[values.board_areas]` (name → option id; the names are the project's own, from `project.md`).
+`board-item` and `board-items` then also report each item's `product` / `area` (or `null`).
+`board-set-product` and `board-set-area` take a *name* the policy must list, like `board-set-status` takes a column;
+`board-clear-field` takes one of the three field names, never a field id. Without a field's keys, the reads keep
+their default shape and its operations are refused by name.
+They are separate operations rather than one `board-set-field <field> <item> <value>`: each value parameter is checked
+against one fixed `[values]` table, and a caller can be granted one field without the other.
+
 `security-issue-sync` reads `board-item` for each tracker it syncs and, on confirmation, adds a
-missing item, moves it to the column its labels call for, and archives it once the tracker is closed;
+missing item, moves it to the column its labels call for, sets or clears its `Product` and `Area` when the project keeps them,
+and archives it once the tracker is closed;
 its end-of-sync sweep also reads `board-items` and archives anything that is not a security tracker
 ([`tools/github/project-board.md`](../github/project-board.md)).
 
@@ -1027,7 +1055,7 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller se
 The whole batch is refused, with nothing run, when any of these fails:
 batching is on in the approved policy and the policy declares a tracker;
 the manifest matches the schema (exactly `version` and `ops`, each entry exactly `op` and `params`, 1–200 entries);
-every operation is a private-tracker write (`issue-create`, `issue-create-labeled`, the `issue-*` label, milestone, assignee, comment, body, title, close and reopen writes, `comment-update`, `milestone-create`, `milestone-close`, the four procedure writes, and `board-add-item`, `board-set-status`, `board-archive-item`);
+every operation is a private-tracker write (`issue-create`, `issue-create-labeled`, the `issue-*` label, milestone, assignee, comment, body, title, close and reopen writes, `comment-update`, `milestone-create`, `milestone-close`, the four procedure writes, and `board-add-item`, `board-set-status`, `board-set-area`, `board-set-product`, `board-clear-field`, `board-archive-item`);
 the caller is granted every one of them;
 every entry passes the same parameter checks and builder as a single call, and the built command addresses the tracker or the policy's board;
 and, on GitHub, the tracker reports itself private and the board, when a board write is present, not public.
