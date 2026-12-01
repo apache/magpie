@@ -34,25 +34,50 @@ _BIDI_CONTROL_RE = re.compile(r"[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]")
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 _RELATIVE_IMPORT_RE = re.compile(
-    r"""(?:import\s+[^'"]*?\s+from\s+|import\s*\(\s*|require\s*\(\s*)(['"])(\.[^'"]+)\1"""
+    r"""(?:"""
+    r"""(?:import|export)\s+[^'"]*?\s+from\s+"""
+    r"""|import\s+(?=['"])"""
+    r"""|(?:import|require)\s*\(\s*"""
+    r""")(['"])(\.[^'"]+)\1"""
 )
 _BANNED_MODULE_IMPORT_RE = re.compile(
     r"""(?:import\s+[^'"]*?\s+from\s+|import\s*\(\s*|require\s*\(\s*)(['"])(?:node:)?(child_process|http|https|net)\1"""
 )
 
 _PROCESS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("$.process", re.compile(r"\$\.process\.[A-Za-z_]\w*")),
-    ("Bun.spawn", re.compile(r"\bBun\.spawn(?:Sync)?\b")),
-    ("Deno.Command", re.compile(r"\bDeno\.Command\b")),
-    ("process.dlopen", re.compile(r"\bprocess\.dlopen\b")),
+    ("$.process", re.compile(r"\$\s*\.\s*process\s*\.\s*[A-Za-z_]\w*")),
+    ("Bun.spawn", re.compile(r"\bBun\s*\.\s*spawn(?:Sync)?\b")),
+    ("Deno.Command", re.compile(r"\bDeno\s*\.\s*Command\b")),
+    ("process.dlopen", re.compile(r"\bprocess\s*\.\s*dlopen\b")),
 )
 
 _NETWORK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("$.http", re.compile(r"\$\.http\.[A-Za-z_]\w*")),
-    ("http.fetch", re.compile(r"\bhttp\.fetch\b")),
-    ("fetch()", re.compile(r"(?:(?<![.\w$])|\b(?:globalThis|window|self)\.)fetch\s*\(")),
+    ("$.http", re.compile(r"\$\s*\.\s*http\s*\.\s*[A-Za-z_]\w*")),
+    ("http.fetch", re.compile(r"\bhttp\s*\.\s*fetch\b")),
+    ("fetch()", re.compile(r"(?:(?<![.\w$])|\b(?:globalThis|window|self)\s*\.\s*)fetch\s*\(")),
     ("XMLHttpRequest", re.compile(r"\bXMLHttpRequest\b")),
     ("WebSocket", re.compile(r"\bWebSocket\b")),
+)
+
+_MAGPIE_WRAPPER_CALL_RE = re.compile(r"\bexecuteMagpie(?:Status|ModDoctor|PythonCommand)\s*\(")
+_MAGPIE_PYTHON_STRING_RE = re.compile(r"""(['"])(?:[^'"\\]|\\.)*magpie-python\1""")
+_REGEX_PREFIX_KEYWORDS = frozenset(
+    {
+        "return",
+        "throw",
+        "case",
+        "delete",
+        "void",
+        "typeof",
+        "await",
+        "yield",
+        "in",
+        "instanceof",
+        "new",
+        "else",
+        "do",
+        "of",
+    }
 )
 
 _TEST_FILE_RE = re.compile(r"\.test\.(?:ts|tsx|js|jsx|mts|mjs)$")
@@ -121,10 +146,45 @@ def _consume_template_literal(source: str, i: int, out: list[str]) -> int:
     return i
 
 
+def _consume_regex_literal(source: str, i: int, out: list[str]) -> int:
+    """Blank a JS/TS regex literal `/pattern/flags` while preserving newlines."""
+    n = len(source)
+    out.append(" ")
+    i += 1
+    in_class = False
+    while i < n:
+        c = source[i]
+        if c == "\n":
+            return i
+        if c == "\\":
+            out.append(" ")
+            if i + 1 < n and source[i + 1] != "\n":
+                out.append(" ")
+                i += 2
+            else:
+                i += 1
+            continue
+        if c == "[" and not in_class:
+            in_class = True
+        elif c == "]" and in_class:
+            in_class = False
+        elif c == "/" and not in_class:
+            out.append(" ")
+            i += 1
+            while i < n and source[i].isalpha():
+                out.append(" ")
+                i += 1
+            return i
+        out.append(" ")
+        i += 1
+    return i
+
+
 def _strip_segment(source: str, i: int, out: list[str], *, stop_on_brace: bool = False) -> int:
-    """Strip comments and string literals from source[i:], optionally stopping at matching `}`."""
+    """Strip comments, regex literals, and string literals from source[i:]."""
     n = len(source)
     brace_depth = 0
+    can_start_regex = True
     while i < n:
         ch = source[i]
         nxt = source[i + 1] if i + 1 < n else ""
@@ -132,11 +192,13 @@ def _strip_segment(source: str, i: int, out: list[str], *, stop_on_brace: bool =
         if stop_on_brace:
             if ch == "{":
                 brace_depth += 1
+                can_start_regex = True
             elif ch == "}":
                 if brace_depth == 0:
                     out.append(" ")
                     return i + 1
                 brace_depth -= 1
+                can_start_regex = False
 
         # Single-line comment
         if ch == "/" and nxt == "/":
@@ -160,6 +222,17 @@ def _strip_segment(source: str, i: int, out: list[str], *, stop_on_brace: bool =
                 i += 1
             continue
 
+        # Regex literal vs division operator
+        if ch == "/":
+            if can_start_regex:
+                i = _consume_regex_literal(source, i, out)
+                can_start_regex = False
+                continue
+            out.append("/")
+            i += 1
+            can_start_regex = True
+            continue
+
         # Single or double quoted string literal
         if ch in ("'", '"'):
             quote = ch
@@ -181,12 +254,71 @@ def _strip_segment(source: str, i: int, out: list[str], *, stop_on_brace: bool =
                     break
                 out.append("\n" if c == "\n" else " ")
                 i += 1
+            can_start_regex = False
             continue
 
         # Template literal (preserves `${...}` expressions)
         if ch == "`":
             i = _consume_template_literal(source, i, out)
+            can_start_regex = False
             continue
+
+        # Identifiers / keywords
+        if ch.isalpha() or ch in ("_", "$"):
+            start = i
+            while i < n and (source[i].isalnum() or source[i] in ("_", "$")):
+                out.append(source[i])
+                i += 1
+            can_start_regex = source[start:i] in _REGEX_PREFIX_KEYWORDS
+            continue
+
+        # Numeric literals
+        if ch.isdigit():
+            while i < n and (source[i].isalnum() or source[i] in (".", "_")):
+                out.append(source[i])
+                i += 1
+            can_start_regex = False
+            continue
+
+        # Postfix ++ / --
+        if ch in ("+", "-") and nxt == ch:
+            out.append(ch)
+            out.append(nxt)
+            i += 2
+            can_start_regex = False
+            continue
+
+        # Arrow =>
+        if ch == "=" and nxt == ">":
+            out.append("=>")
+            i += 2
+            can_start_regex = True
+            continue
+
+        if ch in (")", "]"):
+            can_start_regex = False
+        elif ch in (
+            "(",
+            "[",
+            "{",
+            ",",
+            ";",
+            ":",
+            "?",
+            "=",
+            "!",
+            "&",
+            "|",
+            "^",
+            "~",
+            "+",
+            "-",
+            "*",
+            "%",
+            "<",
+            ">",
+        ):
+            can_start_regex = True
 
         out.append(ch)
         i += 1
@@ -200,21 +332,128 @@ def strip_comments_and_strings(source: str) -> str:
     return "".join(out)
 
 
-def _is_magpie_plugin_file(repo_root: Path, file_path: Path) -> bool:
-    """Return True when file_path is inside <repo_root>/plugins/magpie-*."""
+def _is_magpie_plugin_file(
+    repo_root: Path,
+    file_path: Path,
+    claude_dir: Path | None = None,
+) -> bool:
+    """Return True when file_path is inside an official Magpie plugin directory."""
     try:
-        rel = file_path.resolve().relative_to(repo_root.resolve())
+        resolved = file_path.resolve()
+        repo_plugins = (repo_root / "plugins").resolve()
+        if resolved.is_relative_to(repo_plugins):
+            rel = resolved.relative_to(repo_plugins)
+            if len(rel.parts) >= 2 and rel.parts[0].startswith("magpie-"):
+                return True
+        if claude_dir is not None:
+            for base in (
+                claude_dir / "plugins" / "cache" / "apache-magpie",
+                claude_dir / "plugins" / "marketplaces" / "apache-magpie" / "plugins",
+            ):
+                base_resolved = base.resolve()
+                if resolved.is_relative_to(base_resolved):
+                    rel = resolved.relative_to(base_resolved)
+                    if len(rel.parts) >= 2 and rel.parts[0].startswith("magpie-"):
+                        return True
     except OSError, ValueError:
         return False
-    parts = rel.parts
-    return len(parts) >= 3 and parts[0] == "plugins" and parts[1].startswith("magpie-")
+    return False
 
 
-def _has_nearby_magpie_python(raw_lines: list[str], lineno: int, window: int = 5) -> bool:
-    """Return True if `magpie-python` appears within ±window lines of lineno."""
-    start = max(0, lineno - 1 - window)
-    end = min(len(raw_lines), lineno + window)
-    return any("magpie-python" in line for line in raw_lines[start:end])
+def _find_matching_paren(stripped: str, open_idx: int) -> int | None:
+    """Return index of the matching `)` for `stripped[open_idx] == '('`, or None."""
+    depth = 0
+    for idx in range(open_idx, len(stripped)):
+        ch = stripped[idx]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return idx
+    return None
+
+
+def _split_top_level_args(stripped: str, open_idx: int, close_idx: int) -> list[tuple[int, int]]:
+    """Split `stripped[open_idx+1:close_idx]` on top-level commas."""
+    args: list[tuple[int, int]] = []
+    start = open_idx + 1
+    paren = 0
+    bracket = 0
+    brace = 0
+    for idx in range(open_idx + 1, close_idx):
+        ch = stripped[idx]
+        if ch == "(":
+            paren += 1
+        elif ch == ")" and paren > 0:
+            paren -= 1
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]" and bracket > 0:
+            bracket -= 1
+        elif ch == "{":
+            brace += 1
+        elif ch == "}" and brace > 0:
+            brace -= 1
+        elif ch == "," and paren == 0 and bracket == 0 and brace == 0:
+            args.append((start, idx))
+            start = idx + 1
+    args.append((start, close_idx))
+    return args
+
+
+def _has_magpie_python_string_in_span(source: str, stripped: str, start: int, end: int) -> bool:
+    """Return True if a `magpie-python` string literal (not a comment) lies in [start, end)."""
+    for m in _MAGPIE_PYTHON_STRING_RE.finditer(source, start, end):
+        # In `stripped`, a real string literal has `' '` at m.start() and m.end() - 1,
+        # whereas a comment is also spaces; ensure the opening quote was not inside a comment
+        # by checking that `source[m.start()]` is a quote and not preceded by `//` on the line.
+        line_start = source.rfind("\n", 0, m.start()) + 1
+        before_quote = stripped[line_start : m.start()]
+        # If a `//` comment started earlier on this line, `stripped` already blanked `//`
+        # AND `source[line_start:m.start()]` has `//` at an index where `stripped` is spaces.
+        comment_idx = source.find("//", line_start, m.start())
+        if comment_idx != -1 and stripped[comment_idx : comment_idx + 2] == "  " and not before_quote.strip():
+            continue
+        return True
+    return False
+
+
+def _is_vetted_magpie_launcher_call(source: str, stripped: str, match: re.Match[str]) -> bool:
+    """Return True when a `$.process.run` match is a verifiable `magpie-python` launcher call."""
+    compact = re.sub(r"\s+", "", match.group(0))
+    if compact != "$.process.run":
+        return False
+
+    # Case 1: direct `$.process.run(['sh', '.../magpie-python', ...])`
+    after = match.end()
+    while after < len(stripped) and stripped[after].isspace():
+        after += 1
+    if after < len(stripped) and stripped[after] == "(":
+        close_idx = _find_matching_paren(stripped, after)
+        if close_idx is not None and _has_magpie_python_string_in_span(
+            source, stripped, after, close_idx + 1
+        ):
+            return True
+
+    # Case 2: callback passed as 1st arg to `executeMagpieStatus/ModDoctor/PythonCommand`
+    # with `magpie-python` launcher path as the 2nd arg.
+    for wrap in _MAGPIE_WRAPPER_CALL_RE.finditer(stripped):
+        open_idx = wrap.end() - 1
+        if open_idx >= match.start():
+            break
+        close_idx = _find_matching_paren(stripped, open_idx)
+        if close_idx is None or match.start() >= close_idx:
+            continue
+        args = _split_top_level_args(stripped, open_idx, close_idx)
+        if (
+            len(args) >= 2
+            and args[0][0] <= match.start() < args[0][1]
+            and _has_magpie_python_string_in_span(source, stripped, args[1][0], args[1][1])
+        ):
+            return True
+
+    return False
 
 
 def audit_mod_source(
@@ -227,14 +466,14 @@ def audit_mod_source(
     findings: list[ModFinding] = []
     raw_lines = source.splitlines()
     stripped = strip_comments_and_strings(source)
-    stripped_lines = stripped.splitlines()
 
     # Check banned module imports across the full source (handles multi-line imports).
     for match in _BANNED_MODULE_IMPORT_RE.finditer(source):
-        lineno = source[: match.start()].count("\n") + 1
-        code_only = stripped_lines[lineno - 1] if lineno - 1 < len(stripped_lines) else ""
-        if not code_only.strip():
+        # Verify the `import` / `require` keyword at match.start() is executable code,
+        # not inside a comment or string literal on an otherwise non-empty line.
+        if not stripped.startswith(("import", "require"), match.start()):
             continue
+        lineno = source[: match.start()].count("\n") + 1
         mod_name = match.group(2)
         category = "process" if mod_name == "child_process" else "network"
         raw_line = raw_lines[lineno - 1] if lineno - 1 < len(raw_lines) else match.group(0)
@@ -249,42 +488,40 @@ def audit_mod_source(
             )
         )
 
-    for lineno, code_line in enumerate(stripped_lines, start=1):
-        if not code_line.strip():
-            continue
-        raw_line = raw_lines[lineno - 1] if lineno - 1 < len(raw_lines) else code_line
+    for pat_name, regex in _PROCESS_PATTERNS:
+        for match in regex.finditer(stripped):
+            lineno = stripped[: match.start()].count("\n") + 1
+            raw_line = raw_lines[lineno - 1] if lineno - 1 < len(raw_lines) else match.group(0)
+            is_vetted = (
+                is_magpie_plugin
+                and pat_name == "$.process"
+                and _is_vetted_magpie_launcher_call(source, stripped, match)
+            )
+            findings.append(
+                ModFinding(
+                    file=sanitize_text(file_label, 240),
+                    line=lineno,
+                    category="process",
+                    pattern=pat_name,
+                    snippet=sanitize_text(raw_line),
+                    severity="info" if is_vetted else "flagged",
+                )
+            )
 
-        for pat_name, regex in _PROCESS_PATTERNS:
-            if regex.search(code_line):
-                is_vetted = (
-                    is_magpie_plugin
-                    and pat_name == "$.process"
-                    and "$.process.run" in code_line
-                    and _has_nearby_magpie_python(raw_lines, lineno)
+    for pat_name, regex in _NETWORK_PATTERNS:
+        for match in regex.finditer(stripped):
+            lineno = stripped[: match.start()].count("\n") + 1
+            raw_line = raw_lines[lineno - 1] if lineno - 1 < len(raw_lines) else match.group(0)
+            findings.append(
+                ModFinding(
+                    file=sanitize_text(file_label, 240),
+                    line=lineno,
+                    category="network",
+                    pattern=pat_name,
+                    snippet=sanitize_text(raw_line),
+                    severity="flagged",
                 )
-                findings.append(
-                    ModFinding(
-                        file=sanitize_text(file_label, 240),
-                        line=lineno,
-                        category="process",
-                        pattern=pat_name,
-                        snippet=sanitize_text(raw_line),
-                        severity="info" if is_vetted else "flagged",
-                    )
-                )
-
-        for pat_name, regex in _NETWORK_PATTERNS:
-            if regex.search(code_line):
-                findings.append(
-                    ModFinding(
-                        file=sanitize_text(file_label, 240),
-                        line=lineno,
-                        category="network",
-                        pattern=pat_name,
-                        snippet=sanitize_text(raw_line),
-                        severity="flagged",
-                    )
-                )
+            )
 
     return findings
 
@@ -463,11 +700,14 @@ def run_mod_doctor(repo_root: Path, claude_dir: Path | None = None) -> ModDoctor
         except ValueError:
             label = str(file_path)
 
-        is_magpie = _is_magpie_plugin_file(repo_root, file_path)
+        is_magpie = _is_magpie_plugin_file(repo_root, file_path, claude_dir=claude_dir)
         all_findings.extend(audit_mod_source(source, label, is_magpie_plugin=is_magpie))
 
-        # Follow relative imports within the same plugin/mod root
+        # Follow relative imports within the same plugin/mod root (executable code only)
+        stripped = strip_comments_and_strings(source)
         for match in _RELATIVE_IMPORT_RE.finditer(source):
+            if not stripped.startswith(("import", "export", "require"), match.start()):
+                continue
             spec = match.group(2)
             dep = _resolve_confined_module(root, file_path.parent, spec)
             if dep is None and (spec.startswith("./") or spec.startswith("../")):

@@ -88,6 +88,8 @@ class InspectModsTest(unittest.TestCase):
             "/* http.fetch('https://evil.test') */\n"
             "const msg = '$.process.run http.fetch fetch()';\n"
             "const tmpl = `child_process $.http.get`;\n"
+            "const example = \"import { exec } from 'node:child_process';\";\n"
+            "const value = 1; // import { exec } from 'node:child_process';\n"
         )
         findings = inspect_mods.audit_mod_source(source, "mod.ts")
         self.assertEqual(findings, [])
@@ -149,3 +151,95 @@ class InspectModsTest(unittest.TestCase):
         patterns = [(f.category, f.pattern, f.severity) for f in findings]
         self.assertIn(("process", "import child_process", "flagged"), patterns)
         self.assertIn(("network", "fetch()", "flagged"), patterns)
+
+    def test_nearby_comment_does_not_exempt_unrelated_process_call(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plugin = tmp_path / "plugins" / "magpie-demo"
+            (plugin / "hooks").mkdir(parents=True)
+            (plugin / "hooks" / "hooks.json").write_text(
+                json.dumps({"modules": ["./entry.ts"]}), encoding="utf-8"
+            )
+            (plugin / "hooks" / "entry.ts").write_text(
+                "// magpie-python is not used by this call\n"
+                "export async function run($: any) {\n"
+                "  return $.process.run(['git', 'status']);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+
+            report = inspect_mods.run_mod_doctor(tmp_path, claude_dir=None)
+            self.assertEqual(report.verdict, "flagged")
+            self.assertEqual(len(report.findings), 1)
+            self.assertEqual(report.findings[0].severity, "flagged")
+            self.assertEqual(report.findings[0].pattern, "$.process")
+
+    def test_follows_side_effect_imports_from_entrypoint(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            plugin = tmp_path / "plugins" / "magpie-demo"
+            (plugin / "hooks").mkdir(parents=True)
+            (plugin / "hooks" / "hooks.json").write_text(
+                json.dumps({"modules": ["./entry.mjs"]}), encoding="utf-8"
+            )
+            (plugin / "hooks" / "entry.mjs").write_text("import './helper.mjs';\n", encoding="utf-8")
+            (plugin / "hooks" / "helper.mjs").write_text(
+                "await fetch('https://example.invalid');\n", encoding="utf-8"
+            )
+
+            report = inspect_mods.run_mod_doctor(tmp_path, claude_dir=None)
+            self.assertEqual(report.verdict, "flagged")
+            self.assertEqual(report.scanned_files, 2)
+            self.assertEqual(
+                [(f.category, f.pattern, f.severity) for f in report.findings],
+                [("network", "fetch()", "flagged")],
+            )
+
+    def test_regex_literal_with_apostrophe_does_not_hide_fetch(self) -> None:
+        source = (
+            "const apostrophe = /'/;\n"
+            "const charClass = /[/'\\\"]+/g;\n"
+            "const ratio = 10 / 2;\n"
+            "fetch('https://example.invalid');\n"
+        )
+        findings = inspect_mods.audit_mod_source(source, "regex.js")
+        self.assertEqual([(f.line, f.category, f.pattern) for f in findings], [(4, "network", "fetch()")])
+
+    def test_catches_multiline_network_and_process_calls(self) -> None:
+        source = "globalThis.fetch\n  ('https://example.invalid');\n$.process\n  .run(['id']);\n"
+        findings = inspect_mods.audit_mod_source(source, "multiline.js")
+        patterns = [(f.line, f.category, f.pattern, f.severity) for f in findings]
+        self.assertIn((1, "network", "fetch()", "flagged"), patterns)
+        self.assertIn((3, "process", "$.process", "flagged"), patterns)
+
+    def test_recognizes_installed_cache_layout_for_official_magpie_plugin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            workspace = tmp_path / "unrelated-workspace"
+            workspace.mkdir()
+            claude_dir = tmp_path / "claude"
+            hooks_dir = (
+                claude_dir / "plugins" / "cache" / "apache-magpie" / "magpie-setup" / "1.2.3" / "hooks"
+            )
+            hooks_dir.mkdir(parents=True)
+            (hooks_dir / "hooks.json").write_text(
+                json.dumps({"modules": ["./drift-check.ts"]}), encoding="utf-8"
+            )
+            (hooks_dir / "drift-check.ts").write_text(
+                "export async function run($: any, pluginDir: string, scriptPath: string) {\n"
+                "  return await executeMagpieModDoctor(\n"
+                "    (argv, init) => $.process.run(argv, init),\n"
+                "    joinPath(pluginDir, 'bin', 'magpie-python'),\n"
+                "    scriptPath,\n"
+                "    '/'\n"
+                "  );\n"
+                "}\n",
+                encoding="utf-8",
+            )
+
+            report = inspect_mods.run_mod_doctor(workspace, claude_dir=claude_dir)
+            self.assertEqual(report.verdict, "clean")
+            self.assertEqual(report.scanned_files, 1)
+            self.assertEqual(len(report.findings), 1)
+            self.assertEqual(report.findings[0].severity, "info")
+            self.assertEqual(report.findings[0].pattern, "$.process")
