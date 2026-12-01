@@ -38,6 +38,7 @@ tests; see `docs/adapters/add-a-harness.md`.
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -551,6 +552,23 @@ class TestDirtyMarker:
         _git(repo, "config", "--local", key, str(included))
         assert _git_segment(_run(repo, home, tmp_path)) == "main?"
         assert not marker.exists()
+
+    def test_the_dirty_check_does_not_descend_into_submodules(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        """The status argv carries --ignore-submodules=all."""
+        repo = _tracked_repo(tmp_path / "repo")
+        log = tmp_path / "git-argv"
+        real_git = shutil.which("git")
+        wrapper = tmp_path / "gitbin" / "git"
+        wrapper.parent.mkdir()
+        wrapper.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >>"{log}"\nexec "{real_git}" "$@"\n')
+        wrapper.chmod(0o755)
+        path = f"{wrapper.parent}{os.pathsep}{os.environ['PATH']}"
+        _run(repo, home, tmp_path, extra_env={"PATH": path})
+        status = [line for line in log.read_text().splitlines() if " status " in f" {line} "]
+        assert status, "git status never ran"
+        assert all("--ignore-submodules=all" in line.split() for line in status)
 
     def test_git_status_runs_with_fsmonitor_off_and_no_hooks_path(
         self, tmp_path: Path, home: Path

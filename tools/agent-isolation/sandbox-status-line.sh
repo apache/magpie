@@ -49,7 +49,8 @@
 #   stripped from the second segment), Claude Code's own
 #   `<source>/.claude/worktrees/<name>`, and plain `git worktree add`.
 # - Git segment is local-only (no network): branch, dirty marker
-#   (`-uno` skips untracked files; `?` when the check was skipped because
+#   (`-uno` skips untracked files and changes inside submodules are not
+#   counted; `?` when the check was skipped because
 #   the repository's config sets a command), ahead/behind vs upstream
 #   from cached refs.
 # - PR segment runs `gh pr view` once per branch with a 5-min success
@@ -264,14 +265,14 @@ if git_dir=$(git -C "$cwd" rev-parse --git-dir 2>/dev/null); then
     # is skipped and shown as "?"; reading config runs nothing. Any include
     # directive in that config also skips it: a file-scoped `git config`
     # does not follow includes unless asked to, while `git status` does.
-    # Otherwise `git status` runs with the fsmonitor off and no hooks
-    # directory.
+    # Otherwise `git status` runs with the fsmonitor off, no hooks
+    # directory, and without descending into submodules.
     dirty=""
     command_keys='^(core\.fsmonitor|core\.hookspath|filter\..*\.(clean|smudge|process)|include\..*|includeif\..*)$'
     if git -C "$cwd" config --local --includes --get-regexp "$command_keys" >/dev/null 2>&1 ||
        git -C "$cwd" config --worktree --includes --get-regexp "$command_keys" >/dev/null 2>&1; then
         dirty="?"
-    elif [ -n "$(git -C "$cwd" -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain --no-renames -uno 2>/dev/null)" ]; then
+    elif [ -n "$(git -C "$cwd" -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain --no-renames -uno --ignore-submodules=all 2>/dev/null)" ]; then
         dirty="*"
     fi
 
