@@ -2043,7 +2043,7 @@ export async function inspectDirectoryRemote(
   dir: string | undefined,
   projectConfig: ProjectRepos,
   readFile?: FileReader
-): Promise<{ isTracker: boolean; isUpstream: boolean; determined: boolean; detectedUpstreamSlug?: string }> {
+): Promise<{ isTracker: boolean; hasTrackerRemote?: boolean; isUpstream: boolean; determined: boolean; detectedUpstreamSlug?: string }> {
   if (!readFile) {
     return { isTracker: false, isUpstream: false, determined: false };
   }
@@ -2156,17 +2156,21 @@ export async function inspectDirectoryRemote(
         })
       : false;
 
-    const isTracker = !isUpstream && trackerSlug
+    // Whether any remote is the tracker, whatever the precedence: a tracker clone with an
+    // upstream remote added is still a tracker clone for anything that must not leak its text.
+    const hasTrackerRemote = trackerSlug
       ? urls.some((u) => {
           const extracted = extractSlugFromUrl(u);
-          return extracted === trackerSlug || (trackerRepoName && extracted?.endsWith(`/${trackerRepoName}`));
+          return extracted === trackerSlug || Boolean(trackerRepoName && extracted?.endsWith(`/${trackerRepoName}`));
         })
       : false;
+    const isTracker = !isUpstream && hasTrackerRemote;
 
     const anySlugParsed = urls.some((u) => extractSlugFromUrl(u) !== undefined);
 
     return {
       isTracker,
+      hasTrackerRemote,
       isUpstream,
       determined: anySlugParsed,
       detectedUpstreamSlug,
@@ -2200,6 +2204,67 @@ export function generateBlockingReason(commandType: string, terms: string[]): st
     'Public commits, tags, PR descriptions, and comments on upstream repositories must describe the change in neutral functional terms without mentioning CVE IDs or vulnerability classes before the coordinated disclosure advisory has shipped.',
     'If this is legitimate post-coordinated-disclosure maintenance, consult an Apache Magpie security-team maintainer to review and set the environment bypass.',
   ].join('\n');
+}
+
+/**
+ * For a block caused only by framework names, says why the name did not pass.
+ *
+ * Framework names such as `generate-cve-json` pass only on a command that provably targets
+ * FRAMEWORK_REPO. When the target could not be established, a framework contributor otherwise
+ * sees a bare "forbidden term" and rewords blind.
+ *
+ * The framework's own configuration also names a private tracker, so the hint is an allow-list,
+ * not a list of exceptions. It is given only when all of these hold:
+ * - the session's configured upstream is the framework itself, so an adopter's agent never
+ *   learns how the exemption works;
+ * - the command is one of HINTED_COMMAND_TYPES (no `gh api`, no `--git-dir` variant);
+ * - the command's directory was identified as a framework checkout (not the tracker), and
+ *   nothing redirected the command (`GH_REPO`, `GIT_DIR`, an earlier command on the line, the
+ *   tracker fallback): the text is not tracker text;
+ * - every match lies inside a framework name: a real term (a CVE id, "vulnerability") gets the
+ *   plain block.
+ * In practice that is a session-root fallback inside a framework checkout.
+ * It names no route to a repository (not a remote, a checkout or `--repo`): rewording always works.
+ * Returns undefined when the hint does not apply.
+ */
+const HINTED_COMMAND_TYPES: ReadonlySet<string> = new Set([
+  'git commit',
+  'git tag',
+  'git merge',
+  'gh pr create',
+  'gh pr edit',
+  'gh pr review',
+  'gh pr comment',
+  'gh pr merge',
+  'gh pr close',
+  'gh issue create',
+  'gh issue edit',
+  'gh issue comment',
+  'gh issue close',
+]);
+
+export function frameworkNameHint(
+  parsed: ParsedSubcommand,
+  context: {
+    configuredUpstream?: string;
+    effectiveTarget?: string;
+    remotesAreFramework: boolean;
+    remotesAreTracker: boolean;
+    redirected: boolean;
+    text: string;
+  },
+): string | undefined {
+  if (context.configuredUpstream?.toLowerCase() !== FRAMEWORK_REPO) return undefined;
+  if (!HINTED_COMMAND_TYPES.has(parsed.commandType) || parsed.hasDynamicInput) return undefined;
+  if (!context.remotesAreFramework || context.remotesAreTracker || context.redirected) return undefined;
+  if (context.effectiveTarget !== undefined) return undefined;
+  if (findForbiddenTerms(context.text).length === 0) return undefined;
+  if (findForbiddenTerms(context.text, { frameworkTarget: true }).length > 0) return undefined;
+  return (
+    'Every matched term is part of a framework name (such as `generate-cve-json`). Framework names pass ' +
+    `only where the command's repository is established as ${FRAMEWORK_REPO}, and this command's could not ` +
+    'be. Describe the change neutrally instead (for example "the record generator").'
+  );
 }
 
 /**
@@ -2562,7 +2627,7 @@ export async function evaluatePublicSurfaceCommand(
     }
 
     // 3. Inspect directory remote from .git/config
-    let remoteInfo: { isTracker: boolean; isUpstream: boolean; determined: boolean; detectedUpstreamSlug?: string } = {
+    let remoteInfo: { isTracker: boolean; hasTrackerRemote?: boolean; isUpstream: boolean; determined: boolean; detectedUpstreamSlug?: string } = {
       isTracker: false,
       isUpstream: isWorkingDirUpstreamClone,
       determined: isWorkingDirUpstreamClone,
@@ -2717,6 +2782,17 @@ export async function evaluatePublicSurfaceCommand(
       const vettedHint = vettedRouteHint(parsed);
       if (vettedHint) {
         reason += `\n\n${vettedHint}`;
+      }
+      const nameHint = frameworkNameHint(parsed, {
+        configuredUpstream: projectConfig.upstreamRepo,
+        effectiveTarget,
+        remotesAreFramework: remoteInfo.determined && remoteInfo.isUpstream,
+        remotesAreTracker: remoteInfo.isTracker || Boolean(remoteInfo.hasTrackerRemote) || Boolean(trackerFallbackHint),
+        redirected: repoContextRedirected,
+        text: combinedText,
+      });
+      if (nameHint) {
+        reason += `\n\n${nameHint}`;
       }
       if (trackerFallbackHint) {
         // The Bash tool call carries no cwd, so a command run in the tracker checkout cannot be
