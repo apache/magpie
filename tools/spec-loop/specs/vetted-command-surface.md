@@ -273,6 +273,12 @@ A GitHub-backed tracker's Projects V2 board is kept through five operations
 whose ids come from the policy (`board_project_id`, `board_status_field_id`,
 `[values.board_columns]`): reads `board-item` and `board-items`, writes
 `board-add-item`, `board-set-status` and `board-archive-item`.
+A project that keeps a Product or Area field also declares its field id and
+option table (`board_product_field_id` / `[values.board_products]`,
+`board_area_field_id` / `[values.board_areas]`); the reads then report each
+item's `product` / `area`, `board-set-product` and `board-set-area` set them to
+a name the policy lists, and `board-clear-field` clears `status`, `area` or
+`product`, only a field the policy configures.
 `security-issue-sync` adds a missing item, moves it to the column its labels
 call for and archives it once closed; its end-of-sync sweep archives anything
 that is not a security tracker, keeping the board security-only

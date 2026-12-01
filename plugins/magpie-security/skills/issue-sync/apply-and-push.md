@@ -101,6 +101,13 @@ Use:
   with the `item_id` from Step 1a's `board-item` read and a column the policy declares
   (on exit `5`, a column or other value the policy does not list, follow [unlisted-value-ask.md](unlisted-value-ask.md)).
   For a tracker with no item yet, first `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync board-add-item <node_id>` (it prints the new item id), then set its column.
+  For each field on in `tracker.board_fields`, set the item's value from its labels:
+  *Product* from the scope label (`scope_detection.labels.<label>.product`, or `product.name` when scope detection is off),
+  *Area* from the first label, in `tracker.area_labels` order, that the map names.
+  When it differs from the `product` / `area` that `board-item` read, propose
+  `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync board-set-product <item_id> "<Product>"`
+  (or `board-set-area <item_id> "<Area>"`); when the labels no longer give a value and the item still has one, propose
+  `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync board-clear-field <item_id> product` (or `area`).
   Without vetted-ops, the `updateProjectV2ItemFieldValue` and orphan-issue recipes in
   [`tools/github/project-board.md`](../../../../tools/github/project-board.md#write--move-a-tracker-to-a-different-column) do the same,
   and its introspection query re-fetches option IDs when a write starts returning `not found`.

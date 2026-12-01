@@ -183,6 +183,8 @@ def _validate_params(
             resolved[name] = ops_mod.action(raw)
         elif name == "field":
             resolved[name] = ops_mod.field_name(raw)
+        elif name == "board_field":
+            resolved[name] = ops_mod.board_field(raw)
         else:  # pragma: no cover - guarded by the catalogue test
             raise ops_mod.ParamError(f"operation {op.name!r} declares unknown parameter {name!r}")
     if op.name == "cve-record-update" and body is not None:

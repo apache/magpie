@@ -47,6 +47,12 @@ close_reasons = ["completed", "not planned"]
 [values.board_columns]
 "Assessed" = "opt_assessed"
 
+[values.board_areas]
+"Sandbox" = "opt_sandbox"
+
+[values.board_products]
+"Apache Foo" = "opt_foo"
+
 [callers]
 "security-issue-sync" = {ops}
 """
@@ -108,6 +114,9 @@ SAMPLE = {
     "item_id": "PVTI_abc",
     "content_id": "I_abc",
     "column": "Assessed",
+    "area": "Sandbox",
+    "product": "Apache Foo",
+    "board_field": "area",
 }
 
 

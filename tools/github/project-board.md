@@ -11,6 +11,7 @@
   - [Per-project configuration](#per-project-configuration)
   - [Create a board](#create-a-board)
   - [Keep the board security-only](#keep-the-board-security-only)
+  - [Product and Area fields](#product-and-area-fields)
   - [Introspection — find the itemId and current column](#introspection--find-the-itemid-and-current-column)
   - [Introspection — re-fetch the option IDs](#introspection--re-fetch-the-option-ids)
   - [Write — move a tracker to a different column](#write--move-a-tracker-to-a-different-column)
@@ -180,6 +181,65 @@ such as the allocation stage, and the columns are visible on the board anyway.
 
 The sync enforces the rest: its end-of-sync sweep reads every item (`board-items`) and proposes archiving anything that is not
 an issue in the tracker repository carrying the security label.
+
+## Product and Area fields
+
+A board view's horizontal swimlanes are its **Group by** setting. Projects V2 groups by a field
+(single select, iteration, assignees, milestone and the like), **never by labels**, and by one field per view.
+So swimlanes need a field, filled from the labels:
+
+- **Product**, from the scope label: the option is `scope_detection.labels.<label>.product` in `project.md`
+  (`product.name` for every tracker when scope detection is off).
+- **Area**, from the area label: the option is `tracker.area_labels.<label>`; the first mapped label wins.
+
+Either, both or neither may be on (`tracker.board_fields`); `security-issue-sync` sets each one that is on
+(`board-set-product`, `board-set-area`) and clears it (`board-clear-field`) when the labels no longer give a value.
+`tracker.board_swimlanes.by` names the one the view groups by, `product` by default.
+
+**Label colours.** Area labels share one colour and product labels another (`tracker.board_swimlanes.label_colors`),
+so the two kinds read apart on the cards. Setup prints `gh label create` / `gh label edit` lines with `--color` for the user to run,
+and `security-issue-triage` proposes only a label that already exists in its kind's colour.
+
+Create each field the same way as the `Status` field, one option per area or product, in lane order:
+
+```bash
+gh api graphql -F project=<project-id> -f query='
+mutation($project: ID!) {
+  createProjectV2Field(input: {projectId: $project, dataType: SINGLE_SELECT, name: "Area",
+    singleSelectOptions: [
+      {name: "<area 1>", color: GRAY, description: ""},
+      {name: "<area 2>", color: BLUE, description: ""}]}) {
+    projectV2Field { ... on ProjectV2SingleSelectField { id options { id name } } }
+  }
+}'
+```
+
+Record the field `id` as `board_area_field_id` (or `board_product_field_id`) and each option's `id` under
+`[values.board_areas]` (or `[values.board_products]`) in the vetted-ops policy.
+Adding an option later means `updateProjectV2Field` with the whole option list, which regenerates every option id,
+as for the `Status` columns: re-fetch them with the introspection query below (`field(name: "Area")`).
+
+**Show the labels on the cards.** The view's visible fields are settable through the API, as a whole ordered list:
+read the current ones, then add `Labels` and the new fields.
+
+```bash
+gh api graphql -F project=<project-id> -f query='
+query($project: ID!) { node(id: $project) { ... on ProjectV2 {
+  fields(first: 30) { nodes { ... on ProjectV2FieldCommon { id name } } }
+  views(first: 10) { nodes { id name fields(first: 30) { nodes { ... on ProjectV2FieldCommon { id name } } } } } } } }'
+
+gh api graphql -F view=<view-id> -f query='
+mutation($view: ID!) {
+  updateProjectV2View(input: {viewId: $view, configuration: {visibleFieldIds: [<current ids>, <Labels id>, <Area id>, <Product id>]}}) {
+    clientMutationId
+  }
+}'
+```
+
+If the mutation is refused, the UI does the same: **View options** → **Fields** → tick *Labels*, *Area*, *Product* → **Save**.
+
+**Group by is UI-only.** `updateProjectV2View` takes a name, layout, filter and the visible fields, not the grouping,
+so the operator sets it once: open the board view, **View options** (the gear beside the search bar) → **Group by** → the `board_swimlanes.by` field, then **Save**.
 
 ## Introspection — find the itemId and current column
 

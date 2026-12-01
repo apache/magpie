@@ -511,6 +511,31 @@ tracker:
   # Whether the tracker drives a board / kanban view.
   project_board_enabled: true
 
+  # Optional board fields beside Status, each a single-select set by
+  # security-issue-sync from the tracker's labels; turn on either or both
+  # (tools/github/project-board.md#product-and-area-fields).
+  # Consumed by: security-issue-sync, security-issue-triage, setup config.
+  board_fields:
+    # Product: from the scope label, named by `scope_detection.labels.<label>.product`
+    # (`product.name` for every tracker when scope detection is off).
+    product: false
+    # Area: the part of the code a finding came from.
+    area: false
+  # Area labels -> area name (the Area option), in lane order. A tracker with
+  # several takes the first; one with none has no Area.
+  area_labels: {}
+
+  # The board view's swimlanes: the one field it groups by, `product` (default)
+  # or `area`. GitHub groups a view by a single field; the lanes appear once
+  # that field is on in `board_fields`. (A later `views:` list may add more.)
+  board_swimlanes:
+    by: product
+    # One colour per label kind, so area and product labels read apart on the
+    # board's cards (hex, no `#`).
+    label_colors:
+      product: "5319e7"
+      area: "0e8a16"
+
   # Body-field heading names — role -> the concrete `###` heading in this
   # project's issue template. Skills refer to these by role.
   # Consumed by: every skill that reads/writes the issue body.
