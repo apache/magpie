@@ -170,7 +170,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO_ROOT) -> int:
     if total and not args.fix:
         print(
             f"\n{total} link(s) go through a symlinked directory. "
-            "Run `python3 tools/dev/check-symlink-links.py --fix <files>` to rewrite them (#2330).",
+            "Run `magpie-python tools/dev/check-symlink-links.py --fix <files>` to rewrite them (#2330).",
             file=sys.stderr,
         )
         return 1
