@@ -759,6 +759,12 @@ export interface ParsedSubcommand {
   hasGitDirOrWorkTree?: boolean;
   /** The command runs with environment set for it: a leading `NAME=value` or an `env` wrapper, after any prefix. */
   setsOwnEnvironment?: boolean;
+  /** A `gh` command with its own GH_HOST / GH_CONFIG_DIR / enterprise token / HOME / XDG_CONFIG_HOME. */
+  setsGhContext?: boolean;
+  /** A gh command the hook reads exactly as gh will (see readGhTarget); only its target is trusted. */
+  ghSimple?: boolean;
+  /** Words that may name a file: read and scanned when they do, ignored when they do not. */
+  optionalFiles?: string[];
 }
 
 /**
@@ -816,53 +822,227 @@ export function hasDynamicShellConstructs(subcommand: string): boolean {
  * https://github.com/<owner>/<repo>/pull/<id> or /issues/<id>
  * Ignores URLs that appear inside flag values or body arguments.
  */
-function extractPositionalUrlRepo(tokens: string[], startIndex: number): string | undefined {
-  const urlRegex = /^https?:\/\/github\.com\/([a-z0-9_.-]+\/[a-z0-9_.-]+)\/(?:pull|issues)\/\d+$/i;
-  for (let i = startIndex; i < tokens.length; i++) {
-    const token = tokens[i];
-    if (token === undefined) break; // unreachable: i < tokens.length
-    if (token === undefined) break; // unreachable: i < tokens.length
-    // Skip flags that take an argument
-    if (
-      (token === '-b' ||
-        token === '--body' ||
-        token === '-t' ||
-        token === '--title' ||
-        token === '-F' ||
-        token === '--body-file' ||
-        token === '-R' ||
-        token === '--repo' ||
-        token === '-c' ||
-        token === '--comment' ||
-        token === '-a' ||
-        token === '--assignee' ||
-        token === '-B' ||
-        token === '--base' ||
-        token === '-H' ||
-        token === '--head' ||
-        token === '-l' ||
-        token === '--label' ||
-        token === '-m' ||
-        token === '--milestone' ||
-        token === '-p' ||
-        token === '--project' ||
-        token === '-r' ||
-        token === '--reviewer') &&
-      i + 1 < tokens.length
-    ) {
-      i++; // Skip the flag argument
-      continue;
-    }
-    if (token.startsWith('-')) {
-      continue;
-    }
-    // The slug group is `+`, so it is non-empty whenever the URL pattern matches.
-    const slug = token.match(urlRegex)?.[1];
-    if (slug) {
-      return slug.toLowerCase();
+/**
+ * `gh` flags whose arity is the same in every gh command, the only ones a *simple* command may
+ * carry besides its one repository flag (see readGhTarget). Short flags that mean different
+ * things in different commands (`-a`, `-c`, `-d`, `-e`, `-l`, `-m`, `-p`, `-r`, `-s`, `-w`, ...)
+ * are in neither set, so any of them makes the command not simple, and it is scanned.
+ */
+const GH_VALUE_FLAGS_EVERYWHERE: ReadonlySet<string> = new Set([
+  '-t', '--title', '-b', '--body', '-F', '--body-file', '-B', '--base', '-H', '--head',
+  '-T', '--template', '--assignee', '--reviewer', '--milestone', '--project', '--label',
+  '--add-label', '--remove-label', '--add-assignee', '--remove-assignee', '--add-reviewer',
+  '--remove-reviewer', '--add-project', '--remove-project', '--field', '--raw-field', '-X',
+  '--method', '--header', '--input', '--jq', '--notes', '--notes-file',
+]);
+
+/** `gh` flags that take no value in every gh command. */
+const GH_BOOL_FLAGS_EVERYWHERE: ReadonlySet<string> = new Set([
+  '--draft', '--web', '--editor', '--fill', '--fill-first', '--fill-verbose',
+  '--dry-run', '--no-maintainer-edit', '--yes', '--approve', '--request-changes',
+]);
+
+/** Groups whose verb must be known for the command to be read; otherwise it is scanned whole. */
+const GH_VERB_GROUPS: ReadonlySet<string> = new Set(['pr', 'issue', 'release', 'gist', 'repo']);
+
+/** Characters that let the shell rewrite a word: no simple command has one outside quotes. */
+const GH_UNSIMPLE_CHARS = /[$`{}*?[]/;
+
+/**
+ * The parts of a command line the shell may still rewrite: everything outside quotes, plus `$`
+ * and backticks inside double quotes (where they still expand). Single-quoted text is literal and
+ * dropped; so is the rest of double-quoted text. A `$` right before a quote (`$'...'`, `$"..."`)
+ * is outside the quotes and so stays in, and disqualifies.
+ */
+export function shellActiveText(command: string): string {
+  let out = '';
+  let quote: string | undefined;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i] ?? '';
+    if (quote === "'") {
+      if (c === "'") quote = undefined;
+    } else if (quote === '"') {
+      if (c === '\\') {
+        i++;
+      } else if (c === '"') {
+        quote = undefined;
+      } else if (c === '$' || c === '`') {
+        out += c;
+      }
+    } else if (c === "'" || c === '"') {
+      quote = c;
+    } else {
+      out += c;
     }
   }
-  return undefined;
+  return out;
+}
+
+/**
+ * The repository a gh command targets and whether the command is *simple*: one the hook can read
+ * exactly as gh will, so its target may exempt it (the tracker) or let it pass (an unrelated
+ * repository). Anything else is scanned, which blocks only when a forbidden term is present.
+ * Simple means, with the repository flags already moved after the verb (hoistGhRepositoryFlags):
+ *   - the group and verb are known, and nothing but repository flags preceded the verb;
+ *   - no `--`, and none of `$ ` { } * ? [` where the shell can still act on it: outside quotes,
+ *     or `$` / backtick inside double quotes (shellActiveText);
+ *   - at most one `-R` / `--repo`, and every other flag has the same arity in every gh command
+ *     (GH_VALUE_FLAGS_EVERYWHERE, GH_BOOL_FLAGS_EVERYWHERE), long `--flag=value` included; any
+ *     other single-dash token longer than two characters (grouped short flags) disqualifies;
+ *   - no positional holding `/` together with a repository flag, and without one only a single
+ *     exact github.com pull/issue URL (any other host, path, `owner/repo#7` or `owner/repo`
+ *     disqualifies); `gh api` excepted, its endpoint is read by the api parser.
+ * The value of a value-taking flag is skipped, so `--body "-Rx/y"` is text.
+ */
+export function readGhTarget(
+  tokens: string[],
+  ghIdx: number,
+  command: string
+): { repo?: string; simple: boolean; verbKnown: boolean } {
+  const group = tokens[ghIdx + 1] ?? '';
+  const verb = tokens[ghIdx + 2] ?? '';
+  const verbKnown = group !== '' && !group.startsWith('-') && (group === 'api' || (verb !== '' && !verb.startsWith('-')));
+  let simple = verbKnown && !GH_UNSIMPLE_CHARS.test(shellActiveText(command)) && !tokens.includes('--');
+  const repos: string[] = [];
+  let urlRepo: string | undefined;
+  let sawSlashPositional = false;
+  let urlCount = 0;
+  let otherSlashPositional = false;
+  for (let i = ghIdx + (group === 'api' ? 2 : 3); i < tokens.length; i++) {
+    const token = tokens[i] ?? '';
+    if (token === '--') break;
+    if ((token === '-R' || token === '--repo') && i + 1 < tokens.length) {
+      repos.push((tokens[i + 1] ?? '').toLowerCase());
+      i++;
+      continue;
+    }
+    if (token.startsWith('--repo=')) {
+      repos.push(token.slice('--repo='.length).toLowerCase());
+      continue;
+    }
+    if (token.startsWith('-R') && token.length > 2) {
+      repos.push(token.slice(token.startsWith('-R=') ? 3 : 2).toLowerCase());
+      continue;
+    }
+    if (token.startsWith('--')) {
+      const name = token.split('=', 1)[0] ?? token;
+      if (token.includes('=')) {
+        if (!GH_VALUE_FLAGS_EVERYWHERE.has(name)) simple = false;
+      } else if (GH_VALUE_FLAGS_EVERYWHERE.has(token)) {
+        i++;
+      } else if (!GH_BOOL_FLAGS_EVERYWHERE.has(token)) {
+        simple = false;
+      }
+      continue;
+    }
+    if (token.startsWith('-') && token.length > 1) {
+      if (token.length > 2) {
+        simple = false;
+      } else if (GH_VALUE_FLAGS_EVERYWHERE.has(token)) {
+        i++;
+      } else if (!GH_BOOL_FLAGS_EVERYWHERE.has(token)) {
+        simple = false;
+      }
+      continue;
+    }
+    if (token.includes('/')) sawSlashPositional = true;
+    const url = token.match(/^https?:\/\/github\.com\/([a-z0-9_.-]+\/[a-z0-9_.-]+)\/(?:pull|issues)\/\d+$/i)?.[1];
+    if (url) {
+      urlCount++;
+      urlRepo = urlRepo ?? url.toLowerCase();
+    } else if (token.includes('/')) {
+      otherSlashPositional = true;
+    }
+  }
+  // A positional holding `/` is a selector gh may resolve to another repository. With a
+  // repository flag, any such positional makes the target uncertain. Without one, only a single
+  // exact `https://github.com/<owner>/<repo>/(pull|issues)/<n>` URL names the target; any other
+  // slash positional (another host, a trailing path, `owner/repo#7`, `owner/repo`) or a second URL
+  // does not. gh api's endpoint is its own selector and is read by the api parser instead.
+  if (repos.length > 1) simple = false;
+  if (group !== 'api') {
+    if (repos.length > 0 && sawSlashPositional) simple = false;
+    if (otherSlashPositional || urlCount > 1) simple = false;
+  }
+  return { repo: repos[0] ?? urlRepo, simple, verbKnown };
+}
+
+/** Variables that change where, or as whom, gh posts. */
+const GH_CONTEXT_ENV_VARS: ReadonlyArray<string> = [
+  'GH_HOST',
+  'GH_CONFIG_DIR',
+  'GH_ENTERPRISE_TOKEN',
+  'GITHUB_ENTERPRISE_TOKEN',
+  'HOME',
+  'XDG_CONFIG_HOME',
+];
+
+/**
+ * Moves the repository flags given before the command group, or between the group and the
+ * subcommand, to just after the subcommand: `gh -R x pr -R y create ...` becomes
+ * `gh pr create -R x -R y ...`. Anything else is left as written.
+ */
+export function hoistGhRepositoryFlags(tokens: string[], ghIdx: number): string[] {
+  const moved: string[] = [];
+  const rest: string[] = [];
+  let k = ghIdx + 1;
+  const takeRepoFlags = () => {
+    while (k < tokens.length) {
+      const t = tokens[k] ?? '';
+      if ((t === '-R' || t === '--repo') && k + 1 < tokens.length) {
+        moved.push(t, tokens[k + 1] ?? '');
+        k += 2;
+      } else if (t.startsWith('--repo=') || (t.startsWith('-R') && t.length > 2)) {
+        moved.push(t);
+        k += 1;
+      } else {
+        return;
+      }
+    }
+  };
+  takeRepoFlags();
+  const group = tokens[k];
+  if (group === undefined || group.startsWith('-')) return tokens;
+  rest.push(group);
+  k += 1;
+  takeRepoFlags();
+  const sub = tokens[k];
+  if (moved.length === 0) return tokens;
+  if (sub === undefined || sub.startsWith('-')) {
+    return [...tokens.slice(0, ghIdx + 1), ...rest, ...moved, ...tokens.slice(k)];
+  }
+  return [...tokens.slice(0, ghIdx + 1), ...rest, sub, ...moved, ...tokens.slice(k + 1)];
+}
+
+/**
+ * Whether the shell would brace-expand part of this command: an unquoted `{...}` holding an
+ * unquoted `,` or `..` (`{a,b}`, `{1..3}`). Quoted braces are literal text.
+ */
+export function hasUnquotedBraceExpansion(command: string): boolean {
+  let quote: string | undefined;
+  let depth = 0;
+  let expands = false;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      if (c === '\\' && quote === '"') i++;
+      else if (c === quote) quote = undefined;
+      continue;
+    }
+    if (c === '\\') {
+      i++;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+    } else if (c === '{') {
+      depth++;
+    } else if (c === '}' && depth > 0) {
+      depth--;
+      if (expands) return true;
+    } else if (depth > 0 && (c === ',' || (c === '.' && command[i + 1] === '.'))) {
+      expands = true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -1581,32 +1761,39 @@ export function parseSubcommand(subcommand: string): ParsedSubcommand {
       return result;
     }
 
-    // Extract repository flag (-R owner/repo, --repo owner/repo, -R=..., --repo=...)
-    for (let i = cmdIdx + 1; i < tokens.length; i++) {
-      const token = tokens[i];
-      if (token === undefined) break; // unreachable: i < tokens.length
-      const repoArg = tokens[i + 1];
-      if ((token === '-R' || token === '--repo') && repoArg !== undefined) {
-        result.targetRepo = repoArg.toLowerCase();
-        break;
-      }
-      if (token.startsWith('--repo=')) {
-        result.targetRepo = token.slice('--repo='.length).toLowerCase();
-        break;
-      }
-      if (token.startsWith('-R=') || (token.startsWith('-R') && token.length > 2)) {
-        result.targetRepo = token.slice(token.startsWith('-R=') ? 3 : 2).toLowerCase();
-        break;
-      }
+    // Repository flags given before the command group (`gh -R x pr create`) or between the group
+    // and the subcommand (`gh pr -R x create`) are moved after the subcommand, so the command is
+    // recognised and every repository flag is read below.
+    tokens = hoistGhRepositoryFlags(tokens, cmdIdx);
+
+    // A gh command whose words the shell brace-expands (`gh pr create -R {a,b}/x`) cannot be read
+    // statically: fail closed as dynamic input.
+    if (hasUnquotedBraceExpansion(subcommand)) {
+      result.hasDynamicInput = true;
     }
 
-    // Check PR/Issue URLs from positional arguments only (https://github.com/owner/repo/pull/123 or issues/123)
-    // Never matches URLs embedded inside -b/--body, -t/--title, or other flag arguments
-    if (!result.targetRepo) {
-      const positionalRepo = extractPositionalUrlRepo(tokens, cmdIdx + 1);
-      if (positionalRepo) {
-        result.targetRepo = positionalRepo;
-      }
+    // GH_HOST / GH_CONFIG_DIR / an enterprise token / HOME / XDG_CONFIG_HOME set for this
+    // command change where, or as whom, gh posts: the target slug no longer names the repository
+    // it seems to.
+    if (GH_CONTEXT_ENV_VARS.some((name) => leadingEnv[name] !== undefined)) {
+      result.setsGhContext = true;
+    }
+
+    // The target and whether the command is simple (see readGhTarget). Only a simple command's
+    // target may exempt or skip it; every other command is scanned.
+    const ghTarget = readGhTarget(tokens, cmdIdx, subcommand);
+    if (ghTarget.repo) {
+      result.targetRepo = ghTarget.repo;
+    }
+    result.ghSimple = ghTarget.simple;
+
+    // A pr / issue / release / gist / repo command whose verb cannot be determined (a flag other
+    // than a repository flag before it: `gh pr --body x comment 7`) is a public surface all the
+    // same: scan every word of it, and any file it names.
+    const ghGroupWord = tokens[cmdIdx + 1] ?? '';
+    if (!ghTarget.verbKnown && (GH_VERB_GROUPS.has(ghGroupWord) || ghGroupWord.startsWith('-'))) {
+      markWholeGhCommandScanned(result, tokens, cmdIdx, `gh ${ghGroupWord} (verb not determined)`);
+      return result;
     }
 
     const sub1 = tokens[cmdIdx + 1];
@@ -1820,14 +2007,17 @@ export function parseSubcommand(subcommand: string): ParsedSubcommand {
           continue;
         }
         if (token.startsWith('-')) {
-          if ((token === '--target' || token === '--discussion-category') && i + 1 < tokens.length) {
+          if (
+            (token === '--target' || token === '--discussion-category' || token === '-R' || token === '--repo') &&
+            i + 1 < tokens.length
+          ) {
             i++;
           }
           continue;
         }
-        // First positional non-flag argument is the release tag
+        // The first positional is the release tag; the others (asset names) are scanned too.
+        result.extractedTexts.push(token);
         if (!tagFound) {
-          result.extractedTexts.push(token);
           tagFound = true;
         }
       }
@@ -2029,9 +2219,49 @@ export function parseSubcommand(subcommand: string): ParsedSubcommand {
 
       return result;
     }
+
+    // Any other verb of a group that writes (`gh issue develop`, `gh pr ready`, `gh repo edit`,
+    // ...) is a public surface too, unless it only reads: scan every word of it, and any file it
+    // names. A scan blocks only when a forbidden term is present.
+    if (sub1 !== undefined && GH_VERB_GROUPS.has(sub1) && !READ_ONLY_GH_VERBS.has(sub2 ?? '')) {
+      markWholeGhCommandScanned(result, tokens, cmdIdx, `gh ${sub1} ${sub2 ?? ''}`.trim());
+      return result;
+    }
   }
 
   return result;
+}
+
+/**
+ * Marks a gh command as a public surface whose every word is scanned. A file named by a file flag,
+ * in any spelling (`-F x`, `-Fx`, `-F=x`, `--body-file x`, `--body-file=x`, the same for
+ * `--notes-file`), must be read (unreadable fails closed); every other word that names a readable
+ * file (`gh gist create notes.md`) is read and scanned too. `-` as a word is stdin: dynamic input.
+ */
+function markWholeGhCommandScanned(result: ParsedSubcommand, tokens: string[], ghIdx: number, commandType: string): void {
+  result.isPublicSurfaceCommand = true;
+  result.commandType = commandType;
+  result.optionalFiles = result.optionalFiles ?? [];
+  for (let i = ghIdx + 1; i < tokens.length; i++) {
+    const token = tokens[i] ?? '';
+    if (['-F', '--body-file', '--notes-file'].includes(token) && i + 1 < tokens.length) {
+      const file = tokens[i + 1] ?? '';
+      if (file === '-') result.hasDynamicInput = true;
+      else result.referencedFiles.push(file);
+      i++;
+    } else if (token.startsWith('--body-file=') || token.startsWith('--notes-file=')) {
+      result.referencedFiles.push(token.slice(token.indexOf('=') + 1));
+    } else if (token.startsWith('-F') && token.length > 2) {
+      result.referencedFiles.push(token.slice(token.startsWith('-F=') ? 3 : 2));
+    } else if (token === '-') {
+      result.hasDynamicInput = true;
+    } else {
+      result.extractedTexts.push(token);
+      if (!token.startsWith('-')) {
+        result.optionalFiles.push(token);
+      }
+    }
+  }
 }
 
 /**
@@ -2477,6 +2707,9 @@ export async function evaluatePublicSurfaceCommand(
   // variable, or an opaque builtin), which can point a later bare git or gh command at another
   // repository without changing directory.
   let hasPriorRedirect = REPOSITORY_SELECTING_ENV_VARS.some((name) => Boolean(options?.env?.[name]));
+  // The same, for earlier segments of this line only (`export GH_HOST=...`, `eval`, `source`, a
+  // conditional `cd`, ...), not the inherited environment.
+  let priorSegmentRedirect = false;
 
   let hasSeenConditional = false;
   let hasSeenPipeOrBackground = false;
@@ -2506,6 +2739,7 @@ export async function evaluatePublicSurfaceCommand(
 
     const rawSub = item.raw;
     const parsed = parseSubcommand(rawSub);
+    const redirectedByEarlierSegment = priorSegmentRedirect;
     const isRedirectedByPriorCommand =
       // An own-environment git or gh command (`GIT_COMMON_DIR=... git tag`, `env ... git tag`, after
       // any prefix): parseSubcommand acts only on GIT_DIR / GIT_WORK_TREE, and git reads many more.
@@ -2542,6 +2776,7 @@ export async function evaluatePublicSurfaceCommand(
       isSubshellCd
     ) {
       hasPriorRedirect = true;
+      priorSegmentRedirect = true;
     }
     if (item.separatorAfter === '&&' || item.separatorAfter === '||') {
       hasSeenConditional = true;
@@ -2609,7 +2844,16 @@ export async function evaluatePublicSurfaceCommand(
     // 1. Exemption: Subcommand explicitly targets the private security tracker
     // GraphQL mutations address resources by global Node IDs, which the hook cannot resolve;
     // therefore a GraphQL mutation is NEVER exempt, even if targeted at tracker or with GH_REPO=<tracker>
-    if (parsed.targetRepo && trackerRepo && parsed.targetRepo === trackerRepo) {
+    // Neither this exemption nor the unrelated-repository skip (step 4) trusts a target unless the
+    // command is a simple gh command (readGhTarget), sets none of GH_CONTEXT_ENV_VARS, inherits
+    // none of them but HOME, and follows no earlier segment of the line that may have changed the
+    // environment. Everything else is scanned.
+    const targetTrusted =
+      parsed.ghSimple === true &&
+      parsed.setsGhContext !== true &&
+      !GH_CONTEXT_ENV_VARS.some((name) => name !== 'HOME' && Boolean(options?.env?.[name])) &&
+      !redirectedByEarlierSegment;
+    if (parsed.targetRepo && trackerRepo && parsed.targetRepo === trackerRepo && targetTrusted) {
       if (!parsed.isGraphqlMutation) {
         finishSubcommand();
         continue;
@@ -2663,6 +2907,8 @@ export async function evaluatePublicSurfaceCommand(
         parsed.hasDynamicInput = true;
       } else if (!upstreamRepo) {
         // Upstream repo is not configured: cannot exempt, fall through to term scan instead of blocking
+      } else if (!targetTrusted) {
+        // gh may not post where the target says: scan instead of skipping it as unrelated
       } else {
         finishSubcommand();
         continue; // Verified non-upstream target repo
@@ -2683,6 +2929,10 @@ export async function evaluatePublicSurfaceCommand(
       } else if (repoContextRedirected) {
         // Repository context is redirected or indeterminate — cwd remoteInfo cannot exempt it
         // Proceed directly to inspection and dynamic-input fail-closed check
+      } else if (parsed.commandType.startsWith('gh ') && parsed.commandType !== 'gh api' && !targetTrusted) {
+        // A gh command that is not simple (a selector positional, an unknown flag, ...), or runs
+        // under a gh context variable or after an earlier env-changing segment, may not post to
+        // the directory's repository: scan it.
       } else if (remoteInfo.determined) {
         if (remoteInfo.isTracker && !parsed.isLiteralUnknownEndpoint) {
           if (options?.isSessionRootFallback) {
@@ -2759,6 +3009,20 @@ export async function evaluatePublicSurfaceCommand(
           matchedTerms: [],
           reason: `⛔ Apache Magpie Security Guard: Blocked public-surface command (${parsed.commandType}). Referenced message file could not be read: \`${resolvedPath}\`.`,
         };
+      }
+    }
+
+    // Words that may name a file (the scan-whole fallback): scan the ones that do.
+    if (options?.readFile) {
+      for (const file of parsed.optionalFiles ?? []) {
+        try {
+          const content = await options.readFile(resolvePath(effectiveDir, file));
+          if (typeof content === 'string') {
+            candidateTexts.push(content);
+          }
+        } catch {
+          // Not a readable file: the word itself is scanned already.
+        }
       }
     }
 
@@ -2900,6 +3164,11 @@ export function register(on: any): void {
       const inherited: [string, () => Promise<string | undefined>][] = [
         ['GH_REPO', () => $.env.get('GH_REPO')],
         ['GH_HOST', () => $.env.get('GH_HOST')],
+        // Not repository-selecting, but they change where or as whom gh posts (targetTrusted).
+        ['GH_CONFIG_DIR', () => $.env.get('GH_CONFIG_DIR')],
+        ['GH_ENTERPRISE_TOKEN', () => $.env.get('GH_ENTERPRISE_TOKEN')],
+        ['GITHUB_ENTERPRISE_TOKEN', () => $.env.get('GITHUB_ENTERPRISE_TOKEN')],
+        ['XDG_CONFIG_HOME', () => $.env.get('XDG_CONFIG_HOME')],
         ['GIT_DIR', () => $.env.get('GIT_DIR')],
         ['GIT_WORK_TREE', () => $.env.get('GIT_WORK_TREE')],
         ['GIT_COMMON_DIR', () => $.env.get('GIT_COMMON_DIR')],
