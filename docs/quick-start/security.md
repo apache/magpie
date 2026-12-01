@@ -124,8 +124,9 @@ The install surfaces every sudo, shell-rc and settings-file change for approval 
 - **How each piece works, with exercises:** the lesson [Security for your setup](../education/security-for-your-setup.md).
 - **Why each layer exists, and what it does not stop:** [`setup/secure-agent-internals.md`](../setup/secure-agent-internals.md).
 - **Full install walkthrough:** [`setup/secure-agent-setup.md`](../setup/secure-agent-setup.md).
+- **How the setup compares with other isolation approaches, and how to combine them:** [`setup/agent-isolation-approaches.md`](../setup/agent-isolation-approaches.md).
 - **What the guard denies, and why it is a hook rather than a rule:** [`tools/agent-guard/README.md`](../../tools/agent-guard/README.md).
 - **When the sandbox blocks something:** [`setup/sandbox-troubleshooting.md`](../setup/sandbox-troubleshooting.md).
-- **Harness coverage:** [adapters matrix](../adapters/README.md) — Codex and Cursor have no action guard today.
+- **Harness coverage:** [adapters matrix](../adapters/README.md) — Cursor has no action guard today.
 
 Back to the [quick start](../quick-start.md#step-3--isolate--guard).
