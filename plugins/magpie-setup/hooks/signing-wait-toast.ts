@@ -54,7 +54,7 @@ export default function register(on: any): void {
     if (e?.tool === 'Bash' && typeof e?.input?.command === 'string') {
       if (isSigningGitCommand(e.input.command)) {
         try {
-          $.ui?.toast?.({ message: SIGNING_WAIT_TOAST, kind: 'info' });
+          $.ui.toast({ message: SIGNING_WAIT_TOAST, kind: 'info' });
         } catch {
           // Fail open: toast is strictly advisory.
         }
