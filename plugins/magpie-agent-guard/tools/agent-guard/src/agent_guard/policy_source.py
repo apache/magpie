@@ -147,8 +147,9 @@ def approved_dir(home: Path) -> Path:
 #: A plain slug: the copy name lands in a command the user runs, so it can never
 #: climb out of the approved directory or name a hidden file.
 _COPY_SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
-#: Hex digits of the checkout-path digest in an approved copy's name.
-COPY_DIGEST_LEN = 8
+#: Hex digits of the checkout-path digest in an approved copy's name: 64 bits, so
+#: no agent-chosen path can be searched out that lands on another checkout's name.
+COPY_DIGEST_LEN = 16
 #: The longest checkout-name stem that leaves room for `-<digest>` in a slug.
 _COPY_STEM_MAX = 64 - 1 - COPY_DIGEST_LEN
 
@@ -162,8 +163,13 @@ def _registered_worktree(base: Path, main: Path) -> bool:
     sandbox keeps read-only, so a directory cannot claim a checkout it is not a
     worktree of.
     """
+    dotgit = base / ".git"
     try:
-        first = (base / ".git").read_text(encoding="utf-8").splitlines()[0].strip()
+        # A regular file, not a link: a link to a registered worktree's `.git`
+        # would otherwise match git's pointer back to that worktree.
+        if not stat.S_ISREG(os.lstat(dotgit).st_mode):
+            return False
+        first = dotgit.read_text(encoding="utf-8").splitlines()[0].strip()
     except OSError, UnicodeDecodeError, IndexError:
         return False
     if not first.startswith("gitdir:"):
@@ -178,7 +184,10 @@ def _registered_worktree(base: Path, main: Path) -> bool:
     if back is None:
         return False
     registered = back.decode("utf-8", errors="replace").strip()
-    return bool(registered) and os.path.realpath(gitdir / registered) == os.path.realpath(base / ".git")
+    # The directory resolved, its `.git` not: the registration must name this very file.
+    return bool(registered) and os.path.realpath(gitdir / registered) == os.path.join(
+        os.path.realpath(base), ".git"
+    )
 
 
 def checkout_root(base: Path, *, main_worktree: Callable[[Path], Path | None]) -> Path:
@@ -204,7 +213,7 @@ def approved_copy_name(checkout: Path) -> str:
     """The approved copy's file name for ``checkout`` (a `checkout_root`).
 
     The checkout's basename, lowercased, then `-` and the first hex digits of the
-    SHA-256 of its resolved path (`magpie-3fa9c1d2.toml`): one name per checkout,
+    SHA-256 of its resolved path (`magpie-3fa9c1d2e07b4a61.toml`): one name per checkout,
     whatever its policy or manifest declares. The basename is agent-chosen text,
     so only a plain slug is kept, else `policy`.
     """

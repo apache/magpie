@@ -72,7 +72,7 @@ That directory sits outside every sandbox-writable root and is `Edit`-denied,
 and its home comes from the password database, not `$HOME`.
 `vetted-op-read` still takes `--config`.
 Only the checkout's own copy approves, `~/.config/apache-magpie/vetted-ops/<project>.toml` (#2394, #2402 named it after `short_name`, which two projects could share):
-`<project>` is the main checkout's basename, lowercased (a plain slug, else `policy`, because it is agent-chosen text that lands in a command the user runs), then `-` and the first eight hex digits of the SHA-256 of its resolved path.
+`<project>` is the main checkout's basename, lowercased (a plain slug, else `policy`, because it is agent-chosen text that lands in a command the user runs), then `-` and the first sixteen hex digits of the SHA-256 of its resolved path.
 The main checkout is authoritative: a linked worktree resolves to it and acts while its policy is the same bytes as the main checkout's approved one, and only the main checkout's policy is ever approved (from a worktree, `vetted-op-approve` approves the main checkout's), so a branch that changes the policy cannot replace the approval the others rely on; a bare repository's worktree stands on its own.
 A copy under any other name approves nothing, so a stale or another checkout's copy cannot keep or lend an approval.
 `policy_source.checkout_root`, `approved_copy_name` and `is_approved` decide it, so agent-guard's advice agrees with the dispatchers.

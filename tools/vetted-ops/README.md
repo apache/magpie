@@ -580,7 +580,7 @@ By hand, the same approval is:
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
-`<project>` names the checkout: the main checkout's basename, lowercased, then `-` and the first eight hex digits of the SHA-256 of its resolved path (`magpie-3fa9c1d2.toml`).
+`<project>` names the checkout: the main checkout's basename, lowercased, then `-` and the first sixteen hex digits of the SHA-256 of its resolved path (`magpie-3fa9c1d2e07b4a61.toml`).
 Only a plain slug is used for the basename part (lowercase letters, digits, `-` and `_`), else `policy`:
 the checkout name is text the agent can choose, and the name lands in a command you run.
 The refusal prints this command with the name filled in too.

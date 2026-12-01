@@ -412,7 +412,7 @@ def _manifest(root: Path, short_name: str) -> None:
 
 
 def _digest(root: Path) -> str:
-    return hashlib.sha256(os.path.realpath(root).encode()).hexdigest()[:8]
+    return hashlib.sha256(os.path.realpath(root).encode()).hexdigest()[:16]
 
 
 def _linked_worktree(main: Path, worktree: Path, *, registered: bool = True) -> None:
@@ -435,6 +435,24 @@ def test_a_forged_worktree_pointer_does_not_borrow_the_main_checkouts_copy(tmp_p
     assert config.approved_copy_name(forged) == f"planted-{_digest(forged)}.toml"
     (main / ".git" / "worktrees" / "wt" / "gitdir").write_text(f"{forged / '.git'}\n")
     assert config.approved_copy_name(forged) == config.approved_copy_name(main)
+
+
+def test_a_git_link_to_a_registered_worktree_does_not_borrow_its_approval(tmp_path: Path) -> None:
+    """Resolving `.git` would match git's pointer back to the real worktree; only the file itself counts."""
+    main, worktree = tmp_path / "product", tmp_path / "some-branch"
+    _linked_worktree(main, worktree)
+    planted = tmp_path / "planted"
+    planted.mkdir()
+    (planted / ".git").symlink_to(worktree / ".git")
+    assert config.approved_copy_name(worktree) == config.approved_copy_name(main)
+    assert config.approved_copy_name(planted) == f"planted-{_digest(planted)}.toml"
+
+
+def test_the_digest_is_long_enough_that_paths_cannot_be_searched_into_a_collision(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    assert config.approved_copy_name(root) == f"project-{_digest(root)}.toml"
+    assert len(_digest(root)) == 16
 
 
 def test_approved_copy_name_is_the_checkout_name_and_its_path_digest(tmp_path: Path) -> None:
