@@ -22,6 +22,7 @@ Use:
 - **Milestone (close):** `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync milestone-close <ms-number>`,
   with `<ms-number>` the milestone's number (not its title) from the Step 1a fetch
   (without vetted-ops: `gh api -X PATCH repos/<tracker>/milestones/<ms-number> -f state=closed`). Only when the last open tracker on that milestone just closed via Step 15 (cve.org PUBLISHED). See the condition set in [`<project-config>/milestones.md`](../../../../<project-config>/milestones.md#closing-the-milestone).
+  GitHub tracker only: on another `tracker.platform` milestones are never closed (vetted-ops refuses `milestone-close`), so skip the item.
 - **Assignees:** `gh issue edit <N> --repo <tracker> --add-assignee @me` (or a named user).
 - **Body fields (one or a few changed fields):** one call per confirmed field.
   Write the new value to `<workspace>/field-<N>-<slug>.md` with the Write tool, then:
