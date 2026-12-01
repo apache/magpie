@@ -38,14 +38,12 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 from . import cve_tool, procedures
 from .procedures import Plan
 from .safe_read import TamperedPath, read_regular_file, symlink_free
-
-if TYPE_CHECKING:  # wiki imports this module; a type-only import makes no cycle
-    from .wiki import WikiPlan
+from .wiki_plan import REPORT_NAME, WikiPlan
 
 # --------------------------------------------------------------------------
 # Parameter types
@@ -200,12 +198,8 @@ def login(value: str) -> str:
     return _check(_LOGIN, value, "login")
 
 
-#: A report-store name (tools/report-store/README.md): a plain slug under the
-#: store's fixed `reports/` prefix, so it never names a path, a flag or a URL.
-REPORT_NAME = re.compile(r"^[a-z0-9-]{1,80}$")
-
-
 def report_name(value: str) -> str:
+    """A report-store name: a plain slug (`wiki_plan.REPORT_NAME`)."""
     return _check(REPORT_NAME, value, "report name (a slug of [a-z0-9-], 1 to 80 characters)")
 
 
@@ -742,7 +736,7 @@ class Op:
     #: the dispatcher executes through the restricted tracker-only runner;
     #: "tracker-cli" exists only on a non-GitHub security tracker, where the
     #: dispatcher translates it (tracker_backends.py) — on GitHub its builder refuses;
-    #: "wiki" returns a :class:`~vetted_ops.wiki.WikiPlan` run through the
+    #: "wiki" returns a :class:`~vetted_ops.wiki_plan.WikiPlan` run through the
     #: wiki-only runner (report pages on the tracker's wiki, ops_report_store.py).
     backend: str = "gh"
     #: True when the operation changes state visible outside the machine.

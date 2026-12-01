@@ -76,15 +76,15 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TextIO
 
 from .config import Config, ConfigError
 from .git_ops import SIGNING_KEYS, operator_git_table
 from .home import account_home
-from .ops import REPORT_NAME as NAME
 from .procedures import CommandFailed, ProcedureRefused, RunnerRefused
+from .wiki_plan import REPORT_NAME as NAME
+from .wiki_plan import WikiPlan as WikiPlan  # re-exported: callers name it wiki.WikiPlan
 
 #: The fixed folder every report lives in, inside the wiki.
 PREFIX = "reports"
@@ -456,33 +456,6 @@ def _is_report_path(path: str) -> bool:
 def _is_commit_message(message: str) -> bool:
     prefix = COMMIT_MESSAGE.format(name="")
     return message.startswith(prefix) and bool(NAME.fullmatch(message.removeprefix(prefix)))
-
-
-@dataclass(frozen=True)
-class WikiPlan:
-    """What a ``wiki`` builder returns: a fixed wiki procedure bound to its parameters."""
-
-    op: str
-    tracker: str
-    run: Callable[..., int]
-    params: dict[str, str] = field(default_factory=dict)
-
-    def execute(self, runner: WikiRunner, body: bytes | None) -> int:
-        kwargs: dict[str, object] = dict(self.params)
-        if body is not None:
-            try:
-                kwargs["text"] = body.decode("utf-8")
-            except UnicodeDecodeError:
-                raise ProcedureRefused("body file is not valid UTF-8") from None
-        return self.run(runner, **kwargs)
-
-    def describe(self) -> str:
-        # A title read from a file shows only as its size, as a body does.
-        shown = " ".join(
-            f"{k}=<from file, {len(v)} chars>" if k == "title" else f"{k}={v!r}"
-            for k, v in self.params.items()
-        )
-        return f"wiki {self.op} on {self.tracker} {shown}".rstrip()
 
 
 # ---- page files in the clone -------------------------------------------------

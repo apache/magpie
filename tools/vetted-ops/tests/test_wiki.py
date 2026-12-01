@@ -23,6 +23,7 @@ put the pinned ``git@github.com:<tracker>.wiki.git`` remote, after the runner
 has checked the argv. No network is touched.
 """
 
+import contextlib
 import json
 import os
 import subprocess
@@ -121,24 +122,22 @@ class LocalWiki:
 
 @pytest.fixture()
 def runner_for(bare: Path) -> Iterator[Callable[..., wiki.WikiRunner]]:
-    made: list[wiki.WikiRunner] = []
+    with contextlib.ExitStack() as made:
 
-    def make(
-        *, allow_writes: bool = True, dry_run: bool = False, transport: str = "ssh", **kw: bool
-    ) -> wiki.WikiRunner:
-        r = wiki.WikiRunner(
-            TRACKER,
-            allow_writes=allow_writes,
-            transport=transport,
-            dry_run=dry_run,
-            exec_fn=LocalWiki(bare, **kw),
-        )
-        made.append(r)
-        return r
+        def make(
+            *, allow_writes: bool = True, dry_run: bool = False, transport: str = "ssh", **kw: bool
+        ) -> wiki.WikiRunner:
+            return made.enter_context(
+                wiki.WikiRunner(
+                    TRACKER,
+                    allow_writes=allow_writes,
+                    transport=transport,
+                    dry_run=dry_run,
+                    exec_fn=LocalWiki(bare, **kw),
+                )
+            )
 
-    yield make
-    for r in made:
-        r.close()
+        yield make
 
 
 def _show(repo: Path, path: str) -> str:
@@ -154,9 +153,8 @@ def _log(repo: Path) -> list[str]:
 
 @pytest.fixture()
 def runner() -> Iterator[wiki.WikiRunner]:
-    r = wiki.WikiRunner(TRACKER, allow_writes=True, exec_fn=lambda *_: (0, b"", b""))
-    yield r
-    r.close()
+    with wiki.WikiRunner(TRACKER, allow_writes=True, exec_fn=lambda *_: (0, b"", b"")) as r:
+        yield r
 
 
 def _clone_argv(r: wiki.WikiRunner, url: str = URL, dest: str | None = None) -> list[str]:
@@ -233,12 +231,9 @@ def test_the_remote_is_built_from_the_policy_not_a_parameter(policy_path: Path) 
     with pytest.raises(ops.ParamError):
         cli._validate_params(ops.OPS["wiki-page-get"], ["acme/other.wiki.git"], cfg)
     # A remote with the tracker's URL as a prefix is still another remote.
-    r = wiki.WikiRunner(TRACKER, allow_writes=True, exec_fn=lambda *_: (0, b"", b""))
-    try:
+    with wiki.WikiRunner(TRACKER, allow_writes=True, exec_fn=lambda *_: (0, b"", b"")) as r:
         with pytest.raises(procedures.RunnerRefused):
             r._check(_clone_argv(r, url=URL + "/../../other.wiki.git"))
-    finally:
-        r.close()
 
 
 def test_the_clone_goes_only_into_the_runner_directory(runner: wiki.WikiRunner, tmp_path: Path) -> None:
@@ -294,14 +289,11 @@ def test_hooks_must_be_off_and_no_other_key_may_be_pinned(runner: wiki.WikiRunne
 
 
 def test_a_read_runner_cannot_write() -> None:
-    r = wiki.WikiRunner(TRACKER, allow_writes=False, exec_fn=lambda *_: (0, b"", b""))
-    try:
+    with wiki.WikiRunner(TRACKER, allow_writes=False, exec_fn=lambda *_: (0, b"", b"")) as r:
         with pytest.raises(procedures.RunnerRefused, match="read-only"):
             r.write(r.git("add", "--", "reports/report-scan-a.md"))
         with pytest.raises(procedures.RunnerRefused, match="not a git read"):
             r.read(r.git("add", "--", "reports/report-scan-a.md"))
-    finally:
-        r.close()
 
 
 def test_the_runner_directory_is_owner_only(runner: wiki.WikiRunner) -> None:
@@ -527,8 +519,9 @@ def test_save_is_refused_for_a_page_read(policy_path: Path, capsys: pytest.Captu
 
 @pytest.mark.parametrize(("transport", "url", "other"), [("ssh", URL, HTTPS_URL), ("https", HTTPS_URL, URL)])
 def test_each_transport_pins_its_own_url_and_refuses_the_other(transport: str, url: str, other: str) -> None:
-    r = wiki.WikiRunner(TRACKER, allow_writes=True, transport=transport, exec_fn=lambda *_: (0, b"", b""))
-    try:
+    with wiki.WikiRunner(
+        TRACKER, allow_writes=True, transport=transport, exec_fn=lambda *_: (0, b"", b"")
+    ) as r:
         assert r.url == url == wiki.wiki_url(TRACKER, transport)
         assert f"protocol.{transport}.allow=always" in r.fixed_pins
         assert r._check(_clone_argv(r, url=url)) == "read"
@@ -542,15 +535,16 @@ def test_each_transport_pins_its_own_url_and_refuses_the_other(transport: str, u
         widened = ["git", "-c", f"protocol.{opened}.allow=always", *_clone_argv(r, url=url)[1:]]
         with pytest.raises(procedures.RunnerRefused, match="may not set"):
             r._check(widened)
-    finally:
-        r.close()
     assert wiki.isolated_env({}, transport=transport)["GIT_ALLOW_PROTOCOL"] == transport
 
 
 def test_a_credential_helper_is_pinned_only_on_https() -> None:
-    ssh = wiki.WikiRunner(TRACKER, allow_writes=True, exec_fn=lambda *_: (0, b"", b""))
-    https = wiki.WikiRunner(TRACKER, allow_writes=True, transport="https", exec_fn=lambda *_: (0, b"", b""))
-    try:
+    with (
+        wiki.WikiRunner(TRACKER, allow_writes=True, exec_fn=lambda *_: (0, b"", b"")) as ssh,
+        wiki.WikiRunner(
+            TRACKER, allow_writes=True, transport="https", exec_fn=lambda *_: (0, b"", b"")
+        ) as https,
+    ):
         helper = ["git", "-c", "credential.helper=osxkeychain"]
         with pytest.raises(procedures.RunnerRefused, match="may not set"):
             ssh._check([*helper, *_clone_argv(ssh)[1:]])
@@ -560,9 +554,6 @@ def test_a_credential_helper_is_pinned_only_on_https() -> None:
         # Never on a command that does not reach the network.
         with pytest.raises(procedures.RunnerRefused, match="may not set"):
             https._check(["git", "-c", "credential.helper=x", *https.git("rev-parse", "HEAD")[1:]])
-    finally:
-        ssh.close()
-        https.close()
 
 
 def test_the_store_works_over_either_transport(
@@ -623,11 +614,8 @@ def test_the_store_check_names_github_com_and_drops_steering_variables(
         seen.append((argv, env))
         return 0, b'{"private": true, "has_wiki": true}', b""
 
-    r = wiki.WikiRunner(TRACKER, allow_writes=True, exec_fn=record)
-    try:
+    with wiki.WikiRunner(TRACKER, allow_writes=True, exec_fn=record) as r:
         r.check_store()
-    finally:
-        r.close()
     argv, env = seen[0]
     assert argv[:4] == ["gh", "api", "--hostname", "github.com"]
     assert argv[4] == "repos/acme/tracker"
@@ -727,14 +715,11 @@ def test_a_read_never_runs_gh(
 
 
 def test_a_read_runner_refuses_the_gh_call() -> None:
-    r = wiki.WikiRunner(TRACKER, allow_writes=False, exec_fn=lambda *_: (0, b"", b""))
-    try:
+    with wiki.WikiRunner(TRACKER, allow_writes=False, exec_fn=lambda *_: (0, b"", b"")) as r:
         with pytest.raises(procedures.RunnerRefused, match="read runs no gh"):
             r.check_store()
         with pytest.raises(procedures.RunnerRefused, match="a read runs no gh"):
             r.read(r.gh_argv())
-    finally:
-        r.close()
 
 
 def test_a_reads_git_keeps_the_proxy_variables(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -747,11 +732,8 @@ def test_a_reads_git_keeps_the_proxy_variables(monkeypatch: pytest.MonkeyPatch) 
         envs.append(env)
         return 0, b"master\n", b""
 
-    r = wiki.WikiRunner(TRACKER, allow_writes=False, transport="https", exec_fn=record)
-    try:
+    with wiki.WikiRunner(TRACKER, allow_writes=False, transport="https", exec_fn=record) as r:
         r.clone()
-    finally:
-        r.close()
     git_envs = [e for e in envs if e.get("GIT_CONFIG_GLOBAL") == os.devnull]
     assert git_envs, "the clone ran with the isolated git environment"
     for env in git_envs:
