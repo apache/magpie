@@ -1029,6 +1029,9 @@ Approve a policy yourself, in your own terminal, after reviewing it, and again a
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
+Or, easier, from the checkout: `uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve` shows the policy (or its diff since the last approval), asks, and writes the copy.
+`<project>` names the checkout, with a digest of its path, and only that checkout's copy approves; worktrees reuse the main checkout's approval while their policy matches it, and only the main checkout's policy is approved ([the naming rule](../../tools/vetted-ops/README.md#configuration)).
+
 The home directory comes from the password database, not `$HOME`, so `HOME=… vetted-op …` cannot move it.
 Both also stay in `ask`, so every write still prompts, and `sandbox-lint` fails an exclusion without its `ask`.
 
@@ -2105,6 +2108,35 @@ and tracked by the pre-commit sync check).
   (`upstream_repo` in `project.md`) or operating within an upstream working tree
   are scrubbed. Commands targeting unrelated third-party or adopter documentation
   repositories pass unchecked.
+- **Simple commands only**: The tracker exemption and the unrelated-repository pass apply
+  only to a *simple* `gh` command, one the hook reads exactly as `gh` will; every other
+  command is scanned (a scan blocks only when a forbidden term is present). Simple means:
+  the group and verb are known and only `-R` / `--repo` came before the verb (`gh -R x pr
+  create`, `gh pr -R x create`); at most one repository flag; no `--`; none of
+  `` $ ` { } * ? [ `` where the shell can still act on it (outside quotes, or `$` / a backtick
+  inside double quotes; `$'...'` and `$"..."` count); every other flag has the same arity in
+  every `gh` command (an ambiguous short flag such as `-a`, `-r`, `-l`, `-d`, an unknown
+  flag, `--hostname`, or grouped short flags make it not simple); no positional holding `/`
+  together with a repository flag, and without one only a single exact
+  `https://github.com/<owner>/<repo>/(pull|issues)/<n>` URL (another host, a trailing path,
+  `owner/repo#7` or `owner/repo` disqualify); no `GH_HOST`,
+  `GH_CONFIG_DIR`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `HOME` or
+  `XDG_CONFIG_HOME` set for the command, none of them but `HOME` inherited by the session
+  (an inherited `XDG_CONFIG_HOME` included, deliberately), and no earlier segment of the
+  line that may have changed the environment (anything but a short list of read-only
+  commands: `export`, `declare`, `set`, `read`, `printf -v`, `alias`, `unset`, a function
+  definition, an assignment, `eval`, `source`, a conditional `cd`, ...). A flag's value is
+  never read as a repository flag (`--body "-Rx/y"` is text). The exemption for a command
+  run in the tracker checkout without a repository flag, and the pass for one run in an
+  unrelated checkout, need a simple command too (`gh api` keeps its own rules).
+  A `pr`, `issue`, `release`, `gist` or `repo` command whose verb is hidden behind another
+  flag, or whose verb writes but has no parser of its own (`gh issue develop`, `gh gist
+  create`, `gh release edit`, ...), is scanned whole: every word, every file a file flag
+  names in any spelling (`-F x`, `-Fx`, `--body-file=x`, `--notes-file=x`; unreadable fails
+  closed), and every word that names a readable file. Only `view`, `list`, `status` and
+  `diff` are left alone. `gh release create` scans its tag and asset names, after any
+  repository flag. An unquoted brace expansion (`{a,b}`, `{1..3}`) in a `gh` command is
+  dynamic input and fails closed.
 - **Framework names on the framework repository**: On a command provably aimed at
   `apache/magpie` itself (an explicit `--repo apache/magpie`, or a checkout whose remote
   is the upstream and whose directory is trusted; never anything in the message), the

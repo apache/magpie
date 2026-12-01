@@ -20,6 +20,7 @@ Claude Code would run inside the sandbox is asked about, naming the
 `vetted-op-git` operation that does the same outside it."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -73,7 +74,8 @@ def _project(tmp_path, *, policy=POLICY + GIT_TABLE, sandbox=None, approve=True)
     approved.mkdir(parents=True)
     copy = (policy or POLICY + GIT_TABLE) if approve is True else approve
     if copy:
-        (approved / "project.toml").write_text(copy)
+        ps = agent_guard.policy_source
+        (approved / ps.approved_copy_name(Path(os.path.realpath(root)))).write_text(copy)
     return root, home
 
 
@@ -180,7 +182,20 @@ def test_globals_wrappers_and_compound_lines_are_seen_through(tmp_path, command)
     policy = tmp_path / "other" / agent_guard.policy_source.DEFAULT_RELATIVE_PATH
     policy.parent.mkdir(parents=True)
     policy.write_text(POLICY + GIT_TABLE)
+    ps = agent_guard.policy_source
+    other = Path(os.path.realpath(tmp_path / "other"))
+    (ps.approved_dir(home) / ps.approved_copy_name(other)).write_text(POLICY + GIT_TABLE)
     assert ask(root, home, command)
+
+
+def test_an_approval_for_another_checkout_does_not_cover_the_target(tmp_path):
+    """The same bytes approved for ``repo`` do not approve ``other``: each checkout approves its own."""
+    root, home = _project(tmp_path)
+    (tmp_path / "other" / ".git").mkdir(parents=True)
+    policy = tmp_path / "other" / agent_guard.policy_source.DEFAULT_RELATIVE_PATH
+    policy.parent.mkdir(parents=True)
+    policy.write_text(POLICY + GIT_TABLE)
+    assert ask(root, home, "git -C ../other rebase upstream/main") is None
 
 
 def test_git_C_reads_the_policy_of_the_repository_it_targets(tmp_path):
@@ -303,8 +318,13 @@ def test_an_approved_copy_that_is_a_symlink_does_not_count(tmp_path):
     root, home = _project(tmp_path, approve=False)
     elsewhere = tmp_path / "elsewhere.toml"
     elsewhere.write_text(POLICY + GIT_TABLE)
-    (agent_guard.policy_source.approved_dir(home) / "project.toml").symlink_to(elsewhere)
+    ps = agent_guard.policy_source
+    own = ps.approved_dir(home) / ps.approved_copy_name(Path(os.path.realpath(root)))
+    own.symlink_to(elsewhere)  # under the checkout's own name, so only the symlink refusal stops it
     assert ask(root, home, "git rebase upstream/main") is None
+    own.unlink()
+    own.write_text(POLICY + GIT_TABLE)
+    assert ask(root, home, "git rebase upstream/main")  # the same bytes as a regular file do count
 
 
 def test_without_the_shared_resolver_it_never_fires(tmp_path, monkeypatch):

@@ -656,7 +656,7 @@ def test_policy_from_on_a_batch_needs_the_policy_to_list_that_checkout(
     # Listed, but for another upstream than the approved policy found there names.
     site = tmp_path / "site"
     approved_dir = _operator(monkeypatch, tmp_path, "acme/other", site)
-    (approved_dir / "site.toml").write_bytes(_write_checkout_policy(site, workspace))
+    (approved_dir / config.approved_copy_name(site)).write_bytes(_write_checkout_policy(site, workspace))
     manifest = _manifest(workspace, [{"op": "issue-add-label", "params": ["12", "needs triage"]}])
     argv = ["--caller", "security-issue-import", "--policy-from", str(site), "--expect", "0" * 16, manifest]
     assert cli.main_batch(argv) == 3
@@ -676,7 +676,7 @@ def test_policy_from_on_a_batch_loads_the_approved_policy_of_a_listed_checkout(
     assert "not an approved copy" in capsys.readouterr().err
     assert gh.writes == []
 
-    (approved_dir / "site.toml").write_bytes(data)
+    (approved_dir / config.approved_copy_name(site)).write_bytes(data)
     assert cli.main_read([*argv, "batch-check", manifest]) == 0
     digest = json.loads(capsys.readouterr().out.splitlines()[-1])["digest"]
     assert gh.writes == []

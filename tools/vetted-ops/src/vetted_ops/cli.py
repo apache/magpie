@@ -552,7 +552,7 @@ def _approval_status(args: argparse.Namespace, prog: str) -> int:
     change still waits for the user's re-approval. It answers about the
     discovered policy only: `--config` is refused, so the subcommand cannot be
     aimed at an arbitrary file to learn whether it exists or matches an approved
-    policy. It prints two paths and a boolean, never a file's content.
+    policy. It prints two paths, a boolean and the approval command, never a file's content.
     """
     extra = [
         flag

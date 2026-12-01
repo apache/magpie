@@ -3422,8 +3422,8 @@ def _approved_git_policy(root: Path, home: Path) -> bool:
 
     The policy is found the way the dispatcher finds it (`policy_source.discover_optional`:
     the committed layer, then a protected personal layer) and must be, byte for byte,
-    one of the approved copies in `~/.config/apache-magpie/vetted-ops/`, as the write
-    entry points require (`config._approved`): an unapproved policy makes every
+    the checkout's own approved copy in `~/.config/apache-magpie/vetted-ops/`, as the
+    write entry points require (`policy_source.is_approved`): an unapproved policy makes every
     vetted operation refuse, so naming one would send the agent to a command that
     fails too. It must also give git operations values: a `[git]` table, or the
     operator's own `operator-git.toml` table for its upstream. Anything missing,
@@ -3440,21 +3440,8 @@ def _approved_git_policy(root: Path, home: Path) -> bool:
         return False
     data = found[1]
     approved = ps.approved_dir(home)
-    try:
-        names = sorted(os.listdir(approved))
-    except OSError:
-        return False
-    matched = False
-    for name in names:
-        if not name.endswith(".toml") or name == ps.OPERATOR_GIT_FILE:
-            continue
-        try:
-            if ps.read_regular_file(approved / name) == data:
-                matched = True
-                break
-        except ps.TamperedPath, OSError:
-            continue
-    if not matched:
+    checkout = ps.checkout_root(root, main_worktree=main_worktree)
+    if not ps.is_approved(data, approved, checkout):
         return False
     try:
         raw = ps.parse_toml(data, "the vetted-ops policy")

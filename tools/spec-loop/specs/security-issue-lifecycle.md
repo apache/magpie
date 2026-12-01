@@ -532,6 +532,11 @@ publication, with a human gate and an audit-log entry at every step.
   `github-advisory.md`) are cut out before the scan (#2134, #2143); a CVE
   id and security-fix framing are still matched on the text as written,
   and on every other repository the names block as before.
+  In a framework checkout reached through the session-root fallback, a
+  `git commit` / `tag` / `merge` or `gh pr` / `gh issue` block caused only
+  by those names says so and suggests a neutral rewording, naming no other
+  route. Everywhere else, adopter sessions and the private tracker
+  included, the block stays plain.
   `MAGPIE_ALLOW_EMBARGO_TERMS=1` is the maintainer's escape hatch after
   disclosure, and the block message does not tell the agent how to
   bypass it.

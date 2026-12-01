@@ -36,6 +36,7 @@ vetted-op-tracker-batch = "vetted_ops.cli:main_batch"
 vetted-op-tracker-batch-unprompted = "vetted_ops.cli:main_batch_unprompted"
 vetted-op-git = "vetted_ops.git_ops:main"
 vetted-op-checks = "vetted_ops.checks:main"
+vetted-op-approve = "vetted_ops.approve:main"
 vetted-ops-codex-rules = "vetted_ops.codex:main"
 
 [tool.hatch.build.targets.wheel]
