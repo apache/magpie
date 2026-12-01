@@ -797,7 +797,7 @@ def _run_wiki(
         if dry_run:
             print(f"dry-run: {plan.describe()}")
         try:
-            return plan.execute(runner, body)
+            return wiki.execute(plan, runner, body)
         except procedures.ProcedureRefused as exc:
             print(f"vetted-op: refused: {exc}", file=sys.stderr)
             return EXIT_POLICY

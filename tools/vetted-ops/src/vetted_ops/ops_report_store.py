@@ -26,15 +26,15 @@ through ``wiki.WikiRunner``, which admits only git calls on the tracker's wiki.
 
 from collections.abc import Callable
 
-from . import wiki
 from .ops import Op, _register, _tracker
+from .wiki_plan import WikiPlan
 
 
-def _wiki_plan(op: str, run: Callable[..., int]) -> Callable[..., wiki.WikiPlan]:
-    def _build(cfg: dict[str, str], **params: str) -> wiki.WikiPlan:
-        # The body arrives through WikiPlan.execute, not as a parameter.
+def _wiki_plan(op: str) -> Callable[..., WikiPlan]:
+    def _build(cfg: dict[str, str], **params: str) -> WikiPlan:
+        # The body arrives through wiki.execute, not as a parameter.
         bound = {k: v for k, v in params.items() if k != "body"}
-        return wiki.WikiPlan(op=op, tracker=_tracker(cfg), run=run, params=bound)
+        return WikiPlan(op=op, tracker=_tracker(cfg), params=bound)
 
     return _build
 
@@ -49,7 +49,7 @@ _register(
         summary="Write a report page reports/<name>.md to the private tracker's wiki and push it.",
         body_files=("body",),
         title_files=("title",),
-        build=_wiki_plan("wiki-page-put", wiki.page_put),
+        build=_wiki_plan("wiki-page-put"),
     )
 )
 
@@ -59,7 +59,7 @@ _register(
         params=("name",),
         backend="wiki",
         summary="Print the report page reports/<name>.md from the private tracker's wiki.",
-        build=_wiki_plan("wiki-page-get", wiki.page_get),
+        build=_wiki_plan("wiki-page-get"),
     )
 )
 
@@ -69,6 +69,6 @@ _register(
         params=(),
         backend="wiki",
         summary="List the report pages under reports/ in the private tracker's wiki, as JSON.",
-        build=_wiki_plan("wiki-page-list", wiki.page_list),
+        build=_wiki_plan("wiki-page-list"),
     )
 )

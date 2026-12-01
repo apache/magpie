@@ -583,3 +583,24 @@ def page_list(r: WikiRunner) -> int:
     reports = [{"name": n, "url": page_url(r.tracker, n)} for n in sorted(names)]
     sys.stdout.write(json.dumps({"reports": reports}) + "\n")
     return 0
+
+
+_PROCEDURES: dict[str, Callable[..., int]] = {
+    "wiki-page-put": page_put,
+    "wiki-page-get": page_get,
+    "wiki-page-list": page_list,
+}
+
+
+def execute(plan: WikiPlan, runner: WikiRunner, body: bytes | None) -> int:
+    """Run ``plan`` with ``runner``, decoding ``body`` as UTF-8 text when present."""
+    run = _PROCEDURES.get(plan.op)
+    if run is None:
+        raise ProcedureRefused(f"unknown wiki operation: {plan.op!r}")
+    kwargs: dict[str, object] = dict(plan.params)
+    if body is not None:
+        try:
+            kwargs["text"] = body.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ProcedureRefused("body file is not valid UTF-8") from None
+    return run(runner, **kwargs)
