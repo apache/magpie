@@ -36,6 +36,7 @@
     ]
   },
   "modules": [
-    "./drift-check.ts"
+    "./drift-check.ts",
+    "./signing-wait-toast.ts"
   ]
 }
