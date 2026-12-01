@@ -17,6 +17,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
+declare const $: any;
+
 export const SIGNING_WAIT_TOAST =
   'Waiting for hardware key touch/PIN if commit or tag signing is enabled...';
 
@@ -48,14 +50,11 @@ export function isSigningGitCommand(command: string): boolean {
 }
 
 export default function register(on: any): void {
-  const subscribe = typeof on === 'function' ? on : on?.on?.bind(on);
-  if (!subscribe) return;
-  subscribe('tool.call', async (e: any, next: (ev: any) => Promise<any>) => {
+  on('tool.call', async (e: any, next: (ev: any) => Promise<any>) => {
     if (e?.tool === 'Bash' && typeof e?.input?.command === 'string') {
       if (isSigningGitCommand(e.input.command)) {
         try {
-          const ui = (on as any)?.ui ?? (globalThis as any).$?.ui;
-          ui?.toast?.({ message: SIGNING_WAIT_TOAST, kind: 'info' });
+          $.ui?.toast?.({ message: SIGNING_WAIT_TOAST, kind: 'info' });
         } catch {
           // Fail open: toast is strictly advisory.
         }

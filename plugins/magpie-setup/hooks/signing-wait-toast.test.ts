@@ -42,13 +42,10 @@ describe('signing-wait-toast mod', () => {
   test('emits toast on signing Bash command and calls next(e)', async () => {
     const toasts: unknown[] = [];
     let handler: ((e: any, next: (ev: any) => Promise<any>) => Promise<any>) | undefined;
-    const $: any = {
-      ui: { toast: (t: unknown) => toasts.push(t) },
-      on: (event: string, fn: any) => {
-        if (event === 'tool.call') handler = fn;
-      },
-    };
-    register($);
+    (globalThis as any).$ = { ui: { toast: (t: unknown) => toasts.push(t) } };
+    register((event: string, fn: any) => {
+      if (event === 'tool.call') handler = fn;
+    });
     assert.ok(handler);
 
     let nextCalled = false;
@@ -59,6 +56,7 @@ describe('signing-wait-toast mod', () => {
         return 'ok';
       },
     );
+    delete (globalThis as any).$;
     assert.equal(nextCalled, true);
     assert.equal(toasts.length, 1);
     assert.deepEqual(toasts[0], { message: SIGNING_WAIT_TOAST, kind: 'info' });
@@ -66,12 +64,10 @@ describe('signing-wait-toast mod', () => {
 
   test('fails open when $.ui.toast is absent', async () => {
     let handler: ((e: any, next: (ev: any) => Promise<any>) => Promise<any>) | undefined;
-    const $: any = {
-      on: (event: string, fn: any) => {
-        if (event === 'tool.call') handler = fn;
-      },
-    };
-    register($);
+    delete (globalThis as any).$;
+    register((event: string, fn: any) => {
+      if (event === 'tool.call') handler = fn;
+    });
     assert.ok(handler);
 
     const res = await handler(
