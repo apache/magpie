@@ -1091,13 +1091,14 @@ and nothing else ([the subcommand](../../../../tools/vetted-ops/README.md#is-the
   mkdir -p <approved_dir> && cp '<policy>' <approved_dir>/<project>.toml
   ```
 
-  Show the command exactly as `approve_command` reports it, never with
-  the placeholder: the name carries a digest of the checkout's path, the
-  paths are already quoted, and it ends with `rm -f` of the earlier name
-  ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)),
-  so the stale copy is replaced rather than kept beside it.
-  Any other approved copy still approves the policy it holds; say the
-  user should delete the ones they no longer use.
+  Show instead the command exactly as `approve_command` reports it
+  (`cd <checkout> && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve`):
+  it shows the user the policy's diff, asks, and writes this checkout's
+  copy; worktrees reuse the main checkout's approval and never replace it
+  ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)).
+  The `cp` line is the by-hand equivalent; never render it with the
+  placeholder. When `approve_command` is missing (an older vetted-ops),
+  show the `cp` line and say the filled-in name is in the write refusal.
 - `?` unchecked: `vetted-op-read` refuses `approval-status` as an
   unknown operation (a vetted-ops copy older than the subcommand), the
   call is denied, or it exits non-zero.

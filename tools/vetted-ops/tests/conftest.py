@@ -55,7 +55,7 @@ def discovered(monkeypatch: pytest.MonkeyPatch, approved: Path) -> Discovered:
         target = root / DEFAULT_RELATIVE_PATH
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(cfg_path.read_bytes())
-        (approved / "project.toml").write_bytes(cfg_path.read_bytes())
+        (approved / config.approved_copy_name(root)).write_bytes(cfg_path.read_bytes())
         monkeypatch.chdir(root)
         return main(argv)
 

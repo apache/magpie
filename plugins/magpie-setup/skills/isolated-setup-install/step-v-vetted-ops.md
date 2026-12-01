@@ -108,7 +108,7 @@ and to repeat it after every change to the policy:
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
-Show it as `vetted-op-read approval-status` reports it in `approve_command`, names filled in: `<project>` carries a digest of the checkout's path ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)).
+Prefer the command `vetted-op-read approval-status` reports in `approve_command`, `uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve` run from the checkout: it shows the policy, asks, and writes the copy under the main checkout's name, which worktrees reuse while their policy matches ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)). The `cp` above is the by-hand equivalent.
 
 Never write that directory yourself, and never suggest a symlink instead of a copy: a link back into the repository re-trusts a path the agent can reach.
 

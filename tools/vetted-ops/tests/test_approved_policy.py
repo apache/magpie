@@ -23,6 +23,7 @@ A policy is therefore acted on only when it is byte-for-byte a file the user
 copied into `config.approved_dir()`, which no sandboxed command can write.
 """
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -33,7 +34,8 @@ from typing import NoReturn
 
 import pytest
 
-from vetted_ops import cli, config, procedures
+from vetted_ops import approve, cli, config, procedures
+from vetted_ops.policy_source import TamperedPath, read_regular_file
 
 POLICY = """
 workspace = '{workspace}'
@@ -87,16 +89,17 @@ def test_an_unapproved_policy_is_refused_on_the_write_entry_points(
     assert entry(["--caller", "security-issue-sync", *op]) == cli.EXIT_POLICY
     err = capsys.readouterr().err
     assert "not an approved copy" in err and str(approved) in err
-    # The copy command names the file, as the docs do: no placeholder to fill in.
-    # Named for this checkout, and the copy under the old name is removed.
-    assert str(approved / config.approved_copy_name(project.resolve())) in err and "NAME" not in err
-    assert f"rm -f {approved / 'checkout.toml'}" in err
+    # Both commands are filled in, as the docs do: no placeholder to fill in.
+    assert config.APPROVE_ENTRY in err
+    assert str(approved / config.approved_copy_name(project)) in err and "NAME" not in err
 
 
 def test_an_approved_copy_lets_the_write_run(
     project: Path, approved: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (approved / "acme.toml").write_bytes((project / config.DEFAULT_RELATIVE_PATH).read_bytes())
+    (approved / config.approved_copy_name(project)).write_bytes(
+        (project / config.DEFAULT_RELATIVE_PATH).read_bytes()
+    )
     ran: list[list[str]] = []
 
     def fake_run(argv: list[str], **_k: object) -> object:
@@ -116,7 +119,9 @@ def test_a_policy_differing_by_one_byte_is_not_approved(
     # A planted policy that only resembles an approved one (another workspace,
     # another repository) gains nothing.
     data = (project / config.DEFAULT_RELATIVE_PATH).read_bytes()
-    (approved / "acme.toml").write_bytes(data.replace(b"acme/tracker", b"acme/trackes"))
+    (approved / config.approved_copy_name(project)).write_bytes(
+        data.replace(b"acme/tracker", b"acme/trackes")
+    )
     _nothing_runs(monkeypatch)
     assert (
         cli.main(["--caller", "security-issue-sync", "issue-add-label", "7", "needs triage"])
@@ -142,7 +147,7 @@ def test_a_symlink_in_the_approved_directory_does_not_approve(
     project: Path, approved: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A link back to the repository's policy would re-trust a path the agent can reach.
-    (approved / "acme.toml").symlink_to(project / config.DEFAULT_RELATIVE_PATH)
+    (approved / config.approved_copy_name(project)).symlink_to(project / config.DEFAULT_RELATIVE_PATH)
     _nothing_runs(monkeypatch)
     assert (
         cli.main(["--caller", "security-issue-sync", "issue-add-label", "7", "needs triage"])
@@ -176,14 +181,14 @@ def test_read_regular_file_refuses_a_symlinked_parent_and_a_fifo(tmp_path: Path)
     real.mkdir()
     (real / "policy.toml").write_text("x")
     (tmp_path / "link").symlink_to(real)
-    with pytest.raises(config.TamperedPath):
-        config.read_regular_file(tmp_path / "link" / "policy.toml")
+    with pytest.raises(TamperedPath):
+        read_regular_file(tmp_path / "link" / "policy.toml")
     fifo = tmp_path / "fifo.toml"
     os.mkfifo(fifo)
-    with pytest.raises(config.TamperedPath):
-        config.read_regular_file(fifo)
-    assert config.read_regular_file(real / "policy.toml") == b"x"
-    assert config.read_regular_file(real / "missing.toml") is None
+    with pytest.raises(TamperedPath):
+        read_regular_file(fifo)
+    assert read_regular_file(real / "policy.toml") == b"x"
+    assert read_regular_file(real / "missing.toml") is None
 
 
 @pytest.mark.parametrize("relative", [False, True])
@@ -237,6 +242,7 @@ def test_the_approval_hint_quotes_a_hostile_path(
     )
     err = capsys.readouterr().err
     assert f"cp '{root.resolve() / config.DEFAULT_RELATIVE_PATH}'" in err
+    assert f"cd '{root.resolve()}' && {config.APPROVE_ENTRY}" in err
 
 
 def _status(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, dict[str, object] | None, str]:
@@ -250,7 +256,9 @@ def test_approval_status_reports_a_stale_approval(
 ) -> None:
     # An approved copy from before the last policy change: the write entry points would refuse.
     data = (project / config.DEFAULT_RELATIVE_PATH).read_bytes()
-    (approved / "acme.toml").write_bytes(data.replace(b"issue-comment", b"issue-comments"))
+    (approved / config.approved_copy_name(project)).write_bytes(
+        data.replace(b"issue-comment", b"issue-comments")
+    )
     _nothing_runs(monkeypatch)
     code, status, _ = _status(capsys)
     assert code == cli.EXIT_OK
@@ -259,14 +267,16 @@ def test_approval_status_reports_a_stale_approval(
         "policy": str(policy),
         "approved": False,
         "approved_dir": str(approved),
-        "approve_command": config.approval_command(policy, project.resolve()),
+        "approve_command": config.approval_command(project.resolve()),
     }
 
 
 def test_approval_status_reports_an_approved_copy(
     project: Path, approved: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (approved / "acme.toml").write_bytes((project / config.DEFAULT_RELATIVE_PATH).read_bytes())
+    (approved / config.approved_copy_name(project)).write_bytes(
+        (project / config.DEFAULT_RELATIVE_PATH).read_bytes()
+    )
     _nothing_runs(monkeypatch)
     code, status, _ = _status(capsys)
     assert code == cli.EXIT_OK and status is not None
@@ -278,7 +288,7 @@ def test_approval_status_agrees_with_the_write_entry_point(
     project: Path, approved: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # A symlink and the operator file approve nothing for the writes, so not here either.
-    (approved / "linked.toml").symlink_to(project / config.DEFAULT_RELATIVE_PATH)
+    (approved / config.approved_copy_name(project)).symlink_to(project / config.DEFAULT_RELATIVE_PATH)
     (approved / config.OPERATOR_GIT_FILE).write_bytes((project / config.DEFAULT_RELATIVE_PATH).read_bytes())
     _nothing_runs(monkeypatch)
     _, status, _ = _status(capsys)
@@ -288,7 +298,9 @@ def test_approval_status_agrees_with_the_write_entry_point(
 def test_approval_status_never_prints_the_policy(
     project: Path, approved: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (approved / "acme.toml").write_bytes((project / config.DEFAULT_RELATIVE_PATH).read_bytes())
+    (approved / config.approved_copy_name(project)).write_bytes(
+        (project / config.DEFAULT_RELATIVE_PATH).read_bytes()
+    )
     _nothing_runs(monkeypatch)
     assert cli.main_read(["approval-status"]) == cli.EXIT_OK
     out = capsys.readouterr().out
@@ -357,7 +369,9 @@ def test_approval_status_refuses_a_symlinked_policy(
 def test_approval_status_is_only_on_the_read_entry_point(
     project: Path, approved: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (approved / "acme.toml").write_bytes((project / config.DEFAULT_RELATIVE_PATH).read_bytes())
+    (approved / config.approved_copy_name(project)).write_bytes(
+        (project / config.DEFAULT_RELATIVE_PATH).read_bytes()
+    )
     _nothing_runs(monkeypatch)
     assert cli.main(["--caller", "security-issue-sync", "approval-status"]) == cli.EXIT_POLICY
     assert "approved" not in capsys.readouterr().out
@@ -399,21 +413,47 @@ def _digest(root: Path) -> str:
     return hashlib.sha256(os.path.realpath(root).encode()).hexdigest()[:8]
 
 
+def _linked_worktree(main: Path, worktree: Path) -> None:
+    """A linked worktree of the main checkout ``main``, as git lays one out."""
+    (main / ".git" / "worktrees" / "wt").mkdir(parents=True)
+    (main / ".git" / "worktrees" / "wt" / "commondir").write_text("../..\n")
+    worktree.mkdir(parents=True)
+    (worktree / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'wt'}\n")
+
+
 def test_approved_copy_name_is_the_checkout_name_and_its_path_digest(tmp_path: Path) -> None:
     root = tmp_path / "Foo-Project"
     root.mkdir()
-    _manifest(root, "Magpie")  # the manifest no longer names the copy
+    _manifest(root, "Magpie")  # the manifest does not name the copy
     assert config.approved_copy_name(root) == f"foo-project-{_digest(root)}.toml"
 
 
-def test_approved_copy_name_uses_the_main_checkout_from_a_linked_worktree(tmp_path: Path) -> None:
-    main = tmp_path / "product"
-    (main / ".git" / "worktrees" / "wt").mkdir(parents=True)
-    (main / ".git" / "worktrees" / "wt" / "commondir").write_text("../..\n")
-    worktree = tmp_path / "some-branch"
-    worktree.mkdir()
-    (worktree / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'wt'}\n")
-    assert config.approved_copy_name(worktree) == f"product-{_digest(main)}.toml"
+def test_a_linked_worktree_shares_its_main_checkouts_copy(tmp_path: Path) -> None:
+    main, worktree = tmp_path / "product", tmp_path / "some-branch"
+    _linked_worktree(main, worktree)
+    assert config.approved_copy_name(worktree) == config.approved_copy_name(main)
+    assert config.approved_copy_name(main) == f"product-{_digest(main)}.toml"
+
+
+def test_worktrees_of_a_bare_repository_stand_on_their_own(tmp_path: Path) -> None:
+    """No main checkout holds a policy to be authoritative, so each worktree is its own checkout."""
+    bare = tmp_path / "product.git"
+    for name in ("one", "two"):
+        (bare / "worktrees" / name).mkdir(parents=True)
+        (bare / "worktrees" / name / "commondir").write_text("../..\n")
+        tree = tmp_path / name
+        tree.mkdir()
+        (tree / ".git").write_text(f"gitdir: {bare / 'worktrees' / name}\n")
+    assert config.approved_copy_name(tmp_path / "one") == f"one-{_digest(tmp_path / 'one')}.toml"
+    assert config.approved_copy_name(tmp_path / "one") != config.approved_copy_name(tmp_path / "two")
+
+
+def test_a_symlinked_checkout_gets_one_name(tmp_path: Path) -> None:
+    real = tmp_path / "apache-magpie"
+    real.mkdir()
+    link = tmp_path / "current"
+    link.symlink_to(real)
+    assert config.approved_copy_name(link) == config.approved_copy_name(real)
 
 
 @pytest.mark.parametrize("hostile", [".hidden", "a b", "foo.bar", "-rf", "$(x)"])
@@ -423,37 +463,13 @@ def test_approved_copy_name_never_suggests_an_unsafe_name(tmp_path: Path, hostil
     root.mkdir()
     name = config.approved_copy_name(root)
     assert name == f"policy-{_digest(root)}.toml"
-    assert config._COPY_SLUG.fullmatch(name.removesuffix(".toml"))
 
 
 def test_a_long_checkout_name_is_cut_to_fit_the_slug(tmp_path: Path) -> None:
     root = tmp_path / ("a" * 100)
     root.mkdir()
     name = config.approved_copy_name(root)
-    assert config._COPY_SLUG.fullmatch(name.removesuffix(".toml"))
-    assert name.endswith(f"-{_digest(root)}.toml")
-
-
-def test_legacy_copy_name_is_the_lowercased_short_name(tmp_path: Path) -> None:
-    root = tmp_path / "checkout"
-    _manifest(root, "Magpie")
-    assert config.legacy_copy_name(root) == "magpie.toml"
-
-
-def test_legacy_copy_name_falls_back_to_the_checkout_name(tmp_path: Path) -> None:
-    root = tmp_path / "Foo-Project"
-    root.mkdir()
-    assert config.legacy_copy_name(root) == "foo-project.toml"
-
-
-@pytest.mark.parametrize(
-    "hostile",
-    ["../../.ssh/authorized_keys", ".hidden", "a b", "x/y", "operator-git", "a" * 65, "foo.bar"],
-)
-def test_legacy_copy_name_never_suggests_an_unsafe_name(tmp_path: Path, hostile: str) -> None:
-    root = tmp_path / "operator-git"  # the checkout name is no escape either
-    _manifest(root, hostile)
-    assert config.legacy_copy_name(root) == config.FALLBACK_COPY_NAME
+    assert len(name.removesuffix(".toml")) == 64 and name.endswith(f"-{_digest(root)}.toml")
 
 
 def test_projects_sharing_a_short_name_get_distinct_copies(tmp_path: Path) -> None:
@@ -461,7 +477,6 @@ def test_projects_sharing_a_short_name_get_distinct_copies(tmp_path: Path) -> No
     public, private = tmp_path / "magpie", tmp_path / "magpie-security"
     _manifest(public, "Magpie")
     _manifest(private, "Magpie")
-    assert config.legacy_copy_name(public) == config.legacy_copy_name(private)  # the old collision
     assert config.approved_copy_name(public) != config.approved_copy_name(private)
 
 
@@ -472,23 +487,169 @@ def test_one_checkout_name_in_two_places_gets_distinct_copies(tmp_path: Path) ->
     assert config.approved_copy_name(one) != config.approved_copy_name(two)
 
 
-def test_the_approval_command_removes_the_legacy_copy(tmp_path: Path, approved: Path) -> None:
-    """A copy left under the old name would keep approving the policy it holds."""
-    root = tmp_path / "checkout"
-    _manifest(root, "Magpie")
-    policy = root / config.DEFAULT_RELATIVE_PATH
-    assert config.approval_command(policy, root) == (
-        f"mkdir -p {approved} && cp {policy} {approved / config.approved_copy_name(root)}"
-        f" && rm -f {approved / 'magpie.toml'}"
+def test_the_approval_command_runs_the_approver_from_the_checkout(tmp_path: Path) -> None:
+    root = tmp_path / "x; touch pwned #"
+    assert config.approval_command(root) == (
+        f"cd '{root}' && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve"
     )
 
 
-def test_a_copy_under_the_old_name_still_approves(
-    project: Path, approved: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("name", ["checkout.toml", "acme.toml", "magpie.toml", "policy.toml"])
+def test_a_copy_under_another_name_does_not_approve(
+    project: Path, approved: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    """Approval compares bytes with every copy, so nobody re-approves after the naming change."""
-    (approved / "checkout.toml").write_bytes((project / config.DEFAULT_RELATIVE_PATH).read_bytes())
-    monkeypatch.setattr(cli.subprocess, "run", lambda *_a, **_k: type("Done", (), {"returncode": 0})())
+    """A stale or foreign copy must not keep approving: restoring its bytes would undo a later approval."""
+    (approved / name).write_bytes((project / config.DEFAULT_RELATIVE_PATH).read_bytes())
+    _nothing_runs(monkeypatch)
     assert (
-        cli.main(["--caller", "security-issue-sync", "issue-add-label", "7", "needs triage"]) == cli.EXIT_OK
+        cli.main(["--caller", "security-issue-sync", "issue-add-label", "7", "needs triage"])
+        == cli.EXIT_POLICY
     )
+
+
+def test_another_checkouts_approval_does_not_approve_the_same_bytes_here(
+    project: Path, approved: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    data = (project / config.DEFAULT_RELATIVE_PATH).read_bytes()
+    (approved / config.approved_copy_name(elsewhere)).write_bytes(data)
+    _nothing_runs(monkeypatch)
+    assert (
+        cli.main(["--caller", "security-issue-sync", "issue-add-label", "7", "needs triage"])
+        == cli.EXIT_POLICY
+    )
+
+
+def _main_and_worktree(tmp_path: Path) -> tuple[Path, Path, str]:
+    """A main checkout and a linked worktree holding the same policy."""
+    main, worktree = tmp_path / "product", tmp_path / "some-branch"
+    _linked_worktree(main, worktree)
+    workspace = tmp_path / "scratch"
+    workspace.mkdir(mode=0o700)
+    policy = POLICY.format(workspace=workspace)
+    for root in (main, worktree):
+        (root / config.DEFAULT_RELATIVE_PATH).parent.mkdir(parents=True)
+        (root / config.DEFAULT_RELATIVE_PATH).write_text(policy)
+    return main, worktree, policy
+
+
+def test_a_linked_worktree_reuses_the_main_checkouts_approval(tmp_path: Path, approved: Path) -> None:
+    main, worktree, policy = _main_and_worktree(tmp_path)
+    (approved / config.approved_copy_name(main)).write_text(policy)
+    assert config.load(cwd=worktree, approved_only=True).upstream_repo == "acme/product"
+
+
+def test_a_worktree_that_changes_the_policy_is_sent_to_the_main_checkout(
+    tmp_path: Path, approved: Path
+) -> None:
+    """The main checkout is authoritative: the refusal points there, not at the worktree's policy."""
+    main, worktree, policy = _main_and_worktree(tmp_path)
+    (approved / config.approved_copy_name(main)).write_text(policy)
+    changed = policy.replace("needs triage", "needs triage!")
+    (worktree / config.DEFAULT_RELATIVE_PATH).write_text(changed)
+    with pytest.raises(config.ConfigError, match="not an approved copy") as refused:
+        config.load(cwd=worktree, approved_only=True)
+    message = str(refused.value)
+    assert f"This is a worktree of {os.path.realpath(main)}" in message
+    assert f"cd {os.path.realpath(main)} && {config.APPROVE_ENTRY}" in message
+    assert f"cp {os.path.realpath(main) / config.DEFAULT_RELATIVE_PATH}" in message
+    assert str(worktree / config.DEFAULT_RELATIVE_PATH) not in message.split("approve it with:")[1]
+
+
+def test_approve_from_a_worktree_approves_the_main_checkouts_policy(
+    tmp_path: Path,
+    approved: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    terminal: Callable[[str], None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Approving in a worktree must never replace the approval main and its other worktrees rely on."""
+    main, worktree, policy = _main_and_worktree(tmp_path)
+    (worktree / config.DEFAULT_RELATIVE_PATH).write_text(policy.replace("needs triage", "needs triage!"))
+    monkeypatch.chdir(worktree)
+    terminal("y")
+    assert approve.main([]) == approve.EXIT_APPROVED
+    assert (approved / config.approved_copy_name(main)).read_text() == policy
+    out = capsys.readouterr().out
+    assert "This is a worktree of" in out and "differs from it" in out
+    config.load(cwd=main, approved_only=True)
+    with pytest.raises(config.ConfigError, match="not an approved copy"):
+        config.load(cwd=worktree, approved_only=True)
+
+
+@pytest.fixture()
+def terminal(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """Pretend to be an interactive terminal whose user answers ``answer``."""
+
+    def answer(text: str) -> None:
+        monkeypatch.setattr(approve.sys.stdin, "isatty", lambda: True, raising=False)
+        monkeypatch.setattr(approve.sys.stdout, "isatty", lambda: True, raising=False)
+        monkeypatch.setattr("builtins.input", lambda _prompt="": text)
+
+    return answer
+
+
+def test_approve_refuses_without_a_terminal(
+    project: Path, approved: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An agent's shell has no terminal; approving is the user's act."""
+    assert approve.main([]) == approve.EXIT_REFUSED
+    assert "interactive terminal" in capsys.readouterr().err
+    assert list(approved.iterdir()) == []
+
+
+def test_approve_writes_the_checkouts_copy_on_yes(
+    project: Path, approved: Path, terminal: Callable[[str], None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    terminal("y")
+    assert approve.main([]) == approve.EXIT_APPROVED
+    target = approved / config.approved_copy_name(project)
+    assert target.read_bytes() == (project / config.DEFAULT_RELATIVE_PATH).read_bytes()
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert "acme/tracker" in capsys.readouterr().out  # the policy was shown before the question
+    assert config.load(cwd=project, approved_only=True).tracker_repo == "acme/tracker"
+
+
+def test_approve_shows_the_diff_and_declines_on_no(
+    project: Path, approved: Path, terminal: Callable[[str], None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = approved / config.approved_copy_name(project)
+    old = (project / config.DEFAULT_RELATIVE_PATH).read_bytes().replace(b"issue-comment", b"issue-close")
+    target.write_bytes(old)
+    terminal("n")
+    assert approve.main([]) == approve.EXIT_DECLINED
+    out = capsys.readouterr().out
+    assert '-"security-issue-sync" = ["issue-view", "issue-add-label", "issue-close"]' in out
+    assert target.read_bytes() == old
+
+
+def test_approve_reports_an_already_approved_policy(
+    project: Path, approved: Path, terminal: Callable[[str], None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    (approved / config.approved_copy_name(project)).write_bytes(
+        (project / config.DEFAULT_RELATIVE_PATH).read_bytes()
+    )
+    terminal("n")
+    assert approve.main([]) == approve.EXIT_APPROVED
+    assert "Already approved" in capsys.readouterr().out
+
+
+def test_approve_refuses_an_invalid_policy(
+    project: Path, approved: Path, terminal: Callable[[str], None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    (project / config.DEFAULT_RELATIVE_PATH).write_text("workspace = 3\n")
+    terminal("y")
+    assert approve.main([]) == approve.EXIT_REFUSED
+    assert list(approved.iterdir()) == []
+
+
+def test_no_sandbox_exclusion_covers_the_approver() -> None:
+    """Run outside the sandbox, an agent could approve its own policy edits."""
+    settings = json.loads(
+        (REPO_ROOT / "tools" / "agent-isolation" / "claude-settings.local.template.json").read_text()
+    )
+    excluded = settings.get("sandbox", {}).get("excludedCommands", [])
+    assert excluded, "the template's exclusions moved; point this test at them"
+    for command in (config.APPROVE_ENTRY, "uv run --project ~/.claude/magpie/vetted-ops vetted-op-approve"):
+        assert not [p for p in excluded if fnmatch.fnmatchcase(command, p)], command

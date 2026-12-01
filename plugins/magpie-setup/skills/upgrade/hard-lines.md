@@ -36,8 +36,9 @@ When `vetted-op-read approval-status` reports `"approved": false`, or a grant ch
   mkdir -p ~/.config/apache-magpie/vetted-ops && cp '<policy>' ~/.config/apache-magpie/vetted-ops/<project>.toml   (stale approved copy: writes are refused until you re-approve)
 ```
 
-Render the command as `approval-status` reports it in `approve_command`, never with the placeholder: the name carries a digest of the checkout's path, and the command ends with `rm -f` of the earlier name ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)).
-Add one line: any other approved copy still approves the policy it holds, so the user should delete the ones they no longer use.
+Show instead the command `approval-status` reports in `approve_command` (`cd <checkout> && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve`), which shows the user the diff and asks; the `cp` line above is the by-hand equivalent, never rendered with the placeholder ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)).
+When `approve_command` is missing (a vetted-ops older than it), show the `cp` line and say the name is in the write refusal.
+The main checkout is authoritative: from a worktree, the command approves the main checkout's policy, and a worktree whose policy differs stays refused until the change is in the main checkout.
 A missing operator `[git]` table is not this skill's finding: `vetted-op-git` reports it in its own refusal.
 
 ### 2. Never edit a committed file

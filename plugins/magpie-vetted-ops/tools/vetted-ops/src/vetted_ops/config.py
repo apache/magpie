@@ -35,7 +35,7 @@ from pathlib import Path
 
 from . import layers, policy_source
 from .home import account_home
-from .policy_source import ConfigError, TamperedPath, read_regular_file, symlink_free
+from .policy_source import ConfigError, symlink_free
 from .tracker_backends import PLATFORMS, TrackerBackend, backend_dir
 
 #: `owner/name`, conservative on both halves.
@@ -105,22 +105,19 @@ def approved_dir() -> Path:
     return account_home() / APPROVED_RELATIVE_DIR
 
 
-def _approved(data: bytes) -> bool:
-    """Whether ``data`` is byte-for-byte one of the policies in `approved_dir`."""
-    root = approved_dir()
-    try:
-        names = sorted(os.listdir(root))
-    except OSError:
-        return False
-    for name in names:
-        if not name.endswith(".toml") or name == OPERATOR_GIT_FILE:
-            continue
-        try:
-            if read_regular_file(root / name) == data:
-                return True
-        except TamperedPath, OSError:
-            continue
-    return False
+def checkout_root(base: Path) -> Path:
+    """The checkout ``base``'s approval belongs to; a worktree's is its main checkout's."""
+    return policy_source.checkout_root(base, main_worktree=layers.main_worktree)
+
+
+def approved_copy_name(base: Path) -> str:
+    """The file name of the approved copy for the checkout discovery ran from (`policy_source`)."""
+    return policy_source.approved_copy_name(checkout_root(base))
+
+
+def _approved(data: bytes, base: Path) -> bool:
+    """Whether ``data`` is byte-for-byte the approved copy of ``base``'s checkout."""
+    return policy_source.is_approved(data, approved_dir(), checkout_root(base))
 
 
 def _expand_home(raw: str) -> Path:
@@ -351,87 +348,48 @@ def _discover_optional(base: Path) -> tuple[Path, bytes] | None:
     return policy_source.discover_optional(base, layers.personal_layers(base))
 
 
-#: A name the approval command may suggest: a plain slug, so it can never climb
-#: out of `approved_dir` or name a hidden or reserved file.
-_COPY_SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
-#: The `short_name` row of a `project.md` manifest table.
-_SHORT_NAME_ROW = re.compile(r"^\|\s*`short_name`\s*\|\s*`([^`\n]+)`", re.MULTILINE)
-#: Suggested when neither the manifest nor the checkout gives a usable slug.
-FALLBACK_COPY_NAME = "policy.toml"
+#: The approval command, run from the checkout in the user's own terminal. The
+#: literal `~` is for their shell; it names the same stable path every skill uses.
+APPROVE_ENTRY = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve"
 
 
-def _short_name(base: Path) -> str | None:
-    """`short_name` from the first `project.md` the config layers hold, if any."""
-    for layer in layers.config_layers(base):
-        try:
-            data = read_regular_file(layer / "project.md")
-        except TamperedPath, OSError:
-            continue
-        if data is None:
-            continue
-        match = _SHORT_NAME_ROW.search(data.decode("utf-8", errors="replace"))
-        return match.group(1) if match else None
-    return None
+def approval_command(base: Path) -> str:
+    """The command the user runs in their own terminal to approve ``base``'s checkout.
 
-
-#: Hex digits of the checkout-path digest in an approved copy's name.
-_COPY_DIGEST_LEN = 8
-#: The longest checkout-name stem that still leaves room for `-<digest>` in a slug.
-_COPY_STEM_MAX = 64 - 1 - _COPY_DIGEST_LEN
-
-
-def approved_copy_name(base: Path) -> str:
-    """The file name the approval command suggests: `<project>.toml`.
-
-    `<project>` is the main checkout's basename, lowercased, then `-` and the
-    first hex digits of the SHA-256 of its real path (`magpie-3fa9c1d2`), as the
-    README's *Configuration* defines it. One name per checkout on this machine:
-    each approval from a checkout replaces that checkout's earlier copy, so the
-    copy it supersedes stops approving, and two checkouts never compete for one
-    file. Nothing in a policy or a manifest is consulted, since two projects can
-    declare the same `short_name` or `[repos]` pair. The basename is text the
-    agent can choose and the name lands in a `cp` the user runs, so only a plain
-    slug is used; anything else becomes `policy`.
+    It runs from the main checkout, the only place a policy is approved from:
+    `vetted-op-approve` shows the main checkout's policy (or its diff against the
+    approved copy), asks, and writes the copy; it refuses without a terminal.
     """
-    root = layers.main_worktree(base) or base
-    digest = hashlib.sha256(os.path.realpath(root).encode("utf-8", "surrogateescape")).hexdigest()
-    stem = root.name.strip().lower()[:_COPY_STEM_MAX]
-    if not _COPY_SLUG.fullmatch(stem):
-        stem = "policy"
-    return f"{stem}-{digest[:_COPY_DIGEST_LEN]}.toml"
+    return f"cd {shlex.quote(str(checkout_root(base)))} && {APPROVE_ENTRY}"
 
 
-def legacy_copy_name(base: Path) -> str:
-    """The name `approved_copy_name` gave before it was keyed on the checkout.
+def worktree_note(base: Path) -> str:
+    """For a linked worktree, why its own policy is never the one approved; else empty."""
+    root = checkout_root(base)
+    if root == Path(os.path.realpath(base)):
+        return ""
+    return (
+        f"This is a worktree of {root}, whose policy is authoritative: a worktree acts only while its "
+        "policy is byte for byte the one approved there, so a change to the policy takes effect once it "
+        "is in the main checkout and approved from there. "
+    )
 
-    `short_name` from `project.md`, lowercased, else the main checkout's
-    basename, else `policy.toml`. Two projects sharing a `short_name` shared
-    this file. The approval command removes it so the copy it held stops
-    approving: removing only ever withdraws an approval, so the worst case is
-    that another project that shared it asks to be approved again.
+
+def manual_approval_command(base: Path) -> str | None:
+    """The same approval done by hand: the main checkout's policy copied to its name.
+
+    ``None`` when the main checkout holds no policy to approve.
     """
-    root = layers.main_worktree(base) or base
-    for raw in (_short_name(base), root.name):
-        slug = (raw or "").strip().lower()
-        if _COPY_SLUG.fullmatch(slug) and f"{slug}.toml" != OPERATOR_GIT_FILE:
-            return f"{slug}.toml"
-    return FALLBACK_COPY_NAME
-
-
-def approval_command(policy: Path, base: Path) -> str:
-    """The command the user runs in their own terminal to approve ``policy``.
-
-    It copies the policy to `approved_copy_name` and removes the copy under
-    `legacy_copy_name`, which would otherwise keep approving whatever earlier
-    policy it holds.
-    """
+    found = _discover_optional(checkout_root(base))
+    if found is None:
+        return None
     root = approved_dir()
-    new = approved_copy_name(base)
-    parts = [shlex.join(["mkdir", "-p", str(root)]), shlex.join(["cp", str(policy), str(root / new)])]
-    legacy = legacy_copy_name(base)
-    if legacy != new:
-        parts.append(shlex.join(["rm", "-f", str(root / legacy)]))
-    return " && ".join(parts)
+    return " && ".join(
+        [
+            shlex.join(["mkdir", "-p", str(root)]),
+            shlex.join(["cp", str(found[0]), str(root / approved_copy_name(base))]),
+        ]
+    )
 
 
 def approval_status(cwd: Path | None = None) -> dict[str, object]:
@@ -439,20 +397,21 @@ def approval_status(cwd: Path | None = None) -> dict[str, object]:
 
     The same discovery and the same byte-for-byte comparison `load` applies with
     ``approved_only``, without parsing the policy or acting on it. It reports
-    two paths, one boolean and the approval command, never a file's content, so a sandboxed agent that
-    cannot read `approved_dir` learns only whether an approval is stale. It takes
-    no explicit path: discovery only, so it cannot be pointed at an arbitrary
-    file to learn whether it exists or matches an approved policy.
+    two paths, one boolean and the approval command, never a file's content, so
+    a sandboxed agent that cannot read `approved_dir` learns only whether an
+    approval is stale. It takes no explicit path: discovery only, so it cannot
+    be pointed at an arbitrary file to learn whether it exists or matches an
+    approved policy.
     """
     base = (cwd or Path.cwd()).resolve()
     found = _discover_optional(base)
     return {
         "policy": str(found[0]) if found else None,
-        "approved": found is not None and _approved(found[1]),
+        "approved": found is not None and _approved(found[1], base),
         "approved_dir": str(approved_dir()),
-        # The command to approve it, names filled in, so a skill renders it
-        # rather than deriving the checkout digest itself.
-        "approve_command": approval_command(found[0], base) if found else None,
+        # What the user runs to approve it, so a skill shows that rather than
+        # deriving the checkout's copy name itself.
+        "approve_command": approval_command(base) if found else None,
     }
 
 
@@ -466,10 +425,11 @@ def load(
     """Load and validate the policy.
 
     ``approved_only`` is for the write entry points, which run outside the
-    sandbox: the policy found must be byte-for-byte a file the user placed in
-    `approved_dir`. The working directory is the caller's choice, so whatever
-    discovery finds there, a planted copy included, is only ever a policy the
-    user already approved.
+    sandbox: the policy found must be byte-for-byte the copy the user placed in
+    `approved_dir` for this checkout (`approved_copy_name`; a linked worktree
+    is held to its main checkout's). The working directory is the caller's choice,
+    so whatever discovery finds there, a planted copy included, is only ever a
+    policy the user already approved for that checkout.
 
     ``source`` is a resolution already made by `policy_source.resolve` — the
     ``--policy-from`` path resolves once per invocation and validates the
@@ -491,13 +451,17 @@ def load(
     else:
         resolved, data = _discover(base)
 
-    if approved_only and not _approved(data):
+    if approved_only and not _approved(data, base):
+        by_hand = manual_approval_command(base)
         raise ConfigError(
-            f"the policy at {resolved} is not an approved copy in {approved_dir()}; the write entry "
-            "points run outside the sandbox, so they act only on a policy you placed there yourself. "
-            "Review it, then in your own terminal: "
-            + approval_command(resolved, base)
-            + " (repeat after every change to the policy)"
+            f"the policy at {resolved} is not an approved copy for this checkout in {approved_dir()}; "
+            "the write entry points run outside the sandbox, so they act only on a policy you "
+            "approved yourself. "
+            + worktree_note(base)
+            + "In your own terminal, review and approve it with: "
+            + approval_command(base)
+            + (f" (or by hand: {by_hand})" if by_hand else "")
+            + "; repeat after every change to the policy"
         )
 
     if raw is None:

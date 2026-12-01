@@ -71,12 +71,13 @@ from a working directory the agent picks.
 That directory sits outside every sandbox-writable root and is `Edit`-denied,
 and its home comes from the password database, not `$HOME`.
 `vetted-op-read` still takes `--config`.
-The refusal names the approved copy to make, `~/.config/apache-magpie/vetted-ops/<project>.toml`, with the name filled in (#2394, #2402):
-the main checkout's basename, lowercased (a plain slug, else `policy`, because it is agent-chosen text that lands in a `cp` the user runs), then `-` and the first eight hex digits of the SHA-256 of the checkout's real path.
-One name per checkout: two projects sharing a `short_name` or a `[repos]` pair (a project and its private tracker) never overwrite each other's approved copy, which the earlier `short_name`-based name did.
-Any `.toml` name there approves except `operator-git.toml`, so a stale copy under another name keeps approving the policy it holds; the fixed name is what makes each approval replace it.
-The command therefore ends with `rm -f` of the earlier `short_name`-based name; a removal only withdraws approval.
-`vetted-op-read approval-status` reports the whole command as `approve_command`, so skills render it instead of deriving the name.
+Only the checkout's own copy approves, `~/.config/apache-magpie/vetted-ops/<project>.toml` (#2394, #2402 named it after `short_name`, which two projects could share):
+`<project>` is the main checkout's basename, lowercased (a plain slug, else `policy`, because it is agent-chosen text that lands in a command the user runs), then `-` and the first eight hex digits of the SHA-256 of its resolved path.
+The main checkout is authoritative: a linked worktree resolves to it and acts while its policy is the same bytes as the main checkout's approved one, and only the main checkout's policy is ever approved (from a worktree, `vetted-op-approve` approves the main checkout's), so a branch that changes the policy cannot replace the approval the others rely on; a bare repository's worktree stands on its own.
+A copy under any other name approves nothing, so a stale or another checkout's copy cannot keep or lend an approval.
+`policy_source.checkout_root`, `approved_copy_name` and `is_approved` decide it, so agent-guard's advice agrees with the dispatchers.
+The user approves with `vetted-op-approve`, run in their own terminal from the checkout: it shows the policy or its diff against the approved copy, asks, and writes the copy; it refuses without an interactive terminal and is never sandbox-excluded.
+The refusal prints that command with the `cd` filled in, plus the equivalent `cp`; `vetted-op-read approval-status` reports it as `approve_command`, so skills show it instead of deriving the name.
 Discovery, the personal-layer shapes and the `--policy-from` checkout checks are decided in one module, `policy_source.py`, which the CLI, the batch dispatcher and `vetted-op-git` share (#2499).
 It imports only the standard library, so agent-guard carries a generated copy (`tools/agent-guard/src/agent_guard/policy_source.py`), written by `tools/dev/sync-policy-source.py`;
 its `check-policy-source-sync` pre-commit hook and `tests/test_policy_source_parity.py` fail when the copies differ.

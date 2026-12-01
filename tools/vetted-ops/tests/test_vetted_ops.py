@@ -2139,7 +2139,7 @@ def test_policy_from_reads_through_an_approved_site_policy(
     tmp_path: Path, approved: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     site, policy = _site_policy(tmp_path, monkeypatch, approved)
-    (approved / "site.toml").write_bytes(policy.read_bytes())
+    (approved / config.approved_copy_name(site)).write_bytes(policy.read_bytes())
     argv = ["--caller", "security-issue-sync", "--policy-from", str(site), "--dry-run"]
     rc = cli.main([*argv, "repo-file", "content/security/json/a.json", "main"], read_only=True)
     assert rc == cli.EXIT_OK
