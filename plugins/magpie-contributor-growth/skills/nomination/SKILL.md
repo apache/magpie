@@ -426,3 +426,8 @@ When the nominator asks to nominate, or accepts the offer in Step 5, draft the e
 
 Do not open any GitHub thread, send any email, or post any comment.
 The maintainer decides when and where to use the brief and the email.
+
+*(Optional mod integration)* If `.magpie-contributor-sweep-action.json` is
+staged in `<git-common-dir>/apache-magpie/`, consume it and refresh
+`.magpie-contributor-sweep-queue.json` per
+[`../activity-sweep/queue-emission.md`](../activity-sweep/queue-emission.md).

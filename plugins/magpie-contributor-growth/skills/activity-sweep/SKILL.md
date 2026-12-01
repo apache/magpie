@@ -352,3 +352,7 @@ project root using the Write tool.
 
 If [2], hand off to `contributor-nomination` with `<login>` and
 `<window>` already resolved — do not re-fetch data already collected.
+
+*(Optional mod integration)* If running with the Claude Code contributor-sweep
+pane mod, emit `.magpie-contributor-sweep-queue.json` to
+`<git-common-dir>/apache-magpie/` per [`queue-emission.md`](queue-emission.md).
