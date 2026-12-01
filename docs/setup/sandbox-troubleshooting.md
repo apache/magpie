@@ -105,6 +105,11 @@
     - [Root cause](#root-cause-19)
     - [Fix](#fix-19)
     - [Notes](#notes-17)
+  - [Switching a worktree's branch half-fails, then every commit aborts](#switching-a-worktrees-branch-half-fails-then-every-commit-aborts)
+    - [Symptom](#symptom-20)
+    - [Root cause](#root-cause-20)
+    - [Fix](#fix-20)
+    - [Notes](#notes-18)
   - [Adding a new entry](#adding-a-new-entry)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -1782,6 +1787,68 @@ Leave the deny as it is. Work around the path instead:
 
 The deny is also why `setup update` and `git pull` in an adopter checkout can fail on a
 changed `config.toml`: pull from a terminal when the policy changes upstream.
+
+---
+
+## Switching a worktree's branch half-fails, then every commit aborts
+
+### Symptom
+
+In the agent's checkout or linked worktree, a `git switch -c <branch> upstream/main`,
+`git rebase` or `git checkout` across a commit that changed a protected file prints:
+
+```text
+error: unable to unlink old '.claude/settings.json': Operation not permitted
+error: unable to create symlink .claude/skills/<name>: Operation not permitted
+```
+
+The branch moves, but those files keep their old content and show as modified or deleted.
+From then on every `git commit` in that checkout aborts inside the `prek` hook:
+
+```text
+Failed to restore unstaged changes.
+Your changes are saved in `~/.cache/prek-sandbox/patches/<id>.patch`.
+error: unable to unlink old '.claude/settings.json': Operation not permitted
+```
+
+Nothing is lost: the staged change stays staged, and the patch holds the rest.
+
+### Root cause
+
+The sandbox keeps the agent settings, hooks and skill links of the session's own checkouts
+read-only (`.claude/settings.json`, `.claude/skills/`, `.claude/hooks/`), and the vetted-ops
+policy directory everywhere
+(see [Writes to a `tools/vetted-ops` policy directory fail anywhere on disk](#writes-to-a-toolsvetted-ops-policy-directory-fail-anywhere-on-disk)).
+Git moves the branch but cannot rewrite those files.
+Before running the hooks, `prek` stashes every unstaged change and restores it afterwards;
+the restore has to write the protected files, so it fails and the commit aborts.
+
+### Fix
+
+- **Repair the checkout from your own terminal**, outside the agent:
+  `git checkout -- <each file git status lists>`.
+  A `!` command in the agent's prompt runs in the same sandbox and fails the same way.
+- **Switch branches and rebase in a scratch clone instead**, whenever the target changed a protected file.
+  Clone the checkout without checking it out, leave the protected paths out, and point the
+  remotes at the same URLs the checkout uses:
+
+  ```bash
+  git clone --no-checkout --shared <checkout> <scratch-dir> && cd <scratch-dir>
+  git remote set-url origin "$(git -C <checkout> remote get-url origin)"
+  git remote add upstream "$(git -C <checkout> remote get-url upstream)"
+  git sparse-checkout set --no-cone '/*' '!/.claude/' '!/.apache-magpie-overrides/tools/vetted-ops/'
+  git fetch upstream && git switch --no-track -c <branch> upstream/main
+  ```
+
+  Keep the wide `/*` pattern: a narrow cone that checks out only the directories you edit
+  also hides generated copies elsewhere in the tree (such as the per-family plugin copies
+  `check-family-plugins` regenerates), so the commit hook cannot see that they went stale.
+
+### Notes
+
+A clone made from a local path has that path as its `origin`.
+Tools that identify the repository from its remotes, the push and the public-surface guard
+among them, then see an unknown repository, so set the remotes before the first commit.
 
 ---
 
