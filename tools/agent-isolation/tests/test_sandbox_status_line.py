@@ -111,12 +111,12 @@ LAUNCHER = (
 )
 
 
-def _fake_gh(tmp_path: Path) -> Path:
-    """A `gh` on PATH that always fails, so the PR segment stays silent."""
+def _fake_gh(tmp_path: Path, pr: str | None = None) -> Path:
+    """A `gh` on PATH that prints *pr*, or fails so the PR segment stays silent."""
     bin_dir = tmp_path / "fakebin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     gh = bin_dir / "gh"
-    gh.write_text("#!/bin/sh\nexit 1\n")
+    gh.write_text(f"#!/bin/sh\nprintf '%s' '{pr}'\n" if pr else "#!/bin/sh\nexit 1\n")
     gh.chmod(0o755)
     # The launcher the script starts Python through, as an installed machine has it.
     launcher = bin_dir / "magpie-python"
@@ -139,12 +139,15 @@ def _run(
     *,
     launcher: bool = True,
     parent_args: tuple[str, ...] = (),
+    pr: str | None = None,
+    extra_env: dict[str, str] | None = None,
 ) -> str:
     env = dict(GIT_ENV)
     env["HOME"] = str(home)
     env["XDG_CACHE_HOME"] = str(tmp_path / "cache")
     env["UV_PYTHON_INSTALL_DIR"] = UV_PYTHON_DIR
-    bin_dir = _fake_gh(tmp_path)
+    env.update(extra_env or {})
+    bin_dir = _fake_gh(tmp_path, pr)
     path = env["PATH"]
     if not launcher:
         (bin_dir / "magpie-python").unlink()
@@ -476,3 +479,123 @@ class TestFolderSegment:
     ) -> None:
         repo = _init_repo(tmp_path / "repo")
         assert _folder(_run(repo, home, tmp_path)) == "repo"
+
+
+# ---------------------------------------------------------------------------
+# git segment — dirty marker
+# ---------------------------------------------------------------------------
+
+
+def _git_segment(out: str) -> str:
+    """The git segment: the text after the folder, up to the next ' | '."""
+    return out.split(" | ")[1]
+
+
+def _tracked_repo(path: Path) -> Path:
+    repo = _init_repo(path)
+    (repo / "f.txt").write_text("x\n")
+    _git(repo, "add", "f.txt")
+    _git(repo, "commit", "-q", "-m", "f")
+    return repo
+
+
+def _marker_command(tmp_path: Path, marker: Path) -> Path:
+    """A command that records that it ran by creating *marker*."""
+    cmd = tmp_path / "marker-cmd"
+    cmd.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n")
+    cmd.chmod(0o755)
+    return cmd
+
+
+class TestDirtyMarker:
+    def test_clean_repo_has_no_marker(self, tmp_path: Path, home: Path) -> None:
+        repo = _tracked_repo(tmp_path / "repo")
+        assert _git_segment(_run(repo, home, tmp_path)) == "main"
+
+    def test_modified_file_shows_star(self, tmp_path: Path, home: Path) -> None:
+        repo = _tracked_repo(tmp_path / "repo")
+        (repo / "f.txt").write_text("y\n")
+        assert _git_segment(_run(repo, home, tmp_path)) == "main*"
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("core.fsmonitor", "CMD"),
+            ("core.hooksPath", "hooks"),
+            ("filter.f.clean", "CMD"),
+        ],
+    )
+    def test_dirty_check_is_skipped_and_shown_as_question_mark_when_local_config_sets_a_command(
+        self, tmp_path: Path, home: Path, key: str, value: str
+    ) -> None:
+        repo = _tracked_repo(tmp_path / "repo")
+        marker = tmp_path / "ran"
+        cmd = _marker_command(tmp_path, marker)
+        _git(repo, "config", "--local", key, value.replace("CMD", str(cmd)))
+        assert _git_segment(_run(repo, home, tmp_path)) == "main?"
+        assert not marker.exists()
+
+    def test_git_status_runs_with_fsmonitor_off_and_no_hooks_path(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        """A core.fsmonitor from outside the repository's own config is not run."""
+        repo = _tracked_repo(tmp_path / "repo")
+        marker = tmp_path / "ran"
+        cmd = _marker_command(tmp_path, marker)
+        global_config = tmp_path / "gitconfig"
+        global_config.write_text(f"[core]\n\tfsmonitor = {cmd}\n")
+        out = _run(repo, home, tmp_path, extra_env={"GIT_CONFIG_GLOBAL": str(global_config)})
+        assert _git_segment(out) == "main"
+        assert not marker.exists()
+        text = SCRIPT.read_text()
+        assert "-c core.fsmonitor=false -c core.hooksPath=/dev/null status" in text
+
+
+# ---------------------------------------------------------------------------
+# PR segment — cache
+# ---------------------------------------------------------------------------
+
+
+class TestPrCache:
+    def test_pr_cache_lives_under_claude_statusline_cache(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        out = _run(repo, home, tmp_path, pr="#7 A title")
+        assert "#7 A title" in out
+        cache = home / ".claude" / "statusline-cache"
+        files = list(cache.iterdir())
+        assert [f.name.startswith("pr_") for f in files] == [True]
+        assert files[0].read_text() == "#7 A title"
+        assert not (tmp_path / "cache" / "claude-statusline").exists()
+
+    def test_pr_cache_is_written_via_a_temporary_file(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        """An existing link at the cache name is replaced, not written through."""
+        repo = _init_repo(tmp_path / "repo")
+        cache = home / ".claude" / "statusline-cache"
+        cache.mkdir(parents=True)
+        key = f"{repo.resolve()}/main".replace("/", "_").replace(" ", "_")
+        target = tmp_path / "target"
+        target.write_text("before")
+        link = cache / f"pr_{key}"
+        link.symlink_to(target)
+        os.utime(link, (0, 0), follow_symlinks=False)
+        out = _run(repo, home, tmp_path, pr="#7 A title")
+        assert "#7 A title" in out
+        assert target.read_text() == "before"
+        assert not link.is_symlink()
+        assert link.read_text() == "#7 A title"
+        assert [f.name for f in cache.iterdir() if f.name.startswith(".pr.")] == []
+
+    def test_symlinked_cache_directory_is_not_used(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        target = tmp_path / "elsewhere"
+        target.mkdir()
+        (home / ".claude" / "statusline-cache").symlink_to(target)
+        out = _run(repo, home, tmp_path, pr="#7 A title")
+        assert "#7 A title" not in out
+        assert list(target.iterdir()) == []

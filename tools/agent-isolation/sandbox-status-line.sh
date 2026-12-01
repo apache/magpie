@@ -49,10 +49,11 @@
 #   stripped from the second segment), Claude Code's own
 #   `<source>/.claude/worktrees/<name>`, and plain `git worktree add`.
 # - Git segment is local-only (no network): branch, dirty marker
-#   (`-uno` skips untracked-file scan), ahead/behind vs upstream from
-#   cached refs.
+#   (`-uno` skips untracked files; `?` when the check was skipped because
+#   the repository's config sets a command), ahead/behind vs upstream
+#   from cached refs.
 # - PR segment runs `gh pr view` once per branch with a 5-min success
-#   / 60-s miss cache under `${XDG_CACHE_HOME:-~/.cache}/claude-statusline/`.
+#   / 60-s miss cache under `~/.claude/statusline-cache/`.
 #   Silent when `gh` is missing, unauthenticated, or the branch has no
 #   PR. Wrapped in a portable `timeout` (with a `perl -e 'alarm'`
 #   fallback for systems where neither `timeout` nor `gtimeout` is
@@ -258,8 +259,16 @@ if git_dir=$(git -C "$cwd" rev-parse --git-dir 2>/dev/null); then
         fi
     fi
 
+    # When the repository's own (local or worktree) config sets
+    # core.fsmonitor, core.hooksPath or a filter command, the dirty check
+    # is skipped and shown as "?"; reading config runs nothing. Otherwise
+    # `git status` runs with the fsmonitor off and no hooks directory.
     dirty=""
-    if [ -n "$(git -C "$cwd" status --porcelain --no-renames -uno 2>/dev/null)" ]; then
+    command_keys='^(core\.fsmonitor|core\.hookspath|filter\..*\.(clean|smudge|process))$'
+    if git -C "$cwd" config --local --get-regexp "$command_keys" >/dev/null 2>&1 ||
+       git -C "$cwd" config --worktree --get-regexp "$command_keys" >/dev/null 2>&1; then
+        dirty="?"
+    elif [ -n "$(git -C "$cwd" -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain --no-renames -uno 2>/dev/null)" ]; then
         dirty="*"
     fi
 
@@ -282,9 +291,14 @@ fi
 # ---------------------------------------------------------------------------
 pr_info=""
 if [ -n "$branch" ] && [[ "$branch" != *"(detached)" ]] && command -v gh >/dev/null 2>&1; then
-    cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/claude-statusline"
+    # A cache directory that is a symlink or owned by another user is not
+    # used; the PR segment then stays silent.
+    cache_dir="$HOME/.claude/statusline-cache"
     mkdir -p "$cache_dir" 2>/dev/null
-    if repo_root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then
+    if [ -L "$cache_dir" ] || [ ! -O "$cache_dir" ]; then
+        cache_dir=""
+    fi
+    if [ -n "$cache_dir" ] && repo_root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then
         safe_key=$(printf '%s/%s' "$repo_root" "$branch" | tr '/ ' '__')
         cache_file="$cache_dir/pr_${safe_key}"
 
@@ -313,9 +327,14 @@ if [ -n "$branch" ] && [[ "$branch" != *"(detached)" ]] && command -v gh >/dev/n
                 tmo=(perl -e 'alarm shift; exec @ARGV' 3)
             fi
             pr_raw=$(cd "$cwd" && "${tmo[@]}" gh pr view --json number,title --jq '"#\(.number) \(.title)"' 2>/dev/null || true)
-            printf '%s' "$pr_raw" > "$cache_file"
+            # Written to a new temporary file, then renamed over the
+            # cache name.
+            if tmp_cache=$(mktemp "$cache_dir/.pr.XXXXXX" 2>/dev/null); then
+                printf '%s' "$pr_raw" > "$tmp_cache" && mv -f "$tmp_cache" "$cache_file" 2>/dev/null
+                rm -f "$tmp_cache" 2>/dev/null
+            fi
         else
-            pr_raw=$(cat "$cache_file")
+            [ -L "$cache_file" ] && pr_raw="" || pr_raw=$(cat "$cache_file")
         fi
 
         if [ -n "$pr_raw" ]; then

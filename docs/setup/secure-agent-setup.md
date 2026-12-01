@@ -2447,7 +2447,9 @@ another when several are open across worktrees and repos:
   stripped, so `cpython.gh-156021` reads `cpython/gh-156021`), Claude
   Code's own `.claude/worktrees/<name>`, or a plain `git worktree add`;
 - **the git branch**, with a dirty marker and ahead/behind against the
-  upstream — read from local refs only, no network;
+  upstream — read from local refs only, no network; `?` in place of the
+  dirty marker means the check was skipped because the repository's
+  config sets a command;
 - **the PR**, number and title, from one cached `gh pr view` per
   branch;
 - **the model**.
