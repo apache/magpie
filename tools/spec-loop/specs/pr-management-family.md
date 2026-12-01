@@ -446,6 +446,10 @@ same directory; the behaviour is unchanged.
   PR (`viewerCanEnableAutoMerge`), the default becomes `APPROVE+AUTO-MERGE`,
   or `FIXUP+APPROVE+AUTO-MERGE` when a fixup is the default; `auto_merge`
   carries the eligibility, its reason and the method (#1951).
+  GitHub reports `viewerCanEnableAutoMerge` false on a `CLEAN` PR, where
+  nothing is left to wait for; there a viewer with merge rights is still
+  offered it, with `merges_now` set, because `gh pr merge --auto` then
+  merges at once.
   It is never eligible on a self-authored PR, on one that already has
   auto-merge enabled, on a branch that conflicts or has no computed merge
   state, or when the saved read names no viewer to check self-authorship
