@@ -3,6 +3,7 @@
   "step_heading": "## The checks",
   "also_include": [
     "skills/setup-isolated-setup-verify/manual-checks.md",
-    "skills/setup-isolated-setup-verify/conditional-checks.md"
+    "skills/setup-isolated-setup-verify/conditional-checks.md",
+    "skills/setup-isolated-setup-verify/check-7a-sentinel.md"
   ]
 }

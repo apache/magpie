@@ -220,20 +220,20 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   coupled tokens automatically on every validator run.  As of the
   `low-confidence-asf-coupling-pass` work (mechanical cleanup + suppression
   of low-confidence hits for skills declaring `organization: ASF`), the
-  catalogue produced 3 asf-coupling warnings. Re-measured at the 2026-09-28
-  sync by running `validate_asf_coupling` over every
-  `plugins/magpie-*/skills/*/SKILL.md`, it produces **8 hits across 7
-  skills**: high-confidence `svn mv` or `dist/release/` in
-  `release-archive-sweep` (two hits), `release-audit-report`,
-  `release-keys-sync`, and `release-promote` (remedy adapter or capability
+  catalogue produced 3 asf-coupling warnings. Re-measured at this sync from
+  `skill-and-tool-validate`'s `asf-coupling` warnings, it produces **11 hits
+  across 7 skills**: high-confidence `svn mv` or `dist/release/` in
+  `release-archive-sweep` (two), `release-promote` (two) and
+  `release-rc-cut` (three) (remedy adapter or capability
   flag; the #602 Subversion backend has since shipped in `tools/vcs`
   (#1609), but it covers source control, not the `dist` tree moves these
   skills emit), and a low-confidence bare
-  `PMC` in `dependency-license-audit`, `setup-privacy-llm`, and the new
-  `contributor-identity-map`, which sits in the ASF-scoped
-  contributor-growth family but declares no `organization: ASF` of its own,
-  so the low-confidence suppression does not apply to it. No remaining
-  tooling gap — the lint exists and a human judges any new hits.
+  `PMC` in `dependency-license-audit`, `setup-privacy-llm`,
+  `security-issue-sync` and `contributor-identity-map`, which sits in the
+  ASF-scoped contributor-growth family but declares no `organization: ASF`
+  of its own, so the low-confidence suppression does not apply to it;
+  `release-audit-report` and `release-keys-sync` no longer hit.
+  No remaining tooling gap — the lint exists and a human judges any new hits.
   In the same pass:
   `skills/pr-management-triage/comment-templates.md` was generalised —
   `security@apache.org` replaced with the `<security-list>` placeholder and
@@ -241,6 +241,12 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   project-agnostic phrase; the design rationale in
   `skills/pr-management-triage/rationale.md` was anonymised to remove the
   project-specific mailing list reference that appeared in a historical note.
+  Those two files no longer exist under that name: the skill now lives at
+  `plugins/magpie-pr-management/skills/pr-triage/`, where the
+  `<security-list>` placeholder sits in
+  `classifications/security-language-signal.md` and no file names
+  `security@apache.org`.
+  <!-- gap-closes-when: none (narrative) -->
 - **Non-ASF adopter profile fixture shipped** — `projects/non-asf-example/`
   contains a worked non-ASF profile (Velox Stream: GitHub-hosted, DCO,
   GHSA intake, MITRE CNA, GitHub Releases). The
@@ -249,22 +255,31 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   selection, contributor governance, and reviewer routing through it, and
   asserts each proceeds without any Apache-specific fields, turning
   acceptance #3 into a measurable gate.
+  <!-- gap-closes-when: none (narrative) -->
 - **The capability-flag vocabulary for security intake and CVE allocation
   is now documented** in
   `plugins/magpie-setup/templates/security-intake-config.md` (intake channel,
   forwarder relay, CNA tool, allocation gate, and new
-  `disclosure_governance` flags). Skills read these flags in follow-on
-  updates as each flag is wired in.
+  `disclosure_governance` flags). Each block is now named in security skill
+  files: `security_inbox` and `disclosure_governance` in `issue-import` and
+  `issue-sync`, `forwarders` also in `issue-import-via-forwarder` and
+  `issue-invalidate`, `cve_authority` and `cve_allocation_gate` in
+  `cve-allocate`, `issue-deduplicate` and `issue-invalidate`.
+  Unverified at this sync: whether every documented value of every flag has a
+  branch in those skills.
+  <!-- gap-closes-when: none (narrative) -->
 - **Contributor intake and governance capability flags are now declared**
   in `plugins/magpie-setup/templates/committer-onboarding-config.md` (`icla` / `dco`
   / `no-cla` for intake; `asf-pmc` / `github-codeowners` /
   `maintainer-roster` for governance), added by the
   `capability-flags-committer-intake` work item. The `committer-onboarding`
-  skill currently defaults to ASF-PMC / ICLA; a follow-on update will wire
-  it to read these flags at run time. Remaining coupling in the live
+  skill now reads them at run time (`committer_intake.model`,
+  `committer_governance.model`, defaulting to `icla` / `asf-pmc`), with one
+  detail file per model under its `detail/` directory. Remaining coupling in the live
   catalogue (bare `PMC`, `ICLA`, `announce@apache.org`) is surfaced by the
   advisory lint (check #10 in `skill-and-tool-validator`) for human
   judgement.
+  <!-- gap-closes-when: none (narrative) -->
 - **Template/profile drift is now mechanically checked.** Check #15 in
   `tools/skill-and-tool-validator` (`template-drift` category, SOFT)
   compares `projects/_template/` (the symlink to
@@ -274,8 +289,9 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   except `project.md` and `README.md`, which differ by design) must have
   the same h2 section headings. The live tree produces no `template-drift`
   violations.
+  <!-- gap-closes-when: none (narrative) -->
 - **Example-only project names remain in skill bodies.** A case-insensitive
-  search finds 32 `airflow` mentions under `plugins/magpie-*/skills/`, almost
+  search finds 31 `airflow` mentions under `plugins/magpie-*/skills/`, almost
   all `e.g.` examples or illustrative path globs (for instance the
   `merge-candidates` example path in `actions/present.md`); `check-placeholders.sh` guards the
   operational forms, and the remaining mentions are judged by a human.

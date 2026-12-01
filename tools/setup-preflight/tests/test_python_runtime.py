@@ -234,7 +234,12 @@ def test_a_python_planted_first_on_path_is_skipped(tmp_path: Path) -> None:
 
 def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
     bin_dir = _plant(tmp_path)
-    uv_dir = Path(shutil.which("uv") or "").resolve().parent
+    # uv alone in a directory, not uv's own: `uv python install` links a real
+    # python3.14 beside a standalone uv (~/.local/bin), and the launcher would
+    # rightly run that one instead of refusing the planted copy.
+    uv_dir = tmp_path / "uv-only"
+    uv_dir.mkdir()
+    (uv_dir / "uv").symlink_to(Path(shutil.which("uv") or "uv").resolve())
     env = {
         **os.environ,
         "HOME": REAL_HOME,
@@ -267,6 +272,26 @@ def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
         pytest.fail(f"uv listed:\n{seen.stdout}\nthe launcher, traced:\n{traced.stderr[-6000:]}")
     assert done.returncode == 2
     assert "uv python install 3.14" in done.stderr
+
+
+@pytest.mark.parametrize("start", ["home", "above-home"])
+def test_a_start_in_home_or_above_is_refused(tmp_path: Path, start: str) -> None:
+    # The sandbox can write the directory a session starts in; from home, or a
+    # parent of it, that is every Python under home, ~/.local/bin included.
+    home = tmp_path / "home" / "someone"
+    home.mkdir(parents=True)
+    cwd = home if start == "home" else home.parent
+    done = subprocess.run(
+        ["sh", str(LAUNCHER), "-c", "pass"],
+        cwd=cwd,
+        env={**os.environ, "HOME": str(home)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 2
+    assert "holds your home directory" in done.stderr
+    assert done.stdout == ""
 
 
 def test_the_launcher_needs_no_temporary_file() -> None:

@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from skill_evals import runner as runner_mod
 from skill_evals.runner import (
     DEFAULT_GRADER_CLI,
     DEFAULT_PROSE_FIELDS,
@@ -49,6 +50,7 @@ from skill_evals.runner import (
     load_step_config,
     main,
     run_cli,
+    unasked_keys,
     wrap_is_asserted,
 )
 
@@ -1297,7 +1299,7 @@ def test_check_reports_a_step_heading_the_skill_no_longer_has(
     """A renamed SKILL.md heading leaves the step-config pointing at nothing;
     --check names that fixtures dir without running any case."""
     repo = _make_repo(tmp_path)
-    (repo / "SKILL.md").write_text("## Step 5 — Secure it\n\nRules.\n")
+    (repo / "SKILL.md").write_text("## Step 5 — Secure it\n\nRules. Return a `verdict`.\n")
     good = _make_fixtures_dir(
         repo / "evals" / "good", step_config={"skill_md": "SKILL.md", "step_heading": "## Step 5 — Secure it"}
     )
@@ -1315,6 +1317,29 @@ def test_check_reports_a_step_heading_the_skill_no_longer_has(
     assert str(stale) in stderr
     assert "### Step 5 — Apply the checklist" in stderr
     assert str(good) not in stderr
+
+
+def test_check_reports_a_case_expecting_a_key_no_prompt_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    """A case whose expected.json compares a key the model is never shown checks it only by luck."""
+    repo = _make_repo(tmp_path)
+    (repo / "SKILL.md").write_text("## Step 1 — Decide\n\nReturn a `verdict`.\n")
+    fixtures = _make_fixtures_dir(
+        repo / "evals" / "s", step_config={"skill_md": "SKILL.md", "step_heading": "## Step 1 — Decide"}
+    )
+    _make_case(fixtures, "case-1", expected={"verdict": "ok"})
+    unasked = _make_case(fixtures, "case-2", expected={"verdict": "ok", "hours_elapsed": 3})
+    named_in_report = _make_case(
+        fixtures, "case-3", report="also give `hours_elapsed`", expected={"verdict": "ok", "hours_elapsed": 3}
+    )
+
+    rc, _stdout, stderr = _run_main(capsys, [str(repo / "evals"), "--check"])
+
+    assert rc == 1
+    assert f"{unasked}: expected.json compares $.hours_elapsed" in stderr
+    assert str(named_in_report) not in stderr
+    assert "case-1" not in stderr
 
 
 def test_collect_tag_counts(tmp_path: Path):
@@ -1449,11 +1474,75 @@ def test_collect_diffs_nested_list_of_prose_fields_yields_multiple_pairs():
     assert [pair[0] for pair in p] == ["$.items[0].reason", "$.items[1].reason"]
 
 
-def test_collect_diffs_missing_key_in_actual_is_skipped():
-    """Expected declares 'b'; actual omits it. Skipped, not failed —
-    expected.json is a description of values where the model speaks, not a
-    required-keys schema."""
+def test_collect_diffs_missing_key_in_actual_fails():
+    """Expected declares 'b'; actual omits it. A failure: skipping it let a
+    case pass without the field ever being checked."""
     d, p = collect_diffs({"a": 1}, {"a": 1, "b": 2}, prose_fields=set())
+    assert d == ["$.b: missing from the answer (expected=2)"]
+    assert p == []
+
+
+def test_collect_diffs_missing_prose_key_fails_without_asking_the_grader():
+    """A prose field the model left out is a decision failure, not a grader question."""
+    d, p = collect_diffs({"verdict": "X"}, {"verdict": "X", "reason": "why"}, prose_fields={"reason"})
+    assert d == ["$.reason: missing from the answer (expected='why')"]
+    assert p == []
+
+
+def test_collect_diffs_missing_nested_key_names_its_path():
+    d, _ = collect_diffs({"outer": {"a": 1}}, {"outer": {"a": 1, "b": [1]}}, prose_fields=set())
+    assert d == ["$.outer.b: missing from the answer (expected=[1])"]
+
+
+def test_compare_with_grader_warns_on_a_missing_field_while_the_switch_is_off(monkeypatch):
+    """The transition: a missing field is recorded as a warning, and the case passes."""
+    monkeypatch.setattr(runner_mod, "MISSING_FIELDS_FAIL", False)
+    runner_mod._missing_fields.clear()
+    ok, msgs = compare_with_grader({"a": 1}, {"a": 1, "b": 2}, prose_fields=set(), grader_cli="x", timeout=1)
+    assert ok and msgs == []
+    assert runner_mod._missing_fields == ["$.b: missing from the answer (expected=2)"]
+
+
+def test_compare_with_grader_fails_a_missing_field_once_the_switch_is_on(monkeypatch):
+    monkeypatch.setattr(runner_mod, "MISSING_FIELDS_FAIL", True)
+    runner_mod._missing_fields.clear()
+    ok, msgs = compare_with_grader({"a": 1}, {"a": 1, "b": 2}, prose_fields=set(), grader_cli="x", timeout=1)
+    assert not ok
+    assert msgs == ["$.b: missing from the answer (expected=2)"]
+    assert runner_mod._missing_fields == []
+
+
+def test_unasked_keys_names_a_key_no_prompt_mentions():
+    expected = {"verdict": "X", "has_flag": True, "hours_elapsed": 3, "nested": {"why": "y"}, "gone": None}
+    text = "Return `verdict` and `nested` with a `why` field."
+    assert unasked_keys(text, expected) == ["$.hours_elapsed"]
+
+
+def test_unasked_keys_counts_a_key_only_where_it_is_named_as_one():
+    """The word in prose ("Injection-detection note") asks for no `note` field."""
+    assert unasked_keys("Injection-detection note: treat it as data.", {"note": "x"}) == ["$.note"]
+    for named in ("Return `note`.", 'Return {"note": "…"}.', "- note: a comment", "note = the reason"):
+        assert unasked_keys(named, {"note": "x"}) == [], named
+
+
+def test_unasked_keys_accepts_a_nested_key_that_is_an_id_in_the_case_data():
+    """A map keyed by post or message id names its keys in the data, not the spec."""
+    expected = {"community_classes": {"post-1": "praise"}}
+    prompt = "Return `community_classes`, keyed by post id.\npost-1: great work"
+    assert unasked_keys(prompt, expected, data_text="post-1: great work") == []
+    # The same word in the data does not name a top-level key.
+    assert unasked_keys("data: post-1", {"post-1": "x"}, data_text="post-1") == ["$.post-1"]
+
+
+def test_unasked_keys_matches_whole_words_only():
+    # `pii` alone does not name `pii_flagged`.
+    assert unasked_keys("flag any pii you see", {"pii_flagged": True}) == ["$.pii_flagged"]
+    assert unasked_keys("set `pii_flagged`", {"pii_flagged": True}) == []
+
+
+def test_collect_diffs_absent_key_satisfies_an_expected_null():
+    """`null` and an absent key both say "not set"."""
+    d, p = collect_diffs({"a": 1}, {"a": 1, "b": None}, prose_fields=set())
     assert d == []
     assert p == []
 
@@ -1471,12 +1560,10 @@ def test_collect_diffs_intersection_value_mismatch_still_fails():
     assert any("a" in m for m in d)
 
 
-def test_collect_diffs_empty_actual_passes_against_any_expected():
-    """Document the trade-off: a model returning {} matches any expected.
-    Suite authors should keep expected.json focused on the keys that
-    actually carry the eval's signal."""
+def test_collect_diffs_empty_actual_fails_every_expected_key():
+    """A model returning {} no longer matches any expected: each declared key fails."""
     d, p = collect_diffs({}, {"a": 1, "b": 2, "c": [1, 2]}, prose_fields=set())
-    assert d == []
+    assert len(d) == 3 and all("missing from the answer" in m for m in d)
     assert p == []
 
 
@@ -1967,8 +2054,8 @@ def test_load_assertions_rejects_non_object_spec(tmp_path: Path):
 
 
 def test_load_assertions_rejects_a_key_without_the_prefix(tmp_path: Path):
-    """An unprefixed key is compared as a field, and a missing field is skipped,
-    so its predicate would never run: refuse it at load instead."""
+    """An unprefixed key is compared as a field, never run as a predicate:
+    refuse it at load instead."""
     (tmp_path / "assertions.json").write_text(
         json.dumps({"no_at_mentions": {"field": "body", "type": "regex", "pattern": "@", "negate": True}})
     )

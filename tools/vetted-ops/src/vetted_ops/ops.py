@@ -924,6 +924,25 @@ _register(
 
 _register(
     Op(
+        name="upstream-label-list",
+        params=(),
+        summary="List the upstream repository's labels.",
+        build=lambda cfg: [
+            "gh",
+            "label",
+            "list",
+            "--repo",
+            _upstream(cfg),
+            "--limit",
+            "200",
+            "--json",
+            "name",
+        ],
+    )
+)
+
+_register(
+    Op(
         name="milestone-list",
         params=(),
         summary="List the tracker's milestones.",

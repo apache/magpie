@@ -88,7 +88,11 @@ grouped, prioritised report → wait for confirmation before any write.
   required context), cache entries that never restore (`P2-cache-miss`), and
   per-run `apt-get` installs (`P2-apt-install`) (#1783).
   `scripts/summarize_runs.py` summarises the run and job TSVs fetched in
-  Step 1. The GitHub Actions Policy, `.asf.yaml` and `creation_cap` checks
+  Step 1; the skill runs it from its
+  `<framework>/plugins/magpie-repo-health/skills/workflow-optimization/scripts/`
+  copy, which `magpie-security-tools` bundles, because the plugin cache a
+  marketplace install uses is unreadable from the sandbox (#2522).
+  The GitHub Actions Policy, `.asf.yaml` and `creation_cap` checks
   run only when `project.md` declares `organization: ASF`.
 - Design docs: `docs/repo-health/README.md` — family overview and the
   adopter contract; `docs/repo-health/install.md` (*Install & first runs*)
@@ -182,9 +186,11 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   skills remain designed; the family is complete pending adopter-pilot
   evaluation.
 - **Adopter-config scaffold exists.** `plugins/magpie-setup/templates/repo-health-config.md`
-  covers all six skills; adopters copy it into their `<project-config>/`
+  covers the six audit skills (not `audit-finding-fix` or
+  `workflow-optimization`); adopters copy it into their `<project-config>/`
   and fill in the relevant keys.
-- **No adopter pilot has run any family skill end-to-end.** All six
-  shipped skills are `experimental`; behaviour may change as cross-org run
+- **No adopter pilot has run any family skill end-to-end.** All eight
+  shipped skills (the six audits, `audit-finding-fix` and
+  `workflow-optimization`) are `experimental` in `docs/modes.md`; behaviour may change as cross-org run
   volumes expose edge cases in classification, runner-label handling, and
   dependency-manager detection.

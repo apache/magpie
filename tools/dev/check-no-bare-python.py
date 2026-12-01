@@ -55,10 +55,11 @@ import sys
 from pathlib import Path
 
 #: An interpreter that starts code: `python`, `python3` or `python3.N`, then
-#: optional flags, then `-m <module>`, `-c` or a `.py` path.
+#: optional flags, then `-m <module>`, `-c`, `-` (a program on stdin) or a
+#: `.py` path.
 BARE = re.compile(
     r"""(?<![\w@./-])python(?:3(?:\.\d+)?)?(?=\s)"""
-    r"""(?:\s+-[A-Za-z]+)*\s+(?:-m\s+[\w.]+|-c\b|(?:\\?["'])?[^\s"'|;&)\\]*\.py\b)"""
+    r"""(?:\s+-[A-Za-z]+)*\s+(?:-m\s+[\w.]+|-c\b|-(?=\s|$)|(?:\\?["'])?[^\s"'|;&)\\]*\.py\b)"""
 )
 #: Running a package's `__init__.py` by path, under any interpreter.
 INIT_PATH = re.compile(
@@ -84,22 +85,21 @@ ALLOWED: dict[str, str] = {
     # The agent-guard hooks and the other host-side launchers move to the
     # fail-closed `magpie-python` start in the follow-up that changes how a
     # missing launcher blocks each harness's hook (sandbox-lint parses them).
-    "plugins/magpie-agent-guard/hooks/hooks.json": "agent-guard hook; moves with the fail-closed hook launcher",
-    "tools/agent-isolation/antigravity/hooks.json": "agent-guard hook; moves with the fail-closed hook launcher",
-    "plugins/magpie-setup/templates/grok-agent-guard-hook.json": "agent-guard hook; moves with the fail-closed hook launcher",
-    ".github/hooks/magpie.json": "agent-guard hook; moves with the fail-closed hook launcher",
-    "tools/vetted-ops/hooks/": "harness hooks; move with the fail-closed hook launcher",
     "tools/agent-isolation/gpg-touch-overlay.sh": "probes for a python with tkinter for the touch window",
     "tools/agent-isolation/gpg-touch-overlay-window.py": "run by the overlay's tkinter-probed python, not by its shebang",
     "tools/agent-isolation/gpg-touch-overlay-window-macos.py": "run by the overlay's tkinter-probed python, not by its shebang",
-    "tools/agent-isolation/sandbox-status-line.sh": "status-line hook; moves with the fail-closed hook launcher",
-    "tools/agent-isolation/check-tool-updates.sh": "host-side updater; moves with the fail-closed hook launcher",
-    "tools/agent-guard/README.md": "`<engine-path>` placeholder for the hook command; moves with the hook launcher",
+    "tools/agent-isolation/hook-manager-shim.sh": (
+        "runs in adopter repos without the launcher; its stdlib composer.json read is optional and skipped without python3"
+    ),
+    "plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe-2-localhost-bind.sh": (
+        "a stdlib-only sandbox probe that must run when the launcher is broken; probe 3 reports the launcher"
+    ),
     # Documentation that quotes a command rather than starting framework code.
     "docs/release-management/atr-release-runbook.md": "the operator's own venv for the ATR client",
     "docs/setup/sandbox-troubleshooting.md": "a quoted session transcript",
     "docs/setup/secure-agent-internals.md": "an example of a command an attacker would run",
     "docs/setup/secure-agent-setup.md": "a screenshot's alt text quoting the old command",
+    "tools/spec-loop/specs/sandbox-diagnostics.md": "quotes doctor probe 2's command",
 }
 
 #: Never scanned: generated copies, history, and test inputs that quote
@@ -107,13 +107,14 @@ ALLOWED: dict[str, str] = {
 EXCLUDED = (
     "plugins/magpie-agent-guard/tools/",
     "plugins/magpie-security-tools/tools/",
+    "plugins/magpie-security-tools/plugins/",
     "plugins/magpie-vetted-ops/tools/",
     "docs/rfcs/",
     "tools/skill-evals/evals/",
     "tools/dev/check-no-bare-python.py",
     "tools/dev/tests/test_check_no_bare_python.py",
 )
-SCANNED_SUFFIXES = (".md", ".sh", ".yml", ".yaml", ".json", ".py")
+SCANNED_SUFFIXES = (".md", ".sh", ".yml", ".yaml", ".json", ".py", ".toml")
 
 
 def _excluded(path: str) -> bool:

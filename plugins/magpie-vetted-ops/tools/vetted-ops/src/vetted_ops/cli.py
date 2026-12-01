@@ -403,14 +403,15 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         approved_only = (
             not read_only and not args.dry_run and args.operation != "policy"
         ) or base is not None
-        config = (
-            load(args.config, approved_only=approved_only)
-            if base is None
-            else load(args.config, cwd=base, approved_only=approved_only)
-        )
-        if base is not None:
-            from .git_ops import check_policy_from_upstream
+        if base is None:
+            config = load(args.config, approved_only=approved_only)
+        else:
+            from .git_ops import check_policy_from_upstream, load_source
 
+            # `load_source` discovers through `policy_source`, as `agent-guard`
+            # does when resolving an upstream. Approve and validate the bytes
+            # discovered by this invocation.
+            config = load(args.config, approved_only=approved_only, source=load_source(base))
             check_policy_from_upstream(config, base)
     except ConfigError as exc:
         print(f"vetted-op: config error: {exc}", file=sys.stderr)

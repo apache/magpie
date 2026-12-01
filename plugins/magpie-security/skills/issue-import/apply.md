@@ -5,6 +5,12 @@
 
 ## Step 7 — Apply confirmed imports
 
+### Policy-scoped tracker creation requirement
+
+GitHub imports need the vetted-ops `issue-create-labeled` operation, the `security-issue-import` caller grant and the policy-approved `needs triage` and `security issue` labels;
+an installation with older grants or an incomplete label allowlist goes through policy reconciliation first.
+**Never fall back to raw GitHub issue creation.**
+
 `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import X`
 ([`tools/security-management`](../../../../tools/security-management/README.md)); every command reads files the Write tool created, prints JSON and runs nothing.
 
@@ -68,7 +74,8 @@ For each confirmed `Report` or forwarder-relayed candidate:
    Capture `number`, `node_id`, and `url` from the JSON output.
    Both labels are applied atomically at creation.
 
-   Stop if the vetted operation fails. Never fall back to raw `gh`.
+   A create that exits `5` names labels the policy does not list: follow [unlisted-value-ask.md](unlisted-value-ask.md).
+   Stop if the vetted operation fails any other way. Never fall back to raw `gh`.
 
    For non-GitHub trackers, continue using the existing
    `issue-create` operation through the configured backend.

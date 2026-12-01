@@ -270,7 +270,7 @@ copy:
   Nothing is repository-local, so a worktree is covered the moment it exists.
 - **Snapshot install** — the `settings.local.json` wiring resolves
   the engine inside the snapshot
-  (`$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src/agent_guard/__init__.py`),
+  (`PYTHONPATH="$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src"`),
   and Step 1 above already points this worktree's `.apache-magpie/`
   at the main checkout's. The path therefore resolves here with no
   further work.

@@ -436,7 +436,7 @@ export function evaluateCommitCommand(
 /**
  * Event hook registration entry point for Claude Code.
  */
-export function register(on: any): void {
+export function register(on: any, options: Record<string, unknown> = {}): void {
   // Helper to read personal layer across adopted and unadopted repos
   const resolvePersonalToml = async (
     read: FsFileReader,
@@ -452,8 +452,12 @@ export function register(on: any): void {
     return await read(unadoptedGitPath);
   };
 
-  // 1. Hook attribution.text to supply compliant attribution string directly to Claude Code
-  on('attribution.text', async ($: any) => {
+  // 1. Hook attribution.text to supply compliant attribution string directly to Claude Code.
+  // Off when the `attribution_hook` option is false: where Claude Code's built-in
+  // sec-default mod is seated it answers this event first, so the hook never runs and
+  // only adds a "hook was skipped" line; /magpie-setup:upgrade then sets the option
+  // off and writes the trailer into the `attribution.commit` setting instead.
+  if (options.attribution_hook !== false) on('attribution.text', async ($: any) => {
     try {
       const workspaceDir = await $.session.root();
       const read: FsFileReader = async (filePath: string): Promise<string | null> => {

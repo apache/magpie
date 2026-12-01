@@ -216,8 +216,17 @@ def _env(scratch: Path) -> dict[str, str]:
     """A minimal environment, so nothing on the host leaks into a verdict."""
     home = scratch / "home"
     home.mkdir(exist_ok=True)
+    # No `magpie-python` on PATH: the checker asks an installed launcher for its
+    # version, so one on this machine (older or newer than the checkout's) would
+    # add a launcher finding to every case. CI has none; the checker itself runs
+    # as sys.executable.
+    path = os.pathsep.join(
+        d
+        for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep)
+        if not (Path(d) / "magpie-python").exists()
+    )
     env = {
-        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "PATH": path,
         "HOME": str(home),
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,

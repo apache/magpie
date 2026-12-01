@@ -61,6 +61,8 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `f21ef33a` (worktree-agent-a7fc26b6e55f0f743) | `opus[1m]` | 5 | `pointer-routing/case-20-gating-open-vote` failed 1 of 2; `pointer-routing/case-21-no-gating-open-vote` failed 1 of 2; `step-2b-proposed-changes/case-5-pre-announce-distributors` failed 1 of 3 |  |
+| 2026-11-29 | `41b270f2` (opt/issue-sync-1a-out-of-context) | `opus[1m]` | 3 | pass |  |
 | 2026-11-28 | `a4721d4a` (opt/issue-sync-rewrite) | `opus[1m]` | 1 | pass |  |
 | 2026-11-28 | `b8d3e167` (opt/issue-sync-dedupe) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `6eba5a49` (opt/issue-sync-run-cost) | `opus[1m]` | 5 | `pointer-routing/case-2-fix-released-transition` failed 1 of 5; `pointer-routing/case-4-advisory-url-captured` failed 1 of 5 |  |

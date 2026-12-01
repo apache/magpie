@@ -50,16 +50,46 @@
     },
     "credentials": {
       "envVars": [
-        { "name": "ANTHROPIC_API_KEY", "mode": "deny" },
-        { "name": "ANTHROPIC_AUTH_TOKEN", "mode": "deny" },
-        { "name": "CLAUDE_CODE_OAUTH_TOKEN", "mode": "deny" },
-        { "name": "GH_TOKEN", "mode": "deny" },
-        { "name": "GITHUB_TOKEN", "mode": "deny" },
-        { "name": "AWS_ACCESS_KEY_ID", "mode": "deny" },
-        { "name": "AWS_SECRET_ACCESS_KEY", "mode": "deny" },
-        { "name": "AWS_SESSION_TOKEN", "mode": "deny" },
-        { "name": "NPM_TOKEN", "mode": "deny" },
-        { "name": "TWINE_PASSWORD", "mode": "deny" }
+        {
+          "name": "ANTHROPIC_API_KEY",
+          "mode": "deny"
+        },
+        {
+          "name": "ANTHROPIC_AUTH_TOKEN",
+          "mode": "deny"
+        },
+        {
+          "name": "CLAUDE_CODE_OAUTH_TOKEN",
+          "mode": "deny"
+        },
+        {
+          "name": "GH_TOKEN",
+          "mode": "deny"
+        },
+        {
+          "name": "GITHUB_TOKEN",
+          "mode": "deny"
+        },
+        {
+          "name": "AWS_ACCESS_KEY_ID",
+          "mode": "deny"
+        },
+        {
+          "name": "AWS_SECRET_ACCESS_KEY",
+          "mode": "deny"
+        },
+        {
+          "name": "AWS_SESSION_TOKEN",
+          "mode": "deny"
+        },
+        {
+          "name": "NPM_TOKEN",
+          "mode": "deny"
+        },
+        {
+          "name": "TWINE_PASSWORD",
+          "mode": "deny"
+        }
       ]
     }
   },
@@ -261,11 +291,15 @@
       "Bash(gh project item-edit *)",
       "Bash(gh project item-archive *)",
       "Bash(gh codespace *)"
-    ]
+    ],
+    "disableBypassPermissionsMode": "disable"
   },
   "extraKnownMarketplaces": {
     "apache-magpie": {
-      "source": { "source": "github", "repo": "apache/magpie" }
+      "source": {
+        "source": "github",
+        "repo": "apache/magpie"
+      }
     }
   },
   "enabledPlugins": {

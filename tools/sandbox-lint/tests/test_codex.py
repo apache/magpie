@@ -325,3 +325,30 @@ def test_unrecognized_path_does_not_claim_engine_is_missing(tmp_path: Path) -> N
     errors = check_codex_invariants(SAFE_CONFIG, SAFE_RULES, repo_root=tmp_path)
     assert any("unrecognized" in e for e in errors)
     assert not any("engine is missing" in e for e in errors)
+
+
+def _launched(command: str) -> dict[str, Any]:
+    return {
+        **SAFE_CONFIG,
+        "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]},
+    }
+
+
+def test_launcher_form_with_no_engine_is_reported_missing(tmp_path: Path) -> None:
+    config = _launched('PYTHONPATH="$root/tools/agent-guard/src" exec magpie-python -m agent_guard --codex')
+    errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path)
+    assert any("engine is missing" in e for e in errors)
+
+
+def test_launcher_form_with_an_absolute_engine_source_is_accepted(tmp_path: Path) -> None:
+    source = tmp_path / "installed-guard" / "src"
+    (source / "agent_guard").mkdir(parents=True)
+    (source / "agent_guard" / "__init__.py").write_text("# installed engine\n")
+    config = _launched(f"PYTHONPATH={source} exec magpie-python -m agent_guard --codex")
+    assert check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path) == []
+
+
+def test_launcher_form_for_another_harness_is_not_the_codex_guard(tmp_path: Path) -> None:
+    config = _launched('PYTHONPATH="$root/tools/agent-guard/src" exec magpie-python -m agent_guard --grok')
+    errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path)
+    assert any("register a synchronous Bash PreToolUse agent-guard --codex hook" in e for e in errors)

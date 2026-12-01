@@ -25,7 +25,7 @@
 
 **Source page:** [How to use different models](../choosing-models.md)
 **Estimated time:** 35 minutes (20 min reading + 15 min exercises and self-check)
-**Lesson in sequence:** 3 of 11
+**Lesson in sequence:** 3 of 12
 
 ---
 

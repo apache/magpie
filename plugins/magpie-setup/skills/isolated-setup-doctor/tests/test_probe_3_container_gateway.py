@@ -97,9 +97,18 @@ class ProbeThreeContainerGateway(unittest.TestCase):
         env_overrides: dict[str, str] | None = None,
         cwd: Path | None = None,
     ) -> str:
+        # HOME is the temporary tree (operator installs live under it), except
+        # for a probe started in that tree's root: the launcher refuses to
+        # start in home, which a session there could write, so those runs get a
+        # home of their own outside it.
+        home = self.tmp
+        if cwd is not None and Path(cwd).resolve() == self.tmp.resolve():
+            other = tempfile.TemporaryDirectory()
+            self.addCleanup(other.cleanup)
+            home = Path(other.name)
         env = {
             "TMPDIR": str(self.tmp),
-            "HOME": str(self.tmp),
+            "HOME": str(home),
             **(env_overrides or {}),
         }
         return run_probe_script(PROBE, env, bin_dir=self.bin, cwd=cwd).strip()
@@ -211,6 +220,22 @@ class ProbeThreeContainerGateway(unittest.TestCase):
             out,
         )
         self.assertNotIn("reaches the container gateway", out)
+
+    def test_a_launcher_that_cannot_start_is_not_a_refusal(self) -> None:
+        # The launcher exits 2 when it cannot start, as `status` does on a
+        # run-directory refusal; the probe must name the launcher instead.
+        self.setup_stub_gateway(None)
+        launcher = self.bin / "magpie-python"
+        launcher.unlink()  # a symlink to the real launcher: never write through it
+        self.fake_cmd(
+            "magpie-python",
+            'echo "magpie-python: Magpie needs Python 3.14, which is not installed." >&2\nexit 2\n',
+        )
+        self.fake_cmd("docker")
+        out = self.run_probe({"DOCKER_HOST": "unix:///var/run/docker.sock"}, cwd=self.tmp)
+        self.assertIn("PROBE: docker-runtime → ✗ (the Magpie launcher cannot start", out)
+        self.assertIn("Magpie needs Python 3.14, which is not installed.", out)
+        self.assertNotIn("refused the run directory", out)
 
     def test_operator_install_source_used(self) -> None:
         self.setup_stub_gateway([], root=self.tmp / ".claude" / "scripts" / "container-gateway" / "src")

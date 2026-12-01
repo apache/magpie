@@ -20,15 +20,19 @@
 
 > /magpie-mentoring:good-first-issue-sweep
 
-  Looking for issues a newcomer could actually finish
+  Open issues without the good first issue label, scored on G1-G7
 
   READY
     #2890  add a unit test for the retry helper
-           scoped, has a pointer to the file, no design decision left
+           scoped, names the file, done is one passing test
     #2912  fix a broken link in the install docs
 
-  NOT READY, BUT CLOSE
-    #2877  needs one sentence saying where the code lives
-    #2901  labelled good first issue, but the fix needs a schema change
+  NEAR-MISS
+    #2877  G3: no code pointer - add the path of the source file
+    #2895  G2: "see the mailing list" - the context is not in the issue
 
-  Drafted the label changes and the missing-context comments. Confirm?
+  SKIP  2 issues (architectural: 1, security: 1)
+
+  Apply the 'good first issue' label to these 2 issues? [all / 1,3 / none]
+
+  Near-miss edits are yours to make: it never edits an issue body.

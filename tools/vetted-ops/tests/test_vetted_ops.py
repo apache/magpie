@@ -1286,6 +1286,21 @@ def test_tracker_and_upstream_operations_never_cross(policy: config.Config) -> N
             assert upstream not in argv, f"{name} reached the upstream repo"
 
 
+def test_upstream_label_list_reads_the_upstream_repository(policy: config.Config) -> None:
+    argv = ops.OPS["upstream-label-list"].build(policy.as_mapping())
+    assert argv == [
+        "gh",
+        "label",
+        "list",
+        "--repo",
+        "acme/product",
+        "--limit",
+        "200",
+        "--json",
+        "name",
+    ]
+
+
 # --- a ref may not walk out of the policy-pinned repository -------------------
 
 
@@ -1697,6 +1712,7 @@ def test_every_code_review_operation_is_a_read() -> None:
         "commits-by-path",
         "repo-file",
         "label-list",
+        "upstream-label-list",
         "gql-pr-review-threads",
     }
     for name in read_only:

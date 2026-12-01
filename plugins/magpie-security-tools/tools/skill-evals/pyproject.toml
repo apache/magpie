@@ -58,3 +58,6 @@ extra-paths = ["../../plugins/magpie-pr-management/skills/pr-triage/scripts"]
 [tool.pytest.ini_options]
 minversion = "8.0"
 addopts = "-ra -q"
+
+[tool.uv]
+exclude-newer = "7 days"

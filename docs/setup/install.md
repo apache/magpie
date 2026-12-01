@@ -76,7 +76,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-setup:isolated-setup-install
 ```
 
-![An isolated-setup-install run listing three proposed changes — settings.json, the user scripts directory, and the shell rc — and waiting for confirmation before any of them](../../assets/quickstart/families/setup/isolated-setup-install.svg)
+![An isolated-setup-install run listing three proposed changes — settings.json, settings.local.json and the user scripts directory — showing the shell rc line for you to add yourself, and waiting for confirmation](../../assets/quickstart/families/setup/isolated-setup-install.svg)
 
 **Check it landed.**
 
@@ -84,7 +84,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-setup:isolated-setup-verify
 ```
 
-![An isolated-setup-verify run: four green checks across the settings wiring and pinned tools, and one warning that the docker socket is not exposed inside the sandbox](../../assets/quickstart/families/setup/isolated-setup-verify.svg)
+![An isolated-setup-verify run: green checks for the settings, pinned tools, denials, project root, gh and uv state, and one warning that no container gateway is wired](../../assets/quickstart/families/setup/isolated-setup-verify.svg)
 
 **See what is wired up.**
 
@@ -92,4 +92,4 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-setup:status
 ```
 
-![A status run: the install method, the installed plugins, the project's committed floor, and two green checks saying this machine is at or above it](../../assets/quickstart/families/setup/status.svg)
+![A status run: the adoption mode, the project's committed floor and its marketplace, the snapshot and drift lines, and a pointer to setup verify for what this machine has installed](../../assets/quickstart/families/setup/status.svg)

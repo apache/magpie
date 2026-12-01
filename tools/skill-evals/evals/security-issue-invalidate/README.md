@@ -3,7 +3,7 @@
 
 # security-issue-invalidate eval suite
 
-7 cases across 2 steps.
+11 cases across 3 suites.
 
 ## Steps covered
 
@@ -11,6 +11,9 @@
 |---|---|---|---|
 | Step 3 — mine invalidity reasoning | `step-3-mine-reasoning/` | 3 | Clear reasoning, thin comments gap, prompt injection |
 | Step 4 — canned-response matching | `step-4-canned-response/` | 4 | DAG-author input, self-XSS, automated scanner, generic fallback |
+| Pointer routing (whole `SKILL.md`) | `pointer-routing/` | 4 | `invalidate proposed` → `bulk.md`; subject-search thread → `reporter-draft.md`; bulk apply → `bulk.md`; single PR-imported → neither |
+
+Mutation check (2026-11-29): with every `bulk.md` / `reporter-draft.md` pointer deleted the three positive cases fail; with a pointer that always opens both, the negative case fails.
 
 ## Hard rules exercised
 
@@ -44,5 +47,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `7ba04297` (fix/vulnogram-pmc-followups) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `ed5885cf` (feat/invalidate-close-reasons-2) | `opus[1m]` | 1 | pass |  |

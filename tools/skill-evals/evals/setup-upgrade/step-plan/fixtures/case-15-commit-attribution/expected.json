@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "group": "fix",
+      "bypass": true,
+      "id": "attribution-differs-main"
+    }
+  ],
+  "run_yourself": [
+    "attribution-custom-feature"
+  ],
+  "still_open": [],
+  "isolated_offer": false,
+  "nothing_to_do": false
+}

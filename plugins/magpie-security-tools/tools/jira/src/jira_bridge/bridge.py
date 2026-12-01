@@ -326,6 +326,9 @@ def _tracker_url(env: Mapping[str, str]) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] in (["-h"], ["--help"]):
+        print(f"usage: jira-bridge <subcommand> [args] ({', '.join(COMMANDS)})")
+        return 0
     try:
         if not args:
             raise BridgeError(

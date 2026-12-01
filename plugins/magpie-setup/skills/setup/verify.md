@@ -76,8 +76,10 @@ adopted or merely configured; they are not specific to this branch.
    (Claude Code: `~/.claude/plugins/known_marketplaces.json`),
    and whether it tracks `main` or is pinned to a tag. ⚠ if it
    is registered but no Magpie plugin is installed.
-3. **Update path.** State the two commands for this client
-   (marketplace update, then plugin update) — a plugin compares
+3. **Update path.** State the update command for this client
+   (Claude Code: `/plugin marketplace update apache-magpie` in a session, which also updates the installed plugins;
+   in a terminal, `claude plugin marketplace update apache-magpie` refreshes the listing only,
+   so `claude plugin update <plugin>@apache-magpie` follows it, as it does for a plugin the session form left behind) — a plugin compares
    **version strings**, so a stale marketplace clone reports
    "already at the latest" indefinitely
    ([`marketplace.md`](../../../../docs/setup/marketplace.md#automatic-upgrade-detection)).
@@ -467,8 +469,8 @@ a guard that never loads does not raise — it silently stops denying.
      (`$CLAUDE_PROJECT_DIR/.claude/hooks/agent-guard.py`) fails in
      every worktree that has no copy — **and breaks every `Bash`
      call there**, since Claude Code surfaces a missing hook script
-     as a tool error. Rewrite it to the snapshot path
-     (`$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src/agent_guard/__init__.py`);
+     as a tool error. Rewrite it to the snapshot wiring
+     (`PYTHONPATH="$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src" magpie-python -m agent_guard`);
      `settings.local.json` is gitignored and agent-writable, unlike
      the committed `settings.json`, so no operator prompt is needed.
    - Leftover `<repo-root>/.claude/hooks/agent-guard.py` and
@@ -920,7 +922,7 @@ A static pass does not replace live verification in Antigravity.
 
 When Grok is a selected runtime, distinguish marketplace/plugin wiring from a source or pinned-snapshot project hook.
 For a marketplace install, confirm that `magpie-agent-guard` is installed and enabled and that no duplicate `.grok/hooks/magpie-agent-guard.json` was added merely to reach the executable.
-For a source or pinned snapshot, confirm that `.grok/hooks/magpie-agent-guard.json` exists, uses the `Bash` matcher, invokes `--grok`, and resolves to an existing `agent_guard/__init__.py`.
+For a source or pinned snapshot, confirm that `.grok/hooks/magpie-agent-guard.json` exists, uses the `Bash` matcher, starts `magpie-python -m agent_guard --grok`, and has a `PYTHONPATH` holding an existing `agent_guard` package.
 
 Run `grok inspect --json` and report the loaded Magpie hook source.
 Warn when no Magpie guard is active or when more than one Magpie guard would inspect the same shell command.

@@ -18,8 +18,6 @@
 # Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
 # strips this header. Edit here, never there.
 
-> /magpie-setup:setup config
-
   Written to .git/apache-magpie/  - inside the git directory, this clone only
 
     project.md                                   2 values, 1 TODO
@@ -27,11 +25,14 @@
     pr-management-triage-comment-templates.md    0 values, 4 TODO
 
   Nothing in the working tree, no ignore entry needed: git never
-  tracks its own directory, and nothing here should be committed.
+  tracks its own directory. Nothing staged, nothing committed.
 
-  Nothing staged. Nothing committed. No teammate sees any of this.
+  Pre-flight checker installed under ~/.cache/apache-magpie/preflight/
 
   ✓ magpie-pr-management:pr-triage can run now
 
   A TODO left in place is not an error: the skill that needs one names
   it when it needs it, and the skills that do not never look.
+
+  The project can adopt Magpie so every contributor gets this on clone:
+  /magpie-setup:setup adopt.

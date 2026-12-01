@@ -135,9 +135,13 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
    - `sandbox.filesystem.denyRead` contains `~/`.
    - `sandbox.filesystem.allowRead` contains no credential or root
      paths (`~/.aws`, `~/.ssh`, `~/.netrc`, `~/.docker`, `~/.kube`,
-     `~/.azure`, `~/.config/gcloud`, `/`, `~/`).
+     `~/.azure`, `~/.config/gcloud`, `/`, `~/`), and no path under one
+     (`~/.ssh/id_ed25519`). The Docker Desktop CLI sub-trees
+     (`~/.docker/bin`, `~/.docker/cli-plugins`) are the only exception,
+     because the baseline reads them on purpose.
    - `sandbox.filesystem.allowWrite` is a subset of `allowRead` and
-     contains no credential, config-root, or homedir-root path.
+     contains no credential, config-root, or homedir-root path, or a path
+     under one, with no exception.
    - No `sandbox.filesystem.allowRead` or `allowWrite` entry has a `..`
      segment: `~/x/../.ssh` names `~/.ssh` but would match no forbidden
      path, so the segment is refused rather than resolved.
@@ -195,7 +199,8 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      `~/.cache/x.sh *` fail). A pinned runner is judged by the command it runs, so
      `uv run --project ~/x python *` and `uv run --project . anything *` both
      fail; every other `uv` subcommand (`sync`, `lock`, `pip`, `build`) counts
-     too, since each can run a project's build backend. No bare `Bash` allow; no `permissions.defaultMode: bypassPermissions`,
+     too, since each can run a project's build backend. No bare `Bash` allow; no `permissions.defaultMode: bypassPermissions`;
+     `permissions.disableBypassPermissionsMode` set to `"disable"`, so `--dangerously-skip-permissions` cannot switch every prompt off;
      and no `*` in `sandbox.network.allowedDomains`.
    - Every `sandbox.excludedCommands` entry, in any layer, is on the
      exclusion allowlist (`EXCLUDED_COMMAND_ALLOWLIST`: `gh *`, `roborev *`,

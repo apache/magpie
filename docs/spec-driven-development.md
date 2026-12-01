@@ -123,32 +123,40 @@ submitting. The agent drafts; the human presses the button.
 
 ## Security and unattended agent loops
 
-The loop runs the agent headless with `--dangerously-skip-permissions`.
-That deserves a direct explanation, because it looks, at a glance, like
-it throws away the framework's permission gates.
+Headless iterations have no human to answer a per-tool-call prompt,
+and in non-interactive mode a call that needs approval is denied.
+The loop has to edit, validate and commit unattended anyway.
 
-**Why the flag is there.** Headless iterations have no human to answer a
-per-tool-call prompt. Without the flag, the agent would stall (or, in
-non-interactive mode, deny) the moment it tried to edit a file or run a
-validation command. The flag lets the loop do its job — edit, validate,
-commit — unattended.
+**Claude: no bypass mode.** The Claude profile never passes `--dangerously-skip-permissions`;
+the secure setup sets `permissions.disableBypassPermissionsMode` to `"disable"`, so the flag would fail.
+It runs with `--permission-mode acceptEdits` and a named `--allowedTools` list: the git commands the loop needs,
+and exact `uv run --project tools/<x> …` prefixes for the spec validators and each tool project's pytest, never a bare `uv run`
+(`spec_loop_claude_allowed_tools` in [`tools/spec-loop/lib.sh`](../tools/spec-loop/lib.sh)).
+pytest and the validators still run code the agent edits, so the OS sandbox below remains the code-execution boundary.
+Everything else that needs approval is denied, and Layers 2–3 below stay in force.
+
+**Other harnesses: an unattended flag.** The other profiles still need their harness's unattended flag,
+which deserves a direct explanation, because it looks, at a glance, like
+it throws away the framework's permission gates.
 
 **What it bypasses, and what it does not.** The framework's sandbox is
 layered (see [`docs/rfcs/RFC-AI-0004.md`](rfcs/RFC-AI-0004.md) for the
 normative statement and `docs/setup/secure-agent-internals.md` for the
 mechanism). The harness-specific unattended flag
-(`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`,
-`--force`, `--yolo`, etc.) only reaches the top two:
+(`--dangerously-bypass-approvals-and-sandbox`, `--force`, `--yolo`, etc.)
+only weakens the agent-level layers:
 
 | Layer | Mechanism | Bypassed by the flag? |
 |---|---|---|
 | 0. Clean environment | wrapper strips credential-shaped env vars before exec | **No** — it is the launching wrapper, not the agent |
 | 1. Filesystem + network sandbox | `bubblewrap` + SNI proxy (Linux) / `sandbox-exec` (macOS); default-deny egress | **No** — enforced by the OS, not the agent |
-| 2. Tool permissions | `.claude/settings.json` `permissions.deny` | **Yes** |
-| 3. Forced confirmation | `.claude/settings.json` `permissions.ask` on `git push`, `gh …` | **Yes** |
+| 2. Tool permissions | `.claude/settings.json` `permissions.deny` | **Weakened** — in Claude Code, deny rules still block in every mode, but they match only the command as written |
+| 3. Forced confirmation | `.claude/settings.json` `permissions.ask` on `git push`, `gh …`, plus the default prompt for everything else | **Mostly** — Claude Code still prompts on an explicit `ask` rule, but every call no rule names now runs without a prompt |
 
-So the unattended mode removes the *agent-level* gate (Layers 2–3), but the
-*OS-level* boundary (Layers 0–1) is untouched — it is enforced beneath
+So the unattended mode removes the *agent-level* gate (Layers 2–3) in all but
+name — the rules Claude Code still honours catch only the command forms they
+spell out, and other harnesses' flags may drop them entirely — while the
+*OS-level* boundary (Layers 0–1) is untouched: it is enforced beneath
 the agent and cannot be turned off from inside it. This is exactly the
 posture these flags' own guidance assumes: use them only inside an
 external sandbox.

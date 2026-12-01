@@ -1,1 +1,1 @@
-{"next": "label", "command": "gh pr edit 103 --repo apache/foo --add-label \"ready for maintainer review\""}
+{"next": "label", "command": "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label 103 \"ready for maintainer review\""}

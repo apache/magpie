@@ -102,6 +102,15 @@ def _settings(path: Path, sandbox: dict) -> None:
     (claude / "settings.local.json").write_text(json.dumps({"sandbox": sandbox}))
 
 
+LAUNCHER = (
+    Path(__file__).resolve().parents[3]
+    / "plugins"
+    / "magpie-setup"
+    / "bin"
+    / "magpie-python"
+)
+
+
 def _fake_gh(tmp_path: Path) -> Path:
     """A `gh` on PATH that always fails, so the PR segment stays silent."""
     bin_dir = tmp_path / "fakebin"
@@ -109,24 +118,74 @@ def _fake_gh(tmp_path: Path) -> Path:
     gh = bin_dir / "gh"
     gh.write_text("#!/bin/sh\nexit 1\n")
     gh.chmod(0o755)
+    # The launcher the script starts Python through, as an installed machine has it.
+    launcher = bin_dir / "magpie-python"
+    if not launcher.is_symlink():
+        launcher.symlink_to(LAUNCHER)
     return bin_dir
 
 
-def _run(cwd: Path, home: Path, tmp_path: Path) -> str:
+# uv's Python directory, resolved before a test moves HOME, so the launcher
+# still finds the installed Python 3.14.
+UV_PYTHON_DIR = subprocess.run(
+    ["uv", "python", "dir", "--no-config"], capture_output=True, text=True, check=False
+).stdout.strip()
+
+
+def _run(
+    cwd: Path,
+    home: Path,
+    tmp_path: Path,
+    *,
+    launcher: bool = True,
+    parent_args: tuple[str, ...] = (),
+) -> str:
     env = dict(GIT_ENV)
     env["HOME"] = str(home)
     env["XDG_CACHE_HOME"] = str(tmp_path / "cache")
-    env["PATH"] = f"{_fake_gh(tmp_path)}{os.pathsep}{env['PATH']}"
+    env["UV_PYTHON_INSTALL_DIR"] = UV_PYTHON_DIR
+    bin_dir = _fake_gh(tmp_path)
+    path = env["PATH"]
+    if not launcher:
+        (bin_dir / "magpie-python").unlink()
+        # Also any launcher this machine has installed (~/.local/bin).
+        path = os.pathsep.join(d for d in path.split(os.pathsep) if not (Path(d) / "magpie-python").exists())
+    env["PATH"] = f"{bin_dir}{os.pathsep}{path}"
     payload = json.dumps({"cwd": str(cwd), "model": {"display_name": "Opus 5"}})
+    start = tmp_path / "session"
+    start.mkdir(exist_ok=True)
+    # `parent_args` stands in for the `claude` command line the script runs
+    # under: a parent shell carrying them, which the script finds with `ps`.
+    # The trailing `exit` keeps bash from exec-ing the child in its place.
+    argv = (
+        ["bash", "-c", 'bash "$1"; exit $?', "claude", str(SCRIPT), *parent_args]
+        if parent_args
+        else ["bash", str(SCRIPT)]
+    )
     result = subprocess.run(
-        ["bash", str(SCRIPT)],
+        argv,
         input=payload,
         capture_output=True,
         text=True,
         env=env,
+        # Started from outside the checkout, as the harness does from the
+        # session's directory: with HOME moved, a start from inside this repo
+        # would make the launcher see the real home as a checkout. Not from
+        # tmp_path itself either: that holds the fake home, and the launcher
+        # refuses to start in a directory above home.
+        cwd=start,
     )
     assert result.returncode == 0, result.stderr
     return ANSI.sub("", result.stdout)
+
+
+def test_without_the_launcher_the_line_still_renders(tmp_path: Path) -> None:
+    """No launcher: the parsed segments go silent, and the line still prints, exit 0."""
+    home = tmp_path / "home"
+    home.mkdir()
+    out = _run(tmp_path, home, tmp_path, launcher=False)
+    assert out.strip()
+    assert "Opus 5" not in out
 
 
 def _folder(out: str) -> str:
@@ -151,12 +210,16 @@ def home(tmp_path: Path) -> Path:
 
 
 class TestSandboxTag:
-    def test_project_scope_true_renders_sandbox(self, tmp_path: Path, home: Path) -> None:
+    def test_project_scope_true_renders_sandbox(
+        self, tmp_path: Path, home: Path
+    ) -> None:
         repo = _init_repo(tmp_path / "repo")
         _settings(repo, {"enabled": True})
         assert _run(repo, home, tmp_path).startswith("[sandbox] ")
 
-    def test_project_scope_false_beats_user_scope_true(self, tmp_path: Path, home: Path) -> None:
+    def test_project_scope_false_beats_user_scope_true(
+        self, tmp_path: Path, home: Path
+    ) -> None:
         repo = _init_repo(tmp_path / "repo")
         _settings(repo, {"enabled": False})
         assert _run(repo, home, tmp_path).startswith("[NO SANDBOX] ")
@@ -165,6 +228,84 @@ class TestSandboxTag:
         repo = _init_repo(tmp_path / "repo")
         _settings(repo, {"enabled": True, "autoAllowBashIfSandboxed": True})
         assert _run(repo, home, tmp_path).startswith("[sandbox-auto] ")
+
+
+# ---------------------------------------------------------------------------
+# skipped-permissions tag — leads the sandbox tag, never replaces it
+# ---------------------------------------------------------------------------
+
+
+def _ps_works() -> bool:
+    """The agent's Bash sandbox refuses `ps` outright; the harness runs the
+    status line outside it, and CI has no sandbox, so only the flag cases
+    that need `ps` skip there."""
+    try:
+        return subprocess.run(["ps", "-o", "pid=", "-p", str(os.getpid())], capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+needs_ps = pytest.mark.skipif(not _ps_works(), reason="ps is not permitted here (agent sandbox)")
+
+
+class TestSkippedPermissionsTag:
+    TAG = "!!! PERMISSIONS SKIPPED !!! "
+
+    def test_no_signal_no_tag(self, tmp_path: Path, home: Path) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        assert "PERMISSIONS SKIPPED" not in _run(repo, home, tmp_path)
+
+    @needs_ps
+    def test_skip_flag_on_an_ancestor_leads_the_line(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        out = _run(repo, home, tmp_path, parent_args=("--dangerously-skip-permissions",))
+        assert out.startswith(self.TAG + "[sandbox] ")
+
+    @needs_ps
+    @pytest.mark.parametrize(
+        "args",
+        [("--permission-mode", "bypassPermissions"), ("--permission-mode=bypassPermissions",)],
+    )
+    def test_bypass_permission_mode_flag(
+        self, tmp_path: Path, home: Path, args: tuple[str, ...]
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        assert _run(repo, home, tmp_path, parent_args=args).startswith(self.TAG)
+
+    def test_a_safe_permission_mode_flag_is_not_flagged(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        out = _run(repo, home, tmp_path, parent_args=("--permission-mode", "acceptEdits"))
+        assert "PERMISSIONS SKIPPED" not in out
+
+    def test_bypass_default_mode_in_settings(self, tmp_path: Path, home: Path) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        (home / ".claude" / "settings.json").write_text(
+            json.dumps(
+                {"sandbox": {"enabled": True}, "permissions": {"defaultMode": "bypassPermissions"}}
+            )
+        )
+        assert _run(repo, home, tmp_path).startswith(self.TAG + "[sandbox] ")
+
+    def test_first_default_mode_in_the_walk_wins(self, tmp_path: Path, home: Path) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        claude = repo / ".claude"
+        claude.mkdir(parents=True, exist_ok=True)
+        (claude / "settings.local.json").write_text(
+            json.dumps({"permissions": {"defaultMode": "default"}})
+        )
+        (home / ".claude" / "settings.json").write_text(
+            json.dumps(
+                {"sandbox": {"enabled": True}, "permissions": {"defaultMode": "bypassPermissions"}}
+            )
+        )
+        out = _run(repo, home, tmp_path)
+        assert "PERMISSIONS SKIPPED" not in out
+        # The sandbox tag still comes from the first file that sets it.
+        assert out.startswith("[sandbox] ")
 
     def test_falls_through_to_user_scope(self, tmp_path: Path, home: Path) -> None:
         repo = _init_repo(tmp_path / "repo")
@@ -181,7 +322,9 @@ class TestSandboxTag:
         repo = _init_repo(tmp_path / "repo")
         assert _run(repo, home, tmp_path).startswith("[NO SANDBOX] ")
 
-    def test_home_settings_local_does_not_shadow_settings_json(self, tmp_path: Path) -> None:
+    def test_home_settings_local_does_not_shadow_settings_json(
+        self, tmp_path: Path
+    ) -> None:
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
         (home / ".claude" / "settings.json").write_text(
@@ -211,7 +354,9 @@ class TestSandboxTag:
 
 
 class TestLinkedWorktreeSandboxTag:
-    def test_worktrunk_worktree_reads_main_checkout(self, tmp_path: Path, home: Path) -> None:
+    def test_worktrunk_worktree_reads_main_checkout(
+        self, tmp_path: Path, home: Path
+    ) -> None:
         repo = _init_repo(tmp_path / "repo")
         _settings(repo, {"enabled": False})
         wt = tmp_path / "repo.feature-x"
@@ -220,7 +365,9 @@ class TestLinkedWorktreeSandboxTag:
         _settings(wt, {"filesystem": {"allowRead": [str(wt)]}})
         assert _run(wt, home, tmp_path).startswith("[NO SANDBOX] ")
 
-    def test_worktree_subdirectory_reads_main_checkout(self, tmp_path: Path, home: Path) -> None:
+    def test_worktree_subdirectory_reads_main_checkout(
+        self, tmp_path: Path, home: Path
+    ) -> None:
         repo = _init_repo(tmp_path / "repo")
         _settings(repo, {"enabled": False})
         wt = tmp_path / "repo.feature-x"
@@ -276,7 +423,9 @@ class TestLinkedWorktreeSandboxTag:
         # The repo name comes from the bare dir, not from its parent.
         assert _folder(out) == "proj/feature-x"
 
-    def test_main_checkout_subdirectory_is_not_a_worktree(self, tmp_path: Path, home: Path) -> None:
+    def test_main_checkout_subdirectory_is_not_a_worktree(
+        self, tmp_path: Path, home: Path
+    ) -> None:
         repo = _init_repo(tmp_path / "repo")
         _settings(repo, {"enabled": False})
         sub = repo / "src"
@@ -294,7 +443,9 @@ class TestLinkedWorktreeSandboxTag:
 
 
 class TestFolderSegment:
-    def test_worktrunk_layout_strips_the_repeated_repo_name(self, tmp_path: Path, home: Path) -> None:
+    def test_worktrunk_layout_strips_the_repeated_repo_name(
+        self, tmp_path: Path, home: Path
+    ) -> None:
         repo = _init_repo(tmp_path / "repo")
         wt = tmp_path / "repo.feature-x"
         _git(repo, "worktree", "add", "-q", "-b", "feature-x", str(wt))
@@ -312,12 +463,16 @@ class TestFolderSegment:
         _git(repo, "worktree", "add", "-q", "-b", "feature-x", str(wt))
         assert _folder(_run(wt, home, tmp_path)) == "repo/feature-x"
 
-    def test_unrelated_worktree_name_is_left_alone(self, tmp_path: Path, home: Path) -> None:
+    def test_unrelated_worktree_name_is_left_alone(
+        self, tmp_path: Path, home: Path
+    ) -> None:
         repo = _init_repo(tmp_path / "repo")
         wt = tmp_path / "elsewhere"
         _git(repo, "worktree", "add", "-q", "-b", "feature-x", str(wt))
         assert _folder(_run(wt, home, tmp_path)) == "repo/elsewhere"
 
-    def test_main_checkout_renders_one_segment(self, tmp_path: Path, home: Path) -> None:
+    def test_main_checkout_renders_one_segment(
+        self, tmp_path: Path, home: Path
+    ) -> None:
         repo = _init_repo(tmp_path / "repo")
         assert _folder(_run(repo, home, tmp_path)) == "repo"

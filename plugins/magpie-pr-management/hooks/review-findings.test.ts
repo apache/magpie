@@ -57,6 +57,7 @@ import {
   setReviewFindingsState,
   syncCuratedStateToDisk,
   toggleFindingActionInState,
+  triageCommandOutcome,
   truncateFilePath,
   truncateText,
   updateAndSyncReviewFindingsState,
@@ -779,7 +780,7 @@ End of observations.
       };
 
       register(fakeOn);
-      assertStrictEqual(registered.length, 6);
+      assertStrictEqual(registered.length, 7);
       assertStrictEqual(registered[0]?.event, 'session.start');
       assertStrictEqual(registered[1]?.event, 'ui.render');
       assertStrictEqual(registered[1]?.opts?.component, 'Pane');
@@ -787,6 +788,9 @@ End of observations.
       assertStrictEqual(registered[2]?.opts?.component, 'AbovePrompt');
       assertStrictEqual(registered[3]?.event, 'ui.press');
       assertStrictEqual(registered[4]?.event, 'tool.call');
+      assertStrictEqual(registered[5]?.event, 'command.run');
+      assertStrictEqual(registered[6]?.event, 'command.run');
+      assertStrictEqual(registered[6]?.opts?.command, 'magpie-pr-stats');
       assertStrictEqual(registered[4]?.opts?.tool, 'Bash');
       assertStrictEqual(registered[5]?.event, 'command.run');
       assertStrictEqual(registered[5]?.opts?.command, 'magpie-findings');
@@ -1448,6 +1452,17 @@ End of observations.
   });
 
   describe('PR-3 Phase 3 live session feed and zero-token command', () => {
+    test('triageCommandOutcome reads the exit code from either result shape', () => {
+      assertStrictEqual(triageCommandOutcome({ result: { exitCode: 0 } }).ok, true);
+      assertStrictEqual(triageCommandOutcome({ result: { exitCode: 5, isError: true } }).ok, false);
+      assertStrictEqual(triageCommandOutcome({ exitCode: 1 }).exitCode, 1);
+      assertStrictEqual(triageCommandOutcome({ exitCode: 1 }).ok, false);
+      // No exit code reported: the harness' error flag is all there is.
+      assertStrictEqual(triageCommandOutcome({}).ok, true);
+      assertStrictEqual(triageCommandOutcome({ isError: true }).ok, false);
+      assertStrictEqual(triageCommandOutcome(undefined).ok, true);
+    });
+
     test('extractFindingsPathFromCommand extracts path across flag formats', () => {
       assertStrictEqual(
         extractFindingsPathFromCommand('uv run disposition --findings saved/findings.json'),

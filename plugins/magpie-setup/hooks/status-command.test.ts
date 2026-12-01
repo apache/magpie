@@ -41,22 +41,24 @@ function assertDeepStrictEqual(actual: any, expected: any): void {
 describe('magpie-status mod command (Pilot 2)', () => {
   const workspaceDir = '/test/workspace';
   const scriptPath = '/test/plugin/skills/status/scripts/collect_status.py';
+  const launcherPath = '/test/plugin/bin/magpie-python';
   const MOCK_MD_OUTPUT = '## apache-magpie adoption — test\n\n**verdict:** ✔ healthy';
   const MOCK_JSON_OUTPUT = '{\n  "verdict": "healthy"\n}';
 
   describe('executeMagpieStatus logic', () => {
-    test('invokes python3 with default markdown format and workspace repo', async () => {
+    test('runs the collector through the plugin launcher, markdown by default', async () => {
       const calls: Array<{ argv: readonly string[]; init?: any }> = [];
       const runner: ProcessRunner = async (argv, init) => {
         calls.push({ argv, init });
         return { exitCode: 0, stdout: MOCK_MD_OUTPUT, stderr: '' };
       };
 
-      const result = await executeMagpieStatus(runner, scriptPath, workspaceDir);
+      const result = await executeMagpieStatus(runner, launcherPath, scriptPath, workspaceDir);
       assertStrictEqual(result.text, MOCK_MD_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'python3',
+        'sh',
+        launcherPath,
         scriptPath,
         '--format',
         'md',
@@ -74,11 +76,12 @@ describe('magpie-status mod command (Pilot 2)', () => {
         return { exitCode: 0, stdout: MOCK_JSON_OUTPUT, stderr: '' };
       };
 
-      const result = await executeMagpieStatus(runner, scriptPath, workspaceDir, '--format json');
+      const result = await executeMagpieStatus(runner, launcherPath, scriptPath, workspaceDir, '--format json');
       assertStrictEqual(result.text, MOCK_JSON_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'python3',
+        'sh',
+        launcherPath,
         scriptPath,
         '--format',
         'json',
@@ -95,10 +98,10 @@ describe('magpie-status mod command (Pilot 2)', () => {
         return { exitCode: 0, stdout: MOCK_JSON_OUTPUT, stderr: '' };
       };
 
-      const result1 = await executeMagpieStatus(runner, scriptPath, workspaceDir, '--format=json');
+      const result1 = await executeMagpieStatus(runner, launcherPath, scriptPath, workspaceDir, '--format=json');
       assertStrictEqual(result1.text, MOCK_JSON_OUTPUT);
 
-      const result2 = await executeMagpieStatus(runner, scriptPath, workspaceDir, '--FORMAT JSON');
+      const result2 = await executeMagpieStatus(runner, launcherPath, scriptPath, workspaceDir, '--FORMAT JSON');
       assertStrictEqual(result2.text, MOCK_JSON_OUTPUT);
       assertStrictEqual(calls.length, 2);
     });
@@ -110,82 +113,35 @@ describe('magpie-status mod command (Pilot 2)', () => {
         return { exitCode: 0, stdout: MOCK_JSON_OUTPUT, stderr: '' };
       };
 
-      const result = await executeMagpieStatus(runner, scriptPath, workspaceDir, '--json');
+      const result = await executeMagpieStatus(runner, launcherPath, scriptPath, workspaceDir, '--json');
       assertStrictEqual(result.text, MOCK_JSON_OUTPUT);
       assertStrictEqual(calls.length, 1);
-      assertDeepStrictEqual(calls[0]?.argv, [
-        'python3',
-        scriptPath,
-        '--format',
-        'json',
-        '--pretty',
-        '--repo',
-        workspaceDir,
-      ]);
+      assertStrictEqual(calls[0]?.argv.includes('--pretty'), true);
     });
 
-    test('falls back cleanly to python when python3 command throws (e.g. ENOENT)', async () => {
+    test('never falls back to a python3 or python from PATH', async () => {
       const calls: string[][] = [];
       const runner: ProcessRunner = async (argv) => {
         calls.push([...argv]);
-        if (argv[0] === 'python3') {
-          throw new Error('spawn python3 ENOENT');
-        }
-        return { exitCode: 0, stdout: MOCK_MD_OUTPUT, stderr: '' };
+        return { exitCode: 1, stdout: '', stderr: 'magpie-python: no installed Python 3.14' };
       };
 
-      const result = await executeMagpieStatus(runner, scriptPath, workspaceDir);
-      assertStrictEqual(result.text, MOCK_MD_OUTPUT);
-      assertStrictEqual(calls.length, 2);
-      assertStrictEqual(calls[0]?.[0], 'python3');
-      assertStrictEqual(calls[1]?.[0], 'python');
-      assertDeepStrictEqual(calls[1]?.slice(1), [
-        scriptPath,
-        '--format',
-        'md',
-        '--repo',
-        workspaceDir,
-      ]);
+      const result = await executeMagpieStatus(runner, launcherPath, scriptPath, workspaceDir);
+      assertStrictEqual(calls.length, 1);
+      assertStrictEqual(calls[0]?.[0], 'sh');
+      assert(result.text.includes('no installed Python 3.14'));
+      assert(result.text.includes('uv python install 3.14'));
     });
 
-    test('falls back to python when python3 exits with non-zero exit code', async () => {
-      const calls: string[][] = [];
-      const runner: ProcessRunner = async (argv) => {
-        calls.push([...argv]);
-        if (argv[0] === 'python3') {
-          return { exitCode: 127, stdout: '', stderr: 'python3 not found' };
-        }
-        return { exitCode: 0, stdout: MOCK_MD_OUTPUT, stderr: '' };
-      };
-
-      const result = await executeMagpieStatus(runner, scriptPath, workspaceDir);
-      assertStrictEqual(result.text, MOCK_MD_OUTPUT);
-      assertStrictEqual(calls.length, 2);
-      assertStrictEqual(calls[0]?.[0], 'python3');
-      assertStrictEqual(calls[1]?.[0], 'python');
-    });
-
-    test('returns actionable diagnostic error when both python3 and python fail', async () => {
+    test('returns an actionable diagnostic when the launcher cannot be started', async () => {
       const runner: ProcessRunner = async () => {
-        return { exitCode: 1, stdout: '', stderr: 'No module named internal_magpie' };
+        throw new Error('spawn sh ENOENT');
       };
 
-      const result = await executeMagpieStatus(runner, scriptPath, workspaceDir);
+      const result = await executeMagpieStatus(runner, launcherPath, scriptPath, workspaceDir);
       assert(result.text.includes('Unable to execute deterministic status collector'));
-      assert(result.text.includes('No module named internal_magpie'));
-      assert(result.text.includes('/magpie-setup status'));
-    });
-
-    test('prefers python error when python3 exits with 127 (not found)', async () => {
-      const runner: ProcessRunner = async (argv) => {
-        if (argv[0] === 'python3') {
-          return { exitCode: 127, stdout: '', stderr: 'python3: command not found' };
-        }
-        return { exitCode: 1, stdout: '', stderr: 'SyntaxError: invalid syntax in collect_status.py' };
-      };
-
-      const result = await executeMagpieStatus(runner, scriptPath, workspaceDir);
-      assert(result.text.includes('SyntaxError: invalid syntax in collect_status.py'));
+      assert(result.text.includes('spawn sh ENOENT'));
+      assert(result.text.includes('/magpie-setup:status'));
     });
   });
 
@@ -253,6 +209,8 @@ describe('magpie-status mod command (Pilot 2)', () => {
       assert(receivedArgv.includes('--format'), 'Expected argv to include --format');
       assert(receivedArgv.includes('json'), 'Expected argv to include json');
       assert(receivedArgv.includes('--pretty'), 'Expected argv to include --pretty');
+      assertStrictEqual(receivedArgv[0], 'sh');
+      assert(String(receivedArgv[1]).endsWith('/bin/magpie-python'), 'Expected the plugin launcher');
     });
   });
 });

@@ -29,6 +29,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -52,6 +53,34 @@ def _load() -> ModuleType:
 mod = _load()
 NAME = "magpie-agent-guard"
 
+
+def _hook_env(tmp_path: Path, home: Path, plugin: Path) -> dict[str, str]:
+    """The environment a plugin hook runs in, with ``magpie-python`` installed.
+
+    uv's Python directory is resolved before ``HOME`` moves, so uv still finds
+    the installed Python 3.14; the hook then runs from ``tmp_path`` (outside the
+    checkout), as the launcher refuses a uv under a directory above its start.
+    """
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not installed")
+    python_dir = subprocess.run(
+        [uv, "python", "dir", "--no-config"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    bin_dir = tmp_path / "launcher-bin"
+    bin_dir.mkdir(exist_ok=True)
+    launcher = bin_dir / "magpie-python"
+    if not launcher.exists():
+        launcher.symlink_to(REPO_ROOT / mod.LAUNCHER)
+    return {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "UV_PYTHON_INSTALL_DIR": python_dir,
+        "HOME": str(home),
+        "CLAUDE_PLUGIN_ROOT": str(plugin),
+    }
+
+
 SHARED = {
     "version": "9.9.9",
     "author": {"name": "Apache Magpie", "url": "https://magpie.apache.org/"},
@@ -69,6 +98,8 @@ def tree(tmp_path, monkeypatch):
     (tmp_path / "tools" / "agent-guard" / "src" / "agent_guard" / "__init__.py").write_text(
         "# engine\n", encoding="utf-8"
     )
+    (tmp_path / "plugins" / "magpie-setup" / "bin").mkdir(parents=True)
+    (tmp_path / mod.LAUNCHER).write_text("#!/bin/sh\n# launcher\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     mod.write_substrate(NAME, SHARED)
     return tmp_path
@@ -99,9 +130,15 @@ def test_generated_hook_config_wires_the_engine_under_the_plugin_root(tree):
     hooks = json.loads(_hooks(tree).read_text(encoding="utf-8"))
     command = hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}" in command
-    assert mod.AGENT_GUARD_ENGINE in command
-    # The path the command names must exist inside the generated plugin.
-    assert (tree / "plugins" / NAME / mod.AGENT_GUARD_ENGINE).is_file()
+    # The guard starts as a module through the launcher, never by file path.
+    assert command.endswith("exec magpie-python -m agent_guard")
+    assert "/tools/agent-guard/src" in command
+    # What the command names must exist inside the generated plugin: the
+    # engine package, and the launcher copy the missing-launcher message installs.
+    plugin = tree / "plugins" / NAME
+    assert (plugin / mod.AGENT_GUARD_ENGINE).is_file()
+    assert (plugin / "bin" / "magpie-python").is_file()
+    assert "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/bin/magpie-python" in command
 
 
 def test_altered_hook_wiring_is_reported(tree):
@@ -252,7 +289,8 @@ def test_vetted_plugin_startup_creates_the_dispatcher_path(tmp_path):
         input="{}",
         text=True,
         capture_output=True,
-        env={**os.environ, "HOME": str(tmp_path), "CLAUDE_PLUGIN_ROOT": str(plugin)},
+        cwd=tmp_path,
+        env=_hook_env(tmp_path, tmp_path, plugin),
     )
     assert result.returncode == 0, result.stderr
     link = tmp_path / ".claude/magpie/vetted-ops"
@@ -599,6 +637,13 @@ def test_every_copied_file_triggers_packaging_hook():
 # --- the packaged pyproject of a copied tool -------------------------------------
 
 
+def _root_pyproject(root: Path, exclude_newer: str = "7 days") -> None:
+    (root / "pyproject.toml").write_text(
+        f'[project]\nname = "root"\n\n[tool.uv]\nexclude-newer = "{exclude_newer}"\n',
+        encoding="utf-8",
+    )
+
+
 def test_a_copied_tool_pyproject_resolves_inside_the_plugin(tmp_path, monkeypatch):
     # A tool depending on another copied tool, with the workspace-only dev group.
     (tmp_path / "tools" / "a").mkdir(parents=True)
@@ -611,6 +656,7 @@ def test_a_copied_tool_pyproject_resolves_inside_the_plugin(tmp_path, monkeypatc
     (tmp_path / "tools" / "nested" / "b" / "pyproject.toml").write_text(
         '[project]\nname = "b"\ndependencies = []\n', encoding="utf-8"
     )
+    _root_pyproject(tmp_path)
     monkeypatch.chdir(tmp_path)
     copies = {
         "tools/a/pyproject.toml": "tools/a/pyproject.toml",
@@ -630,6 +676,7 @@ def test_a_copied_tool_drops_the_shared_ruff_base_it_cannot_ship(tmp_path, monke
         '[project]\nname = "a"\n\n[tool.ruff]\nextend = "../dev/shared/ruff.toml"\nsrc = ["src"]\n',
         encoding="utf-8",
     )
+    _root_pyproject(tmp_path)
     monkeypatch.chdir(tmp_path)
     copies = {"tools/a/pyproject.toml": "tools/a/pyproject.toml"}
     packaged = mod.packaged_file_bytes(Path("tools/a/pyproject.toml"), copies).decode()
@@ -648,6 +695,7 @@ def test_a_copied_tool_with_its_own_workspace_source_resolves_inside_the_plugin(
         encoding="utf-8",
     )
     (tmp_path / "tools" / "b" / "pyproject.toml").write_text('[project]\nname = "b"\n', encoding="utf-8")
+    _root_pyproject(tmp_path)
     monkeypatch.chdir(tmp_path)
     copies = {
         "tools/a/pyproject.toml": "tools/a/pyproject.toml",
@@ -659,6 +707,22 @@ def test_a_copied_tool_with_its_own_workspace_source_resolves_inside_the_plugin(
     assert sources["b"] == {"path": "../b"}
     assert sources["other"] == {"git": "https://example.invalid/other"}  # unrelated sources stay
     assert packaged.count("[tool.uv.sources]") == 1
+
+
+def test_a_copied_tool_pyproject_inherits_the_root_exclude_newer(tmp_path, monkeypatch):
+    (tmp_path / "tools" / "a").mkdir(parents=True)
+    (tmp_path / "tools" / "a" / "pyproject.toml").write_text(
+        '[project]\nname = "a"\n\n[tool.uv]\npackage = false\n', encoding="utf-8"
+    )
+    _root_pyproject(tmp_path, "14 days")
+    monkeypatch.chdir(tmp_path)
+    packaged = mod.packaged_file_bytes(
+        Path("tools/a/pyproject.toml"), {"tools/a/pyproject.toml": "tools/a/pyproject.toml"}
+    ).decode()
+    uv = tomllib.loads(packaged)["tool"]["uv"]
+    assert uv["exclude-newer"] == "14 days"
+    assert uv["package"] is False
+    assert packaged.count("[tool.uv]") == 1
 
 
 def _framework_tools_named_by(family_dir):
@@ -711,11 +775,58 @@ def test_every_family_that_runs_a_framework_tool_brings_the_tools_plugin():
     families = {
         family.parent.name
         for family in (REPO_ROOT / "plugins").glob("magpie-*/skills")
-        if _framework_tools_named_by(family) - CHECKOUT_ONLY_TOOLS
+        if _framework_tools_named_by(family) - CHECKOUT_ONLY_TOOLS or _framework_plugin_paths_named_by(family)
     }
     assert families, "no family runs a framework tool: the scan is broken"
     missing = sorted(f for f in families if core.COMPANIONS.get(f) != "magpie-security-tools")
     assert not missing, f"families that run <framework> tools but do not bring the tools plugin: {missing}"
+
+
+def _framework_plugin_paths_named_by(family_dir):
+    named = set()
+    for skill in family_dir.rglob("*.md"):
+        named |= set(
+            re.findall(
+                r"<framework>/(plugins/[A-Za-z0-9_./-]+[A-Za-z0-9_])", skill.read_text(encoding="utf-8")
+            )
+        )
+    return named
+
+
+# A command line that starts a skill's script by a checkout-relative path,
+# which resolves only in a framework checkout.
+CHECKOUT_RELATIVE_SCRIPT = re.compile(
+    r"^\s*(?:magpie-python\s+|python3?\s+|bash\s+|sh\s+)?(?:\./)?(?:skills|plugins/magpie-[a-z-]+/skills)/[a-z0-9-]+/scripts/"
+)
+
+
+def test_no_skill_runs_a_script_from_its_own_directory():
+    # On a marketplace install a skill's own directory sits in the plugin cache,
+    # which the sandbox cannot read; its scripts run from the `<framework>` copy.
+    offenders = []
+    for md in (REPO_ROOT / "plugins").glob("magpie-*/skills/**/*.md"):
+        for n, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
+            if (
+                "<skill-dir>/scripts/" in line
+                or "<skill-dir>/audit-record-schema" in line
+                or CHECKOUT_RELATIVE_SCRIPT.match(line)
+            ):
+                offenders.append(f"{md.relative_to(REPO_ROOT)}:{n}")
+    assert not offenders, f"run these from <framework>/plugins/…: {offenders}"
+
+
+def test_every_framework_plugin_path_a_skill_names_is_shipped():
+    # `<framework>/plugins/<path>` resolves on a marketplace install only when the
+    # tools plugin copies it there.
+    copies = mod.SUBSTRATE_PLUGINS["magpie-security-tools"]["copies"]
+    missing = []
+    for family in (REPO_ROOT / "plugins").glob("magpie-*/skills"):
+        for path in _framework_plugin_paths_named_by(family):
+            if not (REPO_ROOT / path).exists():
+                missing.append(f"{path} (not in the repository)")
+            elif not any(path == dest or path.startswith(dest + "/") for dest in copies):
+                missing.append(f"{path} (not copied into magpie-security-tools)")
+    assert not missing, missing
 
 
 def _load_preflight_core():
@@ -746,7 +857,8 @@ def test_every_stable_magpie_path_a_skill_runs_is_linked_by_vetted_ops(tmp_path)
     hook = plugin / "tools" / "vetted-ops" / "hooks" / "link-stable-path.sh"
     subprocess.run(
         ["bash", str(hook)],
-        env={**os.environ, "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(plugin)},
+        cwd=tmp_path,
+        env=_hook_env(tmp_path, home, plugin),
         input="",
         text=True,
         check=True,

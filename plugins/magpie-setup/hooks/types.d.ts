@@ -21,6 +21,7 @@ declare module 'claude-code' {
   interface PluginState {
     'magpie-setup': {
       driftNotice: string | null;
+      permissionWarning: string | null;
     };
   }
 }

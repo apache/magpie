@@ -249,6 +249,19 @@ repos:
         additional_dependencies: ["cli:lychee"]
         files: \.(md|rst|j2)$
         pass_filenames: false
+  # Links GitHub's web view cannot follow (#2330): it does not resolve a
+  # directory symlink, so a relative link through one (`skills/<name>/…`)
+  # 404s there, while lychee, which resolves symlinks, passes it. Flags a
+  # link through any symlinked directory, with the real path to use; `--fix`
+  # rewrites them. Covers the files converted so far; widen `files:` as the
+  # rest of #2330 lands.
+  - repo: local
+    hooks:
+      - id: check-symlink-links
+        name: check-symlink-links (no links through a symlinked directory)
+        language: system
+        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-symlink-links.py
+        files: ^docs/.*\.md$
   # Local placeholder linter — catches hardcoded references like
   # `apache/airflow` or `Apache Airflow` that should be the
   # placeholder tokens `<upstream>` / `<PROJECT>` per
@@ -273,6 +286,18 @@ repos:
         language: system
         entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-no-bare-python.py
         files: \.(md|sh|yml|yaml|json|py)$
+  # Claude Code has no `/plugin update` session command (it only opens the
+  # plugin screen): the in-session marketplace update moves the plugins, and a
+  # single plugin updates with `claude plugin update` in a terminal.
+  # The dated design records under docs/designs/ keep their history.
+  - repo: local
+    hooks:
+      - id: check-no-slash-plugin-update
+        name: check-no-slash-plugin-update (Claude Code has no /plugin update command)
+        language: pygrep
+        entry: '/plugin update\b'
+        files: \.md$
+        exclude: ^docs/designs/
   # Vendor-neutrality score — regenerate the block embedded in
   # docs/vendor-neutrality.md from repository metadata (tool README
   # `**Vendor:**` / `**Harness:**` fields, skill frontmatter, the
@@ -365,6 +390,15 @@ repos:
         language: system
         entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/sync-forbidden-terms.py --check
         files: ^(tools/vcs/src/magpie_vcs/publication\.py|tools/dev/sync-forbidden-terms\.py|plugins/magpie-security/hooks/forbidden-terms\.ts|tools/vetted-ops/src/vetted_ops/forbidden_terms\.py)$
+        pass_filenames: false
+      # `agent-guard` cannot import `vetted_ops` (it runs as one file, with no
+      # installed package), so it carries the read-only policy resolver. One
+      # definition, one generated copy: this fails when they stop matching.
+      - id: check-policy-source-sync
+        name: check-policy-source-sync (guard's policy resolver vs vetted-ops)
+        language: system
+        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/sync-policy-source.py --check
+        files: ^(tools/dev/sync-policy-source\.py|tools/vetted-ops/src/vetted_ops/policy_source\.py|tools/agent-guard/src/agent_guard/policy_source\.py|plugins/magpie-agent-guard/tools/agent-guard/src/agent_guard/policy_source\.py|plugins/magpie-vetted-ops/tools/vetted-ops/src/vetted_ops/policy_source\.py)$
         pass_filenames: false
       - id: check-family-plugins
         name: check-family-plugins (marketplace plugins vs frontmatter)

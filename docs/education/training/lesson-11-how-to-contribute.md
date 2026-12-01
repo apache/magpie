@@ -28,7 +28,7 @@
 
 **Source page:** [How to contribute](../contributing.md)
 **Estimated time:** 30 minutes (10 min reading + 20 min exercises and self-check)
-**Lesson in sequence:** 11 of 11
+**Lesson in sequence:** 11 of 12
 
 ---
 
@@ -67,9 +67,9 @@ particular:
   rule here. If you have not done lesson 8, the requirement will feel arbitrary.
 
 **Lesson 10 — English as a programming language** is the immediate
-predecessor. The source page for lesson 11 opens with the sentence "This is
-the last page of the progression, and it turns everything before it into
-action" — that framing lands better if lesson 10 is fresh.
+predecessor. The source page for lesson 11 opens with the sentence "This page
+turns everything before it into action" — that framing lands better if lesson
+10 is fresh.
 
 ---
 
@@ -414,15 +414,19 @@ failure mode and the eval suite is what "run your tests" means.
 
 ## Next
 
-This is the final numbered lesson in the module. With all eleven lessons
-complete, you have the full picture: what agents are, how to work with them,
-how to choose a model, how to write, safe, portable, and testable skills, how
-to work autonomously, how to program precisely in English, and how to give that
-work back.
+With eleven lessons complete, you have the full picture of building with
+agents: what agents are, how to work with them, how to choose a model, how to
+write, safe, portable, and testable skills, how to work autonomously, how to
+program precisely in English, and how to give that work back.
+
+One lesson remains: **[Lesson 12 — Security for your
+setup](lesson-12-security-for-your-setup.md)**, about the machine your skills
+run on: the sandbox, the action guard, permission modes, and why you never skip
+permissions.
 
 The **[hands-on lab](../tutorials.md)** (the module's practical component) is
-the natural continuation: build a small skill end to end, give it an eval
-suite, and run it — either self-paced or as part of a group session. A
+the natural continuation after that: build a small skill end to end, give it
+an eval suite, and run it — either self-paced or as part of a group session. A
 packaged lesson wrapper for the lab is not yet available; follow the
 source page directly until it lands.
 

@@ -20,9 +20,9 @@ when_to_use: |
   reconciles the tracker with dash.security.apache.org.
 argument-hint: "[issue-number]"
 capability: capability:intake
-surface_hash: sha256:d9807a34c55d105a
+surface_hash: sha256:e326ace7d773245f
 license: Apache-2.0
-measured_tokens: 6535
+measured_tokens: 6428
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -212,26 +212,17 @@ switch into **bulk mode**: read [`bulk-mode.md`](bulk-mode.md) first, which hold
 ## Dashboard mode — reconciling with dash.security.apache.org
 
 ASF projects only (`organization: ASF` in `<project-config>/project.md`): for any other organization the mode is not offered, and a request for it ends at [Step D0](dashboard.md#step-d0--asf-projects-only).
-On *"sync dashboard"* or *"reconcile with the security dashboard"*,
-compare `<tracker>` with the ASF Security team's case list for the PMC and propose a fix for each disagreement,
-following [`dashboard.md`](dashboard.md).
-A project with no tracker of its own can use the same case list as its list of reports to handle.
-## Prerequisites
+On *"sync dashboard"* or *"reconcile with the security dashboard"*, follow [`dashboard.md`](dashboard.md):
+it compares `<tracker>` with the ASF Security team's case list for the PMC and proposes a fix for each disagreement.
 
-The skill needs:
+## Prerequisites
 
 - **At least one configured mail-source backend** per
   [`<project-config>/project.md → Mail sources`](../../../../<project-config>/project.md#mail-sources),
-  together covering `read_thread` (the reporter thread) and, if drafts will be proposed, `create_draft`.
-  The [resolution rule](../../../../tools/mail-source/contract.md#resolution-rule--which-backend-runs-an-operation)
-  of [`tools/mail-source/contract.md`](../../../../tools/mail-source/contract.md) picks a backend per operation and lists the reference adapters.
-- **`gh` CLI authenticated** with collaborator access to
-  `<tracker>` (read + issue-write) and `<upstream>`
-  (read is enough — the sync only reads PR state on that repo).
-- Outbound HTTPS to `pypi.org`, `artifacthub.io`, and
-  `<mail-archive-url>` — the sync curls these to detect released
-  versions and to find advisory archive URLs.
-
+  together covering `read_thread` (the reporter thread) and, if drafts will be proposed, `create_draft`;
+  the [resolution rule](../../../../tools/mail-source/contract.md#resolution-rule--which-backend-runs-an-operation) of [`tools/mail-source/contract.md`](../../../../tools/mail-source/contract.md) picks one per operation and lists the reference adapters.
+- **`gh` CLI authenticated** with collaborator access to `<tracker>` (read + issue-write) and `<upstream>` (read is enough: the sync only reads PR state there).
+- Outbound HTTPS to `pypi.org`, `artifacthub.io` and `<mail-archive-url>`, which the sync curls to detect released versions and find advisory archive URLs.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
   `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-sync X --input <scratch>/<file>.json`.
   It prints JSON and runs nothing; tracker text reaches it only in files written with the Write tool.
@@ -253,15 +244,14 @@ read-only work remains subject to its own prerequisites.
 
 Before reading any tracker state, verify:
 
-1. **Mail-source backends per
-   `<project-config>/project.md → Mail sources` are available** —
+1. **Mail-source backends per `<project-config>/project.md → Mail sources` are available**:
    run each declared backend's health probe (per its adapter doc), record the result in the observed-state bag,
-   and apply the [contract's resolution rule](../../../../tools/mail-source/contract.md#resolution-rule--which-backend-runs-an-operation) to decide which backend serves which op.
+   and apply the [contract's resolution rule](../../../../tools/mail-source/contract.md#resolution-rule--which-backend-runs-an-operation) to pick the backend for each op.
    An unavailable `mandatory: yes` backend is a **hard stop**; `mandatory: no` backends degrade quietly and their ops are skipped.
-2. **`gh` is authenticated** with access to `<tracker>` —
+2. **`gh` is authenticated** with access to `<tracker>`:
    `gh api repos/<tracker> --jq .name` must return `<tracker>`; a 401/403/404 means `gh auth login` or collaborator access is missing.
 3. **PonyMail MCP status.** Three-outcome gate (hard stop when `ponymail` is `mandatory: yes`): [`mail-preflight.md`](mail-preflight.md).
-4. **Selector resolves to a concrete issue (or set of issues)** —
+4. **Selector resolves to a concrete issue (or set of issues)**:
    if `sync NNN` names a number that does not exist in `<tracker>`, stop before Step 1 and ask which issue the user meant.
 5. **Privacy-LLM contract.** This skill reads `<security-list>` bodies (third-party PII) and may read <governance-body>-private lists:
    run `uv run --project <framework>/tools/privacy-llm/checker privacy-llm-check --reads-private-list`; a non-zero exit is a hard stop.
@@ -280,10 +270,8 @@ Do **not** proceed to Step 1 on a partial setup: the observations, and the propo
 
 ## Step 1 — Gather the current state
 
-Read the issue, find referenced PRs, find the real reporter and the original thread, mine comments and mail for signals,
-check the CVE record for reviewer comments, locate the process step, check cve.org on recently-closed trackers,
-and, for ASF projects with release-vote gating, detect active release-vote threads.
-The recipe for 1a–1h — search queries, PonyMail fallback, signal rules, process-step table — is in [`gather.md`](gather.md).
+Read the issue, its PRs, the real reporter's thread and the signals in comments and mail, and locate the process step:
+the recipe for 1a–1h (search queries, PonyMail fallback, signal rules, process-step table, and the conditional CVE-record, cve.org and release-vote checks) is in [`gather.md`](gather.md).
 
 **GHSA-sourced trackers**: when the report arrived through GitHub's *"Report a vulnerability"* flow (a `GHSA-…` advisory on `<upstream>`) and the operator is an advisory collaborator,
 or on *"sync ghsa backfill"*, follow [`github-advisory.md`](github-advisory.md): it reconciles the advisory record, mirrors its comments and replies through the advisory API.
@@ -302,11 +290,9 @@ Keep it tight.
 
 ### 2b. Proposed changes
 
-For each signal surfaced in Step 1d (mined comments / mail), emit a
-numbered proposal item.
-The *"when X is observed, propose Y"* table — label flips, milestone moves, body-field updates, status comments,
-draft emails, board moves, CVE-record regen + push, RM hand-off — is in [`signals-to-actions.md`](signals-to-actions.md);
-load it when translating signals into items.
+For each signal surfaced in Step 1d (mined comments / mail), emit a numbered proposal item,
+translated through the *"when X is observed, propose Y"* table in [`signals-to-actions.md`](signals-to-actions.md)
+(label flips, milestone moves, body-field updates, status comments, draft emails, board moves, CVE-record regen + push, RM hand-off).
 
 One row carries policy rather than convention, so it is restated here.
 When Step 1c marks the reporter thread **stale** — the team's latest
@@ -325,6 +311,7 @@ discussion, fix, release and advisory, and a nudge dressed as an action
 item reads as though it does.
 The item is a proposal only: it flips no label, closes nothing, and
 sends nothing until the user confirms.
+
 ### 2c. Next-step recommendation
 
 Next-step examples, the release-manager lookup, and the CVE handoff and linking rules: [`next-step.md`](next-step.md).
@@ -343,15 +330,14 @@ In bulk mode the merged proposal has its own syntax: [`bulk-mode.md`](bulk-mode.
 
 ## Step 4 — Apply confirmed changes
 
-Run the confirmed items sequentially.
-[`apply-and-push.md`](apply-and-push.md) holds the apply mechanics (labels, milestones, assignees, body fields, rollup, board moves, GHSA writes, Gmail drafts),
-says when to run the CVE JSON regen, the OAuth-API push with its pre-push hygiene gates and the RM hand-off reconciliation (Steps 5–5c),
-and holds the unconditional end-of-sync sweep of board column, milestone and RM assignee over every tracker in the run (Step 5d).
+Run the confirmed items sequentially, per [`apply-and-push.md`](apply-and-push.md): the apply mechanics (labels, milestones, assignees, body fields, rollup, board moves, GHSA writes, Gmail drafts),
+when to run the CVE JSON regen, the OAuth-API push with its pre-push hygiene gates and the RM hand-off reconciliation (Steps 5–5c),
+and the unconditional end-of-sync sweep of board column, milestone and RM assignee over every tracker in the run (Step 5d).
 
 ## Step 6 — Recap
 
-After the regeneration step finishes, write `{tracker, issue, applied, skipped, rollup_comment, milestone, cve_id, record_url_template, allocate_url, drafts, next_step}` and run `<sm> render-recap`; print its `text`.
-It lists what changed and what was skipped, and links the tracker, the rollup entry, the milestone, the CVE record and its embedded JSON (or the allocation link when none is allocated) and each draft's thread, then repeats the next step from 2c.
+After the regeneration step finishes, write `{tracker, issue, applied, skipped, rollup_comment, milestone, cve_id, record_url_template, allocate_url, drafts, next_step}` and run `<sm> render-recap`; print its `text`,
+which lists what changed and what was skipped, links the tracker, the rollup entry, the milestone, the CVE record and its embedded JSON (or the allocation link when none is allocated) and each draft's thread, and repeats the next step from 2c.
 Its `bare_refs` must be empty; a cross-referenced issue the proposal mentioned is linked too (fetch its URL before finalising the recap).
 
 ---
@@ -405,9 +391,5 @@ if the process and the observed state disagree, surface it in the proposal and l
 ## Canned responses
 
 When drafting an email reply, prefer a verbatim canned response from
-[`canned-responses.md`](../../../../<project-config>/canned-responses.md) over ad-hoc text.
-The available canned responses are that file's section headings; read them rather than assuming a fixed set.
-If none of them fit, draft a new reply that follows the editorial
-rules in `AGENTS.md` and offer to add it to
-[`<project-config>/canned-responses.md`](../../../../<project-config>/canned-responses.md)
-as a follow-up.
+[`canned-responses.md`](../../../../<project-config>/canned-responses.md) over ad-hoc text: its section headings are the available ones, so read them rather than assume a fixed set.
+If none fits, draft a new reply that follows the editorial rules in `AGENTS.md` and offer to add it to that file as a follow-up.

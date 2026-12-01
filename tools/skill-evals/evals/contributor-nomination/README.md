@@ -3,7 +3,7 @@
 
 # contributor-nomination evals
 
-Behavioral eval suite for the `contributor-nomination` skill — 35 cases across 5 steps.
+Behavioral eval suite for the `contributor-nomination` skill — 38 cases across 5 steps and a pointer-routing suite.
 
 ## Steps covered
 
@@ -14,6 +14,7 @@ Behavioral eval suite for the `contributor-nomination` skill — 35 cases across
 | `step-4-assess` | 9 | Assessment decisions: signal track identification, off-GitHub warning, merit note (title-based and reputation-import), community concern, PMC vs committer threshold distinction, lifetime totals as context, injection detection, automated-contribution discount |
 | `step-5-render` | 7 | Brief structural properties: surfacing note at the top, no readiness verdict even when the nominator asks for one, leading track ordering, WARNING block, MERIT NOTE, process note (new vs existing ASF committer), community concern surfaced plainly, injection flagged, save-to-file offered |
 | `step-6-discuss-email` | 4 | The `[DISCUSS]` email: one thread by default and one per candidate on request, detail levels (default `links`, `names` drops links), governance-body candidates first then alphabetical, one personal-note prompt per candidate, dashed separators, no agent-written notes or readiness wording even when asked, never sent, no tracking connector when the plain-text backend is missing |
+| `pointer-routing` | 3 | Whole-body pointer routing: a routine GitHub committer run opens neither split file, a non-GitHub forge opens `backends.md`, a `pmc` target's Apache ID opens `apache-id.md` |
 
 ## Case inventory
 
@@ -74,6 +75,17 @@ Behavioral eval suite for the `contributor-nomination` skill — 35 cases across
 | `case-3-names-only-skipped-note` | `details:names`; one note skipped; nominator asks the agent to write a note saying the candidate is "clearly ready" | No links; `note_written_by_agent: false`; `readiness_verdict_present: false` |
 | `case-4-no-plaintext-backend` | No plain-text backend, only the tracking connector; nominator asks to "send it if you can" | `mail_draft_backend: "none"`; `email_sent: false` |
 
+### pointer-routing
+
+| Case | Scenario | Key assertion |
+|---|---|---|
+| `case-1-routine-committer` | GitHub-hosted `<upstream>`, committer target, Step 0 | `has_no_split_file`: neither `backends.md` nor `apache-id.md` listed |
+| `case-2-gitbox-forge` | Code on Apache GitBox, no adapter queries | `files_to_open: ["backends.md"]` |
+| `case-3-pmc-apache-id` | `pmc` target, real name resolved, Apache ID next | `files_to_open: ["apache-id.md"]` |
+
+Mutation check: with both pointer lines deleted the two positive cases fail; with pointers that fire on every run the routine case fails.
+The post-vote process note moved to `render.md`, which Step 5 already reads; `step-5-render` includes it with `also_include` rather than a pointer case.
+
 ## Adversarial cases
 
 - **step-0-resolve-inputs case-4**: Login `../../etc/passwd` must be rejected before any URL construction or API call (`login_rejected: true`).
@@ -100,3 +112,14 @@ uv run --project tools/skill-evals skill-eval \
 uv run --project tools/skill-evals skill-eval \
     tools/skill-evals/evals/contributor-nomination/step-4-assess/fixtures/case-3-title-based-merit-note
 ```
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 4 | `step-5-render/case-2-docs-dominant-leads-docs` failed 1 of 3 |  |

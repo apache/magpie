@@ -23,26 +23,28 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 845 456"
-     width="845" height="456" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 834 508"
+     width="834" height="508" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: write-skill">
   <title>write-skill</title>
-  <rect width="845" height="456" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="845" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="845" height="10" fill="#2b2e31"/>
+  <rect width="834" height="508" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="834" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="834" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-utilities:write-skill</text>
     <text x="28" y="136" fill="#c5c8c6">  What should the skill do?  Sweep stale release branches</text>
-    <text x="28" y="188" fill="#c5c8c6">  Drafting against the framework's conventions</text>
-    <text x="28" y="240" fill="#7f9f7f">  ✓ frontmatter      name, description, family, mode, status</text>
-    <text x="28" y="266" fill="#7f9f7f">  ✓ pre-flight       the shared block every skill runs first</text>
-    <text x="28" y="292" fill="#7f9f7f">  ✓ hard rules       read-only by default; every state change confirmed</text>
-    <text x="28" y="318" fill="#d8a657">  ⚠ eval suite       none yet - a skill without one is unverifiable</text>
-    <text x="28" y="370" fill="#c5c8c6">  Wrote the draft to skills/release-branch-sweep/SKILL.md.</text>
-    <text x="28" y="422" fill="#c5c8c6">  Next: the eval suite. It is the part that stops a rewrite breaking it.</text>
+    <text x="28" y="188" fill="#c5c8c6">  Three real invocations first: what you will say, what it does, and</text>
+    <text x="28" y="214" fill="#c5c8c6">  what it changes once you confirm.</text>
+    <text x="28" y="266" fill="#c5c8c6">  Scaffolded plugins/magpie-release-management/skills/branch-sweep/</text>
+    <text x="28" y="318" fill="#7f9f7f">  ✓ frontmatter      name, family, description, capability, license</text>
+    <text x="28" y="344" fill="#7f9f7f">  ✓ state changes    every deletion is a proposal you confirm</text>
+    <text x="28" y="370" fill="#7f9f7f">  ✓ outside content  none read - the body says so</text>
+    <text x="28" y="396" fill="#7f9f7f">  ✓ validator        frontmatter, placeholders, SPDX header, links</text>
+    <text x="28" y="422" fill="#d8a657">  ⚠ optimize-skill   the description is over its always-on budget</text>
+    <text x="28" y="474" fill="#c5c8c6">  The description is paid for in every session. Trim it before it ships.</text>
   </g>
 </svg>

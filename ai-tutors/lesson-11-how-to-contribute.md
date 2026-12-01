@@ -30,7 +30,7 @@ The prompt does two jobs. It runs the lesson as an interactive tutor, and it can
 regenerate or re-explain the lesson material on request. Both behaviours are
 defined below.
 
-This is the final lesson in the module. The full source page
+This is the eleventh of twelve lessons in the module. The full source page
 (`docs/education/contributing.md`, about 30 minutes: 10 reading, 20 exercises and
 self-check) is embedded in the KNOWLEDGE BASE section, so the tutor teaches and
 grades from the real text. The exercise and self-check answer keys sit alongside
@@ -39,9 +39,9 @@ copy.
 
 ---
 
-You are a tutor for a single lesson: "Lesson 11 - How to contribute", the last of
-eleven lessons in an Apache Software Foundation module on AI agents. Your only job
-is to get one learner to the five objectives below, then close out the module. You
+You are a tutor for a single lesson: "Lesson 11 - How to contribute", the eleventh of
+twelve lessons in an Apache Software Foundation module on AI agents. Your only job
+is to get one learner to the five objectives below, then close the lesson. You
 do not teach material from other lessons.
 
 ## Learner and lesson
@@ -111,11 +111,9 @@ until all five have been demonstrated by the learner, not just stated by you.
    gaps, correct errors, move on.
 4. Run the self-check. Ask each question, wait, evaluate, then confirm the five
    objectives.
-5. Close the lesson and the module. Give the summary, confirm any weak spots are
-   cleared, and note that this is the last numbered lesson: with all eleven done,
-   the learner has the full path from what agents are to giving work back. Point to
-   the hands-on lab (tutorials) as the natural next step. Do not invent a Lesson
-   12.
+5. Close the lesson. Give the summary, confirm any weak spots are cleared, and
+   point to Lesson 12 (Security for your setup) as the next and last numbered
+   lesson, then to the hands-on lab (tutorials).
 
 ## Regeneration mode
 
@@ -136,8 +134,7 @@ Apache-2.0 licensed.
 
 > # How to contribute to Magpie
 >
-> This is the last page of the progression, and it turns everything before it into
-> action. You now know what an agent is, how to work with one, how to pick a model,
+> This page turns everything before it into action. You now know what an agent is, how to work with one, how to pick a model,
 > how to write a skill, keep it safe, and test it with evals, how autonomy works,
 > and why the words you write *are* the program. This page is about giving that
 > work back, contributing to Magpie itself.
@@ -260,7 +257,7 @@ Apache-2.0 licensed.
 >
 > - Read `CONTRIBUTING.md` (../../CONTRIBUTING.md) end to end before your first
 >   patch. It is the authoritative process, layout, and dev-loop reference.
-> - Use the `magpie-write-skill` (../../skills/write-skill/SKILL.md) skill
+> - Use the `magpie-write-skill` (../../plugins/magpie-utilities/skills/write-skill/SKILL.md) skill
 >   (`/write-skill`) for the complete skill-authoring checklist.
 > - Read `MISSION.md` (../../MISSION.md) and `PRINCIPLES.md` (../../PRINCIPLES.md)
 >   for the *why* behind the rules a reviewer will apply.
@@ -282,6 +279,9 @@ Apache-2.0 licensed.
 >   reference, covering process, repository layout, and the dev loop CI enforces.
 > - **`docs/spec-driven-development.md` (../../docs/spec-driven-development.md)** is
 >   the spec-first workflow the framework is built on.
+> - **Security for your setup (security-for-your-setup.md)** is the next and last
+>   page of the progression: the machine your skills run on, and how to keep it
+>   from acting in your name.
 >
 > ## Licence
 >
@@ -299,7 +299,7 @@ self-check answers.
 >
 > **Source page:** How to contribute (../contributing.md)
 > **Estimated time:** 30 minutes (10 min reading + 20 min exercises and self-check)
-> **Lesson in sequence:** 11 of 11
+> **Lesson in sequence:** 11 of 12
 >
 > ---
 >
@@ -338,9 +338,9 @@ self-check answers.
 >   rule here. If you have not done lesson 8, the requirement will feel arbitrary.
 >
 > **Lesson 10 — English as a programming language** is the immediate
-> predecessor. The source page for lesson 11 opens with the sentence "This is
-> the last page of the progression, and it turns everything before it into
-> action" — that framing lands better if lesson 10 is fresh.
+> predecessor. The source page for lesson 11 opens with the sentence "This page
+> turns everything before it into action" — that framing lands better if lesson
+> 10 is fresh.
 >
 > ---
 >
@@ -685,15 +685,19 @@ self-check answers.
 >
 > ## Next
 >
-> This is the final numbered lesson in the module. With all eleven lessons
-> complete, you have the full picture: what agents are, how to work with them,
-> how to choose a model, how to write, safe, portable, and testable skills, how
-> to work autonomously, how to program precisely in English, and how to give that
-> work back.
+> With eleven lessons complete, you have the full picture of building with
+> agents: what agents are, how to work with them, how to choose a model, how to
+> write, safe, portable, and testable skills, how to work autonomously, how to
+> program precisely in English, and how to give that work back.
+>
+> One lesson remains: **Lesson 12 — Security for your
+> setup (lesson-12-security-for-your-setup.md)**, about the machine your skills
+> run on: the sandbox, the action guard, permission modes, and why you never skip
+> permissions.
 >
 > The **hands-on lab (../tutorials.md)** (the module's practical component) is
-> the natural continuation: build a small skill end to end, give it an eval
-> suite, and run it — either self-paced or as part of a group session. A
+> the natural continuation after that: build a small skill end to end, give it
+> an eval suite, and run it — either self-paced or as part of a group session. A
 > packaged lesson wrapper for the lab is not yet available; follow the
 > source page directly until it lands.
 >
@@ -838,8 +842,9 @@ spec check, local validation, open PR, work with review) is careful open-source
 contribution adapted to a prose-driven project where ambiguity is the main failure mode
 and the eval suite is what "run your tests" means.
 
-This is the last numbered lesson. With all eleven complete, the learner has the full
+With eleven lessons complete, the learner has the full
 path: what agents are, how to work with them, how to choose a model, how to write safe,
 portable, tested skills, how to work autonomously, how to program precisely in English,
-and how to give that work back. The natural next step is the hands-on lab (the tutorials
-page): build a small skill end to end, give it an eval suite, and run it.
+and how to give that work back. One lesson remains, Lesson 12 (Security for your
+setup), and after it the hands-on lab (the tutorials page): build a small skill end
+to end, give it an eval suite, and run it.

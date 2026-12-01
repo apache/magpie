@@ -23,25 +23,26 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 834 404"
-     width="834" height="404" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 823 430"
+     width="823" height="430" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: newcomer-issue-explainer">
   <title>newcomer-issue-explainer</title>
-  <rect width="834" height="404" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="834" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="834" height="10" fill="#2b2e31"/>
+  <rect width="823" height="430" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="823" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="823" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-mentoring:newcomer-issue-explainer 8144</text>
-    <text x="28" y="136" fill="#c5c8c6">  Reading the issue, then the code it points at</text>
-    <text x="28" y="188" fill="#c5c8c6">  What breaks     the parser drops the last field on a trailing comma</text>
-    <text x="28" y="214" fill="#c5c8c6">  Where           two files - the tokenizer and one test</text>
-    <text x="28" y="240" fill="#c5c8c6">  How to check    one test, named in the comment, runs in under a second</text>
-    <text x="28" y="292" fill="#c5c8c6">  Drafted a comment in a teaching register: what to change and why, not</text>
-    <text x="28" y="318" fill="#c5c8c6">  what to type. It asks nothing of the newcomer they cannot answer.</text>
-    <text x="28" y="370" fill="#c5c8c6">  Post it? [y/N]</text>
+    <text x="28" y="136" fill="#7f9f7f">  ✓ open, not security-sensitive, scope clear enough to explain</text>
+    <text x="28" y="188" fill="#c5c8c6">  What it asks    the parser drops the last field on a trailing comma</text>
+    <text x="28" y="214" fill="#c5c8c6">  Where to start  the tokenizer, and the test file beside it</text>
+    <text x="28" y="240" fill="#c5c8c6">  Done when       a trailing comma keeps the field, and the tests pass</text>
+    <text x="28" y="266" fill="#c5c8c6">  Questions       the channel from your config</text>
+    <text x="28" y="318" fill="#c5c8c6">  Drafted a comment in a teaching register: what to change and why, not</text>
+    <text x="28" y="344" fill="#c5c8c6">  what to type. No code, no fix, no promise about review times.</text>
+    <text x="28" y="396" fill="#c5c8c6">  Post it? [y/N]</text>
   </g>
 </svg>

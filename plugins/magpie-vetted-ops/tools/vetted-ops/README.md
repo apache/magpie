@@ -15,6 +15,7 @@
     - [A value the policy does not list](#a-value-the-policy-does-not-list)
     - [Where do the dispatchers start from?](#where-do-the-dispatchers-start-from)
     - [Is the policy approved?](#is-the-policy-approved)
+    - [One resolution, also used by the guard](#one-resolution-also-used-by-the-guard)
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
     - [Searching the upstream repository](#searching-the-upstream-repository)
     - [The Vulnogram CVE-tool operations](#the-vulnogram-cve-tool-operations)
@@ -208,7 +209,12 @@ upstream = "acme/product"
 labels        = ["needs triage", "security issue", "cve allocated", "pr merged"]
 # Issues *and* PRs. List every label a skill may set, by name: a publishing
 # skill labels the pull request it opened with pr-add-label, one per call.
-upstream_labels = ["ready for maintainer review", "area:scheduler"]
+# `pr-management-triage` adds three of these by name: mark-ready and
+# promote-bot-draft add "ready for maintainer review", flag-suspicious
+# "suspicious changes detected", and close the multiple-violations one.
+upstream_labels = ["ready for maintainer review", "area:scheduler",
+                   "suspicious changes detected",
+                   "closed because of multiple quality violations"]
 milestones    = ["1.2.3", "1.3.0"]
 # Optional: full-match patterns that widen the list above (see below).
 milestones_patterns = ['Providers \d{4}-\d{2}-\d{2}']
@@ -261,7 +267,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                           "pr-add-label", "git-delete-fork-branch"]
+                           "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 # The other skills that publish a change through vetted-op-git (each skill's
 # vetted-git-publish.md names its caller and every step granted here; a test
 # keeps the two in step). Grant only the skills the project runs; the
@@ -286,39 +292,40 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                             "git-worktree-remove", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
                             "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                            "pr-add-label", "git-delete-fork-branch"]
+                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "release-audit-report"  = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                           "pr-add-label", "git-delete-fork-branch"]
+                           "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "security-submit-to-oss-scan" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                                  "git-worktree-remove", "git-rebase", "git-cherry-pick",
                                  "git-switch", "git-switch-create",
                                  "git-stage", "git-commit", "git-push-branch",
-                                 "git-pr-create", "pr-add-label", "git-delete-fork-branch"]
+                                 "git-pr-create", "pr-add-label", "upstream-label-list",
+                                 "git-delete-fork-branch"]
 "committer-onboarding"  = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                           "pr-add-label", "git-delete-fork-branch"]
+                           "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 # Only in a policy whose [repos] upstream is the site repository / apache/magpie.
 "release-announce-draft" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                             "git-worktree-remove", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
                             "git-stage", "git-commit", "git-push-branch", "git-pr-create",
-                            "pr-add-label", "git-delete-fork-branch"]
+                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "setup-upstream-fix"    = ["repo-issue-search", "repo-pr-search", "repo-issue-view", "pr-view",
                            "git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
                            "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                            "git-push-branch", "git-pr-create", "pr-add-label",
-                           "git-delete-fork-branch"]
+                           "upstream-label-list", "git-delete-fork-branch"]
 "setup-override-upstream" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                              "git-worktree-remove", "git-rebase", "git-cherry-pick",
                              "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                              "git-push-branch", "git-pr-create", "pr-add-label",
-                             "git-delete-fork-branch"]
+                             "upstream-label-list", "git-delete-fork-branch"]
 "security-issue-import" = ["issue-list-with-bodies", "issue-create-labeled", "rollup-append",
                            # Step 7: put the new tracker on the board in Needs triage.
                            "board-item", "board-add-item", "board-set-status",
@@ -394,7 +401,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "gql-main-recent-failures", "runs-action-required", "runs-at-head", "check-runs",
                            "compare-behind", "team-members", "upstream-permission", "viewer",
                            "pr-view-with-body", "pr-triage-recovery-state", "pr-triage-comment-receipt",
-                           "pr-add-label", "pr-remove-label", "pr-draft", "pr-ready",
+                           "pr-add-label", "upstream-label-list", "pr-remove-label", "pr-draft", "pr-ready",
                            "pr-comment", "pr-update-branch", "run-rerun-failed",
                            "workflow-approve"]
 "pr-management-code-review" = ["viewer", "upstream-permission", "pr-review-context",
@@ -685,6 +692,14 @@ It prints one JSON object and nothing else: `policy` (the discovered path, or `n
 - It exists on `vetted-op-read` only, which is allowlisted and excluded from the sandbox, so the check never prompts.
 
 When `approved` is `false`, the user reviews the policy and approves it again in their own terminal, with the command under [Configuration](#configuration).
+
+### One resolution, also used by the guard
+
+Which policy a command acts on, and which repository its `[repos] upstream` names, is decided in exactly one place:
+[`policy_source.py`](src/vetted_ops/policy_source.py).
+The CLI and batch dispatcher share the same discovery and checkout checks. The resolver also ships with the guard so it can use those rules to identify the label write's upstream.
+The guard cannot import this package (it runs as a single file, with no installed environment), so it carries a generated copy, `tools/agent-guard/src/agent_guard/policy_source.py`; `tools/dev/sync-policy-source.py` writes it, and its pre-commit hook fails when the two differ.
+Nothing in that path executes: the files are read, authorised and parsed, and the dispatcher is never run to ask it.
 
 ### Saving a read instead of printing it
 
@@ -1139,7 +1154,7 @@ command, and every step is still confirmed by the user:
 | `git-stage` | `worktree paths_file` | Stages exactly the relative paths listed, one per line, in `paths_file` (a workspace file), with `--literal-pathspecs`: no glob or `:(magic)` widens the set, and nothing outside the worktree or under `.git` is accepted. At most 500 paths per call. |
 | `git-commit` | `worktree message_file` | Commits what is staged on the current branch (never a protected one, never `--amend`), message from `message_file` (a workspace file), with `--no-verify`. Signing follows the user's global git configuration. Refused unless `vetted-op-checks` passed every staged path, with the content it is staged with, in the sandbox: no hook runs out here, and nothing goes in unchecked. |
 | `git-fetch` | `checkout branch` | Fetches upstream `branch` into `refs/remotes/<upstream_remote>/<branch>` from the URL built from the policy, never from a remote the repository configures; no tags, no submodules. |
-| `git-pr-create` | `checkout branch title body_file` | Opens a pull request from `<fork owner>:<branch>` against `pr_base` of the upstream repository (`gh api … /pulls`). The `title` is a command-line parameter, so the confirmation the user approves shows the exact title that will be published; the body comes from a workspace file. Refuses a protected head branch, and any title or body holding a term the publication guard never lets out before disclosure (the list is generated from `magpie_vcs.publication.DEFAULT_TERMS`), except those the policy's `[git] published_terms` names: only a published record's identifier (`CVE id`, `CVE`), in a site repository's policy, and only when the forge's compare of the pushed branch against `pr_base` (`gh api …/compare/<pr_base>...<fork owner>:<branch>`, its head the local branch's commit) lists every changed file under `[git] published_paths`; otherwise the normal scan applies. |
+| `git-pr-create` | `checkout branch title body_file` | Opens a pull request from `<fork owner>:<branch>` against `pr_base` of the upstream repository (`gh api … /pulls`). The `title` is a command-line parameter, so the confirmation the user approves shows the exact title that will be published; the body comes from a workspace file. Refuses a protected head branch, and any title or body holding a term the publication guard never lets out before disclosure (the list is generated from `magpie_vcs.publication.DEFAULT_TERMS`), except those the policy's `[git] published_terms` names: only a published record's identifier (`CVE id`, `CVE`), in a site repository's policy, and only when the forge's compare of the pushed branch against `pr_base` (`gh api …/compare/<pr_base>...<fork owner>:<branch>`, its head the local branch's commit) lists every changed file under `[git] published_paths`; otherwise the normal scan applies. When the policy's upstream is the framework repository itself (`apache/magpie`), the framework's own skill, tool and file names (`FRAMEWORK_IDENTIFIERS`, such as `generate-cve-json`) are cut out before the scan; a CVE id and security-fix framing are still refused. |
 
 From a change to an open pull request, then, with each step confirmed:
 `git-worktree-add` (or `git-fetch` + `git-worktree-sync` to refresh one, or

@@ -65,6 +65,10 @@ unreferenced sibling left behind.
 - Run those cases against a throwaway copy with the pointers deleted (inside the repository, since `skill_md` is contained to it; delete it afterwards).
   The real skill must pass and the copy must fail every case that needs a file: a case that passes on both carries no signal.
   A spec that named the files once passed 6/6 with both pointers deleted.
+  So did two `setup-upgrade` cases whose files a golden rule already routes to: keep such a case as a regression case, and say in the suite README that it proves no pointer.
+- A case's expected set lists every file the situation legitimately opens, not only the new one: two `issue-sync` cases first failed because an open `pr merged` tracker also opens `release-manager-comments.md`.
+- A new or renamed heading moves the skill's `surface_hash` and tells every adopter their configuration went stale.
+  To move a block into a sibling under its own label, open it with a bold lead-in paragraph rather than a heading; never merge headings to save tokens.
 
 ---
 
