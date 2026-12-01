@@ -58,6 +58,8 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   Condition set and PATCH recipe: [`<project-config>/milestones.md`](../../../../<project-config>/milestones.md#closing-the-milestone).
   Concretely: after the per-tracker close lands, run
   `gh api 'repos/<tracker>/issues?milestone=<N>&state=open&per_page=1' --jq 'length'`
-  — if it returns `0` and the milestone is still `open`, PATCH `state=closed` on `repos/<tracker>/milestones/<N>`.
+  — if it returns `0` and the milestone is still `open`, close it with
+  `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync milestone-close <N>`
+  (without vetted-ops: PATCH `state=closed` on `repos/<tracker>/milestones/<N>`).
   Do not auto-close an empty milestone whose trackers were closed for other reasons than Step 15 (e.g. `duplicate` / `invalid`):
   the closure applies only when every tracker landed through the terminal advisory flow.

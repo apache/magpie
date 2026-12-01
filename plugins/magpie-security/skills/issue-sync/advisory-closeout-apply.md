@@ -25,7 +25,7 @@ Part of the Step 4 apply loop in [`apply-and-push.md`](apply-and-push.md), which
   ```
 
   This needs no extra call:
-  the apply already knows whether the milestone-close PATCH ran (it fired only after its open-sibling count came back `0`),
+  the apply already knows whether the `milestone-close` call ran (it fired only after its open-sibling count came back `0`),
   and `<ms-number>` / `<ms-title>` are the tracker's milestone from the [Step 1a](gather.md#1a-read-the-github-issue) fetch.
   When the close did not fire, or the tracker has no milestone, substitute an empty string.
 

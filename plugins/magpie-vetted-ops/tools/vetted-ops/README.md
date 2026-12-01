@@ -247,6 +247,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "cve-record-fetch", "cve-record-update",
                            "board-item", "board-items", "board-add-item", "board-set-status",
                            "board-archive-item",
+                           # Advisory close-out: close the announced tracker and, when
+                           # it was the last open one, its milestone.
+                           "issue-close", "milestone-close",
                            # Step 1b: upstream PRs that mention the tracker.
                            "repo-pr-search"]
 "security-cve-allocate" = ["issue-view", "issue-add-label", "comment-update",
