@@ -19,6 +19,7 @@
 
 import { atom, read, update } from 'claude-code';
 import { executeMagpieStatus } from './status-command.js';
+import registerSigningWaitToast from './signing-wait-toast.js';
 import {
   SANDBOX_BYPASS_TOAST,
   SKIP_PROMPT_NOTE,
@@ -686,6 +687,8 @@ export function register(on: any): void {
       return next(e);
     }
   });
+
+  registerSigningWaitToast($);
 }
 
 export default register;
