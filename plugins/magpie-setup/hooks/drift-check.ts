@@ -19,7 +19,7 @@
 
 import { atom, read, update } from 'claude-code';
 import { executeMagpieStatus } from './status-command.js';
-import registerSigningWaitToast from './signing-wait-toast.js';
+import { SIGNING_WAIT_TOAST, isSigningGitCommand } from './signing-wait-toast.js';
 import {
   SANDBOX_BYPASS_TOAST,
   SKIP_PROMPT_NOTE,
@@ -688,7 +688,19 @@ export function register(on: any): void {
     }
   });
 
-  registerSigningWaitToast(on);
+  // 4. Hook tool.call to show an advisory toast when git commit/tag signing may wait for hardware key touch/PIN
+  on('tool.call', async ($: any, e: any, next: (ev: any) => Promise<any>) => {
+    if (e && e.tool === 'Bash' && e.input && typeof e.input.command === 'string') {
+      if (isSigningGitCommand(e.input.command)) {
+        try {
+          $.ui.toast({ message: SIGNING_WAIT_TOAST, kind: 'info' });
+        } catch {
+          // Fail open: toast is strictly advisory.
+        }
+      }
+    }
+    return next(e);
+  });
 }
 
 export default register;
