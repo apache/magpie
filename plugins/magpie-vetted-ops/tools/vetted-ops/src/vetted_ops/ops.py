@@ -844,6 +844,20 @@ def _lane_jq(cfg: dict[str, str]) -> str:
     return "".join(parts)
 
 
+#: The GraphQL a board field write sends, one string each (CodeQL reads an
+#: implicitly joined literal inside an argv list as a missing comma).
+_SET_SINGLE_SELECT_QUERY = (
+    "query=mutation($project:ID!,$item:ID!,$field:ID!,$option:String!)"
+    "{updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,"
+    "fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}"
+)
+_CLEAR_FIELD_QUERY = (
+    "query=mutation($project:ID!,$item:ID!,$field:ID!)"
+    "{clearProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field})"
+    "{projectV2Item{id}}}"
+)
+
+
 def _set_lane_argv(cfg: dict[str, str], field: str, item_id: str, value: str) -> list[str]:
     """Set a lane field (Area or Product) to a configured option, by name."""
     options = cast("dict[str, str]", cfg[BOARD_LANE_FIELDS[field][1]])
@@ -860,9 +874,7 @@ def _set_lane_argv(cfg: dict[str, str], field: str, item_id: str, value: str) ->
         "-F",
         f"option={options[value]}",
         "-f",
-        "query=mutation($project:ID!,$item:ID!,$field:ID!,$option:String!)"
-        "{updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,"
-        "fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}",
+        _SET_SINGLE_SELECT_QUERY,
     ]
 
 
@@ -1863,9 +1875,7 @@ _register(
             "-F",
             f"field={_board_field_id(cfg, board_field)}",
             "-f",
-            "query=mutation($project:ID!,$item:ID!,$field:ID!)"
-            "{clearProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field})"
-            "{projectV2Item{id}}}",
+            _CLEAR_FIELD_QUERY,
         ],
     )
 )
