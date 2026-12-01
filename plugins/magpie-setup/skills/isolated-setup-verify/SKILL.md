@@ -16,9 +16,9 @@ when_to_use: >-
   have started working — that is the canary for a denial having
   silently become an allow.
 capability: capability:platform
-surface_hash: sha256:48f94e320677084d
+surface_hash: sha256:4a0aefab07a59e51
 license: Apache-2.0
-measured_tokens: 5290
+measured_tokens: 5293
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):

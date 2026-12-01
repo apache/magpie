@@ -687,3 +687,7 @@ reading this file; read the section for a check whose condition holds.
 
     A copy that differs from the framework's only in its prose is a note for
     `setup-isolated-setup-update`, not a failure here.
+
+## Additive Claude Code Mod Inspection
+
+When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls. On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/bin/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.
