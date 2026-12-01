@@ -1,6 +1,6 @@
 {
   "name": "magpie",
-  "version": "0.9.0.dev202611300938",
+  "version": "0.9.0.dev202612012257",
   "description": "Apache Magpie — agentic skills for maintaining open-source projects.",
   "skills": "./skills"
 }
