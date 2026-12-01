@@ -202,6 +202,18 @@ readonly OWNERS_DIR="$RUNTIME_DIR/owners"
 # the newer command the next time it raises the window.
 readonly CONTEXT_DIR="$RUNTIME_DIR/context"
 
+# The runtime directories are used only when none of them is a symlink or
+# owned by another user; otherwise the overlay steps aside and the command
+# runs without it.
+_runtime_dirs_usable() {
+    local d
+    for d in "$RUNTIME_DIR" "$OWNERS_DIR" "$CONTEXT_DIR"; do
+        [[ -L $d ]] && return 1
+        [[ -e $d && ! -O $d ]] && return 1
+    done
+    return 0
+}
+
 # The window is the one thing that must stay single across owners, so it
 # is leased rather than owned: an atomic directory create, which is the
 # one primitive both macOS and Linux have without flock(1).
@@ -266,7 +278,10 @@ pinentry_up() { pgrep -x 'pinentry.*' >/dev/null 2>&1; }
 # costs a click, a missing window a silent block. Unknown is not cached.
 touch_may_be_needed() {
     local cached="" uif sign auth verdict=on
-    if [[ -n "$(find "$TOUCH_POLICY_CACHE" -mmin -"$TOUCH_POLICY_TTL_MIN" 2>/dev/null)" ]]; then
+    # The cache is read only when it is not a symlink and the runtime
+    # directories are usable.
+    if [[ ! -L $TOUCH_POLICY_CACHE ]] && _runtime_dirs_usable &&
+       [[ -n "$(find "$TOUCH_POLICY_CACHE" -mmin -"$TOUCH_POLICY_TTL_MIN" 2>/dev/null)" ]]; then
         read -r cached <"$TOUCH_POLICY_CACHE" 2>/dev/null || cached=""
         [[ $cached == on ]] && return 0
         [[ $cached == off && -n "$(find "$TOUCH_POLICY_CACHE" -mmin -"$TOUCH_POLICY_OFF_TTL_MIN" 2>/dev/null)" ]] &&
@@ -278,8 +293,14 @@ touch_may_be_needed() {
     read -r sign auth <<<"$uif"
     [[ ${sign:-} =~ ^[0-9]+$ && ${auth:-} =~ ^[0-9]+$ ]] || return 0
     [[ $sign == 0 && $auth == 0 ]] && verdict=off
-    mkdir -p "$RUNTIME_DIR" 2>/dev/null &&
-        printf '%s\n' "$verdict" >"$TOUCH_POLICY_CACHE" 2>/dev/null
+    # Written to a temporary file created exclusively, then renamed over
+    # the cache name.
+    if mkdir -p "$RUNTIME_DIR" 2>/dev/null && _runtime_dirs_usable; then
+        local tmp="$RUNTIME_DIR/.touch-policy.$$"
+        (set -C; printf '%s\n' "$verdict" >"$tmp") 2>/dev/null &&
+            mv -f "$tmp" "$TOUCH_POLICY_CACHE" 2>/dev/null
+        rm -f "$tmp" 2>/dev/null
+    fi
     [[ $verdict == on ]]
 }
 
@@ -447,7 +468,10 @@ _owner_id() {
 # reader never sees half a line.
 _register() {
     local id=$1 owner=$2 watcher=$3 tmp="$OWNERS_DIR/.$1.$$"
-    printf '%s %s\n' "$owner" "$watcher" >"$tmp" 2>/dev/null &&
+    _runtime_dirs_usable || return 1
+    # The temporary file is created exclusively (noclobber), and mv then
+    # replaces the registration name itself.
+    (set -C; printf '%s %s\n' "$owner" "$watcher" >"$tmp") 2>/dev/null &&
         mv -f "$tmp" "$OWNERS_DIR/$id" 2>/dev/null
 }
 
@@ -512,11 +536,16 @@ _scrub() {
 _write_context() {
     local id=$1 cwd=$2 command=$3 tmp
     mkdir -p "$CONTEXT_DIR" 2>/dev/null || return 0
+    _runtime_dirs_usable || return 0
     tmp="$CONTEXT_DIR/.$id.$$"
-    {
-        printf '%s\n' "$(_flatten "$cwd")"
-        printf '%s\n' "$(_scrub "$(_flatten "$command")")"
-    } >"$tmp" 2>/dev/null &&
+    # Created exclusively (noclobber), as in _register.
+    (
+        set -C
+        {
+            printf '%s\n' "$(_flatten "$cwd")"
+            printf '%s\n' "$(_scrub "$(_flatten "$command")")"
+        } >"$tmp"
+    ) 2>/dev/null &&
         mv -f "$tmp" "$CONTEXT_DIR/$id" 2>/dev/null
     return 0
 }
@@ -530,6 +559,7 @@ _forget_context() {
 # a crashed session from a ten-minute stuck overlay into nothing at all.
 _sweep_owners() {
     local reg id
+    _runtime_dirs_usable || return 0
     for reg in "$OWNERS_DIR"/*; do
         [[ -e $reg ]] || continue
         id=${reg##*/}
@@ -551,6 +581,7 @@ _sweep_owners() {
 # left by a holder that is no longer around.
 _cleanup_if_idle() {
     local reg
+    _runtime_dirs_usable || return 0
     for reg in "$OWNERS_DIR"/*; do
         [[ -e $reg ]] && return 0
     done
@@ -570,7 +601,7 @@ _cleanup_if_idle() {
 # watcher that died can be told from one in use, and reclaimed.
 _lease_acquire() {
     if mkdir "$WINDOW_LOCK" 2>/dev/null; then
-        printf '%s\n' "$$" >"$WINDOW_LOCK/holder" 2>/dev/null
+        (set -C; printf '%s\n' "$$" >"$WINDOW_LOCK/holder") 2>/dev/null
         return 0
     fi
     local holder
@@ -578,7 +609,7 @@ _lease_acquire() {
     if [[ -z $holder ]] || ! kill -0 "$holder" 2>/dev/null; then
         rm -rf "$WINDOW_LOCK" 2>/dev/null
         if mkdir "$WINDOW_LOCK" 2>/dev/null; then
-            printf '%s\n' "$$" >"$WINDOW_LOCK/holder" 2>/dev/null
+            (set -C; printf '%s\n' "$$" >"$WINDOW_LOCK/holder") 2>/dev/null
             return 0
         fi
     fi
@@ -595,6 +626,7 @@ _lease_release() {
 }
 
 arm() {
+    _runtime_dirs_usable || return 0
     if [[ -z ${MAGPIE_GPG_TOUCH_DRY_RUN:-} ]]; then
         _gui_available || return 0
     fi
@@ -650,7 +682,8 @@ arm() {
     local log=/dev/null
     if _debugging; then
         log="$RUNTIME_DIR/watcher.log"
-        : >"$log"
+        rm -f "$log" 2>/dev/null
+        (set -C; : >"$log") 2>/dev/null || log=/dev/null
     fi
     _set_session_launcher
     # The watcher is told whose it is. A hook exits the moment it has
@@ -677,6 +710,7 @@ disarm() {
         payload="$(cat)"
         session="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)"
     fi
+    _runtime_dirs_usable || return 0
 
     local id
     id="$(_owner_id "$session")"
@@ -795,6 +829,8 @@ wrap() {
         _gui_available || exec "$real" "$@"
     fi
     mkdir -p "$OWNERS_DIR" 2>/dev/null || exec "$real" "$@"
+    # Runtime directories that are not usable: sign without the overlay.
+    _runtime_dirs_usable || exec "$real" "$@"
     _sweep_owners
 
     # This wrapper is its own signing context and gets its own watcher,
@@ -807,7 +843,8 @@ wrap() {
     local own log=/dev/null id="p-$$"
     if _debugging; then
         log="$RUNTIME_DIR/watcher.log"
-        : >"$log"
+        rm -f "$log" 2>/dev/null
+        (set -C; : >"$log") 2>/dev/null || log=/dev/null
     fi
     _set_session_launcher
     # What the window will name. `$PWD` is the right directory here and
@@ -842,7 +879,7 @@ wrap() {
         # A new foreground shell publishes its own pid; exec preserves it.
         # The wrapper remains the lifetime owner and keeps stdin attached.
         # Publication failure must never prevent the signer from running.
-        "$BASH" -c 'printf "%s\n" "$$" 2>/dev/null >"$1" || :; shift; exec "$@"' \
+        "$BASH" -c 'set -C; printf "%s\n" "$$" 2>/dev/null >"$1" || :; set +C; shift; exec "$@"' \
             _ "$CONTEXT_DIR/$id.signer" "$real" "$@" || status=$?
     else
         "$real" "$@" || status=$?
@@ -946,7 +983,7 @@ show_overlay() {
         if (( status == 0 )); then
             # Published before the lease is let go, and in one rename, so a
             # watcher that takes the lease next already sees the dismissal.
-            printf '%s\n' "$overlay_signers" >"$DISMISSED_MARKER.$$" 2>/dev/null &&
+            (set -C; printf '%s\n' "$overlay_signers" >"$DISMISSED_MARKER.$$") 2>/dev/null &&
                 mv -f "$DISMISSED_MARKER.$$" "$DISMISSED_MARKER" 2>/dev/null
             _lease_release
         else
@@ -1088,7 +1125,9 @@ _gi_python() {
     local py
     for py in python3 /usr/bin/python3; do
         command -v "$py" >/dev/null 2>&1 || continue
-        if "$py" -c 'import gi' >/dev/null 2>&1; then
+        # Isolated (-I) from /, so the probe's result does not depend on
+        # the working directory.
+        if (cd / && "$py" -I -c 'import gi') >/dev/null 2>&1; then
             printf '%s\n' "$py"
             return 0
         fi
@@ -1123,10 +1162,12 @@ _tk_python() {
               /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
         real="$(readlink -f "$(command -v "$py" 2>/dev/null)" 2>/dev/null)" || continue
         [[ -n $real ]] || continue
-        if "$real" -c 'import sys, tkinter
+        # Isolated (-I) from /, so the probe's result does not depend on
+        # the working directory.
+        if (cd / && "$real" -I -c 'import sys, tkinter
 t = tkinter.Tk(); t.withdraw()
 ok = tuple(int(p) for p in t.tk.call("info", "patchlevel").split(".")[:2]) >= (8, 6)
-t.destroy(); sys.exit(0 if ok else 1)' >/dev/null 2>&1; then
+t.destroy(); sys.exit(0 if ok else 1)') >/dev/null 2>&1; then
             printf '%s\n' "$real"
             return 0
         fi
@@ -1146,6 +1187,9 @@ _overlay() {
     # display, say — are the one thing a log is for.
     if _debugging; then
         out="$RUNTIME_DIR/watcher.log"
+        # A log that is a symlink, or runtime directories that are not
+        # usable: the window logs nowhere.
+        { [[ -L $out ]] || ! _runtime_dirs_usable; } && out=/dev/null
         # The environment the window is drawn from — a hook's, not the
         # terminal's — is usually the whole question. A safe subset only:
         # no tokens or keys land in a world-readable log.
@@ -1162,10 +1206,10 @@ _overlay() {
     # must not read as a dismissal to the watcher.
     if [[ $PLATFORM == Darwin ]]; then
         py="$(_tk_python)" || return "$OVERLAY_UNANSWERED"
-        exec "$py" "$OVERLAY_WINDOW_MACOS" >>"$out" 2>&1
+        exec "$py" -I "$OVERLAY_WINDOW_MACOS" >>"$out" 2>&1
     fi
     if py="$(_gi_python)"; then
-        exec "$py" "$OVERLAY_WINDOW" >>"$out" 2>&1
+        exec "$py" -I "$OVERLAY_WINDOW" >>"$out" 2>&1
     fi
     local body="$BODY"
     if [[ -n ${MAGPIE_GPG_TOUCH_COMMAND:-} ]]; then
