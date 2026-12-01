@@ -278,7 +278,10 @@ pinentry_up() { pgrep -x 'pinentry.*' >/dev/null 2>&1; }
 # costs a click, a missing window a silent block. Unknown is not cached.
 touch_may_be_needed() {
     local cached="" uif sign auth verdict=on
-    if [[ -n "$(find "$TOUCH_POLICY_CACHE" -mmin -"$TOUCH_POLICY_TTL_MIN" 2>/dev/null)" ]]; then
+    # The cache is read only when it is not a symlink and the runtime
+    # directories are usable.
+    if [[ ! -L $TOUCH_POLICY_CACHE ]] && _runtime_dirs_usable &&
+       [[ -n "$(find "$TOUCH_POLICY_CACHE" -mmin -"$TOUCH_POLICY_TTL_MIN" 2>/dev/null)" ]]; then
         read -r cached <"$TOUCH_POLICY_CACHE" 2>/dev/null || cached=""
         [[ $cached == on ]] && return 0
         [[ $cached == off && -n "$(find "$TOUCH_POLICY_CACHE" -mmin -"$TOUCH_POLICY_OFF_TTL_MIN" 2>/dev/null)" ]] &&
@@ -290,8 +293,14 @@ touch_may_be_needed() {
     read -r sign auth <<<"$uif"
     [[ ${sign:-} =~ ^[0-9]+$ && ${auth:-} =~ ^[0-9]+$ ]] || return 0
     [[ $sign == 0 && $auth == 0 ]] && verdict=off
-    mkdir -p "$RUNTIME_DIR" 2>/dev/null &&
-        printf '%s\n' "$verdict" >"$TOUCH_POLICY_CACHE" 2>/dev/null
+    # Written to a temporary file created exclusively, then renamed over
+    # the cache name.
+    if mkdir -p "$RUNTIME_DIR" 2>/dev/null && _runtime_dirs_usable; then
+        local tmp="$RUNTIME_DIR/.touch-policy.$$"
+        (set -C; printf '%s\n' "$verdict" >"$tmp") 2>/dev/null &&
+            mv -f "$tmp" "$TOUCH_POLICY_CACHE" 2>/dev/null
+        rm -f "$tmp" 2>/dev/null
+    fi
     [[ $verdict == on ]]
 }
 
@@ -974,7 +983,7 @@ show_overlay() {
         if (( status == 0 )); then
             # Published before the lease is let go, and in one rename, so a
             # watcher that takes the lease next already sees the dismissal.
-            printf '%s\n' "$overlay_signers" >"$DISMISSED_MARKER.$$" 2>/dev/null &&
+            (set -C; printf '%s\n' "$overlay_signers" >"$DISMISSED_MARKER.$$") 2>/dev/null &&
                 mv -f "$DISMISSED_MARKER.$$" "$DISMISSED_MARKER" 2>/dev/null
             _lease_release
         else
@@ -1178,6 +1187,9 @@ _overlay() {
     # display, say — are the one thing a log is for.
     if _debugging; then
         out="$RUNTIME_DIR/watcher.log"
+        # A log that is a symlink, or runtime directories that are not
+        # usable: the window logs nowhere.
+        { [[ -L $out ]] || ! _runtime_dirs_usable; } && out=/dev/null
         # The environment the window is drawn from — a hook's, not the
         # terminal's — is usually the whole question. A safe subset only:
         # no tokens or keys land in a world-readable log.

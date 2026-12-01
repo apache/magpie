@@ -2747,3 +2747,39 @@ def test_a_symlinked_runtime_directory_is_not_used(tmp_path: Path, linked: str) 
     assert wrapped.returncode == 0, wrapped.stderr
     assert wrapped.stdout.strip() == "signed"
     assert _files_under(elsewhere) == []
+
+
+def test_a_symlinked_touch_policy_cache_is_not_read(tmp_path: Path) -> None:
+    runtime = tmp_path / "run" / "magpie-gpg-touch"
+    runtime.mkdir(parents=True)
+    target = tmp_path / "target"
+    target.write_text("off\n")
+    (runtime / "touch-policy").symlink_to(target)
+    assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:3"))) == "arm"
+    assert target.read_text() == "off\n"
+
+
+def test_the_touch_policy_cache_is_written_through_a_temporary_file(
+    tmp_path: Path,
+) -> None:
+    """An existing link at the cache name is replaced, not written through."""
+    runtime = tmp_path / "run" / "magpie-gpg-touch"
+    runtime.mkdir(parents=True)
+    target = tmp_path / "target"
+    target.write_text("keep\n")
+    cache = runtime / "touch-policy"
+    cache.symlink_to(target)
+    assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:0"))) == ""
+    assert target.read_text() == "keep\n"
+    assert not cache.is_symlink()
+    assert cache.read_text().strip() == "off"
+    assert [p.name for p in runtime.iterdir() if p.name.startswith(".touch-policy.")] == []
+
+
+def test_the_dismissal_marker_and_the_window_log_are_not_written_through_a_link() -> None:
+    """The dismissal marker's temporary file is created with noclobber, and
+    the window logs to /dev/null when its log is a symlink."""
+    text = SCRIPT.read_text()
+    assert """(set -C; printf '%s\\n' "$overlay_signers" >"$DISMISSED_MARKER.$$")""" in text
+    overlay = text.split("\n_overlay() {", 1)[1].split("\n}\n", 1)[0]
+    assert "{ [[ -L $out ]] || ! _runtime_dirs_usable; } && out=/dev/null" in overlay
