@@ -535,6 +535,23 @@ class TestDirtyMarker:
         assert _git_segment(_run(repo, home, tmp_path)) == "main?"
         assert not marker.exists()
 
+    @pytest.mark.parametrize(
+        "key", ["include.path", "includeIf.gitdir:/.path"]
+    )
+    def test_a_repository_config_with_an_include_directive_skips_the_dirty_check(
+        self, tmp_path: Path, home: Path, key: str
+    ) -> None:
+        """Only an include directive in the local config: `?`, and no git status."""
+        repo = _tracked_repo(tmp_path / "repo")
+        marker = tmp_path / "ran"
+        cmd = _marker_command(tmp_path, marker)
+        included = tmp_path / "included.gitconfig"
+        included.write_text(f"[core]\n\tfsmonitor = {cmd}\n")
+        (repo / "f.txt").write_text("y\n")
+        _git(repo, "config", "--local", key, str(included))
+        assert _git_segment(_run(repo, home, tmp_path)) == "main?"
+        assert not marker.exists()
+
     def test_git_status_runs_with_fsmonitor_off_and_no_hooks_path(
         self, tmp_path: Path, home: Path
     ) -> None:

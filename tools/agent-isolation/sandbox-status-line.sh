@@ -261,12 +261,15 @@ if git_dir=$(git -C "$cwd" rev-parse --git-dir 2>/dev/null); then
 
     # When the repository's own (local or worktree) config sets
     # core.fsmonitor, core.hooksPath or a filter command, the dirty check
-    # is skipped and shown as "?"; reading config runs nothing. Otherwise
-    # `git status` runs with the fsmonitor off and no hooks directory.
+    # is skipped and shown as "?"; reading config runs nothing. Any include
+    # directive in that config also skips it: a file-scoped `git config`
+    # does not follow includes unless asked to, while `git status` does.
+    # Otherwise `git status` runs with the fsmonitor off and no hooks
+    # directory.
     dirty=""
-    command_keys='^(core\.fsmonitor|core\.hookspath|filter\..*\.(clean|smudge|process))$'
-    if git -C "$cwd" config --local --get-regexp "$command_keys" >/dev/null 2>&1 ||
-       git -C "$cwd" config --worktree --get-regexp "$command_keys" >/dev/null 2>&1; then
+    command_keys='^(core\.fsmonitor|core\.hookspath|filter\..*\.(clean|smudge|process)|include\..*|includeif\..*)$'
+    if git -C "$cwd" config --local --includes --get-regexp "$command_keys" >/dev/null 2>&1 ||
+       git -C "$cwd" config --worktree --includes --get-regexp "$command_keys" >/dev/null 2>&1; then
         dirty="?"
     elif [ -n "$(git -C "$cwd" -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain --no-renames -uno 2>/dev/null)" ]; then
         dirty="*"
