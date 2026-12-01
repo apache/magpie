@@ -41,6 +41,20 @@ class VerifyError(ValueError):
     """The input cannot be classified: reported as `{"ok": false, "error": ...}` with exit code 2."""
 
 
+def parse_project_stage(config: dict[str, Any]) -> str | None:
+    """Return the configured project lifecycle stage, normalised and validated."""
+    raw = config.get("project_stage")
+    stage = str(raw if raw is not None else "").strip().lower()
+    if stage in ("", "<project-stage>"):
+        return None
+    if stage not in PROJECT_STAGES:
+        raise VerifyError(
+            f"project_stage is {raw!r}: release-management-config.md takes "
+            f"{' or '.join(PROJECT_STAGES)} (the ASF organization's project_stage_vocab)"
+        )
+    return stage
+
+
 def q(value: str) -> str:
     """Shell-quote a value unless it is plainly safe."""
     return value if _SAFE.fullmatch(value) else shlex.quote(value)
@@ -88,16 +102,7 @@ class VerifyRc:
         which of its values applies to *this* project is an adopter fact, so it has to be
         declared here rather than guessed from an artefact. `None` when unset.
         """
-        raw = self.config.get("project_stage")
-        stage = str(raw if raw is not None else "").strip().lower()
-        if stage in ("", "<project-stage>"):
-            return None
-        if stage not in PROJECT_STAGES:
-            raise VerifyError(
-                f"project_stage is {raw!r}: release-management-config.md takes "
-                f"{' or '.join(PROJECT_STAGES)} (the ASF organization's project_stage_vocab)"
-            )
-        return stage
+        return parse_project_stage(self.config)
 
     @property
     def is_podling(self) -> bool:
