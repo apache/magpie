@@ -1846,9 +1846,8 @@ the restore has to write the protected files, so it fails and the commit aborts.
 
 ### Notes
 
-A clone made from a local path has that path as its `origin`.
-Tools that identify the repository from its remotes, the push and the public-surface guard
-among them, then see an unknown repository, so set the remotes before the first commit.
+A clone made from a local path has that path as its `origin`, so a plain `git push` would
+go back to the local checkout instead of your fork.
 
 ---
 
