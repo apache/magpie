@@ -24,6 +24,7 @@
     - [The other pr-management reads](#the-other-pr-management-reads)
     - [The pr-management-stats reads](#the-pr-management-stats-reads)
   - [Tracker procedures: rollup and body-field writes](#tracker-procedures-rollup-and-body-field-writes)
+  - [Report pages on the tracker's wiki](#report-pages-on-the-trackers-wiki)
   - [Batches of private-tracker writes](#batches-of-private-tracker-writes)
   - [Tracker backends](#tracker-backends)
   - [Git operations the sandbox blocks](#git-operations-the-sandbox-blocks)
@@ -156,7 +157,7 @@ scripts over one catalogue:
 | Entry point | Can write? | Intended permission |
 |---|---|---|
 | `vetted-op-read` | never — refused before policy is consulted | `allow` |
-| `vetted-op-tracker` | only the [tracker procedures](#tracker-procedures-rollup-and-body-field-writes) — everything else refused before policy is consulted | `ask`, and excluded from the sandbox |
+| `vetted-op-tracker` | only the [tracker procedures](#tracker-procedures-rollup-and-body-field-writes), `tracker-publish` and [`wiki-page-put`](#report-pages-on-the-trackers-wiki) — everything else refused before policy is consulted | `ask`, and excluded from the sandbox |
 | `vetted-op-git` | only the [git operations](#git-operations-the-sandbox-blocks), plus `git-pr-create` (the one `gh` call there) | `ask`, and excluded from the sandbox |
 | `vetted-op` | yes, subject to policy | `ask` (or unlisted) |
 
@@ -362,7 +363,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Step B: the fix-already-public / fixed-since-the-scan check.
                            "repo-pr-search", "pr-view", "pr-diff", "compare",
                            # Step F: a finding's candidate patches, on its new tracker.
-                           "issue-comment"]
+                           "issue-comment",
+                           # Step D/F, with `report_store.backend: github-wiki`: the
+                           # report page on the tracker's wiki.
+                           "wiki-page-put", "wiki-page-get", "wiki-page-list"]
 "security-issue-import-from-md" = ["issue-create-labeled", "rollup-append"]
 "security-issue-import-from-pr" = ["pr-view-with-body", "issue-create-labeled", "rollup-append"]
 
@@ -1016,6 +1020,69 @@ The parsing and composing code is vendored byte-for-byte from the two tools
 copy of its own directory and cannot import them; a test fails if a copy drifts
 from its source.
 
+## Report pages on the tracker's wiki
+
+The `github-wiki` backend of the [report-store contract](../report-store/README.md):
+a report is the file `reports/report-<name>.md` in the wiki of the policy's tracker repository,
+so it has exactly the tracker's access.
+GitHub addresses a wiki page by file name, ignoring folders, so the page is `report-<name>`:
+the prefix keeps a report from clashing with any other page, and get and list ignore files without it.
+GitHub has no API for wiki pages; the wiki is a git repository beside the tracker,
+so these operations clone it, and the write commits and pushes.
+
+| Operation | Kind | Parameters | Prints |
+|---|---|---|---|
+| `wiki-page-put` | write | `name title body` | `{"url", "revision"}`: the page URL and the pushed commit. An unchanged page is not committed. |
+| `wiki-page-get` | read | `name` | The page. |
+| `wiki-page-list` | read | — | `{"reports": [{"name", "url"}]}`. |
+
+```bash
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-import-from-scan wiki-page-put scan-2026-11 <workspace>/title.txt <workspace>/report.md
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan wiki-page-get scan-2026-11
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan wiki-page-list
+```
+
+- `name` is a slug, `[a-z0-9-]{1,80}`: no `/`, no `..`, no uppercase.
+  `title` is a workspace file holding one line, read like any title file; it becomes the page's first heading, `# <title>`, above the body.
+  `body` is a body file. Both are deleted after a successful write, as for every write.
+- **A page write proves the store private before anything is cloned.** `wiki-page-put` first reads
+  `gh api --hostname github.com repos/<tracker> --jq '{private: .private, has_wiki: .has_wiki}'` and refuses unless both are true.
+  The runner admits no other gh argv, and runs this one with every `GH_*` and `GITHUB_*` variable dropped
+  but `GH_TOKEN` and `GITHUB_TOKEN`, no proxy variable (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, either case),
+  no `XDG_CONFIG_HOME` and the account's own `HOME`, so `GH_HOST`, `GH_REPO`, an enterprise token or a
+  config directory cannot aim the check anywhere but github.com.
+  Only the write path runs it: `wiki-page-get` and `wiki-page-list` run no `gh` at all (a read runner refuses
+  the call), since a read of the tracker's own wiki puts nothing anywhere; everything else stays pinned for them.
+- **The remote is not addressable.** It is `git@github.com:<tracker>.wiki.git`, or
+  `https://github.com/<tracker>.wiki.git` when the operator's `[git] transport` is `https`
+  (read as [`vetted-op-git`](#git-operations-the-sandbox-blocks) reads it), built from the policy's tracker;
+  no parameter reaches a URL, and the runner refuses a clone or push naming any other remote, the other transport's included.
+- **A closed set of git commands.** Every command goes through `WikiRunner` ([`wiki.py`](src/vetted_ops/wiki.py)),
+  the counterpart of the procedures' runner: `git clone --depth 1` into a fresh owner-only temporary directory,
+  `rev-parse` there, `add -- reports/report-<name>.md`, `commit --no-verify -m "Update report <name>"`,
+  `push --no-verify -- <wiki> HEAD:refs/heads/<default branch>`, and `git -C / config --get` for the few
+  user settings below. Anything else is refused, and so are add, commit and push from a read operation.
+  The temporary clone is removed when the operation ends.
+- **No configuration file steers git.** Every git command runs with `GIT_CONFIG_NOSYSTEM=1`,
+  `GIT_CONFIG_GLOBAL=/dev/null` and every other `GIT_*` variable dropped, hooks off (`core.hooksPath=/dev/null`),
+  no file-system monitor, symlinks checked out as plain files, and only the chosen transport
+  (`GIT_ALLOW_PROTOCOL` and `protocol.<transport>.allow`; every other protocol off),
+  so no `url.*.insteadOf`, include or global hook applies.
+  The values that must stay the user's are read from the user's own configuration first and pinned on the command line:
+  on the clone and the push, `core.sshCommand` for `ssh`, or for `https` the user's `credential.helper`
+  (and `credential.https://github.com.helper`), as `vetted-op-git` leaves the user's own global helper in effect;
+  no helper is pinned on `ssh`, nor on any command that does not reach the network.
+  On the commit, `user.name`, `user.email`, `commit.gpgSign` and the
+  signing settings, so a signed commit is still signed with the user's key.
+- `wiki-page-put` runs on **`vetted-op-tracker`**, outside the sandbox, because the push needs the user's credentials;
+  it stays in `ask`. It is not a batch operation: one report is one confirmed write.
+  The reads run on `vetted-op-read` and keep the caller's proxy variables for their git, so over `https` they work
+  inside a sandbox whose network goes through a proxy; an `ssh` clone has no egress there (exit `4`).
+- GitHub creates a wiki's repository with its first page: create one page in the web interface once.
+  On a non-GitHub tracker all three refuse by name.
+- `--dry-run` runs the store check (put only) and the clone, and prints the add, commit and push instead of running them.
+  Refusals exit `3`, a failed command `4`.
+
 ## Batches of private-tracker writes
 
 A bulk run (an import of a dozen reports, a bulk sync) makes dozens of tracker writes, and each vetted call is one permission prompt.
@@ -1158,7 +1225,7 @@ Eleven operations exist for it:
 | `tracker-pending` | read | — | `local-files` only: uncommitted changes and unpushed commits. |
 | `tracker-publish` | write | `message` | `local-files` only: commit the tracker folder and push. Runs on `vetted-op-tracker`, outside the sandbox, because the push needs credentials. |
 
-`tracker-publish` is the one non-procedure operation `vetted-op-tracker` admits.
+`tracker-publish` and [`wiki-page-put`](#report-pages-on-the-trackers-wiki) are the non-procedure operations `vetted-op-tracker` admits.
 On `github` every `tracker-*` operation refuses, and on `jira` `tracker-pending`
 and `tracker-publish` do: those writes are visible as soon as they return.
 On a non-GitHub tracker the `number` parameter of a tracker operation takes the

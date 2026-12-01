@@ -117,6 +117,7 @@ SAMPLE = {
     "area": "Sandbox",
     "product": "Apache Foo",
     "board_field": "area",
+    "name": "scan-2026-11",
 }
 
 

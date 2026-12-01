@@ -392,6 +392,7 @@ TOOL_CAPABILITIES = {
     "contract:cve-authority",
     "contract:report-relay",
     "contract:scan-format",
+    "contract:report-store",
     "contract:project-metadata",
     "contract:release-staging",
     "contract:security-cross-ref",

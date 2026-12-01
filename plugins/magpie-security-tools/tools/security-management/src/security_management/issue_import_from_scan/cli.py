@@ -27,7 +27,13 @@ from pathlib import Path
 from typing import Any
 
 from security_management.cli import emit, read_json, read_object, refuse
-from security_management.issue_import_from_scan import archive, claude_security, oss_scanner, scan
+from security_management.issue_import_from_scan import (
+    archive,
+    claude_security,
+    oss_scanner,
+    report_store,
+    scan,
+)
 
 FAMILY = "issue-import-from-scan"
 
@@ -99,6 +105,14 @@ def add_parsers(sub: Any) -> None:
         "--buckets", required=True, help="JSON: {finding id: {bucket, grounding}} (per scan: {scan: {...}})"
     )
     r.add_argument("--title", default="Scan triage report")
+
+    t = commands.add_parser(
+        "report-store", help="Step D: the configured report store, and whether this report may go there"
+    )
+    t.add_argument("--config", help="JSON: project.md's report_store block (omit when the key is unset)")
+    t.add_argument("--source", required=True, choices=report_store.SOURCES, help="the scan source's class")
+    t.add_argument("--title", help="the report title (gist store: its description)")
+    t.add_argument("--report", help="the report file (gist store: the file to publish)")
 
     d = commands.add_parser("parse-decision", help="Step E: the operator's reply as an action plan")
     d.add_argument("--input", required=True, help="JSON: reply, findings[] of {n, bucket}")
@@ -180,6 +194,12 @@ def dispatch(args: argparse.Namespace) -> int:
         emit(scan.bucket_action(args.bucket))
     elif command == "render-report":
         emit(scan.render_report(_scans(read_json(args.findings), read_json(args.buckets)), args.title))
+    elif command == "report-store":
+        block = read_json(args.config) if args.config else None
+        try:
+            emit(report_store.decide(block, args.source, title=args.title, report=args.report))
+        except report_store.ReportStoreError as exc:
+            return refuse(str(exc))
     elif command == "parse-decision":
         data = read_object(args.input)
         emit(scan.parse_decision(str(data.get("reply") or ""), data.get("findings") or []))

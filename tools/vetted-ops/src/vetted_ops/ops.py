@@ -38,11 +38,14 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from . import cve_tool, procedures
 from .procedures import Plan
 from .safe_read import TamperedPath, read_regular_file, symlink_free
+
+if TYPE_CHECKING:  # wiki imports this module; a type-only import makes no cycle
+    from .wiki import WikiPlan
 
 # --------------------------------------------------------------------------
 # Parameter types
@@ -195,6 +198,15 @@ def repo_path(value: str) -> str:
 
 def login(value: str) -> str:
     return _check(_LOGIN, value, "login")
+
+
+#: A report-store name (tools/report-store/README.md): a plain slug under the
+#: store's fixed `reports/` prefix, so it never names a path, a flag or a URL.
+REPORT_NAME = re.compile(r"^[a-z0-9-]{1,80}$")
+
+
+def report_name(value: str) -> str:
+    return _check(REPORT_NAME, value, "report name (a slug of [a-z0-9-], 1 to 80 characters)")
 
 
 def team(value: str) -> str:
@@ -724,12 +736,14 @@ class Op:
     #: Parameter names, in positional order.
     params: tuple[str, ...]
     #: Builds the argv or request descriptor. Receives resolved config plus validated parameters.
-    build: Callable[..., list[str] | dict[str, object] | Plan]
+    build: Callable[..., list[str] | dict[str, object] | Plan | WikiPlan]
     #: Execution backend. "gh" returns an argv list; "http-read" returns a request
     #: descriptor dict; "procedure" returns a :class:`~vetted_ops.procedures.Plan`
     #: the dispatcher executes through the restricted tracker-only runner;
     #: "tracker-cli" exists only on a non-GitHub security tracker, where the
-    #: dispatcher translates it (tracker_backends.py) — on GitHub its builder refuses.
+    #: dispatcher translates it (tracker_backends.py) — on GitHub its builder refuses;
+    #: "wiki" returns a :class:`~vetted_ops.wiki.WikiPlan` run through the
+    #: wiki-only runner (report pages on the tracker's wiki, ops_report_store.py).
     backend: str = "gh"
     #: True when the operation changes state visible outside the machine.
     writes: bool = False

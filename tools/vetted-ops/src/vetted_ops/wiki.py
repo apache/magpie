@@ -1,0 +1,612 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+"""
+The ``wiki`` backend: report pages on the tracker's GitHub wiki.
+
+The GitHub-wiki implementation of the report-store contract
+(``tools/report-store/README.md``): a report lives at ``reports/report-<name>.md``
+(the page ``report-<name>``: GitHub addresses wiki pages by file name, so the
+prefix keeps reports apart from every other page) in
+the wiki of the policy's tracker repository, so it has exactly the tracker's
+access. GitHub has no API for wiki pages; a wiki is a git repository beside the
+tracker (``<tracker>.wiki.git``), so the operations clone it, and the page write
+commits and pushes.
+
+Every command goes through :class:`WikiRunner`, the wiki's counterpart of
+``procedures.Runner``, which checks each argv before it runs:
+
+- the program is ``git``, or the one ``gh api --hostname github.com
+  repos/<tracker> --jq …`` read that proves the store private: the tracker
+  repository is private and its wiki is enabled, checked before a page write
+  clones anything. It runs with no ``GH_*`` / ``GITHUB_*`` variable but the two
+  tokens, no proxy variable and the account's ``HOME`` (:func:`gh_env`), so
+  nothing in the caller's environment can aim it at another host. Only the
+  write path runs it: a read of the tracker's own wiki puts nothing anywhere,
+  runs no ``gh``, and keeps the caller's proxy variables for its git, so it
+  works inside a proxied sandbox;
+- the remote is ``git@github.com:<tracker>.wiki.git``, or
+  ``https://github.com/<tracker>.wiki.git`` when the operator's ``[git]
+  transport`` is ``https`` (read as ``vetted-op-git`` reads it), built here from
+  the policy's tracker; no parameter reaches a URL, and a clone or push naming
+  any other remote, the other transport's included, is refused;
+- the git subcommands are a closed list (clone, add, commit, push, and the
+  ``rev-parse`` and ``config --get`` reads they need), each in a fixed shape,
+  inside the runner's own fresh, owner-only temporary directory;
+- add, commit and push are writes: refused on a read operation, printed instead
+  of run in a dry run.
+
+**Configuration.** The clone, the push and every command in the clone run with
+``GIT_CONFIG_NOSYSTEM=1`` and ``GIT_CONFIG_GLOBAL=/dev/null``, every other
+``GIT_*`` variable dropped, hooks off (``core.hooksPath=/dev/null``), no
+file-system monitor, symlinks checked out as plain files, and only the chosen
+transport (``GIT_ALLOW_PROTOCOL`` and ``protocol.<transport>.allow``). No
+``url.*.insteadOf``, include or hook from any configuration file applies. The
+few values that must stay the user's own are read from the user's
+configuration first (``git -C / config --get``, the account's ``HOME``) and
+pinned on the command line: on the clone and push, ``core.sshCommand`` for ssh,
+or for https the user's ``credential.helper`` (and its ``github.com``-scoped
+form), which ``vetted-op-git`` likewise takes from the user's global
+configuration — so no helper runs on ssh, and on https only the user's own;
+on the commit, the identity and signing settings (``user.name``,
+``user.email``, ``commit.gpgSign``, ``git_ops.SIGNING_KEYS``) on the commit, so
+a signed commit is still signed with the user's key.
+"""
+
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TextIO
+
+from .config import Config, ConfigError
+from .git_ops import SIGNING_KEYS, operator_git_table
+from .home import account_home
+from .ops import REPORT_NAME as NAME
+from .procedures import CommandFailed, ProcedureRefused, RunnerRefused
+
+#: The fixed folder every report lives in, inside the wiki.
+PREFIX = "reports"
+#: The only commit message a page write makes.
+COMMIT_MESSAGE = "Update report {name}"
+HOST = "github.com"
+#: A branch name the wiki's HEAD may resolve to.
+_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$")
+#: The fields the store check reads from ``gh api repos/<tracker>``.
+_REPO_JQ = "{private: .private, has_wiki: .has_wiki}"
+
+#: Every report page's file name starts with this. GitHub addresses wiki pages by
+#: file name, whatever folder they are in, so the prefix keeps a report from
+#: taking the name of a page outside the store.
+PAGE_PREFIX = "report-"
+#: The transports the operator's ``[git] transport`` may pick (as in `git_ops`).
+TRANSPORTS = ("ssh", "https")
+
+#: Pinned on every git call, with the value given, beside ``protocol.<transport>.allow=always``.
+BASE_PINS = (
+    "core.hooksPath=/dev/null",
+    "core.fsmonitor=false",
+    "core.symlinks=false",
+    "gc.auto=0",
+    "maintenance.auto=false",
+    "protocol.allow=never",
+)
+#: Read from the user's own configuration and pinned on the clone and the push:
+#: the SSH command for ssh, the credential helper for https (the global
+#: configuration that would otherwise supply it is not read).
+TRANSPORT_KEYS = {
+    "ssh": ("core.sshCommand",),
+    "https": ("credential.helper", f"credential.https://{HOST}.helper"),
+}
+#: Read from the user's own configuration and pinned on the commit.
+COMMIT_KEYS = ("user.name", "user.email", "commit.gpgSign", *SIGNING_KEYS)
+#: Every key ``git config --get`` may read.
+USER_KEYS = (*TRANSPORT_KEYS["ssh"], *TRANSPORT_KEYS["https"], *COMMIT_KEYS)
+#: Removed from the store check's environment, beside every ``GH_*`` and
+#: ``GITHUB_*`` variable but the two tokens: each could aim that one ``gh`` read
+#: at another host or through another path than the push takes.
+_GH_DROPPED = frozenset(
+    {"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "XDG_CONFIG_HOME"}
+    | {"https_proxy", "http_proxy", "all_proxy", "no_proxy"}
+)
+_GH_KEPT = frozenset({"GH_TOKEN", "GITHUB_TOKEN"})
+
+
+def pins_for(transport: str) -> tuple[str, ...]:
+    """The fixed pins for one transport: every other protocol stays off."""
+    return (*BASE_PINS, f"protocol.{transport}.allow=always")
+
+
+def page_file(name: str) -> str:
+    """The page's file name under ``reports/``."""
+    return f"{PAGE_PREFIX}{name}.md"
+
+
+def wiki_url(tracker: str, transport: str = "ssh") -> str:
+    """The wiki remote, from the policy's tracker and the operator's transport, nothing else."""
+    if transport == "https":
+        return f"https://{HOST}/{tracker}.wiki.git"
+    if transport == "ssh":
+        return f"git@{HOST}:{tracker}.wiki.git"
+    raise ValueError(f"transport must be one of {list(TRANSPORTS)}, not {transport!r}")
+
+
+def page_url(tracker: str, name: str) -> str:
+    """Where GitHub shows the page: wiki pages are addressed by file name."""
+    return f"https://{HOST}/{tracker}/wiki/{page_file(name).removesuffix('.md')}"
+
+
+def transport_for(config: Config) -> str:
+    """``[git] transport``, the operator's value over the policy's, as `git_ops.git_policy` reads it."""
+    project = config.git
+    if project is not None and not isinstance(project, dict):
+        raise ConfigError("[git] must be a table")
+    operator = operator_git_table(config.upstream_repo) or {}
+    transport = operator.get("transport", (project or {}).get("transport", "ssh"))
+    if not isinstance(transport, str) or transport not in TRANSPORTS:
+        raise ConfigError(f"[git] transport must be 'ssh' or 'https', got {transport!r}")
+    return transport
+
+
+#: Executes one argv with an environment in a directory; returns (returncode, stdout, stderr).
+ExecFn = Callable[[list[str], dict[str, str], str], tuple[int, bytes, bytes]]
+
+
+def subprocess_exec(argv: list[str], env: dict[str, str], cwd: str) -> tuple[int, bytes, bytes]:
+    """The real executor: no shell, argv passed verbatim, output captured."""
+    completed = subprocess.run(argv, capture_output=True, check=False, env=env, cwd=cwd)
+    return completed.returncode, completed.stdout, completed.stderr
+
+
+def user_env(environ: dict[str, str] | None = None) -> dict[str, str]:
+    """The caller's environment minus every ``GIT_*`` variable, with the account's own ``HOME``."""
+    source = os.environ if environ is None else environ
+    env = {k: v for k, v in source.items() if not k.startswith("GIT_") and k != "XDG_CONFIG_HOME"}
+    env["HOME"] = str(account_home())
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return env
+
+
+def isolated_env(environ: dict[str, str] | None = None, transport: str = "ssh") -> dict[str, str]:
+    """As :func:`user_env`, with no system or global configuration read at all, and one transport."""
+    env = user_env(environ)
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
+    env["GIT_ALLOW_PROTOCOL"] = transport
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    return env
+
+
+def gh_env(environ: dict[str, str] | None = None) -> dict[str, str]:
+    """The store check's environment: nothing that picks gh's host, repository, token source or route.
+
+    Every ``GH_*`` and ``GITHUB_*`` variable but ``GH_TOKEN`` / ``GITHUB_TOKEN``
+    is dropped (``GH_HOST``, ``GH_REPO``, ``GH_ENTERPRISE_TOKEN``,
+    ``GH_CONFIG_DIR``, ``GH_DEBUG``, …), with the proxy variables in both cases
+    and ``XDG_CONFIG_HOME``; ``HOME`` is the account's own, so gh reads the
+    user's own login. The call itself names ``--hostname github.com``.
+    """
+    env = {
+        k: v
+        for k, v in user_env(environ).items()
+        if k not in _GH_DROPPED and (k in _GH_KEPT or not k.startswith(("GH_", "GITHUB_")))
+    }
+    env.pop("GIT_TERMINAL_PROMPT", None)
+    return env
+
+
+class WikiRunner:
+    """
+    The only way a wiki procedure reaches ``gh`` or ``git``.
+
+    ``allow_writes`` comes from the operation's ``writes`` flag, so a read
+    operation — reachable through ``vetted-op-read`` — cannot add, commit or
+    push even if its procedure tried to, nor run ``gh`` at all: the store check
+    (:meth:`check_store`) is reachable only from the write path. The runner owns a fresh temporary
+    directory (mode 0700, from ``tempfile.mkdtemp``); the clone goes in its
+    ``wiki`` subdirectory, and every git command after the clone runs there.
+    """
+
+    def __init__(
+        self,
+        tracker: str,
+        *,
+        allow_writes: bool,
+        transport: str = "ssh",
+        dry_run: bool = False,
+        exec_fn: ExecFn | None = None,
+        out: TextIO | None = None,
+    ) -> None:
+        self.tracker = tracker
+        self.transport = transport
+        self.url = wiki_url(tracker, transport)
+        self.fixed_pins = pins_for(transport)
+        self.transport_keys = TRANSPORT_KEYS[transport]
+        self.allow_writes = allow_writes
+        self.dry_run = dry_run
+        self._exec = exec_fn or subprocess_exec
+        self._out = out
+        self.root = Path(tempfile.mkdtemp(prefix="vetted-ops-wiki-"))
+        self.clone_dir = self.root / "wiki"
+        #: Every call that passed the checks, in order, as (kind, argv).
+        self.calls: list[tuple[str, list[str]]] = []
+        self._user: dict[str, str | None] = {}
+
+    def close(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def __enter__(self) -> WikiRunner:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    # ---- checks ---------------------------------------------------------
+
+    def _check(self, argv: list[str]) -> str:
+        """Refuse anything but the closed list of shapes; return ``read``, ``write`` or ``store-check``."""
+        if not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
+            raise RunnerRefused("argv must be a list of strings")
+        if any("\x00" in a or "\n" in a for a in argv):
+            raise RunnerRefused("argv may not contain NUL or a newline")
+        if not argv or argv[0] not in ("gh", "git"):
+            raise RunnerRefused(f"only gh and git may run, got {argv[:1]!r}")
+        if argv[0] == "gh":
+            if argv != self.gh_argv():
+                raise RunnerRefused("the only gh call is the tracker's visibility and wiki read")
+            return "store-check"
+
+        # `git config --get <key>`: the user's own value of a key the runner pins.
+        if argv[1:3] == ["-C", "/"] and argv[3:5] == ["config", "--get"]:
+            if len(argv) != 6 or argv[5] not in USER_KEYS:
+                raise RunnerRefused(f"git config may read only {list(USER_KEYS)}")
+            return "read"
+
+        pins: dict[str, str] = {}
+        i = 1
+        while i < len(argv) and argv[i] == "-c":
+            if i + 1 >= len(argv) or "=" not in argv[i + 1]:
+                raise RunnerRefused("git -c needs key=value")
+            key, _, value = argv[i + 1].partition("=")
+            if key in pins:
+                raise RunnerRefused(f"git -c {key} given twice")
+            pins[key] = value
+            i += 2
+        fixed = {pin.partition("=")[0]: pin.partition("=")[2] for pin in self.fixed_pins}
+        for key, value in fixed.items():
+            if pins.get(key) != value:
+                raise RunnerRefused(f"git call must pin {key}={value}")
+        rest = argv[i:]
+        extra = set(pins) - set(fixed)
+
+        if rest[:2] == ["clone", "--depth"]:
+            want = ["clone", "--depth", "1", "--no-tags", "--single-branch", "--quiet", "--"]
+            if rest[:-2] != want or len(rest) != len(want) + 2:
+                raise RunnerRefused("git clone must take the fixed shallow-clone shape")
+            if rest[-2] != self.url:
+                raise RunnerRefused(f"git clone remote {rest[-2]!r} is not the tracker's wiki")
+            if rest[-1] != str(self.clone_dir):
+                raise RunnerRefused("git clone must write into the runner's own directory")
+            if extra - set(self.transport_keys):
+                raise RunnerRefused(f"git clone may not set {sorted(extra - set(self.transport_keys))}")
+            return "read"
+
+        if rest[:2] != ["-C", str(self.clone_dir)]:
+            raise RunnerRefused("git must run in the runner's own clone")
+        sub = rest[2:]
+        if sub in (["rev-parse", "HEAD"], ["rev-parse", "--abbrev-ref", "HEAD"]):
+            if extra:
+                raise RunnerRefused(f"git rev-parse may not set {sorted(extra)}")
+            return "read"
+        if sub[:2] == ["add", "--"]:
+            if len(sub) != 3 or not _is_report_path(sub[2]) or extra:
+                raise RunnerRefused("git add takes exactly one report page")
+            return "write"
+        if sub[:1] == ["commit"]:
+            if len(sub) != 4 or sub[1:3] != ["--no-verify", "-m"] or not _is_commit_message(sub[3]):
+                raise RunnerRefused("git commit takes only the fixed report message")
+            if extra - set(COMMIT_KEYS):
+                raise RunnerRefused(f"git commit may not set {sorted(extra - set(COMMIT_KEYS))}")
+            return "write"
+        if sub[:1] == ["push"]:
+            if len(sub) != 5 or sub[1:3] != ["--no-verify", "--"]:
+                raise RunnerRefused("git push must take the fixed shape")
+            if sub[3] != self.url:
+                raise RunnerRefused(f"git push remote {sub[3]!r} is not the tracker's wiki")
+            refspec = sub[4]
+            if not refspec.startswith("HEAD:refs/heads/") or not _BRANCH.fullmatch(
+                refspec.removeprefix("HEAD:refs/heads/")
+            ):
+                raise RunnerRefused(f"git push refspec {refspec!r} is not HEAD to a branch")
+            if extra - set(self.transport_keys):
+                raise RunnerRefused(f"git push may not set {sorted(extra - set(self.transport_keys))}")
+            return "write"
+        raise RunnerRefused(f"git {' '.join(sub[:1])!r} is not a wiki call")
+
+    def _render(self, argv: list[str]) -> str:
+        return " ".join(argv)
+
+    def _run(self, argv: list[str], env: dict[str, str]) -> str:
+        code, stdout, stderr = self._exec(argv, env, str(self.root))
+        if code != 0:
+            raise CommandFailed(argv, code, stderr.decode("utf-8", "replace"))
+        return stdout.decode("utf-8")
+
+    # ---- the doors --------------------------------------------------------
+
+    def read(self, argv: list[str]) -> str:
+        if self._check(argv) != "read":
+            raise RunnerRefused(f"this {argv[0]} call is not a git read; a read runs no gh and no write")
+        self.calls.append(("read", list(argv)))
+        return self._run(argv, isolated_env(transport=self.transport))
+
+    def write(self, argv: list[str]) -> str:
+        if self._check(argv) != "write":
+            raise RunnerRefused(f"{' '.join(argv[:4])} is not a write")
+        if not self.allow_writes:
+            raise RunnerRefused("this operation is read-only; it may not write")
+        self.calls.append(("write", list(argv)))
+        if self.dry_run:
+            print(f"dry-run: would run: {self._render(argv)}", file=self._out or sys.stdout)
+            return ""
+        return self._run(argv, isolated_env(transport=self.transport))
+
+    # ---- the shapes -------------------------------------------------------
+
+    def user_value(self, key: str) -> str | None:
+        """``key`` from the user's own configuration (system and global), never a repository's."""
+        if key not in self._user:
+            argv = ["git", "-C", "/", "config", "--get", key]
+            self._check(argv)
+            self.calls.append(("read", argv))
+            code, stdout, _ = self._exec(argv, user_env(), str(self.root))
+            value = stdout.decode("utf-8", "replace").strip() if code == 0 else ""
+            self._user[key] = value if value and "\n" not in value else None
+        return self._user[key]
+
+    def _pins(self, keys: tuple[str, ...]) -> list[str]:
+        pins = list(self.fixed_pins)
+        for key in keys:
+            value = self.user_value(key)
+            if value is not None:
+                pins.append(f"{key}={value}")
+        return [arg for pin in pins for arg in ("-c", pin)]
+
+    def git(self, *args: str, keys: tuple[str, ...] = ()) -> list[str]:
+        return ["git", *self._pins(keys), "-C", str(self.clone_dir), *args]
+
+    def gh_argv(self) -> list[str]:
+        """The one gh call: the tracker's visibility and wiki flag, on github.com by name."""
+        return ["gh", "api", "--hostname", HOST, f"repos/{self.tracker}", "--jq", _REPO_JQ]
+
+    def check_store(self) -> None:
+        """Refuse unless the tracker is private and its wiki enabled: the store must be ``private``.
+
+        The write path's guard, and the runner's only door to ``gh``: a read
+        runner refuses it, so a read never runs ``gh`` (a read of the
+        tracker's own wiki puts nothing anywhere, and keeps the caller's proxy
+        variables for its git). The call runs in :func:`gh_env`.
+        """
+        if not self.allow_writes:
+            raise RunnerRefused("a read runs no gh: the store check guards the write path only")
+        argv = self.gh_argv()
+        if self._check(argv) != "store-check":  # pragma: no cover - gh_argv is the store check
+            raise RunnerRefused("the store check must be the fixed gh call")
+        self.calls.append(("store-check", list(argv)))
+        state = json.loads(self._run(argv, gh_env()))
+        if state.get("private") is not True:
+            raise ProcedureRefused(
+                f"{self.tracker} is not a private repository; its wiki is no private store"
+            )
+        if state.get("has_wiki") is not True:
+            raise ProcedureRefused(
+                f"{self.tracker} has its wiki disabled; enable it in the repository settings and create "
+                "its first page in the web interface"
+            )
+
+    def clone(self) -> str:
+        """Clone the wiki shallowly; return its default branch."""
+        argv = [
+            "git",
+            *self._pins(self.transport_keys),
+            "clone",
+            "--depth",
+            "1",
+            "--no-tags",
+            "--single-branch",
+            "--quiet",
+            "--",
+            self.url,
+            str(self.clone_dir),
+        ]
+        self.read(argv)
+        branch = self.read(self.git("rev-parse", "--abbrev-ref", "HEAD")).strip()
+        if not _BRANCH.fullmatch(branch) or branch == "HEAD":
+            raise ProcedureRefused(f"the wiki's default branch is not a plain branch name: {branch!r}")
+        return branch
+
+
+def _is_report_path(path: str) -> bool:
+    folder, _, file = path.partition("/")
+    stem = file.removeprefix(PAGE_PREFIX).removesuffix(".md")
+    return folder == PREFIX and file == page_file(stem) and bool(NAME.fullmatch(stem))
+
+
+def _is_commit_message(message: str) -> bool:
+    prefix = COMMIT_MESSAGE.format(name="")
+    return message.startswith(prefix) and bool(NAME.fullmatch(message.removeprefix(prefix)))
+
+
+@dataclass(frozen=True)
+class WikiPlan:
+    """What a ``wiki`` builder returns: a fixed wiki procedure bound to its parameters."""
+
+    op: str
+    tracker: str
+    run: Callable[..., int]
+    params: dict[str, str] = field(default_factory=dict)
+
+    def execute(self, runner: WikiRunner, body: bytes | None) -> int:
+        kwargs: dict[str, object] = dict(self.params)
+        if body is not None:
+            try:
+                kwargs["text"] = body.decode("utf-8")
+            except UnicodeDecodeError:
+                raise ProcedureRefused("body file is not valid UTF-8") from None
+        return self.run(runner, **kwargs)
+
+    def describe(self) -> str:
+        # A title read from a file shows only as its size, as a body does.
+        shown = " ".join(
+            f"{k}=<from file, {len(v)} chars>" if k == "title" else f"{k}={v!r}"
+            for k, v in self.params.items()
+        )
+        return f"wiki {self.op} on {self.tracker} {shown}".rstrip()
+
+
+# ---- page files in the clone -------------------------------------------------
+
+
+def _open_reports(r: WikiRunner, *, create: bool) -> int | None:
+    """The clone's ``reports`` folder, opened without following a symlink; None when absent."""
+    clone_fd = os.open(r.clone_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            st = os.stat(PREFIX, dir_fd=clone_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            if not create:
+                return None
+            os.mkdir(PREFIX, 0o700, dir_fd=clone_fd)
+            st = os.stat(PREFIX, dir_fd=clone_fd, follow_symlinks=False)
+        if not stat.S_ISDIR(st.st_mode):
+            raise ProcedureRefused(f"{PREFIX}/ in the wiki is not a folder")
+        return os.open(PREFIX, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=clone_fd)
+    finally:
+        os.close(clone_fd)
+
+
+def _read_page(r: WikiRunner, name: str) -> bytes | None:
+    dir_fd = _open_reports(r, create=False)
+    if dir_fd is None:
+        return None
+    try:
+        try:
+            fd = os.open(page_file(name), os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+        except FileNotFoundError:
+            return None
+        with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise ProcedureRefused(f"{PREFIX}/{page_file(name)} in the wiki is not a regular file")
+            return handle.read()
+    finally:
+        os.close(dir_fd)
+
+
+def _write_page(r: WikiRunner, name: str, data: bytes) -> None:
+    dir_fd = _open_reports(r, create=True)
+    if dir_fd is None:  # pragma: no cover - create=True always opens it
+        raise ProcedureRefused(f"cannot create {PREFIX}/ in the wiki clone")
+    try:
+        fd = os.open(
+            page_file(name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd
+        )
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+    finally:
+        os.close(dir_fd)
+
+
+def compose(title: str, text: str) -> bytes:
+    """The page: the title as its heading, then the body unchanged."""
+    return f"# {title}\n\n{text if text.endswith(chr(10)) else text + chr(10)}".encode()
+
+
+def _say(message: str) -> None:
+    sys.stderr.write(f"{message}\n")
+
+
+# ---- the procedures ------------------------------------------------------------
+
+
+def page_put(r: WikiRunner, *, name: str, title: str, text: str) -> int:
+    r.check_store()
+    branch = r.clone()
+    data = compose(title, text)
+    url = page_url(r.tracker, name)
+    if _read_page(r, name) == data:
+        revision = r.read(r.git("rev-parse", "HEAD")).strip()
+        _say(f"unchanged: {PREFIX}/{page_file(name)} already holds this report")
+        sys.stdout.write(json.dumps({"url": url, "revision": revision}) + "\n")
+        return 0
+    _write_page(r, name, data)
+    r.write(r.git("add", "--", f"{PREFIX}/{page_file(name)}"))
+    r.write(r.git("commit", "--no-verify", "-m", COMMIT_MESSAGE.format(name=name), keys=COMMIT_KEYS))
+    push = [
+        "git",
+        *r._pins(r.transport_keys),
+        "-C",
+        str(r.clone_dir),
+        "push",
+        "--no-verify",
+        "--",
+        r.url,
+        f"HEAD:refs/heads/{branch}",
+    ]
+    r.write(push)
+    if r.dry_run:
+        _say(f"dry-run: would write {PREFIX}/{page_file(name)} ({len(data)} bytes) to {r.tracker}'s wiki")
+        return 0
+    revision = r.read(r.git("rev-parse", "HEAD")).strip()
+    _say(f"wrote {PREFIX}/{page_file(name)} to {r.tracker}'s wiki")
+    sys.stdout.write(json.dumps({"url": url, "revision": revision}) + "\n")
+    return 0
+
+
+def page_get(r: WikiRunner, *, name: str) -> int:
+    # No store check: a read of the tracker's own wiki cannot put anything anywhere.
+    r.clone()
+    data = _read_page(r, name)
+    if data is None:
+        raise ProcedureRefused(f"no report {name!r} in {r.tracker}'s wiki")
+    sys.stdout.write(data.decode("utf-8", "replace"))
+    return 0
+
+
+def page_list(r: WikiRunner) -> int:
+    # No store check, as for page_get.
+    r.clone()
+    dir_fd = _open_reports(r, create=False)
+    names: list[str] = []
+    if dir_fd is not None:
+        try:
+            for entry in os.listdir(dir_fd):
+                # Only this store's pages: `report-<name>.md`; anything else is not a report.
+                stem = entry.removeprefix(PAGE_PREFIX).removesuffix(".md")
+                if entry == page_file(stem) and NAME.fullmatch(stem):
+                    names.append(stem)
+        finally:
+            os.close(dir_fd)
+    reports = [{"name": n, "url": page_url(r.tracker, n)} for n in sorted(names)]
+    sys.stdout.write(json.dumps({"reports": reports}) + "\n")
+    return 0

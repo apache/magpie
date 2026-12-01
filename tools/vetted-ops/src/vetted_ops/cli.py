@@ -63,7 +63,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import batch as batch_mod
-from . import cve_tool, procedures, tracker_backends
+from . import cve_tool, procedures, tracker_backends, wiki
 from . import ops as ops_mod
 from .config import Config, ConfigError, approval_status, describe, load
 from .safe_read import unlink_regular_file
@@ -185,6 +185,8 @@ def _validate_params(
             resolved[name] = ops_mod.field_name(raw)
         elif name == "board_field":
             resolved[name] = ops_mod.board_field(raw)
+        elif name == "name":
+            resolved[name] = ops_mod.report_name(raw)
         else:  # pragma: no cover - guarded by the catalogue test
             raise ops_mod.ParamError(f"operation {op.name!r} declares unknown parameter {name!r}")
     if op.name == "cve-record-update" and body is not None:
@@ -225,7 +227,7 @@ def _without_file_titles(op: ops_mod.Op, params: dict[str, str], command: list[s
 
 def build_argv(
     op: ops_mod.Op, params: dict[str, str], config: Config
-) -> list[str] | dict[str, object] | procedures.Plan | tracker_backends.BackendCall:
+) -> list[str] | dict[str, object] | procedures.Plan | wiki.WikiPlan | tracker_backends.BackendCall:
     # A non-GitHub security tracker: every tracker operation becomes a call of
     # that backend's CLI. The gh builder never runs, so nothing can fall back to
     # a GitHub repository; operations with no counterpart refuse by name.
@@ -249,6 +251,11 @@ def build_argv(
             raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed procedure plan")
         if result.tracker != config.tracker_repo:
             raise ops_mod.ParamError(f"operation {op.name!r} planned against a repo other than the tracker")
+    elif op.backend == "wiki":
+        if not isinstance(result, wiki.WikiPlan):
+            raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed wiki plan")
+        if result.tracker != config.tracker_repo:
+            raise ops_mod.ParamError(f"operation {op.name!r} planned against a wiki other than the tracker's")
     elif op.backend == "tracker-cli":  # pragma: no cover - its builder always refuses on GitHub
         raise ops_mod.ParamError(f"operation {op.name!r} needs a non-GitHub security tracker")
     elif op.backend == "cve-tool":
@@ -292,7 +299,8 @@ def _entry_point_admits(op: ops_mod.Op, *, read_only: bool, tracker_only: bool) 
 
 def _tracker_entry(op: ops_mod.Op) -> bool:
     """Whether `vetted-op-tracker` runs this operation: the procedures, plus the
-    few tracker writes declared ``tracker_entry`` (the local tracker's push)."""
+    few tracker writes declared ``tracker_entry`` (the local tracker's push, the
+    tracker wiki's report page)."""
     return op.backend == "procedure" or op.tracker_entry
 
 
@@ -458,7 +466,7 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         command = build_argv(op, params, config)
         # A write's output is its confirmation and stays on screen; a procedure
         # already keeps its bodies out of the caller's context.
-        if args.save is not None and (op.writes or op.backend == "procedure"):
+        if args.save is not None and (op.writes or op.backend in ("procedure", "wiki")):
             raise ops_mod.ParamError(f"--save applies to read operations only, and {op.name!r} is not one")
     except ops_mod.UnlistedValue as exc:
         report_unlisted(exc, args.caller, config)
@@ -597,6 +605,11 @@ def _dispatch(
         if not isinstance(command, procedures.Plan):
             raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed procedure plan")
         return _run_procedure(op, command, body, dry_run=args.dry_run)
+
+    if op.backend == "wiki":
+        if not isinstance(command, wiki.WikiPlan):
+            raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed wiki plan")
+        return _run_wiki(op, command, body, dry_run=args.dry_run, config=config)
 
     if args.dry_run:
         if op.backend == "gh":
@@ -761,6 +774,45 @@ def _run_procedure(op: ops_mod.Op, plan: procedures.Plan, body: bytes | None, *,
         # Malformed gh output (JSON the procedure did not expect).
         print(f"vetted-op: {op.name} failed: unexpected gh output ({exc})", file=sys.stderr)
         return EXIT_COMMAND
+
+
+def _run_wiki(
+    op: ops_mod.Op, plan: wiki.WikiPlan, body: bytes | None, *, dry_run: bool, config: Config
+) -> int:
+    """
+    Execute a wiki plan through the wiki-only runner, in its own temporary clone.
+
+    In a dry run the store check and the clone still run (the plan depends on
+    them), and the add, commit and push are printed instead of run. The remote's
+    transport is the operator's ``[git] transport``, read as ``vetted-op-git`` reads it.
+    """
+    try:
+        transport = wiki.transport_for(config)
+    except ConfigError as exc:
+        print(f"vetted-op: refused: {exc}", file=sys.stderr)
+        return EXIT_POLICY
+    with wiki.WikiRunner(
+        plan.tracker, allow_writes=op.writes, transport=transport, dry_run=dry_run
+    ) as runner:
+        if dry_run:
+            print(f"dry-run: {plan.describe()}")
+        try:
+            return plan.execute(runner, body)
+        except procedures.ProcedureRefused as exc:
+            print(f"vetted-op: refused: {exc}", file=sys.stderr)
+            return EXIT_POLICY
+        except procedures.RunnerRefused as exc:
+            print(
+                f"vetted-op: refused: {op.name} attempted a call outside its bounds: {exc}", file=sys.stderr
+            )
+            return EXIT_POLICY
+        except procedures.CommandFailed as exc:
+            sys.stderr.write(exc.stderr)
+            print(f"vetted-op: {op.name} failed (exit {exc.returncode})", file=sys.stderr)
+            return EXIT_COMMAND
+        except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+            print(f"vetted-op: {op.name} failed: {exc}", file=sys.stderr)
+            return EXIT_COMMAND
 
 
 def _save(name: str, data: bytes, config: Config) -> int:

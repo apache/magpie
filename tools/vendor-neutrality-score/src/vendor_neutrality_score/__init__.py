@@ -93,6 +93,10 @@ CONTRACT_POLICY: dict[str, tuple[str, str]] = {
     "contract:cve-authority": (VENDOR_BACKED, "CVE allocation / record management / publication"),
     "contract:report-relay": (AGNOSTIC, "Inbound security-report relay detection"),
     "contract:scan-format": (AGNOSTIC, "Security-scanner report parsing"),
+    "contract:report-store": (
+        AGNOSTIC,
+        "Publishing summary reports by visibility class (local file, private wiki, secret gist)",
+    ),
     "contract:project-metadata": (SINGLE_ORG, "Governance rosters / people / releases"),
     "contract:release-staging": (
         SINGLE_ORG,

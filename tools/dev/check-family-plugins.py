@@ -436,11 +436,13 @@ def _security_tool_copies() -> dict[str, str]:
             copies[f"{tool}/{part}"] = f"{tool}/{part}"
     # The forwarder registry `issue-import-via-forwarder` reads, the shipping
     # adapter's doc its README row names, and the scan-format contract
-    # `issue-import-from-scan` reads (adapters, email-delivered scans).
+    # `issue-import-from-scan` reads (adapters, email-delivered scans), and the
+    # report-store contract its Step D publishes through.
     for path in (
         "tools/forwarder-relay/README.md",
         "tools/gmail/asf-relay.md",
         "tools/scan-format/README.md",
+        "tools/report-store/README.md",
         # The read-only gatherer agent `setup-isolated-setup-install` Step V.2
         # copies into ~/.claude/agents/. On a marketplace install it is copied
         # from the installed plugin (~/.claude/magpie/security-tools/...), never

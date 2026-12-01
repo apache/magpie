@@ -9,7 +9,7 @@ requires_config:
 description: |
   Triage a security scanner's multi-finding output (via a scan-format
   adapter; ASVS is the reference), bucket each finding, and apply only
-  the operator's confirmed decisions. Publishes the report as a gist
+  the operator's confirmed decisions. Publishes the report to the configured report store
   and can open a report-back PR.
 when_to_use: |
   "import the scan", "triage the <scanner> findings", or given scan
@@ -17,9 +17,9 @@ when_to_use: |
   single markdown file to `-from-md`.
 argument-hint: "[scan-source ...]  (one or more GitHub issues and/or report folders)"
 capability: capability:intake
-surface_hash: sha256:977aacb3bf57c160
+surface_hash: sha256:3996296e476c9519
 license: Apache-2.0
-measured_tokens: 6169
+measured_tokens: 6331
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -157,7 +157,7 @@ below-CVE-bar hardening does not belong in the private tracker.
 Only the **import-as-tracker (CVE-worthy)** bucket — a genuine Security-Model violation reachable by an in-scope attacker — creates a `<tracker>` issue.
 
 **Golden rule 4 — confidentiality and scrub.**
-The triage discussion may reference private `<tracker>` issues and unpublished CVEs, but every **public** report surface — a gist (secret but link-shareable), a report-back PR, an `issue_analysis.md` in a public scan repo — is **scrubbed**:
+The triage discussion may reference private `<tracker>` issues and unpublished CVEs, but every **public** report surface — a `shareable-secret` report store such as a gist (secret but link-shareable), a report-back PR, an `issue_analysis.md` in a public scan repo — is **scrubbed**:
 no private `<tracker>` issue numbers, no unpublished / withdrawn CVE IDs, no embargoed content; reference only public `<upstream>` PRs and the documented Security Model.
 See [Confidentiality of `<tracker>`](../../../../AGENTS.md#confidentiality-of-the-tracker-repository).
 
@@ -207,7 +207,7 @@ in the body + comments; default to the **latest** referenced scan per
 issue unless the operator says "all rounds".
 
 Each scan's report also lands at its source — a comment on a GitHub-issue source (draft → confirm → post), `issue_analysis.md` in a report folder —
-in addition to the gist and the optional report-back PR (Step F); [the per-source table](backends/sources.md).
+in addition to the report store and the optional report-back PR (Step F); [the per-source table](backends/sources.md).
 
 ## Pre-flight
 
@@ -289,7 +289,7 @@ precedent tracker, or the fixing PR/commit.
 
 `<sm> bucket-action --bucket <bucket>` prints what a bucket allows: `creates_tracker` is true **only** for `import-as-tracker`, and `action` is `tracker`, `pr-or-skip` or `none` — the code enforces Golden rule 3.
 
-## Step D — Produce the triage report (`.md`), publish as a gist
+## Step D — Produce the triage report (`.md`), publish it to the report store
 
 Write the findings (`id`, `title`, `severity`; `scans[]` of `{name, findings}` for several) and each one's Step C `{bucket, grounding}` by id to two files and run
 `<sm> render-report --findings <file> --buckets <file> --title "<title>"` ([the report's shape](outcomes/report.md)): per scan a distribution line and a row per finding in its bucket's section;
@@ -297,10 +297,14 @@ a by-design, duplicate or already-fixed row without grounding is refused.
 For several scans it adds the **cross-scan processing report** (per-scan outcomes, the aggregate breakdown **with percentages**, severity vs disposition);
 you add the *"what the scanner is / isn't good for"* assessment at its marker.
 
-**A report built from a private source — a scanner disclosure email — never leaves the machine before disclosure:** keep it as a local file in `<scratch>` and say where; no gist, no per-source post, whatever else the run includes. A secret gist is readable by anyone holding the link, and the scrub cannot recognise an embargoed finding by its title.
-For public sources only, **publish the report as a secret gist (default)** and surface the URL —
-`gh gist create --desc "<title>" <report.md>` (secret is the default; do
-**not** pass `--public`). The gist is the portable, shareable artifact.
+**Publish through the [report store](../../../../tools/report-store/README.md), never a backend's command of your own.**
+Write `report_store` from `<project-config>/project.md` as JSON to `<scratch>/report-store.json` (no file when the key is unset: the store is then `local`) and run
+`<sm> report-store --config <scratch>/report-store.json --source <public|private> --title "<title>" --report <report.md>`;
+a scanner disclosure email is a `private` source, a scan repository or report folder a `public` one.
+**A report built from a private source goes only to a `private` store** (`github-wiki`, the tracker's own wiki).
+With any other store `publish` is false: keep it as a local file in `<scratch>` and say where, with no per-source post, whatever else the run includes.
+A secret gist is readable by anyone holding the link, and the scrub cannot recognise an embargoed finding by its title.
+When `publish` is true, publish as [the report's recipes](outcomes/report.md#publishing-it) say, after the Golden rule 4 scrub when `scrub_required` is true, and surface the URL.
 
 ## Step E — Operator review + per-entry decision
 
@@ -314,7 +318,7 @@ write `{"reply", "findings": [{"n", "bucket"}]}` to a file and run `<sm> parse-d
 ## Step F — Land the report, then apply confirmed actions
 
 1. **Publish + land the report(s):**
-   - **Gist (default, public sources only):** the secret gist from Step D; surface the URL. A private (email) source stays a local file.
+   - **Report store:** the publish from Step D; surface the URL. With the `local` store, or a private (email) source on a store that is not `private`, the report stays a local file.
    - **Per-source:** GH-issue → draft the comment, confirm, then
      `gh issue comment <N> --repo <scan-repo> --body-file <tmp>`;
      folder → write `issue_analysis.md` into the folder.
@@ -325,7 +329,7 @@ write `{"reply", "findings": [{"n", "bucket"}]}` to a file and run `<sm> parse-d
      markdown (with the project's license header) → push →
      `gh pr create`. Public PR → the report **must be scrubbed first**
      (Golden rule 4): `<sm> scrub --text <report.md> --tracker <tracker> [--allowed-cves <file>]` lists every private `<tracker>` reference,
-     not-yet-public CVE ID, embargo term and bare `#NNN` and rewrites nothing; fix each hit and re-run until `clean: true`, for the gist and any public `issue_analysis.md` too.
+     not-yet-public CVE ID, embargo term and bare `#NNN` and rewrites nothing; fix each hit and re-run until `clean: true`, for a shareable report store (`scrub_required`) and any public `issue_analysis.md` too.
      After the scrub and before the push, review the scrubbed report as the change:
 
      **Adversarial review by other models.** Run it now, per [pre-pr-adversarial-review.md](pre-pr-adversarial-review.md).
@@ -339,7 +343,7 @@ write `{"reply", "findings": [{"n", "bucket"}]}` to a file and run `<sm> parse-d
      [`email-scan.md` → The evidence comment](email-scan.md#the-evidence-comment).
      When the approved vetted-ops policy sets `[approval] private_tracker_writes` to `batch` or `none`,
      batch the imports and evidence comments as [`batched-apply.md`](batched-apply.md) describes.
-     Anything bound for a public surface (the gist, a scan-repository comment, the report-back PR) never goes in a batch;
+     Anything bound for the report store or a public surface (a gist, a scan-repository comment, the report-back PR) never goes in a batch;
    - **PR-worth / defense-in-depth** → hand to
      [`security-issue-fix`](../issue-fix/SKILL.md) (public PR) or skip;
    - **by-design / dup / already-fixed** → no action; the report is the record.

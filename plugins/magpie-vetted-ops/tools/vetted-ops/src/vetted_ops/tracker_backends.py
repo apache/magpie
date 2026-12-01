@@ -207,6 +207,9 @@ NOT_ON_BACKEND: dict[str, str] = {
     "board-set-area": "this backend has no project board",
     "board-set-product": "this backend has no project board",
     "board-clear-field": "this backend has no project board",
+    "wiki-page-put": "the wiki report store needs a GitHub tracker; set report_store.backend to local",
+    "wiki-page-get": "the wiki report store needs a GitHub tracker; set report_store.backend to local",
+    "wiki-page-list": "the wiki report store needs a GitHub tracker; set report_store.backend to local",
 }
 
 #: Operations that only exist for a working-copy or non-GitHub backend.
