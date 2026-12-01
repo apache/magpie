@@ -19,7 +19,10 @@ Use:
 - **Labels:** `gh issue edit <N> --repo <tracker> --add-label "..." --remove-label "..."`
 - **Milestone (existing):** `gh issue edit <N> --repo <tracker> --milestone "<title>"`
 - **Milestone (create then assign):** run the create call from 2b, then the edit. The create call mirrors `due_on` from the matching upstream milestone when available — see the *Read the due date from upstream* rule in [`<project-config>/milestones.md`](../../../../<project-config>/milestones.md#read-the-due-date-from-upstream).
-- **Milestone (close):** `gh api -X PATCH repos/<tracker>/milestones/<N> -f state=closed`. Only when the last open tracker on that milestone just closed via Step 15 (cve.org PUBLISHED). See the condition set in [`<project-config>/milestones.md`](../../../../<project-config>/milestones.md#closing-the-milestone).
+- **Milestone (close):** `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync milestone-close <ms-number>`,
+  with `<ms-number>` the milestone's number (not its title) from the Step 1a fetch
+  (without vetted-ops: `gh api -X PATCH repos/<tracker>/milestones/<ms-number> -f state=closed`). Only when the last open tracker on that milestone just closed via Step 15 (cve.org PUBLISHED). See the condition set in [`<project-config>/milestones.md`](../../../../<project-config>/milestones.md#closing-the-milestone).
+  GitHub tracker only: on another `tracker.platform` milestones are never closed (vetted-ops refuses `milestone-close`), so skip the item.
 - **Assignees:** `gh issue edit <N> --repo <tracker> --add-assignee @me` (or a named user).
 - **Body fields (one or a few changed fields):** one call per confirmed field.
   Write the new value to `<workspace>/field-<N>-<slug>.md` with the Write tool, then:
@@ -86,7 +89,9 @@ Use:
 - **Advisory close-out items:** when the confirmed items include the *Advisory archived on `<users-list>`* combined apply
   (the wrap-up comment, the `review-ready → public` state transition, the short-summary extraction) or an advisory-records update,
   read [`advisory-closeout-apply.md`](advisory-closeout-apply.md) and apply those items from it.
-- **Close / reopen:** `gh issue close <N> --repo <tracker> --reason completed` (or `not planned`).
+- **Close / reopen:** `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync issue-close <N> completed`
+  (or `"not planned"`; the reason must be one of the policy's `close_reasons`).
+  Without vetted-ops: `gh issue close <N> --repo <tracker> --reason completed`; reopen with `gh issue reopen <N> --repo <tracker>`.
   On a GitHub-backed tracker that uses a project board, **always** follow a successful close with
   `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync board-archive-item <item_id>`
   (the *Archive a board item* mutation in [`tools/github/project-board.md`](../../../../tools/github/project-board.md#archive-a-board-item--terminal-state-cleanup) without vetted-ops)
