@@ -688,7 +688,7 @@ export function register(on: any): void {
     }
   });
 
-  registerSigningWaitToast($);
+  registerSigningWaitToast(on);
 }
 
 export default register;
