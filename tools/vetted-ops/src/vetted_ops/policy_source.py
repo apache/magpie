@@ -145,6 +145,34 @@ COPY_DIGEST_LEN = 8
 _COPY_STEM_MAX = 64 - 1 - COPY_DIGEST_LEN
 
 
+def _registered_worktree(base: Path, main: Path) -> bool:
+    """Whether git registered ``base`` as a linked worktree of ``main``.
+
+    ``base/.git`` names ``main/.git/worktrees/<name>``, and that directory's
+    ``gitdir`` file names ``base/.git`` back. The first file is the agent's to
+    write; the second sits in the main checkout's git directory, which the secure
+    sandbox keeps read-only, so a directory cannot claim a checkout it is not a
+    worktree of.
+    """
+    try:
+        first = (base / ".git").read_text(encoding="utf-8").splitlines()[0].strip()
+    except OSError, UnicodeDecodeError, IndexError:
+        return False
+    if not first.startswith("gitdir:"):
+        return False
+    gitdir = Path(os.path.realpath(base / first.removeprefix("gitdir:").strip()))
+    if gitdir.parent != Path(os.path.realpath(main / ".git" / "worktrees")):
+        return False
+    try:
+        back = read_regular_file(gitdir / "gitdir")
+    except TamperedPath, OSError:
+        return False
+    if back is None:
+        return False
+    registered = back.decode("utf-8", errors="replace").strip()
+    return bool(registered) and os.path.realpath(gitdir / registered) == os.path.realpath(base / ".git")
+
+
 def checkout_root(base: Path, *, main_worktree: Callable[[Path], Path | None]) -> Path:
     """The checkout an approval belongs to: ``base``'s main checkout, resolved.
 
@@ -153,10 +181,15 @@ def checkout_root(base: Path, *, main_worktree: Callable[[Path], Path | None]) -
     the main checkout's own policy is ever approved (`vetted-op-approve`), so a
     branch that changes the policy cannot replace the approval the main checkout
     and its other worktrees rely on. A worktree of a bare repository has no main
-    checkout and stands on its own. ``main_worktree`` is passed in because each
-    package owns its copy (`layers` in vetted-ops, `agent-guard`'s own).
+    checkout and stands on its own, and so does a directory whose `.git` claims a
+    main checkout that did not register it (`_registered_worktree`).
+    ``main_worktree`` is passed in because each package owns its copy (`layers`
+    in vetted-ops, `agent-guard`'s own).
     """
-    return Path(os.path.realpath(main_worktree(base) or base))
+    main = main_worktree(base)
+    if main is not None and not _registered_worktree(base, main):
+        main = None
+    return Path(os.path.realpath(main or base))
 
 
 def approved_copy_name(checkout: Path) -> str:

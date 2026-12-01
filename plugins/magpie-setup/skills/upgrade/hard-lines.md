@@ -37,6 +37,7 @@ When `vetted-op-read approval-status` reports `"approved": false`, or a grant ch
 ```
 
 Show instead the command `approval-status` reports in `approve_command` (`cd <checkout> && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve`), which shows the user the diff and asks; the `cp` line above is the by-hand equivalent, never rendered with the placeholder ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)).
+When `approve_command` is `null` and `note` is set (a worktree whose policy differs from the main checkout's), show the note instead: there is nothing to approve here.
 When `approve_command` is missing (a vetted-ops older than it), show the `cp` line and say the name is in the write refusal.
 The main checkout is authoritative: from a worktree, the command approves the main checkout's policy, and a worktree whose policy differs stays refused until the change is in the main checkout.
 A missing operator `[git]` table is not this skill's finding: `vetted-op-git` reports it in its own refusal.

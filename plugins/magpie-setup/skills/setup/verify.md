@@ -1076,7 +1076,7 @@ which runs outside it, from the repository root:
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
 ```
 
-It prints `{"policy": …, "approved": …, "approved_dir": …, "approve_command": …}`
+It prints `{"policy": …, "approved": …, "approved_dir": …, "approve_command": …, "note": …}`
 and nothing else ([the subcommand](../../../../tools/vetted-ops/README.md#is-the-policy-approved)).
 
 - ✓ `policy` is `null` (no vetted-ops policy: not applicable), or
@@ -1097,7 +1097,10 @@ and nothing else ([the subcommand](../../../../tools/vetted-ops/README.md#is-the
   copy; worktrees reuse the main checkout's approval and never replace it
   ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)).
   The `cp` line is the by-hand equivalent; never render it with the
-  placeholder. When `approve_command` is missing (an older vetted-ops),
+  placeholder. When `approve_command` is `null` and `note` is set (a
+  worktree whose policy differs from the main checkout's), show the note
+  instead: there is nothing to approve here.
+  When `approve_command` is missing (an older vetted-ops),
   show the `cp` line and say the filled-in name is in the write refusal.
 - `?` unchecked: `vetted-op-read` refuses `approval-status` as an
   unknown operation (a vetted-ops copy older than the subcommand), the

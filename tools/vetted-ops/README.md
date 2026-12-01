@@ -703,14 +703,14 @@ The plugin's hook moves only a link into its own cache; a copy or a checkout lin
 
 ```bash
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
-# {"policy": "/work/repo/.apache-magpie-overrides/tools/vetted-ops/config.toml", "approved": false, "approved_dir": "/Users/me/.config/apache-magpie/vetted-ops", "approve_command": "cd /work/repo && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve"}
+# {"policy": "/work/repo/.apache-magpie-overrides/tools/vetted-ops/config.toml", "approved": false, "approved_dir": "/Users/me/.config/apache-magpie/vetted-ops", "approve_command": "cd /work/repo && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve", "note": null}
 ```
 
 `approval-status` tells a sandboxed session whether the write entry points would act on the policy it works with.
 After a policy change merges, the approved copy is stale until the user copies the policy again, and the first write is refused;
 the sandbox cannot read `~/.config/apache-magpie/`, so without this subcommand a skill cannot see that coming.
 It discovers the policy from the working directory exactly as `vetted-op`, `vetted-op-tracker` and `vetted-op-git` do, and compares it byte for byte with the approved copies, as they do.
-It prints one JSON object and nothing else: `policy` (the discovered path, or `null` when there is none), `approved` (`true` only when this checkout's approved copy matches), `approved_dir`, and `approve_command` (the `vetted-op-approve` line the user runs, with the `cd` to the checkout, or `null` when there is no policy).
+It prints one JSON object and nothing else: `policy` (the discovered path, or `null` when there is none), `approved` (`true` only when this checkout's approved copy matches), `approved_dir`, and `approve_command` (the `vetted-op-approve` line the user runs, with the `cd` to the main checkout, or `null` when there is no policy), and `note`: in a linked worktree whose policy differs from the main checkout's, `approve_command` is `null` and `note` says the change takes effect once it is in the main checkout and approved there; otherwise `null`.
 
 - It never prints a file's content, parses nothing and runs nothing, so it needs no approval itself.
 - It takes no `--config`, `--caller`, `--save`, `--dry-run` or parameter; any of them is a usage error (exit `2`).

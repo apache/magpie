@@ -268,6 +268,7 @@ def test_approval_status_reports_a_stale_approval(
         "approved": False,
         "approved_dir": str(approved),
         "approve_command": config.approval_command(project.resolve()),
+        "note": None,
     }
 
 
@@ -281,7 +282,7 @@ def test_approval_status_reports_an_approved_copy(
     code, status, _ = _status(capsys)
     assert code == cli.EXIT_OK and status is not None
     assert status["approved"] is True
-    assert set(status) == {"policy", "approved", "approved_dir", "approve_command"}
+    assert set(status) == {"policy", "approved", "approved_dir", "approve_command", "note"}
 
 
 def test_approval_status_agrees_with_the_write_entry_point(
@@ -321,6 +322,7 @@ def test_approval_status_with_no_policy(
         "approved": False,
         "approved_dir": str(approved),
         "approve_command": None,
+        "note": None,
     }
 
 
@@ -413,12 +415,26 @@ def _digest(root: Path) -> str:
     return hashlib.sha256(os.path.realpath(root).encode()).hexdigest()[:8]
 
 
-def _linked_worktree(main: Path, worktree: Path) -> None:
-    """A linked worktree of the main checkout ``main``, as git lays one out."""
+def _linked_worktree(main: Path, worktree: Path, *, registered: bool = True) -> None:
+    """A linked worktree of the main checkout ``main``, as git lays one out (and registers it)."""
     (main / ".git" / "worktrees" / "wt").mkdir(parents=True)
     (main / ".git" / "worktrees" / "wt" / "commondir").write_text("../..\n")
     worktree.mkdir(parents=True)
     (worktree / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'wt'}\n")
+    if registered:
+        (main / ".git" / "worktrees" / "wt" / "gitdir").write_text(f"{worktree / '.git'}\n")
+
+
+def test_a_forged_worktree_pointer_does_not_borrow_the_main_checkouts_copy(tmp_path: Path) -> None:
+    """A `.git` file is the agent's to write; git's registration in the main checkout is not."""
+    main, forged = tmp_path / "product", tmp_path / "planted"
+    _linked_worktree(main, forged, registered=False)
+    assert config.approved_copy_name(forged) == f"planted-{_digest(forged)}.toml"
+    # Registered for another path: still not this directory's main checkout.
+    (main / ".git" / "worktrees" / "wt" / "gitdir").write_text(f"{tmp_path / 'elsewhere' / '.git'}\n")
+    assert config.approved_copy_name(forged) == f"planted-{_digest(forged)}.toml"
+    (main / ".git" / "worktrees" / "wt" / "gitdir").write_text(f"{forged / '.git'}\n")
+    assert config.approved_copy_name(forged) == config.approved_copy_name(main)
 
 
 def test_approved_copy_name_is_the_checkout_name_and_its_path_digest(tmp_path: Path) -> None:
@@ -557,6 +573,26 @@ def test_a_worktree_that_changes_the_policy_is_sent_to_the_main_checkout(
     assert str(worktree / config.DEFAULT_RELATIVE_PATH) not in message.split("approve it with:")[1]
 
 
+def test_approval_status_in_a_diverged_worktree_explains_instead_of_offering_a_command(
+    tmp_path: Path, approved: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Approving the main checkout would not cover this worktree's policy, so no command is offered."""
+    main, worktree, policy = _main_and_worktree(tmp_path)
+    (approved / config.approved_copy_name(main)).write_text(policy)
+    (worktree / config.DEFAULT_RELATIVE_PATH).write_text(policy.replace("needs triage", "needs triage!"))
+    monkeypatch.chdir(worktree)
+    _, status, _ = _status(capsys)
+    assert status is not None and status["approved"] is False
+    assert status["approve_command"] is None
+    assert f"This is a worktree of {os.path.realpath(main)}" in str(status["note"])
+    # Same policy as the main checkout but not yet approved there: the command is offered.
+    (worktree / config.DEFAULT_RELATIVE_PATH).write_text(policy)
+    (approved / config.approved_copy_name(main)).unlink()
+    _, status, _ = _status(capsys)
+    assert status is not None and status["approve_command"] == config.approval_command(worktree)
+    assert status["note"] is None
+
+
 def test_approve_from_a_worktree_approves_the_main_checkouts_policy(
     tmp_path: Path,
     approved: Path,
@@ -646,10 +682,28 @@ def test_approve_refuses_an_invalid_policy(
 
 def test_no_sandbox_exclusion_covers_the_approver() -> None:
     """Run outside the sandbox, an agent could approve its own policy edits."""
-    settings = json.loads(
-        (REPO_ROOT / "tools" / "agent-isolation" / "claude-settings.local.template.json").read_text()
-    )
-    excluded = settings.get("sandbox", {}).get("excludedCommands", [])
-    assert excluded, "the template's exclusions moved; point this test at them"
-    for command in (config.APPROVE_ENTRY, "uv run --project ~/.claude/magpie/vetted-ops vetted-op-approve"):
-        assert not [p for p in excluded if fnmatch.fnmatchcase(command, p)], command
+    excluded = [
+        pattern
+        for path in (
+            REPO_ROOT / ".claude" / "settings.json",
+            REPO_ROOT / "tools" / "agent-isolation" / "claude-settings.local.template.json",
+        )
+        for pattern in json.loads(path.read_text()).get("sandbox", {}).get("excludedCommands", [])
+    ]
+    assert any("vetted-op" in p for p in excluded), "the vetted-ops exclusions moved; point this test at them"
+
+    def matches(pattern: str, command: str) -> bool:
+        """Claude Code's rule, as agent-guard models it: `prefix:*`, a glob (`prefix *` also bare), or a prefix."""
+        pattern = pattern.strip()
+        if pattern.endswith(":*"):
+            return command == pattern[:-2] or command.startswith(pattern[:-2] + " ")
+        if "*" in pattern:
+            return fnmatch.fnmatchcase(command, pattern) or (
+                pattern.endswith(" *") and command == pattern[:-2]
+            )
+        return command == pattern or command.startswith(pattern + " ")
+
+    for launcher in ("uvx --from", "uv run --project"):
+        for command in (f"{launcher} ~/.claude/magpie/vetted-ops vetted-op-approve", "vetted-op-approve"):
+            for line in (command, f"{command} --help"):
+                assert not [p for p in excluded if matches(p, line)], line

@@ -375,12 +375,20 @@ def worktree_note(base: Path) -> str:
     )
 
 
+def _main_policy(base: Path) -> tuple[Path, bytes] | None:
+    """The main checkout's policy, or ``None`` when there is none or it cannot be read."""
+    try:
+        return _discover_optional(checkout_root(base))
+    except ConfigError, OSError:
+        return None
+
+
 def manual_approval_command(base: Path) -> str | None:
     """The same approval done by hand: the main checkout's policy copied to its name.
 
-    ``None`` when the main checkout holds no policy to approve.
+    ``None`` when the main checkout holds no policy it can read.
     """
-    found = _discover_optional(checkout_root(base))
+    found = _main_policy(base)
     if found is None:
         return None
     root = approved_dir()
@@ -397,7 +405,7 @@ def approval_status(cwd: Path | None = None) -> dict[str, object]:
 
     The same discovery and the same byte-for-byte comparison `load` applies with
     ``approved_only``, without parsing the policy or acting on it. It reports
-    two paths, one boolean and the approval command, never a file's content, so
+    two paths, one boolean, the approval command and a note, never a file's content, so
     a sandboxed agent that cannot read `approved_dir` learns only whether an
     approval is stale. It takes no explicit path: discovery only, so it cannot
     be pointed at an arbitrary file to learn whether it exists or matches an
@@ -405,13 +413,22 @@ def approval_status(cwd: Path | None = None) -> dict[str, object]:
     """
     base = (cwd or Path.cwd()).resolve()
     found = _discover_optional(base)
+    approved = found is not None and _approved(found[1], base)
+    # What the user runs to approve it, so a skill shows that rather than
+    # deriving the checkout's copy name itself.
+    command = approval_command(base) if found else None
+    note = None
+    if found is not None and not approved and worktree_note(base):
+        main = _main_policy(base)
+        if main is None or main[1] != found[1]:
+            # Approving the main checkout would not cover this worktree's policy.
+            command, note = None, worktree_note(base).strip()
     return {
         "policy": str(found[0]) if found else None,
-        "approved": found is not None and _approved(found[1], base),
+        "approved": approved,
         "approved_dir": str(approved_dir()),
-        # What the user runs to approve it, so a skill shows that rather than
-        # deriving the checkout's copy name itself.
-        "approve_command": approval_command(base) if found else None,
+        "approve_command": command,
+        "note": note,
     }
 
 

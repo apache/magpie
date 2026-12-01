@@ -318,8 +318,13 @@ def test_an_approved_copy_that_is_a_symlink_does_not_count(tmp_path):
     root, home = _project(tmp_path, approve=False)
     elsewhere = tmp_path / "elsewhere.toml"
     elsewhere.write_text(POLICY + GIT_TABLE)
-    (agent_guard.policy_source.approved_dir(home) / "project.toml").symlink_to(elsewhere)
+    ps = agent_guard.policy_source
+    own = ps.approved_dir(home) / ps.approved_copy_name(Path(os.path.realpath(root)))
+    own.symlink_to(elsewhere)  # under the checkout's own name, so only the symlink refusal stops it
     assert ask(root, home, "git rebase upstream/main") is None
+    own.unlink()
+    own.write_text(POLICY + GIT_TABLE)
+    assert ask(root, home, "git rebase upstream/main")  # the same bytes as a regular file do count
 
 
 def test_without_the_shared_resolver_it_never_fires(tmp_path, monkeypatch):

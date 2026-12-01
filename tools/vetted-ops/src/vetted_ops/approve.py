@@ -41,7 +41,7 @@ import tempfile
 from pathlib import Path
 
 from . import config
-from .policy_source import ConfigError, TamperedPath, read_regular_file
+from .policy_source import ConfigError, Source, TamperedPath, read_regular_file
 
 EXIT_APPROVED = 0
 EXIT_DECLINED = 1
@@ -97,8 +97,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"vetted-op-approve: no vetted-ops policy found in {base}.", file=sys.stderr)
             return EXIT_REFUSED
         policy, data = found
-        # Validate what would be approved, so a broken policy is caught here, not at the first write.
-        config.load(policy, cwd=base)
+        # Validate the very bytes shown and written, so a broken policy is caught
+        # here, not at the first write, and no second read can differ from them.
+        config.load(source=Source(base=base, policy=policy, data=data))
         target = config.approved_dir() / config.approved_copy_name(base)
         current = read_regular_file(target)
         local = config._discover_optional(here) if here != base else None
@@ -121,11 +122,16 @@ def main(argv: list[str] | None = None) -> int:
     _show(policy, data, current, target)
     try:
         answer = input("Approve this policy for the main checkout and its worktrees? [y/N] ")
-    except EOFError:
+    except EOFError, KeyboardInterrupt:
+        print()
         answer = ""
     if answer.strip().lower() not in {"y", "yes"}:
         print("Not approved.")
         return EXIT_DECLINED
-    _write(target, data)
+    try:
+        _write(target, data)
+    except OSError as exc:
+        print(f"vetted-op-approve: could not write {target}: {exc}", file=sys.stderr)
+        return EXIT_REFUSED
     print(f"Approved: {target}")
     return EXIT_APPROVED
