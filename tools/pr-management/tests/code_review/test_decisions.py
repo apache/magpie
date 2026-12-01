@@ -196,6 +196,53 @@ def test_auto_merge_is_never_offered_past_a_gate(extra: dict[str, Any], reason: 
     assert "AUTO-MERGE" not in result["default"]
 
 
+# GitHub reports `viewerCanEnableAutoMerge` false on a CLEAN PR; `gh pr merge --auto` merges it at once.
+_CLEAN = {"auto_merge_allowed": True, "viewer_can_enable_auto_merge": False, "merge_state": "CLEAN"}
+
+
+@pytest.mark.parametrize("permission", ["write", "maintain", "ADMIN"])
+def test_a_clean_pr_the_viewer_can_merge_is_offered_auto_merge_that_merges_now(permission: str) -> None:
+    result = _pick_findings([], merge_method="SQUASH", permission=permission, **_CLEAN)
+    assert result["default"] == "APPROVE+AUTO-MERGE"
+    assert result["auto_merge"]["eligible"] and result["auto_merge"]["merges_now"] is True
+    assert "merges it at once" in result["auto_merge"]["reason"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"permission": "read"},
+        {"permission": "triage"},
+        {"permission": None},
+        {"permission": "write", "merge_state": "BLOCKED"},
+        {"permission": "write", "merge_state": "UNSTABLE"},
+    ],
+)
+def test_a_pr_github_will_not_auto_merge_stays_refused_without_merge_rights_on_a_clean_head(
+    extra: dict[str, Any],
+) -> None:
+    result = _pick_findings([], **{**_CLEAN, **extra})
+    assert not result["auto_merge"]["eligible"] and "cannot enable" in result["auto_merge"]["reason"]
+
+
+@pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        ({"self_authored": True}, "self-authored"),
+        ({"auto_merge_enabled": True}, "already enabled"),
+        ({"unresolved_threads": 1}, "only follows an APPROVE"),
+    ],
+)
+def test_a_clean_pr_keeps_every_other_auto_merge_gate(extra: dict[str, Any], reason: str) -> None:
+    result = _pick_findings([], permission="write", **{**_CLEAN, **extra})
+    assert not result["auto_merge"]["eligible"] and reason in result["auto_merge"]["reason"]
+
+
+def test_a_pr_github_offers_auto_merge_on_carries_no_merges_now_flag() -> None:
+    result = _pick_findings([], permission="write", merge_state="CLEAN", **_AUTO)
+    assert result["auto_merge"]["eligible"] and "merges_now" not in result["auto_merge"]
+
+
 def test_running_ci_is_held_by_auto_merge_instead_of_gating_the_approval() -> None:
     result = _pick_findings([], ci_state="PENDING", **_AUTO)
     assert result["disposition"] == "APPROVE" and result["ci_pending_held_by_auto_merge"]

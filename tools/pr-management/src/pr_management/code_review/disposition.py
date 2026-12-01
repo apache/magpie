@@ -116,9 +116,17 @@ def pick(
         conflict = "The branch currently conflicts with its base and needs a rebase before this can merge."
     elif mergeable == "UNKNOWN":
         conflict = "GitHub has not computed whether this branch merges cleanly yet."
+    # GitHub reports `viewerCanEnableAutoMerge` false on a CLEAN PR: nothing is left to
+    # wait for. `gh pr merge --auto` then merges it at once, which merge rights allow.
+    merges_now = (
+        not viewer_can_enable_auto_merge
+        and merge_state == "CLEAN"
+        and (permission or "").lower() in MAINTAINER_PERMISSIONS
+    )
+    can_enable_auto_merge = viewer_can_enable_auto_merge or merges_now
     auto_merge_possible = (
         auto_merge_allowed
-        and viewer_can_enable_auto_merge
+        and can_enable_auto_merge
         and not auto_merge_enabled
         and not self_authored
         and viewer_known
@@ -195,11 +203,12 @@ def pick(
         disposition == "APPROVE" or fixup["eligible"],
         conflict,
         allowed=auto_merge_allowed,
-        viewer_can_enable=viewer_can_enable_auto_merge,
+        viewer_can_enable=can_enable_auto_merge,
         already_enabled=auto_merge_enabled,
         self_authored=self_authored,
         viewer_known=viewer_known,
         merge_method=merge_method,
+        merges_now=merges_now,
     )
     overrides = ["APPROVE", "REQUEST_CHANGES", "COMMENT"]
     if fixup["eligible"]:
@@ -238,8 +247,13 @@ def _auto_merge(
     self_authored: bool,
     merge_method: str | None,
     viewer_known: bool = True,
+    merges_now: bool = False,
 ) -> dict[str, Any]:
-    """Whether the action that ends in an `APPROVE` should also enable auto-merge."""
+    """Whether the action that ends in an `APPROVE` should also enable auto-merge.
+
+    `merges_now`: the PR is CLEAN, so GitHub does not offer auto-merge, but
+    `gh pr merge --auto` by a viewer with merge rights merges it at once.
+    """
     if not allowed:
         return {"eligible": False, "reason": "the repository does not allow auto-merge"}
     if not ends_in_approve:
@@ -261,6 +275,13 @@ def _auto_merge(
     method = (merge_method or "SQUASH").upper()
     if method not in MERGE_METHODS:
         method = "SQUASH"
+    if merges_now:
+        return {
+            "eligible": True,
+            "reason": "the PR is already mergeable (CLEAN), so `gh pr merge --auto` merges it at once",
+            "method": method,
+            "merges_now": True,
+        }
     return {
         "eligible": True,
         "reason": "the repository allows auto-merge and every approval gate holds",
