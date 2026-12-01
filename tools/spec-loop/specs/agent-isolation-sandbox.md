@@ -83,8 +83,7 @@ See `docs/adapters/harnesses/goose.md`.
 - `tools/agent-isolation/` — the harness (clean-env wrapper +
   sandbox profiles).
 - `tools/agent-isolation/agents/magpie-gatherer.md` — the read-only
-  Claude Code agent `pr-management-code-review`'s prefetch and
-  `pr-management-stack-review`'s layer readers fan out into where it is
+  Claude Code agent `pr-management-stack-review`'s layer readers fan out into where it is
   installed (the security bulk agents still need raw `gh`, Gmail and
   writes, so they stay `general-purpose`): no write tool, no MCP tool,
   `vetted-op-read` as its only Bash, enforced by a frontmatter `PreToolUse`
@@ -93,6 +92,8 @@ See `docs/adapters/harnesses/goose.md`.
   at user scope by install Step V.2 (a plugin agent's hooks are ignored)
   with `Edit(~/.claude/agents/**)` denied, kept read-only by verify check
   21, diffed by update; the secure-setup fingerprint counts its Markdown.
+- `tools/agent-isolation/agents/magpie-gatherer-offline.md` — code-review prefetch over parent-supplied reads, with only `Read`, `Grep` and `Glob`, no Bash, MCP, web, write or nested-agent tool and no hooks.
+  Install, verify and update cover this user-scope copy too; without the grant, prefetch stays in the parent (#2580).
 - `tools/agent-isolation/gpg-touch-overlay.sh` (+ the two window
   scripts) — the hardware-key touch overlay: a window on screen while a
   signing key or ssh authentication key with a touch policy blocks

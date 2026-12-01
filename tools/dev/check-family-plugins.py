@@ -448,6 +448,7 @@ def _security_tool_copies() -> dict[str, str]:
         # from the installed plugin (~/.claude/magpie/security-tools/...), never
         # from the sandbox-writable `<framework>` tree: its hook runs unsandboxed.
         "tools/agent-isolation/agents/magpie-gatherer.md",
+        "tools/agent-isolation/agents/magpie-gatherer-offline.md",
         # audit-report's default schema, read framework-relative
         # (release_management/audit_report/record.py DEFAULT_SCHEMA).
         "plugins/magpie-release-management/skills/audit-report/audit-record-schema.md",

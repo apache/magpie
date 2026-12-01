@@ -1158,7 +1158,9 @@ class Verifier:
             self.result(
                 "21",
                 "manual",
-                ["Claude Code: read ~/.claude/agents/magpie-gatherer.md when it exists"],
+                [
+                    "Claude Code: check both ~/.claude/agents/magpie-gatherer.md and magpie-gatherer-offline.md"
+                ],
                 see=f"{CONDITIONAL}#check-21--the-read-only-gatherer-agent",
             ),
         ]

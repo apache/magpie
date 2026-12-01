@@ -202,21 +202,27 @@ are excluded but stay in `ask`, never in `allow`.
 Bulk skills fan out one background agent per item.
 A general-purpose agent has `Bash`, `Edit` and `Write`, and reads content written by outsiders:
 the read-then-act exposure Step V.1's unprompted reads should not widen.
-The framework ships a narrower agent, which `pr-management-code-review`'s prefetch and `pr-management-stack-review`'s layer readers use where it is installed,
+The framework ships two agents, selected by the reads the dispatch needs.
+`pr-management-code-review` prefetch uses
+[`magpie-gatherer-offline`](../../../../tools/agent-isolation/agents/magpie-gatherer-offline.md),
+with exactly `Read`, `Grep` and `Glob`, no Bash, MCP, web or write tool, and no hooks.
+If it is unavailable, code-review disables prefetch and assesses the saved reads in the parent.
+`pr-management-stack-review` layer readers still use the remote-read agent,
 [`tools/agent-isolation/agents/magpie-gatherer.md`](../../../../tools/agent-isolation/agents/magpie-gatherer.md):
 `Read`, `Grep`, `Glob` and `vetted-op-read` as its only Bash.
 It has no `Edit`, `Write`, MCP tool or general Bash, and it runs on the session's model.
 The `tools:` line is not trusted alone: a `PreToolUse` hook in the agent's own frontmatter denies every Bash command but `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read …`, with no chaining, redirection, `--config` or `--save`.
 
-Claude Code only, and only after Step V.1 passes: without it every gatherer read is a silent denial.
+Claude Code only; install the remote-read gatherer only after Step V.1 passes, or its dispatcher reads are silently denied.
+The offline gatherer does not need a dispatcher grant.
 On another harness, report **n/a**.
 
-1. Propose copying it to the user scope, `~/.claude/agents/magpie-gatherer.md`,
-   from a copy no sandboxed agent can have changed, since its hook runs outside the sandbox:
+1. Propose copying both files to the user scope, `~/.claude/agents/magpie-gatherer.md` and `~/.claude/agents/magpie-gatherer-offline.md`,
+   from copies no sandboxed agent can have changed, since the remote-read agent's hook runs outside the sandbox:
    on a marketplace install, the installed `magpie-security-tools` plugin, through its stable link
-   (`mkdir -p ~/.claude/agents && cp ~/.claude/magpie/security-tools/agent-isolation/agents/magpie-gatherer.md ~/.claude/agents/`;
+   (`mkdir -p ~/.claude/agents && cp ~/.claude/magpie/security-tools/agent-isolation/agents/magpie-gatherer.md ~/.claude/magpie/security-tools/agent-isolation/agents/magpie-gatherer-offline.md ~/.claude/agents/`;
    the plugin cache it resolves to is not writable from the sandbox, and the tamper rules above deny `Edit(~/.claude/magpie/**)`);
-   in the framework checkout, `tools/agent-isolation/agents/magpie-gatherer.md`, once `git status` and
+   in the framework checkout, both files under `tools/agent-isolation/agents/`, once `git status` and
    `git diff origin/main -- tools/agent-isolation/agents/` show it unmodified.
    Never copy it from `<framework>` on a marketplace install: that tree under `~/.cache/apache-magpie/framework/`
    is writable from the sandbox.
