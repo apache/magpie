@@ -29,6 +29,7 @@
     - [Project metadata](#project-metadata)
     - [Security cross-reference](#security-cross-reference)
     - [Tracker](#tracker)
+    - [Report store](#report-store)
     - [Advisory records](#advisory-records)
     - [Scope detection](#scope-detection)
     - [Invalidate](#invalidate)
@@ -595,6 +596,26 @@ single `<!-- rejection-backfill v1 count: N -->` comment. The
 `security-tracker-stats-dashboard` renderer parses these and excludes the
 ledger issue from all tracker classification. Closes handled by
 `security-issue-invalidate` are **not** ledger entries.
+
+### Report store
+
+Where the summary reports a skill writes for the team are published
+(today the triage report of `security-issue-import-from-scan`) — the
+[report-store contract](../../../tools/report-store/README.md).
+Unset or `TODO` means `local`: the report stays a file on the operator's machine.
+A report built from a private source (a scanner disclosure email) is published only to a `private` store;
+with any other store it stays a local file.
+
+```yaml
+report_store:
+  # local (default): a local file, nothing published.
+  # github-wiki: a page under reports/ in the private tracker's wiki (private:
+  #   the tracker's own access, checked on every write; needs a GitHub tracker,
+  #   its wiki enabled with one page, and the vetted-ops wiki-page-* grants).
+  # gist: a secret gist (shareable-secret: anyone holding the link); public
+  #   sources only, scrubbed first.
+  backend: TODO
+```
 
 ### Advisory records
 

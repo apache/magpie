@@ -64,6 +64,7 @@ upstream_labels = [
     "contract:project-metadata",
     "contract:release-staging",
     "contract:report-relay",
+    "contract:report-store",
     "contract:sbom-pipeline",
     "contract:scan-format",
     "contract:security-cross-ref",

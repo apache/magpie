@@ -27,7 +27,7 @@ from typing import Any, NoReturn
 
 import pytest
 
-from vetted_ops import cli, config, cve_tool, ops, procedures
+from vetted_ops import cli, config, cve_tool, ops, procedures, wiki
 
 CONFIG_TOML = """
 workspace = '{workspace}'
@@ -126,6 +126,7 @@ def test_every_op_declares_validators_for_all_its_params() -> None:
         "date",
         "cursor",
         "board_field",
+        "name",
     }
     for op in ops.OPS.values():
         for param in op.params:
@@ -174,6 +175,7 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
         "ecosystem": "PyPI",
         "action": "Sync",
         "field": "CVE tool link",
+        "name": "scan-2026-11",
     }
     body = policy.workspace / "body.md"
     body.write_text("x")
@@ -195,6 +197,10 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
             assert isinstance(result.get("url"), str), op.name
         elif op.backend == "procedure":
             assert isinstance(result, procedures.Plan), op.name
+            assert result.tracker == "acme/tracker", op.name
+        elif op.backend == "wiki":
+            # Report pages on the tracker's wiki, through the wiki-only runner.
+            assert isinstance(result, wiki.WikiPlan), op.name
             assert result.tracker == "acme/tracker", op.name
         elif op.backend == "cve-tool":
             # The shipped Vulnogram client, run with a fixed argv (cve_tool.py).
