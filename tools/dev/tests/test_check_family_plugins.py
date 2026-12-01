@@ -1020,3 +1020,18 @@ def test_a_claude_hook_file_with_an_empty_hooks_object_passes(tmp_path, monkeypa
 def test_every_real_claude_hook_file_carries_a_hooks_object(monkeypatch):
     monkeypatch.chdir(REPO_ROOT)
     assert mod.check_claude_hook_files() == []
+
+
+def test_fix_fail_on_change_exits_nonzero_when_drift_was_repaired(monkeypatch, capsys):
+    # prek only inspects `git diff` on tracked files, so creating a brand-new
+    # untracked copy exits silently unless the hook reports drift via exit code.
+    monkeypatch.setattr(mod, "families_from_frontmatter", lambda: {})
+    monkeypatch.setattr(mod, "fix", lambda fam: 0)
+
+    monkeypatch.setattr(mod, "check", lambda fam: ["magpie-security-tools: missing copy"])
+    assert mod.main(["--fix"]) == 0
+    assert mod.main(["--fix", "--fail-on-change"]) == 1
+    assert "missing copy" in capsys.readouterr().err
+
+    monkeypatch.setattr(mod, "check", lambda fam: [])
+    assert mod.main(["--fix", "--fail-on-change"]) == 0
