@@ -22,9 +22,9 @@ when_to_use: |
   or issue, or when no contributor handle is given.
 argument-hint: "<github-handle>[:committer|pmc]... [window:Nm] [target:committer|pmc] [details:names|summary|links|full] [discuss:single|per-candidate]"
 capability: capability:stats
-surface_hash: sha256:f216f3944b7d94c2
+surface_hash: sha256:27a90529f978d235
 license: Apache-2.0
-measured_tokens: 6676
+measured_tokens: 6041
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -135,14 +135,8 @@ denied credential or socket):
 
 <!-- END MAGPIE BLOCK: sandbox-golden-rule -->
 
-> **Supported backends.** Activity comes from the code host
-> (`contract:change-request`; the GitHub adapter today) and the tracker
-> (`contract:tracker`; the code host's own issues, or Jira), and profile data
-> from `contract:people`. Most ASF projects use GitHub, but some remain on
-> Apache GitBox (Gitea) or use other forges. On a forge whose adapter does
-> not implement those queries yet, the automated fetch steps will not work —
-> you can still use the off-GitHub signal sections and the nomination brief
-> template, but you will need to supply the contribution counts manually.
+On a forge other than GitHub (Apache GitBox / Gitea or another), or when the automated fetch
+does not work, read [`backends.md`](backends.md) first.
 
 Read-only skill that answers *"what is the evidence of this
 contributor's work?"* for each GitHub handle the nominator names
@@ -183,15 +177,7 @@ Comments that only restate what is already written, and contributions maintainer
 Using AI tools is not penalised, the discount is judged against the project's own documented expectations where it has them, and the brief surfaces it as a signal for the PMC, never as a disqualification.
 See [`automated-contributions.md`](automated-contributions.md).
 
-Detail files:
-
-| File | Purpose |
-|---|---|
-| [`fetch.md`](fetch.md) | Running `contributor-metrics` to collect contributor activity, and what each stream counts. |
-| [`assess.md`](assess.md) | Breadth and quality assessment criteria. Thresholds for committer vs. PMC target. |
-| [`render.md`](render.md) | Nomination brief layout — contributions table, community interaction, activity timeline, narrative template. |
-| [`discuss.md`](discuss.md) | The `[DISCUSS]` email — one thread for all candidates, detail levels, the per-candidate personal note, layout with dashed separators, hand-off. |
-| [`automated-contributions.md`](automated-contributions.md) | Discount for visibly automated and low-signal contributions — project expectations lookup, detection heuristics, weights, raw-versus-adjusted reporting. Shared with `contributor-to-committer`. |
+Each step links the detail file it reads.
 
 ---
 
@@ -266,21 +252,8 @@ Resolve in order:
    has no Apache ID yet — set `<apache_id>` to `[none yet]`
    and skip this lookup.
 
-   For a `pmc` target, ask the nominator once: *"Do you know
-   this contributor's Apache ID? (Enter to skip)"* When the
-   Apache Projects MCP is reachable (recorded
-   `apache_projects_mcp: reachable` in Step 1), verify a supplied
-   ID with `mcp__apache-projects__get_person(<apache_id>)` — an
-   empty / not-found result means the ID is wrong; if the
-   nominator did not supply one, try
-   `mcp__apache-projects__search_people(<real_name>)` and offer
-   any single confident match for confirmation (never auto-adopt
-   a guess). Fall back to
-   `https://people.apache.org/committer.cgi?<apache_id>` (a 404
-   means the ID is wrong) only when the MCP is unreachable on a
-   non-mandatory (non-ASF) configuration. If not supplied or
-   unverifiable, set `<apache_id>` to
-   `[APACHE ID UNKNOWN — verify before sending]`.
+   For a `pmc` target, ask for and verify the Apache ID per
+   [`apache-id.md`](apache-id.md).
 
    **Employer** (`<employer>`): the same profile's `organization`
    (GitHub's `company` field).
@@ -436,19 +409,8 @@ Offer follow-up actions:
 3. **Clear automated-contribution flags** — restore flagged items to full weight and re-render.
 4. **Draft the `[DISCUSS]` email** — Step 6, once every candidate's brief is reviewed.
 
-Always append the post-vote process note:
-
-```markdown
-### Process note (after a successful vote)
-
-- **Invite the candidate** via email (cc: private@<project>).
-- **ICLA**: if the candidate is not already an Apache committer, they must submit an Individual Contributor License Agreement (ICLA) to secretary@apache.org before an account can be created.
-  Include this requirement in the invitation.
-- **Existing Apache committer**: if the candidate already has an Apache ID, no new account or ICLA is needed — the PMC chair grants karma to the project repository directly.
-- **Account request**: once the ICLA is on file, use the ASF New Account Request form.
-  The PMC chair (or any ASF member) submits the request.
-- **Roster**: update the official PMC/committer roster via Whimsy after the invitation is accepted.
-```
+Always append the post-vote process note from
+[`render.md` → Post-vote process note](render.md#post-vote-process-note).
 
 ---
 

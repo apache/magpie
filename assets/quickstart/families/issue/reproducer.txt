@@ -20,14 +20,17 @@
 
 > /magpie-issue:reproducer 3312
 
-  Extracting a runnable case from the report
+  ✓ credential-isolation setup verified
+  Found     2 code blocks (description, comment 2)
+  Picked    the complete script in comment 2, run as the reporter wrote it
 
-  Found      config snippet, stack trace, version pin
-  Missing    the platform - assuming linux from the traceback paths
+  ⚠ About to run code from @sam-r on this machine
+    command   python repro.py   (60s timeout, scratch directory only)
+    touches   no env vars, no network, no files outside scratch
+  Run it? [y/N]  y
 
-  Wrote a probe: 11 lines, stdlib only, no network
+  still-fails-same   KeyError: 'retry', the error the report describes
+  nature             bug-as-advertised, seen on linux only
 
-  ✓ reproduced - the same KeyError on line 88
-
-  The report is actionable. The probe is attached to the issue as a
-  comment for you to review before anything is posted.
+  The evidence and verdict.json are in the scratch directory.
+  The issue was not touched: this skill never writes to the tracker.

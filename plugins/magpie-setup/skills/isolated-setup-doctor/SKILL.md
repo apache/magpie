@@ -21,7 +21,7 @@ capability:
   - capability:reassess
 surface_hash: sha256:cd9060f872e88f60
 license: Apache-2.0
-measured_tokens: 4637
+measured_tokens: 4736
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -112,7 +112,7 @@ A signed commit hits the second as `No private key found for public key`.
 **Command:**
 
 ```bash
-bash <skill-dir>/scripts/probe-1-ssh-agent.sh
+bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe-1-ssh-agent.sh
 ```
 
 On any result line other than ✓, read [Probe 1 in `probes.md`](probes.md#probe-1--ssh-agent--yubikey-reachable) for what it means before reporting it.
@@ -128,7 +128,7 @@ The catalog documents the second half failing (egress proxy blocks `127.0.0.1`).
 **Command:**
 
 ```bash
-bash <skill-dir>/scripts/probe-2-localhost-bind.sh
+bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe-2-localhost-bind.sh
 ```
 
 On any result line other than ✓, read [Probe 2 in `probes.md`](probes.md#probe-2--localhost-port-bind) for what it means before reporting it.
@@ -145,7 +145,7 @@ The remaining checks narrow down which of the three wiring pieces (env var, runn
 **Command:**
 
 ```bash
-bash <skill-dir>/scripts/probe-3-container-gateway.sh
+bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe-3-container-gateway.sh
 ```
 
 On any result line other than ✓, read [Probe 3 in `probes.md`](probes.md#probe-3--podman--docker-through-the-container-gateway) for what it means before reporting it.
@@ -168,7 +168,7 @@ Each session still gets a per-project, per-session scratchpad beneath it.
 **Command:**
 
 ```bash
-bash <skill-dir>/scripts/probe-4-scratch-dir.sh
+bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe-4-scratch-dir.sh
 ```
 
 On any result line other than ✓, read [Probe 4 in `probes.md`](probes.md#probe-4--per-project-scratch-directory-tmpdir) for what it means before reporting it.
@@ -190,7 +190,7 @@ The touch overlay, which waits for `ssh-keygen` to block, never sees it block.
 **Command:**
 
 ```bash
-bash <skill-dir>/scripts/probe-5-signing-key.sh
+bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe-5-signing-key.sh
 ```
 
 On any result line other than ✓, read [Probe 5 in `probes.md`](probes.md#probe-5--signing-key-readable-gpgformatssh) for what it means before reporting it.
@@ -212,7 +212,7 @@ The probe deliberately runs `gh` through `sh -c` so the exclusion cannot apply t
 **Command:**
 
 ```bash
-bash <skill-dir>/scripts/probe-6-gh-outside-sandbox.sh
+bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe-6-gh-outside-sandbox.sh
 ```
 
 On any result line other than ✓, read [Probe 6 in `probes.md`](probes.md#probe-6--gh-runs-outside-the-sandbox) for what it means before reporting it.
@@ -234,7 +234,7 @@ Inside the sandbox a read-denied directory looks exactly like an absent one, so 
 **Command:**
 
 ```bash
-bash <skill-dir>/scripts/probe-7-dev-tools.sh
+bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe-7-dev-tools.sh
 ```
 
 On any result line other than ✓, read [Probe 7 in `probes.md`](probes.md#probe-7--prek-and-uv-usable-inside-the-sandbox) for what it means before reporting it.
@@ -251,7 +251,7 @@ Only a look from inside the sandbox shows it, which is where this probe runs.
 **Command:**
 
 ```bash
-bash <skill-dir>/scripts/probe-8-git-hooks.sh
+bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe-8-git-hooks.sh
 ```
 
 On any result line other than ✓, read [Probe 8 in `probes.md`](probes.md#probe-8--global-git-hook-dir-readable-whole-user-scope) for what it means before reporting it.
@@ -271,7 +271,7 @@ The setup requires the block off there ([Read-only vetted ops never prompt](../.
 **Command:**
 
 ```bash
-bash <skill-dir>/scripts/probe-9-working-dirs.sh
+bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe-9-working-dirs.sh
 ```
 
 On any result line other than ✓, read [Probe 9 in `probes.md`](probes.md#probe-9--working-directories-under-the-read-block) for what it means before reporting it.

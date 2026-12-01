@@ -23,26 +23,28 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 802 404"
-     width="802" height="404" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 812 508"
+     width="812" height="508" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: status">
   <title>status</title>
-  <rect width="802" height="404" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="802" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="802" height="10" fill="#2b2e31"/>
+  <rect width="812" height="508" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="812" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="812" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-setup:status</text>
-    <text x="28" y="136" fill="#c5c8c6">  Install        marketplace (apache-magpie), tracking main</text>
-    <text x="28" y="162" fill="#c5c8c6">  Plugins        magpie-setup, magpie-utilities, magpie-agent-guard,</text>
-    <text x="28" y="188" fill="#c5c8c6">                 magpie-pr-management</text>
-    <text x="28" y="214" fill="#c5c8c6">  Project floor  .apache-magpie.lock - method: marketplace</text>
-    <text x="28" y="266" fill="#7f9f7f">  ✓ every floor plugin is installed and at or above the floor</text>
-    <text x="28" y="292" fill="#7f9f7f">  ✓ no drift between the committed floor and this machine</text>
-    <text x="28" y="344" fill="#c5c8c6">  Ahead of the floor is not drift: magpie-pr-management is yours, not</text>
-    <text x="28" y="370" fill="#c5c8c6">  the project's, and nothing will remove it.</text>
+    <text x="28" y="136" fill="#c5c8c6">  apache-magpie adoption - toolkit</text>
+    <text x="28" y="162" fill="#c5c8c6">  mode: marketplace   pinned: floor   verdict: ✓ healthy</text>
+    <text x="28" y="214" fill="#d8a657">  ADOPTION FLOOR</text>
+    <text x="28" y="240" fill="#c5c8c6">    marketplace   apache/magpie</text>
+    <text x="28" y="266" fill="#c5c8c6">    plugins       magpie-setup, magpie-utilities, magpie-agent-guard</text>
+    <text x="28" y="318" fill="#7f9f7f">  ✓ snapshot   n/a - installed through the plugin manager</text>
+    <text x="28" y="344" fill="#7f9f7f">  ✓ drift      nothing to drift against: a floor is not a pin</text>
+    <text x="28" y="396" fill="#c5c8c6">  status is offline, so it cannot see what this machine has installed:</text>
+    <text x="28" y="422" fill="#c5c8c6">  /magpie-setup:setup verify compares that with the floor.</text>
+    <text x="28" y="474" fill="#c5c8c6">  Add a family or an agent target? Each change runs through setup.</text>
   </g>
 </svg>

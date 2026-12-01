@@ -192,13 +192,26 @@ file, serve. It exits on `SessionEnd`, on `SIGTERM`, or after an idle
 timeout (default 4 h) as a backstop for sessions that end without the
 hook firing. A second start for the same project is a no-op when the
 pid file names a live process.
+The hook's `stop` leaves before any of its checks when no pid file
+exists in `<root>/.apache-magpie-local/run` or under
+`<git-common-dir>/apache-magpie/run/`, since all `SessionEnd` hooks
+share one short budget; any pid file there, stale or planted, takes
+the full path. Removing one grants nothing: the gateway's own `stop`
+finds what to stop through it, and the idle timeout still applies.
 
 The gateway can also exit while a session still needs it — the idle timeout, another
 session on the same project ending (its `SessionEnd` stops the one
 gateway both share), a crash — so the hook's `ensure` action, wired as a
 `PreToolUse` hook on `Bash`, starts it again before a `docker` /
 `podman` command finds it gone. `ensure` leaves at once for a command
-naming neither CLI, and judges the directory the session started in —
+naming neither CLI nor a word the project declares in
+`MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS` (space-separated plain words such
+as `breeze`, for tools that reach the gateway without naming a CLI). The
+hook reads that key from the `env` of the session project's
+`.claude/settings.json` and `.claude/settings.local.json` itself, regular
+files only, because Claude Code starts a managed-settings hook without the
+repository settings' `env`; words in its own environment are added, and one
+word outside `[A-Za-z0-9_.:-]` drops them all. It then judges the directory the session started in —
 `CLAUDE_PROJECT_DIR`, which Claude Code sets on every hook and a
 settings `env` entry cannot override — never the payload's `cwd`, which
 follows the agent's `cd` and, judged from elsewhere, would leave the
@@ -521,7 +534,7 @@ because it needs absolute socket paths:
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command",
       "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' start" }] }],
-    "SessionEnd":   [{ "hooks": [{ "type": "command",
+    "SessionEnd":   [{ "hooks": [{ "type": "command", "timeout": 10,
       "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' stop" }] }],
     "PreToolUse":   [{ "matcher": "Bash", "hooks": [{ "type": "command", "timeout": 30,
       "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' ensure" }] }]

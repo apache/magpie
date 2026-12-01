@@ -21,7 +21,7 @@ argument-hint: "[install|config|adopt|unadopt|update|worktree-init|verify|reconc
 capability: capability:platform
 surface_hash: sha256:1c6f918a9dc3d71f
 license: Apache-2.0
-measured_tokens: 5831
+measured_tokens: 5139
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -73,7 +73,6 @@ denied credential or socket):
 
 **The marketplace install is the default.**
 One `marketplace add`, then one `plugin install` per skill family, and nothing is written to the repo.
-`setup` with no arguments proposes it; the other methods are fallbacks for where a marketplace cannot reach.
 Walk-through: [`install.md` → Step M0b](install.md#step-m0b--pre-fill-from-the-committed-floor), which reads any committed floor first.
 Per-agent reference: [`docs/setup/marketplace.md`](../../../../docs/setup/marketplace.md).
 
@@ -100,7 +99,7 @@ This is the only check: none of the pre-flight's setup, floor or fingerprint fin
 |---|---|---|
 | **`marketplace`** *(default)* | The agent's own plugin mechanism installs the skills, per machine. Nothing in the repo; updates arrive through the agent's plugin update. | The agent has a plugin / extension mechanism — Claude Code, Codex CLI, VS Code + Copilot, Antigravity, Cursor, `microsoft/apm`. The normal case. |
 | **`marketplace` + an adopted floor** | The same per-machine install, plus a committed `.apache-magpie.lock` recording the project's minimum version and plugin set. Contributors are brought up to it by any skill's pre-flight. | The project wants a floor every contributor meets, without pinning anyone to one version. Written by [`adopt`](adopt.md). |
-| **`svn-zip` / `git-tag` / `git-branch`** — the **pinned snapshot install** *(fallback)* | The gitignored snapshot at `<snapshot-dir>`, both lock files, gitignored `magpie-*` symlinks, the overrides scaffold, the post-checkout hook. | Only where a marketplace cannot reach: the agent has no plugin mechanism, the project needs the signed ASF source artefact, or it wants every contributor and CI job pinned to one committed framework version with drift detection. |
+| **`svn-zip` / `git-tag` / `git-branch`** — the **pinned snapshot install** *(fallback)* | The gitignored snapshot at `<snapshot-dir>`, both lock files, gitignored `magpie-*` symlinks, the overrides scaffold, the post-checkout hook. | Only where a marketplace cannot reach, for one of the reasons [Golden rule 10](#golden-rules) names. |
 | **`local`** | Committed symlinks into the in-repo `skills/` source. No fetch, no snapshot. | The Apache Magpie framework checkout itself (see below). |
 
 A project can have contributors on either path, but one machine takes only one ([Golden rule 10](#golden-rules)).
@@ -112,18 +111,11 @@ A marketplace install needs none of it.
 
 *(Pinned-snapshot path only — a marketplace install has no lock files.)*
 The committed `<committed-lock>` records what the project pins to; the gitignored `<local-lock>` records what this machine fetched.
-Drift detection and multi-installer support rest on that split.
-Trusted external skill sources use their own pair with the same semantics.
-Formats, fields, and drift rules: [`locks.md`](locks.md).
+Formats, fields, drift rules, and the source locks of trusted external skill sources: [`locks.md`](locks.md).
 
 ## Detail files in this directory
 
-The [*Sub-actions*](#sub-actions) table maps every invocation to the file it loads.
-Three more are reference files the sub-actions consult:
-[`locks.md`](locks.md) (lock files and the `reconciled:` stamp),
-[`agents.md`](agents.md) (agent-target registry, canonical-plus-relay model), and
-[`snapshot-model.md`](snapshot-model.md) (pinned-snapshot machinery and the five golden rules that bind only there).
-[`failure-modes.md`](failure-modes.md) is for when something has already gone wrong.
+The [*Sub-actions*](#sub-actions) table maps every invocation to the file it loads; the reference files ([`locks.md`](locks.md), [`agents.md`](agents.md), [`snapshot-model.md`](snapshot-model.md), [`failure-modes.md`](failure-modes.md)) are linked where they apply.
 
 ## Golden rules
 
@@ -185,7 +177,7 @@ The skill dispatches by the first positional argument:
 | `setup install` | [`install.md`](install.md) | Same as no-arg — explicit form. Main-checkout only. |
 | `setup install method:marketplace` | [`install.md` → Step M0b](install.md#step-m0b--pre-fill-from-the-committed-floor) | The default path, named explicitly. Prints the agent's `marketplace add` + `plugin install` commands and writes nothing to the repo. Works in a worktree, and in a repo that has adopted nothing. |
 | `setup install method:svn-zip\|git-tag\|git-branch` | [`install.md`](install.md) | The pinned snapshot install — the fallback path. Main-checkout only. |
-| `setup config` | [`config.md`](config.md) | **Not an install, and not adoption.** Configure the installed skills for *you*, in the personal layer — `<git-common-dir>/apache-magpie/` on a repo that has not adopted Magpie (nothing in the working tree), the gitignored `.apache-magpie-local/` on one that has. Works on any repo, adopted or not, with nobody's permission. Writes nothing committable and stages nothing. |
+| `setup config` | [`config.md`](config.md) | **Not an install, and not adoption.** Configure the installed skills for *you*, in the personal layer ([where it lives](config.md)). Works on any repo, adopted or not, with nobody's permission. Writes nothing committable and stages nothing. |
 | `setup config <skill>` | [`config.md`](config.md) | The same, narrowed to one skill's required configuration. |
 | `setup config adversarial-review` | [`config.md`](config.md#step-3c--adversarial-reviewers-optional) | Detect the installed model CLIs and configure them as adversarial reviewers. |
 | `setup adopt` | [`adopt.md`](adopt.md) | **Not an install.** Commit the repo's recommended default plugin set and scaffold its overrides store, so every contributor arrives with them. Needs an explicit maintainer decision; stages, never commits. Default set is Claude Code only. |
@@ -202,11 +194,7 @@ The skill dispatches by the first positional argument:
 
 **Main-checkout-only** is marked per row above.
 Those sub-actions compare `git rev-parse --git-dir` with `--git-common-dir` and, in a worktree, refuse and point back at the main checkout.
-The marker has two reasons: `update` and the snapshot fallback of `install`/`uninstall` are pinned-snapshot operations, while `adopt`/`unadopt` write committed files.
 A marketplace install touches no repo state and runs anywhere.
-
-**`reconcile` is restricted only when the project is adopted**, because its stamp then goes to the committed lock.
-A configured-but-unadopted project writes `reconciled.json` in its personal layer, `<git-common-dir>/apache-magpie/`, and has no worktree restriction ([`reconcile.md` Step 0](reconcile.md#step-0--pre-flight)).
 
 **`adopt` and `update` always chain into `worktree-init`** on every linked worktree.
 It is a no-op with no worktrees and idempotent where they already look wired, which is how broken symlinks and newly always-on families get repaired — nobody has to re-run anything per worktree.
@@ -215,35 +203,16 @@ It is a no-op with no worktrees and idempotent where they already look wired, wh
 
 ### Unrecognised sub-action
 
-When the first positional argument matches no sub-action in the table above and is not a flag from [*Inputs*](#inputs), **do not guess, and do not fall back to `install`**.
-The usual cause is a typo (`updaet`, `reconcie`), and quietly mapping it to the nearest name runs something the user never named — `update`, `reconcile` and `adopt` stage committed files.
-
-Print this instead, using the invocation name this install answers to (`/magpie-setup:setup` on a marketplace install, `/magpie-setup` on the pinned snapshot):
-
-```text
-Unknown setup sub-action: `updaet`.
-Did you mean `update`?  →  /magpie-setup:setup update
-
-Sub-actions: install, config, adopt, update, worktree-init, verify,
-reconcile, skill-sources, override, delegate, welcome, uninstall, unadopt
-```
-
-`upgrade` was this sub-action's old name.
-Do not print the block above for it: run the [`setup-upgrade`](../upgrade/SKILL.md) skill instead, which runs `update` as its first step, and say so in one line.
-
-- Suggest only a **close** match: an edit distance of one or two, or a prefix of the name.
-  When several qualify (`un` → `uninstall`, `unadopt`), name them all.
-  When none is close, print only the list.
-- Then **stop and wait**. Run a suggested sub-action only once the user confirms it — a plain *"yes"* to a single suggestion is enough — never on your own because it was the only near match.
+When the first positional argument matches no sub-action in the table above and is not a flag from [*Inputs*](#inputs) (a typo such as `updaet`, or `upgrade`, this sub-action's old name), **do not guess, and do not fall back to `install`**: follow [`unknown-subaction.md`](unknown-subaction.md).
 
 ## Inputs
 
 | Flag | Effect |
 |---|---|
-| `from:<git-ref>` / `from:<version>` | Install or upgrade from a specific framework ref or version. On `install` it replaces the prompt; with `method:marketplace` it pins the marketplace to that tag (`/plugin marketplace add apache/magpie@<version>`). On `update` it overrides the committed lock for *this run only* and does NOT update it. |
-| `method:<marketplace\|git-branch\|git-tag\|svn-zip\|local>` | Pick the install method explicitly. **Default on `install`: `marketplace`.** The others are fallbacks ([Golden rule 10](#golden-rules)), so the agent proposes the marketplace path and names the fallback instead of opening with a three-way prompt. **`marketplace`** writes nothing to the repo ([`install.md` → Step M0b](install.md#step-m0b--pre-fill-from-the-committed-floor)). **`local`** is **framework-checkout only**: it self-adopts by linking the in-repo `skills/` source instead of fetching a snapshot ([`install.md` → Local self-adoption](install.md#local-self-adoption-methodlocal)). |
-| `agents:<list>` | Comma-separated **agent targets** to wire symlinks into ([`agents.md`](agents.md) registry ids: `universal`, `claude-code`, `github`, `windsurf`, `goose`, …). Default on `adopt`/`update`: the always-on neutral set (`universal` + `claude-code` + `github`) plus any other registry dir already in the repo. When passed, it **replaces** the detected set for that run — except `universal` (`.agents/skills/`), which is always kept because every other target relays into it. |
-| `skill-families:<list>` | Comma-separated **opt-in** families: what to symlink on the snapshot path, which `magpie-<family>` plugins to install on the marketplace path. Any opt-in family declared by a `family:` key in the snapshot (today: `security`, `pr-management`, `issue`, `release-management`, `repo-health`, `pairing`, `mentoring`, `contributor-growth`). Default on `adopt`: prompt ([`install.md` Step 5](install.md#step-5--pick-the-skill-families-and-mcp-servers)). Default on `update`: the families in `<committed-lock>` / `<local-lock>`, **plus any opt-in family added since the lock was written** (recorded back into the lock), and **every framework skill in that set gets a valid symlink** — missing or broken ones are created or repaired. Never accepts the always-on families (`setup`, `utilities`); per [Golden rule 8](#golden-rules) they are wired on every run and cannot be requested or opted out of. |
+| `from:<git-ref>` / `from:<version>` | Install or upgrade from a specific framework ref or version. On `install` it replaces the prompt; with `method:marketplace` it pins the marketplace to that tag (`/plugin marketplace add apache/magpie@<version>`). On `update` it applies to *this run only* ([`update.md` → Inputs](update.md#inputs)). |
+| `method:<marketplace\|git-branch\|git-tag\|svn-zip\|local>` | Pick the install method explicitly. **Default on `install`: `marketplace`.** The others are fallbacks ([Golden rule 10](#golden-rules)). **`marketplace`** writes nothing to the repo ([`install.md` → Step M0b](install.md#step-m0b--pre-fill-from-the-committed-floor)). **`local`** is **framework-checkout only**: it self-adopts by linking the in-repo `skills/` source instead of fetching a snapshot ([`install.md` → Local self-adoption](install.md#local-self-adoption-methodlocal)). |
+| `agents:<list>` | Comma-separated **agent targets** to wire symlinks into ([`agents.md`](agents.md) registry ids). When passed, it **replaces** the detected set for that run — except `universal` (`.agents/skills/`), which is always kept. Defaults on `adopt`/`update`: [`agents.md` → Active-target selection](agents.md#active-target-selection--which-dirs-adopt-wires). |
+| `skill-families:<list>` | Comma-separated **opt-in** families: what to symlink on the snapshot path, which `magpie-<family>` plugins to install on the marketplace path. Any opt-in family declared by a `family:` key in the snapshot. Default on `adopt`: prompt ([`install.md` Step 5](install.md#step-5--pick-the-skill-families-and-mcp-servers)). Default on `update`: [`update.md` → Inputs](update.md#inputs). Never accepts the always-on families (`setup`, `utilities`); per [Golden rule 8](#golden-rules) they are wired on every run and cannot be requested or opted out of. |
 | `--purge-overrides` | *(`unadopt` and `uninstall`)* Also `git rm -r` `.apache-magpie-overrides/`. Default on both: keep. |
 | `--no-overrides` | *(any framework skill)* Skip override lookup for this one invocation and run on framework defaults. Override files on disk are not read, changed, or deleted. The safety baseline (confidentiality, privacy, security) still applies. See [One-shot defaults run](../../../../docs/setup/agentic-overrides.md#one-shot-defaults-run). |
 | `dry-run` | Show what the skill would do without writing anything. |
@@ -253,7 +222,7 @@ Do not print the block above for it: run the [`setup-upgrade`](../upgrade/SKILL.
 - The secure agent setup (sandbox, hooks, pinned tools): [`setup-isolated-setup-install`](../isolated-setup-install/SKILL.md).
 - Upgrading host tools (`bubblewrap`, `socat`, `claude-code` itself): [`setup-isolated-setup-update`](../isolated-setup-update/SKILL.md).
 - Syncing `~/.claude-config` across machines: [`setup-shared-config-sync`](../shared-config-sync/SKILL.md).
-- Upgrading Magpie end to end ("upgrade magpie"): [setup-upgrade](../upgrade/SKILL.md), which runs `update` and then checks and fixes this machine and project in one approved run.
+- Upgrading Magpie end to end ("upgrade magpie"): [setup-upgrade](../upgrade/SKILL.md).
 - Committing framework changes. Those go as PRs against `apache/magpie`; the snapshot is read-only.
 
 ## Failure modes

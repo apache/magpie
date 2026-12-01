@@ -25,25 +25,30 @@ on:  # yamllint disable-line rule:truthy
 
 permissions: {}
 
-# The static checks run as three parallel jobs, gathered by the `prek-ok` job at
+# The static checks run as two parallel jobs, gathered by the `prek-ok` job at
 # the bottom. `ci.yml` calls this workflow from its own `prek` job, so the
 # required status check named in `.asf.yaml` is `prek / prek-ok`.
 #
 # Split because one serial job made every PR wait for the sum of its parts.
 # Measured on a PR run on `ubuntu-slim` (2026-11-28): ~50s of setup before the
-# first hook, then `mypy (workspace)` alone ~140s (since replaced by ty, which
-# checks the workspace in seconds), `check-doc-sync` ~36s, the
+# first hook, then `mypy (workspace)` alone ~140s, `check-doc-sync` ~36s, the
 # ~40 other hooks ~40s together, and the Claude Code mods and floor steps ~33s.
 # Queueing for a runner was 2-3s, so the wait was never the runner. In parallel
 # the wall clock is the slowest job plus its own setup, not the total.
 #
-#   hooks           every prek hook except the type check and the link/mod steps
-#   type-check      `workspace-ty`, the workspace type check
-#   links-and-mods  lychee over the whole repo, Claude Code mods and floor
+#   hooks             every prek hook except the type check and the link/mod steps
+#   types-links-mods  `workspace-ty`, lychee over the whole repo, Claude Code
+#                     mods and floor
 #
-# All three read one uv cache and one prek hook-env cache, and only `hooks`
-# saves them: it builds every hook env first, so what it saves serves the other
-# two. Parallel jobs saving the same key would race, and the loser saves nothing.
+# The type check had a job of its own while it was mypy. ty checks the whole
+# workspace in ~8s (2026-11-29, `main`), less than a job's own setup, so it
+# rides in the job that finishes well before `hooks` (~41s against ~69s on
+# `main`, ~67s against ~135s on a cold-cache PR): one runner fewer, and the
+# wall clock stays that of `hooks`.
+#
+# Both read one uv cache and one prek hook-env cache, and only `hooks` saves
+# them: it builds every hook env first, so what it saves serves the other job.
+# Parallel jobs saving the same key would race, and the loser saves nothing.
 #
 # Each job runs in two shapes, split by event.
 #
@@ -99,15 +104,15 @@ jobs:
       # (`tools/dev/run-workspace-check.sh`, `uv run --directory <member>`) and
       # the `uv tool install prek` below. Minimum version: root
       # `pyproject.toml`, `[tool.uv] required-version`.
-      # The three jobs share one uv cache and one prek hook-env cache, and
-      # this job is the only one that saves either. Every job that enables the
-      # cache under the same key otherwise races to save it when they run
+      # The two jobs share one uv cache and one prek hook-env cache, and
+      # this job is the only one that saves either. Two jobs that enable the
+      # cache under the same key otherwise race to save it when they run
       # concurrently — "Unable to reserve cache with key …, another job may be
-      # creating this cache" — so the others restore with saving turned off.
+      # creating this cache" — so the other restores with saving turned off.
       #
       # `cache-suffix` still sets this workflow's slot apart from the other
       # workflows' (`setup-uv` derives its key from the runner, arch, Python
-      # version and lock files only), and must match in all three jobs.
+      # version and lock files only), and must match in both jobs.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         env:
           # Outside the directories above the checkout, which magpie-python
@@ -141,7 +146,7 @@ jobs:
       #    2 minutes instead of the action's default 10. A restore that gives
       #    up only means the hook envs get built.
       #
-      # Saved by this job only; `links-and-mods` restores the same key with
+      # Saved by this job only; `types-links-mods` restores the same key with
       # `actions/cache/restore`. Keep the paths and keys of the two in step.
       - name: Cache prek hook environments
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -169,10 +174,10 @@ jobs:
       # hooks its diff matches, and the cache saves once per key, so without
       # this the archive would keep whatever the first run of a config needed.
       # Manual-stage hooks are included (`check-claude-mods` runs only in
-      # `links-and-mods`). A no-op on a cache hit.
+      # `types-links-mods`). A no-op on a cache hit.
       #
       # `--skip lychee`: CI runs the prebuilt binary instead of building the
-      # hook's Rust env (see `links-and-mods`).
+      # hook's Rust env (see `types-links-mods`).
       - name: Prepare every hook environment (this job writes the cache)
         run: prek prepare-hooks --skip lychee
       - name: Run prek
@@ -183,8 +188,8 @@ jobs:
             github.event.pull_request.base.sha)
             || '--all-files' }}
         # Skipped here, each for its own reason:
-        #  - `workspace-ty`: the `type-check` job.
-        #  - `lychee`, `check-claude-mods-local`: the `links-and-mods` job
+        #  - `workspace-ty`, `lychee`, `check-claude-mods-local`: the
+        #    `types-links-mods` job
         #    (the `-local` twin needs a local Claude Code the runner lacks).
         #  - `workspace-pytest`: the path-filtered `tests` workflow matrix
         #    already runs it; it stays on for local `prek run`.
@@ -205,8 +210,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: prek cache gc
 
-  type-check:
-    name: prek (type check)
+  types-links-mods:
+    name: prek (type check, links, Claude Code mods)
     runs-on: >-
       ${{ github.event_name == 'pull_request' && 'ubuntu-slim'
       || 'ubuntu-latest' }}
@@ -217,7 +222,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-          # Full history on a pull request for `--from-ref`; see `hooks`.
+          # Full history on a pull request for the type-check and floor steps'
+          # `--from-ref`; see `hooks`.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       # The `hooks` job's uv cache, restored only: that job alone saves it.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
@@ -229,51 +235,16 @@ jobs:
           enable-cache: true
           cache-suffix: "prek"
           save-cache: false
-      - name: Sync workspace (installs the root dev group)
-        run: uv sync --all-packages --group dev
-      # No hook-env cache: `workspace-ty` is `language: system` and runs from
-      # the synced workspace, so prek builds no environment for it.
-      - name: Install prek
-        run: uv tool install prek
-      - name: Run prek (workspace type check)
-        env:
-          PREK_SCOPE: >-
-            ${{ github.event_name == 'pull_request'
-            && format('--from-ref {0} --to-ref HEAD',
-            github.event.pull_request.base.sha)
-            || '--all-files' }}
-        run: prek run workspace-ty --show-diff-on-failure --color=always $PREK_SCOPE
-
-  links-and-mods:
-    name: prek (links, Claude Code mods)
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && 'ubuntu-slim'
-      || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-          # Full history on a pull request for the floor step's `--from-ref`;
-          # see `hooks`.
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-      # Only for `uv tool install prek`: nothing here needs the workspace, so
-      # there is no `uv sync`. The `hooks` job's uv cache, restored only.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        env:
-          # Outside the directories above the checkout, which magpie-python
-          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
-          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
-        with:
-          enable-cache: true
-          cache-suffix: "prek"
-          save-cache: false
       # `check-claude-floor` runs through `magpie-python`, which only runs an
-      # installed interpreter; with no `uv sync` here, install 3.14 explicitly.
+      # installed interpreter; `uv sync` installs one but links none onto
+      # PATH, so install 3.14 explicitly, as the `hooks` job does.
       - name: Install Python 3.14 (magpie-python never downloads one)
         run: uv python install 3.14
+      # For `workspace-ty`, which is `language: system` and runs from the
+      # synced workspace (`tools/dev/run-workspace-check.sh`), so prek builds
+      # no environment for it.
+      - name: Sync workspace (installs the root dev group)
+        run: uv sync --all-packages --group dev
       # The `hooks` job's prek hook-env cache (it holds the node env
       # `check-claude-mods` runs in), restored only: `actions/cache/restore`
       # has no post step, so this job never saves. Paths and keys must match
@@ -340,6 +311,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: lychee --config .lychee.toml --no-progress .
+      # The workspace type check, scoped by `PREK_SCOPE` like the `hooks` job:
+      # its `files:` filter decides whether it fires, and when it does it
+      # checks every member.
+      - name: Run prek (workspace type check)
+        if: ${{ !cancelled() }}
+        env:
+          PREK_SCOPE: >-
+            ${{ github.event_name == 'pull_request'
+            && format('--from-ref {0} --to-ref HEAD',
+            github.event.pull_request.base.sha)
+            || '--all-files' }}
+        run: prek run workspace-ty --show-diff-on-failure --color=always $PREK_SCOPE
       # Claude Code mods: `claude plugin validate --strict` and `claude plugin
       # test` on every plugin whose `hooks/hooks.json` declares `modules`. The
       # hook is `stages: [manual]` so contributors' commits never fetch the
@@ -350,9 +333,10 @@ jobs:
       # exactly the change that has to re-check every mod against the new
       # version. A no-op (no binary fetched) while the tree has no mod.
       #
-      # `!cancelled()` on this and the floor step: a link break and a mod
-      # failure are independent, and a contributor should see both in one run
-      # instead of fixing one to discover the other.
+      # `!cancelled()` on this, the type-check and the floor step: a link
+      # break, a type error and a mod failure are independent, and a
+      # contributor should see all of them in one run instead of fixing one
+      # to discover the next.
       - name: Run prek (Claude Code mods — whole repo, both events)
         if: ${{ !cancelled() }}
         run: prek run check-claude-mods --hook-stage manual --color=always --all-files
@@ -372,11 +356,11 @@ jobs:
 
   prek-ok:
     # The required status check (`.asf.yaml`: `prek / prek-ok`, called from
-    # `ci.yml`). Gathering the three jobs here
+    # `ci.yml`). Gathering the jobs here
     # means adding, removing or renaming one needs no `.asf.yaml` change.
     name: prek-ok
     runs-on: ubuntu-slim
-    needs: [hooks, type-check, links-and-mods]
+    needs: [hooks, types-links-mods]
     # `always()` — without it this job is *skipped* when a needed job fails,
     # and a skipped required check does not block merging.
     if: always()
@@ -386,13 +370,12 @@ jobs:
         shell: bash
         env:
           HOOKS: ${{ needs.hooks.result }}
-          TYPE_CHECK: ${{ needs.type-check.result }}
-          LINKS_AND_MODS: ${{ needs.links-and-mods.result }}
+          TYPES_LINKS_MODS: ${{ needs.types-links-mods.result }}
         # Each job always runs, so anything but `success` (`failure`,
         # `cancelled`, or an unexpected `skipped`) fails the gate.
         run: |
           status=0
-          for pair in "hooks=$HOOKS" "type-check=$TYPE_CHECK" "links-and-mods=$LINKS_AND_MODS"; do
+          for pair in "hooks=$HOOKS" "types-links-mods=$TYPES_LINKS_MODS"; do
             echo "$pair"
             [ "${pair#*=}" = "success" ] || status=1
           done

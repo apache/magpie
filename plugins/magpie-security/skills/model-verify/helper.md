@@ -14,7 +14,7 @@ function rather than something re-derived per repository.
 
 ```bash
 # In-repo model: lands the model file and wires AGENTS.md -> SECURITY.md -> it.
-magpie-python <skill-dir>/scripts/model_pr.py open \
+magpie-python <framework>/plugins/magpie-security/skills/model-verify/scripts/model_pr.py open \
   --repo <owner>/<name> \
   --model /path/to/THREAT_MODEL.md \
   --date <YYYY-MM-DD> \
@@ -23,7 +23,7 @@ magpie-python <skill-dir>/scripts/model_pr.py open \
   --dry-run
 
 # Pointer: a satellite repository deferring to an umbrella model elsewhere.
-magpie-python <skill-dir>/scripts/model_pr.py open \
+magpie-python <framework>/plugins/magpie-security/skills/model-verify/scripts/model_pr.py open \
   --repo <owner>/<name> \
   --pointer https://github.com/<owner>/<umbrella>/blob/main/THREAT_MODEL.md \
   --date <YYYY-MM-DD> \
@@ -31,7 +31,7 @@ magpie-python <skill-dir>/scripts/model_pr.py open \
   --dry-run
 ```
 
-`<skill-dir>` is the directory holding this skill's `SKILL.md`; `<framework>/skills/` does not exist on a marketplace install.
+The script runs from its `<framework>` copy, not from this skill's own directory: on a marketplace install that directory sits in the plugin cache, which the sandbox cannot read.
 
 Always run `--dry-run` first and show the diff. Without `--submit` the final step
 is `gh pr create --web`, so the human still submits from the browser. When `--workdir`

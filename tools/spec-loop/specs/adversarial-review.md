@@ -292,13 +292,10 @@ Behavioural eval suites under `tools/skill-evals/evals/`:
 
 ## Known gaps
 
-- **Rollout complete; the earlier gaps are closed.** The consumers once
-  listed here (setup wiring, the pre-PR block, `with-reviewers:`), the
-  `commands` subcommand, a consumer of `mode`, and the sandbox exclusion all
-  shipped (#1371, #1372, #1373).
 - **`detect` does not see login state.** It makes no model call, so a
   logged-out CLI looks available until the first real run reports it
   `unavailable`; `setup config` says so.
+  <!-- gap-closes-when: none (narrative) -->
 - **Reviewers can read beyond the prompt.** `codex -s read-only` restricts
   writes and network, not reads, so an instruction injected into the diff
   could have it read a file elsewhere on the machine, and `grok`'s
@@ -308,9 +305,12 @@ Behavioural eval suites under `tools/skill-evals/evals/`:
   (`--deny MCPTool`).
   The README tells operators to keep private checkouts away from review
   machines or leave `codex` out.
+  <!-- gap-closes-when: none (narrative) -->
 - **Copilot CLI has no command file.** `setup` can only show the one-line
   invocation for it.
+  <!-- gap-closes-when: none (narrative) -->
 - **Grok is a reviewer only, not a command-file harness.** `commands
   --harness` covers `claude`, `codex`, `antigravity`, `pi`, `goose` and `copilot`; a maintainer
   working inside grok cannot be offered a generated command, though `detect`
   recognises grok as `self` from `GROK_SESSION_ID`.
+  <!-- gap-closes-when: none (narrative) -->

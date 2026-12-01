@@ -131,7 +131,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-pr-management:pr-triage
 ```
 
-![A triage run proposing one action each for four PRs — mark ready, ask if still active, ask for a rebase, promote out of draft — each needing confirmation](../../assets/quickstart/families/pr-management/pr-triage.svg)
+![A triage run presenting its first group of PRs that share one action, mark ready, with keys to apply, walk, pull out or skip the group, and the groups still to come](../../assets/quickstart/families/pr-management/pr-triage.svg)
 
 **See where the queue is stuck.**
 
@@ -139,4 +139,4 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-pr-management:stats
 ```
 
-![A stats run: a FAIR health rating, this week's and last week's open/close counts, the three areas under most pressure, and the triage funnel](../../assets/quickstart/families/pr-management/stats.svg)
+![A stats run: the summary line, a needs-attention health rating, three recommendations each with the command to paste, and an offer to publish the dashboard to a secret gist](../../assets/quickstart/families/pr-management/stats.svg)

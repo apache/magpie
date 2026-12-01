@@ -209,7 +209,12 @@ upstream = "acme/product"
 labels        = ["needs triage", "security issue", "cve allocated", "pr merged"]
 # Issues *and* PRs. List every label a skill may set, by name: a publishing
 # skill labels the pull request it opened with pr-add-label, one per call.
-upstream_labels = ["ready for maintainer review", "area:scheduler"]
+# `pr-management-triage` adds three of these by name: mark-ready and
+# promote-bot-draft add "ready for maintainer review", flag-suspicious
+# "suspicious changes detected", and close the multiple-violations one.
+upstream_labels = ["ready for maintainer review", "area:scheduler",
+                   "suspicious changes detected",
+                   "closed because of multiple quality violations"]
 milestones    = ["1.2.3", "1.3.0"]
 # Optional: full-match patterns that widen the list above (see below).
 milestones_patterns = ['Providers \d{4}-\d{2}-\d{2}']
@@ -1149,7 +1154,7 @@ command, and every step is still confirmed by the user:
 | `git-stage` | `worktree paths_file` | Stages exactly the relative paths listed, one per line, in `paths_file` (a workspace file), with `--literal-pathspecs`: no glob or `:(magic)` widens the set, and nothing outside the worktree or under `.git` is accepted. At most 500 paths per call. |
 | `git-commit` | `worktree message_file` | Commits what is staged on the current branch (never a protected one, never `--amend`), message from `message_file` (a workspace file), with `--no-verify`. Signing follows the user's global git configuration. Refused unless `vetted-op-checks` passed every staged path, with the content it is staged with, in the sandbox: no hook runs out here, and nothing goes in unchecked. |
 | `git-fetch` | `checkout branch` | Fetches upstream `branch` into `refs/remotes/<upstream_remote>/<branch>` from the URL built from the policy, never from a remote the repository configures; no tags, no submodules. |
-| `git-pr-create` | `checkout branch title body_file` | Opens a pull request from `<fork owner>:<branch>` against `pr_base` of the upstream repository (`gh api … /pulls`). The `title` is a command-line parameter, so the confirmation the user approves shows the exact title that will be published; the body comes from a workspace file. Refuses a protected head branch, and any title or body holding a term the publication guard never lets out before disclosure (the list is generated from `magpie_vcs.publication.DEFAULT_TERMS`), except those the policy's `[git] published_terms` names: only a published record's identifier (`CVE id`, `CVE`), in a site repository's policy, and only when the forge's compare of the pushed branch against `pr_base` (`gh api …/compare/<pr_base>...<fork owner>:<branch>`, its head the local branch's commit) lists every changed file under `[git] published_paths`; otherwise the normal scan applies. |
+| `git-pr-create` | `checkout branch title body_file` | Opens a pull request from `<fork owner>:<branch>` against `pr_base` of the upstream repository (`gh api … /pulls`). The `title` is a command-line parameter, so the confirmation the user approves shows the exact title that will be published; the body comes from a workspace file. Refuses a protected head branch, and any title or body holding a term the publication guard never lets out before disclosure (the list is generated from `magpie_vcs.publication.DEFAULT_TERMS`), except those the policy's `[git] published_terms` names: only a published record's identifier (`CVE id`, `CVE`), in a site repository's policy, and only when the forge's compare of the pushed branch against `pr_base` (`gh api …/compare/<pr_base>...<fork owner>:<branch>`, its head the local branch's commit) lists every changed file under `[git] published_paths`; otherwise the normal scan applies. When the policy's upstream is the framework repository itself (`apache/magpie`), the framework's own skill, tool and file names (`FRAMEWORK_IDENTIFIERS`, such as `generate-cve-json`) are cut out before the scan; a CVE id and security-fix framing are still refused. |
 
 From a change to an open pull request, then, with each step confirmed:
 `git-worktree-add` (or `git-fetch` + `git-worktree-sync` to refresh one, or

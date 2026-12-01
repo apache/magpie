@@ -28,7 +28,7 @@
 
 **Source page:** [Agentic and autonomous work](../agentic-work.md)
 **Estimated time:** 45 minutes (15 min reading + 30 min exercises and self-check)
-**Lesson in sequence:** 9 of 11
+**Lesson in sequence:** 9 of 12
 
 ---
 

@@ -69,12 +69,12 @@ enforced as `ALLOWED_FAMILIES` by
 summarised in [`README.md` → Skill families](../README.md#skill-families).
 Two of them (`setup`, `utilities`) are the always-on families wired on
 every install; the other eight are opt-in (see
-[`skills/setup/SKILL.md`](../skills/setup/SKILL.md) Golden rule 8).
+[`skills/setup/SKILL.md`](../plugins/magpie-setup/skills/setup/SKILL.md) Golden rule 8).
 
 | Label | Type | Covers |
 |---|---|---|
 | `family:setup` | always-on | `setup` plus the `setup-*` skills — framework adoption / upgrade / verify, isolated-agent sandbox setup, shared-config sync ([`docs/setup/`](setup/README.md)) |
-| `family:utilities` | always-on | Framework meta-skills: `write-skill`, `optimize-skill`, `optimize-agents-md`, `skill-reconciler`, `report-framework-issue`, `list-skills`, `pre-release-sweep` ([`docs/utilities/`](utilities/README.md)) |
+| `family:utilities` | always-on | Framework meta-skills: `write-skill`, `optimize-skill`, `optimize-agents-md`, `prepare-for-agents`, `skill-reconciler`, `report-framework-issue`, `list-skills`, `pre-release-sweep` ([`docs/utilities/`](utilities/README.md)) |
 | `family:security` | opt-in | `security-issue-*`, `security-cve-allocate`, `security-model-*`, `security-tracker-stats-dashboard` ([`docs/security/`](security/README.md)) |
 | `family:issue` | opt-in | `issue-*` skills (`issue-triage`, `issue-reproducer`, `issue-fix-workflow`, `issue-reassess`, `issue-reassess-stats`, `issue-stale-sweep`, `issue-deduplicate`, `issue-backlog-stats`) ([`docs/issue-management/`](issue-management/README.md)) |
 | `family:pr-management` | opt-in | `pr-management-*` skills plus `pr-stale-sweep`, `pre-first-pr-check`, `reviewer-routing` ([`docs/pr-management/`](pr-management/README.md)) |
@@ -316,6 +316,7 @@ Capabilities for every skill currently in
 | `write-skill` | `capability:authoring` |
 | `optimize-skill` | `capability:authoring` |
 | `optimize-agents-md` | `capability:authoring` |
+| `prepare-for-agents` | `capability:authoring` + `capability:platform` *(authors the repository's agent-facing artefacts — `AGENTS.md`, skills, contributor docs — and hands adoption and family wiring to the `setup` skill)* |
 | `pre-release-sweep` | `capability:reconciliation` + `capability:triage` *(checks specs, docs, principles, tool shipping and evals against the code — reconciliation; finds open issues already resolved on `main` — triage)* |
 | `skill-reconciler` | `capability:reconciliation` *(compares two near-duplicate skill copies and classifies every difference as ALLOWED, DRIFT, or SAFETY-BASELINE; proposes convergence; never writes either copy)* |
 
@@ -529,7 +530,7 @@ capability: capability:NAME
 ```
 
 The value is a string, or a YAML list for multi-capability skills.
-The [`write-skill`](../skills/write-skill/SKILL.md) skill
+The [`write-skill`](../plugins/magpie-utilities/skills/write-skill/SKILL.md) skill
 prompts for this on every new-skill scaffold.
 
 ### A new doc under `docs/`

@@ -18,16 +18,17 @@
 # Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
 # strips this header. Edit here, never there.
 
-> /magpie-repo-health:workflow-security-audit
+> /magpie-repo-health:workflow-security-audit --repo scratch/widget
 
-  12 workflow files
+  zizmor is installed. Cloned the default branch and scanned it
+  Ran: zizmor <scratch>/workflow-security-audit/widget/
 
-  ✗ release.yml     pull_request_target with a checkout of the PR head
-                    - runs untrusted code with write permissions
-  ⚠ ci.yml          actions/checkout pinned to a tag, not a SHA
-  ⚠ docs.yml        no explicit permissions block - inherits write-all
-  ✓ nine others     no finding
+  HIGH
+  ✗ release.yml  pull_request_target checking out the PR head
+                 - fork code can reach the repository's secrets
+  MEDIUM
+  ⚠ ci.yml       actions/checkout pinned to a tag, not a commit SHA
+  ⚠ docs.yml     no explicit permissions block - broader than needed
 
-  The first one is the one to fix today.
-
-  Read-only. No workflow was edited.
+  Each finding class comes with a suggested remedy, for you to apply.
+  Read-only. No workflow was edited, no PR opened, no comment posted.

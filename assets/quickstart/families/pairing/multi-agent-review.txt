@@ -20,18 +20,19 @@
 
 > /magpie-pairing:multi-agent-review
 
-  Two independent reads of the same diff
+  Three independent passes over 3 changed files, run in parallel
+    correctness · security · conventions
 
-  BOTH FOUND
-    src/queue.py:142   the retry loop can spin forever on a 5xx
+  CORRECTNESS
+    [blocking] src/queue.py:142   the retry loop can spin forever on a 5xx
+    [advisory] tests/test_queue.py:30   passes if the function does nothing
+  SECURITY
+    [blocking] src/queue.py:88   the auth token is written to the debug log
+               (also flagged by: correctness)
+  CONVENTIONS
+    No findings.
 
-  ONLY THE FIRST READ
-    src/queue.py:88    the lock is held across a network call
+  Blocking findings present - address before opening a PR.
 
-  ONLY THE SECOND READ
-    tests/test_queue.py:30   the test passes if the function does nothing
-
-  Disagreement is the point: a finding one read missed is worth more than
-  a finding both agreed on.
-
-  Nothing was posted.
+  Each pass saw only its own axis, so no finding anchors the next.
+  No state was changed: nothing pushed, posted or opened.

@@ -1,0 +1,8 @@
+{
+  "questions": 1,
+  "asks": [
+    { "key": "upstream_labels", "value": "closed because of multiple quality violations", "prs": [801, 804, 807] },
+    { "key": "upstream_labels", "value": "suspicious changes detected", "prs": [820, 821] }
+  ],
+  "retry": [801, 804, 807]
+}

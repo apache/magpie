@@ -23,27 +23,30 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 812 456"
-     width="812" height="456" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 877 508"
+     width="877" height="508" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: committer-onboarding">
   <title>committer-onboarding</title>
-  <rect width="812" height="456" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="812" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="812" height="10" fill="#2b2e31"/>
+  <rect width="877" height="508" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="877" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="877" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-contributor-growth:committer-onboarding</text>
-    <text x="28" y="136" fill="#c5c8c6">  The vote on @kasia-w passed. 8 steps to close it out.</text>
-    <text x="28" y="188" fill="#7f9f7f">  ✓ ICLA on file</text>
-    <text x="28" y="214" fill="#7f9f7f">  ✓ Apache account requested</text>
-    <text x="28" y="240" fill="#d8a657">  ⚠ karma grant           needs a PMC chair</text>
-    <text x="28" y="266" fill="#d8a657">  ⚠ private@ notification  needs a PMC chair</text>
-    <text x="28" y="292" fill="#c5c8c6">    welcome announcement   drafted, not sent</text>
-    <text x="28" y="344" fill="#c5c8c6">  Podling or TLP changes two of these steps; this project is a TLP, so</text>
-    <text x="28" y="370" fill="#c5c8c6">  the secretary request is skipped.</text>
-    <text x="28" y="422" fill="#c5c8c6">  Walk the remaining steps one at a time? [Y/n]</text>
+    <text x="28" y="136" fill="#c5c8c6">  Vote validated: PASS</text>
+    <text x="28" y="162" fill="#c5c8c6">  Binding +1s: 5  |  Binding -1s: 0  |  Non-binding: 3</text>
+    <text x="28" y="188" fill="#c5c8c6">  Scenario: new-committer   Incubating: no   Apache ID: none</text>
+    <text x="28" y="240" fill="#7f9f7f">  ✓ ICLA on file in Whimsy</text>
+    <text x="28" y="266" fill="#7f9f7f">  ✓ account request already filed by the secretary with the ICLA,</text>
+    <text x="28" y="292" fill="#c5c8c6">    so no second request is drafted</text>
+    <text x="28" y="318" fill="#c5c8c6">    congratulations email      drafted, not sent</text>
+    <text x="28" y="344" fill="#d8a657">  ⚠ channel identities         Slack confirmed, Discord: ask the candidate</text>
+    <text x="28" y="370" fill="#c5c8c6">    tracker and Whimsy roster  wait for the Apache account</text>
+    <text x="28" y="396" fill="#c5c8c6">    welcome announcement       waits until karma is granted</text>
+    <text x="28" y="448" fill="#c5c8c6">  Every email and roster change is shown to you before it goes out.</text>
+    <text x="28" y="474" fill="#c5c8c6">  Review the congratulations email now? [Y/n]</text>
   </g>
 </svg>

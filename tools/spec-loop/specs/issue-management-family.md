@@ -89,12 +89,18 @@ unchanged.
   surfaces, oldest-unresolved buckets, and per-component breakdowns.
   Output is HTML by default; Markdown fallback available. No tracker
   state is mutated. Ships `experimental`, outside MISSION mode taxonomy.
+  `tools/dashboard-generator/reference.py` is the deterministic, stdlib-only
+  alternative for CI-rendered dashboards; since #2489 it is a full
+  implementation (the Groovy reference is removed) and reads campaign
+  directories in sorted order, so its output is reproducible.
 
 - Skill: `issue-reproducer` — for a single issue identifying a code-level
   bug, extracts the reporter's example code, adapts it to run on the
   current default branch, executes via the project's configured runtime,
   and composes a structured reproduction verdict. Read-only on the tracker;
   never posts a comment. Ships `experimental`, outside MISSION mode taxonomy.
+  Its failure-mode table lives in `failure-modes.md`, read only when a
+  failure mode occurs (#2508).
 
 - Skill: `issue-fix-workflow` — drafts a fix for a triaged confirmed issue:
   failing regression test, smallest production change, targeted test run,
@@ -191,12 +197,9 @@ unchanged.
   the same bug reported in both a JIRA project and GitHub Issues) are out
   of scope.
 
-- **The duplicate candidate picker pane is additive.** Under Claude Code, a
-  duplicate candidate payload hydrates the mod's interactive pane above the prompt.
-  The mod renders the deduplication target and candidate issues, allowing maintainers
-  to curate matches (Keep Target, Set as Kept, Dismiss, Restore, or Toggle Kept)
-  before any mutation is proposed. Part 1 (#2076) provides the core UI and state
-  management; part 2 connects the file hydration and skill workflow.
+- **The duplicate candidate picker pane is additive.**
+  Under Claude Code, the mod hydrates candidate duplicates from `.magpie-issue-candidates-<target>.json` into an interactive UI pane, allowing maintainers to curate matches (Keep Target, Set as Kept, Dismiss, Restore, or Toggle Kept).
+  Staged curation choices are written to `.magpie-issue-decision-<target>.json` with a SHA-256 payload digest before any mutation is proposed.
 
 - **The issue sweep progress band is additive.**
   Under Claude Code, `hooks/issue-sweep-band.ts` keeps a session atom of sweep progress

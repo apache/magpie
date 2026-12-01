@@ -166,11 +166,17 @@ def _install(cache: Path, plugin: str, version: str, *guard_skills: str) -> Path
 
 def _load_engine_from(plugin_root: Path):
     """Copy the engine into a cached plugin and import it from there, so
-    ``__file__`` sits inside the cache with no framework tree above it."""
+    ``__file__`` sits inside the cache with no framework tree above it.
+
+    The whole package, as the plugin ships it: the engine reads the generated
+    ``policy_source.py`` beside it, and a cache missing that file is not what a
+    marketplace install lays down.
+    """
     package = plugin_root / "tools" / "agent-guard" / "src" / "agent_guard"
     package.mkdir(parents=True)
+    for source in Path(agent_guard.__file__).parent.glob("*.py"):
+        (package / source.name).write_bytes(source.read_bytes())
     entry = package / "__init__.py"
-    entry.write_bytes(Path(agent_guard.__file__).read_bytes())
     spec = importlib.util.spec_from_file_location("_cached_agent_guard", entry)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)

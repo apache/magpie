@@ -20,7 +20,7 @@ argument-hint: "[all|retired|macos-arch] [--repo owner/name | --repo-file repos.
 capability: capability:triage
 surface_hash: sha256:c6da72e64ac4808d
 license: Apache-2.0
-measured_tokens: 3097
+measured_tokens: 3180
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -199,39 +199,40 @@ asks for branch-specific analysis.
 
 ## Commands
 
-Run from the framework checkout root.
+The script runs from its `<framework>` copy, not from this skill's own directory: on a marketplace install that directory sits in the plugin cache, which the sandbox cannot read.
+`<scratch>` is the session scratch directory.
 
 For one repository:
 
 ```bash
-skills/ci-runner-audit/scripts/scan_ci_runners.py all \
+magpie-python <framework>/plugins/magpie-repo-health/skills/ci-runner-audit/scripts/scan_ci_runners.py all \
   --repo apache/polaris \
   --scope-name apache-polaris \
-  --out-dir /tmp/ci-runner-audit \
+  --out-dir <scratch>/ci-runner-audit \
   --workers 20
 ```
 
 For several repositories:
 
 ```bash
-cat > /tmp/repos.txt <<'EOF'
+cat > <scratch>/repos.txt <<'EOF'
 apache/polaris
 apache/iceberg
 EOF
-skills/ci-runner-audit/scripts/scan_ci_runners.py all \
-  --repo-file /tmp/repos.txt \
+magpie-python <framework>/plugins/magpie-repo-health/skills/ci-runner-audit/scripts/scan_ci_runners.py all \
+  --repo-file <scratch>/repos.txt \
   --scope-name example-project \
-  --out-dir /tmp/ci-runner-audit \
+  --out-dir <scratch>/ci-runner-audit \
   --workers 20
 ```
 
 For a full GitHub org scan:
 
 ```bash
-skills/ci-runner-audit/scripts/scan_ci_runners.py all \
+magpie-python <framework>/plugins/magpie-repo-health/skills/ci-runner-audit/scripts/scan_ci_runners.py all \
   --owner apache \
-  --cache-dir /tmp/ci-runner-audit-cache \
-  --out-dir /tmp/ci-runner-audit \
+  --cache-dir <scratch>/ci-runner-audit-cache \
+  --out-dir <scratch>/ci-runner-audit \
   --workers 20 \
   --refresh
 ```

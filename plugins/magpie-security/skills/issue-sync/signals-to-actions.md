@@ -19,15 +19,7 @@ Group them by category:
 - **Labels to add / remove** — e.g. *"remove `needs triage`; add `<scope-a>`"*. Reason: one scope label is required by the process once triage is complete.
 
   **Release-vote label (opt-in, ASF projects only).** When release-vote gating is enabled (`[workflow].release_vote_gating = true` in the CVE-JSON generator's config),
-  Step 1h's detection adds two proposal shapes:
-
-  - *Add* the configured `rc voting` label (default `"rc voting"`) when a matching open `[VOTE]` thread was detected on `<dev-list>` and the tracker is in the `pr merged` window.
-    Quote the PonyMail thread URL as the rationale so the team can spot-check the match —
-    *"detected active vote thread: `<thread-url>` carrying version X.Y.Z, matches fix-PR milestone"*.
-  - *Remove* the `rc voting` label when the existing `pr merged` → `fix released` transition fires (the release shipped),
-    as part of that same numbered item, so the user confirms one combined label flip.
-    Sync does not detect *failed* votes; the team removes the label by hand when it re-cuts an RC.
-
+  the add and remove proposals for the `rc voting` label are in [`release-vote-detection.md`](release-vote-detection.md#step-2b--release-vote-label-proposals).
   Projects that did not opt in never see the label proposed, added, or referenced,
   and the generator's legacy *"ready ⇒ REVIEW"* behaviour applies.
 - **Milestone** — propose the matching release milestone on the issue.

@@ -129,6 +129,7 @@ dispatcher spelling, on for every project):
 | `vetted-ops-source` (asks under Claude Code, denies elsewhere) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted` or `vetted-op-git` through `~/.claude/magpie/<tool>` when that path resolves outside `~/.claude` (a framework checkout's own `tools/`) | the dispatchers run outside the sandbox, and a checkout's code is the agent's to edit: every such launch is confirmed, even the otherwise allowed `vetted-op-read`. The `~` and the expanded or Codex-rewritten absolute spellings are all resolved. Claude Code asks; every other adapter (Codex, Copilot CLI, OpenCode, Antigravity, Kiro, Grok, Junie, and `--check` / `--exec`) denies, since their hooks cannot ask, and Copilot's read-only allowlist no longer lets such a launch through; override: `MAGPIE_ALLOW_VETTED_PATH=1` |
 | `vetted-ops-spelling` | `uv run --project` / `uvx --from` (options on either side of `run`) launching `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted` or `adversarial-review` from anything but the literal `~/.claude/magpie/<tool>` — an expanded home path, `$HOME/…`, or a checkout path, relative (`tools/vetted-ops`) or absolute inside the working tree; a quoted or escaped `~`; the right spelling behind `env` / `command` (the exclusion matches a line by its start); and `~/.claude/scripts/magpie-run-evals.sh` launched by any other path | AGENTS.md golden rule: the sandbox exclusions and permission rules name only the `~` spelling. Under Codex, a `vetted-op-read` launched from the exact root its own [rewrite hook](../vetted-ops/hooks/codex-expand-stable-path.py) is registered with (`--stable-path` in the Codex configuration, else the account's home) is let through |
 | `excluded-chain` | A sandbox-excluded command — a `uv run --project` / `uvx --from` launch from `~/.claude/magpie/…`, or an excluded user-scope script — that is not the whole command line: chained with `&&`, `;` or a pipe, inside `$(…)`, or with a redirection | The exclusion applies only to a line that is that command alone; any other line runs it inside the sandbox, where it fails on something unrelated (uv cannot create its tool environment, `gh` cannot verify TLS). The refusal says to run it as a command of its own. Override: `MAGPIE_ALLOW_CHAINED_EXCLUSION=1` |
+| `vetted-git-redirect` (asks, Claude Code only) | a plain `git rebase`, `git merge`, `git pull`, `git switch` or `git checkout <branch>` / `-b` (also behind `-C` / `-c` globals, wrappers and in any part of a compound line) that Claude Code would run inside its sandbox (enabled in the settings, not a `dangerouslyDisableSandbox` call it allows, not a line `excludedCommands` covers), in a repository whose vetted-ops policy is an [approved copy](../vetted-ops/README.md#is-the-policy-approved) (found and compared byte for byte as the dispatcher does) and configures git operations (a `[git]` table, or the operator's `operator-git.toml` table for its upstream); an unapproved policy makes every vetted operation refuse, so it is not asked about. Not asked about: file restores (`git checkout -- <path>`, `git checkout <rev> <path>`, a lone word that is no ref, `-p`), `--abort` / `--continue` / `--quit` / `--skip` of a rebase or merge under way, `--help`, and every other `git` command | the sandbox keeps the harness files read-only (`.claude/` settings, hooks and skills, other harnesses' skill directories, `.mcp.json`, plugin manifests, the vetted-ops policy and its `harness_paths`), so such a command whose new commit changes one fails half-way and leaves the working tree out of step with HEAD and the index. The question names the `vetted-op-git` operation that does it outside the sandbox (`git-rebase`, `git-merge-upstream`, `git-fetch` + `git-rebase` or `git-worktree-sync`, `git-switch`, `git-switch-create`) with its parameters and the literal `~` launch. It asks rather than refuses, since a plain one is fine when no harness file differs between the two commits; the other adapters cannot ask or cannot tell whether the line runs sandboxed, so they let it through. Override: `MAGPIE_ALLOW_SANDBOXED_GIT=1` |
 
 **Skill-owned** (each lives in its skill's `guards/` dir, discovered the same
 way — see [Contributing guards](#contributing-guards)):
@@ -136,7 +137,7 @@ way — see [Contributing guards](#contributing-guards)):
 | Guard | Owner skill | Blocks | Rule it enforces |
 |---|---|---|---|
 | `mention` | `pr-management-triage` | only bodies triage rendered (a `<!-- pr-triage -->` comment marker or a `pr-triage-fold` block; every other post passes): `gh pr comment` / `gh issue comment` that `@`-mentions anyone other than the PR/issue author; **any** `@`-mention in `gh pr edit --body[-file]` | denoise: author-directed feedback never pings maintainers; body edits stay silent. Exempt: the operator commenting on their **own** PR/issue (author == authenticated `gh` user), and the `MAGPIE_ALLOW_MENTIONS=1` override |
-| `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval | Golden rule 1b |
+| `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label` and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. Fails closed when the target repository or the check cannot be established; `MAGPIE_ALLOW_MARK_READY=1` overrides |
 | `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments) | public-PR scrubbing |
 | `lefthook-hooks-path` | `setup-isolated-setup-install` | `lefthook install --force` / `-f` or `--reset-hooks-path` / `-r` while the global `core.hooksPath` is the framework's, also behind global options and package runners (`npx`, `pnpm exec`, `yarn exec` / `dlx`, `bunx`, `corepack`), including a command line a runner hands to a shell (`npx -c`, `pnpm exec bash -c`) | the first writes over the dispatcher for every repository, the second unsets the whole-user setup; the shim hides the global path, so a plain `lefthook install` is all that is needed. Override: `MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1` |
 
@@ -229,6 +230,7 @@ MAGPIE_ALLOW_SECURITY_LANG=1 gh pr create --title "…"    # disclosure already 
 MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1 lefthook install --reset-hooks-path  # whole-user setup is being removed on purpose
 MAGPIE_ALLOW_EMPTY_PUSH=1   git push --force …
 MAGPIE_ALLOW_VETTED_PATH=1  uv run --project tools/vetted-ops vetted-op-read …  # developing the dispatcher
+MAGPIE_ALLOW_SANDBOXED_GIT=1 git rebase upstream/main   # no harness file differs between the two commits
 ```
 
 Each `MAGPIE_ALLOW_*` override is also honoured when it is set in the hook's own
@@ -621,12 +623,27 @@ names.) A guard file is **import-free** — it defines:
 
 - `TRIGGERS` — optional list of command families to pre-filter on (`"gh"`,
   `"git:commit"`, `"git:push"`, …); omit to run on every guarded command.
+  A vetted label write is a family of its own (`"vetted-op:pr-add-label"`),
+  so a guard written for the `gh` form keeps its rule when the skill moves the
+  call into the operation.
 - `guard(ctx)` — returns a deny-reason string to block, or `None` to allow.
   `ctx` is the `GuardContext`: `ctx.argv`, `ctx.raw`, `ctx.override(*names)`,
-  `ctx.gh_subcommand()`, `ctx.opt(short, long)` (first value),
+  `ctx.gh_subcommand()`, `ctx.vetted_op()` (`(operation, arguments)` for a
+  `vetted-op` launch), `ctx.vetted_policy()` (the policy that launch acts on,
+  with its `upstream_repo` — the repository a `pr-add-label` write reaches,
+  which the command line never names; found and authorised as the dispatcher
+  finds it, so a `--policy-from` directory is checked against the operator's own
+  checkout list before anything in it is read), `ctx.opt(short, long)` (first value),
   `ctx.opts(short, long)` (every value of a repeated flag), `ctx.gh_body(...)`,
   `ctx.mentions(text)`, `ctx.positional_after(token)`, `ctx.repo_flag()`,
   `ctx.run(args)`, `ctx.ready_label`.
+
+  `ctx.vetted_policy()` runs `policy_source.resolve` from
+  [`policy_source.py`](src/agent_guard/policy_source.py), a generated copy of
+  `tools/vetted-ops/src/vetted_ops/policy_source.py`. The guard and the write
+  dispatcher both use that module's discovery and checkout checks.
+  Edit the vetted-ops file; `tools/dev/sync-policy-source.py` (and its
+  pre-commit hook) carries it across.
 
 A guard file that fails to import is skipped (a broken contribution never breaks
 the shell). See `guards.d/no_verify_commit.py` for the template, and

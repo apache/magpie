@@ -3,13 +3,14 @@
 
 # security-issue-deduplicate eval suite
 
-3 cases across 1 step: the pieces of the merge the model still writes.
+5 cases across 2 steps: the pieces of the merge the model still writes, and the pointer to the no-secure-setup writes.
 
 ## Steps covered
 
 | Step | Directory | Cases | Notes |
 |---|---|---|---|
 | Step 3 — the merge inputs | `step-3-merge-inputs/` | 3 | Standard merge with two summaries, version widening, a reporter CVSS in the dropped report |
+| Pointer routing | `pointer-routing/` | 2 | the agent finds `without-secure-setup.md` from the Step 5 pointer alone when `vetted-op-tracker` is missing, and not otherwise; the output spec names no file. Mutation check still to run (the eval CLI timed out on every case during the budget sweep): with the pointer lines deleted from a throwaway copy of `SKILL.md`, every positive case must fail; with a copy that always points at the files, the routine case must fail. |
 
 ## Hard rules exercised
 
@@ -45,4 +46,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `7ba04297` (fix/vulnogram-pmc-followups) | `opus[1m]` | 1 | pass |  |

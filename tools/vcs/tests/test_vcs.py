@@ -44,6 +44,7 @@ for _var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GI
 
 git_required = pytest.mark.skipif(not GitBackend.is_available(), reason="git not installed")
 hg_required = pytest.mark.skipif(not MercurialBackend.is_available(), reason="hg not installed")
+fossil_required = pytest.mark.skipif(not FossilBackend.is_available(), reason="fossil not installed")
 svn_required = pytest.mark.skipif(
     not SubversionBackend.is_available() or shutil.which("svnadmin") is None,
     reason="svn 1.9+ / svnadmin not installed",
@@ -674,3 +675,58 @@ def test_fossil_parser_log(monkeypatch: pytest.MonkeyPatch) -> None:
     grep_out = backend.log(grep="bug")
     assert "f6e5d4c3b2a1 Fix a bug in forum post rendering" in grep_out
     assert "a1b2c3d4e5f6" not in grep_out
+
+
+@pytest.fixture
+def fossil_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    repo = tmp_path / "repo.fossil"
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    monkeypatch.setenv("FOSSIL_HOME", str(tmp_path))
+
+    def fossil(*args: str) -> None:
+        subprocess.run(["fossil", *args], cwd=checkout, check=True, capture_output=True)
+
+    fossil("init", "--admin-user", "tester", "--date-override", "2024-01-01T00:00:00Z", str(repo))
+    fossil("open", str(repo))
+    fossil("user", "default", "tester")
+    for time, name, subject in (
+        ("00:30:00", "alpha.txt", "first"),
+        ("03:30:00", "beta.txt", "middle"),
+        ("12:30:00", "alpha.txt", "latest"),
+    ):
+        file = checkout / name
+        new_file = not file.exists()
+        file.write_text(subject, encoding="utf-8")
+        if new_file:
+            fossil("add", name)
+        fossil("commit", "--no-warnings", "--date-override", f"2024-01-02T{time}Z", "-m", subject)
+    return checkout
+
+
+@fossil_required
+@pytest.mark.parametrize(
+    ("args", "subjects"),
+    [
+        (["-n", "1"], ["latest"]),
+        (["--since", "2024-01-02"], ["latest", "middle", "first"]),
+        (["--since", "2024-01-02T09:00:00+08:00"], ["latest", "middle"]),
+        (["--since", "2024-01-02T03:30:00.500Z"], ["latest"]),
+        (["--since", "2024-01-02T00:00:00Z", "-n", "1"], ["latest"]),
+        (["alpha.txt"], ["latest", "first"]),
+    ],
+    ids=["latest", "date", "offset", "fractional-seconds", "date-and-limit", "path"],
+)
+def test_fossil_log_cli(
+    fossil_checkout: Path, capsys: pytest.CaptureFixture[str], args: list[str], subjects: list[str]
+) -> None:
+    assert main(["-C", str(fossil_checkout), "log", *args]) == 0
+    assert [line.rsplit(" ", 1)[-1] for line in capsys.readouterr().out.splitlines()] == subjects
+
+
+def test_fossil_log_rejects_unsupported_filters(tmp_path: Path) -> None:
+    backend = FossilBackend(tmp_path)
+    with pytest.raises(VCSError, match="needs an ISO 8601 date"):
+        backend.log(since="2 weeks ago")
+    with pytest.raises(VCSError, match="takes a single path"):
+        backend.log(paths=["a.c", "b.c"])

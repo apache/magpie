@@ -220,3 +220,60 @@ def test_the_ci_command_ignores_acknowledgements(repo: Path) -> None:
 def test_an_unknown_base_reports_nothing(repo: Path) -> None:
     (repo / "AGENTS.md").write_text("# rules\n" + "y" * 40001)
     assert main(["--project-root", str(repo), "--base", "no-such-ref"]) == 0
+
+
+def _exception_repo(repo: Path, body_chars: int, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """`repo` with a 5,100-token skill on main whose path has a documented cap of 6,000."""
+    from setup_preflight import oversize
+
+    monkeypatch.setitem(oversize.SKILL_BODY_EXCEPTIONS, "skills/big/SKILL.md", 6000)
+    git(repo, "switch", "-q", "main")
+    (repo / "skills" / "big").mkdir()
+    (repo / "skills" / "big" / "SKILL.md").write_text(skill(5100 * 4))
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "big on main")
+    git(repo, "switch", "-q", "feature")
+    git(repo, "rebase", "-q", "main")
+    (repo / "skills" / "big" / "SKILL.md").write_text(skill(body_chars))
+    return repo
+
+
+def test_a_documented_exception_may_grow_up_to_its_own_cap(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert findings(_exception_repo(repo, 6000 * 4, monkeypatch)) == []
+
+
+def test_a_documented_exception_grown_past_its_cap_reports_that_cap(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _exception_repo(repo, 6001 * 4, monkeypatch)
+    [file] = codes(root)
+    assert file["over"] == ["body_tokens"]
+    assert file["budget"] == {"body_tokens": 6000}
+    assert main(["--project-root", str(root), "--format", "markdown"]) == 1
+    assert "| 6,001 tokens | 6,000 |" in capsys.readouterr().out
+
+
+def test_an_exception_does_not_lift_the_always_on_budget(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _exception_repo(repo, 5100 * 4, monkeypatch)
+    (root / "skills" / "big" / "SKILL.md").write_text(skill(5100 * 4, "d" * 900))
+    [file] = codes(root)
+    assert file["over"] == ["always_on_tokens"]
+
+
+def test_a_skill_without_an_exception_keeps_the_default_cap(repo: Path) -> None:
+    (repo / "skills" / "demo" / "SKILL.md").write_text(skill(5001 * 4))
+    [file] = codes(repo)
+    assert file["budget"] == {"body_tokens": 5000}
+
+
+def test_every_documented_exception_is_a_framework_skill_with_room_above_it() -> None:
+    from setup_preflight.oversize import SKILL_BODY_BUDGET, SKILL_BODY_EXCEPTIONS, measure_skill
+
+    top = Path(__file__).resolve().parents[3]
+    for path, cap in SKILL_BODY_EXCEPTIONS.items():
+        skill_md = top / path
+        assert skill_md.is_file(), path
+        assert cap > SKILL_BODY_BUDGET and cap % 100 == 0, path
+        assert measure_skill(skill_md.read_text())[0] <= cap, path

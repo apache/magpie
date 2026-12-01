@@ -143,8 +143,37 @@ function resolveRelativePath(base: string, rel: string): string | null {
 }
 
 /**
+ * Whether a normalized path has a `.git` segment, so a personal layer under it falls
+ * within the sandbox deny glob `//**\/.git/**\/apache-magpie/…` (mirrors
+ * `policy_source.protected()` in tools/vetted-ops).
+ */
+export function hasGitComponent(path: string): boolean {
+  return path.replace(/\\/g, '/').split('/').includes('.git');
+}
+
+function isAncestorOrSelf(ancestor: string, path: string): boolean {
+  return path === ancestor || path.startsWith(`${ancestor.replace(/\/+$/, '')}/`);
+}
+
+async function isRealDirectory($: any, path: string): Promise<boolean> {
+  try {
+    const stat = await $.fs.stat(path);
+    return !!stat && stat.isLink === false && stat.kind === 'dir';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Resolves `<git-common-dir>/apache-magpie` for a workspace root via pure `$.fs`,
- * supporting standard checkouts and linked worktrees while refusing symlinked `.git`.
+ * supporting standard checkouts, linked worktrees and submodules.
+ *
+ * A `.git` file's `gitdir:` and the git dir's `commondir` are content anyone who
+ * unpacks a tree (or an agent that writes one) controls, so both are held to the
+ * shapes git itself writes: the resolved directories must be real (non-symlink)
+ * directories with a `.git` path segment, and the common dir must be the git dir
+ * or one of its ancestors (`<common>/worktrees/<name>` → `../..`). Anything else
+ * would place the personal layer outside the sandbox-protected `.git` tree.
  */
 export async function resolvePersonalLayerDir(
   $: any,
@@ -161,7 +190,7 @@ export async function resolvePersonalLayerDir(
   }
   if (!stat || stat.isLink !== false) return null;
 
-  if (stat.kind === 'directory') {
+  if (stat.kind === 'dir') {
     return `${dotGitPath}/${PERSONAL_LAYER_SUBDIR}`;
   }
 
@@ -176,17 +205,23 @@ export async function resolvePersonalLayerDir(
     const match = /^gitdir:\s*(.+)$/m.exec(content);
     if (!match || !match[1]) return null;
     const gitDir = resolveRelativePath(cleanRoot, match[1].trim());
-    if (!gitDir) return null;
+    if (!gitDir || !hasGitComponent(gitDir)) return null;
+    if (!(await isRealDirectory($, gitDir))) return null;
 
     let gitCommonDir = gitDir;
+    let commonContent: unknown = null;
     try {
-      const commonContent = await $.fs.read(`${gitDir}/commondir`);
-      if (typeof commonContent === 'string' && commonContent.trim()) {
-        const resolved = resolveRelativePath(gitDir, commonContent.trim());
-        if (resolved) gitCommonDir = resolved;
-      }
+      commonContent = await $.fs.read(`${gitDir}/commondir`);
     } catch {
-      // Single worktree or no commondir file
+      // Main repo's own git dir, or a submodule: no commondir file
+    }
+    if (typeof commonContent === 'string' && commonContent.trim()) {
+      const resolved = resolveRelativePath(gitDir, commonContent.trim());
+      if (!resolved || !hasGitComponent(resolved) || !isAncestorOrSelf(resolved, gitDir)) {
+        return null;
+      }
+      if (!(await isRealDirectory($, resolved))) return null;
+      gitCommonDir = resolved;
     }
     return `${gitCommonDir}/${PERSONAL_LAYER_SUBDIR}`;
   }
@@ -239,6 +274,83 @@ export async function classifyWriteTarget($: any, path: string): Promise<WriteTa
   }
   if (!stat || stat.isLink !== false || stat.kind !== 'file') return 'unsafe';
   return 'regular';
+}
+
+function realPathOf(stat: any): string | null {
+  return stat && typeof stat.realPath === 'string' && stat.realPath
+    ? stat.realPath.replace(/\\/g, '/').replace(/\/+$/, '')
+    : null;
+}
+
+function isNotFoundError(err: any): boolean {
+  return (
+    err?.code === 'ENOENT' ||
+    String(err?.message ?? err).includes('ENOENT') ||
+    String(err).includes('not found')
+  );
+}
+
+/**
+ * Classifies a staging file confined to `personalDir`, refusing a symlink at any
+ * level from the git common dir down: the common dir must land (`realPath`) under a
+ * `.git` segment, `apache-magpie` (when present) must be a real directory landing
+ * exactly beside it, and the file must be a regular, non-link file landing exactly
+ * in that directory.
+ *
+ * `$.fs` offers no rename, `O_NOFOLLOW` or exclusive create, so a write cannot be
+ * made link-proof atomically; this is the strongest check the API allows, and
+ * callers re-check after writing. The window between check and write is open only
+ * to a process outside the sandbox, whose deny globs keep agents out of
+ * `.git/**\/apache-magpie/`.
+ */
+export async function classifyConfinedTarget(
+  $: any,
+  filePath: string,
+  personalDir: string
+): Promise<WriteTarget> {
+  if (!isConfinedContributorPath(filePath, personalDir)) return 'unsafe';
+  const normDir = personalDir.replace(/\\/g, '/').replace(/\/+$/, '');
+  const name = filePath.replace(/\\/g, '/').slice(normDir.length + 1);
+  const commonDir = normDir.replace(/\/[^/]+$/, '');
+  if (!commonDir || normDir.slice(commonDir.length + 1) !== PERSONAL_LAYER_SUBDIR) {
+    return 'unsafe';
+  }
+
+  let commonReal: string | null;
+  try {
+    const st = await $.fs.stat(commonDir, { resolve: true });
+    if (!st || st.kind !== 'dir') return 'unsafe';
+    commonReal = realPathOf(st);
+  } catch {
+    return 'unsafe';
+  }
+  if (!commonReal || !hasGitComponent(commonReal)) return 'unsafe';
+
+  const expectedDir = `${commonReal}/${PERSONAL_LAYER_SUBDIR}`;
+  try {
+    const st = await $.fs.stat(normDir, { resolve: true });
+    if (!st || st.isLink !== false || st.kind !== 'dir' || realPathOf(st) !== expectedDir) {
+      return 'unsafe';
+    }
+  } catch (err: any) {
+    // Not created yet: `$.fs.write` creates it, and nothing below it can exist
+    return isNotFoundError(err) ? 'missing' : 'unsafe';
+  }
+
+  try {
+    const st = await $.fs.stat(filePath, { resolve: true });
+    if (
+      !st ||
+      st.isLink !== false ||
+      st.kind !== 'file' ||
+      realPathOf(st) !== `${expectedDir}/${name}`
+    ) {
+      return 'unsafe';
+    }
+    return 'regular';
+  } catch (err: any) {
+    return isNotFoundError(err) ? 'missing' : 'unsafe';
+  }
 }
 
 /**
@@ -509,7 +621,7 @@ export async function loadAndHydrateContributorQueue(
     };
   }
 
-  const queueTarget = await classifyWriteTarget($, queuePath);
+  const queueTarget = await classifyConfinedTarget($, queuePath, personalDir);
   if (queueTarget === 'missing') {
     return { ok: false, message: `No local queue file found at ${SWEEP_QUEUE_FILENAME}.` };
   }
@@ -589,7 +701,8 @@ async function resolveSessionPersonalDir(
     const personalDir = await resolvePersonalLayerDir($, r);
     if (!personalDir) continue;
     if (!firstResolved) firstResolved = personalDir;
-    if ((await classifyWriteTarget($, `${personalDir}/${SWEEP_QUEUE_FILENAME}`)) !== 'missing') {
+    const queuePath = `${personalDir}/${SWEEP_QUEUE_FILENAME}`;
+    if ((await classifyConfinedTarget($, queuePath, personalDir)) !== 'missing') {
       return personalDir;
     }
   }
@@ -708,10 +821,14 @@ export async function handleContributorSweepPress($: any, e: any, next: any): Pr
                 actionPath &&
                 isConfinedContributorPath(actionPath, personalDir)
               ) {
-                if ((await classifyWriteTarget($, actionPath)) === 'unsafe') {
+                if ((await classifyConfinedTarget($, actionPath, personalDir)) === 'unsafe') {
                   syncError = `Refusing to write to symlink or non-regular file: ${SWEEP_ACTION_FILENAME}`;
                 } else {
                   await $.fs.write(actionPath, JSON.stringify(action, null, 2) + '\n');
+                  // No link-proof write in $.fs: re-check so a swap during the write shows
+                  if ((await classifyConfinedTarget($, actionPath, personalDir)) !== 'regular') {
+                    syncError = `${SWEEP_ACTION_FILENAME} changed to a symlink or non-regular file during the write; run command manually.`;
+                  }
                 }
               } else {
                 syncError = `Could not resolve git personal-layer directory for ${SWEEP_ACTION_FILENAME}; run command manually.`;

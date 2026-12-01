@@ -25,7 +25,7 @@ argument-hint: "[kept-issue] [duplicate-issue]"
 capability: capability:resolve
 surface_hash: sha256:4923aac5c8ba1af5
 license: Apache-2.0
-measured_tokens: 6454
+measured_tokens: 6275
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -237,8 +237,7 @@ does **not** auto-pick. Practical guidance to offer when asked:
 
 ## Prerequisites
 
-- **`gh` CLI authenticated** with collaborator access to `<tracker>`,
-  to read both trackers, edit the kept body, close the dropped tracker and add / remove labels.
+- **`gh` CLI authenticated** with collaborator (issue-write) access to `<tracker>`.
 - **`uv` installed**, for the Step 5 CVE-JSON regeneration.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
   `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-deduplicate X --input <scratch>/<file>.json`.
@@ -255,7 +254,7 @@ See
 1. `gh api repos/<tracker> --jq .name` returns
    `<tracker>`.
 2. Both issue numbers resolve — checked by the two Step 1 fetches, which run before any write;
-   a not-found on either side is a stop (no separate `--json number` probe).
+   a not-found on either side is a stop.
 3. `uv --version` returns.
 4. **Privacy-LLM gate-check** passes:
 
@@ -280,7 +279,7 @@ gh issue view <keep>  --repo <tracker> --json number,title,state,body,labels,mil
 gh issue view <drop>  --repo <tracker> --json number,title,state,body,labels,milestone,assignees,author,comments,createdAt
 ```
 
-`comments` stays in the field set: Step 2's CVE-JSON-attachment check reads it, and so does the legacy-bot-comment detection behind Step 5's fold-legacy sub-step; `createdAt` orders the mailing threads in Step 3, earliest report first.
+Keep `comments` (Step 2's CVE-JSON-attachment check, Step 5's fold-legacy sub-step) and `createdAt` (orders the mailing threads in Step 3, earliest report first).
 
 Write `{tracker, scope_labels, keep, drop}` — each side `{number, state, labels, cve_link, cve_state}`, the *CVE tool link* read from its body — and run `<sm> classify`.
 Its `verdict` is `proceed`, `blocked` (show every `blockers` entry) or `probe` (run `cve-tool fetch --cve-id <CVE-ID> --state-only --pmc <pmc>` for each `probe` CVE, with `<pmc>` the project's `cna_private_owner` from `<project-config>/project.md`, pass the state it prints as `cve_state`, and classify again).
@@ -289,9 +288,7 @@ It checks:
 - Both trackers are in state `open`.
   Merging into or out of a closed tracker is almost always a mistake:
   surface it as a blocker if either side is already closed and ask the user to confirm.
-- Both have the **same scope label**, and exactly one each — the recognised scope
-  labels come from `scope_detection.labels` in
-  [`<project-config>/project.md`](../../../../<project-config>/project.md#scope-detection).
+- Both have the **same scope label** (see the golden rule), and exactly one each.
   If the scope labels differ, the merge is refused: this is a
   multi-scope report to be handled by `security-issue-sync`'s scope-split flow instead.
 - Neither tracker is already labelled `duplicate`.
@@ -348,7 +345,7 @@ it refuses while a blocker is open. Run its `steps` in order, writing each `writ
 2. on the kept tracker, the legacy bot comments folded into the rollup oldest first (per the fold-legacy sub-step in [`security-issue-sync`](../issue-sync/SKILL.md); each fold deletes the original only after its append succeeded), then the `Merge (kept)` entry;
 3. the same on the dropped tracker with the `Merge (dropped)` entry;
 4. the `duplicate` label on the dropped tracker;
-5. the close of the dropped tracker as `not planned` (GitHub's `duplicate` reason is not exposed by `gh` on all versions; with the label it carries the same signal) — re-check that it is the dropped side;
+5. the close of the dropped tracker as `not planned` (with the label, the same signal as a `duplicate` reason) — re-check that it is the dropped side;
 6. the kept tracker's CVE JSON — a report with any non-empty array (a merge can leave a field twice) goes through the [CVE JSON fallback](../issue-sync/outcomes/cve-json-fallback.md) — and, when it has a CVE, `uv run --project <framework>/tools/cve-tool cve-tool push --cve-id <CVE-ID> --json-file <path>` (the contract's `push_update(cve_id, fields)`) per
    [`tools/cve-tool/README.md`](../../../../tools/cve-tool/README.md#push_updatecve_id-fields-state_transitionnone-to-diff) with no state transition, so the merged credits and references land on the record;
 7. only when both trackers carried a CVE, `cve-tool retract --cve-id <CVE-ID>` (the contract's `retract(cve_id, reason)`) per
@@ -356,9 +353,7 @@ it refuses while a blocker is open. Run its `steps` in order, writing each `writ
    governance-gated (`governance.cve_allocation_gate`), so surface the gate before firing; the contract refuses a `public` record, which Step 1 already blocked.
    An adapter without `retract` exits `22` with a hint (for Vulnogram: reject the record in its UI); pass that ask to the user and record it in the recap.
 
-The rollup and body-field writes run through vetted-ops' `vetted-op-tracker` entry point, which the secure setup lets out of the sandbox (every write still asks);
-without it, the same operations are `uv run --directory <framework>/tools/github-rollup github-rollup --repo <tracker> append|amend-latest|fold …`,
-see [`tools/vetted-ops/README.md`](../../../../tools/vetted-ops/README.md#tracker-procedures-rollup-and-body-field-writes).
+The rollup and body-field writes run through vetted-ops' `vetted-op-tracker` entry point; without the secure setup, see [`without-secure-setup.md`](without-secure-setup.md).
 
 If any step fails, stop and ask the user how to proceed; do not guess.
 Partial merges are recoverable as long as the body update (step 1) succeeded; the rest is bookkeeping on top.
@@ -368,8 +363,7 @@ Partial merges are recoverable as long as the body update (step 1) succeeded; th
 ## Step 6 — Recap
 
 After the apply loop, write `{tracker, keep, drop, applied, credits, cve_json_url, retract_cve, blockers, failed}` and run `<sm> render-recap`; print its `text`.
-It links the kept tracker with its new state (the credit list, both threads) and the dropped tracker with its closed state,
-the regenerated CVE JSON, and repeats every blocker surfaced during the merge (CWE conflict, unconfirmed credits, stale drafts) so the user does not have to scroll.
+Pass every blocker surfaced during the merge (CWE conflict, unconfirmed credits, stale drafts) as `blockers`; the recap repeats them.
 Its `bare_refs` must be empty.
 
 ---

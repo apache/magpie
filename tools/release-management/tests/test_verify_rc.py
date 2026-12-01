@@ -1296,7 +1296,9 @@ def test_reminder_literal_matches_the_skill() -> None:
 
 
 def test_attestation_title_is_what_release_promote_reads() -> None:
-    assert report.ATTESTATION_TITLE in (SKILL_DIR / "promote" / "SKILL.md").read_text(encoding="utf-8")
+    assert report.ATTESTATION_TITLE in (SKILL_DIR / "promote" / "blockers" / "trusted-hardware.md").read_text(
+        encoding="utf-8"
+    )
 
 
 # --------------------------------------------------------------------------- CLI

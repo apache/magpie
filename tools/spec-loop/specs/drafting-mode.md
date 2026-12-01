@@ -61,7 +61,11 @@ merges its own work.
   families: the release-management drafting skills
   ([release-management lifecycle](release-management-lifecycle.md)) and
   `security-model-prepare` / `security-model-update`
-  ([security-model preparation](security-model-preparation.md)).
+  ([security-model preparation](security-model-preparation.md)), as is
+  `security-submit-to-oss-scan`, and
+  `pr-management-shepherd`, which fixes and rebases the viewer's own PRs
+  ([PR management family](pr-management-family.md)).
+  Thirteen `SKILL.md` files under `plugins/` carry `mode: Drafting`.
 - `tools/dev` — shared local-check helpers, and
   `tools/dev/blocks/pre-pr-adversarial-review.md`, the shared block every
   PR-opening skill carries ([adversarial review](adversarial-review.md)).
@@ -70,6 +74,18 @@ merges its own work.
 
 - **Draft, never merge.** No skill in this mode merges. Opening the PR is
   `gh pr create --web` (human confirms in the browser) or a hand-back.
+  Where the project's vetted-ops policy has `[git]` values, the PR-opening
+  skills publish through the shared `tools/dev/blocks/vetted-git-publish.md`
+  block instead: each `vetted-op-git` call (`git-fetch`, `git-worktree-add`,
+  `git-commit`, `git-push-branch`, `git-pr-create`, …) is a write the user
+  confirms one at a time, and `git-pr-create` opens a ready PR from the
+  policy's fork against its `pr_base` only after the user has seen the exact
+  title and body (#2228).
+  A draft PR, another base, or a project with no `[git]` values or no
+  approved policy keeps the `gh pr create --web` route.
+  An upstream label the policy does not list goes through the shared
+  `unlisted-value-ask.md` block, which checks it with the read-only
+  `upstream-label-list` before offering to add it (#2428, #2491).
 - **Confidentiality scrub** (security): commit message, branch name, PR
   title/body, newsfragment are scrubbed for CVE IDs, the tracker repo
   slug, and the words "security fix" / "vulnerability" before any write

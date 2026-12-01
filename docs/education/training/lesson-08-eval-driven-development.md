@@ -28,7 +28,7 @@
 
 **Source page:** [Eval-driven development](../eval-driven-development.md)
 **Estimated time:** 60 minutes (20 min reading + 40 min exercises and self-check)
-**Lesson in sequence:** 8 of 11
+**Lesson in sequence:** 8 of 12
 
 ---
 

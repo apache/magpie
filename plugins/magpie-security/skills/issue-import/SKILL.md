@@ -18,9 +18,9 @@ when_to_use: |
   `import last 30d` / `import all` for a backlog).
 argument-hint: "[import] [last Nd|all] [skip threadId]"
 capability: capability:intake
-surface_hash: sha256:7ddef12bc1843d3e
+surface_hash: sha256:4c8e25e3e90f5b48
 license: Apache-2.0
-measured_tokens: 7780
+measured_tokens: 7506
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -130,11 +130,8 @@ denied credential or socket):
 
 <!-- END MAGPIE BLOCK: sandbox-golden-rule -->
 
-This skill is the **on-ramp** of the security-issue handling process.
-It converts an inbound `<security-list>` email thread into
-an `<tracker>` tracking issue that follows the repo's issue
-template, then drafts the receipt-of-confirmation reply to the reporter.
-
+This skill is the **on-ramp** of the security-issue handling process:
+it turns an inbound `<security-list>` thread into a `<tracker>` issue that follows the repo's issue template, then drafts the receipt reply to the reporter.
 It never assumes a report is valid: validity is decided later, on the created tracker (Step 3 of [`README.md`](../../../../README.md)).
 
 **Golden rule — propose, then default to import.** Every import is a *proposal* (the candidate emails, the extracted fields, the draft confirmation reply),
@@ -148,13 +145,9 @@ a wrong import is cheap to close later, a wrongly skipped report gets buried and
 *"reject 1"*, *"mark 1 invalid"*, *"don't import 1"*, or `cancel` / `none` / *"hold off"* on the whole proposal —
 the skill **must not** create a tracker for it, even when a canned reply is drafted: the reply is a courtesy, the absence of a tracker is the disposition.
 A pre-triage rejection's audit trail is the mail thread and the `canned-responses.md` precedent, never a tracker opened only to be closed.
-Only a real `Report`, or a forwarder-relayed candidate, becomes a tracker.
-
-Non-import candidate classes (`automated-scanner`,
-`consolidated-multi-issue`, `media-request`, `spam`,
-`cross-thread-followup`, `cve-tool-bookkeeping`) keep the original
-"propose first, apply only on explicit confirm" rule — those never
-default to a tracker.
+Only a real `Report`, or a forwarder-relayed candidate, becomes a tracker:
+the non-import classes (`automated-scanner`, `consolidated-multi-issue`, `media-request`, `spam`, `cross-thread-followup`, `cve-tool-bookkeeping`) never default to one,
+and keep the "propose first, apply only on explicit confirm" rule.
 
 **Golden rule — one reply, one thread.** Every receipt or canned reply answers exactly one inbound thread, drafted on that thread.
 Never combine the replies to several threads into one message, even for the same reporter or near-identical reports:
@@ -203,16 +196,14 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 
 ## Prerequisites
 
-Before running, the skill needs:
-
 - **At least one mail-source backend** covering `list_recent_threads`, `read_thread` and `create_draft` ([which, and why](backends/mail-source-probe.md#which-backends-the-skill-needs)).
 - **`gh` authenticated** with collaborator access to `<tracker>`.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
   `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import X`.
   It prints JSON and runs nothing; report-derived text reaches it only in files written with the Write tool.
 
-Scratch files this skill writes (Steps 2a, 2c, 7) live under `<scratch>/`.
-`<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.
+Scratch files (Steps 2a, 2c, 7) live under `<scratch>/`, the session scratch directory as an absolute path (fall back to `$TMPDIR`);
+`gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.
 
 ---
 
@@ -261,7 +252,7 @@ Resolve the user's selector into a concrete set of candidate threads:
 | `import thread:<id>` | that one thread: a re-import after a manual discard, or a message the scan missed |
 | `import last Nd` / `import last 30d` / `import all` (explicit request only) | a wider backlog sweep; `all` spans `disclosure_governance.window_days` (default 90) from `<project-config>/security-intake-config.md` |
 
-With no selector, use `import new`: most reports settle within two weeks, so a wider default would re-surface handled threads on every run.
+With no selector, use `import new`: most reports settle within two weeks, and a wider default would re-surface handled threads every run.
 
 ---
 
@@ -287,14 +278,11 @@ Full procedure: [`fix-already-public.md`](fix-already-public.md).
 
 ## Step 3 — Classify each candidate
 
-For each remaining candidate, read the **root message only** (the one
-with no `In-Reply-To`). Take it from the Step 2a thread fetch
-(`mcp__claude_ai_Gmail__get_thread` with `messageFormat: FULL_CONTENT`)
-and pick the first message; fetch the thread here only for a candidate
-Step 2a did not fetch.
+For each remaining candidate, read the **root message only** (no `In-Reply-To`):
+the first message of the Step 2a thread fetch (`mcp__claude_ai_Gmail__get_thread`, `messageFormat: FULL_CONTENT`); fetch the thread here only when Step 2a did not.
 
-Threads the [Step 1 pre-filter](candidate-listing.md#step-1-pre-filter--classes-decidable-from-subject-and-sender) dropped as `cve-tool-bookkeeping` never reach this step.
-The table's `cve-tool-bookkeeping` row still applies to what does: the body-line variant, a subject the pre-filter found borderline, and an explicitly named `import thread:<id>`.
+Threads the [Step 1 pre-filter](candidate-listing.md#step-1-pre-filter--classes-decidable-from-subject-and-sender) dropped as `cve-tool-bookkeeping` never reach this step;
+the table's `cve-tool-bookkeeping` row still covers the body-line variant, a subject the pre-filter found borderline, and an explicitly named `import thread:<id>`.
 
 Decide the candidate's class from the root message:
 
@@ -317,22 +305,17 @@ read [`forwarder-prescreen.md`](forwarder-prescreen.md) before classifying: a re
 | **Follow-up that Step 2 missed** | Mentions an allocated CVE, or reads *"re: <existing tracker>"* under a new threadId (the reporter replied from another address) | Class `cross-thread-followup`, not auto-imported; propose a comment on the existing tracker. |
 | **Already fixed by a public PR** | Step 2c found a STRONG match: a public `<upstream>` PR, open or merged and **not** filed in response to this report, already fixes it; the reporter wrote to `<security-list>` independently | Class `fix-already-public`; **no** tracker. Propose the thank-without-credit draft per the [no-credit policy](../issue-import-from-pr/SKILL.md#reporter-credit-policy-for-public-pr-imports); Step 7 drafts it only on confirmation. A later reporter reply saying the PR does not fix it re-surfaces next run as a `Report`. |
 
-**Classification is advisory, not dispositive.** When in doubt, class
-the candidate as a `Report` and let the user make the call in Step 5 —
-the worst outcome of a wrong classification is one round of user
-rejection, whereas the worst outcome of *not* importing a real report
-is missing a vulnerability.
+**Classification is advisory, not dispositive.** When in doubt, class the candidate as a `Report` and let the user decide in Step 5:
+a wrong class costs one round of rejection, a real report left unimported costs a missed vulnerability.
 
-Steps 2a and 2c skipped their searches for candidates they provisionally classed as never-a-tracker.
-If this step classes such a candidate as a `Report` (or forwarder-relayed) instead, run the skipped Step 2a and Step 2c searches for it before Step 4.
+When this step classes as a `Report` (or forwarder-relayed) a candidate Steps 2a and 2c provisionally classed as never-a-tracker, run their skipped searches for it before Step 4.
 
 ---
 
 ## Step 4 — Extract template fields
 
 For each `Report` or forwarder-relayed candidate, extract the fields of the tracker's
-[issue template](<tracker>/.github/ISSUE_TEMPLATE/issue_report.yml) (it lives in the tracker repo).
-A field the reporter did not supply stays `_No response_`; later `security-issue-sync` runs prompt the triager to fill it.
+[issue template](<tracker>/.github/ISSUE_TEMPLATE/issue_report.yml) (in the tracker repo).
 
 **Apply the redact-after-fetch protocol BEFORE extracting fields** ([`outcomes/redact-before-extract.md`](outcomes/redact-before-extract.md#step-4--redact-then-extract)):
 identify the third parties the body names, keep the reporter's own values and the Step 0 collaborators in the clear, and pass the rest to `pii-redact`.
@@ -340,9 +323,8 @@ Every field below comes from the **redacted body**, so `N-…` / `E-…` identif
 
 **Attachments** (a PoC file, a patch, an encrypted ZIP with the password in the text): fetch, decrypt and record them per [`attachments.md`](attachments.md) before extracting the fields.
 
-The generic body-field schema lives in [`tools/github/issue-template.md`](../../../../tools/github/issue-template.md),
-and the project's field names in [`<project-config>/project.md`](../../../../<project-config>/project.md#issue-template-fields).
-The table below says where each value comes from in the inbound report.
+The generic body-field schema is in [`tools/github/issue-template.md`](../../../../tools/github/issue-template.md),
+the project's field names in [`<project-config>/project.md`](../../../../<project-config>/project.md#issue-template-fields), and the table says where each value comes from in the report.
 
 | Template field | Source |
 |---|---|
@@ -351,8 +333,8 @@ The table below says where each value comes from in the inbound report.
 | **Security mailing list thread** | The private thread handle, the PonyMail archive URL once the user pastes it back, and ``Root Message-ID: `<id>` `` (backtick-wrapped) — [how](outcomes/mailing-thread.md). **Internal-only**: `generate-cve-json` never exports it. |
 | **Reporter credited as** | The `From:` display name (`Alice Example` from `"Alice Example" <alice@example.com>`). **An explicit attribution line in the body is authoritative** (`Credit: discovered and reported by <name> of <org>`, common in ASF-security-relay forwards whose `From:` is `<security-list>`): record the credited party **as written, affiliation included** (`Jordan Lee of Horizon Security Research`). Service senders (`noreply`, relays, `notifications@`) are never credited: take the reporter from the body. The value is a **placeholder** the Step 7 receipt asks the reporter to confirm; **for a forwarder-relayed candidate** it is only a proposal, left `_No response_` unless the user confirms it with `NN:reporter <text>`. Bot and AI credits (`render-body` reports `reporter_credit_is_bot`), via-forwarder mode and whether a `finder` credit applies: [`outcomes/credit-field.md`](outcomes/credit-field.md). |
 
-Leave every other template field out of `fields`: `render-body` renders it as `_No response_`, and `Severity` as `Unknown`.
-Later steps fill them: the release manager the public summary, `security-issue-sync` the advisory URL, the fix PR and the remediation developer, CVE allocation the CVE tool link.
+Leave every other template field, and any the reporter did not supply, out of `fields`: `render-body` renders it as `_No response_`, and `Severity` as `Unknown`.
+Later steps fill them: the release manager the public summary, `security-issue-sync` the advisory URL, the fix PR and the remediation developer (and prompts the triager for the rest), CVE allocation the CVE tool link.
 **Never copy a reporter-supplied CWE, CVSS score or severity label** into `CWE` or `Severity`: the team scores independently;
 show it in the proposal's observed state for context only (the *"Reporter-supplied CVSS scores are informational only"* rule in [`AGENTS.md`](../../../../AGENTS.md)).
 
@@ -384,13 +366,7 @@ Re-present each `keep` thread the Step 1 pre-filter dropped, after Steps 2 to 5,
 
 ## Step 7 — Apply confirmed imports
 
-### Policy-scoped tracker creation requirement
-
-GitHub imports need the vetted-ops `issue-create-labeled` operation, the `security-issue-import` caller grant and the policy-approved `needs triage` and `security issue` labels;
-an installation with older grants or an incomplete label allowlist goes through policy reconciliation first.
-**Never fall back to raw GitHub issue creation.**
-
-Full procedure: [`apply.md`](apply.md).
+Full procedure, including the policy-scoped tracker creation requirement: [`apply.md`](apply.md).
 
 ## Step 8 — Recap
 
@@ -406,19 +382,14 @@ and each [pre-filtered](candidate-listing.md#step-1-pre-filter--classes-decidabl
 ## Hard rules
 
 - **Never send email**, ever. Only create drafts.
-- **Never create a tracker for a candidate the user rejected upfront**: see the *rejection means no tracker, ever* golden rule.
+- The golden rules above (*rejection means no tracker, ever*; *confidentiality*) and Step 4's never-copy rule for a reporter-supplied CVSS / CWE are hard rules too.
 - **Never import an already-tracked thread.** Step 2 is load-bearing: a duplicate fragments the audit trail and is expensive to unwind.
-- **Never copy a reporter-supplied CVSS / CWE** into `Severity` / `CWE`; show it in the proposal for context only.
-- **Never leak report content to a public surface**: see the *confidentiality* golden rule.
 - **Never auto-close** an imported issue, even an `automated-scanner` or `spam` one:
   a rejected candidate never became a tracker, and an imported one is closed later by the triager, not by this skill.
 - **Never paraphrase a canned response** in a negative-response draft: use the canned body verbatim,
   with placeholders filled, and mark any addition as a separate `> **[Inline addition for this report]** …` block
   (see [`negative-drafts.md`](negative-drafts.md#canned-response-discipline-for-negative-response-drafts)). Wording changes belong in a commit to `canned-responses.md`.
-- **Record every reject-without-tracker disposition on the `rejections-ledger` issue** ([`apply-non-import.md`](apply-non-import.md), item 4):
-  `skip NN` with a canned reply, `NN:reject-with-canned`, `NN:reject-with-public-fix`, and confirmed
-  `automated-scanner` / `consolidated-multi-issue` / `media-request` replies.
-  Never for `spam` or `cve-tool-bookkeeping` (dropped silently), nor for `security-issue-invalidate` closes (already counted).
+- **Record every reject-without-tracker disposition on the `rejections-ledger` issue**, which ones and which never: [`apply-non-import.md`](apply-non-import.md), item 4.
 - **Never present a draft that contradicts the report**: the Step 5 coherence check is mandatory before any negative-response draft is shown.
 
 ---

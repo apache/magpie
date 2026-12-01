@@ -3,6 +3,16 @@
 
 # security-issue-invalidate — reporter email draft
 
+## Step 2 — Locate the inbound thread
+
+For `security@`-imported trackers, locate the Gmail `threadId`:
+
+1. The field's thread, else the rollup import entry's *Provenance:* `threadId` (the first `apache-magpie: status-rollup v1` block, or the legacy `<tracker> status rollup v1` one): `import-path`'s `thread_source` says which.
+2. On `subject-search`, run `mcp__claude_ai_Gmail__search_threads` with the tracker title (or a distinctive phrase); one match → use it, several → ask.
+3. Capture `tracker.threadId`, `tracker.reporterEmail` (the
+   `From:` of the inbound root message), and
+   `tracker.reporterName` (used to address the reply).
+
 ## Step 5 — Build the proposal
 
 ### 5d — Email draft (security@-imported only)

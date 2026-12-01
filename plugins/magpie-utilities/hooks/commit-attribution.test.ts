@@ -497,6 +497,15 @@ template = "Generated-by: {agent} #ai-review"
       assertStrictEqual(result?.text, 'Generated-by: Claude Code');
     });
 
+    test('attribution_hook: false registers no attribution.text hook', () => {
+      const events: string[] = [];
+      register((event: string) => {
+        events.push(event);
+      }, { attribution_hook: false });
+      assert(!events.includes('attribution.text'));
+      assert(events.includes('tool.call'));
+    });
+
     test('tool.call Bash hook blocks unauthorized co-authored-by commits', async () => {
       let registeredHandler: any;
       const fakeOn = (event: string, filterOrHandler: any, maybeHandler?: any) => {

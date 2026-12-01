@@ -101,7 +101,7 @@ acceptance:
     personal config: the fallback covers it.
   - Every skill's pre-flight runs the checker with
     `PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)"`
-    and `python3 -P`, so the copy is found only under the per-user
+    and `magpie-python -P`, so the copy is found only under the per-user
     `~/.cache/apache-magpie/preflight/`, with or without version control:
     the project's own `projects/<key>/` copy when it has one whose
     `root-id` (the resolved root's `st_dev` and `st_ino`, written at
@@ -110,7 +110,7 @@ acceptance:
     (`layers.project_checker_home`, `<key>` the first 16 hex digits of the
     SHA-256 of the project root's resolved path), else the shared
     `checker_dir` (`layers.checker_home`; `layers.import_dir` names the
-    pick). The `python3 -I` that picks the directory uses the standard
+    pick). The `magpie-python -I` that picks the directory uses the standard
     library alone, so choosing runs no project code. Pre-flight imports
     the checker only from outside the opened project: `-P` keeps the
     working tree off `sys.path`, and no directory inside the project is on
@@ -275,7 +275,9 @@ committed version with drift detection.
   override, reconcile — the one-time project-wide reconciliation sweep) at
   `plugins/magpie-setup/skills/setup/`: one `SKILL.md` plus a sibling
   detail file per sub-action (`install.md`, `config.md`, `adopt.md`,
-  `update.md`, `verify.md`, `reconcile.md`, `locks.md`, …).
+  `update.md`, `verify.md`, `reconcile.md`, `locks.md`, …), and
+  `unknown-subaction.md`, read only when the first argument names no
+  sub-action (#2505).
   `skills/setup` is the flat-tree mirror symlink, like every other skill's
   `skills/<dir>`; the sibling setup skills below live beside it under
   `plugins/magpie-setup/skills/`.
@@ -293,6 +295,15 @@ committed version with drift detection.
   commands back the keep-or-hide question for families enabled for the
   user but not adopted (#2373; tests in
   `tools/setup-preflight/tests/test_local_families.py`).
+  It also carries `attribution`, whose `check` / `merge` commands let
+  `setup-upgrade` set Claude Code's `attribution.commit` in each worktree's
+  `.claude/settings.local.json` to the trailer of the resolved
+  commit-attribution convention (fixed strings only; `custom` is left to the
+  user). Where Claude Code's built-in `sec-default` mod is seated (the
+  session showed the "hook was skipped" line), `merge --hook-off` also sets
+  the `magpie-utilities` `attribution_hook` option to false, so its
+  `attribution.text` hook is not registered (tests in
+  `tools/setup-preflight/tests/test_attribution.py`).
 - Project templates: `plugins/magpie-setup/templates/` (#1410), the
   scaffold `setup config` copies adopter configuration from.
   `projects/_template` is a symlink to it, so older paths keep resolving;
@@ -319,7 +330,15 @@ committed version with drift detection.
   entry.
 - Skill: `setup-upgrade` (`/magpie-setup:upgrade`, snapshot
   `/magpie-setup-upgrade`; renamed from `complete-upgrade`) — the one
-  upgrade command, triggered by "upgrade magpie". Phase 1 moves the version
+  upgrade command, triggered by "upgrade magpie".
+  It first checks the `magpie-python` launcher in plain shell
+  (`magpie-python -c pass` and `--launcher-version` against the plugin's own
+  copy): a missing launcher, or one that exits 2, gets `launcher.md`'s
+  commands for the user's own terminal (`uv python install 3.14`, then the
+  install from the plugin directory, or on a snapshot or checkout from
+  `apache/magpie` at the lock's `ref` only when it matches the local copy) and
+  the run stops; another version goes under *Run these yourself* (#2477).
+  Phase 1 moves the version
   when it has to: on a pinned snapshot behind the committed lock, or a
   marketplace install with a newer version and an explicit upgrade request, it
   runs `setup update` (renamed from `setup upgrade`; the old sub-action name
@@ -335,6 +354,18 @@ committed version with drift detection.
   **Update**, **Add**, **Check** (one line per item, `[bypass]` prefix when
   `dangerouslyDisableSandbox: true` is needed), and applies only the approved
   items, one Bash call each.
+  `gather` runs the harness plugin listing only for a marketplace install or a
+  repository with no lock, the only cases that read it, and always reads a
+  listing passed with `--plugin-list`; on a framework checkout or pinned
+  snapshot it runs none, since inside the sandbox the listing reaches for the
+  harness's API (#2390).
+  Text only some runs need sits in siblings the body points at with their
+  trigger (`gather-fallbacks.md`, `isolated-setup.md`, `script-copies.md`,
+  `move-the-version.md`, `other-harnesses.md`, `settings-items.md`, `launcher.md`,
+  and `hard-lines.md` for an item a hard line blocks), and the plan layout
+  every plan reads in `plan-format.md`, so a routine run opens none of the
+  conditional files; a `pointer-routing` eval
+  suite proves each pointer (#2464, #2505, #2517).
   Trigger: the session-start hook prints `Apache Magpie updated (<old> -> <new>)`
   when the installed version moves forward, once per version through its
   `magpie-plugin-version` marker. The marker is one per user and shared by
@@ -358,6 +389,12 @@ committed version with drift detection.
   `magpie-python -P -m setup_preflight.upgrade record` writes `upgraded`
   (`version`, `at`) to the personal layer's `reconciled.json` after an approved
   run.
+  The pre-flight also raises the machine-scope `launcher-outdated` finding
+  (`setup_preflight/python_runtime.py`) when the `magpie-python` on `PATH`
+  reports a `--launcher-version` other than the one this checker ships, and
+  its rules propose `/magpie-setup:upgrade` and never write the launcher;
+  when the launcher is missing the pre-flight command cannot start at all,
+  and the block's rules send the user to `/magpie-setup:upgrade` (#2477).
   Hard lines, never crossed even with approval: never write the vetted-ops
   policy; never edit a committed file (`.claude/settings.json`, `.gitignore`,
   `.apache-magpie.lock`, `.apache-magpie-overrides/**`); never weaken a deny
@@ -452,6 +489,44 @@ committed version with drift detection.
   shows nothing.
   Any error is a silent no-op; the `check-upgrade.sh` command hook stays
   wired beside it for sessions where mods do not load.
+- **Dangerous-permissions system message (Claude Code, mods or not).**
+  `plugins/magpie-setup/hooks/permission-mode-warn.sh`, a settings hook
+  wired in `hooks.json` on `SessionStart` (no matcher) and
+  `UserPromptSubmit`, prints a `systemMessage` starting
+  `!!! PERMISSIONS SKIPPED` whenever its input's `permission_mode` is
+  `bypassPermissions`, and nothing for any other mode. An event that
+  carries no `permission_mode` (`SessionStart` does not) is judged by the
+  launch flag instead: `--dangerously-skip-permissions` or
+  `--permission-mode bypassPermissions` on an ancestor process's command
+  line, read with `ps` (the hook runs outside the Bash sandbox). It is the
+  warning of record: a built-in hooks module can consume the `classic.*`
+  events before any user-tier mod sees them, and no mod render surface
+  carries the mode, but the settings hooks beneath still run. Warn-only,
+  `/bin/bash -p`, a fixed `PATH`, stdin and `ps` only.
+- **Dangerous-permissions warning band (Claude Code mods).** The mod does
+  not watch the live mode (no signal reaches it reliably). Its hooks live
+  in `drift-check.ts` (a plugin loads one hooks module and takes one hook
+  per event, and the oldest supported Claude Code follows `$` only into
+  functions of the module file itself), and the pure decisions in
+  `plugins/magpie-setup/hooks/permission-warning.ts`.
+  At session start it draws a red warning above the prompt, ahead of any
+  drift notice, with no dismiss button, and toasts it, for
+  `permissions.defaultMode: bypassPermissions` unless
+  `disableBypassPermissionsMode` is `disable`, and toasts a note for
+  `skipDangerousModePermissionPrompt`.
+  A Bash call with `dangerouslyDisableSandbox: true` gets a toast.
+  It is observe-only: it never approves, denies or rewrites a call.
+  Every warning points at the published `docs/quick-start/security.md`
+  page (`https://magpie.apache.org/docs/quick-start/security`).
+- **Skipped-permissions footer tag.** Where mods do not load, the
+  `sandbox-status-line.sh` status line leads with a white-on-red
+  `!!! PERMISSIONS SKIPPED !!!` ahead of the sandbox tag when the first
+  `permissions.defaultMode` in its settings walk is `bypassPermissions`,
+  or when an ancestor process's command line carries
+  `--dangerously-skip-permissions` or `--permission-mode bypassPermissions`
+  (the statusLine payload has no permission mode, and the status line runs
+  outside the Bash sandbox, so `ps` can read it). A mode switched on
+  in-session is not visible to it; the settings hook covers that.
 - **The session-start command hook runs only code the sandbox cannot
   rewrite** (#1791, #1794).
   `check-upgrade.sh` prints `Apache Magpie updated (<old> -> <new>)` (or a
@@ -487,8 +562,12 @@ committed version with drift detection.
   hook and adds nothing to the repo.
   A framework checkout or pinned snapshot gets exactly one Magpie-owned
   project hook, `.grok/hooks/magpie-agent-guard.json`, derived from
-  `plugins/magpie-setup/templates/grok-agent-guard-hook.json` (only the
-  executable path changes, to the snapshot's `agent_guard/__init__.py`).
+  `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, which starts
+  the guard as `PYTHONPATH=… magpie-python -m agent_guard --grok` and blocks
+  with exit 2 when the launcher is missing (#2488); for a pinned snapshot only
+  its two framework paths change, the engine's `PYTHONPATH` and the launcher
+  copy its missing-launcher message compares against, to sit under
+  `$GROK_WORKSPACE_ROOT/.apache-magpie/`.
   `install`, `update` and `uninstall` touch only that file, surface a diff
   before replacing or removing a hand-edited copy, leave every other
   `.grok/hooks/*` file and `.grok/config.toml` alone, and never grant or
@@ -1105,6 +1184,20 @@ committed version with drift detection.
     failed; a refresh only fast-forwards to the checked `origin/main`
     (#2199, #2202;
     `plugins/magpie-setup/skills/isolated-setup-update/tests/test_comdev_mcp.py`).
+45. In Claude Code, a session whose permission mode is `bypassPermissions`
+    gets the `!!! PERMISSIONS SKIPPED` system message at session start and
+    on every prompt, with or without mods (session start read from the
+    launch flag), and any other mode gets none, even when the session was
+    launched with the flag
+    (`tools/setup-preflight/tests/test_permission_mode_warn.py`).
+    With mods, a `permissions.defaultMode: bypassPermissions` setting also
+    draws the red warning above the prompt, with no model call; a Bash call
+    with `dangerouslyDisableSandbox: true` is toasted and passed on, never
+    denied (`plugins/magpie-setup/hooks/permission-warning.test.ts`).
+    The status line leads with `!!! PERMISSIONS SKIPPED !!!` under a
+    `--dangerously-skip-permissions` ancestor or a `bypassPermissions`
+    default mode, and shows none otherwise
+    (`tools/agent-isolation/tests/test_sandbox_status_line.py`).
 
 ## Validation
 

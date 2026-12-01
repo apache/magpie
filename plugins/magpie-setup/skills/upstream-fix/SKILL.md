@@ -19,7 +19,7 @@ argument-hint: "[quirk description]"
 capability: capability:platform
 surface_hash: sha256:1170879305343034
 license: Apache-2.0
-measured_tokens: 5503
+measured_tokens: 5128
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -145,7 +145,6 @@ If neither gives a concrete quirk, ask for one before proceeding.
    On drift, propose `setup update` and pause; the quirk may already be fixed on the newer snapshot.
 3. **Work in `<framework-clone>`, from a session there.** When this run is in an adopter repo, not the framework checkout, its sandbox cannot write `<framework-clone>`, so it cannot do Steps 4–5 there.
    Finish Steps 1–3 here, then hand Steps 4–5 over as [handoff.md](handoff.md) describes: the target repository is `apache/magpie`, the base `main`.
-   Its routes are a live session in `<framework-clone>`, a sparse scratch clone of `apache/magpie` inside this sandbox, or a brief file the user opens a session on.
    Scrub the brief with the public-disclosure scrub of [`report-framework-issue`](../../../magpie-utilities/skills/report-framework-issue/SKILL.md) Step 2.
    The PR URL the receiver reports back goes into the Step 6 recap.
 
@@ -199,7 +198,7 @@ Never run them with the adopter's own policy: its `[repos] upstream` is the adop
 A query is plain words: no `:` (so no `repo:` or `is:` qualifier, and no `path:line`), no leading `-` (lead a flag name with another word: `option --state`), at most 200 characters; the reads refuse anything else.
 To tell a fix from an unrelated or *not planned* close, open a candidate hit with `repo-issue-view <N>` or `pr-view <N>`, under the same caller and policy.
 
-Where neither route exists (no framework clone, one not yet listed in `operator-git.toml`, or a framework-clone policy whose approved copy is missing or stale, as it is right after a policy change merges: `--policy-from` acts only on an approved copy, so the read is refused), run `gh search issues --repo apache/magpie "<token>"` and `gh search prs --repo apache/magpie "<token>"` where `gh` has its credentials, without `--state` (it takes only `open` or `closed`, and `--state all` fails the call, so every quirk looks novel).
+Where neither vetted route exists (no framework clone, one not yet listed in `operator-git.toml`, or a missing or stale approved copy of the framework-clone policy), run the `gh` searches in [dedup-fallback.md](dedup-fallback.md) instead.
 From an adopter session that has neither, do not skip the step: hand it over unrun in the Step 0 brief, saying so, and the receiving session runs it.
 
 Classify the best match and act:
@@ -286,16 +285,7 @@ Every `apache/magpie#NNN` reference in the recap is a clickable link.
 
 ## Silencing the session-end offer
 
-Each user can opt out of the proactive *"want me to upstream what we hit?"* prompt at session end.
-Set, in the adopter repo's gitignored per-user `.apache-magpie-overrides/user.md`:
-
-```yaml
-contributions:
-  suggest_upstream_fixes: false
-```
-
-When the key is `false` (or absent and the user has declined before), the skill is **not** offered at session end; it stays invocable on demand (`setup-upstream-fix`).
-By default it is offered once when a session hit a framework defect, and a decline holds for the rest of that session.
+Before offering this skill at session end, or when the user asks to turn that offer off, read [session-end-offer.md](session-end-offer.md).
 
 ## What this skill is NOT for
 
@@ -307,9 +297,4 @@ By default it is offered once when a session hit a framework defect, and a decli
 
 ## References
 
-- [`setup-override-upstream`](../override-upstream/SKILL.md) — the sibling skill: promote an override (this one fixes a defect).
-- [`write-skill`](../../../magpie-utilities/skills/write-skill/SKILL.md) — authoring conventions and the skill validator.
-- [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) — the `Adopter overrides` contract.
-- [`docs/labels-and-capabilities.md`](../../../../docs/labels-and-capabilities.md) — the label taxonomy for the PR.
-- [`CONTRIBUTING.md`](../../../../CONTRIBUTING.md) — the framework's test/regression bar and `prek` loop.
-- [`AGENTS.md`](../../../../AGENTS.md) — commit-trailer rule, external-content-as-data rule, propose-before-apply convention.
+Every file this skill relies on is linked at the step that uses it.

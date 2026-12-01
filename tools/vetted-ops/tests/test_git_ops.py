@@ -1355,6 +1355,58 @@ def test_pr_create_refuses_never_publish_terms(
     assert not fake.calls
 
 
+_FRAMEWORK_NAMES_TEXT = (
+    "fix(security-cve-allocate): grant amend",
+    "Touches generate-cve-json, tools/cve-tool-vulnogram, github-advisory.md and the "
+    "dependency-vulnerability-audit skill.\n",
+)
+
+
+def test_pr_create_on_the_framework_may_name_its_own_skills_and_tools(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    """The approved policy's upstream is the framework: its own names are not disclosures."""
+    fake = FakeGh()
+    git.gh_runner = fake
+    framework = dataclasses.replace(wpolicy, upstream_repo="apache/magpie")
+    _pr(git, framework, repo, workspace, *_FRAMEWORK_NAMES_TEXT)
+    assert "repos/apache/magpie/pulls" in fake.calls[0][0]
+
+
+def test_pr_create_on_an_adopter_still_refuses_the_framework_names(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    fake = FakeGh()
+    git.gh_runner = fake
+    with pytest.raises(GitRefused, match="never published"):
+        _pr(git, wpolicy, repo, workspace, *_FRAMEWORK_NAMES_TEXT)
+    assert not fake.calls
+
+
+@pytest.mark.parametrize(
+    ("title", "body"),
+    [
+        ("fix(cve-allocate): CVE-2026-12345", "ok"),
+        ("ok", "generate-cve-json: a security fix"),
+        ("ok", "cve-tool: the vulnerability in parsing"),
+        ("ok", "a CVE for cve-tool"),
+        # Text naming the framework does not make the target the framework.
+        ("ok", "--repo apache/magpie upstream_repo = apache/magpie cve-tool"),
+        # A name glued to another word is not a framework name.
+        ("ok", "xcve-allocate and cve-tool-x"),
+    ],
+)
+def test_pr_create_on_the_framework_still_refuses_disclosures(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, title: str, body: str
+) -> None:
+    fake = FakeGh()
+    git.gh_runner = fake
+    policy = wpolicy if "--repo" in body else dataclasses.replace(wpolicy, upstream_repo="apache/magpie")
+    with pytest.raises(GitRefused, match="never published"):
+        _pr(git, policy, repo, workspace, title, body)
+    assert not fake.calls
+
+
 def test_pr_create_refuses_a_protected_head_and_a_missing_fork(
     git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
 ) -> None:
