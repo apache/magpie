@@ -881,7 +881,9 @@ publication, with a human gate and an audit-log entry at every step.
   planner against it and proposes a refresh only when the content differs
   (`recheck` → `site_recheck` → `recheck_unchanged`, `refresh`,
   `recheck_unverified` or `retry_recheck`). The planner's `--recheck`
-  compares contents: a JSON file must equal the rendered record and a page
+  compares contents: a JSON file must equal the rendered record in the
+  content the tracker owns (what cve.org adds on publication is ignored, so
+  a file stored as cve.org publishes it matches) and a page
   entry the rendered entry, else `unverified`, a blocker never reported as
   matching. A refresh pull request is followed like the first one (open
   waits, merged asks for an `advisory-records-refresh-merged` comment, closed
