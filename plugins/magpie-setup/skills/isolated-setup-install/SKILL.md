@@ -15,9 +15,9 @@ when_to_use: >-
   If it is already installed, use `setup-isolated-setup-verify` to check
   it or `setup-isolated-setup-update` to refresh it.
 capability: capability:platform
-surface_hash: sha256:c311b3e3fb82c31d
+surface_hash: sha256:816ca3459cec2839
 license: Apache-2.0
-measured_tokens: 5154
+measured_tokens: 5151
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):

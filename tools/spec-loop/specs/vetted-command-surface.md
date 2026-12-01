@@ -228,17 +228,21 @@ The install skill applies it (Step V.1), verify checks it (check 16), update
 reports drift as must-fix, and sandbox-lint enforces it on the committed
 settings. `vetted-op-tracker` and `vetted-op` keep their `ask`.
 Under Claude Code, `pr-management-code-review`'s prefetch and
-`pr-management-stack-review`'s layer readers fan out into a dedicated
-read-only agent where it is installed (else `general-purpose`),
-`tools/agent-isolation/agents/magpie-gatherer.md`: `Read`, `Grep`, `Glob`,
-`vetted-op-read` as its only Bash, no MCP tool. A `PreToolUse` hook in
-its own frontmatter denies every other Bash command, chaining,
-redirection, `--config` and `--save`, so the limit does not rest on the
-`tools:` line. It is a user-scope agent (`~/.claude/agents/`), since
-Claude Code ignores a plugin agent's hooks; install Step V.2 copies it and
-proposes `Edit(~/.claude/agents/**)` in the user-scope deny list, verify
-check 21 checks its tools, hook and that rule, update diffs it, and the
-secure-setup fingerprint counts it.
+`pr-management-stack-review`'s layer readers fan out into dedicated
+read-only agents where they are installed (else `general-purpose`).
+`tools/agent-isolation/agents/magpie-gatherer.md` gives a dispatch that
+fetches its own reads `Read`, `Grep`, `Glob` and `vetted-op-read` as its
+only Bash, with no MCP tool; a `PreToolUse` hook in its own frontmatter
+denies every other Bash command, chaining, redirection, `--config` and
+`--save`, so the limit does not rest on the `tools:` line.
+`tools/agent-isolation/agents/magpie-gatherer-offline.md` gives a dispatch
+that hands over every read inline `Read`, `Grep` and `Glob` only, with no
+Bash, so the prefetch cannot add a GitHub call of its own (#2580).
+Both are user-scope agents (`~/.claude/agents/`), since Claude Code
+ignores a plugin agent's hooks; install Step V.2 copies them and proposes
+`Edit(~/.claude/agents/**)` in the user-scope deny list, verify check 21
+checks their tools, the hook and that rule, update diffs them, and the
+secure-setup fingerprint counts them.
 The `security-issue-sync` and `security-issue-triage` bulk agents stay
 `general-purpose`: they still need raw `gh`, Gmail and file writes.
 Every call spells the base `~/.claude/magpie/<tool>` (AGENTS.md golden rule):

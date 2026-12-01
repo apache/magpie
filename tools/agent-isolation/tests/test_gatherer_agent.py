@@ -171,3 +171,37 @@ def test_with_no_plugin_copy_the_message_still_names_both_steps(tmp_path: Path) 
     assert result.returncode == 2
     assert "uv python install 3.14" in result.stderr
     assert "<the magpie-setup plugin>/bin/magpie-python" in result.stderr
+
+
+OFFLINE_AGENT = Path(__file__).resolve().parents[1] / "agents" / "magpie-gatherer-offline.md"
+
+
+def _offline_frontmatter() -> list[str]:
+    lines = OFFLINE_AGENT.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "---"
+    return lines[1 : lines.index("---", 1)]
+
+
+def _offline_field(name: str) -> str | None:
+    for line in _offline_frontmatter():
+        if line.startswith(f"{name}:"):
+            return line.split(":", 1)[1].strip()
+    return None
+
+
+def test_the_offline_tools_are_read_only() -> None:
+    """The prefetch dispatch hands over every read, so this agent needs no Bash."""
+    assert _offline_field("tools") == "Read, Grep, Glob"
+
+
+def test_the_offline_agent_has_no_hook_or_mcp() -> None:
+    front = "\n".join(_offline_frontmatter())
+    assert "hooks:" not in front
+    assert "matcher:" not in front
+    assert "mcpServers" not in front
+    assert "permissionMode" not in front
+    assert "Bash(" not in front
+
+
+def test_the_offline_agent_follows_the_session_model() -> None:
+    assert _offline_field("model") is None

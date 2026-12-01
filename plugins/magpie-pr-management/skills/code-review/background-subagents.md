@@ -43,12 +43,15 @@ one — that's fine, the results just sit in memory).
 
 ## Subagent contract
 
-Each subagent is a `magpie-gatherer` Agent invocation where that
-agent is installed (Claude Code, `setup-isolated-setup-install`
-Step V.2): it has no write tool and no Bash beyond
-`vetted-op-read`, so the PR text it reads cannot steer it into a
-change. Where it is not installed, use `general-purpose` and keep
-to the forbidden list below. The
+Each subagent is a `magpie-gatherer-offline` Agent invocation where
+that agent is installed (Claude Code, `setup-isolated-setup-install`
+Step V.2): it has `Read`, `Grep` and `Glob` only, with no Bash and
+no forge access, because the parent has already fetched every input.
+The PR text it reads therefore cannot steer it into a change, and it
+cannot add a GitHub call the dispatch did not ask for. Where it is not
+installed, use `general-purpose` and keep to the forbidden list below.
+Never dispatch `magpie-gatherer` for prefetch: its `vetted-op-read`
+grant lets it add reads the dispatch did not ask for (#2580). The
 prompt is **self-contained** (no shared conversation context)
 and includes:
 

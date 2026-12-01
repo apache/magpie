@@ -58,4 +58,17 @@ hooks:
 
 diff against tools/agent-isolation/agents/magpie-gatherer.md: only the `tools:` line differs (the local copy adds a bare `Bash`); the hook and the body are identical.
 
+cat ~/.claude/agents/magpie-gatherer-offline.md (frontmatter):
+
+```yaml
+---
+name: magpie-gatherer-offline
+description: Read-only gatherer for dispatches that hand over every read inline (pr-management-code-review prefetch). It has Read, Grep and Glob only: no Bash, no forge or tracker access, and no dispatcher calls. Dispatched by a Magpie skill's orchestrator to assess ONE item and return a structured report. Never mutates anything. Do not use when the dispatch expects the agent to fetch anything itself.
+tools: Read, Grep, Glob
+color: cyan
+---
+```
+
+diff against tools/agent-isolation/agents/magpie-gatherer-offline.md: identical.
+
 User-scope `permissions.deny` includes `Edit(~/.claude/agents/**)`.

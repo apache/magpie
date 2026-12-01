@@ -130,8 +130,8 @@ same directory; the behaviour is unchanged.
   because the saved patch, permission and liveness files do not name their
   source repository, and the rendering flow supports only `github.com` PR URLs.
   The background prefetch dispatches each per-PR subagent as the read-only
-  `magpie-gatherer` agent where it is installed, else as `general-purpose`
-  (`background-subagents.md`, #2382).
+  `magpie-gatherer-offline` agent where it is installed, else as
+  `general-purpose` (`background-subagents.md`, #2382, #2580).
   `code-review session record --outcome` accepts `FIXUP` beside the three
   review events and the `skipped` / `slop-comment` / `slop-close` /
   `dry-run` outcomes, and the session summary counts it as a review (#2056).

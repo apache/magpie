@@ -18,7 +18,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:48f94e320677084d
 license: Apache-2.0
-measured_tokens: 5290
+measured_tokens: 5322
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -244,8 +244,8 @@ At or above the floor, suggest `@latest` if it is not already the newest, as a n
     Otherwise:
     [`conditional-checks.md`](conditional-checks.md#check-20--cve-tool-exclusion-if-installed).
 
-21. **The read-only gatherer agent.** Claude Code only; checked whenever `~/.claude/agents/magpie-gatherer.md` exists.
-    Bulk skills fan out into it, so it must stay read-only: no write tool, no Bash beyond `vetted-op-read`, enforced by its own hook, and its file protected from edits:
+21. **The read-only gatherer agents.** Claude Code only; checked whenever either `~/.claude/agents/magpie-gatherer.md` or `~/.claude/agents/magpie-gatherer-offline.md` exists.
+    Bulk skills fan out into them, so they must stay read-only: the online agent has no write tool and no Bash beyond `vetted-op-read`, enforced by its own hook; the offline agent has no Bash at all; both files are protected from edits:
     [`conditional-checks.md`](conditional-checks.md#check-21--the-read-only-gatherer-agent).
 
 ## After the report

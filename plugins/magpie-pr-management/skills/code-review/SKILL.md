@@ -24,7 +24,7 @@ argument-hint: "[pr:N] [area:LBL] [collab:true|false] [team:NAME] [ready] [dry-r
 capability: capability:review
 surface_hash: sha256:0411b3fbfc2061d9
 license: Apache-2.0
-measured_tokens: 4701
+measured_tokens: 4711
 ---
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
@@ -185,10 +185,11 @@ mistakes.
 
 What the skill *does* run in parallel is **background analysis
 subagents** on upcoming PRs in the queue while the maintainer
-is reading or confirming the current one. The subagents fetch
-diffs, apply the criteria, and produce a draft package the
-parent skill folds in when the maintainer reaches that PR —
-so the next headline + findings + draft appear instantly. The
+is reading or confirming the current one. The parent fetches
+each PR's payload and inlines it, and the subagents apply the
+criteria and produce a draft package the parent skill folds in
+when the maintainer reaches that PR — so the next headline +
+findings + draft appear instantly. The
 maintainer never interacts with the subagents directly;
 they're purely a wall-clock optimisation. Subagents are
 read-only — they may not call `gh pr review`, `gh pr merge`,
