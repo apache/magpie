@@ -19,6 +19,10 @@
 
 import { describe, test } from 'claude-code/testing';
 import {
+  hasUnquotedBraceExpansion,
+  hoistGhRepositoryFlags,
+  readGhTarget,
+  shellActiveText,
   denyFor,
   denyOnEvaluationError,
   evaluatePublicSurfaceCommand,
@@ -688,6 +692,221 @@ upstream_repo: apache/kafka
         projectConfig: defaultProject,
       });
       assertStrictEqual(res.blocked, false);
+    });
+
+    describe('repository targeting: only a simple gh command is exempt or skipped', () => {
+      const project = { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' };
+      const noUpstream = { trackerRepo: 'airflow-s/airflow-s' };
+      const body = '-t "Fix CVE-2026-1234" -b "notes"';
+      const run = (cmd: string, opts: Record<string, unknown> = {}) =>
+        evaluatePublicSurfaceCommand(cmd, { projectConfig: project, ...opts });
+
+      test('plain tracker and unrelated-repository commands still pass', async () => {
+        for (const cmd of [
+          'gh issue comment 5 -R airflow-s/airflow-s -b "CVE-2026-1234 SSRF"',
+          `gh pr create -R airflow-s/airflow-s ${body}`,
+          `gh pr create --repo=airflow-s/airflow-s -H fix -B main --label bug --draft ${body}`,
+          `gh pr create --repo apache/airflow-site ${body}`,
+          `gh issue create -R someone/docs ${body}`,
+          `gh -R airflow-s/airflow-s pr create ${body}`,
+          `gh pr -R airflow-s/airflow-s create ${body}`,
+        ]) {
+          const res = await run(cmd);
+          assertStrictEqual(res.blocked, false, cmd);
+          assertStrictEqual(parseSubcommand(cmd).ghSimple, true, cmd);
+        }
+      });
+
+      test('a verb hidden behind another flag is still a public surface', async () => {
+        const cmd = 'gh pr -R apache/airflow --body "CVE-2026-1234" comment 7';
+        assertStrictEqual(parseSubcommand(cmd).isPublicSurfaceCommand, true);
+        assertStrictEqual((await run(cmd)).blocked, true);
+        assertStrictEqual((await run('gh issue --title x -R airflow-s/airflow-s create -b "CVE-2026-1234"')).blocked, true);
+        assertStrictEqual((await run('gh --hostname x pr create -R airflow-s/airflow-s -b "CVE-2026-1234"')).blocked, true);
+      });
+
+      test('a target behind an ambiguous flag or a public PR URL is not trusted', async () => {
+        assertStrictEqual(
+          (await run('gh pr review -R airflow-s/airflow-s -a https://github.com/apache/airflow/pull/7 -b "CVE-2026-1234"')).blocked,
+          true
+        );
+        assertStrictEqual(
+          (await run('gh pr comment https://github.com/apache/airflow/pull/7 -R airflow-s/airflow-s -b "CVE-2026-1234"')).blocked,
+          true
+        );
+        for (const flag of ['-r', '-a', '-c', '-s', '-m', '-p', '-f', '-l', '-d', '--some-new-flag']) {
+          assertStrictEqual((await run(`gh pr create ${flag} -R airflow-s/airflow-s ${body}`)).blocked, true, flag);
+          assertStrictEqual((await run(`gh issue create -R someone/docs ${flag} x ${body}`)).blocked, true, flag);
+        }
+      });
+
+      test('a second repository flag, grouped short flags, `--` and shell quoting are not simple', async () => {
+        for (const cmd of [
+          'gh issue develop -R airflow-s/airflow-s -l -R apache/airflow -b "CVE-2026-1234"',
+          `gh -R airflow-s/airflow-s pr create -R airflow-s/airflow-s ${body}`,
+          `gh pr create -dR airflow-s/airflow-s ${body}`,
+          `gh pr create -R airflow-s/airflow-s -- ${body}`,
+          `gh pr create -R airflow-s/airflow-s -t $'Fix CVE-2026-1234' -b x`,
+          `gh pr create -R airflow-s/airflow-s -t "Fix CVE-2026-1234 \`id\`" -b x`,
+          `gh pr create -R airflow-s/airflow-s -t Fix-CVE-2026-1234-[x] -b x`,
+          `gh pr create -R airflow-s/airflow-s -t "Fix CVE-2026-1234 $HOME" -b x`,
+          `gh pr create -R airflow-s/airflow-s -t $"Fix CVE-2026-1234" -b x`,
+        ]) {
+          assertStrictEqual((await run(cmd, { projectConfig: noUpstream })).blocked, true, cmd);
+        }
+        assertStrictEqual(parseSubcommand('gh pr create --title x --body "-Rairflow-s/airflow-s"').targetRepo, undefined);
+      });
+
+      test('a brace-expanded repository is dynamic input, before any skip', async () => {
+        assertStrictEqual(hasUnquotedBraceExpansion('gh pr create -R {airflow-s,apache}/airflow'), true);
+        assertStrictEqual(hasUnquotedBraceExpansion('gh pr create -t "x {a,b}" -b \'{c,d}\''), false);
+        assertStrictEqual((await run('gh pr create --repo=apache/{magpie,airflow} -t "CVE-2026-1234" -b x')).blocked, true);
+        assertStrictEqual((await run('gh pr create --repo=someone/{docs,site} -t "Fix CVE-2026-1234" -b x')).blocked, true);
+      });
+
+      test('gh context variables, set or inherited, and earlier env-changing segments remove trust', async () => {
+        for (const env of ['GH_HOST=x', 'GH_CONFIG_DIR=/tmp/x', 'GH_ENTERPRISE_TOKEN=x', 'GITHUB_ENTERPRISE_TOKEN=x', 'HOME=/tmp/x', 'XDG_CONFIG_HOME=/tmp/x', 'env GH_HOST=x']) {
+          assertStrictEqual((await run(`${env} gh pr create -R airflow-s/airflow-s ${body}`)).blocked, true, env);
+          assertStrictEqual((await run(`${env} gh pr create -R someone/docs ${body}`)).blocked, true, env);
+        }
+        for (const name of ['GH_HOST', 'GH_CONFIG_DIR', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'XDG_CONFIG_HOME']) {
+          const res = await run(`gh pr create -R airflow-s/airflow-s ${body}`, { env: { [name]: 'x' } });
+          assertStrictEqual(res.blocked, true, name);
+        }
+        // An inherited HOME is not a disqualifier (it is always set).
+        assertStrictEqual((await run(`gh pr create -R airflow-s/airflow-s ${body}`, { env: { HOME: '/home/x' } })).blocked, false);
+        for (const prefix of ['export GH_HOST=x; ', 'GH_CONFIG_DIR=/tmp/x; ', 'eval true; ', 'source ./env.sh; ', 'false && cd /x; ']) {
+          assertStrictEqual((await run(`${prefix}gh pr create -R airflow-s/airflow-s ${body}`)).blocked, true, prefix);
+          assertStrictEqual((await run(`${prefix}gh pr create -R someone/docs ${body}`)).blocked, true, prefix);
+        }
+      });
+
+      test('quoted ? [x] {} keep a tracker command simple', async () => {
+        for (const cmd of [
+          'gh issue comment 5 -R airflow-s/airflow-s -b "CVE-2026-1234: see [x] done? {ok}"',
+          "gh issue comment 5 -R airflow-s/airflow-s -b 'CVE-2026-1234: see [x] done? {a,b} $HOME'",
+        ]) {
+          assertStrictEqual(parseSubcommand(cmd).ghSimple, true, cmd);
+          assertStrictEqual((await run(cmd)).blocked, false, cmd);
+        }
+        assertStrictEqual(shellActiveText(`a "b $c [d]" 'e $f' $'g' h`), 'a $  $ h');
+      });
+
+      test('a positional holding / together with a repository flag is not simple', async () => {
+        for (const sel of [
+          'https://github.com/airflow-s/airflow-s/pull/7',
+          'https://github.com/apache/airflow/pull/7/',
+          'https://ghe.example.com/apache/airflow/pull/7',
+          'http://github.com/apache/airflow/pull/7?x=1#y',
+          'apache/airflow#7',
+          'apache/airflow',
+        ]) {
+          const cmd = `gh pr comment ${sel} -R airflow-s/airflow-s -b "CVE-2026-1234"`;
+          assertStrictEqual(parseSubcommand(cmd).ghSimple, false, sel);
+          assertStrictEqual((await run(cmd)).blocked, true, sel);
+        }
+      });
+
+      test('release create scans the real tag after a repository flag', async () => {
+        for (const cmd of [
+          'gh release -R apache/airflow create v1-CVE-2026-1234 --notes normal',
+          'gh release create -R apache/airflow v1-CVE-2026-1234 --notes normal',
+          'gh release create --repo apache/airflow v1 dist/CVE-2026-1234.zip --notes normal',
+        ]) {
+          const res = await run(cmd);
+          assertStrictEqual(res.blocked, true, cmd);
+          assert(res.matchedTerms.includes('CVE id'), cmd);
+        }
+      });
+
+      test('the scan-whole fallback reads files in every spelling', async () => {
+        const files: Record<string, string> = { '/w/notes.md': 'Fix CVE-2026-1234', '/tmp/x': 'Fix CVE-2026-1234' };
+        const readFile = async (p: string) => files[p];
+        for (const cmd of [
+          'gh gist create notes.md',
+          'gh gist create -d desc notes.md',
+          'gh release edit v1 -F/tmp/x',
+          'gh release edit v1 -F=/tmp/x',
+          'gh release edit v1 --notes-file=/tmp/x',
+          'gh pr --body-file /tmp/x -R airflow-s/airflow-s comment 7',
+        ]) {
+          const res = await evaluatePublicSurfaceCommand(cmd, { projectConfig: noUpstream, cwd: '/w', readFile });
+          assertStrictEqual(res.blocked, true, cmd);
+        }
+        // A named file that cannot be read fails closed; a word that is no file is just a word.
+        const missing = await evaluatePublicSurfaceCommand('gh release edit v1 -F/tmp/missing', { projectConfig: noUpstream, cwd: '/w', readFile });
+        assertStrictEqual(missing.blocked, true);
+        const plain = await evaluatePublicSurfaceCommand('gh gist create notes-missing.md', { projectConfig: noUpstream, cwd: '/w', readFile });
+        assertStrictEqual(plain.blocked, false);
+        assertStrictEqual((await evaluatePublicSurfaceCommand('gh gist create -', { projectConfig: noUpstream })).blocked, true);
+      });
+
+      test('declare, typeset, set, read, printf -v, alias, unset, PATH= and function definitions are env-changing', async () => {
+        for (const prefix of [
+          'declare -x GH_HOST=x; ',
+          'typeset -x GH_HOST=x; ',
+          'set -a; ',
+          'read GH_HOST < f; ',
+          'printf -v GH_HOST x; ',
+          'alias gh=echo; ',
+          'unset GH_CONFIG_DIR; ',
+          'PATH=/tmp/bin; ',
+          'gh() { :; }; ',
+          'function gh { :; }; ',
+        ]) {
+          assertStrictEqual((await run(`${prefix}gh pr create -R airflow-s/airflow-s ${body}`)).blocked, true, prefix);
+          assertStrictEqual((await run(`${prefix}gh pr create -R someone/docs ${body}`)).blocked, true, prefix);
+        }
+      });
+
+      test('a selector positional is not simple even without a repository flag, also from the tracker checkout', async () => {
+        const trackerCheckout: Record<string, string> = {
+          '/work/tracker/.git/config': '[remote "origin"]\n\turl = https://github.com/airflow-s/airflow-s.git\n',
+          '/work/docs/.git/config': '[remote "origin"]\n\turl = https://github.com/someone/docs.git\n',
+        };
+        const inDir = (cwd: string) => ({ cwd, readFile: async (p: string) => trackerCheckout[p] });
+        for (const sel of [
+          'https://github.com/airflow-s/airflow-s/pull/7/',
+          'https://ghe.example.com/apache/airflow/pull/7',
+          'http://github.com/airflow-s/airflow-s/pull/7?x=1',
+          'apache/airflow#7',
+          'airflow-s/airflow-s#7',
+        ]) {
+          const cmd = `gh pr comment ${sel} -b "CVE-2026-1234"`;
+          assertStrictEqual(parseSubcommand(cmd).ghSimple, false, sel);
+          assertStrictEqual((await run(cmd, inDir('/work/tracker'))).blocked, true, sel);
+          assertStrictEqual((await run(cmd, inDir('/work/docs'))).blocked, true, sel);
+        }
+        // An exact github.com URL names its target: the upstream's is blocked, the tracker's passes.
+        const upstreamUrl = 'gh pr comment https://github.com/apache/airflow/pull/7 -b "CVE-2026-1234"';
+        assertStrictEqual((await run(upstreamUrl, inDir('/work/tracker'))).blocked, true);
+        const trackerUrl = 'gh pr comment https://github.com/airflow-s/airflow-s/pull/7 -b "CVE-2026-1234"';
+        assertStrictEqual((await run(trackerUrl, inDir('/work/docs'))).blocked, false);
+        // Two URLs are not simple.
+        assertStrictEqual(parseSubcommand(`${trackerUrl} https://github.com/apache/airflow/pull/8`).ghSimple, false);
+        // A plain command in the tracker checkout, or in an unrelated one, still passes.
+        assertStrictEqual((await run('gh pr comment 7 -b "CVE-2026-1234"', inDir('/work/tracker'))).blocked, false);
+        assertStrictEqual((await run('gh pr comment 7 -b "CVE-2026-1234"', inDir('/work/docs'))).blocked, false);
+        // ...but not when it is not simple.
+        assertStrictEqual((await run('gh pr comment 7 -a x -b "CVE-2026-1234"', inDir('/work/tracker'))).blocked, true);
+      });
+
+      test('--hostname makes a command not simple', async () => {
+        const cmd = `gh pr create -R airflow-s/airflow-s --hostname ghe.example.com ${body}`;
+        assertStrictEqual(parseSubcommand(cmd).ghSimple, false);
+        assertStrictEqual((await run(cmd)).blocked, true);
+        assertStrictEqual((await run(`gh pr create -R someone/docs --hostname=ghe.example.com ${body}`)).blocked, true);
+      });
+
+      test('readGhTarget and hoistGhRepositoryFlags', () => {
+        assertStrictEqual(
+          JSON.stringify(hoistGhRepositoryFlags(['gh', '-R', 'a/b', 'pr', '--repo=c/d', 'create', '-t', 'x'], 0)),
+          JSON.stringify(['gh', 'pr', 'create', '-R', 'a/b', '--repo=c/d', '-t', 'x'])
+        );
+        const simple = readGhTarget(['gh', 'pr', 'create', '-R', 'A/B', '-t', '-Rx/y'], 0, 'gh pr create -R A/B -t -Rx/y');
+        assertStrictEqual(JSON.stringify(simple), JSON.stringify({ repo: 'a/b', simple: true, verbKnown: true }));
+        assertStrictEqual(readGhTarget(['gh', 'pr', '--body', 'x', 'comment'], 0, '').verbKnown, false);
+      });
     });
 
     test('allows commands targeting other repositories (adopter docs, framework, etc.) and scopes strictly to upstream_repo', async () => {
