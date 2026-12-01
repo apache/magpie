@@ -30,6 +30,7 @@ import {
   getDuplicatePickerState,
   handleBashToolCall,
   handleWriteToolCall,
+  bashWritesCandidates,
   hydrateCandidatesFromFile,
   invalidateDecisionFile,
   parseCandidatePayload,
@@ -2105,6 +2106,72 @@ describe('Part 2 review hardening: absolute Write paths, symlink reads, fresh in
       throw new Error(
         `expected same-hash re-hydration to preserve curated decision file, got ${JSON.stringify(afterRehydrate)}`
       );
+    }
+  });
+
+  test('a re-stage of identical candidates invalidates a decision left by an earlier run', async () => {
+    // A run interrupted before cleanup leaves its decision on disk; the next run
+    // stages the same candidates. Without a new click, Step 2 must not find a
+    // curated decision whose hash still matches.
+    const candidatePayload = JSON.stringify({
+      schema_version: 1,
+      target_issue: 103,
+      target_title: 'Restage Test',
+      candidates: [{ issue_number: 100, title: 'Earlier', author: 'alice' }],
+    });
+    const files: Record<string, string> = {
+      '.magpie-issue-candidates-103.json': candidatePayload,
+    };
+    const test$ = createMockEngine({
+      fs: {
+        exists: async (p: string) => p in files,
+        stat: async (p: string) =>
+          p in files
+            ? { kind: 'file', size: 100, mtimeMs: 0, isLink: false }
+            : (() => {
+                throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+              })(),
+        read: async (p: string) => files[p] ?? '',
+        write: async (p: string, c: string) => {
+          files[p] = c;
+        },
+      },
+    });
+
+    if (!(await hydrateCandidatesFromFile(test$, '.magpie-issue-candidates-103.json', { restage: true }))) {
+      throw new Error('expected initial hydration to succeed');
+    }
+    files['.magpie-issue-decision-103.json'] = JSON.stringify({
+      schema_version: 1,
+      target_issue: 103,
+      status: 'curated',
+      kept_issue: 103,
+      dropped_issues: [100],
+      dismissed_issues: [],
+    });
+
+    if (!(await hydrateCandidatesFromFile(test$, '.magpie-issue-candidates-103.json', { restage: true }))) {
+      throw new Error('expected the re-stage to hydrate');
+    }
+    const after = JSON.parse(must(files['.magpie-issue-decision-103.json']));
+    if (after.status === 'curated' && after.invalidated !== true) {
+      throw new Error(`expected the re-stage to invalidate the old decision, got ${JSON.stringify(after)}`);
+    }
+  });
+
+  test('bashWritesCandidates tells a write into the candidates file from a read of it', () => {
+    const cases: Array<[string, boolean]> = [
+      ['shasum -a 256 .magpie-issue-candidates-7.json 2>/dev/null || sha256sum .magpie-issue-candidates-7.json', false],
+      ['jq . .magpie-issue-candidates-7.json > /dev/null', false],
+      ['cat .magpie-issue-candidates-7.json', false],
+      ['cat > .magpie-issue-candidates-7.json <<EOF', true],
+      ['echo x >> ./.magpie-issue-candidates-7.json', true],
+      ['printf x | tee .magpie-issue-candidates-7.json', true],
+    ];
+    for (const [command, expected] of cases) {
+      if (bashWritesCandidates(command) !== expected) {
+        throw new Error(`bashWritesCandidates(${JSON.stringify(command)}) should be ${expected}`);
+      }
     }
   });
 

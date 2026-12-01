@@ -982,8 +982,18 @@ export function renderDuplicatePickerPane(
  * Hydrates candidate state from disk and opens the interactive duplicate-picker pane.
  * If candidate content hash and target issue match active state, skips re-hydration
  * to preserve in-flight maintainer selections. Re-hydrates whenever the hash changes.
+ *
+ * `restage` marks a new staging of the candidates (the Write hook): it always
+ * hydrates afresh and invalidates the decision file, even for identical content,
+ * so a decision left by an interrupted earlier run never answers this one. A
+ * Bash command that only reads the file (Step 2's `shasum` check) passes no
+ * flag and keeps the maintainer's decision.
  */
-export async function hydrateCandidatesFromFile($: any, filePath: string): Promise<boolean> {
+export async function hydrateCandidatesFromFile(
+  $: any,
+  filePath: string,
+  options: { restage?: boolean } = {}
+): Promise<boolean> {
   if (!filePath) {
     return false;
   }
@@ -1018,6 +1028,7 @@ export async function hydrateCandidatesFromFile($: any, filePath: string): Promi
     const candidatesSha256 = computePayloadHash(content);
     const currentState = await getDuplicatePickerState($);
     if (
+      !options.restage &&
       currentState &&
       currentState.targetIssue === payload.target_issue &&
       currentState.candidatesSha256 === candidatesSha256 &&
@@ -1093,6 +1104,15 @@ export function isWorkspaceCandidatePath(filePath: string, targetIssue: number, 
 }
 
 /**
+ * Whether a Bash command writes the candidates file (a redirect or `tee` into
+ * it), which stages the candidates anew, rather than only reading it, as Step 2's
+ * `shasum` check does.
+ */
+export function bashWritesCandidates(command: string): boolean {
+  return /(?:>>?|\btee\b(?:\s+-a)?)\s*["']?[^\s"';|&<>]*\.magpie-issue-candidates-\d+\.json/.test(command);
+}
+
+/**
  * Intercepts Bash tool calls that produce duplicate candidate session files.
  * Re-hydrates candidate state, letting hydrateCandidatesFromFile check content hashes.
  */
@@ -1133,7 +1153,7 @@ export async function handleBashToolCall($: any, e: any, next: any): Promise<any
           exists = false;
         }
         if (exists) {
-          await hydrateCandidatesFromFile($, targetPath);
+          await hydrateCandidatesFromFile($, targetPath, { restage: bashWritesCandidates(command) });
         }
       }
     } catch {
@@ -1242,7 +1262,7 @@ export async function handleWriteToolCall($: any, e: any, next: any): Promise<an
               exists = false;
             }
             if (exists) {
-              await hydrateCandidatesFromFile($, targetPath);
+              await hydrateCandidatesFromFile($, targetPath, { restage: true });
             }
           }
         }
