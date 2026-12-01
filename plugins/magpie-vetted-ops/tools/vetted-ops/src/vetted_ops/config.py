@@ -179,7 +179,7 @@ class Config:
         """Where the user's approval command copies this policy to, slug filled in."""
         if self.base is None:
             return None
-        return approved_dir() / approved_copy_name(self.base, self.tracker_repo or self.upstream_repo)
+        return approved_dir() / approved_copy_name(self.base)
 
     def as_mapping(self) -> dict[str, object]:
         """The mapping handed to an operation's ``build`` callable."""
@@ -374,45 +374,64 @@ def _short_name(base: Path) -> str | None:
     return None
 
 
-def _policy_repo(data: bytes) -> str | None:
-    """`[repos] tracker`, else `[repos] upstream`, from a policy's bytes, if readable.
-
-    Read from the bytes because the refusal that names the approved copy comes
-    before the policy is parsed; anything unreadable means no repository.
-    """
-    try:
-        repos = tomllib.loads(data.decode("utf-8")).get("repos")
-    except UnicodeDecodeError, tomllib.TOMLDecodeError:
-        return None
-    if not isinstance(repos, dict):
-        return None
-    for key in ("tracker", "upstream"):
-        value = repos.get(key)
-        if isinstance(value, str) and value:
-            return value
-    return None
+#: Hex digits of the checkout-path digest in an approved copy's name.
+_COPY_DIGEST_LEN = 8
+#: The longest checkout-name stem that still leaves room for `-<digest>` in a slug.
+_COPY_STEM_MAX = 64 - 1 - _COPY_DIGEST_LEN
 
 
-def approved_copy_name(base: Path, repo: str | None = None) -> str:
+def approved_copy_name(base: Path) -> str:
     """The file name the approval command suggests: `<project>.toml`.
 
-    `<project>` is the policy's own repository, ``repo`` (its tracker, else its
-    upstream), as `<owner>__<name>`, lowercased: two projects that share a
-    `short_name` (a project and its private tracker, say) then never compete for
-    one file, where approving one would replace the other's copy. Without a
-    usable ``repo`` it is `short_name` from `project.md`, lowercased, else the
-    main checkout's basename, as the README's *Configuration* defines it, so each
-    approval replaces the earlier copy instead of adding one beside it. Every
-    source is text the agent can write, and the name lands in a `cp` the user
-    runs, so only a plain slug is used; anything else falls back to a fixed name.
+    `<project>` is the main checkout's basename, lowercased, then `-` and the
+    first hex digits of the SHA-256 of its real path (`magpie-3fa9c1d2`), as the
+    README's *Configuration* defines it. One name per checkout on this machine:
+    each approval from a checkout replaces that checkout's earlier copy, so the
+    copy it supersedes stops approving, and two checkouts never compete for one
+    file. Nothing in a policy or a manifest is consulted, since two projects can
+    declare the same `short_name` or `[repos]` pair. The basename is text the
+    agent can choose and the name lands in a `cp` the user runs, so only a plain
+    slug is used; anything else becomes `policy`.
     """
     root = layers.main_worktree(base) or base
-    from_repo = repo.replace("/", "__") if repo and _REPO.fullmatch(repo) else None
-    for raw in (from_repo, _short_name(base), root.name):
+    digest = hashlib.sha256(os.path.realpath(root).encode("utf-8", "surrogateescape")).hexdigest()
+    stem = root.name.strip().lower()[:_COPY_STEM_MAX]
+    if not _COPY_SLUG.fullmatch(stem):
+        stem = "policy"
+    return f"{stem}-{digest[:_COPY_DIGEST_LEN]}.toml"
+
+
+def legacy_copy_name(base: Path) -> str:
+    """The name `approved_copy_name` gave before it was keyed on the checkout.
+
+    `short_name` from `project.md`, lowercased, else the main checkout's
+    basename, else `policy.toml`. Two projects sharing a `short_name` shared
+    this file. The approval command removes it so the copy it held stops
+    approving: removing only ever withdraws an approval, so the worst case is
+    that another project that shared it asks to be approved again.
+    """
+    root = layers.main_worktree(base) or base
+    for raw in (_short_name(base), root.name):
         slug = (raw or "").strip().lower()
         if _COPY_SLUG.fullmatch(slug) and f"{slug}.toml" != OPERATOR_GIT_FILE:
             return f"{slug}.toml"
     return FALLBACK_COPY_NAME
+
+
+def approval_command(policy: Path, base: Path) -> str:
+    """The command the user runs in their own terminal to approve ``policy``.
+
+    It copies the policy to `approved_copy_name` and removes the copy under
+    `legacy_copy_name`, which would otherwise keep approving whatever earlier
+    policy it holds.
+    """
+    root = approved_dir()
+    new = approved_copy_name(base)
+    parts = [shlex.join(["mkdir", "-p", str(root)]), shlex.join(["cp", str(policy), str(root / new)])]
+    legacy = legacy_copy_name(base)
+    if legacy != new:
+        parts.append(shlex.join(["rm", "-f", str(root / legacy)]))
+    return " && ".join(parts)
 
 
 def approval_status(cwd: Path | None = None) -> dict[str, object]:
@@ -420,16 +439,20 @@ def approval_status(cwd: Path | None = None) -> dict[str, object]:
 
     The same discovery and the same byte-for-byte comparison `load` applies with
     ``approved_only``, without parsing the policy or acting on it. It reports
-    two paths and one boolean, never a file's content, so a sandboxed agent that
+    two paths, one boolean and the approval command, never a file's content, so a sandboxed agent that
     cannot read `approved_dir` learns only whether an approval is stale. It takes
     no explicit path: discovery only, so it cannot be pointed at an arbitrary
     file to learn whether it exists or matches an approved policy.
     """
-    found = _discover_optional((cwd or Path.cwd()).resolve())
+    base = (cwd or Path.cwd()).resolve()
+    found = _discover_optional(base)
     return {
         "policy": str(found[0]) if found else None,
         "approved": found is not None and _approved(found[1]),
         "approved_dir": str(approved_dir()),
+        # The command to approve it, names filled in, so a skill renders it
+        # rather than deriving the checkout digest itself.
+        "approve_command": approval_command(found[0], base) if found else None,
     }
 
 
@@ -473,11 +496,7 @@ def load(
             f"the policy at {resolved} is not an approved copy in {approved_dir()}; the write entry "
             "points run outside the sandbox, so they act only on a policy you placed there yourself. "
             "Review it, then in your own terminal: "
-            + shlex.join(["mkdir", "-p", str(approved_dir())])
-            + " && "
-            + shlex.join(
-                ["cp", str(resolved), str(approved_dir() / approved_copy_name(base, _policy_repo(data)))]
-            )
+            + approval_command(resolved, base)
             + " (repeat after every change to the policy)"
         )
 

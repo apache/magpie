@@ -23,6 +23,7 @@ A policy is therefore acted on only when it is byte-for-byte a file the user
 copied into `config.approved_dir()`, which no sandboxed command can write.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -87,8 +88,9 @@ def test_an_unapproved_policy_is_refused_on_the_write_entry_points(
     err = capsys.readouterr().err
     assert "not an approved copy" in err and str(approved) in err
     # The copy command names the file, as the docs do: no placeholder to fill in.
-    # Named for the policy's own tracker, not the checkout's basename.
-    assert str(approved / "acme__tracker.toml") in err and "NAME" not in err
+    # Named for this checkout, and the copy under the old name is removed.
+    assert str(approved / config.approved_copy_name(project.resolve())) in err and "NAME" not in err
+    assert f"rm -f {approved / 'checkout.toml'}" in err
 
 
 def test_an_approved_copy_lets_the_write_run(
@@ -252,10 +254,12 @@ def test_approval_status_reports_a_stale_approval(
     _nothing_runs(monkeypatch)
     code, status, _ = _status(capsys)
     assert code == cli.EXIT_OK
+    policy = project.resolve() / config.DEFAULT_RELATIVE_PATH
     assert status == {
-        "policy": str(project.resolve() / config.DEFAULT_RELATIVE_PATH),
+        "policy": str(policy),
         "approved": False,
         "approved_dir": str(approved),
+        "approve_command": config.approval_command(policy, project.resolve()),
     }
 
 
@@ -267,7 +271,7 @@ def test_approval_status_reports_an_approved_copy(
     code, status, _ = _status(capsys)
     assert code == cli.EXIT_OK and status is not None
     assert status["approved"] is True
-    assert set(status) == {"policy", "approved", "approved_dir"}
+    assert set(status) == {"policy", "approved", "approved_dir", "approve_command"}
 
 
 def test_approval_status_agrees_with_the_write_entry_point(
@@ -300,7 +304,12 @@ def test_approval_status_with_no_policy(
     monkeypatch.chdir(empty)
     code, status, _ = _status(capsys)
     assert code == cli.EXIT_OK
-    assert status == {"policy": None, "approved": False, "approved_dir": str(approved)}
+    assert status == {
+        "policy": None,
+        "approved": False,
+        "approved_dir": str(approved),
+        "approve_command": None,
+    }
 
 
 @pytest.mark.parametrize(
@@ -375,7 +384,7 @@ def test_rendered_approval_command_names_the_defined_placeholder() -> None:
     assert found, "no approval command found; the pattern no longer matches the docs"
     assert {k for k, v in found.items() if v != "project"} == set()
     readme = (REPO_ROOT / "tools" / "vetted-ops" / "README.md").read_text(encoding="utf-8")
-    assert "`<project>` is the project's slug" in readme
+    assert "`<project>` names the checkout" in readme
 
 
 def _manifest(root: Path, short_name: str) -> None:
@@ -386,16 +395,15 @@ def _manifest(root: Path, short_name: str) -> None:
     )
 
 
-def test_approved_copy_name_is_the_lowercased_short_name(tmp_path: Path) -> None:
-    root = tmp_path / "checkout"
-    _manifest(root, "Magpie")
-    assert config.approved_copy_name(root) == "magpie.toml"
+def _digest(root: Path) -> str:
+    return hashlib.sha256(os.path.realpath(root).encode()).hexdigest()[:8]
 
 
-def test_approved_copy_name_falls_back_to_the_checkout_name(tmp_path: Path) -> None:
+def test_approved_copy_name_is_the_checkout_name_and_its_path_digest(tmp_path: Path) -> None:
     root = tmp_path / "Foo-Project"
     root.mkdir()
-    assert config.approved_copy_name(root) == "foo-project.toml"
+    _manifest(root, "Magpie")  # the manifest no longer names the copy
+    assert config.approved_copy_name(root) == f"foo-project-{_digest(root)}.toml"
 
 
 def test_approved_copy_name_uses_the_main_checkout_from_a_linked_worktree(tmp_path: Path) -> None:
@@ -405,53 +413,74 @@ def test_approved_copy_name_uses_the_main_checkout_from_a_linked_worktree(tmp_pa
     worktree = tmp_path / "some-branch"
     worktree.mkdir()
     (worktree / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'wt'}\n")
-    assert config.approved_copy_name(worktree) == "product.toml"
+    assert config.approved_copy_name(worktree) == f"product-{_digest(main)}.toml"
+
+
+@pytest.mark.parametrize("hostile", [".hidden", "a b", "foo.bar", "-rf", "$(x)"])
+def test_approved_copy_name_never_suggests_an_unsafe_name(tmp_path: Path, hostile: str) -> None:
+    """The checkout name is agent-chosen and the name lands in a `cp` the user runs."""
+    root = tmp_path / hostile
+    root.mkdir()
+    name = config.approved_copy_name(root)
+    assert name == f"policy-{_digest(root)}.toml"
+    assert config._COPY_SLUG.fullmatch(name.removesuffix(".toml"))
+
+
+def test_a_long_checkout_name_is_cut_to_fit_the_slug(tmp_path: Path) -> None:
+    root = tmp_path / ("a" * 100)
+    root.mkdir()
+    name = config.approved_copy_name(root)
+    assert config._COPY_SLUG.fullmatch(name.removesuffix(".toml"))
+    assert name.endswith(f"-{_digest(root)}.toml")
+
+
+def test_legacy_copy_name_is_the_lowercased_short_name(tmp_path: Path) -> None:
+    root = tmp_path / "checkout"
+    _manifest(root, "Magpie")
+    assert config.legacy_copy_name(root) == "magpie.toml"
+
+
+def test_legacy_copy_name_falls_back_to_the_checkout_name(tmp_path: Path) -> None:
+    root = tmp_path / "Foo-Project"
+    root.mkdir()
+    assert config.legacy_copy_name(root) == "foo-project.toml"
 
 
 @pytest.mark.parametrize(
     "hostile",
     ["../../.ssh/authorized_keys", ".hidden", "a b", "x/y", "operator-git", "a" * 65, "foo.bar"],
 )
-def test_approved_copy_name_never_suggests_an_unsafe_name(tmp_path: Path, hostile: str) -> None:
-    """The manifest is agent-writable and the name lands in a `cp` the user runs."""
+def test_legacy_copy_name_never_suggests_an_unsafe_name(tmp_path: Path, hostile: str) -> None:
     root = tmp_path / "operator-git"  # the checkout name is no escape either
     _manifest(root, hostile)
-    assert config.approved_copy_name(root) == config.FALLBACK_COPY_NAME
+    assert config.legacy_copy_name(root) == config.FALLBACK_COPY_NAME
 
 
 def test_projects_sharing_a_short_name_get_distinct_copies(tmp_path: Path) -> None:
-    """A project and its private tracker often share `short_name`; one approval must not replace the other."""
+    """A project and its private tracker can share `short_name` and `[repos]`; one approval must not replace the other."""
     public, private = tmp_path / "magpie", tmp_path / "magpie-security"
     _manifest(public, "Magpie")
     _manifest(private, "Magpie")
-    public_name = config.approved_copy_name(public, "apache/magpie")
-    private_name = config.approved_copy_name(private, "apache/magpie-security")
-    assert (public_name, private_name) == ("apache__magpie.toml", "apache__magpie-security.toml")
-    assert config._COPY_SLUG.fullmatch(public_name.removesuffix(".toml"))
+    assert config.legacy_copy_name(public) == config.legacy_copy_name(private)  # the old collision
+    assert config.approved_copy_name(public) != config.approved_copy_name(private)
 
 
-@pytest.mark.parametrize("repo", [None, "", "not-a-repo", "../x/y", "acme/name.with.dots", "a/" + "b" * 70])
-def test_approved_copy_name_falls_back_without_a_usable_repo(tmp_path: Path, repo: str | None) -> None:
+def test_one_checkout_name_in_two_places_gets_distinct_copies(tmp_path: Path) -> None:
+    one, two = tmp_path / "a" / "magpie", tmp_path / "b" / "magpie"
+    one.mkdir(parents=True)
+    two.mkdir(parents=True)
+    assert config.approved_copy_name(one) != config.approved_copy_name(two)
+
+
+def test_the_approval_command_removes_the_legacy_copy(tmp_path: Path, approved: Path) -> None:
+    """A copy left under the old name would keep approving the policy it holds."""
     root = tmp_path / "checkout"
     _manifest(root, "Magpie")
-    assert config.approved_copy_name(root, repo) == "magpie.toml"
-
-
-@pytest.mark.parametrize(
-    ("policy", "expected"),
-    [
-        (b'[repos]\ntracker = "acme/tracker"\nupstream = "acme/product"\n', "acme/tracker"),
-        (b'[repos]\nupstream = "acme/product"\n', "acme/product"),
-        (b'workspace = "/w"\n', None),
-        (b"repos = 3\n", None),
-        (b"[repos\n", None),
-        (b"\xff\xfe", None),
-    ],
-)
-def test_policy_repo_prefers_the_tracker_and_tolerates_a_broken_policy(
-    policy: bytes, expected: str | None
-) -> None:
-    assert config._policy_repo(policy) == expected
+    policy = root / config.DEFAULT_RELATIVE_PATH
+    assert config.approval_command(policy, root) == (
+        f"mkdir -p {approved} && cp {policy} {approved / config.approved_copy_name(root)}"
+        f" && rm -f {approved / 'magpie.toml'}"
+    )
 
 
 def test_a_copy_under_the_old_name_still_approves(

@@ -568,17 +568,22 @@ reviewing it, and again after every change:
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
-`<project>` is the project's slug: the policy's own `[repos] tracker`, else `[repos] upstream`, as `<owner>__<name>`, lowercased (`apache__magpie-security.toml`).
-Two projects that share a `short_name`, such as a project and its private security tracker, therefore never compete for one file, where approving one would replace the other's copy.
-When the policy's `[repos]` gives no usable name, it is `short_name` in the project's `project.md`, lowercased,
-or the basename of the main checkout when there is no `project.md` (`foo.toml`).
-Only a plain slug is used (lowercase letters, digits, `-` and `_`, at most 64 characters), else the next source, and finally `policy.toml`:
-every source is text the agent can write, and the name lands in a `cp` you run.
-A copy approved under an earlier name (`magpie.toml`, say) still approves the same bytes, so the naming rule changing asks nobody to re-approve.
-The write dispatchers print their refusal with this name filled in, and a skill that renders the command does the same, since it cannot list the directory.
-Any `.toml` name approves except `operator-git.toml`, which holds the operator's `[git]` table;
-the fixed name only makes each approval replace the stale copy instead of adding one beside it.
-A stale copy approves nothing, so an earlier one under another name is clutter to delete, not a risk.
+`<project>` names the checkout: the main checkout's basename, lowercased, then `-` and the first eight hex digits of the SHA-256 of its real path (`magpie-3fa9c1d2.toml`).
+Each checkout on the machine gets its own file, so approving again from a checkout replaces that checkout's earlier copy,
+and two projects never compete for one file, even when they share a `short_name` or a `[repos]` pair (a project and its private security tracker, say).
+Only a plain slug is used for the basename part (lowercase letters, digits, `-` and `_`), else `policy`:
+the checkout name is text the agent can choose, and the name lands in a `cp` you run.
+Moving or re-cloning a checkout changes its name, so the policy asks to be approved again there.
+The write dispatchers print their refusal with the whole command filled in, and `approval-status` reports it as `approve_command`, so a skill renders that rather than deriving the name.
+
+Any `.toml` name approves except `operator-git.toml`, which holds the operator's `[git]` table:
+a stale copy under any other name still approves the policy it holds, and an agent able to write the checkout can put those bytes back.
+The fixed name is what makes each approval replace the stale copy instead of keeping it beside the new one.
+Copies were once named after `short_name` in `project.md`, lowercased, else the checkout's basename (`magpie.toml`),
+so two projects sharing a `short_name` shared one file and each approval replaced the other project's copy.
+The approval command therefore ends with `rm -f` of that earlier name.
+A removal only ever withdraws an approval: when the removed copy was another project's, that project asks to be approved again, under its own name.
+Delete any other copy you no longer use for the same reason.
 
 The home directory comes from the password database, not `$HOME`, and so does a
 `~` in the policy's `workspace`. Every policy file and every body is opened one
@@ -682,14 +687,14 @@ The plugin's hook moves only a link into its own cache; a copy or a checkout lin
 
 ```bash
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
-# {"policy": "/work/repo/.apache-magpie-overrides/tools/vetted-ops/config.toml", "approved": false, "approved_dir": "/Users/me/.config/apache-magpie/vetted-ops"}
+# {"policy": "/work/repo/.apache-magpie-overrides/tools/vetted-ops/config.toml", "approved": false, "approved_dir": "/Users/me/.config/apache-magpie/vetted-ops", "approve_command": "mkdir -p /Users/me/.config/apache-magpie/vetted-ops && cp /work/repo/.apache-magpie-overrides/tools/vetted-ops/config.toml /Users/me/.config/apache-magpie/vetted-ops/repo-1c2d3e4f.toml && rm -f /Users/me/.config/apache-magpie/vetted-ops/repo.toml"}
 ```
 
 `approval-status` tells a sandboxed session whether the write entry points would act on the policy it works with.
 After a policy change merges, the approved copy is stale until the user copies the policy again, and the first write is refused;
 the sandbox cannot read `~/.config/apache-magpie/`, so without this subcommand a skill cannot see that coming.
 It discovers the policy from the working directory exactly as `vetted-op`, `vetted-op-tracker` and `vetted-op-git` do, and compares it byte for byte with the approved copies, as they do.
-It prints one JSON object and nothing else: `policy` (the discovered path, or `null` when there is none), `approved` (`true` only when an approved copy matches) and `approved_dir`.
+It prints one JSON object and nothing else: `policy` (the discovered path, or `null` when there is none), `approved` (`true` only when an approved copy matches), `approved_dir`, and `approve_command` (the command that approves the discovered policy, names filled in, or `null` when there is none).
 
 - It never prints a file's content, parses nothing and runs nothing, so it needs no approval itself.
 - It takes no `--config`, `--caller`, `--save`, `--dry-run` or parameter; any of them is a usage error (exit `2`).

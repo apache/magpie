@@ -72,10 +72,11 @@ That directory sits outside every sandbox-writable root and is `Edit`-denied,
 and its home comes from the password database, not `$HOME`.
 `vetted-op-read` still takes `--config`.
 The refusal names the approved copy to make, `~/.config/apache-magpie/vetted-ops/<project>.toml`, with the name filled in (#2394, #2402):
-the project's slug (the policy's `[repos] tracker`, else `[repos] upstream`, as `<owner>__<name>`, lowercased; else `short_name` in `project.md`, lowercased; else the main checkout's basename),
-each used only when it is plain (lowercase letters, digits, `-` and `_`), else the next, finally `policy.toml`, because every source is agent-writable text that lands in a `cp` the user runs.
-Naming by repository keeps two projects that share a `short_name` (a project and its private tracker) from overwriting each other's approved copy; a copy under an earlier name still approves the same bytes.
-Any `.toml` name there approves except `operator-git.toml`; the fixed name only makes each approval replace the stale copy.
+the main checkout's basename, lowercased (a plain slug, else `policy`, because it is agent-chosen text that lands in a `cp` the user runs), then `-` and the first eight hex digits of the SHA-256 of the checkout's real path.
+One name per checkout: two projects sharing a `short_name` or a `[repos]` pair (a project and its private tracker) never overwrite each other's approved copy, which the earlier `short_name`-based name did.
+Any `.toml` name there approves except `operator-git.toml`, so a stale copy under another name keeps approving the policy it holds; the fixed name is what makes each approval replace it.
+The command therefore ends with `rm -f` of the earlier `short_name`-based name; a removal only withdraws approval.
+`vetted-op-read approval-status` reports the whole command as `approve_command`, so skills render it instead of deriving the name.
 Discovery, the personal-layer shapes and the `--policy-from` checkout checks are decided in one module, `policy_source.py`, which the CLI, the batch dispatcher and `vetted-op-git` share (#2499).
 It imports only the standard library, so agent-guard carries a generated copy (`tools/agent-guard/src/agent_guard/policy_source.py`), written by `tools/dev/sync-policy-source.py`;
 its `check-policy-source-sync` pre-commit hook and `tests/test_policy_source_parity.py` fail when the copies differ.

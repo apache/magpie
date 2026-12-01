@@ -1029,6 +1029,9 @@ Approve a policy yourself, in your own terminal, after reviewing it, and again a
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
+`<project>` names the checkout, with a digest of its path ([the naming rule](../../tools/vetted-ops/README.md#configuration));
+`vetted-op-read approval-status` prints the whole command, names filled in, as `approve_command`.
+
 The home directory comes from the password database, not `$HOME`, so `HOME=… vetted-op …` cannot move it.
 Both also stay in `ask`, so every write still prompts, and `sandbox-lint` fails an exclusion without its `ask`.
 

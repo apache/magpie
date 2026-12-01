@@ -1076,8 +1076,8 @@ which runs outside it, from the repository root:
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
 ```
 
-It prints `{"policy": …, "approved": …, "approved_dir": …}` and nothing
-else ([the subcommand](../../../../tools/vetted-ops/README.md#is-the-policy-approved)).
+It prints `{"policy": …, "approved": …, "approved_dir": …, "approve_command": …}`
+and nothing else ([the subcommand](../../../../tools/vetted-ops/README.md#is-the-policy-approved)).
 
 - ✓ `policy` is `null` (no vetted-ops policy: not applicable), or
   `approved` is `true`.
@@ -1091,15 +1091,13 @@ else ([the subcommand](../../../../tools/vetted-ops/README.md#is-the-policy-appr
   mkdir -p <approved_dir> && cp '<policy>' <approved_dir>/<project>.toml
   ```
 
-  Render `<project>` as the concrete name, never the placeholder: the
-  project's slug, `short_name` in `project.md` lowercased, else the main
-  checkout's basename
+  Show the command exactly as `approve_command` reports it, never with
+  the placeholder: the name carries a digest of the checkout's path, the
+  paths are already quoted, and it ends with `rm -f` of the earlier name
   ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)),
   so the stale copy is replaced rather than kept beside it.
-  An earlier approved copy under another name approves nothing now; say
-  the user may delete it.
-  Quote `<policy>` as shown: the path is the checkout's, not a value to
-  trust.
+  Any other approved copy still approves the policy it holds; say the
+  user should delete the ones they no longer use.
 - `?` unchecked: `vetted-op-read` refuses `approval-status` as an
   unknown operation (a vetted-ops copy older than the subcommand), the
   call is denied, or it exits non-zero.

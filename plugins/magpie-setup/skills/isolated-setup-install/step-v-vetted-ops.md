@@ -108,6 +108,8 @@ and to repeat it after every change to the policy:
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
+Show it as `vetted-op-read approval-status` reports it in `approve_command`, names filled in: `<project>` carries a digest of the checkout's path ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)).
+
 Never write that directory yourself, and never suggest a symlink instead of a copy: a link back into the repository re-trusts a path the agent can reach.
 
 The rules name the fixed path `~/.claude/magpie/vetted-ops`, never the
