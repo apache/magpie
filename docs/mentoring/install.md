@@ -82,10 +82,10 @@ below sends, merges, or posts anything without you confirming it.*
 **Welcome a first-time contributor.**
 
 ```text
-/magpie-mentoring:welcome
+/magpie-mentoring:welcome 1425
 ```
 
-![A welcome run drafting a distinct greeting for each of three first-time contributors, naming what each PR actually changed](../../assets/quickstart/families/mentoring/welcome.svg)
+![A welcome run on one PR: the author is a first-time contributor, nobody has welcomed or replied yet, and the PR welcome is drafted for confirmation](../../assets/quickstart/families/mentoring/welcome.svg)
 
 **Curate the good-first-issue backlog.**
 
@@ -93,12 +93,12 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-mentoring:good-first-issue-sweep
 ```
 
-![A good-first-issue-sweep run: two issues ready for a newcomer, two that are close but missing context or need a design decision](../../assets/quickstart/families/mentoring/good-first-issue-sweep.svg)
+![A good-first-issue-sweep run: two issues ready for the label, two near-misses with the edit each needs, two skipped, and the label waiting for confirmation](../../assets/quickstart/families/mentoring/good-first-issue-sweep.svg)
 
 **Explain an issue to a newcomer.**
 
 ```text
-/magpie-mentoring:newcomer-issue-explainer
+/magpie-mentoring:newcomer-issue-explainer 8144
 ```
 
-![A newcomer-issue-explainer run: what breaks, the two files to touch, the one test to run, and a comment drafted in a teaching register](../../assets/quickstart/families/mentoring/newcomer-issue-explainer.svg)
+![A newcomer-issue-explainer run: the issue passes the suitability check, then what it asks, where to start, what done looks like, and a comment drafted in a teaching register](../../assets/quickstart/families/mentoring/newcomer-issue-explainer.svg)

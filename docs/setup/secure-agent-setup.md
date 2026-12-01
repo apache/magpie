@@ -35,7 +35,7 @@
     - [Trade-offs](#trade-offs)
   - [Agent-guard deterministic guard hook](#agent-guard-deterministic-guard-hook)
     - [Extensible — any skill can contribute a guard](#extensible--any-skill-can-contribute-a-guard)
-    - [Install (user-scope)](#install-user-scope-1)
+    - [Install](#install)
     - [Verify](#verify-1)
   - [Public-surface scrub mod (Claude Code plugin / hook)](#public-surface-scrub-mod-claude-code-plugin--hook)
     - [Term canonicalization](#term-canonicalization)
@@ -46,10 +46,11 @@
   - [Duplicate candidate picker mod (Claude Code plugin / hook)](#duplicate-candidate-picker-mod-claude-code-plugin--hook)
   - [Multi-agent review comparison pane mod (Claude Code plugin / hook)](#multi-agent-review-comparison-pane-mod-claude-code-plugin--hook)
   - [Local security triage queue pane mod (Claude Code plugin / hook)](#local-security-triage-queue-pane-mod-claude-code-plugin--hook)
+  - [Contributor activity sweep pane mod (Claude Code plugin / hook)](#contributor-activity-sweep-pane-mod-claude-code-plugin--hook)
   - [Sandbox-error hint hook](#sandbox-error-hint-hook)
     - [Why install it](#why-install-it)
     - [Why install it user-scope, not project-scope](#why-install-it-user-scope-not-project-scope-1)
-    - [Install (user-scope)](#install-user-scope-2)
+    - [Install (user-scope)](#install-user-scope-1)
     - [Verify](#verify-2)
     - [Trade-offs](#trade-offs-1)
   - [Sandbox-state status line](#sandbox-state-status-line)
@@ -59,14 +60,14 @@
     - [Point git and ssh at the key](#point-git-and-ssh-at-the-key)
     - [Agent side: never blind-run a signing commit](#agent-side-never-blind-run-a-signing-commit)
   - [Hardware-key touch overlay](#hardware-key-touch-overlay)
-    - [Install (user-scope)](#install-user-scope-3)
+    - [Install (user-scope)](#install-user-scope-2)
     - [Verify](#verify-3)
     - [From your own terminal — git's program config](#from-your-own-terminal--gits-program-config)
     - [Beyond git — ssh, scp, sftp and rsync you type yourself](#beyond-git--ssh-scp-sftp-and-rsync-you-type-yourself)
     - [Trade-offs](#trade-offs-2)
   - [Container gateway](#container-gateway)
     - [Why install it](#why-install-it-1)
-    - [Install (user-scope)](#install-user-scope-4)
+    - [Install (user-scope)](#install-user-scope-3)
     - [Linux needs `allowAllUnixSockets`](#linux-needs-allowallunixsockets)
     - [Egress](#egress)
     - [Verify](#verify-4)
@@ -184,7 +185,7 @@ select. The end state and verification commands are documented in the
    of the secure-agent setup.
 5. When you want to be on the framework's latest: on the
    marketplace install, run `/plugin marketplace update
-   apache-magpie` then `/plugin update <plugin>@apache-magpie`; on
+   apache-magpie`, which updates the installed plugins too; on
    the pinned-snapshot fallback, run `/magpie-setup update` instead
    — pulls your local magpie checkout to origin/main with
    --ff-only, refuses to touch a dirty working tree, surfaces what
@@ -201,12 +202,12 @@ select. The end state and verification commands are documented in the
 ```
 
 The skills are at
-[`.claude/skills/magpie-setup/verify.md`](../../skills/setup/verify.md),
-[`.claude/skills/setup-isolated-setup-install/`](../../skills/setup-isolated-setup-install/SKILL.md),
-[`.claude/skills/setup-isolated-setup-verify/`](../../skills/setup-isolated-setup-verify/SKILL.md),
-[`.claude/skills/magpie-setup/update.md`](../../skills/setup/update.md),
-[`.claude/skills/setup-isolated-setup-update/`](../../skills/setup-isolated-setup-update/SKILL.md),
-[`.claude/skills/setup-shared-config-sync/`](../../skills/setup-shared-config-sync/SKILL.md).
+[`.claude/skills/magpie-setup/verify.md`](../../plugins/magpie-setup/skills/setup/verify.md),
+[`.claude/skills/setup-isolated-setup-install/`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md),
+[`.claude/skills/setup-isolated-setup-verify/`](../../plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md),
+[`.claude/skills/magpie-setup/update.md`](../../plugins/magpie-setup/skills/setup/update.md),
+[`.claude/skills/setup-isolated-setup-update/`](../../plugins/magpie-setup/skills/isolated-setup-update/SKILL.md),
+[`.claude/skills/setup-shared-config-sync/`](../../plugins/magpie-setup/skills/shared-config-sync/SKILL.md).
 Each skill references back into the canonical sections of this
 document rather than duplicating them, so anything the skill walks
 you through has a longer-form section here you can read for
@@ -1141,6 +1142,11 @@ Two places used to break that rule:
 - **`~/.local/share/uv/`** holds uv's managed interpreters (often what `python3` on `PATH` resolves to), its tool venvs (`prek`, `ruff`) and its credentials store.
   It stays in `allowRead`, so sandboxed uv can still use the interpreters already installed, but it is never in `allowWrite`.
   The cost: a sandboxed `uv python install` or `uv tool install` fails; run those from a terminal.
+  That includes the Python 3.14 the framework runs on, and its launcher: run `uv python install 3.14` and install `magpie-python` (`plugins/magpie-setup/bin/magpie-python`) to `~/.local/bin` once from a terminal; `/magpie-setup:upgrade` prints both commands.
+  The launcher is copied from somewhere the sandbox cannot write, since every hook runs it outside the sandbox: a marketplace plugin directory as it is, while a pinned snapshot or a framework checkout, both inside the sandbox-writable project, is checked first against `apache/magpie` at its pinned tag (or `main`) and installed only when the two match.
+  Every Magpie tool, skill step and hook starts Python through `magpie-python`, which runs that installed interpreter in place: never one from the working directory's `.venv` or uv config, and never anything from uv's cache, which the sandbox can write.
+  A `-m` or `-c` start also gets `-P`, so a package planted under the same name in the working directory, for a skill someone else's repository, is never imported ahead of Magpie's own.
+  It also skips any interpreter, and refuses a `uv`, whose real path lies where a sandboxed agent can write (the launch directory and the directories above it, temporary directories, `~/.cache`), the same rule as `agent-iso.sh`'s trusted `python3`: a `python3.14` planted early on `PATH` is passed over, and when it is the only one, the launcher stops and asks for `uv python install 3.14`.
 - **`~/.cache/uv/`** is the cache `uvx` runs from: `uvx --from <path> <cmd>` executes the unpacked package straight out of `archive-v0/`.
   Sandboxed uv needs a writable cache, and Claude Code has no environment that applies only inside the sandbox, so the split goes through a file the sandbox cannot read.
 
@@ -1319,7 +1325,7 @@ auditable:
 **4. No vector via commits.**
 `<repo>/.claude/settings.local.json` is gitignored — the adopt
 flow adds the line to `.gitignore`, and
-[`/magpie-setup:setup verify`](../../skills/setup/verify.md)
+[`/magpie-setup:setup verify`](../../plugins/magpie-setup/skills/setup/verify.md)
 Check 4 surfaces ✗ if it is missing. The helper itself runs
 `git check-ignore` against the target file before writing and
 *refuses* to write when the file is not ignored (defense in depth
@@ -1355,7 +1361,7 @@ configure it, but it can verify and document it.
 The framework ships
 [`tools/agent-isolation/sandbox-add-project-root.sh`](../../tools/agent-isolation/sandbox-add-project-root.sh)
 to perform this addition idempotently. Installed during
-[`setup-isolated-setup-install`](../../skills/setup-isolated-setup-install/SKILL.md)
+[`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md)
 into `~/.claude/scripts/sandbox-add-project-root.sh` (the
 *script file* lives user-scope so a single install covers every
 adopter project on the host; what it *writes* is project-local).
@@ -1425,17 +1431,17 @@ The helper is invoked from four points in the framework's lifecycle:
 
 The verification surface:
 
-- [`setup-isolated-setup-verify`](../../skills/setup-isolated-setup-verify/SKILL.md)
+- [`setup-isolated-setup-verify`](../../plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md)
   Check 8 — live sandboxed read+write probe of the project root,
   plus the static cross-check that the abs path is in the current
   worktree's `.claude/settings.local.json`.
-- [`/magpie-setup:setup verify`](../../skills/setup/verify.md)
+- [`/magpie-setup:setup verify`](../../plugins/magpie-setup/skills/setup/verify.md)
   Check 8b — static cross-check that the current worktree's
   abs path is in its own `.claude/settings.local.json`.
 
 ### Per-project vs whole-user scope
 
-[`setup-isolated-setup-install`](../../skills/setup-isolated-setup-install/SKILL.md)
+[`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md)
 offers two scopes for the project-root sandbox-allowlist setup.
 The operator picks one during install; both are reversible.
 
@@ -1479,7 +1485,7 @@ footprint.
 The install skill surfaces this trade-off loudly before setting
 `core.hooksPath` and requires explicit operator acknowledgement.
 See
-[`setup-isolated-setup-install` Step P.0a](../../skills/setup-isolated-setup-install/step-p-sandbox-allowlists.md#step-p0a--loud-disclosure-before-setting-whole-user-scope).
+[`setup-isolated-setup-install` Step P.0a](../../plugins/magpie-setup/skills/isolated-setup-install/step-p-sandbox-allowlists.md#step-p0a--loud-disclosure-before-setting-whole-user-scope).
 
 #### When to pick which scope
 
@@ -2002,40 +2008,43 @@ assignment (`MAGPIE_ALLOW_MENTIONS=1 gh pr comment …`, etc.) — the
 deny message names the override — or disabled wholesale with
 `MAGPIE_GUARD_OFF=1` in the hook's own environment (never inline in a
 command). The dispatcher is stdlib-only and invoked as
-`python3 …/agent-guard.py`, fast-pathing everything that is not a
+`magpie-python …/agent-guard.py`, fast-pathing everything that is not a
 `gh` / `git` command.
 
 ### Extensible — any skill can contribute a guard
 
-The hook is **wired once**. Additional guards are discovered at
-runtime from the `guards.d` directory next to the script (plus any
-dir in `$MAGPIE_GUARD_DIRS`). A skill contributes a guard by
-shipping one import-free `*.py` file that defines `guard(ctx)` (and
-an optional `TRIGGERS` list) — **no `settings.json` change**. The
-setup skills sync `guards.d` from the snapshot, so a new bundled or
-skill-contributed guard activates on the next `/magpie-setup` /
-`setup-isolated-setup-update`. See the
-[tool README](../../tools/agent-guard/README.md) for the contract and
-`guards.d/no_verify_commit.py` for the template.
+The hook is **wired once**, by the plugin. Additional guards are
+discovered at runtime: the bundled `guards.d`, the `skills/*/guards` of
+the family plugins installed beside it (plus any dir in
+`$MAGPIE_GUARD_DIRS`). A skill contributes a guard by shipping one
+import-free `*.py` file that defines `guard(ctx)` (and an optional
+`TRIGGERS` list) — **no `settings.json` change**, and nothing to sync:
+a new guard is active as soon as the plugin that ships it is updated.
+See the [tool README](../../tools/agent-guard/README.md) for the
+contract and `guards.d/no_verify_commit.py` for the template.
 
-### Install (user-scope)
+### Install
 
-```bash
-mkdir -p ~/.claude/scripts/guards.d
-cp /path/to/magpie/tools/agent-guard/src/agent_guard/__init__.py \
-    ~/.claude/scripts/agent-guard.py
-# Bundled (universal) guards…
-cp /path/to/magpie/tools/agent-guard/src/agent_guard/guards.d/*.py \
-    ~/.claude/scripts/guards.d/
-# …plus every skill-owned guard (mention, mark-ready, security-language, …)
-cp /path/to/magpie/skills/*/guards/*.py ~/.claude/scripts/guards.d/ 2>/dev/null || true
-chmod +x ~/.claude/scripts/agent-guard.py
+Install the `magpie-agent-guard` plugin — that is the whole installation:
+
+```text
+/plugin install magpie-agent-guard@apache-magpie
 ```
 
-Then wire it into `~/.claude/settings.json` (project-scope
-`.claude/settings.json` works too) under `PreToolUse`, matched on
-`Bash` — append to an existing `Bash` matcher's `hooks` array if one
-is already present (e.g. the bypass-visibility hook):
+The plugin registers the `PreToolUse` hook on `Bash` and runs the engine
+from its own root; nothing is copied into `~/.claude/scripts/` and no
+`settings.json` entry is written
+([Wiring](../../tools/agent-guard/README.md#wiring)).
+**Do not also wire the copy below while the plugin is enabled** — the
+guard would run twice on every command.
+
+#### Pre-plugin setups (legacy)
+
+A setup wired before the plugin shipped copied the engine to
+`~/.claude/scripts/agent-guard.py` with a `guards.d/` beside it, and
+wired this entry into `~/.claude/settings.json`.
+`setup-isolated-setup-update` still recognises that shape; once the
+plugin is enabled, remove both. For reference, the entry looked like:
 
 ```jsonc
 {
@@ -2046,7 +2055,7 @@ is already present (e.g. the bypass-visibility hook):
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$HOME/.claude/scripts/agent-guard.py\"",
+            "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/bin/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/bin/magpie-python}\" >&2; exit 2; }; magpie-python \"$HOME/.claude/scripts/agent-guard.py\"",
             "timeout": 30
           }
         ]
@@ -2058,14 +2067,11 @@ is already present (e.g. the bypass-visibility hook):
 
 ### Verify
 
-```bash
-echo '{"tool_name":"Bash","tool_input":{"command":"gh pr edit 5 --body \"@alice hi\""}}' \
-    | python3 ~/.claude/scripts/agent-guard.py
-```
-
-Expected: a JSON object with `permissionDecision: "deny"` and a
-reason mentioning the `mention` guard. A plain command
-(`{"tool_input":{"command":"ls"}}`) produces no output and `exit=0`.
+Run `/magpie-setup:isolated-setup-verify`, which checks the guard is
+wired. To see it refuse something, ask the agent to run a commit with
+an AI co-author trailer
+(`git commit -m x --trailer "Co-Authored-By: An Agent"`): the
+`commit-trailer` guard denies it before it runs, and nothing is committed.
 
 ## Public-surface scrub mod (Claude Code plugin / hook)
 
@@ -2098,6 +2104,16 @@ and tracked by the pre-commit sync check).
   (`upstream_repo` in `project.md`) or operating within an upstream working tree
   are scrubbed. Commands targeting unrelated third-party or adopter documentation
   repositories pass unchecked.
+- **Framework names on the framework repository**: On a command provably aimed at
+  `apache/magpie` itself (an explicit `--repo apache/magpie`, or a checkout whose remote
+  is the upstream and whose directory is trusted; never anything in the message), the
+  exact security-family skill, tool and file names listed in
+  `magpie_vcs.publication.FRAMEWORK_IDENTIFIERS` (`generate-cve-json`, `cve-tool`,
+  `github-advisory.md`, `dependency-vulnerability-audit`, …) are cut out before the scan,
+  since the framework's public tree shows them anyway. Every other word is still scanned,
+  a CVE id and security-fix framing are matched on the text as written, and on any other
+  repository the same names block as before. `vetted-op-git git-pr-create` applies the
+  same rule when the approved policy's upstream is `apache/magpie`.
 - **`cd <dir>` transition tracking**: Tracks working directory transitions across
   composite subcommands (e.g. `cd ../upstream && git commit -m "..."`).
 - **Deterministic git remote verification**: Repository scope is determined by
@@ -2188,9 +2204,8 @@ The mod integrates with the `multi-agent-review` skill via filesystem IPC (`.mag
 
 ## Local security triage queue pane mod (Claude Code plugin / hook)
 
-For Claude Code harnesses using the `magpie-security` plugin, the local security triage queue pane mod ([`plugins/magpie-security/hooks/security-triage-queue-pane.ts`](../../plugins/magpie-security/hooks/security-triage-queue-pane.ts)) provides a `/magpie-security-queue` command and interactive `Pane` UI (`[All]`, `[Needs Sync]`, `[Needs CVE]`, `[Ready]`) with single-click skill launcher buttons (`[Sync]`, `[Allocate CVE]`, `[Triage]`).
-Part 1 ships the `/magpie-security-queue` reader (`$.fs.read` + `$.ui.open`), session state atom (`magpie-security.triageQueueState`), sanitizer, strict path confinement, symlink/non-regular file checks, and launcher action staging.
-Skill-side emission of `.magpie-security-triage-queue.json` from `security-issue-sync` / `security-cve-allocate` will follow in Part 2.
+For Claude Code harnesses using the `magpie-security` plugin, the local security triage queue pane mod ([`plugins/magpie-security/hooks/security-triage-queue-pane.ts`](../../plugins/magpie-security/hooks/security-triage-queue-pane.ts)) provides a `/magpie-security-queue` command, `Write`/`Bash` `tool.call` auto-hydration, and interactive `Pane` UI (`[All]`, `[Needs Sync]`, `[Needs CVE]`, `[Ready]`) with single-click skill launcher buttons (`[Sync]`, `[Allocate CVE]`, `[Triage]`).
+The mod reads `.magpie-security-triage-queue.json` (`$.fs.read` + `$.ui.open`) when written by `security-issue-sync`, `security-cve-allocate`, or `security-issue-triage`, or via `/magpie-security-queue`, maintains the session state atom (`magpie-security.triageQueueState`), sanitizes advisory text, enforces strict path confinement and symlink/non-regular file checks, and stages launcher actions locally.
 
 - **Local-only filesystem IPC and embargo protection**: All data remains local with zero network or subprocess calls.
   Path strings are confined by `isConfinedQueuePath` to `.magpie-security-triage-queue.json` and `.magpie-security-triage-action.json` under the active workspace root.
@@ -2199,6 +2214,18 @@ Skill-side emission of `.magpie-security-triage-queue.json` from `security-issue
   Staged launcher action payloads contain only `{ itemId, skill, command, stagedAt }` without advisory titles.
 - **Untrusted content boundaries and command safety**: Advisory titles and IDs are sanitized against ANSI escapes, C0/C1 control codes, zero-width characters, and Unicode bidirectional overrides while preserving quotes in inert `Text` nodes.
   Launcher buttons validate `itemId` against `/^[A-Za-z0-9#._-]{1,40}$/`, allowlisted skill names, and active `state.items` membership, staging commands locally without auto-executing them.
+
+## Contributor activity sweep pane mod (Claude Code plugin / hook)
+
+For Claude Code harnesses using the `magpie-contributor-growth` plugin, the contributor activity sweep pane mod ([`plugins/magpie-contributor-growth/hooks/contributor-sweep-pane.ts`](../../plugins/magpie-contributor-growth/hooks/contributor-sweep-pane.ts)) provides a `/magpie-contributor-queue` command, `Write`/`Bash` `tool.call` auto-hydration, and interactive `Pane` UI listing candidates in case-insensitive alphabetical order by GitHub handle with per-candidate launcher buttons (`[Sweep]`, `[Nominate]`) and plain activity counts (no readiness verdict, stage, or ranking).
+Part 1 ships the `/magpie-contributor-queue` reader, `Write`/`Bash` auto-hydration, session state atom (`magpie-contributor-growth.contributorSweepState`), sanitizer, strict path confinement, symlink/non-regular file checks, and launcher action staging; skill-side emission of `.magpie-contributor-sweep-queue.json` will follow in Part 2.
+
+- **Local-only personal-layer IPC and privacy boundary**: All data remains local with zero network or subprocess calls.
+  Path strings are confined by `resolvePersonalLayerDir` and `isConfinedContributorPath` to `.magpie-contributor-sweep-queue.json` and `.magpie-contributor-sweep-action.json` under `<git-common-dir>/apache-magpie/` (supporting linked worktrees via `commondir` and refusing symlinked `.git`), so neither file can be staged or committed in an adopter checkout.
+  Both reads and writes pre-check targets via `$.fs.stat` (`classifyWriteTarget`) to refuse symbolic links and non-regular files.
+  Staged launcher action payloads contain only `{ handle, skill, command, stagedAt }` without private candidate notes.
+- **Untrusted content boundaries and command safety**: Candidate handles, display names, and notes are sanitized against ANSI escapes, C0/C1 control codes, zero-width characters, and Unicode bidirectional overrides while preserving quotes in inert `Text` nodes.
+  Launcher buttons validate GitHub handles against `/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/`, allowlisted skill names (`activity-sweep`, `nomination`), and active `state.items` membership, staging commands locally without auto-executing them.
 
 ## Sandbox-error hint hook
 
@@ -2216,7 +2243,7 @@ the user) does not have to remember the catalog exists.
 ### Why install it
 
 The catalog (PR #291) and the diagnostic skill
-[`setup-isolated-setup-doctor`](../../skills/setup-isolated-setup-doctor/SKILL.md)
+[`setup-isolated-setup-doctor`](../../plugins/magpie-setup/skills/isolated-setup-doctor/SKILL.md)
 (PR #292) cover the same ground but require explicit
 recall — *"my SSH push failed; let me check the catalog"* or
 *"let me run the doctor"*. The hint hook closes the loop by
@@ -2354,7 +2381,16 @@ The tag and the segments that follow it:
   `autoAllowBashIfSandboxed` — sandboxed, but bash inside the sandbox
   skips the per-call allow prompt, which is a wider blast radius and
   worth distinguishing at a glance;
-- `[NO SANDBOX]` in bold red when they do not.
+- `[NO SANDBOX]` in bold red when they do not;
+- ahead of any of those, a white-on-red `!!! PERMISSIONS SKIPPED !!!`
+  when the first `permissions.defaultMode` in the same walk is
+  `bypassPermissions`, or an ancestor process's command line carries
+  `--dangerously-skip-permissions` or `--permission-mode bypassPermissions`.
+  The statusLine payload has no permission mode, so a mode switched on
+  in-session is not visible here; the `magpie-setup` plugin's
+  `permission-mode-warn.sh` settings hook covers that, printing its warning
+  on every prompt. Why the mode is discouraged:
+  [Security for your setup](../quick-start/security.md#never-skip-permissions).
 
 After the tag comes the context that tells one session apart from
 another when several are open across worktrees and repos:
@@ -3299,9 +3335,16 @@ Three events, one script:
 
 - `SessionStart` → `start` brings the gateway up with the session.
 - `SessionEnd` → `stop` ends it.
+  With no gateway running for the project (no `container-gateway.pid` in its run directory), it leaves within a few tens of milliseconds, before any of its other checks: every `SessionEnd` hook on the machine shares Claude Code's short budget.
+  Its `"timeout": 10` matters: Claude Code gives all `SessionEnd` hooks one shared budget, 1.5 s unless a settings file sets a longer per-hook `timeout` (up to 60 s; a plugin's own hook timeouts do not count).
+  `stop` vets its interpreter before stopping anything, which can take most of 1.5 s, and every `SessionEnd` hook still running when the budget runs out is cancelled, yours and other plugins' alike.
 - `PreToolUse` on `Bash` → `ensure` starts it again before a `docker` or `podman` command when it is gone mid-session.
   It exits after its idle timeout (default 4 h), when another session on the same project ends and stops it, or when it or its backend dies; without `ensure` it stays down until the next session.
   It is registered for every `Bash` call, with no `if` filter: a filter such as `Bash(docker *)` would miss `docker-compose`, `podman-compose` and `/usr/local/bin/docker`. The script reads the command itself and leaves within about 10 ms when it names neither CLI.
+  A tool that reaches containers without naming either CLI (Airflow's `breeze`, an `npm run` script that starts a Playwright container) can be declared in the project's `.claude/settings.json` or `.claude/settings.local.json` `env`, space-separated: `"MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS": "breeze"`.
+  Claude Code starts a managed-settings hook without the repository settings' `env`, so the hook reads that key from the two files itself; words in the hook's own environment are added to them.
+  Each word must be plain (`A-Z a-z 0-9 _ . : -`), and one that is not drops them all with one log line.
+  The words only decide whether `ensure` goes on to its checks, never what they accept, since any command can already do that by naming `docker`; a broad word such as `npm` costs that half-second check on every matching command.
   When the gateway is already running the check costs about half a second, on container commands only.
   `ensure` runs every check `start` does, so it can start nothing that `start` would refuse.
   It judges the directory the session started in, which Claude Code hands every hook as `CLAUDE_PROJECT_DIR`, never the directory the agent has `cd`'d into: judged from another directory, the session project's own write grants would go uncounted.
@@ -3315,7 +3358,7 @@ Three events, one script:
       { "hooks": [ { "type": "command", "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' start" } ] }
     ],
     "SessionEnd": [
-      { "hooks": [ { "type": "command", "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' stop" } ] }
+      { "hooks": [ { "type": "command", "timeout": 10, "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' stop" } ] }
     ],
     "PreToolUse": [
       { "matcher": "Bash", "hooks": [ { "type": "command", "timeout": 30, "command": "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' ensure" } ] }
@@ -3336,7 +3379,7 @@ sudo install -d -m 0755 "$(dirname "$x")" "$d"
 sudo install -m 0755 tools/agent-isolation/container-gateway-dispatch.sh "$x"
 jq -n --arg x "$x" '($x | @sh) as $q | {hooks: {
   SessionStart: [{hooks: [{type: "command", command: ($q + " start")}]}],
-  SessionEnd: [{hooks: [{type: "command", command: ($q + " stop")}]}],
+  SessionEnd: [{hooks: [{type: "command", timeout: 10, command: ($q + " stop")}]}],
   PreToolUse: [{matcher: "Bash", hooks: [{type: "command", timeout: 30, command: ($q + " ensure")}]}]
 }}' | sudo tee "$d/50-magpie-container-gateway.json" > /dev/null
 sudo chmod 0644 "$d/50-magpie-container-gateway.json"
@@ -3456,7 +3499,7 @@ Override it with `--egress-host <address>` in `MAGPIE_CONTAINER_GATEWAY_ARGS` if
 ### Verify
 
 ```bash
-PYTHONPATH=tools/container-gateway/src python3 -m container_gateway status --project "$PWD"
+PYTHONPATH=tools/container-gateway/src magpie-python -m container_gateway status --project "$PWD"
 podman info --format '{{.Host.Hostname}}'      # from a sandboxed Bash tool call
 podman run --rm -v "$HOME/.ssh:/x" alpine true # expected: 403 container-gateway: bind-mount …
 ```
@@ -3853,7 +3896,7 @@ sub-section that follows.
    Use `setup_preflight.organization_network` from that trusted source
    before finalising network permissions. Never import a package from
    the adopter's own working tree. Run
-   `python3 -P -m setup_preflight.organization_network --project-root
+   `magpie-python -P -m setup_preflight.organization_network --project-root
    <absolute-tracker-path>` with `PYTHONPATH` set to the trusted
    preflight checker installation directory (not the tracker's files).
    A `{}` result means no additional permissions; a nonzero exit means
@@ -4103,7 +4146,7 @@ broken, the command prints the secret.
 
 The `setup-isolated-setup-verify` skill runs the list below, with the mechanical checks
 (1 to 6, the static half of 8, 11, and the conditions of the optional ones)
-decided by a read-only checker, `python3 -P -m setup_preflight.isolated_verify check`
+decided by a read-only checker, `magpie-python -P -m setup_preflight.isolated_verify check`
 ([`tools/setup-preflight`](../../tools/setup-preflight/README.md#isolated-setup-verification)).
 The prompt is the by-hand path.
 

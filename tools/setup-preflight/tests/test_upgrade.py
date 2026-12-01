@@ -17,8 +17,6 @@
 
 """The `upgrade-pending` finding: every skill asks until `setup-upgrade` ran."""
 
-from __future__ import annotations
-
 import json
 from datetime import date
 from pathlib import Path
@@ -348,6 +346,7 @@ def test_gather_prints_json(project: Path, capsys: pytest.CaptureFixture[str], t
     facts = json.loads(capsys.readouterr().out)
     assert set(facts) == {
         "configured",
+        "gateway_sessionend",
         "install",
         "isolated",
         "layers",
@@ -536,7 +535,27 @@ def test_skills_pass_the_skill_dir_only_through_the_environment(path: str) -> No
     """An installed checker older than the option would refuse an unknown flag and fail
     every pre-flight; an unknown environment variable it simply ignores."""
     text = (REPO / path).read_text(encoding="utf-8")
-    commands = [line for line in text.splitlines() if "python3 -P -m setup_preflight" in line]
+    commands = [line for line in text.splitlines() if "magpie-python -P -m setup_preflight" in line]
     assert commands
     assert not any("--skill-dir" in line for line in commands)
     assert f"{upgrade.SKILL_DIR_ENV}=" in text
+
+
+def test_gather_names_a_gateway_stop_hook_without_a_timeout_under_claude_only(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from setup_preflight import gateway
+
+    managed = tmp_path / "managed"
+    monkeypatch.setattr(gateway, "MANAGED_SETTINGS_DIRS", (managed,))
+    monkeypatch.delenv(gateway.SESSIONEND_BUDGET_VAR, raising=False)
+    drop_in = managed / "managed-settings.d" / "50-magpie-container-gateway.json"
+    drop_in.parent.mkdir(parents=True)
+    command = "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch' stop"
+    drop_in.write_text(
+        json.dumps({"hooks": {"SessionEnd": [{"hooks": [{"type": "command", "command": command}]}]}})
+    )
+
+    facts: dict[str, Any] = upgrade.gather(project, None, "claude", TODAY)
+    assert facts["gateway_sessionend"]["files"] == [str(drop_in)]
+    assert upgrade.gather(project, None, "codex", TODAY)["gateway_sessionend"] is None

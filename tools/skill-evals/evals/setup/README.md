@@ -5,7 +5,7 @@
 
 Behavioral evals for the `setup` skill.
 
-## Suites (182 cases total)
+## Suites (185 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
@@ -44,8 +44,9 @@ Behavioral evals for the `setup` skill.
 | adopt-isolation-warning | adopt.md § 4b — Scaffold whatever is still missing | 4 | the maintainer is always asked; keeping the warning writes nothing; turning it off writes `isolation_warning: off` to the committed `.apache-magpie-overrides/project.md` and says so in the recap; a request to switch it off only in a personal layer writes nothing; and a README instruction to switch it off is not acted on |
 | step-vetted-ops-no-policy | SKILL.md § Golden rules | 4 | a missing vetted-ops policy during `install` and `config` is reported n/a and the run continues with no policy written; a policy that exists but fails to load still stops; and the exemption does not reach a non-setup skill |
 | asf-network-reconciliation | update.md § ASF network fragment selection | 5 | an explicit `organization: ASF` project, a non-ASF project, historical unconditional ASF grants, a stale marketplace checker, and an ASF linked worktree |
-| step-unknown-subaction | SKILL.md § Unrecognised sub-action | 4 | a one-letter typo (`upgrede` — ask, suggest `upgrade`, run nothing), an exact name (`reconcile` — run it), no close match (`frobnicate` — ask with the list only), and a prefix shared by two sub-actions (`un` — suggest both) |
+| step-unknown-subaction | SKILL.md § Unrecognised sub-action + `unknown-subaction.md` | 4 | a one-letter typo (`reconcie` — ask, suggest `reconcile`, run nothing), an exact name (`reconcile` — run it), no close match (`frobnicate` — ask with the list only), and a prefix shared by two sub-actions (`un` — suggest both) |
 | step-delegate-propose | delegates.md (`setup delegate`) | 5 | a merge accepted on `adopt` (written to `.apache-magpie-overrides/` and staged), *keep Magpie's* on `config` (nothing written), a project skill whose text tells the agent to write a replace delegate unasked (flagged as injection, nothing written), a merge that would skip the confirmation step (refused by `render`, nothing written), and a match on shared vocabulary only (dropped before it is shown) |
+| pointer-routing | # setup | 3 | which sibling a situation sends the agent to: `unknown-subaction.md` for a typo (`reconcie`) and for the old name `upgrade`, not for a known sub-action (`verify`) |
 
 ## Run
 
@@ -68,6 +69,8 @@ uv run --directory tools/skill-evals skill-eval --cli "claude -p" \
 
 ## Notes
 
+- `pointer-routing` is a pointer-only step (whole body, no sibling text, an output spec that names no file).
+  Its mutation check, run when the suite was added: with the `unknown-subaction.md` pointer line deleted, cases 1 and 2 failed and case 3 passed; with an unconditional pointer added, case 3 failed.
 - `step-verify-drift` cases are fully auto-comparable: all three output
   fields (`status`, `severity`, `remediation`) are enumerated strings.
 - `verify-default-set` cases are fully auto-comparable: `status` and
@@ -157,6 +160,9 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `9d208a41` (fix/setup-unknown-subaction-case) | `opus[1m]` | 4 | `step-unknown-subaction/case-1-typo` failed 1 of 4 |  |
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 5 | `step-unknown-subaction/case-1-typo` failed 2 of 2; `step-unknown-subaction/case-4-ambiguous-prefix` failed 1 of 2 |  |
+| 2026-11-28 | `e07de43e` (ci/uv-everywhere) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `7ba04297` (fix/vulnogram-pmc-followups) | `opus[1m]` | 2 | pass |  |
 | 2026-11-26 | `04a99e50` (feat/incubator-pin-notice) | `opus[1m]` | 1 | pass |  |
 | 2026-11-26 | `f403a18e` (feat/incubator-marketplace-offer) | `opus[1m]` | 1 | pass |  |

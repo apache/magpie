@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -38,8 +38,6 @@ is the entry point. The JSON sidecar contract is preserved so existing
 reference.py consumers don't break.
 """
 
-from __future__ import annotations
-
 import argparse
 import html
 import json
@@ -49,6 +47,7 @@ import sys
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from .reference import (
     CLOSED_PRS_QUERY,
@@ -545,7 +544,7 @@ def compute_recommendations(open_prs, weekly, pressure, hero, ready_trend_growth
     ]
     responded_no_ready = [p for p in open_prs if p["_responded"] and not p["_has_ready"]]
 
-    recs = []
+    recs: list[dict[str, Any]] = []
     if untriaged_4w:
         recs.append(
             {
@@ -553,7 +552,7 @@ def compute_recommendations(open_prs, weekly, pressure, hero, ready_trend_growth
                 "icon": "🔥",
                 "title": f"Triage {len(untriaged_4w)} non-draft contributor PRs older than 4 weeks",
                 "detail": "Focus on the >4w bucket — those are the ones rotting longest.",
-                "action": "/magpie-pr-management:pr-triage all PR issues",
+                "action": "/magpie-pr-management:pr-triage",
                 "count": len(untriaged_4w),
             }
         )
@@ -564,7 +563,7 @@ def compute_recommendations(open_prs, weekly, pressure, hero, ready_trend_growth
                 "icon": "👀",
                 "title": f"Triage {len(untriaged_14)} non-draft PRs aged 1-4 weeks",
                 "detail": "The 1-4w bucket is the queue's leading edge.",
-                "action": "/magpie-pr-management:pr-triage all PR issues",
+                "action": "/magpie-pr-management:pr-triage",
                 "count": len(untriaged_14),
             }
         )
@@ -608,7 +607,7 @@ def compute_recommendations(open_prs, weekly, pressure, hero, ready_trend_growth
                 "icon": "🔄",
                 "title": f"{len(responded_no_ready)} triaged PRs have author responses awaiting re-triage",
                 "detail": "Surface as request-author-confirmation in next sweep.",
-                "action": "/magpie-pr-management:pr-triage all PR issues",
+                "action": "/magpie-pr-management:pr-triage",
                 "count": len(responded_no_ready),
             }
         )
@@ -939,7 +938,7 @@ def compute_triager_activity(open_prs, closed_prs, weeks, ctx):
                     if s <= fat < e:
                         activity[operator][idx]["ai"].add(pr_num)
                         break
-    rows = []
+    rows: list[dict[str, Any]] = []
     for login, per_week in activity.items():
         totals_ai = set().union(*[w["ai"] for w in per_week])
         totals_manual = set().union(*[w["manual"] for w in per_week])
@@ -1190,7 +1189,7 @@ def compute_table_final_state(closed_prs, area_prefix, ctx):
                 b["closed"] += 1
             if responded:
                 b["responded"] += 1
-    rows = []
+    rows: list[dict[str, Any]] = []
     for area, b in by_area.items():
         rows.append(
             {
@@ -1279,7 +1278,7 @@ def compute_table_still_open(open_prs, area_prefix):
                     b["responded"] += 1
                 if pr["_has_ready"]:
                     b["ready"] += 1
-    rows = []
+    rows: list[dict[str, Any]] = []
     for area, b in by_area.items():
         rows.append(
             {
@@ -2225,7 +2224,7 @@ def _read_session_state(path):
             continue
         try:
             data = json.loads(candidate.read_text())
-        except (json.JSONDecodeError, OSError):
+        except json.JSONDecodeError, OSError:
             return {}
         return data if isinstance(data, dict) else {}
     return {}

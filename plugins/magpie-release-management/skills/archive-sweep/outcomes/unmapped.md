@@ -6,5 +6,6 @@
 A version in `unmapped` matched a loose train (a release line naming no single `N.x` train) or several trains.
 Decide its train from `release-trains.md`, list it in that train's `"versions"` in `trains.json`, and re-run `retention` until `mapping_complete` is true;
 `render` refuses while any version is unmapped.
+For a version listed by several trains, keep it in one train's `"versions"` and remove it from the others.
 
 A retention rule `keep` cannot express goes to the RM; nothing may drop the latest-of-each-train floor.

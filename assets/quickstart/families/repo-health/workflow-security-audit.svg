@@ -23,26 +23,28 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 834 430"
-     width="834" height="430" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 812 456"
+     width="812" height="456" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: workflow-security-audit">
   <title>workflow-security-audit</title>
-  <rect width="834" height="430" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="834" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="834" height="10" fill="#2b2e31"/>
+  <rect width="812" height="456" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="812" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="812" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
-    <text x="28" y="84" fill="#8abeb7">&gt; /magpie-repo-health:workflow-security-audit</text>
-    <text x="28" y="136" fill="#c5c8c6">  12 workflow files</text>
-    <text x="28" y="188" fill="#cc6666">  ✗ release.yml     pull_request_target with a checkout of the PR head</text>
-    <text x="28" y="214" fill="#c5c8c6">                    - runs untrusted code with write permissions</text>
-    <text x="28" y="240" fill="#d8a657">  ⚠ ci.yml          actions/checkout pinned to a tag, not a SHA</text>
-    <text x="28" y="266" fill="#d8a657">  ⚠ docs.yml        no explicit permissions block - inherits write-all</text>
-    <text x="28" y="292" fill="#7f9f7f">  ✓ nine others     no finding</text>
-    <text x="28" y="344" fill="#c5c8c6">  The first one is the one to fix today.</text>
-    <text x="28" y="396" fill="#c5c8c6">  Read-only. No workflow was edited.</text>
+    <text x="28" y="84" fill="#8abeb7">&gt; /magpie-repo-health:workflow-security-audit --repo scratch/widget</text>
+    <text x="28" y="136" fill="#c5c8c6">  zizmor is installed. Cloned the default branch and scanned it</text>
+    <text x="28" y="162" fill="#c5c8c6">  Ran: zizmor &lt;scratch&gt;/workflow-security-audit/widget/</text>
+    <text x="28" y="214" fill="#d8a657">  HIGH</text>
+    <text x="28" y="240" fill="#cc6666">  ✗ release.yml  pull_request_target checking out the PR head</text>
+    <text x="28" y="266" fill="#c5c8c6">                 - fork code can reach the repository's secrets</text>
+    <text x="28" y="292" fill="#d8a657">  MEDIUM</text>
+    <text x="28" y="318" fill="#d8a657">  ⚠ ci.yml       actions/checkout pinned to a tag, not a commit SHA</text>
+    <text x="28" y="344" fill="#d8a657">  ⚠ docs.yml     no explicit permissions block - broader than needed</text>
+    <text x="28" y="396" fill="#c5c8c6">  Each finding class comes with a suggested remedy, for you to apply.</text>
+    <text x="28" y="422" fill="#c5c8c6">  Read-only. No workflow was edited, no PR opened, no comment posted.</text>
   </g>
 </svg>

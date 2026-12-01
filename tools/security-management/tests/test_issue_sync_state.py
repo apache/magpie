@@ -16,8 +16,6 @@
 # under the License.
 """`security-management issue-sync` Step 1 observations: disclosure window, staleness, 1g and 1h."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any

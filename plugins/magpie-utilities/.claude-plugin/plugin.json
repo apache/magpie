@@ -1,7 +1,7 @@
 {
   "name": "magpie-utilities",
   "description": "Apache Magpie \u2014 Skill tools: skill discovery, authoring, optimization, maintenance and framework bug reporting.",
-  "version": "0.9.0.dev202611262347",
+  "version": "0.9.0.dev202611300938",
   "author": {
     "name": "Apache Magpie",
     "url": "https://magpie.apache.org/"
@@ -10,5 +10,13 @@
   "repository": "https://github.com/apache/magpie",
   "license": "Apache-2.0",
   "types": "./hooks/types.d.ts",
-  "skills": "./skills"
+  "skills": "./skills",
+  "userConfig": {
+    "attribution_hook": {
+      "type": "boolean",
+      "title": "Commit attribution hook",
+      "description": "Answer Claude Code's attribution.text with the project's commit-attribution trailer. The setup upgrade skill turns it off where Claude Code's built-in sec-default mod answers that event (it then sets attribution.commit instead).",
+      "default": true
+    }
+  }
 }

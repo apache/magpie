@@ -149,9 +149,9 @@ not prevented, by the re-read of each item just before its write.
 ```bash
 uv run --directory tools/skill-lock --group dev pytest
 uv run --directory tools/skill-lock --group dev ruff check src tests
-uv run --directory tools/skill-lock --group dev mypy
+tools/dev/run-workspace-check.sh ty "ty check"
 uv run --directory tools/setup-preflight --group dev pytest tests/test_layers.py
-python3 tools/dev/check-shared-blocks.py
+magpie-python tools/dev/check-shared-blocks.py
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
 ```
 
@@ -160,16 +160,20 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
 - The lease default (two hours) is a framework constant, not yet an
   adopter config key. A sweep that legitimately posts for longer must
   call `renew`; the block does not yet say when.
+  <!-- gap-closes-when: none (narrative) -->
 - Two linked worktrees that each have their own `.apache-magpie-local/`
   take different locks. Keying the lock on the git common directory
   would join them, but writes under `.git/` of an adopted project are
   ruled out above; until then the re-read before each write narrows it.
+  <!-- gap-closes-when: none (narrative) -->
 - Taking over a stale lock leaves a narrow window with three starters:
   if a run moves a live lock aside and a third run creates the lock path
   before it is put back, the put-back fails and the live holder loses its
   lock. Creating the lock from a populated temporary directory, so an
   empty lock path never exists, would close it.
+  <!-- gap-closes-when: none (narrative) -->
 - The lock is advisory for a caller that bypasses the skill prose and
   posts directly with `gh`; a deterministic `agent-guard` check that
   refuses a `gh issue comment` / `gh pr comment` from a batch skill
   without a held lock would make it enforced.
+  <!-- gap-closes-when: none (narrative) -->

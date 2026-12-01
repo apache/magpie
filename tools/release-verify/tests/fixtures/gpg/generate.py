@@ -32,8 +32,6 @@ detached signatures are written:
 Run with:  python3 generate.py   (needs `cryptography`)
 """
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import struct

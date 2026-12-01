@@ -1,17 +1,17 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Sync and check the canonical forbidden-term list for public surface scrubbing.
 
-Source of truth: `DEFAULT_TERMS` in `tools/vcs/src/magpie_vcs/publication.py`.
-Output target: `plugins/magpie-security/hooks/forbidden-terms.ts`
+Source of truth: `DEFAULT_TERMS`, `FRAMEWORK_REPO`, `FRAMEWORK_IDENTIFIERS` and
+`ALWAYS_SCANNED_TERMS` in `tools/vcs/src/magpie_vcs/publication.py`.
+Output targets: `plugins/magpie-security/hooks/forbidden-terms.ts` and
+`tools/vetted-ops/src/vetted_ops/forbidden_terms.py`
 
 Usage:
     python tools/dev/sync-forbidden-terms.py          # Write updated file
     python tools/dev/sync-forbidden-terms.py --check  # Fail if drifted
 """
-
-from __future__ import annotations
 
 import argparse
 import json
@@ -41,9 +41,10 @@ PY_HEADER = '''# Licensed to the Apache Software Foundation (ASF) under one
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
-"""Terms never published before disclosure, matched case-insensitively.
+"""Terms never published before disclosure, matched case-insensitively, and the
+framework names a text aimed at the framework repository may carry.
 
-Generated from tools/vcs/src/magpie_vcs/publication.py:DEFAULT_TERMS by
+Generated from tools/vcs/src/magpie_vcs/publication.py by
 tools/dev/sync-forbidden-terms.py. Do not edit.
 """
 
@@ -54,7 +55,12 @@ if str(VCS_SRC) not in sys.path:
     sys.path.insert(0, str(VCS_SRC))
 
 try:
-    from magpie_vcs.publication import DEFAULT_TERMS
+    from magpie_vcs.publication import (
+        ALWAYS_SCANNED_TERMS,
+        DEFAULT_TERMS,
+        FRAMEWORK_IDENTIFIERS,
+        FRAMEWORK_REPO,
+    )
 except ImportError as err:
     sys.stderr.write(f"sync-forbidden-terms: failed to import magpie_vcs: {err}\n")
     sys.exit(1)
@@ -78,7 +84,7 @@ TS_HEADER = """// SPDX-License-Identifier: Apache-2.0
 // specific language governing permissions and limitations
 // under the License.
 
-// Generated from tools/vcs/src/magpie_vcs/publication.py:DEFAULT_TERMS. Do not edit.
+// Generated from tools/vcs/src/magpie_vcs/publication.py by tools/dev/sync-forbidden-terms.py. Do not edit.
 
 export interface CanonicalForbiddenTerm {
   name: string;
@@ -104,6 +110,33 @@ def generate_terms_data() -> list[dict[str, str]]:
     return terms
 
 
+TS_FRAMEWORK = """
+/** The framework's own repository: the only target where `FRAMEWORK_IDENTIFIERS` are ignored. */
+export const FRAMEWORK_REPO = {repo};
+
+/** Exact framework names cut out of a text aimed at `FRAMEWORK_REPO` before the scan. */
+export const FRAMEWORK_IDENTIFIERS: ReadonlyArray<string> = [
+{identifiers}
+];
+
+/** Terms scanned on the text as written, framework names included, on every repository. */
+export const ALWAYS_SCANNED_TERMS: ReadonlyArray<string> = [{always}];
+"""
+
+PY_FRAMEWORK = """
+#: The framework's own repository: the only target where the names below are ignored.
+FRAMEWORK_REPO = {repo}
+
+#: Exact framework names cut out of a text aimed at FRAMEWORK_REPO before the scan.
+FRAMEWORK_IDENTIFIERS: tuple[str, ...] = (
+{identifiers}
+)
+
+#: Terms scanned on the text as written, framework names included, on every repository.
+ALWAYS_SCANNED_TERMS: tuple[str, ...] = ({always})
+"""
+
+
 def generate_ts_content(terms: list[dict[str, str]]) -> str:
     lines = [TS_HEADER]
     for term in terms:
@@ -111,7 +144,14 @@ def generate_ts_content(terms: list[dict[str, str]]) -> str:
         pat_esc = json.dumps(term["pattern"])
         flags_esc = json.dumps(term["flags"])
         lines.append(f"  {{ name: {name_esc}, pattern: {pat_esc}, flags: {flags_esc} }},")
-    lines.append("];\n")
+    lines.append("];")
+    lines.append(
+        TS_FRAMEWORK.format(
+            repo=json.dumps(FRAMEWORK_REPO),
+            identifiers="\n".join(f"  {json.dumps(name)}," for name in FRAMEWORK_IDENTIFIERS),
+            always=", ".join(json.dumps(label) for label in ALWAYS_SCANNED_TERMS),
+        )
+    )
     return "\n".join(lines)
 
 
@@ -122,7 +162,15 @@ def generate_py_content(terms: list[dict[str, str]]) -> str:
         if '"' in term["pattern"] or term["pattern"].endswith("\\"):
             raise ValueError(f"pattern {term['name']!r} cannot be written as a raw string")
         lines.append(f'    ({json.dumps(term["name"])}, r"{term["pattern"]}"),')
-    lines.append(")\n")
+    lines.append(")")
+    lines.append(
+        PY_FRAMEWORK.format(
+            repo=json.dumps(FRAMEWORK_REPO),
+            identifiers="\n".join(f"    {json.dumps(name)}," for name in FRAMEWORK_IDENTIFIERS),
+            always=", ".join(json.dumps(label) for label in ALWAYS_SCANNED_TERMS)
+            + ("," if len(ALWAYS_SCANNED_TERMS) == 1 else ""),
+        )
+    )
     return "\n".join(lines)
 
 

@@ -11,13 +11,12 @@ description: |
   Open one or more `<tracker>` tracking issues from a markdown
   file containing a batch of security findings. Each finding
   becomes one tracker landing in the `Needs triage` board
-  column. The file itself is the full report — there is no
-  inbound reporter to reply to and no PR to inspect.
+  column.
 when_to_use: |
   Invoke when a security team member says "import findings
   from <path>", "import this scan output", "load these issues
   from a markdown file", or hands the agent a `.md` file with
-  one or more issue blocks separated by `---`. Typical sources:
+  one or more issue blocks separated by horizontal rules. Typical sources:
   AI security review output, third-party SAST report exported
   as markdown, or a security consultant's findings document.
   Skip when a single inbound report belongs on the Gmail path
@@ -27,7 +26,7 @@ argument-hint: "[path-to-markdown-file]"
 capability: capability:intake
 surface_hash: sha256:b741b2de80b78093
 license: Apache-2.0
-measured_tokens: 6387
+measured_tokens: 6270
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -46,8 +45,7 @@ measured_tokens: 6387
 ## Pre-flight — is this project set up?
 
 Do this **first, before anything else in this skill**, and do it silently.
-One command answers it and carries its own rules; there is nothing else to
-read.
+One command answers it and carries its own rules.
 
 Run the checker with this skill's own frontmatter `name:` and
 `surface_hash:`, one `--requires` for each `requires_config:` entry, and the
@@ -56,9 +54,9 @@ it, e.g. Claude Code's "Base directory for this skill"; leave the variable
 out when you do not know it):
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's directory>" \
-  python3 -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
+  magpie-python -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
 ```
 
 `MAGPIE_SKILL_DIR` tells the checker which Magpie version this session runs:
@@ -70,7 +68,8 @@ The path finds the checker `/magpie-setup:setup config` installed under your
 per-user `~/.cache/apache-magpie/preflight/`: this project's own copy in
 `projects/<key>/` when there is one installed for this very tree (its
 `root-id` matches), else the shared copy. Pre-flight imports
-the checker only from outside the opened project: `python3 -I` picks the
+the checker only from outside the opened project: `magpie-python` never runs
+the project's own Python, `-I` picks the
 directory with the standard library alone, `-P` keeps the working tree off
 the import path, and no directory inside the project is on it — not even its
 `.git/` or `.svn/`, which a checkout or a tarball can carry as plain files.
@@ -82,8 +81,11 @@ Never add one.
   `rules` carries that section's text. Follow it. The `facts` are the
   inputs; what to propose, and what may not be done, are in the rules
   rather than here. **Act on a finding only through its rules.**
-- **The command did not run at all** — no such module, a non-zero exit, no
-  `python3` 3.11 or later — → never read that as a pass, and do not re-derive the check
+- **`magpie-python` not found, or a `magpie-python:` message** → propose
+  `/magpie-setup:upgrade` for the install commands (in that skill, go on),
+  then carry on without the checker.
+- **The command did not run at all** — no such module, a non-zero exit — →
+  never read that as a pass, and do not re-derive the check
   by hand: it lives in code so that there is one version of it. If the
   project has **no** `.apache-magpie.lock`, `.apache-magpie-overrides/`,
   or personal layer (any of the directories below),
@@ -212,8 +214,7 @@ Before running, the skill needs:
   `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import-from-md X`.
   It prints JSON and runs nothing; finding-derived text reaches it only in the findings file itself or in files written with the Write tool.
 
-No Gmail, no PonyMail, no `<upstream>` access. There is no inbound
-thread to read and no reporter to draft a reply to.
+No Gmail, no PonyMail, no `<upstream>` access: there is no inbound thread and no reporter.
 `<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.
 
 ---
@@ -278,9 +279,6 @@ gaps the allowlist leaves only reduce search precision, never correctness.
 Hits with high title overlap, or whose body mentions the same `## Location` URL, are possible duplicates:
 pass them as the finding's `duplicates` to Step 4 — they do not auto-skip; the user decides during Step 4.
 
-The duplicate guard is a soft signal, not a hard gate:
-AI scans often re-discover tracked findings, and the flag lets the user `skip N` them.
-
 ---
 
 ## Step 3 — Build proposed tracker contents (per finding)
@@ -297,19 +295,14 @@ title normalisation runs later, in `security-cve-allocate`.
 Write `basename`, `k`, `n`, `upstream`, `security_list`, `finding` (the parsed record), `body_fields` (`tracker.body_fields` from [`<project-config>/project.md`](../../../../<project-config>/project.md#issue-template-fields)), `callout` and any `reporter_credit`
 to `<scratch>/import-md-<basename>-<index>-body.json` and run `<sm> render-body --input <that file>`.
 It maps the sections to the template fields ([the mapping](outcomes/body-fields.md); the rendered shape is [`tracker-body-template.md`](tracker-body-template.md)), each section safe markdown (headings raised to `####`, HTML and images defused, references and mentions as inline code; `description_format: inert` keeps a plain-text fenced block), and appends the *"Recommended fix (per the source markdown)"* `<details>` block.
-*Reporter credited as* stays `_No response_` unless you pass one: when the finding has a `credited_handle`, apply the [bot/AI credit policy](../../../../tools/cve-tool-vulnogram/bot-credits-policy.md)
-and, when it fires, pass the handle and surface *"credited as tool: `<handle>` (matches bot policy — `<rule>`)"*; `reporter_credit_is_bot` confirms the match.
+*Reporter credited as* stays `_No response_` unless you pass one: when the finding has a `credited_handle`, follow [`credited-handle.md`](credited-handle.md).
 Exit `2` (a section whose fences do not pair) stops that finding: show the user. `fields_ok` must be true.
 
 ### 3c — Labels
 
 Apply at creation (the concrete label names come from `tracker.labels` in `<project-config>/project.md` — `needs_triage` and `security_marker`; literals below are the framework defaults):
 
-- **`needs triage`** — every finding from this skill enters the
-  standard validity-assessment flow.
-- **`security issue`** — required for the `<tracker>` *Auto-add to
-  project* workflow filter (`is:issue label:"security issue"`);
-  without it the issue will not appear on the board.
+`needs triage`, and `security issue`, without which the `<tracker>` *Auto-add to project* filter (`is:issue label:"security issue"`) leaves the issue off the board.
 
 Do **not** apply a scope label; it is assigned at Step 5 of the handling process, after the validity assessment.
 The vocabulary lives in
@@ -383,8 +376,7 @@ On exit `5` (a label the policy does not list), follow [unlisted-value-ask.md](u
 
 Capture `number`, `node_id`, and `url` from the JSON response.
 
-If creation fails, record the failure for this finding as
-required by the existing Step 5 workflow. Never retry using
+If creation fails, record it for this finding (5f). Never retry using
 raw GitHub commands.
 
 For non-GitHub trackers, preserve the existing `issue-create`

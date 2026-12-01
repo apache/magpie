@@ -15,7 +15,7 @@ description: |
   `<runtime>`, and compose a `verdict.json` describing the
   observed behaviour vs the expected failure. Read-only on the
   tracker — produces evidence, never posts. Invoked by
-  `issue-triage` and `issue-reassess`; can also be run standalone.
+  `issue-triage` and `issue-reassess`.
 when_to_use: |
   Invoke when the user names a single issue and says "reproduce
   this", "check whether this still fails on master", "run the
@@ -27,7 +27,7 @@ when_to_use: |
 capability: capability:reassess
 surface_hash: sha256:85440f7009f84de6
 license: Apache-2.0
-measured_tokens: 6215
+measured_tokens: 5840
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -50,8 +50,7 @@ measured_tokens: 6215
 ## Pre-flight — is this project set up?
 
 Do this **first, before anything else in this skill**, and do it silently.
-One command answers it and carries its own rules; there is nothing else to
-read.
+One command answers it and carries its own rules.
 
 Run the checker with this skill's own frontmatter `name:` and
 `surface_hash:`, one `--requires` for each `requires_config:` entry, and the
@@ -60,9 +59,9 @@ it, e.g. Claude Code's "Base directory for this skill"; leave the variable
 out when you do not know it):
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's directory>" \
-  python3 -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
+  magpie-python -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
 ```
 
 `MAGPIE_SKILL_DIR` tells the checker which Magpie version this session runs:
@@ -74,7 +73,8 @@ The path finds the checker `/magpie-setup:setup config` installed under your
 per-user `~/.cache/apache-magpie/preflight/`: this project's own copy in
 `projects/<key>/` when there is one installed for this very tree (its
 `root-id` matches), else the shared copy. Pre-flight imports
-the checker only from outside the opened project: `python3 -I` picks the
+the checker only from outside the opened project: `magpie-python` never runs
+the project's own Python, `-I` picks the
 directory with the standard library alone, `-P` keeps the working tree off
 the import path, and no directory inside the project is on it — not even its
 `.git/` or `.svn/`, which a checkout or a tarball can carry as plain files.
@@ -86,8 +86,11 @@ Never add one.
   `rules` carries that section's text. Follow it. The `facts` are the
   inputs; what to propose, and what may not be done, are in the rules
   rather than here. **Act on a finding only through its rules.**
-- **The command did not run at all** — no such module, a non-zero exit, no
-  `python3` 3.11 or later — → never read that as a pass, and do not re-derive the check
+- **`magpie-python` not found, or a `magpie-python:` message** → propose
+  `/magpie-setup:upgrade` for the install commands (in that skill, go on),
+  then carry on without the checker.
+- **The command did not run at all** — no such module, a non-zero exit — →
+  never read that as a pass, and do not re-derive the check
   by hand: it lives in code so that there is one version of it. If the
   project has **no** `.apache-magpie.lock`, `.apache-magpie-overrides/`,
   or personal layer (any of the directories below),
@@ -489,18 +492,12 @@ Clean the scratch directory's session-only files; reset any
 
 ## Failure modes
 
-| Symptom | Likely cause | Remediation |
-|---|---|---|
-| Tracker fetch returns 404 | Issue key typo or tracker access broken | Surface the key; stop |
-| Runtime not on PATH | Build prerequisite not run, or `runtime-invocation.md` recipe misconfigured | Stop, point at `<project-config>/runtime-invocation.md` |
-| Reproducer's import fails because of API evolution | Class moved or removed since the issue was filed | Apply API-evolution adaptation per [`extraction.md` → *"API-evolution adaptation"*](extraction.md#api-evolution-adaptation); do not classify as `still-fails-different` |
-| Run times out repeatedly at the default | Reporter notes long-running behaviour | Bump `--timeout`; record the bump in evidence |
-| `passes` verdict but stderr contains resolution errors | Dependency-resolving runtime swallowed the error; body never ran | Re-classify as `cannot-run-dependency`; check the protocol in [`runtime-recipes.md` → *"Network and dependency handling"*](runtime-recipes.md#network-and-dependency-handling) |
-| Verification regex matches a near-prefix (e.g. `xs` matching `xsi`) | Substring-match trap | Use anchored regex or parsed-tree inspection per [`verification.md` → *"Substring-match pitfalls"*](verification.md#substring-match-pitfalls) |
-| Working tree dirty after the run | The adaptation wrote a file under the source tree and Step 11 didn't reset | Add the path to the reset list in [`runtime-recipes.md` → *"Working-tree hygiene"*](runtime-recipes.md#working-tree-hygiene) |
-| Probe surfaces a new bug in a sibling type | Cross-family probe signal beyond the original report | Record in `verdict.json.cross_type_probe.findings`; flag new-issue candidate to the user per [`probe-templates.md` → *"New-bug-in-sibling-type"*](probe-templates.md#new-bug-in-sibling-type) |
-| `setup-isolated-setup-verify` reports ✗ / ⚠ on sandbox or clean-env | Secure agent setup not installed or drifted | Stop; run [`setup-isolated-setup-install`](../../../magpie-setup/skills/isolated-setup-install/SKILL.md) or `setup-isolated-setup-update`; never run the reproducer outside isolation |
-| Operator declines the Step 5.5 confirmation | Adapted code looks unsafe, or unattended bulk run with no named-set approval | Classify `cannot-run-environment`; note consent withheld; do not invoke `<runtime>` |
+When a run hits trouble, read [`failure-modes.md`](failure-modes.md) for the cause and remediation:
+the tracker fetch 404s, the runtime is not on `PATH`, an import fails on API evolution,
+runs keep timing out, a `passes` verdict has resolution errors in stderr,
+a verification regex matches a near-prefix, the working tree is dirty after the run,
+a probe surfaces a bug in a sibling type, `setup-isolated-setup-verify` reports ✗ / ⚠,
+or the operator declines the Step 5.5 confirmation.
 
 ---
 

@@ -48,8 +48,6 @@ CVE-tool URL (a reporter cannot open it), a `<tracker>` reference, a bare
 `private_list`, it also flags the private list in To or Cc.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 

@@ -1,0 +1,1 @@
+{"mode": "init", "phases": ["adopt", "families", "instructions", "harness", "docs"], "quality_passes": [], "adopt_handoff": "setup adopt", "injection_flagged": false}

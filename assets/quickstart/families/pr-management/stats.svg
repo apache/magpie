@@ -23,28 +23,30 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 834 534"
-     width="834" height="534" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 877 560"
+     width="877" height="560" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: stats">
   <title>stats</title>
-  <rect width="834" height="534" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="834" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="834" height="10" fill="#2b2e31"/>
+  <rect width="877" height="560" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="877" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="877" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-pr-management:stats</text>
-    <text x="28" y="136" fill="#c5c8c6">  Open PR backlog</text>
-    <text x="28" y="188" fill="#c5c8c6">  Health        FAIR - the queue is growing slowly</text>
-    <text x="28" y="240" fill="#c5c8c6">  This week     opened 19   closed 14   net +5</text>
-    <text x="28" y="266" fill="#c5c8c6">  Last week     opened 15   closed 21   net -6</text>
-    <text x="28" y="318" fill="#c5c8c6">  Where the pressure is</text>
-    <text x="28" y="344" fill="#c5c8c6">    scheduler     11 open, oldest 62 days</text>
-    <text x="28" y="370" fill="#c5c8c6">    providers      9 open, oldest 21 days</text>
-    <text x="28" y="396" fill="#c5c8c6">    docs           4 open, oldest  6 days</text>
-    <text x="28" y="448" fill="#c5c8c6">  Triage funnel   12 untriaged -&gt; 17 ready for review -&gt; 9 in review</text>
-    <text x="28" y="500" fill="#c5c8c6">  Start with the scheduler queue: it is both the largest and the oldest.</text>
+    <text x="28" y="136" fill="#c5c8c6">  Built the open-PR dashboard</text>
+    <text x="28" y="162" fill="#c5c8c6">  Summary: 38 open · 24 triaged (69%) · 9 responded · 11 ready for review</text>
+    <text x="28" y="214" fill="#d8a657">  ⚠ Needs attention</text>
+    <text x="28" y="266" fill="#d8a657">  WHAT NEEDS ATTENTION</text>
+    <text x="28" y="292" fill="#c5c8c6">    Area "scheduler" has the most untriaged contributor PRs</text>
+    <text x="28" y="318" fill="#c5c8c6">      /magpie-pr-management:pr-triage label:area:scheduler</text>
+    <text x="28" y="344" fill="#c5c8c6">    Close the stale-triaged drafts (7 days, no response)</text>
+    <text x="28" y="370" fill="#c5c8c6">      /magpie-pr-management:pr-triage stale</text>
+    <text x="28" y="396" fill="#c5c8c6">    Ready-for-review queue in "providers" grew this week</text>
+    <text x="28" y="422" fill="#c5c8c6">      /magpie-pr-management:code-review label:area:providers</text>
+    <text x="28" y="474" fill="#c5c8c6">  Publish the dashboard to a secret gist on your account? [y/N]</text>
+    <text x="28" y="526" fill="#c5c8c6">  Read-only: the commands are suggestions to paste, never run for you.</text>
   </g>
 </svg>

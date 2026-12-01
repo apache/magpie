@@ -263,7 +263,7 @@ organization profile — you author one, and you have two supported paths:
   Apache-2.0 like the rest of the framework
   ([`PRINCIPLES.md` §18](../PRINCIPLES.md#18-contributions-land-under-apache-license-20)),
   so every other adopter on that backend reuses your work. The
-  [`write-skill`](../skills/write-skill/SKILL.md) flow and
+  [`write-skill`](../plugins/magpie-utilities/skills/write-skill/SKILL.md) flow and
   [`CONTRIBUTING.md`](../CONTRIBUTING.md) walk you through the conventions
   (a `**Capability:**` line, a `## Prerequisites` section, an eval); the
   step-by-step how-to is [`docs/adapters/authoring.md`](adapters/authoring.md).
@@ -499,7 +499,7 @@ implementations, and to make filling a gap an easy contribution.
   documented contract. A contributor who wants their backend supported
   implements **one adapter** against that contract — they never touch
   the workflows.
-- The [`write-skill`](../skills/write-skill/SKILL.md) meta-skill and
+- The [`write-skill`](../plugins/magpie-utilities/skills/write-skill/SKILL.md) meta-skill and
   the contributor guidelines walk a newcomer through authoring a new
   tool or skill against the contracts.
 - The built-in [eval harness](../tools/skill-evals/) lets a contributor
@@ -607,15 +607,15 @@ generated block below.
 | `contract:hook-manager` | ❌ | vendor-backed | — | no backend implemented yet |
 | `contract:sbom-pipeline` | ❌ | vendor-backed | — | no backend implemented yet |
 
-**Per-skill assessment: 86/86 skills carry no vendor lock-in.** A skill is *capability-pure* when it names no backend at all, *portable* when every backend it names has an alternative (its contract is green), and *vendor-coupled* only when it reaches for a backend that is the sole implementation of a capability.
+**Per-skill assessment: 87/87 skills carry no vendor lock-in.** A skill is *capability-pure* when it names no backend at all, *portable* when every backend it names has an alternative (its contract is green), and *vendor-coupled* only when it reaches for a backend that is the sole implementation of a capability.
 
 | Skill neutrality | Count |
 |---|---|
-| capability-pure (names no backend) | 32 |
-| portable (named backends are swappable) | 54 |
+| capability-pure (names no backend) | 31 |
+| portable (named backends are swappable) | 56 |
 | vendor-coupled (sole-backend dependency) | 0 |
 
-Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 70.
+Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 71.
 
 **LLM / agent-integration neutrality**
 

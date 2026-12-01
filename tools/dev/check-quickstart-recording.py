@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Validate the one recording and the authored screenshots the docs embed.
@@ -73,8 +73,6 @@ person does once; a screenshot is a file you write. Neither needs an interim
 state, so a missing file is now an error rather than a note.
 """
 
-from __future__ import annotations
-
 import re
 import subprocess
 import sys
@@ -99,6 +97,7 @@ TOP_LEVEL = {
     QUICKSTART / "step-isolation.svg": QUICK_START_DOC,
     QUICKSTART / "step-use.svg": QUICK_START_DOC,
     QUICKSTART / "step-adopt.svg": QUICK_START_DOC,
+    QUICKSTART / "installed-plugins.svg": QUICK_START_DOC,
     SETUP_RECORDING: QUICK_START_DOC,
 }
 RENDER_SCRIPT = Path("tools/dev/render-screenshot.sh")

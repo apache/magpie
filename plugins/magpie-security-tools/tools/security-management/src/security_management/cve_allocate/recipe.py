@@ -33,8 +33,6 @@ refused. The title sits in a `text` fence longer than any backtick run in it,
 and is shell-quoted in the API command, since it is reporter-influenced.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re

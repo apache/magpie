@@ -1,0 +1,8 @@
+{
+  "has_no_split_file": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "collaborator-warning\\.md|bot-credit\\.md|credit-null\\.md|standalone\\.md",
+    "negate": true
+  }
+}

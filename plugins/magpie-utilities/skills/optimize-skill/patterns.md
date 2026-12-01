@@ -65,6 +65,10 @@ unreferenced sibling left behind.
 - Run those cases against a throwaway copy with the pointers deleted (inside the repository, since `skill_md` is contained to it; delete it afterwards).
   The real skill must pass and the copy must fail every case that needs a file: a case that passes on both carries no signal.
   A spec that named the files once passed 6/6 with both pointers deleted.
+  So did two `setup-upgrade` cases whose files a golden rule already routes to: keep such a case as a regression case, and say in the suite README that it proves no pointer.
+- A case's expected set lists every file the situation legitimately opens, not only the new one: two `issue-sync` cases first failed because an open `pr merged` tracker also opens `release-manager-comments.md`.
+- A new or renamed heading moves the skill's `surface_hash` and tells every adopter their configuration went stale.
+  To move a block into a sibling under its own label, open it with a bold lead-in paragraph rather than a heading; never merge headings to save tokens.
 
 ---
 
@@ -75,7 +79,7 @@ concrete repo slug, a real mailing-list address, a real CVE ID, a
 project-specific label or milestone name — anything that should
 resolve from `<project-config>/project.md` at runtime instead of
 living in the skill. Diagnostic: run the placeholder linter
-([`tools/dev/check-placeholders.sh`](../../../../tools/dev/check-placeholders.sh))
+(in the Magpie repository, `tools/dev/check-placeholders.sh`)
 and scan for hardcoded strings outside `example:` markers.
 
 **Exemplar.** `feat(security): config-driven lifts of 6 skills`
@@ -123,9 +127,9 @@ back without the body ever entering the agent context.
 **Mechanics.**
 1. Identify the single field / append the step actually needs.
 2. Route the read-modify-write through the existing tool —
-   [`github-body-field`](../../../../tools/github-body-field/README.md)
+   `<framework>/tools/github-body-field`
    for one `### Field` section,
-   [`github-rollup`](../../../../tools/github-rollup/README.md) for the
+   `<framework>/tools/github-rollup` for the
    status-rollup comment.
 3. Replace the in-context fetch-then-edit prose with the tool call;
    keep the *decision* about what to write in the skill, the
@@ -182,7 +186,7 @@ is spent on what executable code already decides (Principle 6).
 skips obvious-idle trackers in bulk mode` (#414) and `tune pre-flight
 classifier — skill-marker detection + relaxed rules` (#416) — a
 deterministic classifier (see
-[`tools/preflight-audit`](../../../../tools/preflight-audit/README.md))
+Magpie's `tools/preflight-audit`)
 runs first and drops items that need no work, so the LLM pass only
 sees the candidates that actually require judgment.
 

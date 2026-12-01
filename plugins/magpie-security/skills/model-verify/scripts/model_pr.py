@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -43,8 +43,6 @@ and clicks Submit themselves. ``--submit`` creates it non-interactively and
 pushing, or opening anything.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import os
@@ -53,6 +51,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -294,12 +293,12 @@ def _run(cmd: list[str], cwd: str | None = None, capture: bool = False) -> str:
 def _remove_tree(path: Path) -> None:
     """Remove a directory tree or file, clearing read-only attributes on Windows."""
 
-    def _on_error(func: object, p: str, _: object) -> None:
+    def _on_error(func: Callable[[str], object], p: str, _: object) -> None:
         with contextlib.suppress(OSError):
             if not os.path.islink(p):
                 st = os.stat(p)
                 os.chmod(p, st.st_mode | stat.S_IWRITE)
-        func(p)  # type: ignore[operator]
+        func(p)
 
     if path.is_symlink():
         path.unlink()
@@ -308,10 +307,7 @@ def _remove_tree(path: Path) -> None:
             os.chmod(path, path.stat().st_mode | stat.S_IWRITE)
         path.unlink()
     elif path.is_dir():
-        if sys.version_info >= (3, 12):
-            shutil.rmtree(path, onexc=lambda func, p, exc: _on_error(func, p, exc))
-        else:
-            shutil.rmtree(path, onerror=_on_error)
+        shutil.rmtree(path, onexc=lambda func, p, exc: _on_error(func, p, exc))
 
 
 def _validate_model_name_lexical(model_name: str) -> Path:
@@ -343,6 +339,55 @@ def _read_or_none(path: Path) -> str | None:
     return path.read_text(encoding="utf-8") if path.exists() else None
 
 
+def _in_git_dir(root: Path, target: Path) -> bool:
+    """Whether ``target`` (resolved, inside ``root``) lies in the clone's ``.git``.
+
+    ``resolve()`` keeps the spelling the link used, so on a case-insensitive
+    filesystem ``.GIT/config`` names the real ``.git/config``. Names are compared
+    case-folded, and each ancestor is also matched by file identity against
+    ``root / ".git"``, which catches any other alias of that directory.
+    """
+    rel = target.relative_to(root)
+    if any(part.casefold() == ".git" for part in rel.parts):
+        return True
+    git_dir = root / ".git"
+    if not git_dir.exists():
+        return False
+    return any(
+        parent.exists() and os.path.samefile(parent, git_dir)
+        for parent in target.parents
+        if parent.is_relative_to(root)
+    )
+
+
+def _clone_doc(clone: Path, name: str) -> tuple[Path, str]:
+    """Resolve ``clone / name`` to the file to read and rewrite, and its repo path.
+
+    The clone is someone else's repository, so its ``SECURITY.md`` or
+    ``AGENTS.md`` may be a symlink. One that stays inside the clone (a top-level
+    link to ``.github/SECURITY.md``, say) is followed: the section goes into the
+    real file, and that file's path is the one staged. One that leaves the clone,
+    or points into its ``.git`` directory, is refused, as is anything but a regular file; writing through either would
+    change a file outside the pull request. A missing file is fine: it is created.
+    """
+    path = clone / name
+    if path.is_symlink():
+        root = clone.resolve()
+        target = path.resolve()
+        if not target.is_relative_to(root) or _in_git_dir(root, target):
+            raise SystemExit(
+                f"{name} in the clone links outside the repository or into .git; add the section by hand instead."
+            )
+        if not target.is_file():
+            raise SystemExit(
+                f"{name} in the clone links to something that is not a regular file; add the section by hand instead."
+            )
+        return target, target.relative_to(root).as_posix()
+    if path.exists() and not path.is_file():
+        raise SystemExit(f"{name} in the clone is not a regular file; add the section by hand instead.")
+    return path, name
+
+
 def cmd_open(args: argparse.Namespace) -> int:
     if "/" not in args.repo:
         raise SystemExit(f"--repo must be <owner>/<name>, got {args.repo!r}")
@@ -362,7 +407,7 @@ def cmd_open(args: argparse.Namespace) -> int:
     elif args.dry_run:
         try:
             fork_owner = _run(["gh", "api", "user", "--jq", ".login"], capture=True)
-        except (SystemExit, FileNotFoundError):
+        except SystemExit, FileNotFoundError:
             fork_owner = "<fork-owner>"
     else:
         fork_owner = _run(["gh", "api", "user", "--jq", ".login"], capture=True)
@@ -391,6 +436,9 @@ def cmd_open(args: argparse.Namespace) -> int:
         _run(clone_cmd(repo_url, args.base, str(clone)), capture=True)
         base = args.base or _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=str(clone), capture=True)
         _run(["git", "checkout", "-q", "-b", branch], cwd=str(clone))
+        # Check both docs before any write, so a refusal leaves the clone untouched.
+        security_md, security_rel = _clone_doc(clone, "SECURITY.md")
+        agents_md, agents_rel = _clone_doc(clone, "AGENTS.md")
 
         if args.model and model_path is not None:
             _assert_path_within_clone(clone, model_path, args.model_name)
@@ -400,16 +448,16 @@ def cmd_open(args: argparse.Namespace) -> int:
             target_model = clone / model_path
             target_model.parent.mkdir(parents=True, exist_ok=True)
             target_model.write_text(model_text, encoding="utf-8")
-            files = [model_path.as_posix(), "SECURITY.md", "AGENTS.md"]
+            files = [model_path.as_posix(), security_rel, agents_rel]
         else:
-            files = ["SECURITY.md", "AGENTS.md"]
+            files = [security_rel, agents_rel]
         model_ref = model_reference(
             model_path.as_posix() if args.model and model_path else None, args.pointer
         )
 
-        (clone / "SECURITY.md").write_text(
+        security_md.write_text(
             build_security_md(
-                _read_or_none(clone / "SECURITY.md"),
+                _read_or_none(security_md),
                 args.repo,
                 model_ref,
                 report_to=args.report_to,
@@ -418,9 +466,9 @@ def cmd_open(args: argparse.Namespace) -> int:
             ),
             encoding="utf-8",
         )
-        (clone / "AGENTS.md").write_text(
+        agents_md.write_text(
             build_agents_md(
-                _read_or_none(clone / "AGENTS.md"),
+                _read_or_none(agents_md),
                 name,
                 args.agents_note,
                 license_header=args.license_header,
@@ -428,7 +476,7 @@ def cmd_open(args: argparse.Namespace) -> int:
             encoding="utf-8",
         )
 
-        _run(["git", "add", *files], cwd=str(clone))
+        _run(["git", "add", "--", *files], cwd=str(clone))
         _run(["git", "--no-pager", "diff", "--cached"], cwd=str(clone))
         if args.dry_run:
             print(f"\n[dry-run] would commit + push {branch} to {fork_owner} and open a PR on {args.repo}")

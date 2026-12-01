@@ -23,25 +23,29 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 430"
-     width="780" height="430" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 508"
+     width="856" height="508" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: reproducer">
   <title>reproducer</title>
-  <rect width="780" height="430" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="780" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="780" height="10" fill="#2b2e31"/>
+  <rect width="856" height="508" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="856" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="856" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
     <text x="28" y="84" fill="#8abeb7">&gt; /magpie-issue:reproducer 3312</text>
-    <text x="28" y="136" fill="#c5c8c6">  Extracting a runnable case from the report</text>
-    <text x="28" y="188" fill="#c5c8c6">  Found      config snippet, stack trace, version pin</text>
-    <text x="28" y="214" fill="#c5c8c6">  Missing    the platform - assuming linux from the traceback paths</text>
-    <text x="28" y="266" fill="#c5c8c6">  Wrote a probe: 11 lines, stdlib only, no network</text>
-    <text x="28" y="318" fill="#7f9f7f">  ✓ reproduced - the same KeyError on line 88</text>
-    <text x="28" y="370" fill="#c5c8c6">  The report is actionable. The probe is attached to the issue as a</text>
-    <text x="28" y="396" fill="#c5c8c6">  comment for you to review before anything is posted.</text>
+    <text x="28" y="136" fill="#7f9f7f">  ✓ credential-isolation setup verified</text>
+    <text x="28" y="162" fill="#c5c8c6">  Found     2 code blocks (description, comment 2)</text>
+    <text x="28" y="188" fill="#c5c8c6">  Picked    the complete script in comment 2, run as the reporter wrote it</text>
+    <text x="28" y="240" fill="#d8a657">  ⚠ About to run code from @sam-r on this machine</text>
+    <text x="28" y="266" fill="#c5c8c6">    command   python repro.py   (60s timeout, scratch directory only)</text>
+    <text x="28" y="292" fill="#c5c8c6">    touches   no env vars, no network, no files outside scratch</text>
+    <text x="28" y="318" fill="#c5c8c6">  Run it? [y/N]  y</text>
+    <text x="28" y="370" fill="#c5c8c6">  still-fails-same   KeyError: 'retry', the error the report describes</text>
+    <text x="28" y="396" fill="#c5c8c6">  nature             bug-as-advertised, seen on linux only</text>
+    <text x="28" y="448" fill="#c5c8c6">  The evidence and verdict.json are in the scratch directory.</text>
+    <text x="28" y="474" fill="#c5c8c6">  The issue was not touched: this skill never writes to the tracker.</text>
   </g>
 </svg>

@@ -25,7 +25,7 @@
 
 **Source page:** [What agents are](../what-agents-are.md)
 **Estimated time:** 30 minutes (15 min reading + 15 min exercises and self-check)
-**Lesson in sequence:** 1 of 11
+**Lesson in sequence:** 1 of 12
 
 ---
 

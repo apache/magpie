@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 """Generate the animated SVGs of Magpie's wizards: setup, and config per family.
@@ -45,11 +45,9 @@ only.
 
 Run from the repo root:
 
-    python3 tools/dev/render-wizard.py           # write them
-    python3 tools/dev/render-wizard.py --check   # fail on drift
+    magpie-python tools/dev/render-wizard.py           # write them
+    magpie-python tools/dev/render-wizard.py --check   # fail on drift
 """
-
-from __future__ import annotations
 
 import argparse
 import importlib.util
@@ -233,9 +231,10 @@ def hero_script() -> list[tuple[str, str]]:
         (CMD, "> /plugin install magpie-vetted-ops@apache-magpie"),
         (CMD, "> /plugin install magpie-agent-guard@apache-magpie"),
         (CMD, "> /plugin install magpie-utilities@apache-magpie"),
+        (CMD, "> /plugin install magpie-security-tools@apache-magpie"),
         (CMD, "> /plugin install magpie-pr-management@apache-magpie"),
         (FG, ""),
-        (OK, "  ✓ baseline + one family - nothing written to the repository"),
+        (OK, "  ✓ baseline, tools + one family - nothing written to the repository"),
         (FG, ""),
         (CMD, "> /magpie-pr-management:pr-triage"),
         (FG, ""),
@@ -260,13 +259,13 @@ def demo_script() -> list[tuple[str, str]]:
     """
     return [
         (CMD, "> /plugin marketplace add apache/magpie"),
-        (OK, "  ✓ apache-magpie added - 12 plugins"),
+        (OK, "  ✓ apache-magpie added"),
         (FG, ""),
         (CMD, "> /magpie-setup:setup"),
         (OK, "  ✓ detected example-org/example-app - configuration written"),
         (FG, ""),
         (CMD, "> /magpie-setup:isolated-setup-install"),
-        (OK, "  ✓ sandbox, clean env, guard hook - 3 settings changes, 1 sudo"),
+        (OK, "  ✓ sandbox, clean env, guard hook - every change approved first"),
         (FG, ""),
         (CMD, "> /magpie-setup:privacy-llm"),
         (OK, "  ✓ gate passed - third-party names redacted: N-a3f9d2, E-7c1b04"),
@@ -317,11 +316,15 @@ def step_install_script() -> list[tuple[str, str]]:
         (CMD, "> /plugin install magpie-utilities@apache-magpie"),
         (OK, "  ✓ magpie-utilities      list-skills, and the small tools"),
         (FG, ""),
+        (CMD, "> /plugin install magpie-security-tools@apache-magpie"),
+        (OK, "  ✓ magpie-security-tools the framework tools the skills run"),
+        (FG, ""),
         (CMD, "> /plugin install magpie-pr-management@apache-magpie"),
         (OK, "  ✓ magpie-pr-management  the family you picked"),
         (FG, ""),
         (MUTED, "  The first four are the baseline - the same set a project"),
-        (MUTED, "  commits when it adopts. Nothing was written to this"),
+        (MUTED, "  commits when it adopts; the tools plugin goes with every"),
+        (MUTED, "  marketplace install. Nothing was written to this"),
         (MUTED, "  repository, and your teammates are unaffected."),
     ]
 
@@ -337,18 +340,20 @@ def step_isolation_script() -> list[tuple[str, str]]:
         (CMD, "> /magpie-setup:isolated-setup-install"),
         (FG, ""),
         (FG, "  Proposed - nothing applied yet:"),
-        (FG, "    1  .claude/settings.json   sandbox on, credential denies"),
-        (FG, "    2  ~/.claude/scripts/      hooks and the status line"),
-        (FG, "    3  ~/.zshrc                source agent-iso.sh"),
+        (FG, "    1  .claude/settings.json        sandbox on, deny / ask / allow"),
+        (FG, "    2  .claude/settings.local.json  this project in the allowlists"),
+        (FG, "    3  ~/.claude/scripts/           the status line and hooks"),
+        (MUTED, "    yours to add: the ~/.zshrc line that sources agent-iso.sh"),
         (FG, ""),
         (FG, "  Apply 1-3? [y/N] y"),
         (FG, ""),
         (OK, "  ✓ sandbox      bash sees only the paths you allow"),
         (OK, "  ✓ clean env    credentials stripped before the agent starts"),
-        (OK, "  ✓ status line  [sandbox] in the footer, green when it is on"),
+        (OK, "  ✓ status line  [sandbox] or [sandbox-auto] leads the footer"),
         (FG, ""),
-        (MUTED, "  Your ~/.ssh, ~/.aws and tokens are out of reach. Every sudo,"),
-        (MUTED, "  shell-rc and settings change was shown before it ran."),
+        (MUTED, "  Your ~/.ssh, ~/.aws and tokens are out of reach. Every"),
+        (MUTED, "  settings change was shown before it ran."),
+        (MUTED, "  Day to day: /sandbox -> auto-allow. Never skip permissions."),
     ]
 
 
@@ -361,26 +366,24 @@ def step_guard_script() -> list[tuple[str, str]]:
     has watched say no reads as one more checkbox.
     """
     return [
-        (CMD, "> /magpie-setup:isolated-setup-install"),
+        (CMD, "> /plugin install magpie-agent-guard@apache-magpie"),
         (FG, ""),
-        (FG, "  Registering the deterministic guard:"),
-        (FG, "    ~/.claude/scripts/agent-guard.py     the dispatcher"),
-        (FG, "    ~/.claude/scripts/guards.d/          5 rules, bundled + skill-owned"),
-        (FG, "    .claude/settings.json                PreToolUse hook on Bash"),
+        (OK, "  ✓ PreToolUse hook on Bash, registered by the plugin itself"),
+        (MUTED, "    bundled guards + the guards of every family installed beside it"),
+        (MUTED, "    nothing copied into the repository or ~/.claude"),
         (FG, ""),
         (OK, "  ✓ every shell command is inspected before it runs"),
         (FG, ""),
         (MUTED, "  Later that session -"),
         (FG, ""),
-        (CMD, '> gh pr comment 1421 --body "@alice @bob please take a look"'),
+        (CMD, '> git commit -m "Fix flaky retry" --trailer "Co-Authored-By: An Agent"'),
         (FG, ""),
-        (WARN, "  ⚠ agent-guard[mention] denied this before it ran"),
+        (WARN, "  ⚠ agent-guard[commit-trailer] denied this before it ran"),
         (FG, ""),
-        (FG, "    A review ping to two maintainers who did not ask for it."),
-        (FG, "    The author is @carol - anyone else is noise."),
-        (MUTED, "    Fix: write `alice` in backticks, or MAGPIE_ALLOW_MENTIONS=1."),
+        (FG, "    Agents are assistants, not authors: this project attributes"),
+        (FG, "    agent help with its own trailer (Generated-by:)."),
         (FG, ""),
-        (MUTED, "  Nothing was posted. The rule is code, not a line in a SKILL.md"),
+        (MUTED, "  Nothing was committed. The rule is code, not a line in a SKILL.md"),
         (MUTED, "  the model has to remember - so it holds on the turn it matters."),
     ]
 
@@ -485,13 +488,15 @@ def setup_script() -> list[tuple[str, str]]:
         (OK, "    [x] vetted-ops       always - the skills run on it"),
         (OK, "    [x] agent-guard      denies dangerous commands before they run"),
         (OK, "    [x] utilities        author and index your own skills"),
+        (OK, "    [x] security-tools   the framework tools the skills run"),
         (OK, '    [x] pr-management    you said "triage"'),
         (MUTED, "    [ ] security  [ ] issue  [ ] release-management  [ ] …"),
         (FG, ""),
-        (FG, "  Installing 5 plugins for you - user scope:"),
+        (FG, "  Installing for you - user scope:"),
         (OK, "    ✓ apache-magpie marketplace added"),
         (OK, "    ✓ magpie-setup   ✓ magpie-vetted-ops   ✓ magpie-agent-guard"),
-        (OK, "    ✓ magpie-utilities   ✓ magpie-pr-management"),
+        (OK, "    ✓ magpie-utilities   ✓ magpie-security-tools"),
+        (OK, "    ✓ magpie-pr-management"),
         (FG, ""),
         (MUTED, "  Live in your next session. Nothing was written to the"),
         (MUTED, "  repository - that is the finished state."),
@@ -502,16 +507,18 @@ def setup_script() -> list[tuple[str, str]]:
         (CMD, "> /magpie-setup:isolated-setup-install"),
         (FG, ""),
         (FG, "  Proposed - nothing applied yet:"),
-        (FG, "    1  .claude/settings.json   sandbox on, 14 deny rules"),
-        (FG, "    2  ~/.claude/scripts/      3 hooks and the status line"),
-        (FG, "    3  ~/.zshrc                source agent-iso.sh"),
+        (FG, "    1  .claude/settings.json        sandbox on, deny / ask / allow"),
+        (FG, "    2  .claude/settings.local.json  this project in the allowlists"),
+        (FG, "    3  ~/.claude/scripts/           the status line and hooks"),
+        (MUTED, "    yours to add: the ~/.zshrc line that sources agent-iso.sh"),
         (FG, ""),
         (FG, "  Apply 1-3? [y/N] y"),
         (FG, ""),
         (OK, "  ✓ sandbox        filesystem and network confined to this repo"),
         (OK, "  ✓ clean env      credentials stripped before the agent starts"),
-        (OK, "  ✓ status line    shows the sandbox state and the Magpie version"),
+        (OK, "  ✓ status line    sandbox state, folder, branch and PR"),
         (FG, ""),
+        (MUTED, "  Day to day: /sandbox -> auto-allow. Never skip permissions."),
         (MUTED, "  Run a skill when you are ready. The first one that needs project"),
         (MUTED, "  configuration writes it itself, into your personal layer."),
     ]
@@ -531,7 +538,7 @@ def build() -> dict[Path, str]:
         ),
         HERO_SVG: render(
             "Install Magpie, and use it",
-            "An animated first look: three install commands, then a triage run "
+            "An animated first look: the marketplace and plugin install commands, then a triage run "
             "returning 38 open PRs with a proposed action for each and a confirmation "
             "prompt",
             "Illustrative animation of installing Magpie and running one skill. Not a recording.",
@@ -540,7 +547,7 @@ def build() -> dict[Path, str]:
         STEP_INSTALL_SVG: render(
             "Step 1 — install from the marketplace",
             "An animated marketplace install: adding apache-magpie, then installing "
-            "magpie-setup and one family, with nothing written to the repository",
+            "the baseline, the tools plugin and one family, with nothing written to the repository",
             "Illustrative animation of the marketplace install step. Not a recording.",
             step_install_script(),
         ),
@@ -553,9 +560,9 @@ def build() -> dict[Path, str]:
         ),
         STEP_GUARD_SVG: render(
             "Step 3 — isolate & guard: the action guard",
-            "An animated agent-guard setup: the dispatcher, the rules and the "
-            "PreToolUse hook registered, then a real denial of an unwanted "
-            "review ping before it was posted",
+            "An animated agent-guard setup: the plugin installed and its PreToolUse "
+            "hook registered, then a denial of a commit carrying an AI co-author "
+            "trailer before it ran",
             "Illustrative animation of the deterministic action guard. Not a recording.",
             step_guard_script(),
         ),
@@ -621,7 +628,7 @@ def main(argv: list[str] | None = None) -> int:
         stale = [p for p, body in wanted.items() if not p.is_file() or p.read_text("utf-8") != body]
         extra = [p for p in sorted(OUT_DIR.glob("*.svg")) if p not in wanted] if OUT_DIR.is_dir() else []
         for path in stale:
-            print(f"{path}: stale — run python3 tools/dev/render-wizard.py", file=sys.stderr)
+            print(f"{path}: stale — run magpie-python tools/dev/render-wizard.py", file=sys.stderr)
         for path in extra:
             print(f"{path}: no family requires configuration — delete it", file=sys.stderr)
         return 1 if (stale or extra) else 0

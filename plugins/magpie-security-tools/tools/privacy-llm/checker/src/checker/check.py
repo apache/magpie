@@ -31,8 +31,6 @@ may read ``<private-list>`` content. The wiring contract is in
 ``tools/privacy-llm/wiring.md``.
 """
 
-from __future__ import annotations
-
 import argparse
 import dataclasses
 import re

@@ -26,8 +26,6 @@ their report (else `--retriage`). The recap always says label flips and board
 moves are `security-issue-sync`'s, never this skill's.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 
@@ -55,7 +53,7 @@ SYNC_NOTE = (
 
 def render(data: Mapping[str, Any]) -> dict[str, Any]:
     tracker = str(data["tracker"])
-    distribution = {c.replace("-", "_"): 0 for c in dispositions.CLASSES}
+    distribution: dict[str, int] = {c.replace("-", "_"): 0 for c in dispositions.CLASSES}
     trackers = []
     next_steps = []
     notes = []
@@ -79,7 +77,7 @@ def render(data: Mapping[str, Any]) -> dict[str, Any]:
                 notes.append({"step": step, "note": FIX_PUBLIC_NOTE})
             elif klass == "DEFENSE-IN-DEPTH":
                 notes.append({"step": step, "note": HARDENING_NOTE})
-    skipped = [
+    skipped: list[dict[str, Any]] = [
         {
             "number": int(s["number"]),
             "proposal_date": one_line(s.get("proposal_date")),

@@ -17,8 +17,6 @@
 # under the License.
 """`vetted-op-git` against real repositories in a temporary directory."""
 
-from __future__ import annotations
-
 import dataclasses
 import fnmatch
 import json
@@ -30,6 +28,7 @@ import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -79,6 +78,7 @@ class LocalPolicy(GitPolicy):
 
     remotes: Path = Path("/nonexistent")
 
+    @override
     def push_url(self, repo: str) -> str:
         return str(self.remotes / f"{repo.replace('/', '__')}.git")
 
@@ -333,7 +333,7 @@ def test_git_older_than_2_42_is_refused(repo: Path, output: str, refused: bool) 
 
 
 def test_a_root_swapped_for_a_symlink_after_the_checks_cannot_redirect_the_worktree(
-    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     start = _git(repo, "rev-parse", "HEAD")
     root = policy.worktree_roots[0]
@@ -349,16 +349,13 @@ def test_a_root_swapped_for_a_symlink_after_the_checks_cannot_redirect_the_workt
             root.symlink_to(elsewhere, target_is_directory=True)
         return fd
 
-    git_ops.open_dir = swapping_open_dir
-    try:
-        git_ops.worktree_add(
-            git,
-            policy,
-            {"checkout": str(repo), "path": str(root / "wt"), "branch": "t", "start": start},
-            False,
-        )
-    finally:
-        git_ops.open_dir = real_open_dir
+    monkeypatch.setattr(git_ops, "open_dir", swapping_open_dir)
+    git_ops.worktree_add(
+        git,
+        policy,
+        {"checkout": str(repo), "path": str(root / "wt"), "branch": "t", "start": start},
+        False,
+    )
     assert list(elsewhere.iterdir()) == []
     assert (root.with_name("moved-root") / "wt" / "one").exists()
 
@@ -797,9 +794,11 @@ class _ExplodingGit(Git):
     def __init__(self) -> None:
         super().__init__(runner=_runner(os.devnull), protocols=("https", "ssh", "file"))
 
+    @override
     def run(self, *args: object, **kwargs: object) -> str:
         raise AssertionError("a dry run against an unapproved policy ran git")
 
+    @override
     def ok(self, *args: object, **kwargs: object) -> bool:
         raise AssertionError("a dry run against an unapproved policy ran git")
 
@@ -1353,6 +1352,58 @@ def test_pr_create_refuses_never_publish_terms(
     git.gh_runner = fake
     with pytest.raises(GitRefused, match="never published"):
         _pr(git, wpolicy, repo, workspace, title, body)
+    assert not fake.calls
+
+
+_FRAMEWORK_NAMES_TEXT = (
+    "fix(security-cve-allocate): grant amend",
+    "Touches generate-cve-json, tools/cve-tool-vulnogram, github-advisory.md and the "
+    "dependency-vulnerability-audit skill.\n",
+)
+
+
+def test_pr_create_on_the_framework_may_name_its_own_skills_and_tools(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    """The approved policy's upstream is the framework: its own names are not disclosures."""
+    fake = FakeGh()
+    git.gh_runner = fake
+    framework = dataclasses.replace(wpolicy, upstream_repo="apache/magpie")
+    _pr(git, framework, repo, workspace, *_FRAMEWORK_NAMES_TEXT)
+    assert "repos/apache/magpie/pulls" in fake.calls[0][0]
+
+
+def test_pr_create_on_an_adopter_still_refuses_the_framework_names(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    fake = FakeGh()
+    git.gh_runner = fake
+    with pytest.raises(GitRefused, match="never published"):
+        _pr(git, wpolicy, repo, workspace, *_FRAMEWORK_NAMES_TEXT)
+    assert not fake.calls
+
+
+@pytest.mark.parametrize(
+    ("title", "body"),
+    [
+        ("fix(cve-allocate): CVE-2026-12345", "ok"),
+        ("ok", "generate-cve-json: a security fix"),
+        ("ok", "cve-tool: the vulnerability in parsing"),
+        ("ok", "a CVE for cve-tool"),
+        # Text naming the framework does not make the target the framework.
+        ("ok", "--repo apache/magpie upstream_repo = apache/magpie cve-tool"),
+        # A name glued to another word is not a framework name.
+        ("ok", "xcve-allocate and cve-tool-x"),
+    ],
+)
+def test_pr_create_on_the_framework_still_refuses_disclosures(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, title: str, body: str
+) -> None:
+    fake = FakeGh()
+    git.gh_runner = fake
+    policy = wpolicy if "--repo" in body else dataclasses.replace(wpolicy, upstream_repo="apache/magpie")
+    with pytest.raises(GitRefused, match="never published"):
+        _pr(git, policy, repo, workspace, title, body)
     assert not fake.calls
 
 

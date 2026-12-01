@@ -17,8 +17,6 @@
 
 """Tests for the user-scope Antigravity profile checks of sandbox-lint."""
 
-from __future__ import annotations
-
 import copy
 import json
 from pathlib import Path
@@ -141,12 +139,17 @@ def _guard(command: str, matcher: str = "run_command", **extra: object) -> dict:
 
 
 GUARD = 'python3 "/opt/magpie/tools/agent-guard/src/agent_guard/__init__.py" --antigravity'
+LAUNCHED_GUARD = (
+    'PYTHONPATH="/opt/magpie/tools/agent-guard/src" exec magpie-python -m agent_guard --antigravity'
+)
 
 
 @pytest.mark.parametrize(
     "hooks, ok",
     [
         (_guard(GUARD), True),
+        (_guard(LAUNCHED_GUARD), True),
+        (_guard(LAUNCHED_GUARD.replace("--antigravity", "--grok")), False),
         (_guard(GUARD, matcher="*"), True),
         (_guard(GUARD, matcher="run_command|view_file"), True),
         (_guard(GUARD, matcher="view_file"), False),

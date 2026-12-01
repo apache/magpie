@@ -18,8 +18,8 @@ The loop drives a **headless agent CLI** and is not tied to one harness.
 `SPEC_LOOP_AGENT` picks the CLI (default `claude`) and `SPEC_LOOP_HARNESS`
 picks its run convention:
 
-- `claude` — `claude -p --dangerously-skip-permissions --output-format …`,
-  prompt on stdin.
+- `claude` — `claude -p --permission-mode acceptEdits --allowedTools … --output-format …`,
+  prompt on stdin; never `--dangerously-skip-permissions`.
 - `codex` — `codex exec --dangerously-bypass-approvals-and-sandbox -`,
   prompt on stdin.
 - `cursor` — `cursor agent --print --force --trust --workspace … "<prompt>"`
@@ -89,7 +89,7 @@ See the SECURITY notes in [`loop.sh`](loop.sh).
 ## Prerequisites
 
 - **Runtime:** Bash + coreutils (`loop.sh` is the runner); the
-  spec-side helper tools it drives are Python 3.11+ run via `uv`.
+  spec-side helper tools it drives are Python 3.14 run via `uv`.
 - **CLIs:** `git` (required — must run inside a git checkout), `gh`
   (for open-PR duplicate-work checks), and one supported headless agent
   CLI (`SPEC_LOOP_AGENT`, default `claude`; also supports `codex`,
@@ -145,13 +145,18 @@ See the SECURITY notes in [`loop.sh`](loop.sh).
 
 ## Security
 
-The loop runs the agent with `--dangerously-skip-permissions`, so it
+The Claude profile never passes `--dangerously-skip-permissions`:
+the secure setup sets `permissions.disableBypassPermissionsMode` to `"disable"`, which makes the flag fail.
+It runs with `--permission-mode acceptEdits` and pre-approves, by name, the git commands the loop branches and commits with,
+plus exact `uv run --project tools/<x> …` prefixes for the spec validators and each tool project's pytest
+(`spec_loop_claude_allowed_tools` in [`lib.sh`](lib.sh)).
+There is no bare `uv run` entry and no wildcard before the trailing `:*`, so `uv run bash …` or an interpreter started through `uv run` is denied.
+pytest and the validators still run checkout code the agent edits, so this narrows the command surface without making it a code-execution boundary.
+Headless `claude -p` denies every other call that needs approval, and the `.claude/settings.json` deny and ask rules keep applying;
+as defence in depth, the loop also hard-denies `git push` and `gh` via `--disallowedTools`.
+Other profiles still run in their harness's unattended mode, so the loop
 **must** be launched inside the project's sandbox harness, with no
-push/write credentials in the environment. The flag bypasses the agent
-permission layer (`.claude/settings.json` deny/ask) but **not** the OS
-sandbox (clean-env + filesystem/network), which stays the real boundary;
-for Claude, as defence in depth, the loop also hard-denies `git push` and
-`gh` via `--disallowedTools`. Full rationale:
+push/write credentials in the environment: the OS sandbox (clean-env + filesystem/network) stays the real boundary. Full rationale:
 [`docs/spec-driven-development.md` § Security and unattended agent loops](../../docs/spec-driven-development.md#security-and-unattended-agent-loops).
 
 ## One loop per checkout (single flight)

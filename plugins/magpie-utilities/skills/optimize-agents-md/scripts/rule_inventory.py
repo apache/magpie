@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -17,7 +17,7 @@
 # under the License.
 #
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.14"
 # dependencies = []
 # ///
 """Check that no rule was lost when an agent-instruction file was optimized.
@@ -47,8 +47,6 @@ paragraph edits to review, not an automatic failure.
 ``--before`` and ``--after`` take a path, or ``REV:PATH`` to read a file at a
 git revision (for example ``main:AGENTS.md``).
 """
-
-from __future__ import annotations
 
 import argparse
 import json

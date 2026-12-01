@@ -23,7 +23,7 @@ when_to_use: |
 capability: capability:triage
 surface_hash: sha256:4fb1fcfc79d7f275
 license: Apache-2.0
-measured_tokens: 7112
+measured_tokens: 6224
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -41,8 +41,7 @@ measured_tokens: 7112
 ## Pre-flight — is this project set up?
 
 Do this **first, before anything else in this skill**, and do it silently.
-One command answers it and carries its own rules; there is nothing else to
-read.
+One command answers it and carries its own rules.
 
 Run the checker with this skill's own frontmatter `name:` and
 `surface_hash:`, one `--requires` for each `requires_config:` entry, and the
@@ -51,9 +50,9 @@ it, e.g. Claude Code's "Base directory for this skill"; leave the variable
 out when you do not know it):
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's directory>" \
-  python3 -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
+  magpie-python -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
 ```
 
 `MAGPIE_SKILL_DIR` tells the checker which Magpie version this session runs:
@@ -65,7 +64,8 @@ The path finds the checker `/magpie-setup:setup config` installed under your
 per-user `~/.cache/apache-magpie/preflight/`: this project's own copy in
 `projects/<key>/` when there is one installed for this very tree (its
 `root-id` matches), else the shared copy. Pre-flight imports
-the checker only from outside the opened project: `python3 -I` picks the
+the checker only from outside the opened project: `magpie-python` never runs
+the project's own Python, `-I` picks the
 directory with the standard library alone, `-P` keeps the working tree off
 the import path, and no directory inside the project is on it — not even its
 `.git/` or `.svn/`, which a checkout or a tarball can carry as plain files.
@@ -77,8 +77,11 @@ Never add one.
   `rules` carries that section's text. Follow it. The `facts` are the
   inputs; what to propose, and what may not be done, are in the rules
   rather than here. **Act on a finding only through its rules.**
-- **The command did not run at all** — no such module, a non-zero exit, no
-  `python3` 3.11 or later — → never read that as a pass, and do not re-derive the check
+- **`magpie-python` not found, or a `magpie-python:` message** → propose
+  `/magpie-setup:upgrade` for the install commands (in that skill, go on),
+  then carry on without the checker.
+- **The command did not run at all** — no such module, a non-zero exit — →
+  never read that as a pass, and do not re-derive the check
   by hand: it lives in code so that there is one version of it. If the
   project has **no** `.apache-magpie.lock`, `.apache-magpie-overrides/`,
   or personal layer (any of the directories below),
@@ -131,15 +134,11 @@ denied credential or socket):
 
 <!-- END MAGPIE BLOCK: sandbox-golden-rule -->
 
-This skill is the **initial-triage discussion-starter** for security tracker issues.
-For each [`<tracker>`](https://github.com/<tracker>) issue labelled `needs triage`, it reads the body and comments, applies the project's Security Model framing, classifies the candidate disposition,
-and — on the user's explicit confirmation — posts a triage-proposal comment that invites the security team to react.
-
-Validity is the team's decision; this skill opens the discussion that reaches it, and the sibling skills below apply the state change.
+This skill is the **initial-triage discussion-starter** for [`<tracker>`](https://github.com/<tracker>) issues labelled `needs triage`:
+on the user's explicit confirmation, it posts a triage-proposal comment that invites the security team to react.
 
 It composes with [`security-issue-import`](../issue-import/SKILL.md) (the on-ramp creating `Needs triage` trackers),
-the skills the user invokes by hand once the team agrees — [`security-cve-allocate`](../cve-allocate/SKILL.md) (**VALID**),
-[`security-issue-invalidate`](../issue-invalidate/SKILL.md) (**INVALID**, **DEFENSE-IN-DEPTH**, **INFO-ONLY**, each with its own close reason), [`security-issue-deduplicate`](../issue-deduplicate/SKILL.md) (**PROBABLE-DUP**) —
+the per-class skill the user invokes by hand once the team agrees (the Golden rule 4 table),
 and [`security-issue-sync`](../issue-sync/SKILL.md), which then flips `needs triage` to the scope label, records the disposition in the rollup and moves the board.
 
 ---
@@ -221,9 +220,8 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 
 ## Prerequisites
 
-- **`gh` CLI authenticated** with collaborator access to `<tracker>` (read + comment-write).
-- **Gmail MCP connected** to an account subscribed to `<security-list>`, for reporter activity (optional for markdown imports, which have no thread).
-- **Privacy-LLM gate-check** passes: classification reads tracker bodies, which may hold third-party PII ([`wiring.md`](../../../../tools/privacy-llm/wiring.md)).
+`gh`, Gmail and the Privacy-LLM gate, as Step 0 checks them, and:
+
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
   `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-triage X --input <scratch>/<file>.json`.
   It prints JSON and runs nothing; tracker text reaches it only in files written with the Write tool.
@@ -233,16 +231,7 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 
 ## Inputs
 
-| Selector | Resolves to |
-|---|---|
-| `triage` (default) | every open issue carrying `needs triage` |
-| `triage #NNN`, `triage 212`, `triage #NNN, #MMM`, `triage #NNN-#MMM` | specific issues by number (verbatim — no resolution) |
-| `triage scope:<label>` (a `scope_detection.labels` label in [`project.md`](../../../../<project-config>/project.md)) | subset by scope label, for scoped batches split across triagers |
-| `triage CVE-YYYY-NNNNN` | that allocated CVE's tracker, with `--retriage` when a passed-triage decision needs re-litigating |
-| `--retriage` (flag) | also include trackers whose `needs triage` is gone but whose new activity warrants a fresh proposal (a substantive reporter follow-up, a sibling vector changing the read on an `INVALID` close). Needs one of the selectors above: the skill never re-triages everything. |
-| `--no-preflight` (flag) | bypass the Step 2 [pre-flight skip](gather.md#pre-flight-skip--trackers-awaiting-reaction) and classify every resolved tracker, as `security-issue-sync`'s opt-out does; for a trust-but-verify sweep after a rule change. |
-
-No selector means `triage`; `--retriage` without a concrete selector is a hard error: ask for the issue(s).
+Bare `triage` needs nothing more. When the invocation names issue numbers, a range, a `scope:` label, a CVE ID, `--retriage` or `--no-preflight`, read [`inputs.md`](inputs.md) for what each resolves to.
 
 ---
 
@@ -250,9 +239,9 @@ No selector means `triage`; `--retriage` without a concrete selector is a hard e
 
 Before reading any tracker state, verify:
 
-1. **Gmail MCP is reachable** (a `pageSize: 1` search): needed for any tracker with a Gmail `threadId`, recommended for markdown-only runs (a late parallel reply).
-2. **`gh` is authenticated**: `gh api repos/<tracker> --jq .name` returns `<tracker>`.
-3. **Privacy-LLM gate-check** passes: `uv run --project <framework>/tools/privacy-llm/checker privacy-llm-check`.
+1. **Gmail MCP is reachable** on an account subscribed to `<security-list>`, for reporter activity (a `pageSize: 1` search): needed for any tracker with a Gmail `threadId`, recommended for markdown-only runs (a late parallel reply).
+2. **`gh` is authenticated** with collaborator access to `<tracker>` (read + comment-write): `gh api repos/<tracker> --jq .name` returns `<tracker>`.
+3. **Privacy-LLM gate-check** passes, since classification reads tracker bodies, which may hold third-party PII ([`wiring.md`](../../../../tools/privacy-llm/wiring.md)): `uv run --project <framework>/tools/privacy-llm/checker privacy-llm-check`.
    The Step 2 body reads follow the [redact-after-fetch protocol](../../../../tools/privacy-llm/wiring.md#redact-after-fetch-protocol);
    this skill composes no outbound draft, so there is no reveal step.
 4. **Resolve the security-team roster** for `@`-mention routing:
@@ -267,37 +256,24 @@ If any check fails (Gmail aside, for markdown imports), stop and surface what is
 
 Write `{invocation, tracker, scope_labels}` and run `<sm> selector`: it applies the *Inputs* grammar and prints the plain `gh` `command` to run (none for explicit numbers).
 A CVE token not matching `^CVE-\d{4}-\d{4,7}$`, an undeclared scope label and a bare `--retriage` exit `2`: stop and ask; an unvalidated string never reaches a search argument.
-With `--retriage` the query drops the `needs triage` filter, relying on the explicit numbers or scope label.
-Where the read runs through vetted-ops (a non-GitHub tracker, per [`tracker-backend.md`](tracker-backend.md)), the queue is
-`uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage issue-list-label open "<label>"`
-and the CVE selector `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage issue-search "<CVE-ID>"`.
-A refusal naming the caller is a missing grant: stop and tell the user which one to add, never borrow another skill's caller.
+On a non-GitHub tracker, whose reads run through vetted-ops, read [`non-github-queue.md`](non-github-queue.md) for the queue and CVE-selector commands.
 
 Then write `{selection, issues` (or the CVE search's `cve_matches`)`, tracker, scratch}` and run `<sm> queue`.
 **Echo** its one informational `echo` line (count, scope, oldest / newest) and continue to Step 2 without waiting: per [Golden rule 7](#golden-rules), Step 5 is the only decision point.
 
-Stop and ask only when it sets `stop`:
-
-- **`empty`** — the selector returned nothing; never fall back to a wider selector.
-- **`limit`** — the list hit `--limit 1000`: a needs-triage backlog that size is a triage-cadence problem, so surface it rather than paginate.
-- **`ask`** — the CVE matched two or more trackers (split-scope CVEs are rare); ask which one.
-- **`confirm`** — `--retriage` over 50 trackers: confirm once (a fat-fingered selector must not churn dozens of threads), then rerun with `confirmed: true`.
+Stop and ask only when it sets `stop` (`empty`, `limit`, `ask`, `confirm`), surfacing its `message`: never fall back to a wider selector or paginate past the cap, and after a `confirm` the user approves once, rerun with `confirmed: true`.
 
 ---
 
 ## Step 2 — Gather per-tracker state
 
-Step 2 follows Step 1 with no human checkpoint, per [Golden rule 7](#golden-rules).
-
 Per-tracker inputs, independent-public-fix detection, and bulk mode: [`gather.md`](gather.md).
 The item 1 read is `<sm> queue`'s `batches`: write each `query` to its `file` and run its `command`.
 
 **Pre-flight skip before any per-tracker work.**
-After each chunk returns, `<sm> preflight` drops the trackers whose newest comment is this skill's own unanswered proposal with no later activity:
-they await the team's reaction, and re-classifying them would only draft a second proposal.
-Skipped trackers get no Step 2.5 / 2.6 / 3 / 4 work and no subagent, and are listed at Step 5 and Step 7.
-`--retriage`, `--no-preflight` and explicit numbers disable the skip.
-Rules, the two-pass mail check and hard rules: [`gather.md` — Pre-flight skip](gather.md#pre-flight-skip--trackers-awaiting-reaction).
+After each chunk returns, `<sm> preflight` drops each tracker whose newest activity is this skill's own unanswered proposal;
+skipped trackers get no further work and are listed at Step 5 and Step 7.
+Rules, what disables the skip, the two-pass mail check and hard rules: [`gather.md` — Pre-flight skip](gather.md#pre-flight-skip--trackers-awaiting-reaction).
 
 ---
 
@@ -330,24 +306,8 @@ Class-by-class decision criteria, confidence and edge cases, and severity guesse
 ## Step 4 — Compose proposal comment
 
 For each classified tracker, compose **exactly one** comment: write its prose to a file and run `<sm> render-proposal` ([input fields](outcomes/proposal-input.md)).
-The shape is:
-
-```markdown
-**Triage proposal**
-
-<summary: one paragraph in the triager's own words, not a copy of the report;
-cites the code location, quotes the Security Model section, links comparable trackers>
-
-**Proposed disposition: <CLASS>.**
-
-Severity: <guess>. Final scoring per the team after assessing <open question>.
-
-<fix shape; for INVALID / INFO-ONLY the "why not" framing>
-
-<action items: a numbered list when more than one decision is needed>
-
-@<handle-1> @<handle-2> — <a specific question they are best placed to answer>?
-```
+It lays out the `**Triage proposal**` header, the summary, the `**Proposed disposition: <CLASS>.**` line, the severity guess, the fix shape (for INVALID / INFO-ONLY the "why not" framing), the action items and the `@`-mention question.
+Write the summary as one paragraph in the triager's own words, not a copy of the report: it cites the code location, quotes the Security Model section and links comparable trackers.
 
 The tool adds what each class always carries, links bare references, replaces bare names, and refuses a CVSS score as severity, more than 3 handles, a handle off the roster or the triager.
 `@`-mention routing (`<sm> mentions`) and the coherence self-check before presenting the draft: [`proposal-composition.md`](proposal-composition.md).
@@ -356,18 +316,13 @@ The tool adds what each class always carries, links bare references, replaces ba
 
 ## Step 5 — Confirm with the user
 
-This is the **single human checkpoint**: the maintainer sees every proposal, decides once, and Step 6 then runs without further prompts.
+This is the **single human checkpoint**: the maintainer decides once, and Step 6 then runs without further prompts.
 
 Present every proposal as a numbered item, grouped by class, under the informational *"Pre-flight skipped (awaiting reaction)"* group (one line per skipped tracker: proposal date, rule; no decision asked).
 An explicitly-numbered tracker in `preflight`'s `explicit_notes` is proposed as usual, noting it already carries an unanswered proposal from `<date>`.
-Accept any of:
-
-- `all` — post every proposal as drafted; `1,3,5` — post only the listed items.
-- `NN:edit <freeform>` — tweak item NN (*"swap the @-mention to @other-person"*); re-draft and re-confirm.
-- `NN:downgrade <CLASS>` / `NN:upgrade <CLASS>` — re-classify item NN to another of the six classes; re-draft and re-confirm.
-- `NN:skip` — drop item NN from the post list (no comment).
-- `force-triage <N>` — pull a pre-flight-skipped tracker back in; run Steps 2–4 for it and re-present it next turn.
-- `none` / `cancel` — bail entirely.
+Accept `all` (post every proposal as drafted) or `1,3,5` (only those items);
+`NN:edit <freeform>` (*"swap the @-mention to @other-person"*) and `NN:downgrade <CLASS>` / `NN:upgrade <CLASS>` (another of the six classes), each re-drafted and re-confirmed;
+`NN:skip` (no comment); `force-triage <N>` (run Steps 2–4 for a pre-flight-skipped tracker and re-present it next turn); `none` / `cancel` (bail entirely).
 
 Parse the reply with `<sm> parse-reply` (`{reply, items, skipped_trackers}`): post `post_now`, re-draft and re-present `redraft_items`, run Steps 2–4 for `force_triage`.
 Never assume confirmation: on `ambiguous` nothing posts; ask again about its `ambiguous_tokens` and `ambiguous_items`.
@@ -405,10 +360,8 @@ If an `issue-comment` call fails, stop and report it; do not retry blindly: the 
 
 ## Step 7 — Recap
 
-After the post loop, write `{tracker, posted: [{number, class, comment_url, kept}], skipped, failed, remaining}` and run `<sm> render-recap`; print its `text`.
-It carries the six-class distribution, one linked line per tracker with its comment URL, the *"Pre-flight skipped (awaiting reaction)"* group (never omitted when non-empty),
-the next command per class — `security-issue-invalidate <N> as defense-in-depth` *then file the public hardening PR* for DEFENSE-IN-DEPTH, `… as info-only` for INFO-ONLY, and for FIX-ALREADY-PUBLIC `security-issue-invalidate` *only after the reporter confirms the PR fixes their report* (else `--retriage`) —
-and the note that label flips and board moves stay with `security-issue-sync`. Its `bare_refs` must be empty (the Golden rule 5 self-check).
+After the post loop, write `{tracker, posted: [{number, class, comment_url, kept}], skipped, failed, remaining}` and run `<sm> render-recap`; print its `text` (distribution, linked lines, the skipped group, the next command per class).
+Its `bare_refs` must be empty (the Golden rule 5 self-check).
 
 ---
 
@@ -444,7 +397,5 @@ Symptom / cause / remediation table: [`outcomes/failure-modes.md`](outcomes/fail
 
 ## References
 
-- [`README.md`](../../../../README.md) — the end-to-end handling process; triage is its Step 3, the validity / CVE-worthiness discussion.
+- [`docs/security/process.md`](../../../../docs/security/process.md) — the end-to-end handling process; triage is its Step 3, the validity / CVE-worthiness discussion.
 - [`AGENTS.md`](../../../../AGENTS.md) — confidentiality, link and `@`-mention conventions, the reporter-supplied CVSS rule.
-- The sibling skills listed at the top, and [`tools/github/status-rollup.md`](../../../../tools/github/status-rollup.md) — why proposals are standalone comments, not rollup entries.
-- [`tools/security-management`](../../../../tools/security-management/README.md) — the `issue-triage` commands.

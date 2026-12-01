@@ -17,8 +17,6 @@
 #
 """Regression tests for the ASF network-permission selection gate."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any, cast

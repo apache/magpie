@@ -14,6 +14,10 @@ A hard-line item is never under *Still open*.
 Covers `.apache-magpie-overrides/tools/vetted-ops/**` and the personal-layer copies.
 It is a security control, and the sandbox profile denies the agent's writes to it.
 
+Two vetted-ops findings always land under *Run these yourself*, rendered as this section describes (the minimal grant diff, then the re-approval command):
+a caller lacking grants the README example lists (reconcile check 3a), and a policy `approval-status` reports as not approved (verify check 11a).
+This skill never marks either done on the user's word alone: the next run's Gather reports it again until a re-check finds it applied.
+
 Render: the drafted policy written to the scratch directory, and the target path to save it to.
 A caller grant finding (reconcile check 3a) adds only what the README example lists, as the minimal diff, also written to the scratch directory.
 
@@ -54,7 +58,9 @@ If the harness refuses such a write, the item renders here as the copy command:
 • cp <scratch>/settings.local.json <worktree>/.claude/settings.local.json   (harness refused the approved settings write)
 ```
 
+After an upgrade every skill raises `fingerprint-moved` until the `reconciled:` block in `.apache-magpie.lock` is refreshed.
 The committed reconciliation stamp in `.apache-magpie.lock` is rendered as `/magpie-setup:setup reconcile`, which shows the stamp diff and stages it.
+It never silences the findings with `acknowledged.skills`; that key keeps `setup config`'s narrower meaning.
 
 ### 3. Never weaken a deny rule or remove a sandbox restriction
 
@@ -94,6 +100,7 @@ These are never run by the agent, whatever the plan says; each is printed with i
 
 - `git config --global …` changes.
 - Anything needing `sudo`.
+- Installing Python 3.14 or the `magpie-python` launcher (`uv python install 3.14`, `install -m 0755 … ~/.local/bin/magpie-python`): the sandbox may not write either place, and the launcher it installs is what every later hook runs.
 - Anything needing a physical device, such as `ykman`.
 - A claude-code upgrade: `npm install -g --no-save @anthropic-ai/claude-code@latest`.
 - A plugin or marketplace update, a framework `git pull`, or a snapshot bump (`/magpie-setup:setup update`).

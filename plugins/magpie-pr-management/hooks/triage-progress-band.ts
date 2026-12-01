@@ -72,6 +72,29 @@ export function extractPrNumberFromCommand(command: string): number | null {
     }
   }
 
+  // The triage actions write labels through the vetted dispatcher, which takes
+  // the PR and the label positionally: `vetted-op --caller <c> pr-add-label <N> <label>`.
+  const vettedOpIndex = rawTokens.findIndex((token) => token.text === 'vetted-op');
+  if (vettedOpIndex !== -1) {
+    const vettedArgs = rawTokens.slice(vettedOpIndex + 1);
+    const opIndex = vettedArgs.findIndex((token) => token.text === 'pr-add-label');
+    if (opIndex === -1) return null;
+    const vettedValueFlags = new Set(['--caller', '--config', '--policy-from', '--save']);
+    for (let i = opIndex + 1; i < vettedArgs.length; i++) {
+      const token = vettedArgs[i];
+      if (!token) continue;
+      if (token.text.startsWith('-')) {
+        // `--flag=value` carries its value; a bare one takes the next token.
+        if (!token.text.includes('=') && vettedValueFlags.has(token.text.toLowerCase())) i++;
+        continue;
+      }
+      const match = token.text.match(/^#?([0-9]+)$/);
+      const num = match?.[1] ? parseInt(match[1], 10) : NaN;
+      return Number.isFinite(num) && num > 0 ? num : null;
+    }
+    return null;
+  }
+
   // Find where 'gh', [optional global flags], 'pr', '<subcmd>' are located
   let ghSeen = false;
   let subcmdIndex = -1;
@@ -315,19 +338,53 @@ export function renderTriageProgressBandComponent(
   });
 }
 
+/** The vetted write dispatcher `vetted-op` as a command word, not `vetted-op-read` or a path segment. */
+export const VETTED_OP_WRITE = /(?:^|[\s/])vetted-op(?=\s|$)/i;
+
+/** What the harness reported about the command, once it has run. */
+export interface TriageCommandOutcome {
+  /** The command's exit code, when the harness exposes one. */
+  exitCode?: number;
+  /** Whether the tool call succeeded: no harness error and a zero exit. */
+  ok: boolean;
+}
+
+/** Whether an outcome says the command did not take effect. */
+export function outcomeFailed(outcome: TriageCommandOutcome | undefined): boolean {
+  if (!outcome) return false;
+  if (outcome.ok === false) return true;
+  return typeof outcome.exitCode === 'number' && outcome.exitCode !== 0;
+}
+
 /**
  * Observes CLI commands dispatched via Bash to update triage metrics deterministically
  * without inspecting untrusted stdout text.
+ *
+ * `outcome` is what the command actually did, so the band counts effects, not
+ * attempts: a label write the policy refused (exit `5`), or one that failed for
+ * any other reason, leaves the band untouched — and the PR unprocessed — so the
+ * retry that does succeed counts it exactly once. Omit it only where the call
+ * itself is the observation.
  */
 export function processTriageCommand(
   command: string,
-  current: TriageProgressState | null
+  current: TriageProgressState | null,
+  outcome?: TriageCommandOutcome
 ): TriageProgressState | null | undefined {
   if (typeof command !== 'string' || !command.trim()) return undefined;
+  if (outcomeFailed(outcome)) return undefined;
 
   // Initialize state on triage skill invocation or candidate listing
   const isListCommand = /\bgh\s+pr\s+list\b/i.test(command);
-  const isTriageInvocation = /\b(?:pr-triage|pr-stale-sweep|pr-management(?:\s+|-)triage)\b/i.test(command);
+  // The dispatcher runs one fixed operation, so it never starts a sweep: the
+  // skill name in `vetted-op --caller pr-management-triage …` is an argument,
+  // and reading it as a launch would turn the label write of a finished sweep's
+  // last PR into a fresh one.
+  // The bare command only: `\b` sits between `p` and `-`, so `/\bvetted-op\b/`
+  // would also match `vetted-op-read`, and the triage reads do start a sweep.
+  const isDispatcherCall = VETTED_OP_WRITE.test(command);
+  const isTriageInvocation =
+    !isDispatcherCall && /\b(?:pr-triage|pr-stale-sweep|pr-management(?:\s+|-)triage)\b/i.test(command);
 
   if (isListCommand || (!current && isTriageInvocation)) {
     // Check if command specifies a limit flag (e.g. --limit 20, --limit=20, -L 20, -L=20)
@@ -380,8 +437,12 @@ export function processTriageCommand(
     }
   }
 
-  // Label disposition
-  if (/\bgh\s+pr\s+edit\b/i.test(command) && /--add-label\b/i.test(command) && prNum) {
+  // Label disposition — `gh pr edit --add-label`, or the vetted `pr-add-label`
+  // the triage actions use instead.
+  const labelAdded =
+    (/\bgh\s+pr\s+edit\b/i.test(command) && /--add-label\b/i.test(command)) ||
+    (VETTED_OP_WRITE.test(command) && /\bpr-add-label\b/i.test(command));
+  if (labelAdded && prNum) {
     updated.dispositions.labeled += 1;
     if (!processedPrs.includes(prNum)) {
       processedPrs.push(prNum);

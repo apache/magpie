@@ -37,8 +37,6 @@ the AGENTS.md list of other ASF project names, and (given `to`, `cc` and
 canned spine and its augmentation) stays the agent's job.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from typing import Any

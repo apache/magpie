@@ -92,8 +92,6 @@ own directory and they take effect as soon as the framework is installed —
 nothing collects, copies, or syncs them.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import json
 import os
@@ -103,6 +101,8 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 # --------------------------------------------------------------------------- #
 # Configuration / constants
@@ -1132,7 +1132,7 @@ def split_segments(command: str, _depth: int = 0, _bodies_stripped: bool = False
         # `_strip_heredoc_bodies` would strip it; elsewhere it may run.
         run_bodies = _strip_heredoc_bodies(command) == command
         commands = _Lexer(command, run_bodies).run()
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         without_bodies = command if _bodies_stripped else _strip_heredoc_bodies(command)
         if without_bodies != command:
             # a heredoc body is data, and its apostrophes are not quoting
@@ -1491,7 +1491,7 @@ def _run(args: list[str], cwd: str | None = None) -> str | None:
             timeout=GUARD_TIMEOUT,
             check=False,
         )
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return None
     if result.returncode != 0:
         return None
@@ -1741,7 +1741,7 @@ def git_common_dir(root: Path) -> Path | None:
         return None
     try:
         first = dotgit.read_text(encoding="utf-8").splitlines()[0].strip()
-    except (OSError, UnicodeDecodeError, IndexError):
+    except OSError, UnicodeDecodeError, IndexError:
         return None
     if not first.startswith("gitdir:"):
         return None
@@ -1756,7 +1756,7 @@ def git_common_dir(root: Path) -> Path | None:
         return gitdir
     try:
         common = commondir.read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return None
     if not common:
         return gitdir
@@ -1864,7 +1864,7 @@ def _holds_config(layer: Path) -> bool:
     """
     try:
         names = [entry.name for entry in layer.iterdir()]
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError, NotADirectoryError:
         return False
     except OSError:
         return True
@@ -2114,9 +2114,11 @@ _UV_VALUE_OPTIONS = frozenset(
 )
 
 
-def _vetted_launch(argv: list[str]) -> tuple[str, str, str] | None:
-    """``(option, base, entry_point)`` for a ``uv run --project`` / ``uvx --from``
-    launch of a vetted dispatcher, or None for any other command."""
+def _vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
+    """``(option, base, entry_point, index)`` for a ``uv run --project`` /
+    ``uvx --from`` launch of a vetted dispatcher, or None for any other command.
+    ``index`` is the entry point's position in ``argv``, so the caller can read
+    what the dispatcher was asked to run."""
     if not argv or argv[0] not in ("uv", "uvx"):
         return None
     # `uv` takes its options on either side of `run` (`uv --project X run …`
@@ -2150,7 +2152,200 @@ def _vetted_launch(argv: list[str]) -> tuple[str, str, str] | None:
         break
     if needs_run or base is None or i >= len(rest) or rest[i] not in VETTED_ENTRY_POINTS:
         return None
-    return option, base, rest[i]
+    return option, base, rest[i], len(argv) - len(rest) + i
+
+
+#: ``vetted-op``'s own options that take a value, so the value is not read as
+#: the operation name. Matches the dispatcher's `argparse` definitions.
+_VETTED_VALUE_OPTIONS = frozenset({"--caller", "--config", "--policy-from", "--save"})
+
+#: Vetted operations that stand in for a ``gh`` write a contributed guard
+#: already enforces. They reach the contributed guards as the ``vetted-op`` and
+#: ``vetted-op:<operation>`` kinds, with ``GuardContext.vetted_op`` handing over
+#: the operation and its arguments — so moving a call from ``gh`` into the
+#: operation does not move it out of the guard's sight. ``pr-remove-label`` is
+#: not here: removing the ready label is not a step rule 1b guards, and the
+#: entry is added with the rule that needs it.
+VETTED_GUARDED_OPS = frozenset({"pr-add-label"})
+
+
+def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
+    """``(operation, arguments)`` when ``argv`` launches a ``vetted-op`` operation.
+
+    Only the write dispatcher is recognised: ``vetted-op-read`` and the tracker
+    entry points run operations no guard has a rule for. Options come before the
+    operation and ``--opt=value`` is accepted, as `argparse` accepts them, with
+    ``--`` ending them as it does. An option the catalogue does not define ends
+    the reading (None): the dispatcher's own parser refuses such a command, so
+    there is no write for a guard to miss.
+    """
+    launch = _vetted_launch(argv)
+    if launch is None:
+        return None
+    _option, _base, entry, index = launch
+    if entry != "vetted-op":
+        return None
+    args = argv[index + 1 :]
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok == "--":
+            i += 1
+            break
+        if tok == "--dry-run":
+            i += 1
+            continue
+        if tok in _VETTED_VALUE_OPTIONS:
+            i += 2
+            continue
+        if tok.startswith("--") and tok.split("=", 1)[0] in _VETTED_VALUE_OPTIONS:
+            i += 1
+            continue
+        if tok.startswith("-"):
+            return None  # an option the catalogue does not define
+        break
+    if i >= len(args):
+        return None
+    return args[i], args[i + 1 :]
+
+
+#: The read-only policy resolution the vetted-ops write entry points also run.
+#:
+#: ``policy_source.py`` beside this file is generated, byte for byte, from
+#: ``tools/vetted-ops/src/vetted_ops/policy_source.py`` by
+#: ``tools/dev/sync-policy-source.py``: one implementation of "which policy does
+#: this write act on, and which repository does it name", not two that drift.
+#: Loaded here rather than at the top of the module for the same reason the TOML
+#: reader is: on a pre-3.11 ``python3`` this module still has to import, so
+#: `_reexec_under_supported_python` can replace the interpreter.
+#:
+#: ``None`` when the resolver cannot be loaded at all — a hand-assembled copy
+#: left the file behind, or it is damaged: `vetted_policy` then refuses every
+#: vetted label write, which is the one rule that needs it, instead of the whole
+#: hook dying at import and taking every other rule with it.
+def _load_policy_source() -> Any:
+    """The generated resolver, as a package submodule or from beside this file.
+
+    ``__package__`` alone does not decide it: a package whose ``__init__.py`` was
+    loaded from a path (a cached plugin copy, this engine's own discovery tests)
+    carries a package name that is not in ``sys.modules``, and importing a
+    ``.policy_source`` relative to it fails. Registered package first, then the
+    file beside this one. ``None`` only when neither yields a working module.
+    """
+    try:
+        if __package__ and __package__ in sys.modules:
+            try:
+                return importlib.import_module(".policy_source", __package__)
+            except ImportError:
+                pass
+        beside = Path(__file__).with_name("policy_source.py")
+        if not beside.is_file():
+            return None
+        spec = importlib.util.spec_from_file_location("agent_guard_policy_source", beside)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        # Registered before it runs: the module defines dataclasses, and
+        # resolving their annotations looks the defining module up here.
+        sys.modules[spec.name] = module
+        loaded = False
+        try:
+            spec.loader.exec_module(module)
+            loaded = True
+        finally:
+            if not loaded:
+                sys.modules.pop(spec.name, None)
+        return module
+    except Exception:
+        return None
+
+
+policy_source: Any = _load_policy_source()
+
+
+def _vetted_policy_from(args: list[str]) -> tuple[str | None, int]:
+    """``(--policy-from value, how many times it was given)``, both spellings.
+
+    Read here rather than through ``_opt_value`` because this one decides
+    whether a directory is authorised: an empty short flag would also match a
+    bare ``=value`` token, which is not this option.
+    """
+    values: list[str] = []
+    for i, tok in enumerate(args):
+        if tok == "--policy-from":
+            if i + 1 < len(args):
+                values.append(args[i + 1])
+        elif tok.startswith("--policy-from="):
+            values.append(tok.split("=", 1)[1])
+    return (values[0] if values else None), len(values)
+
+
+def vetted_policy(
+    argv: list[str], cwd: str | None = None, home: str | None = None
+) -> dict[str, object] | None:
+    """The policy a ``vetted-op`` launch will act on, and its ``[repos] upstream``.
+
+    ``pr-add-label`` names no repository on the command line: the operation
+    reads it from the policy, found from the working directory or
+    ``--policy-from`` exactly as the dispatcher finds it. A guard enforcing a
+    rule *on that repository* therefore has to read the same file, not the
+    checkout's default — the two differ whenever the operator triages another
+    project.
+
+    The resolution itself is ``policy_source.resolve``: the same function
+    `cli.main` and `batch.load_policy` run, so the target, the authorisation of a
+    ``--policy-from`` checkout and the refusal reasons are the write entry
+    point's own, not a second opinion. Nothing is executed to get them: the
+    dispatcher would run agent-authored code before the write is approved.
+    Approval of the copy is still the dispatcher's to check.
+
+    Returns None when ``argv`` is not a ``vetted-op`` launch. Otherwise a dict
+    with ``upstream_repo`` (``None`` when it is not certain), ``policy`` (the
+    file that takes effect), ``policies`` (every candidate path) and ``error``
+    (why the target is not certain, if it is not).
+    """
+    launch = _vetted_launch(argv)
+    if launch is None or launch[2] != "vetted-op":
+        return None
+    args = argv[launch[3] + 1 :]
+    policy_from, given = _vetted_policy_from(args)
+    result: dict[str, object] = {"upstream_repo": None, "policy": None, "policies": [], "error": None}
+    if given > 1:
+        result["error"] = "--policy-from is given more than once; the dispatcher refuses that"
+        return result
+    if policy_source is None:
+        # A hand-assembled copy without the generated resolver: the target
+        # repository cannot be established, so rule 1b refuses (fail closed).
+        result["error"] = "the shared policy resolver (policy_source.py) is not beside agent-guard"
+        return result
+
+    # The operator's own files, for the authorisation a `--policy-from` needs.
+    # Without an account home (Windows) there is nothing to authorise against,
+    # and `policy_source` refuses rather than treating that as "none listed".
+    operator = None
+    if policy_from is not None:
+        root = home if home is not None else _account_home()
+        if root:
+            operator = policy_source.Operator(
+                table=policy_source.approved_dir(Path(root)) / policy_source.OPERATOR_GIT_FILE,
+                home=Path(root),
+            )
+    try:
+        source = policy_source.resolve(
+            cwd=Path(cwd) if cwd else None,
+            policy_from=Path(policy_from) if policy_from is not None else None,
+            personal=personal_layers,
+            operator=operator,
+        )
+    except policy_source.ConfigError as exc:
+        result["error"] = str(exc)
+        return result
+    result["upstream_repo"] = source.upstream
+    result["policy"] = str(source.policy)
+    result["policies"] = [
+        str(path) for path in policy_source.candidates(source.base, personal_layers(source.base))
+    ]
+    return result
 
 
 def _account_home() -> str | None:
@@ -2162,7 +2357,7 @@ def _account_home() -> str | None:
         import pwd  # POSIX only; the engine also runs on Windows.
 
         return pwd.getpwuid(os.getuid()).pw_dir
-    except (ImportError, KeyError, OSError):
+    except ImportError, KeyError, OSError:
         return None
 
 
@@ -2214,7 +2409,7 @@ def _codex_stable_roots() -> set[str]:
         import tomllib  # 3.11+, the engine's floor.
 
         data = tomllib.loads(config.read_text(encoding="utf-8"))
-    except (ImportError, OSError, ValueError):
+    except ImportError, OSError, ValueError:
         return roots
     for command in _toml_commands(data):
         if _CODEX_HOOK_SCRIPT not in command:
@@ -2345,7 +2540,7 @@ def guard_vetted_ops_spelling(seg: Segment, cwd: str | None = None, harness: str
     launch = _vetted_launch(seg.argv)
     if launch is None:
         return None
-    option, base, entry = launch
+    option, base, entry, _index = launch
     tool = VETTED_ENTRY_POINTS[entry]
     stable = VETTED_STABLE_BASE + tool
     base = base.rstrip("/")
@@ -2417,7 +2612,10 @@ BUILTIN_GUARDS: tuple[Callable[[Segment, str | None], str | None], ...] = (
 # Only commands in these families are inspected; everything else takes the
 # instant fast path. Bundled and contributed guards alike operate on the
 # `gh` / `git` outbound/destructive surface and on `lefthook`, whose
-# `install` can undo the whole-user hook setup.
+# `install` can undo the whole-user hook setup. A vetted label write is
+# inspected too, as `vetted-op:<operation>`: it runs the same `gh pr edit` a
+# guard enforces, so moving the call into the operation must not move it out
+# of the guard's sight.
 GUARDED_HEADS = frozenset({"gh", "git", "lefthook"})
 
 # Colon-separated extra guard directories, searched before the discovered ones.
@@ -2463,6 +2661,27 @@ class GuardContext:
 
     def gh_subcommand(self) -> tuple[str, str] | None:
         return gh_subcommand(self.argv)
+
+    def vetted_op(self) -> tuple[str, list[str]] | None:
+        """``(operation, arguments)`` when this segment launches ``vetted-op``.
+
+        A label write that moved into ``pr-add-label`` / ``pr-remove-label`` runs
+        the ``gh pr edit`` a guard enforces, so a guard written for the ``gh``
+        form reads the operation here and keeps its rule in force.
+        """
+        return vetted_op_call(self.argv)
+
+    def vetted_policy(self) -> dict[str, object] | None:
+        """The policy this ``vetted-op`` launch reads — see :func:`vetted_policy`.
+
+        The vetted label operations name no repository: they write to the
+        policy's ``[repos] upstream``. A guard that checks a rule *on the target
+        repository* reads the target here rather than from the checkout, and
+        gets the same policy the dispatcher would pick, including the
+        ``--policy-from`` authorisation. ``None`` when this is not a
+        ``vetted-op`` launch.
+        """
+        return vetted_policy(self.argv, self.cwd)
 
     def git_subcommand(self) -> str | None:
         """The ``git`` subcommand (``\"commit\"``, ``\"push\"``, ...), skipping
@@ -2533,7 +2752,7 @@ class GuardContext:
             return None
         try:
             return json.loads(Path(path).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return None
 
     def target_repo(self) -> str | None:
@@ -2659,7 +2878,7 @@ class GuardContext:
                 continue
             try:
                 texts.extend(_json_strings(json.loads(Path(path).read_text(encoding="utf-8"))))
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 readable = False
         return texts, readable
 
@@ -2759,12 +2978,21 @@ def guarded_head(argv: list[str]) -> str | None:
 
 
 def command_kinds(seg: Segment) -> set[str]:
-    """The command-family tags a segment matches, e.g. ``{"git", "git:commit"}``."""
+    """The command-family tags a segment matches, e.g. ``{"git", "git:commit"}``.
+
+    A vetted label write is tagged too (``{"vetted-op", "vetted-op:pr-add-label"}``):
+    it runs the same ``gh pr edit`` a contributed guard enforces, so the guard
+    must keep seeing it after the skill moves the call into the operation.
+    """
     kinds: set[str] = set()
     if not seg.argv:
         return kinds
     head = guarded_head(seg.argv)
     if head is None:
+        call = vetted_op_call(seg.argv)
+        if call is not None and call[0] in VETTED_GUARDED_OPS:
+            kinds.add("vetted-op")
+            kinds.add(f"vetted-op:{call[0]}")
         return kinds
     kinds.add(head)
     if head == "git":
@@ -2950,12 +3178,13 @@ def dispatch(command: str, cwd: str | None = None, harness: str | None = None) -
             )
         if seg.argv and seg.argv[0] in ("uv", "uvx"):
             # Checked here rather than as a guarded head: a vetted launch is the
-            # only `uv` rule, and contributed guards stay on `gh` / `git`.
+            # only `uv` rule. `command_kinds` still tags the label operations a
+            # contributed guard enforces, so those reach it like their `gh` form.
             reason = guard_vetted_ops_spelling(seg, cwd, harness)
             if reason:
                 return reason
-            continue
-        if not seg.argv or guarded_head(seg.argv) is None:
+        kinds = command_kinds(seg)
+        if not kinds:
             continue  # fast path — non-guarded command family
         # Bundled guards (trusted, in-process; each self-filters its command).
         for builtin in BUILTIN_GUARDS:
@@ -2968,7 +3197,6 @@ def dispatch(command: str, cwd: str | None = None, harness: str | None = None) -
         # Contributed guards, discovered lazily once per command.
         if contributed is None:
             contributed = discover_guards()
-        kinds = command_kinds(seg)
         ctx = GuardContext(seg, cwd)
         for fn, triggers in contributed:
             if triggers is not None and not (triggers & kinds):
@@ -3004,7 +3232,7 @@ def vetted_ops_ask(command: str, home: str | None = None) -> str | None:
         launch = _vetted_launch(seg.argv)
         if launch is None:
             continue
-        _option, base, entry = launch
+        _option, base, entry, _index = launch
         base = base.rstrip("/")
         if base.startswith(VETTED_STABLE_BASE):
             path = root / ".claude" / "magpie" / base[len(VETTED_STABLE_BASE) :]
@@ -3038,6 +3266,337 @@ def vetted_ops_deny(command: str) -> str | None:
 def guard_reason(command: str, cwd: str | None = None) -> str | None:
     """`dispatch`, plus `vetted_ops_deny`: the full check for an adapter that can only deny."""
     return dispatch(command, cwd) or vetted_ops_deny(command)
+
+
+# --------------------------------------------------------------------------- #
+# vetted-git-redirect: a plain branch-moving `git` command inside the sandbox
+#
+# The sandbox keeps the harness files read-only (`.claude/` settings, hooks and
+# skills, the other harnesses' skill directories, `.mcp.json`, plugin
+# manifests, the vetted-ops policy and its `harness_paths`). A rebase, merge,
+# pull, switch or branch checkout whose new commit changes one of them fails
+# half-way: git has already rewritten the rest of the working tree, and HEAD
+# and the index stay behind. `vetted-op-git` runs the same moves outside the
+# sandbox, so the guard names it before the plain command runs.
+# --------------------------------------------------------------------------- #
+
+VETTED_GIT_OVERRIDE = "MAGPIE_ALLOW_SANDBOXED_GIT"
+VETTED_GIT_LAUNCH = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller <skill>"
+#: Where Claude Code reads managed settings, highest precedence first.
+CLAUDE_MANAGED_DIRS = (Path("/Library/Application Support/ClaudeCode"), Path("/etc/claude-code"))
+#: Options that act on a rebase / merge already under way, not start one.
+_GIT_IN_PROGRESS = {
+    "rebase": frozenset({"--abort", "--quit", "--continue", "--skip", "--edit-todo", "--show-current-patch"}),
+    "merge": frozenset({"--abort", "--quit", "--continue"}),
+}
+_GIT_HELP = frozenset({"-h", "--help"})
+_SWITCH_CREATE = frozenset({"-c", "-C", "--create", "--force-create", "--orphan"})
+_CHECKOUT_CREATE = frozenset({"-b", "-B", "--orphan"})
+#: `git checkout` forms that restore files, never move HEAD.
+_CHECKOUT_RESTORE = frozenset({"-p", "--patch"})
+_CHECKOUT_VALUE_OPTIONS = frozenset({"-b", "-B", "--orphan", "--pathspec-from-file"})
+
+
+def _read_json_file(path: Path) -> dict[str, object]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except OSError, ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def claude_settings_layers(
+    project_dir: Path, home: Path, managed_dirs: tuple[Path, ...] | None = None
+) -> list[dict[str, object]]:
+    """Claude Code's settings files that exist, highest precedence first.
+
+    Managed settings (a `managed-settings.json` and its `managed-settings.d/`
+    drop-ins), then the project's `settings.local.json` and `settings.json`,
+    then the user's. A file that is missing or not valid JSON counts as empty.
+    """
+    paths: list[Path] = []
+    for managed in CLAUDE_MANAGED_DIRS if managed_dirs is None else managed_dirs:
+        paths.append(managed / "managed-settings.json")
+        drop_ins = managed / "managed-settings.d"
+        if drop_ins.is_dir():
+            paths.extend(sorted(drop_ins.glob("*.json"), reverse=True))
+    user_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")
+    paths += [
+        project_dir / ".claude" / "settings.local.json",
+        project_dir / ".claude" / "settings.json",
+        user_dir / "settings.json",
+    ]
+    return [layer for layer in (_read_json_file(p) for p in paths) if layer]
+
+
+def _sandbox_setting(layers: list[dict[str, object]], key: str) -> object:
+    """The first value of ``sandbox.<key>`` in ``layers``, or None when no layer sets it."""
+    for layer in layers:
+        sandbox = layer.get("sandbox")
+        if isinstance(sandbox, dict) and key in sandbox:
+            return sandbox[key]
+    return None
+
+
+def _excluded_patterns(layers: list[dict[str, object]]) -> list[str]:
+    """Every `sandbox.excludedCommands` entry: Claude Code merges the lists of all layers."""
+    found: list[str] = []
+    for layer in layers:
+        sandbox = layer.get("sandbox")
+        entries = sandbox.get("excludedCommands") if isinstance(sandbox, dict) else None
+        if isinstance(entries, list):
+            found += [e for e in entries if isinstance(e, str)]
+    return found
+
+
+def _excluded_match(pattern: str, command: str) -> bool:
+    """Whether the `excludedCommands` entry ``pattern`` names ``command``."""
+    import fnmatch
+
+    pattern = pattern.strip()
+    if pattern.endswith(":*"):
+        prefix = pattern[:-2]
+        return command == prefix or command.startswith(prefix + " ")
+    if "*" in pattern:
+        return fnmatch.fnmatchcase(command, pattern) or (pattern.endswith(" *") and command == pattern[:-2])
+    return command == pattern or command.startswith(pattern + " ")
+
+
+def _runs_excluded(segments: list[Segment], patterns: list[str]) -> bool:
+    """Whether Claude Code would run this line outside the sandbox through `excludedCommands`.
+
+    An exclusion applies only to a line every part of which is `cd …` or an
+    excluded command, with no redirection; anything else runs sandboxed.
+    """
+    if not patterns:
+        return False
+    for seg in segments:
+        if any(_REDIRECTION_RE.fullmatch(tok) for tok in seg.argv[1:]) or seg.wrapped or seg.env:
+            return False
+        if seg.argv[:1] == ["cd"]:
+            continue
+        text = " ".join(seg.argv)
+        if not any(_excluded_match(p, text) for p in patterns):
+            return False
+    return True
+
+
+def claude_sandboxed(
+    command: str,
+    tool_input: dict[str, object],
+    project_dir: Path,
+    home: Path,
+    managed_dirs: tuple[Path, ...] | None = None,
+) -> bool:
+    """Whether Claude Code would run ``command`` inside its sandbox.
+
+    The sandbox must be enabled in the settings; a `dangerouslyDisableSandbox`
+    call runs outside it unless `sandbox.allowUnsandboxedCommands` is false;
+    and a line `sandbox.excludedCommands` covers runs outside it too.
+    """
+    layers = claude_settings_layers(project_dir, home, managed_dirs)
+    if _sandbox_setting(layers, "enabled") is not True:
+        return False
+    if tool_input.get("dangerouslyDisableSandbox") is True and (
+        _sandbox_setting(layers, "allowUnsandboxedCommands") is not False
+    ):
+        return False
+    return not _runs_excluded(split_segments(command), _excluded_patterns(layers))
+
+
+def _policy_source() -> ModuleType | None:
+    """The shared policy resolver (`policy_source`), or None when the engine runs without it.
+
+    Imported lazily: the engine also runs as a single file, with no sibling to import.
+    """
+    try:
+        from agent_guard import policy_source
+    except ImportError:
+        return None
+    return policy_source
+
+
+def _approved_git_policy(root: Path, home: Path) -> bool:
+    """Whether `vetted-op-git` would act on the policy discovered from ``root``, with `[git]` values.
+
+    The policy is found the way the dispatcher finds it (`policy_source.discover_optional`:
+    the committed layer, then a protected personal layer) and must be, byte for byte,
+    one of the approved copies in `~/.config/apache-magpie/vetted-ops/`, as the write
+    entry points require (`config._approved`): an unapproved policy makes every
+    vetted operation refuse, so naming one would send the agent to a command that
+    fails too. It must also give git operations values: a `[git]` table, or the
+    operator's own `operator-git.toml` table for its upstream. Anything missing,
+    unreadable or tampered with counts as no: this guard only advises.
+    """
+    ps = _policy_source()
+    if ps is None:
+        return False
+    try:
+        found = ps.discover_optional(root, personal_layers(root))
+    except ps.ConfigError, ps.TamperedPath, OSError:
+        return False
+    if found is None:
+        return False
+    data = found[1]
+    approved = ps.approved_dir(home)
+    try:
+        names = sorted(os.listdir(approved))
+    except OSError:
+        return False
+    matched = False
+    for name in names:
+        if not name.endswith(".toml") or name == ps.OPERATOR_GIT_FILE:
+            continue
+        try:
+            if ps.read_regular_file(approved / name) == data:
+                matched = True
+                break
+        except ps.TamperedPath, OSError:
+            continue
+    if not matched:
+        return False
+    try:
+        raw = ps.parse_toml(data, "the vetted-ops policy")
+        if isinstance(raw.get("git"), dict):
+            return True
+        upstream = ps.upstream_of(raw)
+        table = ps.read_regular_file(approved / ps.OPERATOR_GIT_FILE)
+        if table is None:
+            return False
+        return isinstance(ps.parse_toml(table, ps.OPERATOR_GIT_FILE).get(upstream), dict)
+    except ps.ConfigError, ps.TamperedPath, OSError:
+        return False
+
+
+def _checkout_target(argv: list[str], idx: int, cwd: str | None) -> str | None:
+    """`create` or `switch` for a `git checkout` that moves HEAD, None for a file restore."""
+    rest = argv[idx + 1 :]
+    if "--" in rest or any(t in _CHECKOUT_RESTORE or t.startswith("--pathspec-from-file") for t in rest):
+        return None
+    if any(t in _CHECKOUT_CREATE for t in rest):
+        return "create"
+    positionals: list[str] = []
+    i = 0
+    while i < len(rest):
+        tok = rest[i]
+        if tok in _CHECKOUT_VALUE_OPTIONS:
+            i += 2
+            continue
+        if not tok.startswith("-") or tok == "-":
+            positionals.append(tok)
+        i += 1
+    if "--detach" in rest and len(positionals) <= 1:
+        return "switch"
+    if len(positionals) != 1:
+        return None  # nothing to switch to, or `<tree-ish> <path>…`: a file restore
+    target = positionals[0]
+    if target == "-":
+        return "switch"
+    # One word is a branch or commit when git resolves it as one, else a path.
+    start = str(_git_start_dir(argv, idx, cwd))
+    if _run(["git", "rev-parse", "--verify", "--quiet", f"{target}^{{commit}}"], cwd=start):
+        return "switch"
+    return None
+
+
+def _vetted_git_op(seg: Segment, cwd: str | None) -> tuple[str, str] | None:
+    """The plain command ``seg`` runs and the vetted operation to use instead, or None."""
+    idx = git_subcommand_index(seg.argv)
+    if idx is None:
+        return None
+    sub = seg.argv[idx]
+    rest = seg.argv[idx + 1 :]
+    if any(t in _GIT_HELP for t in rest):
+        return None
+    if sub in _GIT_IN_PROGRESS and any(t in _GIT_IN_PROGRESS[sub] for t in rest):
+        return None
+    if sub == "rebase":
+        return (
+            "git rebase",
+            "`git-rebase <worktree> <onto> <expected>` (`onto` a full SHA on upstream's `pr_base`, "
+            "`expected` the branch's current full SHA; finish a conflicting one with `git-cherry-pick`)",
+        )
+    if sub == "merge":
+        return (
+            "git merge",
+            "`git-merge-upstream <worktree> <onto> <expected> <pr>` to merge upstream's `pr_base` "
+            "into a topic branch (`pr` a pull request number, or `none` for your own branch)",
+        )
+    if sub == "pull":
+        return (
+            "git pull",
+            "`git-fetch <checkout> <branch>` and then `git-rebase <worktree> <onto> <expected>` for a topic "
+            "branch, or `git-worktree-sync <worktree> <commit>` to move a clean worktree to the fetched commit",
+        )
+    if sub == "switch":
+        if any(t in _SWITCH_CREATE for t in rest):
+            return (
+                "git switch -c",
+                "`git-switch-create <worktree> <branch>` (the new branch starts at upstream's `pr_base`)",
+            )
+        if not [t for t in rest if not t.startswith("-") or t == "-"]:
+            return None  # `git switch` alone switches nothing
+        return "git switch", "`git-switch <worktree> <branch>`"
+    if sub == "checkout":
+        kind = _checkout_target(seg.argv, idx, cwd)
+        if kind == "create":
+            return (
+                "git checkout -b",
+                "`git-switch-create <worktree> <branch>` (the new branch starts at upstream's `pr_base`)",
+            )
+        if kind == "switch":
+            return "git checkout <branch>", "`git-switch <worktree> <branch>`"
+    return None
+
+
+def vetted_git_ask(
+    command: str,
+    cwd: str | None,
+    tool_input: dict[str, object],
+    *,
+    home: str | None = None,
+    project_dir: str | None = None,
+    managed_dirs: tuple[Path, ...] | None = None,
+) -> str | None:
+    """A reason to confirm a plain branch-moving `git` command Claude Code would run sandboxed, or None.
+
+    It asks only when the line runs inside the sandbox and the project's
+    vetted-ops policy is approved and configures git operations, so the
+    vetted operation it names is one that can run here.
+    """
+    segments = split_segments(command)
+    found: list[tuple[Segment, str, str]] = []
+    for seg in segments:
+        if not seg.argv or guarded_head(seg.argv) != "git":
+            continue
+        op = _vetted_git_op(seg, cwd)
+        if op is not None and not seg.override(VETTED_GIT_OVERRIDE):
+            found.append((seg, *op))
+    if not found:
+        return None
+    root_home = Path(home or os.path.expanduser("~"))
+    base = Path(cwd) if cwd else Path.cwd()
+    session = Path(project_dir or os.environ.get("CLAUDE_PROJECT_DIR") or _find_repo_root(base) or base)
+    if not claude_sandboxed(command, tool_input, session, root_home, managed_dirs):
+        return None
+    for seg, plain, vetted in found:
+        idx = git_subcommand_index(seg.argv)
+        start = _git_start_dir(seg.argv, idx, cwd) if idx is not None else base
+        root = _find_repo_root(start)
+        if root is None or not _approved_git_policy(root, root_home):
+            continue
+        return (
+            f"agent-guard[vetted-git-redirect]: `{plain}` would run inside the sandbox, which keeps the "
+            "harness files read-only (`.claude/` settings, hooks and skills, the other harnesses' skill "
+            "directories, `.mcp.json`, plugin manifests, the vetted-ops policy and its `harness_paths`). "
+            "If the new commit changes one of them, git fails half-way and leaves the working tree out of "
+            "step with HEAD and the index. Use the vetted operation instead, which runs outside the sandbox: "
+            f"`{VETTED_GIT_LAUNCH} …` with {vetted}; `vetted-op-git list-ops` lists them all. "
+            "Confirm the plain command only if no harness file differs between the two commits. "
+            f"Override: {VETTED_GIT_OVERRIDE}=1."
+        )
+    return None
 
 
 def _emit_deny(reason: str) -> None:
@@ -3078,6 +3637,15 @@ def _claude_event(event: object, harness: str | None = None) -> int:
             _emit_deny(vetted_ops_deny(command) or ask)
         else:
             _emit_decision("ask", ask)
+        return ALLOW_EXIT
+    if harness is None:
+        # Claude Code only: its settings say whether the line runs sandboxed, and its hook can ask.
+        try:
+            ask = vetted_git_ask(command, cwd if isinstance(cwd, str) else None, tool_input)
+        except Exception:
+            ask = None  # an advisory check: never break the shell
+        if ask:
+            _emit_decision("ask", ask)
     return ALLOW_EXIT
 
 
@@ -3085,7 +3653,7 @@ def main() -> int:
     """Claude Code ``PreToolUse`` entry point."""
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     return _claude_event(event)
 
@@ -3100,7 +3668,7 @@ def codex_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     if not isinstance(event, dict) or event.get("hook_event_name") != "PreToolUse":
         return ALLOW_EXIT
@@ -3142,7 +3710,7 @@ def opencode_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     if not isinstance(event, dict):
         return ALLOW_EXIT
@@ -3170,7 +3738,7 @@ def kiro_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     if not isinstance(event, dict):
         return ALLOW_EXIT
@@ -3207,7 +3775,7 @@ def antigravity_main() -> int:
     allow = json.dumps({"decision": "allow"})
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         sys.stdout.write(allow + "\n")
         return ALLOW_EXIT
     tool_call = event.get("toolCall") if isinstance(event, dict) else None
@@ -3293,7 +3861,7 @@ def _copilot_command(event: dict[str, object]) -> tuple[str, str | None] | None:
     if isinstance(args, str):
         try:
             args = json.loads(args)
-        except (json.JSONDecodeError, ValueError):
+        except json.JSONDecodeError, ValueError:
             return None
     if not isinstance(args, dict) or not isinstance(args.get("command"), str):
         return None
@@ -3328,7 +3896,7 @@ def copilot_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     if not isinstance(event, dict):
         return ALLOW_EXIT
@@ -3378,7 +3946,7 @@ def grok_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     return _grok_event(event)
 
@@ -3417,7 +3985,7 @@ def junie_main() -> int:
     """
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
     return _junie_event(event)
 
@@ -3576,7 +4144,7 @@ def cli(argv: list[str] | None = None) -> int:
     if not args:
         try:
             event = json.load(sys.stdin)
-        except (json.JSONDecodeError, ValueError):
+        except json.JSONDecodeError, ValueError:
             return ALLOW_EXIT
         if isinstance(event, dict) and event.get("toolName") == "run_terminal_command":
             return _grok_event(event)

@@ -18,10 +18,12 @@
 """Fix-flow choice, the publication scrub, and the scrubbed SVN commit proposal."""
 
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -157,12 +159,15 @@ class FakeSvn(SubversionBackend):
         self._changes = list(changes)
         self._diff = diff
 
+    @override
     def changed_paths(self) -> list[tuple[str, str]]:
         return self._changes
 
+    @override
     def diff(self, base: str | None = None, cached: bool = False, paths: Sequence[str] = ()) -> str:
         return self._diff
 
+    @override
     def current_branch(self) -> str:
         return "trunk"
 
@@ -302,3 +307,35 @@ def test_svn_proposal_end_to_end(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert main(["-C", str(wc), "stage", "a.c"]) == 0
     assert main(["-C", str(wc), "commit", "--scrub", "-F", str(msg)]) == 0
     assert SubversionBackend(wc).is_clean()
+
+
+# -- framework identifiers ---------------------------------------------------
+
+
+def test_always_scanned_terms_are_default_terms() -> None:
+    labels = {label for label, _ in publication.DEFAULT_TERMS}
+    assert set(publication.ALWAYS_SCANNED_TERMS) <= labels
+    assert {"CVE id", "security fix"} <= set(publication.ALWAYS_SCANNED_TERMS)
+
+
+@pytest.mark.parametrize("name", publication.FRAMEWORK_IDENTIFIERS)
+def test_framework_identifier_is_a_name_never_prose(name: str) -> None:
+    # A whole name with no whitespace, so the exemption can never cover a phrase.
+    assert re.fullmatch(r"[A-Za-z0-9_.:/-]+", name), name
+    # Cutting it out can never hide a term that is always scanned.
+    terms = dict(publication.DEFAULT_TERMS)
+    for label in publication.ALWAYS_SCANNED_TERMS:
+        assert not re.search(terms[label], name, re.IGNORECASE), (name, label)
+
+
+def test_framework_identifiers_are_unique() -> None:
+    assert len(set(publication.FRAMEWORK_IDENTIFIERS)) == len(publication.FRAMEWORK_IDENTIFIERS)
+
+
+def test_framework_identifiers_each_hold_a_term() -> None:
+    # A name is listed only because a term matches it; underscore spellings are
+    # the one exception, kept beside their hyphenated twin.
+    for name in publication.FRAMEWORK_IDENTIFIERS:
+        if re.fullmatch(r"[a-z_]+", name):
+            continue
+        assert any(re.search(rx, name, re.IGNORECASE) for _, rx in publication.DEFAULT_TERMS), name

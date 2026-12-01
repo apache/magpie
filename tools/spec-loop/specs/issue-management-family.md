@@ -89,12 +89,18 @@ unchanged.
   surfaces, oldest-unresolved buckets, and per-component breakdowns.
   Output is HTML by default; Markdown fallback available. No tracker
   state is mutated. Ships `experimental`, outside MISSION mode taxonomy.
+  `tools/dashboard-generator/reference.py` is the deterministic, stdlib-only
+  alternative for CI-rendered dashboards; since #2489 it is a full
+  implementation (the Groovy reference is removed) and reads campaign
+  directories in sorted order, so its output is reproducible.
 
 - Skill: `issue-reproducer` — for a single issue identifying a code-level
   bug, extracts the reporter's example code, adapts it to run on the
   current default branch, executes via the project's configured runtime,
   and composes a structured reproduction verdict. Read-only on the tracker;
   never posts a comment. Ships `experimental`, outside MISSION mode taxonomy.
+  Its failure-mode table lives in `failure-modes.md`, read only when a
+  failure mode occurs (#2508).
 
 - Skill: `issue-fix-workflow` — drafts a fix for a triaged confirmed issue:
   failing regression test, smallest production change, targeted test run,
@@ -251,7 +257,7 @@ unchanged.
 
 ```bash
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/issue-triage/ \
     tools/skill-evals/evals/issue-reassess/
 ```

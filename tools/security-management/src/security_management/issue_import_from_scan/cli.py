@@ -22,8 +22,6 @@ and reaches a command only in files the agent wrote with its Write tool.
 nothing else: no reproducer, build file or patch from it is ever run.
 """
 
-from __future__ import annotations
-
 import argparse
 from pathlib import Path
 from typing import Any
@@ -101,7 +99,9 @@ def add_parsers(sub: Any) -> None:
 
 
 def _scans(findings: Any, buckets: Any) -> list[dict[str, Any]]:
-    scans = findings.get("scans") if isinstance(findings, dict) else [{"name": "scan", "findings": findings}]
+    scans: list[dict[str, Any]] | None = (
+        findings.get("scans") if isinstance(findings, dict) else [{"name": "scan", "findings": findings}]
+    )
     out = []
     for entry in scans or []:
         name = str(entry.get("name") or "scan")

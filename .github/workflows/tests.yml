@@ -19,20 +19,11 @@
 name: tests
 
 on:  # yamllint disable-line rule:truthy
-  pull_request:
-    # `ready_for_review` is not in the default set (opened / synchronize /
-    # reopened). It is here so that marking a draft ready starts the checks —
-    # which is what makes the draft PR from `bump-dev-version.yml` usable, since
-    # GitHub raises no events for anything `GITHUB_TOKEN` opens.
-    types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
+  # Called by `ci.yml`, which owns the pull-request / push triggers and the
+  # concurrency group (a group here would share `ci.yml`'s name and cancel it).
+  workflow_call:
 
 permissions: {}
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Discover workspace members from the root pyproject.toml so the
@@ -53,6 +44,17 @@ jobs:
           # Full history so the PR path-filter below can diff the PR
           # head against its merge base. Harmless on push events.
           fetch-depth: 0
+      # The framework's helpers run on Python 3.14 through `magpie-python`,
+      # which only runs an installed interpreter: install it explicitly.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
+        with:
+          enable-cache: false
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
       - id: list
         # `tools/dev/ci-pytest-batches.py` picks the members and groups
         # them into jobs; its docstring has the rules. In short:
@@ -80,18 +82,18 @@ jobs:
           # Write the changed-file list to a file rather than exporting it
           # as an env var: a repo-wide PR (e.g. a licence-header sweep) can
           # list thousands of paths, and putting that into the environment
-          # overflows the exec arg/env size limit — `python3` then dies with
+          # overflows the exec arg/env size limit — Python then dies with
           # "Argument list too long" (exit 126). A file path stays small.
           if [ "${EVENT}" = "pull_request" ]; then
             changed_file="${RUNNER_TEMP}/changed-files.txt"
             git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "${changed_file}"
-            batches=$(python3 tools/dev/ci-pytest-batches.py --changed-file "${changed_file}")
+            batches=$(sh plugins/magpie-setup/bin/magpie-python tools/dev/ci-pytest-batches.py --changed-file "${changed_file}")
           else
-            batches=$(python3 tools/dev/ci-pytest-batches.py)
+            batches=$(sh plugins/magpie-setup/bin/magpie-python tools/dev/ci-pytest-batches.py)
           fi
           echo "batches=${batches}" >> "$GITHUB_OUTPUT"
           echo "pytest jobs:"
-          echo "${batches}" | python3 -m json.tool
+          echo "${batches}" | jq .
 
   # The pytest matrix, one entry per job from the `members` job. A
   # pull request touching a few projects gets one job per project, so
@@ -121,7 +123,7 @@ jobs:
         batch: ${{ fromJSON(needs.members.outputs.batches) }}
     # GitHub Actions log viewer renders ANSI colour escapes; without
     # an attached TTY most tools default to monochrome. `FORCE_COLOR`
-    # is the de-facto signal honoured by uv, ruff, mypy, and pytest's
+    # is the de-facto signal honoured by uv, ruff, ty, and pytest's
     # own auto-detection. Belt-and-braces — the explicit
     # `--color=yes` on the pytest invocation below covers tools that
     # don't read `FORCE_COLOR`.
@@ -137,6 +139,10 @@ jobs:
       # version is enforced by the root `pyproject.toml`'s
       # `[tool.uv] required-version`.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
           enable-cache: true
           # One slot per batch: each syncs only its own members, so a shared
@@ -150,7 +156,13 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version: "24"
-      - name: Sync the batch's members (and ruff / mypy / pytest from the root dev group)
+      # Link python3.14 onto PATH (~/.local/bin), as `uv python install 3.14`
+      # does on a contributor's machine: `uv sync` installs no link, and a
+      # test that hands its child a minimal environment finds Python by
+      # PATH alone.
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
+      - name: Sync the batch's members (and ruff / ty / pytest from the root dev group)
         # Dev-group deps live in the root pyproject (`[dependency-groups]
         # dev`) and only land in the shared workspace `.venv` when an
         # explicit `--group dev` sync runs. One `--package` per member
@@ -218,15 +230,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # The tools require Python 3.14, and the script runs through
+      # `magpie-python`, which only runs an installed interpreter: install it.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
           enable-cache: true
           cache-suffix: "packaged-tools"
           cache-dependency-glob: "**/pyproject.toml"
-      # 3.11 is the floor the tools declare; `--python` makes uv fetch it
-      # rather than using whatever interpreter the runner happens to have.
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
       - name: Start every copied tool once
-        run: uv run --no-project --python 3.11 python tools/dev/start-packaged-tools.py
+        run: sh plugins/magpie-setup/bin/magpie-python tools/dev/start-packaged-tools.py
 
   # Umbrella status check. `.asf.yaml`'s `required_status_checks`
   # cannot use patterns or wildcards (GitHub's branch-protection and

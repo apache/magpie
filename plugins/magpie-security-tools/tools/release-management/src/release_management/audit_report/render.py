@@ -23,8 +23,6 @@ does the reading, the release manager confirms the PR (Golden rules 1 and 2).
 The Step 2 record itself is `record.py`.
 """
 
-from __future__ import annotations
-
 import re
 from typing import Any
 

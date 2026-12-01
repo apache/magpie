@@ -22,8 +22,6 @@ Judging that two reports share a root cause, writing the headline and the
 analysis, and picking the kept side stay the agent's and the user's.
 """
 
-from __future__ import annotations
-
 import argparse
 from collections.abc import Mapping
 from typing import Any

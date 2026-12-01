@@ -104,8 +104,9 @@ lifecycle:
    project settings. Conflicting sandbox or approval values are surfaced to the
    maintainer; they are never silently weakened.
 3. Registers the synchronous Bash `PreToolUse` guard from `.codex/config.toml`.
-   The stock command resolves the git root, selects `.apache-magpie/tools/agent-guard/src/agent_guard/__init__.py` when present, and otherwise uses the framework’s `tools/agent-guard/src/agent_guard/__init__.py`.
-   Both paths invoke `--codex`, so the same registration works in source checkouts and snapshot adopters without rewriting.
+   The stock command resolves the git root, selects the engine source `.apache-magpie/tools/agent-guard/src` when the snapshot holds the engine, and otherwise uses the framework’s `tools/agent-guard/src`.
+   It starts that engine as `PYTHONPATH=<source> magpie-python -m agent_guard --codex`, so the same registration works in source checkouts and snapshot adopters without rewriting.
+   When `magpie-python` is not installed, the hook blocks the command (exit 2) and prints the two install commands.
    Resolve the git root at invocation time so launching from a subdirectory works.
    For marketplace installs, enable `magpie-agent-guard` instead: its existing Claude-compatible plugin hook uses the same native event and denial schema in Codex.
    Keep one guard registration; do not add a repository hook alongside the plugin hook.

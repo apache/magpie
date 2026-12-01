@@ -18,8 +18,6 @@
 # under the License.
 """Author timeline activity must not hide contributor PRs awaiting triage."""
 
-from __future__ import annotations
-
 import pytest
 
 from pr_management.stats import dashboard, reference
@@ -56,9 +54,7 @@ def test_author_timeline_activity_stays_in_untriaged_backlog(kind, actor):
     assert hero["defacto"] == 0
     assert dashboard.compute_health_rating(hero)[0] == "⚠️ Needs attention"
     recommendations = dashboard.compute_recommendations([pr], [], [], hero, 0, ctx["now"])
-    triage = next(
-        r for r in recommendations if r["action"] == "/magpie-pr-management:pr-triage all PR issues"
-    )
+    triage = next(r for r in recommendations if r["action"] == "/magpie-pr-management:pr-triage")
     assert triage["priority"] == "high"
     assert triage["count"] == 1
 

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -38,8 +38,6 @@ Each ``--layer`` names the layer's position (1 = bottom, closest to the
 trunk) and a unified diff of that layer alone (``gh pr diff <N>`` or
 ``git diff <below>...<head>``). The script is standard library only.
 """
-
-from __future__ import annotations
 
 import argparse
 import fnmatch

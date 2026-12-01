@@ -15,8 +15,6 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from __future__ import annotations
-
 from magpie_gitlab.client import load_config
 from magpie_gitlab.merge_requests import get_mr, get_mr_commits, get_mr_diff, list_mrs
 

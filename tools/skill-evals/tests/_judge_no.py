@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -9,8 +9,6 @@
 #
 #   http://www.apache.org/licenses/LICENSE-2.0
 """Mock judge grader: returns holds=false for every ``Property: <key>`` in stdin."""
-
-from __future__ import annotations
 
 import json
 import re

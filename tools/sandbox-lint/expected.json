@@ -82,6 +82,7 @@
     }
   },
   "permissions": {
+    "disableBypassPermissionsMode": "disable",
     "allow": [
       "Bash(gh pr view *)",
       "Bash(gh pr list *)",

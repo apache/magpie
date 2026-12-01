@@ -8,6 +8,7 @@
 - [Apache Magpie](#apache-magpie)
   - [See it in action](#see-it-in-action)
   - [Install](#install)
+  - [Adopt it, and prepare your repository for agents](#adopt-it-and-prepare-your-repository-for-agents)
   - [Usage](#usage)
   - [Update / maintain](#update--maintain)
   - [Skill families](#skill-families)
@@ -108,6 +109,18 @@ contributor and CI job pinned to one committed version with drift detection.
 
 The two are complementary, not exclusive.
 
+## Adopt it, and prepare your repository for agents
+
+Installing is all one person needs.
+Two further steps are for a repository's maintainers, and they are independent of each other:
+
+- **Adopt Magpie** (`/magpie-setup:setup adopt`): commit a recommended floor of plugins that everyone who clones the repository picks up.
+- **Prepare the repository for agentic contributions** (`/magpie-utilities:prepare-for-agents`): one walkthrough that leaves the repository ready for contributors who work with an agent, whichever agent they use and whether or not they use Magpie.
+  It scores what is there, then proposes each change for you to confirm: a root `AGENTS.md` that every agent's instruction file points at, the project's own skills brought under budget and deduplicated, the right Magpie families, harness settings and local hooks, and contributor docs that say how AI-assisted work is disclosed and reviewed.
+  Run it again later to re-check and improve a repository it already prepared.
+
+[Installation or Adoption?](docs/quick-start/two-ways.md) compares the three.
+
 ## Usage
 
 Magpie is used by interacting with your AI agents. You'll use plain-language
@@ -136,9 +149,10 @@ Each agent's spelling and update command: [Upgrading Magpie](docs/setup/marketpl
 
 **Marketplace install** (the recommended path above):
 
-- `/plugin marketplace update apache-magpie` then
-  `/plugin update <plugin>@apache-magpie` — refresh the marketplace
-  metadata, then bump the installed plugin(s) to its latest.
+- `/plugin marketplace update apache-magpie`, in a session, refreshes the marketplace
+  and updates the plugins you installed from it; restart the agent to load them.
+  In a terminal, `claude plugin marketplace update` refreshes the listing only:
+  follow it with `claude plugin update <plugin>@apache-magpie`.
   Auto-update does the same in the background once enabled.
 - Reconciliation needs no extra step.
   Each skill checks itself on its first run after an upgrade and proposes any fixes your configuration or overrides need.

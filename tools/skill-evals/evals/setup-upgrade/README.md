@@ -5,13 +5,14 @@
 
 Behavioral evals for the `setup-upgrade` skill.
 
-## Suites (23 cases total)
+## Suites (38 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-plan | ## Plan | 14 | mixed groups and bypass marking, hard lines to run-yourself, nothing to do, local-only script lines, linked worktree, non-Claude harness, isolated setup unknown vs absent, settings targets, stale shipped copy vs local edits, no history to compare, per-step install routing, shallow clone, personal layer not created yet |
+| step-plan | ## Plan | 16 | mixed groups and bypass marking, hard lines to run-yourself, nothing to do, local-only script lines, linked worktree, non-Claude harness, isolated setup unknown vs absent, settings targets, stale shipped copy vs local edits, no history to compare, per-step install routing, shallow clone, personal layer not created yet, commit attribution (a differing value is a `[bypass]` Fix, `custom` goes to run-yourself, the built-in mod seated turns the hook off) |
 | step-apply | ## Apply | 4 | drop applies the rest, changed-since-gathering skip, Check findings go to a second plan, one bypassed call per item |
-| step-gather | ## Gather | 5 | which catalogues the gather summary calls for: isolated setup unchanged, fingerprint changed, update due, opted out, and a checker copy too old to print the summary |
+| step-gather | ## Gather | 6 | which catalogues the gather summary calls for: isolated setup unchanged, fingerprint changed, update due, opted out, a checker copy too old to print the summary, and a gateway `SessionEnd` hook with no `timeout` |
+| pointer-routing | # setup-upgrade | 12 | which sibling a situation sends the agent to: none on a routine run, `isolated-setup.md` when the isolated state is unknown, `script-copies.md` for a differing script copy, `gather-fallbacks.md` with no checker copy or no configuration, `move-the-version.md` when the version has to move, `settings-items.md` for a settings item, unreadable user settings or a keep-or-hide answer to record, `other-harnesses.md` on Codex, `hard-lines.md` for an unapproved vetted-ops policy or the committed reconciliation stamp |
 
 ## Run
 
@@ -30,11 +31,17 @@ uv run --project tools/skill-evals skill-eval \
 - Every finding in a `report.md` states its slug, and `expected.json` uses those slugs, so the expected result is unambiguous.
 - The harness sends only the named `SKILL.md` section plus `output-spec.md`.
   `## Plan` delegates classification to `plan-format.md` and `hard-lines.md`; the cases that depend on them also state the relevant facts in the findings.
+- `step-plan` also includes `plan-format.md` (the approval grammar, *nothing to do* and the `[bypass]` item details live there; every plan reads it), `gather-fallbacks.md`, `isolated-setup.md`, `script-copies.md`, `settings-items.md` and `hard-lines.md`, and `step-apply` includes `script-copies.md` and `settings-items.md`: the conditional text those cases test moved there (the vetted-ops rendering detail now lives only in `hard-lines.md`).
+  `pointer-routing` proves the pointers that lead to them.
+  Its mutation check, run when the suite was added: with the seven pointer lines deleted from `SKILL.md`, cases 2–5 failed and case 1 still passed; for cases 6–10, with the `move-the-version.md`, `settings-items.md` and `other-harnesses.md` pointer lines deleted, all five failed.
+  Cases 11–12 (2026-11-29) carry no pointer signal: with the two new `hard-lines.md` pointer lines deleted they still pass, because the Golden rules route every hard-line item to `hard-lines.md`; they stay as regression cases.
 - `step-plan/case-5-linked-worktree` pins the main checkout's personal layer path.
 - `step-plan/case-7-isolated-unknown` and `case-8-no-isolated` pin "not known" versus "confirmed absent" for the isolated-setup offer; they also pin the output shape (a `[bypass]` *Check* item and no offer, versus the offer with no items).
 - `step-apply/case-1-drop` reflects that `drop 2,5` applies the rest immediately, with no second round.
 - `step-gather` is a pointer-only step: no sibling file is pasted in, and the output spec names no file, so a case passes only when the `## Gather` text itself routes the read.
   Its mutation check, run when the suite was added: with the *Isolated setup* row and its attention rule deleted, cases 2, 3 and 5 failed; with the unconditional pre-change Gather, case 1 failed.
+- `step-plan/case-15-commit-attribution` (2026-11-30) pins the attribution items; its mutation check: with the commit-attribution sections deleted from `settings-items.md`, the case failed (`run_yourself` empty).
+- `step-plan/case-16-attribution-hook-off` (2026-11-30) carries no signal of its own: with the *built-in mod* paragraph deleted from `settings-items.md` it still passes, because the report's skipped-hook line is enough for the model to plan the item; it stays as a regression case.
 
 ## Run history
 
@@ -45,6 +52,12 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-30 | `dbdfc2b8` (fix/drop-attribution-text-hook) | `opus[1m]` | 3 | pass |  |
+| 2026-11-30 | `5e3105a7` (fix/gateway-sessionend-timeout) | `opus[1m]` | 2 | `pointer-routing/case-5-not-configured` errored 1 of 1; `pointer-routing/case-6-version-moves` errored 1 of 1; `pointer-routing/case-7-settings-item` errored 1 of 1; `pointer-routing/case-8-other-harness` errored 1 of 1; `pointer-routing/case-9-families-unreadable` errored 1 of 1 |  |
+| 2026-11-29 | `9d208a41` (worktree-agent-a512ec9d46d9d810f) | `opus[1m]` | 2 | pass |  |
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 3 | `pointer-routing/case-7-settings-item` failed 1 of 3 |  |
+| 2026-11-28 | `e07de43e` (ci/uv-everywhere) | `opus[1m]` | 1 | pass |  |
+| 2026-11-28 | `703eee33` (opt/upgrade-split) | `opus[1m]` | 1 | pass |  |
 | 2026-11-24 | `520d3a07` (fix/preflight-session-version) | `opus[1m]` | 2 | pass |  |
 | 2026-11-15 | `1087814b` (perf/upgrade-gather-reads) | `opus[1m]` | 2 | pass |  |
 | 2026-11-15 | `062c72ed` (perf/optimize-setup-upgrade) | `opus[1m]` | 1 | pass |  |

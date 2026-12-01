@@ -62,7 +62,7 @@ And one identifier the page does not cover, which turns "same bytes" into "same 
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+ (stdlib only, no third-party dependencies); run via `uv run --project tools/reproducible-archive` or as a plain `python3 <file>`.
+- **Runtime:** Python 3.14 via `uv` (stdlib only, no third-party dependencies); run via `uv run --project tools/reproducible-archive` or as `PYTHONPATH=<framework>/tools/reproducible-archive/src magpie-python -m reproducible_archive`.
 - **CLIs:** `git` on `PATH` for `build` and `epoch`; `check`, `compare` and `recipe` work on archive files alone.
 - **Credentials / auth:** None.
 - **Network:** None — runs fully offline on the local clone and local archive files.
@@ -78,7 +78,7 @@ uv run --project <framework>/tools/reproducible-archive repro-archive --help
 or, with no `uv` at all:
 
 ```bash
-python3 <framework>/tools/reproducible-archive/src/reproducible_archive/__init__.py --help
+PYTHONPATH=<framework>/tools/reproducible-archive/src magpie-python -m reproducible_archive --help
 ```
 
 ### `build` — a source archive that is a function of the tag alone
@@ -166,11 +166,11 @@ Use it to feed the same timestamp into a binary build (`SOURCE_DATE_EPOCH` is ho
 `src/reproducible_archive/__init__.py` is a single stdlib-only file with a `__main__` guard. Copy it verbatim into a CI workflow, a release script, or a project that does not adopt the rest of Magpie:
 
 ```bash
-python3 reproducible_archive.py build --ref "$GITHUB_REF_NAME" --prefix "apache-foo-${VERSION}" \
+magpie-python reproducible_archive.py build --ref "$GITHUB_REF_NAME" --prefix "apache-foo-${VERSION}" \
     --format tar.gz -o "apache-foo-${VERSION}-source.tar.gz"
 ```
 
-The ASF automated-release-signing workflow template in [`projects/_template/workflows/release-candidate.yml`](https://github.com/apache/magpie/blob/main/plugins/magpie-setup/templates/workflows/release-candidate.yml) does exactly that.
+The ASF automated-release-signing workflow template in [`projects/_template/workflows/release-candidate.yml`](../../plugins/magpie-setup/templates/workflows/release-candidate.yml) does exactly that.
 
 ## Wiring
 

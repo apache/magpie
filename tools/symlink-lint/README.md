@@ -83,7 +83,7 @@ an adopter's canonical links legitimately dangle until the gitignored
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+ (stdlib only) — no third-party dependencies; run it directly with `python3`, or as the console script `symlink-lint`.
+- **Runtime:** Python 3.14 via `uv` (stdlib only) — no third-party dependencies; run it with `magpie-python -m symlink_lint`, or as the console script `symlink-lint`.
 - **CLIs:** `git` (optional) — locates the repo root via `git rev-parse --show-toplevel`; falls back to the current working directory.
 - **Credentials / auth:** None.
 - **Network:** None.
@@ -91,8 +91,8 @@ an adopter's canonical links legitimately dangle until the gitignored
 ## How to use
 
 ```bash
-python3 tools/symlink-lint/src/symlink_lint/__init__.py           # rules 1–3 (working tree)
-python3 tools/symlink-lint/src/symlink_lint/__init__.py --archive  # rule 4 (release archive)
+PYTHONPATH=tools/symlink-lint/src magpie-python -m symlink_lint           # rules 1–3 (working tree)
+PYTHONPATH=tools/symlink-lint/src magpie-python -m symlink_lint --archive  # rule 4 (release archive)
 # or, once the workspace is synced:
 uv run --project tools/symlink-lint symlink-lint
 ```

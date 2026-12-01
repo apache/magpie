@@ -16,8 +16,6 @@
 # under the License.
 """CLI tests — `gh` is faked via a subprocess.run patch."""
 
-from __future__ import annotations
-
 import json
 import subprocess
 from collections.abc import Iterator

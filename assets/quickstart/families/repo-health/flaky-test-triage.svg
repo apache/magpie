@@ -23,27 +23,27 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 845 482"
-     width="845" height="482" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 802 482"
+     width="802" height="482" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: flaky-test-triage">
   <title>flaky-test-triage</title>
-  <rect width="845" height="482" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="845" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="845" height="10" fill="#2b2e31"/>
+  <rect width="802" height="482" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="802" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="802" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
-    <text x="28" y="84" fill="#8abeb7">&gt; /magpie-repo-health:flaky-test-triage</text>
-    <text x="28" y="136" fill="#c5c8c6">  Reading the last 200 CI runs on main</text>
+    <text x="28" y="84" fill="#8abeb7">&gt; /magpie-repo-health:flaky-test-triage --repo scratch/widget</text>
+    <text x="28" y="136" fill="#c5c8c6">  scratch/widget, main, completed workflow runs from the last 30 days</text>
     <text x="28" y="188" fill="#d8a657">  FLAKY</text>
-    <text x="28" y="214" fill="#c5c8c6">    test_scheduler_timeout    fails 1 run in 9, always on the slow runner</text>
-    <text x="28" y="240" fill="#c5c8c6">    test_upload_retry         fails 1 run in 30, no pattern in the runner</text>
-    <text x="28" y="292" fill="#c5c8c6">  FAILING, NOT FLAKY</text>
-    <text x="28" y="318" fill="#c5c8c6">    test_config_defaults      fails every run since the config change</text>
-    <text x="28" y="370" fill="#c5c8c6">  The last one is a real regression wearing a flake's clothes - it is in</text>
-    <text x="28" y="396" fill="#c5c8c6">  the same file as two genuine flakes, which is why nobody looked.</text>
-    <text x="28" y="448" fill="#c5c8c6">  Read-only.</text>
+    <text x="28" y="214" fill="#c5c8c6">    unit-tests     fails 1 run in 9, most failures passed on re-run</text>
+    <text x="28" y="240" fill="#c5c8c6">    integration    fails 1 run in 6, passes and fails on the same SHA</text>
+    <text x="28" y="292" fill="#d8a657">  CONSISTENTLY BROKEN</text>
+    <text x="28" y="318" fill="#c5c8c6">    docs-build     fails every run, no re-run ever passed</text>
+    <text x="28" y="370" fill="#c5c8c6">  Job-level evidence, not a diagnosis: open a failing run with</text>
+    <text x="28" y="396" fill="#c5c8c6">  gh run view &lt;run-id&gt; to find the cause.</text>
+    <text x="28" y="448" fill="#c5c8c6">  Read-only. No test, workflow or issue was touched.</text>
   </g>
 </svg>

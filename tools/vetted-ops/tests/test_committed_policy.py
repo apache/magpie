@@ -22,8 +22,6 @@ invalid file (the same key declared twice); git merges the lines cleanly, so onl
 loading the merged policy catches it.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path
@@ -39,7 +37,7 @@ COMMITTED = (
 
 
 def test_the_committed_policy_loads() -> None:
-    assert cli  # importing the CLI registers every operation module
+    _ = cli  # importing the CLI registers every operation module
     policy = config.load(COMMITTED)
     assert policy.upstream_repo == "apache/magpie"
 

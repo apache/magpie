@@ -29,8 +29,6 @@ authored screenshot and silent drift from its source, so it is tested by
 actually mutating a rendered file rather than by asserting on a mock.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import os
 import subprocess
@@ -118,6 +116,7 @@ def repo(tmp_path: Path) -> Iterator[Path]:
         "step-isolation.svg",
         "step-use.svg",
         "step-adopt.svg",
+        "installed-plugins.svg",
     ):
         _svg(tmp_path / "assets" / "quickstart" / top)
 
@@ -135,6 +134,7 @@ def repo(tmp_path: Path) -> Iterator[Path]:
                 "step-isolation.svg",
                 "step-use.svg",
                 "step-adopt.svg",
+                "installed-plugins.svg",
                 "magpie-setup.svg",
             )
         ),

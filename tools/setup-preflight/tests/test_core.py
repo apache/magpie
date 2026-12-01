@@ -21,8 +21,6 @@ Each name states the rule; a failure here is a behaviour change in what
 every skill does before it runs, not merely a refactor.
 """
 
-from __future__ import annotations
-
 import json
 from datetime import date
 from pathlib import Path

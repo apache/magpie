@@ -24,8 +24,6 @@ comes back as `needs` with the reads to run; the skill runs them and
 classifies again.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from collections import Counter
 from typing import Any

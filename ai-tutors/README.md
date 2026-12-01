@@ -61,7 +61,7 @@ Where "system prompt" goes, by tool:
 Refresh the embedded teaching content with:
 
 ```bash
-python3 ai-tutors/inject-knowledge-base.py
+magpie-python ai-tutors/inject-knowledge-base.py
 ```
 
 The script scans `ai-tutors/lesson-*.md`, finds the same-named lesson under
@@ -84,3 +84,4 @@ CI to fail when a tutor prompt is stale.
 | `lesson-09-agentic-and-autonomous-work.md`       | Lesson 9 - Agentic and autonomous work         |
 | `lesson-10-english-as-a-programming-language.md` | Lesson 10 - English as a programming language  |
 | `lesson-11-how-to-contribute.md`                 | Lesson 11 - How to contribute                  |
+| `lesson-12-security-for-your-setup.md`           | Lesson 12 - Security for your setup            |

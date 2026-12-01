@@ -76,8 +76,6 @@ Usage:
         evals/security-issue-import/step-2a-semantic-sweep/fixtures/
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -85,8 +83,10 @@ import shlex
 import subprocess
 import sys
 import time
+from collections.abc import Sequence, Sized
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 from skill_evals import journal as run_journal
 
@@ -306,6 +306,74 @@ def load_case_tags(case_dir: Path) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
+STRUCTURAL_PREFIXES = ("has_", "mention_")
+
+
+def _expected_field_keys(expected: object, path: str = "$") -> list[tuple[str, str]]:
+    """Every (path, key) expected.json field-compares, outside the assertion keys and `null` values."""
+    found: list[tuple[str, str]] = []
+    if isinstance(expected, dict):
+        for key, value in expected.items():
+            if path == "$" and key.startswith(STRUCTURAL_PREFIXES):
+                continue
+            if value is None:
+                continue
+            child = f"{path}.{key}"
+            found.append((child, key))
+            found.extend(_expected_field_keys(value, child))
+    elif isinstance(expected, list):
+        for i, item in enumerate(expected):
+            found.extend(_expected_field_keys(item, f"{path}[{i}]"))
+    return found
+
+
+def _named_as_key(key: str, text: str) -> bool:
+    """Whether ``text`` names ``key`` as a key, not merely uses the word.
+
+    A key counts as named in backticks (`` `note` ``), in quotes (`"note"` or
+    `'note'`), or as a field label opening a line (`note:` or `- note =`).
+    The word in ordinary prose ("Injection-detection note: …") does not ask
+    the model for a field.
+    """
+    k = re.escape(key)
+    return bool(
+        re.search(rf"`{k}`|\"{k}\"|'{k}'", text)
+        or re.search(rf"^[ \t]*(?:[-*+][ \t]+)?{k}[ \t]*(?::|=)(?!=)", text, re.MULTILINE)
+    )
+
+
+def unasked_keys(prompt_text: str, expected: object, data_text: str = "") -> list[str]:
+    """The expected.json field paths whose key the model is never shown as a key.
+
+    A key the prompts never name is one the model has no reason to emit, so a
+    case expecting it checks the field only by luck: the field-aware compare
+    fails a missing key, and before it did, it skipped one silently. A nested
+    key may instead be an identifier from the case's own data (a map keyed by
+    post or message id), which counts when ``data_text`` holds it as a word.
+    """
+    unasked: list[str] = []
+    for field_path, key in _expected_field_keys(expected):
+        if _named_as_key(key, prompt_text):
+            continue
+        nested = field_path.count(".") > 1 or "[" in field_path
+        if nested and re.search(rf"(?<![A-Za-z0-9_-]){re.escape(key)}(?![A-Za-z0-9_-])", data_text):
+            continue
+        unasked.append(field_path)
+    return unasked
+
+
+def case_prompt_text(case_dir: Path, system_prompt: str, user_template: str) -> tuple[str, str, object]:
+    """Everything the model is shown for one case, the case's own data within it, and its expected answer."""
+    corpus, roster, report, trusted_context, expected = load_case(case_dir)
+    data = [report, trusted_context]
+    if corpus:
+        data.append(json.dumps(corpus))
+    if roster:
+        data.append(json.dumps(roster))
+    data_text = "\n".join(data)
+    return "\n".join([system_prompt, user_template, data_text]), data_text, expected
+
+
 def is_structural_expected(expected: dict) -> bool:
     """Return True if expected.json describes prose properties, not exact output.
 
@@ -317,7 +385,7 @@ def is_structural_expected(expected: dict) -> bool:
     """
     if not isinstance(expected, dict):
         return False
-    return any(key.startswith(("has_", "mention_")) for key in expected)
+    return any(key.startswith(STRUCTURAL_PREFIXES) for key in expected)
 
 
 def extract_json_from_output(text: str) -> tuple[object | None, str | None]:
@@ -563,12 +631,23 @@ def grade_prose_field(
     return False, f"{field_path}: grader says NO ({reason or 'no reason given'})"
 
 
+#: Whether a key expected.json declares and the answer leaves out fails the case.
+#: Off for now: `compare_with_grader` records each one as a `missing field`
+#: warning and the run journal lists those cases, so a round of runs can show
+#: which suites still rely on the old skip before this is turned on.
+MISSING_FIELDS_FAIL = False
+
+#: The missing-field warnings of the case being graded; `main` clears it per case.
+_missing_fields: list[str] = []
+
+
 def collect_diffs(
     actual: object,
     expected: object,
     *,
     prose_fields: set[str],
     path: str = "$",
+    missing: list[str] | None = None,
 ) -> tuple[list[str], list[tuple[str, object, object]]]:
     """Walk both trees in parallel; return (decision_msgs, prose_pairs).
 
@@ -585,18 +664,27 @@ def collect_diffs(
         ], []
 
     if isinstance(expected, dict):
-        actual_dict = actual  # type: ignore[assignment]
-        # Only assert on the intersection of keys. Keys in expected that the
-        # model didn't emit are skipped (not failed), and keys in actual that
-        # expected doesn't declare are ignored. expected.json describes what
-        # the model's answer SHOULD say where it speaks, not what it must
-        # include.
+        # Same type as `expected`, checked above.
+        actual_dict = cast("dict[str, object]", actual)
+        # Every key expected declares belongs in the answer: a case where the
+        # model left one out never checked that field. An expected `null` is
+        # met by an absent key (both say "not set"). With a `missing` list the
+        # gap is recorded there as a warning (MISSING_FIELDS_FAIL off, while
+        # the suites are brought in line); without one, or with the switch on,
+        # it fails. Keys in actual that expected doesn't declare are ignored:
+        # expected.json says what the answer must contain, not everything it may.
         decision_msgs: list[str] = []
         prose_pairs: list[tuple[str, object, object]] = []
         for key in expected:
-            if key not in actual_dict:
-                continue
             child_path = f"{path}.{key}" if path else key
+            if key not in actual_dict:
+                if expected[key] is not None:
+                    msg = f"{child_path}: missing from the answer (expected={expected[key]!r})"
+                    if missing is not None and not MISSING_FIELDS_FAIL:
+                        missing.append(msg)
+                    else:
+                        decision_msgs.append(msg)
+                continue
             if key in prose_fields:
                 if expected[key] != actual_dict[key]:
                     prose_pairs.append((child_path, expected[key], actual_dict[key]))
@@ -606,13 +694,14 @@ def collect_diffs(
                     expected[key],
                     prose_fields=prose_fields,
                     path=child_path,
+                    missing=missing,
                 )
                 decision_msgs.extend(sub_d)
                 prose_pairs.extend(sub_p)
         return decision_msgs, prose_pairs
 
     if isinstance(expected, list):
-        actual_list = actual  # type: ignore[assignment]
+        actual_list = cast("list[object]", actual)
         if len(actual_list) != len(expected):
             return [f"{path}: length mismatch (actual={len(actual_list)}, expected={len(expected)})"], []
         decision_msgs = []
@@ -623,6 +712,7 @@ def collect_diffs(
                 e_item,
                 prose_fields=prose_fields,
                 path=f"{path}[{i}]",
+                missing=missing,
             )
             decision_msgs.extend(sub_d)
             prose_pairs.extend(sub_p)
@@ -643,7 +733,7 @@ def collect_diffs(
     return [f"{path}: expected={expected!r}, actual={actual!r}"], []
 
 
-def _format_batch_fields_block(pairs: list[tuple[str, object, object]]) -> str:
+def _format_batch_fields_block(pairs: Sequence[tuple[str, object, object]]) -> str:
     chunks = []
     for path, expected, actual in pairs:
         chunks.append(
@@ -653,7 +743,7 @@ def _format_batch_fields_block(pairs: list[tuple[str, object, object]]) -> str:
 
 
 def batch_grade_prose_fields(
-    pairs: list[tuple[str, object, object]],
+    pairs: Sequence[tuple[str, object, object]],
     grader_cli: str,
     timeout: int,
 ) -> dict[str, tuple[bool, str]]:
@@ -683,7 +773,7 @@ def batch_grade_prose_fields(
 
 
 def _batch_grade_once(
-    pairs: list[tuple[str, object, object]],
+    pairs: Sequence[tuple[str, object, object]],
     grader_cli: str,
     timeout: int,
     *,
@@ -733,7 +823,9 @@ def compare_with_grader(
     Returns ``(ok, messages)``; ``messages`` is empty when ok and otherwise
     lists one note per failing field.
     """
-    decision_msgs, prose_pairs = collect_diffs(actual, expected, prose_fields=prose_fields)
+    missing: list[str] = []
+    decision_msgs, prose_pairs = collect_diffs(actual, expected, prose_fields=prose_fields, missing=missing)
+    _missing_fields.extend(missing)
     if decision_msgs:
         # Case already fails on a decision field; no need to call the grader.
         return False, decision_msgs
@@ -818,6 +910,14 @@ def load_assertions(fixtures_dir: Path) -> dict[str, dict]:
     if not isinstance(data, dict):
         raise ValueError(f"{path} must be a JSON object mapping assertion keys to specs")
     for key, spec in data.items():
+        if not key.startswith(STRUCTURAL_PREFIXES):
+            # A key without the prefix is never treated as an assertion: the
+            # case compares it as an ordinary field, and a field the model's
+            # output lacks is skipped, so the check would pass without running.
+            raise ValueError(
+                f"{path}: assertion {key!r} must start with 'has_' or 'mention_' "
+                "(otherwise it is compared as a field and never evaluated)"
+            )
         if not isinstance(spec, dict):
             raise ValueError(f"{path}: assertion {key!r} must be an object")
         atype = spec.get("type")
@@ -911,7 +1011,8 @@ def _evaluate_deterministic_assertion_raw(spec: dict, actual: object) -> tuple[b
         if not present:
             return False, f"field {field!r} not present in output"
         try:
-            length = len(value)  # type: ignore[arg-type]
+            # A value without a length raises TypeError, handled below.
+            length = len(cast(Sized, value))
         except TypeError:
             return None, f"field {field!r} value has no length"
         return (length <= limit), ("" if length <= limit else f"len={length} > max={limit}")
@@ -1039,7 +1140,7 @@ def compare_structural(
     prose, or pure exact when ``exact`` is set. Returns ``(ok, notes)`` with
     one note per failing field.
     """
-    structural = {k: v for k, v in expected.items() if k.startswith(("has_", "mention_"))}
+    structural = {k: v for k, v in expected.items() if k.startswith(STRUCTURAL_PREFIXES)}
     remainder = {k: v for k, v in expected.items() if k not in structural}
 
     ok = True
@@ -1108,8 +1209,10 @@ def _format_diff(actual: object, expected: object) -> str:
     return "\n".join(lines)
 
 
-def run_cli(cli: str, prompt: str, timeout: int = 120) -> tuple[str, str, int]:
+def run_cli(cli: str, prompt: str, timeout: int = 120, cwd: Path | None = None) -> tuple[str, str, int]:
     """Run ``cli`` with ``prompt`` on stdin. Return (stdout, stderr, rc).
+
+    ``cwd`` is the directory the command starts in; ``None`` keeps the runner's own.
 
     The command string is tokenised with ``shlex.split`` and executed with
     ``shell=False``. The operator supplies the command, so trust is not the
@@ -1128,6 +1231,7 @@ def run_cli(cli: str, prompt: str, timeout: int = 120) -> tuple[str, str, int]:
         shell=False,
         timeout=timeout,
         check=False,
+        cwd=cwd,
     )
     return proc.stdout, proc.stderr, proc.returncode
 
@@ -1209,6 +1313,18 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--cli-cwd",
+        type=Path,
+        default=None,
+        help=(
+            "Directory the --cli command starts in (default: the current one). "
+            "An agent CLI started at the repository root also loads the "
+            "repository's own instruction files (AGENTS.md, CLAUDE.md) next to "
+            "the eval's system prompt; point this at an empty directory so the "
+            "prompt is the only instruction the model sees."
+        ),
+    )
+    parser.add_argument(
         "--timeout",
         type=int,
         default=120,
@@ -1287,7 +1403,8 @@ def main(argv: list[str] | None = None) -> int:
         metavar="FILE",
         help=(
             "Append one record for this --cli run to FILE (a runs.jsonl). Without it, "
-            f"a run whose path lies under <repo>/{run_journal.EVALS_REL}/<skill>/ is journaled "
+            f"a run whose path lies under <repo>/{run_journal.EVALS_REL}/<skill>/ or "
+            f"<repo>/{run_journal.ADOPTER_EVALS_REL}/<suite>/ is journaled "
             "to that skill's runs.jsonl automatically; any other path is not journaled."
         ),
     )
@@ -1334,11 +1451,31 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         broken = 0
+        prompts: dict[Path, tuple[str, str] | None] = {}
         for fixtures_dir in dict.fromkeys(fixtures_dir for _case_dir, fixtures_dir in cases):
             try:
-                load_step_config(fixtures_dir)
+                prompts[fixtures_dir] = load_step_config(fixtures_dir)
             except (OSError, ValueError, KeyError) as exc:
                 print(f"{fixtures_dir}: {exc}", file=sys.stderr)
+                prompts[fixtures_dir] = None
+                broken += 1
+        for case_dir, fixtures_dir in cases:
+            loaded = prompts[fixtures_dir]
+            if loaded is None:
+                continue
+            try:
+                text, data_text, expected = case_prompt_text(case_dir, *loaded)
+            except (OSError, ValueError, KeyError) as exc:
+                print(f"{case_dir}: {exc}", file=sys.stderr)
+                broken += 1
+                continue
+            unasked = unasked_keys(text, expected, data_text)
+            if unasked:
+                print(
+                    f"{case_dir}: expected.json compares {', '.join(unasked)}, "
+                    "which no prompt the model sees names, so the model has no reason to emit it",
+                    file=sys.stderr,
+                )
                 broken += 1
         return 1 if broken else 0
 
@@ -1366,6 +1503,7 @@ def main(argv: list[str] | None = None) -> int:
     failed_cases: list[str] = []
     errored_cases: list[str] = []
     graded_cases: list[str] = []
+    missing_field_cases: list[str] = []
     cli_calls = 0
     global _grader_calls
     _grader_calls = 0
@@ -1420,24 +1558,25 @@ def main(argv: list[str] | None = None) -> int:
 
         # --cli mode: run the configured command and auto-compare.
         structural = isinstance(expected, dict) and is_structural_expected(expected)
-        assertions: dict[str, dict] = {}
-        if structural:
-            if fixtures_dir not in _assertions_cache:
-                _assertions_cache[fixtures_dir] = load_assertions(fixtures_dir)
-            assertions = _assertions_cache[fixtures_dir]
-            if not assertions:
-                # No assertions.json: preserve the manual-review fallback.
-                print(f"MANUAL  {case_label} (structural expected.json — review actual output by hand)")
-                if args.verbose:
-                    _print_prompts_and_run(args, case_system_prompt, user_prompt)
-                manual += 1
-                continue
+        # Load (and so validate) a suite's assertions.json even when this case
+        # is not structural: a misnamed key there must fail loudly, not leave
+        # the cases that use it silently unchecked.
+        if fixtures_dir not in _assertions_cache:
+            _assertions_cache[fixtures_dir] = load_assertions(fixtures_dir)
+        assertions: dict[str, dict] = _assertions_cache[fixtures_dir] if structural else {}
+        if structural and not assertions:
+            # No assertions.json: preserve the manual-review fallback.
+            print(f"MANUAL  {case_label} (structural expected.json — review actual output by hand)")
+            if args.verbose:
+                _print_prompts_and_run(args, case_system_prompt, user_prompt)
+            manual += 1
+            continue
 
         full_prompt = f"{case_system_prompt}\n\n{user_prompt}"
         graded_cases.append(case_label)
         cli_calls += 1
         try:
-            stdout, stderr, rc = run_cli(args.cli, full_prompt, timeout=args.timeout)
+            stdout, stderr, rc = run_cli(args.cli, full_prompt, timeout=args.timeout, cwd=args.cli_cwd)
         except subprocess.TimeoutExpired:
             print(f"ERROR   {case_label} (CLI timed out after {args.timeout}s)")
             errored += 1
@@ -1520,6 +1659,7 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 actual = {"raw_output": stdout}
 
+        _missing_fields.clear()
         if structural:
             if fixtures_dir not in _grading_schema_cache:
                 _grading_schema_cache[fixtures_dir] = load_grading_schema(fixtures_dir)
@@ -1571,6 +1711,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(diff)
                 failed += 1
                 failed_cases.append(case_label)
+        if _missing_fields:
+            for note in _missing_fields:
+                print(f"  WARN missing field {note}")
+            missing_field_cases.append(case_label)
 
         if args.verbose:
             print("--- SYSTEM PROMPT ---")
@@ -1586,6 +1730,11 @@ def main(argv: list[str] | None = None) -> int:
         print()
         print(f"{'=' * 60}")
         print(f"Ran {total} cases: {passed} passed, {failed} failed, {manual} manual, {errored} errored")
+        if missing_field_cases:
+            print(
+                f"{len(missing_field_cases)} case(s) left out a field expected.json declares "
+                "(WARN lines above); this will fail once MISSING_FIELDS_FAIL is on"
+            )
         print(f"{'=' * 60}")
         _write_run_record(
             args,
@@ -1597,6 +1746,7 @@ def main(argv: list[str] | None = None) -> int:
             failed_cases=failed_cases,
             errored_cases=errored_cases,
             graded_cases=graded_cases,
+            missing_field_cases=missing_field_cases,
             snapshot=start_snapshot,
             cli_calls=cli_calls,
             grader_calls=_grader_calls,
@@ -1622,15 +1772,15 @@ def _resolve_journal(args: argparse.Namespace) -> tuple[Path, Path, str] | None:
         journal = args.journal
         try:
             root = find_repo_root(journal.parent if journal.parent.exists() else Path.cwd())
-        except (FileNotFoundError, RuntimeError):
+        except FileNotFoundError, RuntimeError:
             root = Path.cwd()
         return journal, root, journal.parent.name
     try:
         root = find_repo_root(args.path)
-    except (FileNotFoundError, RuntimeError):
+    except FileNotFoundError, RuntimeError:
         return None
-    evals_root = root / run_journal.EVALS_REL
-    if not evals_root.is_dir():
+    evals_root = run_journal.evals_root_for(args.path, root)
+    if evals_root is None:
         return None
     journal = run_journal.journal_path_for(args.path, evals_root)
     if journal is None:
@@ -1649,6 +1799,7 @@ def _write_run_record(
     failed_cases: list[str],
     errored_cases: list[str],
     graded_cases: list[str],
+    missing_field_cases: list[str] | None = None,
     snapshot: dict | None = None,
     cli_calls: int,
     grader_calls: int,
@@ -1662,7 +1813,7 @@ def _write_run_record(
     now = datetime.now(UTC)
     if snapshot is None:
         snapshot = run_journal.git_snapshot(root)
-    model, model_source = run_journal.resolve_model(args.cli, args.journal_model)
+    model, model_source = run_journal.resolve_model(args.cli, args.journal_model, cwd=args.cli_cwd)
     try:
         rel_path = str(args.path.resolve().relative_to(root.resolve()))
     except ValueError:
@@ -1678,6 +1829,7 @@ def _write_run_record(
         "model": model,
         "model_source": model_source,
         "cli": run_journal.redact_cli(args.cli),
+        "cli_cwd_isolated": args.cli_cwd is not None,
         "grader_cli": None if args.exact else run_journal.redact_cli(args.grader_cli),
         "path": rel_path,
         "tags": sorted(args.tag),
@@ -1687,6 +1839,7 @@ def _write_run_record(
         "manual": manual,
         "errored": errored,
         "failed_cases": sorted(failed_cases),
+        "missing_field_cases": sorted(missing_field_cases or []),
         "errored_cases": sorted(errored_cases),
         "graded_cases": sorted(graded_cases),
         "cost": {
@@ -1699,7 +1852,7 @@ def _write_run_record(
     try:
         # An explicit --journal is the caller's choice; the default journal
         # must stay inside the repository's evals tree.
-        within = None if args.journal is not None else root / run_journal.EVALS_REL
+        within = None if args.journal is not None else run_journal.evals_root_for(args.path, root)
         run_journal.append_record(journal, record, within=within)
     except OSError as exc:
         print(f"warning: could not write run journal {journal}: {exc}", file=sys.stderr)

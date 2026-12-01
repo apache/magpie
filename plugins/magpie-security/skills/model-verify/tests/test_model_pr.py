@@ -28,6 +28,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -207,6 +208,7 @@ class ParserTest(unittest.TestCase):
 
 
 class CmdOpenSafetyTest(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.orig_run = model_pr._run
         self.commands: list[list[str]] = []
@@ -221,8 +223,10 @@ class CmdOpenSafetyTest(unittest.TestCase):
                 return "main"
             return ""
 
+        self.base_run = mock_run
         model_pr._run = mock_run
 
+    @override
     def tearDown(self) -> None:
         model_pr._run = self.orig_run
 
@@ -599,6 +603,120 @@ class CmdOpenSafetyTest(unittest.TestCase):
             self.assertIn("--model-name must be a relative path", str(ctx.exception))
             # Zero subprocess commands executed (no gh api, no gh repo fork, no git clone)
             self.assertEqual(self.commands, [])
+
+    def _open_with_planted_doc(self, tmp: str, doc: str, plant: str) -> tuple[Path, Path]:
+        """Run ``open`` on a clone whose ``doc`` is planted as ``plant``.
+
+        ``plant`` is ``"outside"`` (a symlink to a file outside the clone),
+        ``"inrepo"`` (a symlink to ``.github/<doc>`` inside it), ``"gitdir"``
+        (a symlink to ``.git/config``), ``"gitdir-upper"`` (the same link spelled
+        ``.GIT/config``) or ``"dir"``.
+        Returns the outside file and the clone.
+        """
+        outside = Path(tmp) / "outside.txt"
+        outside.write_text("do not touch\n", encoding="utf-8")
+        workdir = Path(tmp) / "work"
+        workdir.mkdir()
+        clone = workdir / "widget"
+        base_run = self.base_run
+
+        def planting_run(cmd: list[str], cwd: str | None = None, capture: bool = False) -> str:
+            out = base_run(cmd, cwd, capture)
+            if len(cmd) >= 2 and cmd[0] == "git" and cmd[1] == "clone":
+                if plant == "outside":
+                    (clone / doc).symlink_to(outside)
+                elif plant in ("gitdir", "gitdir-upper"):
+                    (clone / ".git").mkdir()
+                    (clone / ".git" / "config").write_text("[core]\n", encoding="utf-8")
+                    spelling = ".git" if plant == "gitdir" else ".GIT"
+                    (clone / doc).symlink_to(Path(spelling) / "config")
+                elif plant == "inrepo":
+                    (clone / ".github").mkdir()
+                    (clone / ".github" / doc).write_text("# Existing\n", encoding="utf-8")
+                    (clone / doc).symlink_to(Path(".github") / doc)
+                else:
+                    (clone / doc).mkdir()
+            return out
+
+        model_pr._run = planting_run
+        args = model_pr.build_parser().parse_args(
+            [
+                "open",
+                "--repo",
+                "example/widget",
+                "--pointer",
+                "https://example.invalid/THREAT_MODEL.md",
+                "--date",
+                "2026-11-17",
+                "--report-to",
+                "security@example.com",
+                "--workdir",
+                str(workdir),
+                "--dry-run",
+            ]
+        )
+        model_pr.cmd_open(args)
+        return outside, clone
+
+    def test_refuses_doc_linking_outside_the_clone(self) -> None:
+        for doc in ("SECURITY.md", "AGENTS.md"):
+            with self.subTest(doc=doc), tempfile.TemporaryDirectory() as tmp:
+                self.commands.clear()
+                with self.assertRaises(SystemExit) as ctx:
+                    try:
+                        self._open_with_planted_doc(tmp, doc, "outside")
+                    except NotImplementedError, OSError:
+                        self.skipTest("symlinks are not supported here")
+                self.assertIn(f"{doc} in the clone links outside the repository", str(ctx.exception))
+                self.assertEqual((Path(tmp) / "outside.txt").read_text(encoding="utf-8"), "do not touch\n")
+                other = "AGENTS.md" if doc == "SECURITY.md" else "SECURITY.md"
+                self.assertFalse((Path(tmp) / "work" / "widget" / other).exists())
+                self.assertFalse(any("add" in cmd for cmd in self.commands))
+
+    def test_refuses_doc_linking_into_git_dir(self) -> None:
+        for doc in ("SECURITY.md", "AGENTS.md"):
+            for plant in ("gitdir", "gitdir-upper"):
+                self._check_git_dir_refused(doc, plant)
+
+    def _check_git_dir_refused(self, doc: str, plant: str) -> None:
+        with self.subTest(doc=doc, plant=plant), tempfile.TemporaryDirectory() as tmp:
+            self.commands.clear()
+            with self.assertRaises(SystemExit) as ctx:
+                try:
+                    self._open_with_planted_doc(tmp, doc, plant)
+                except NotImplementedError, OSError:
+                    self.skipTest("symlinks are not supported here")
+            self.assertIn("into .git", str(ctx.exception))
+            config = Path(tmp) / "work" / "widget" / ".git" / "config"
+            self.assertEqual(config.read_text(encoding="utf-8"), "[core]\n")
+            self.assertFalse(any("add" in cmd for cmd in self.commands))
+
+    def test_follows_doc_linking_inside_the_clone(self) -> None:
+        for doc in ("SECURITY.md", "AGENTS.md"):
+            with self.subTest(doc=doc), tempfile.TemporaryDirectory() as tmp:
+                self.commands.clear()
+                try:
+                    _, clone = self._open_with_planted_doc(tmp, doc, "inrepo")
+                except NotImplementedError, OSError:
+                    self.skipTest("symlinks are not supported here")
+                self.assertTrue((clone / doc).is_symlink())
+                real = (clone / ".github" / doc).read_text(encoding="utf-8")
+                self.assertTrue(real.startswith("# Existing\n"))
+                self.assertGreater(len(real), len("# Existing\n"))
+                add_calls = [cmd for cmd in self.commands if "add" in cmd]
+                self.assertTrue(add_calls)
+                self.assertIn(f".github/{doc}", add_calls[0])
+                self.assertLess(add_calls[0].index("--"), add_calls[0].index(f".github/{doc}"))
+                self.assertNotIn(doc, add_calls[0])
+
+    def test_refuses_doc_that_is_a_directory(self) -> None:
+        for doc in ("SECURITY.md", "AGENTS.md"):
+            with self.subTest(doc=doc), tempfile.TemporaryDirectory() as tmp:
+                self.commands.clear()
+                with self.assertRaises(SystemExit) as ctx:
+                    self._open_with_planted_doc(tmp, doc, "dir")
+                self.assertIn(f"{doc} in the clone is not a regular file", str(ctx.exception))
+                self.assertFalse(any("add" in cmd for cmd in self.commands))
 
     def test_model_reference_uses_validated_model_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

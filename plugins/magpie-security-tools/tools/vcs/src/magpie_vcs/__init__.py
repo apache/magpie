@@ -29,8 +29,6 @@ forced with ``--backend`` / ``MAGPIE_VCS``), so the same skill text works
 whatever VCS the project enables under *Tools enabled -> Source control*.
 """
 
-from __future__ import annotations
-
 import argparse
 import functools
 import json
@@ -44,7 +42,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 from urllib.parse import quote, unquote, urlsplit
 
 from magpie_vcs import publication
@@ -241,6 +239,7 @@ class GitBackend(VCSBackend):
     distributed = True
 
     @classmethod
+    @override
     def detect(cls, start: Path) -> Path | None:
         for d in (start, *start.parents):
             if (d / ".git").exists():
@@ -248,19 +247,23 @@ class GitBackend(VCSBackend):
         return None
 
     @classmethod
+    @override
     def is_available(cls) -> bool:
         try:
             subprocess.run(["git", "--version"], capture_output=True, check=True)
-        except (OSError, subprocess.CalledProcessError):
+        except OSError, subprocess.CalledProcessError:
             return False
         return True
 
+    @override
     def status(self) -> str:
         return _run(["git", "status", "--porcelain"], self.root)
 
+    @override
     def current_branch(self) -> str:
         return _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], self.root).strip()
 
+    @override
     def diff(self, base: str | None = None, cached: bool = False, paths: Sequence[str] = ()) -> str:
         args = ["git", "diff"]
         if cached:
@@ -271,6 +274,7 @@ class GitBackend(VCSBackend):
             args = [*args, "--", *paths]
         return _run(args, self.root)
 
+    @override
     def log(
         self,
         max_count: int | None = None,
@@ -292,20 +296,25 @@ class GitBackend(VCSBackend):
             args = [*args, "--", *paths]
         return _run(args, self.root)
 
+    @override
     def create_branch(self, name: str) -> None:
         _run(["git", "checkout", "-b", name], self.root, capture=False)
 
+    @override
     def switch(self, ref: str) -> None:
         _run(["git", "checkout", ref], self.root, capture=False)
 
+    @override
     def stage(self, paths: Sequence[str]) -> None:
         if not paths:
             raise VCSError("stage: refusing to stage nothing (pass explicit paths)")
         _run(["git", "add", "--", *paths], self.root, capture=False)
 
+    @override
     def commit(self, message: str) -> None:
         _run(["git", "commit", "-m", message], self.root, capture=False)
 
+    @override
     def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
         args = ["git", "fetch"]
         if remote:
@@ -314,15 +323,18 @@ class GitBackend(VCSBackend):
             args.append(ref)
         _run(args, self.root, capture=False)
 
+    @override
     def update(self) -> None:
         # Fast-forward only: a diverged local branch is an error, never a merge.
         _run(["git", "pull", "--ff-only"], self.root, capture=False)
 
     @classmethod
+    @override
     def checkout(cls, url: str, dest: Path) -> None:
         _require_new_dest(dest)
         _run(["git", "clone", "--", url, str(dest)], dest.parent, capture=False)
 
+    @override
     def push(self, remote: str, ref: str, set_upstream: bool = False) -> None:
         args = ["git", "push"]
         if set_upstream:
@@ -330,6 +342,7 @@ class GitBackend(VCSBackend):
         args.extend([remote, ref])
         _run(args, self.root, capture=False)
 
+    @override
     def reset_worktree(self) -> None:
         # The Git binding of the reset protocol in
         # tools/github/source-control.md / issue-reproducer runtime-recipes.
@@ -337,6 +350,7 @@ class GitBackend(VCSBackend):
         _run(["git", "clean", "-fd"], self.root, capture=False)
         _run(["git", "checkout", "--", "."], self.root, capture=False)
 
+    @override
     def cat(self, rev: str, path: str) -> str:
         return _run(["git", "show", f"{rev}:{path}"], self.root)
 
@@ -348,6 +362,7 @@ class MercurialBackend(VCSBackend):
     distributed = True
 
     @classmethod
+    @override
     def detect(cls, start: Path) -> Path | None:
         for d in (start, *start.parents):
             if (d / ".hg").exists():
@@ -355,16 +370,19 @@ class MercurialBackend(VCSBackend):
         return None
 
     @classmethod
+    @override
     def is_available(cls) -> bool:
         try:
             subprocess.run(["hg", "--version"], capture_output=True, check=True)
-        except (OSError, subprocess.CalledProcessError):
+        except OSError, subprocess.CalledProcessError:
             return False
         return True
 
+    @override
     def status(self) -> str:
         return _run(["hg", "status"], self.root)
 
+    @override
     def current_branch(self) -> str:
         # Prefer the active bookmark (analogous to Git branches in our usage)
         # and fall back to the named branch if no bookmark is active.
@@ -373,6 +391,7 @@ class MercurialBackend(VCSBackend):
             return active
         return _run(["hg", "branch"], self.root).strip()
 
+    @override
     def diff(self, base: str | None = None, cached: bool = False, paths: Sequence[str] = ()) -> str:
         if cached:
             raise VCSError("hg does not support staging area/cached diff")
@@ -383,6 +402,7 @@ class MercurialBackend(VCSBackend):
             args.extend(["--", *paths])
         return _run(args, self.root)
 
+    @override
     def log(
         self,
         max_count: int | None = None,
@@ -404,45 +424,55 @@ class MercurialBackend(VCSBackend):
             args.extend(["--", *paths])
         return _run(args, self.root)
 
+    @override
     def create_branch(self, name: str) -> None:
         # Creates and automatically activates the bookmark on the current revision,
         # switching the working directory to this bookmark for subsequent commits.
         _run(["hg", "bookmark", name], self.root, capture=False)
 
+    @override
     def switch(self, ref: str) -> None:
         _run(["hg", "update", ref], self.root, capture=False)
 
+    @override
     def stage(self, paths: Sequence[str]) -> None:
         if not paths:
             raise VCSError("stage: refusing to stage nothing")
         _run(["hg", "add", "--", *paths], self.root, capture=False)
 
+    @override
     def commit(self, message: str) -> None:
         _run(["hg", "commit", "-m", message], self.root, capture=False)
 
+    @override
     def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
         args = ["hg", "pull"]
         if remote:
             args.append(remote)
         _run(args, self.root, capture=False)
 
+    @override
     def update(self) -> None:
         # `pull -u` updates only when it can do so without a merge.
         _run(["hg", "pull", "-u"], self.root, capture=False)
 
     @classmethod
+    @override
     def checkout(cls, url: str, dest: Path) -> None:
         _require_new_dest(dest)
         _run(["hg", "clone", "--", url, str(dest)], dest.parent, capture=False)
 
+    @override
     def push(self, remote: str, ref: str, set_upstream: bool = False) -> None:
         args = ["hg", "push", "-B", ref, remote]
         _run(args, self.root, capture=False)
 
+    @override
     def reset_worktree(self) -> None:
         _run(["hg", "update", "--clean"], self.root, check=False, capture=False)
         _run(["hg", "purge", "--config", "extensions.purge="], self.root, check=False, capture=False)
 
+    @override
     def cat(self, rev: str, path: str) -> str:
         return _run(["hg", "cat", "-r", rev, path], self.root)
 
@@ -454,6 +484,7 @@ class FossilBackend(VCSBackend):
     distributed = True
 
     @classmethod
+    @override
     def detect(cls, start: Path) -> Path | None:
         for d in (start, *start.parents):
             if (d / ".fslckout").exists() or (d / "_FOSSIL_").exists():
@@ -461,13 +492,15 @@ class FossilBackend(VCSBackend):
         return None
 
     @classmethod
+    @override
     def is_available(cls) -> bool:
         try:
             subprocess.run(["fossil", "version"], capture_output=True, check=True)
-        except (OSError, subprocess.CalledProcessError):
+        except OSError, subprocess.CalledProcessError:
             return False
         return True
 
+    @override
     def status(self) -> str:
         try:
             out = _run(["fossil", "changes"], self.root)
@@ -494,9 +527,11 @@ class FossilBackend(VCSBackend):
                 lines.append(f"? {path.strip()}")
         return "\n".join(lines) + ("\n" if lines else "")
 
+    @override
     def current_branch(self) -> str:
         return _run(["fossil", "branch", "current"], self.root).strip()
 
+    @override
     def diff(self, base: str | None = None, cached: bool = False, paths: Sequence[str] = ()) -> str:
         if cached:
             raise VCSError("fossil does not support staging area/cached diff")
@@ -507,6 +542,7 @@ class FossilBackend(VCSBackend):
             args.extend(paths)
         return _run(args, self.root)
 
+    @override
     def log(
         self,
         max_count: int | None = None,
@@ -515,11 +551,21 @@ class FossilBackend(VCSBackend):
         since: str | None = None,
         paths: Sequence[str] = (),
     ) -> str:
-        args = ["fossil", "timeline", "checkin"]
-        if max_count is not None:
+        args = ["fossil", "timeline", "-t", "ci"]
+        if since:
+            try:
+                since_dt = datetime.fromisoformat(since)
+            except ValueError as exc:
+                raise VCSError(f"fossil log --since needs an ISO 8601 date, got {since!r}") from exc
+            # Fossil's "after" selects the oldest entries when limited, even
+            # though it prints newest first. Apply the limit to parsed output.
+            args.extend(["after", since_dt.isoformat(), "-n", "0"])
+        elif max_count is not None:
             args.extend(["-n", str(max_count)])
         if author:
             args.extend(["-u", author])
+        if len(paths) > 1:
+            raise VCSError("fossil log takes a single path, not several")
         if paths:
             args.extend(["-p", paths[0]])
 
@@ -544,44 +590,55 @@ class FossilBackend(VCSBackend):
                         if grep and grep.lower() not in comment.lower():
                             continue
                         lines.append(f"{rev_hash} {comment}")
+        if since and max_count:
+            lines = lines[: abs(max_count)]
         return "\n".join(lines) + ("\n" if lines else "")
 
+    @override
     def create_branch(self, name: str) -> None:
         basis = self.current_branch()
         _run(["fossil", "branch", "new", name, basis], self.root, capture=False)
         _run(["fossil", "update", name], self.root, capture=False)
 
+    @override
     def switch(self, ref: str) -> None:
         _run(["fossil", "update", ref], self.root, capture=False)
 
+    @override
     def stage(self, paths: Sequence[str]) -> None:
         if not paths:
             raise VCSError("stage: refusing to stage nothing")
         _run(["fossil", "add", "--", *paths], self.root, capture=False)
 
+    @override
     def commit(self, message: str) -> None:
         _run(["fossil", "commit", "-m", message, "--no-warnings"], self.root, capture=False)
 
+    @override
     def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
         args = ["fossil", "pull"]
         if remote:
             args.append(remote)
         _run(args, self.root, capture=False)
 
+    @override
     def update(self) -> None:
         # With autosync (fossil's default) `update` pulls before it updates.
         _run(["fossil", "update"], self.root, capture=False)
 
+    @override
     def push(self, remote: str, ref: str, set_upstream: bool = False) -> None:
         args = ["fossil", "push"]
         if remote:
             args.append(remote)
         _run(args, self.root, capture=False)
 
+    @override
     def reset_worktree(self) -> None:
         _run(["fossil", "revert"], self.root, check=False, capture=False)
         _run(["fossil", "clean", "--force"], self.root, check=False, capture=False)
 
+    @override
     def cat(self, rev: str, path: str) -> str:
         return _run(["fossil", "cat", path, "-r", rev], self.root)
 
@@ -620,6 +677,7 @@ class SubversionBackend(VCSBackend):
     distributed = False
 
     @classmethod
+    @override
     def detect(cls, start: Path) -> Path | None:
         # SVN 1.7+ keeps a single .svn directory at the working-copy root.
         for d in (start, *start.parents):
@@ -637,12 +695,13 @@ class SubversionBackend(VCSBackend):
             out = subprocess.run(
                 ["svn", "--version", "--quiet"], capture_output=True, text=True, check=True
             ).stdout
-        except (OSError, subprocess.CalledProcessError):
+        except OSError, subprocess.CalledProcessError:
             return None
         match = re.match(r"(\d+)\.(\d+)", out.strip())
         return (int(match[1]), int(match[2])) if match else None
 
     @classmethod
+    @override
     def is_available(cls) -> bool:
         version = cls._version()
         return version is not None and version >= cls.min_version
@@ -691,9 +750,11 @@ class SubversionBackend(VCSBackend):
             )
         return layout
 
+    @override
     def status(self) -> str:
         return self._svn("status", "--ignore-externals")
 
+    @override
     def current_branch(self) -> str:
         # relative-url is URL-encoded; report the name decoded so it round-trips
         # through switch / new-branch, which quote exactly once.
@@ -703,6 +764,7 @@ class SubversionBackend(VCSBackend):
         # Outside the conventional layout, the repository-relative path is the line of work.
         return unquote(self._svn("info", "--show-item", "relative-url").strip().removeprefix("^").strip("/"))
 
+    @override
     def diff(self, base: str | None = None, cached: bool = False, paths: Sequence[str] = ()) -> str:
         if cached:
             raise VCSError("svn does not support staging area/cached diff")
@@ -718,6 +780,7 @@ class SubversionBackend(VCSBackend):
             args.extend(["-r", base])
         return self._svn(*args, "--", *paths)
 
+    @override
     def log(
         self,
         max_count: int | None = None,
@@ -766,6 +829,7 @@ class SubversionBackend(VCSBackend):
                 break
         return "".join(f"{line}\n" for line in lines)
 
+    @override
     def create_branch(self, name: str) -> None:
         # A branch is a server-side copy of the current line of work at the
         # working copy's revision; the working copy then switches onto it,
@@ -779,6 +843,7 @@ class SubversionBackend(VCSBackend):
         self._svn("copy", f"{base}/{line}@{rev}", target, "-m", f"Create branch {name} from {line}@{rev}")
         self._svn("switch", "/".join(filter(None, [target, sub])), capture=False)
 
+    @override
     def switch(self, ref: str) -> None:
         # A URL or ^/ path is used as-is; otherwise `trunk`, `branches/<n>` and
         # `tags/<n>` name a line of work, and a bare name is a branch (the name
@@ -796,6 +861,7 @@ class SubversionBackend(VCSBackend):
             target = "/".join(filter(None, [base, self._relative_ref(line), sub]))
         self._svn("switch", target, capture=False)
 
+    @override
     def stage(self, paths: Sequence[str]) -> None:
         if not paths:
             raise VCSError("stage: refusing to stage nothing (pass explicit paths)")
@@ -819,10 +885,12 @@ class SubversionBackend(VCSBackend):
         if present:
             self._svn("add", "--force", "--parents", "--", *present, capture=False)
 
+    @override
     def commit(self, message: str) -> None:
         # No staging area: this writes every change in the working copy to the server.
         self._svn("commit", "-m", message, capture=False)
 
+    @override
     def changed_paths(self) -> list[tuple[str, str]]:
         status = ET.fromstring(self._svn("status", "--xml", "--ignore-externals"))
         out: list[tuple[str, str]] = []
@@ -840,31 +908,37 @@ class SubversionBackend(VCSBackend):
             out.append((item, rel.as_posix()))
         return out
 
+    @override
     def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
         # Nothing to sync: refs live on the server and every history read
         # (log, cat, diff --base) queries it directly. `svn update` would
         # change the working copy, which fetch must not do.
         return None
 
+    @override
     def update(self) -> None:
         # A commit from an out-of-date working copy fails, so callers update first.
         self._svn("update", capture=False)
 
     @classmethod
+    @override
     def checkout(cls, url: str, dest: Path) -> None:
         _require_new_dest(dest)
         _run(["svn", "--non-interactive", "checkout", "--", url, str(dest)], dest.parent, capture=False)
 
+    @override
     def push(self, remote: str, ref: str, set_upstream: bool = False) -> None:
         raise VCSError(
             "svn is centralized: `commit` already published the change to the server; there is nothing to push"
         )
 
+    @override
     def reset_worktree(self) -> None:
         self._svn("revert", "--recursive", ".", capture=False)
         # Removes unversioned files but keeps ignored ones, like `git clean -fd`.
         self._svn("cleanup", "--remove-unversioned", capture=False)
 
+    @override
     def cat(self, rev: str, path: str) -> str:
         # Operative revision on the working-copy path (pegged at BASE) follows
         # copy history, so a pre-branch revision resolves through trunk. A

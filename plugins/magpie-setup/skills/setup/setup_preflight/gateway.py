@@ -34,12 +34,11 @@ project's own settings stay readable, and the facts say which user files could
 be read so the rules can tell "not registered" from "not visible from here".
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re
 import stat
+from collections.abc import Mapping
 from pathlib import Path
 
 from .layers import project_settings
@@ -83,7 +82,7 @@ def _load(path: Path) -> dict | None:
     """The file's JSON object; `None` when it is missing, unreadable, not regular or not an object."""
     try:
         loaded = json.loads(_read_regular(path).decode("utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+    except OSError, UnicodeDecodeError, json.JSONDecodeError:
         return None
     return loaded if isinstance(loaded, dict) else None
 
@@ -99,11 +98,11 @@ def _readable_or_absent(path: Path) -> bool:
     return True
 
 
-def _start_commands(settings: dict) -> list[str]:
-    """The `SessionStart` hook commands in `settings` that start the container gateway."""
-    found: list[str] = []
+def _gateway_handlers(settings: dict, event: str, action: str) -> list[dict]:
+    """The `event` hook handlers in `settings` that run the gateway hook's `action`."""
+    found: list[dict] = []
     hooks = settings.get("hooks")
-    entries = hooks.get("SessionStart") if isinstance(hooks, dict) else None
+    entries = hooks.get(event) if isinstance(hooks, dict) else None
     for entry in entries if isinstance(entries, list) else []:
         handlers = entry.get("hooks") if isinstance(entry, dict) else None
         for handler in handlers if isinstance(handlers, list) else []:
@@ -111,10 +110,15 @@ def _start_commands(settings: dict) -> list[str]:
             if (
                 isinstance(command, str)
                 and any(name in command for name in HOOK_COMMANDS)
-                and command.split()[-1:] == ["start"]
+                and command.split()[-1:] == [action]
             ):
-                found.append(command)
+                found.append(handler)
     return found
+
+
+def _start_commands(settings: dict) -> list[str]:
+    """The `SessionStart` hook commands in `settings` that start the container gateway."""
+    return [handler["command"] for handler in _gateway_handlers(settings, "SessionStart", "start")]
 
 
 def _starts_gateway(settings: dict) -> bool:
@@ -188,3 +192,60 @@ def unstarted_gateway(
             else None
         ),
     }
+
+
+#: Claude Code gives every `SessionEnd` hook on the machine one shared budget,
+#: 1.5 s by default, raised to the highest per-hook `timeout` a settings file
+#: sets (plugin hooks do not count). The gateway's `stop` vets its interpreter
+#: before it stops anything, which can take most of that budget on its own, and
+#: every `SessionEnd` hook still running when it runs out is cancelled. The
+#: drop-in therefore gives its `stop` hook a `timeout`; this is the least that
+#: counts as having one. `setup-upgrade` reads it from its gather summary and
+#: plans the fix, so it is not a per-run pre-flight finding.
+SESSIONEND_TIMEOUT_MIN = 5
+#: A budget set for the session's environment instead, in milliseconds.
+SESSIONEND_BUDGET_VAR = "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS"
+
+
+def _env_budget_ms(environ: Mapping[str, str]) -> int:
+    try:
+        return int(environ.get(SESSIONEND_BUDGET_VAR, ""))
+    except ValueError:
+        return 0
+
+
+def _has_timeout(handler: dict) -> bool:
+    timeout = handler.get("timeout")
+    return (
+        isinstance(timeout, int | float)
+        and not isinstance(timeout, bool)
+        and timeout >= SESSIONEND_TIMEOUT_MIN
+    )
+
+
+def stop_without_timeout(
+    root: Path,
+    home: Path | None = None,
+    managed_dirs: tuple[Path, ...] | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, object] | None:
+    """Facts for the finding when a loaded gateway `SessionEnd` hook sets no `timeout`.
+
+    `None` when no loaded file registers the `stop` hook, when every
+    registration sets a `timeout` of at least `SESSIONEND_TIMEOUT_MIN`
+    seconds, or when the environment already sets a budget at least that long.
+    """
+    if not SUPPORTED:
+        return None
+    env = os.environ if environ is None else environ
+    if _env_budget_ms(env) >= SESSIONEND_TIMEOUT_MIN * 1000:
+        return None
+    user_dir = (home if home is not None else Path.home()) / ".claude"
+    loaded = [*managed_settings_files(managed_dirs), user_dir / "settings.json", *_project_settings(root)]
+    files = [
+        str(path)
+        for path in loaded
+        if (settings := _load(path)) is not None
+        and not all(map(_has_timeout, _gateway_handlers(settings, "SessionEnd", "stop")))
+    ]
+    return {"files": files, "minimum_seconds": SESSIONEND_TIMEOUT_MIN} if files else None

@@ -13,6 +13,11 @@ are right, the prose is twice as long as it needs to be.
 
 ## How a pass goes
 
+Before the first paragraph, read the style rules already learned: the
+region at the end of this skill's `SKILL.md`, and in an adopting project
+`.apache-magpie-overrides/optimize-skill.md` when it exists. Apply them
+to your drafts from the start.
+
 Work through the target's paragraphs in reading order, one per turn.
 Never batch them: the point is to learn from each edit before showing
 the next paragraph.
@@ -37,6 +42,16 @@ selecting it.
 Two things make this cheap to run: show the paragraph and stop, and
 keep your own commentary to the one sentence. A maintainer rewriting
 forty paragraphs will not read forty explanations.
+
+**When the maintainer delegates the drafting.**
+A maintainer may ask for the wording to be drafted without writing each paragraph, for a sweep across many skills.
+Then the review moves from paragraphs to sentences, and three rules hold:
+
+- **No fact is lost.** Every rule, condition, exception, command, flag, path, link, number and boundary-marking example survives, in the body or in a sibling the same path reads.
+  In the first delegated sweep, wording cuts silently dropped a `uv` install command, an adopter-neutral governance gate, a "rare, but possible" skip case and a README link from one skill, and conditions such as "when none is allocated" from others.
+- **Safety text and generated blocks are not reworded.** Confidentiality, embargo, external-content-as-data, never-post, isolation and consent rules stay as written, and so does every `<!-- BEGIN MAGPIE … -->` region.
+  Cut only a restatement of a rule, never the rule.
+- **The sentence list is the review.** List every sentence of the base that no longer appears verbatim, each with the wording that now carries it or why it may go; read the whole list against the base before the change is proposed, and restore what it shows missing.
 
 ## Learning as you go
 
@@ -79,9 +94,11 @@ Then propose the edit, as a diff like any other:
   skill's `surface_hash` and tell every adopter their configuration went
   stale over a wording preference.
 - **In an adopter repository**, write them into
-  `.apache-magpie-local/optimize-skill.md`, which this skill already
-  reads on every run. A framework file would be overwritten on the next
-  upgrade, and one adopter's house style is not another's.
+  `.apache-magpie-overrides/optimize-skill.md`, committed beside the
+  project's other Magpie configuration and read at the start of every
+  rewrite pass (see *How a pass goes*). A framework file would be
+  overwritten on the next upgrade, and one adopter's house style is not
+  another's.
 
 Show the diff and let the maintainer confirm it, the same as any other
 pass. Rules learned in one session are a proposal, not a decision.

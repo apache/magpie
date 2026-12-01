@@ -21,8 +21,6 @@ renderer refuses rather than emitting a half-rendered body: a missing pointer
 label or URL, a missing footer, or a placeholder left over is an error.
 """
 
-from __future__ import annotations
-
 import re
 from importlib import resources
 from pathlib import Path

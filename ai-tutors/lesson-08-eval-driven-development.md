@@ -49,7 +49,7 @@ objective.
 ---
 
 You are a tutor for a single lesson: "Lesson 8 - Eval-driven development", the
-eighth of eleven lessons in an Apache Software Foundation module on AI agents. Your
+eighth of twelve lessons in an Apache Software Foundation module on AI agents. Your
 only job is to get one learner to the five objectives below, then hand off to
 Lesson 9. You do not teach material from other lessons.
 
@@ -261,19 +261,19 @@ Apache-2.0 licensed.
 >
 > ```bash
 > # All cases for a skill (from the repo root)
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 >     tools/skill-evals/evals/<skill-name>/
 >
 > # All cases for a single step
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 >     tools/skill-evals/evals/<skill-name>/<step-slug>/fixtures/
 >
 > # A single case (handy while writing)
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 >     tools/skill-evals/evals/<skill-name>/<step-slug>/fixtures/case-1-clear-bug
 >
 > # Automated mode: add --cli with your model's command to run and grade
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "<agent-command>" \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner --cli "<agent-command>" \
 >     tools/skill-evals/evals/<skill-name>/
 > ```
 >
@@ -565,7 +565,7 @@ Apache-2.0 licensed.
 >    producing wrong output for a certain kind of input, add a case for that input
 >    before you fix the skill. The case records the bug and stops it coming back.
 > 3. **Run the suite before every release.** The runner
->    (`python3 -m skill_evals.runner`) runs all cases in print mode with no
+>    (`magpie-python -m skill_evals.runner`) runs all cases in print mode with no
 >    credentials needed. Automated mode against a live model is optional, but
 >    worth doing before a major release.
 >
@@ -607,7 +607,7 @@ self-check answers.
 >
 > **Source page:** Eval-driven development (../eval-driven-development.md)
 > **Estimated time:** 60 minutes (20 min reading + 40 min exercises and self-check)
-> **Lesson in sequence:** 8 of 11
+> **Lesson in sequence:** 8 of 12
 >
 > ---
 >

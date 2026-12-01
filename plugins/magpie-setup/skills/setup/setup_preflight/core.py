@@ -44,8 +44,6 @@ true; the wording, the proposals and the prohibitions stay in the skill's
 `preflight-detail.md`, which the agent reads only when a finding says to.
 """
 
-from __future__ import annotations
-
 import json
 import time
 from dataclasses import asdict, dataclass, field
@@ -80,8 +78,9 @@ TRUSTED_MARKETPLACE = "apache/magpie"
 #: dispatcher, so a floor committed before it joined the seed still gets it.
 ALWAYS_REQUIRED = ("magpie-vetted-ops",)
 #: A family plugin and the substrate it cannot run without: on a marketplace
-#: install every family that runs `<framework>/tools/<tool>` gets those tools
-#: from `magpie-security-tools` (the name is historical). Kept in step with the
+#: install every family that runs `<framework>/tools/<tool>`, or one of its own
+#: skills' scripts as `<framework>/plugins/…/scripts/`, gets them from
+#: `magpie-security-tools` (the name is historical). Kept in step with the
 #: skills by `tools/dev/tests/test_check_family_plugins.py`.
 COMPANIONS = dict.fromkeys(
     (
@@ -90,6 +89,7 @@ COMPANIONS = dict.fromkeys(
         "magpie-pr-management",
         "magpie-release-management",
         "magpie-contributor-growth",
+        "magpie-repo-health",
         "magpie-utilities",
     ),
     "magpie-security-tools",
@@ -243,7 +243,7 @@ def legacy_layout_findings(root: Path) -> list[Finding]:
             if exclude is not None and exclude.is_file()
             else []
         )
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         exclude_lines = []
     return [
         Finding(
@@ -314,7 +314,7 @@ def _merged_personal_map(root: Path, *keys: str) -> dict[str, str]:
             continue
         try:
             node: object = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             continue
         for key in keys:
             node = node.get(key) if isinstance(node, dict) else None
@@ -342,7 +342,7 @@ def _layer_configured(layer: Path) -> bool:
         return True
     try:
         stamp = json.loads((layer / STAMP_NAME).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return True
     return not (isinstance(stamp, dict) and set(stamp) <= {"welcome"})
 
@@ -452,7 +452,7 @@ def family_not_adopted_findings(root: Path, skill: str, harness: str | None) -> 
 
     try:
         plugin = local_families.hint_due(root, welcome.family_of(skill), harness)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         # An optional hint must not hide the actual setup findings.
         return []
     if plugin is None:

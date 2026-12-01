@@ -152,8 +152,6 @@ Run from repo root:
     skill-and-tool-validate
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import glob
@@ -163,6 +161,7 @@ import subprocess
 import sys
 from collections.abc import Iterable
 from pathlib import Path
+from typing import override
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -808,6 +807,7 @@ class Violation:
         self.message = message
         self.category = category
 
+    @override
     def __str__(self) -> str:
         if self.line is not None:
             return f"{self.path}:{self.line}: {self.message}"
@@ -1698,7 +1698,7 @@ def _git_show(base_ref: str, rel_path: str, repo_root: Path) -> str | None:
             check=True,
         )
         return result.stdout
-    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+    except subprocess.CalledProcessError, FileNotFoundError, OSError:
         return None
 
 
@@ -2932,9 +2932,13 @@ def collect_doc_files(root: Path | None = None) -> set[Path]:
 # ---------------------------------------------------------------------------
 
 # Regex that matches a skill row in a per-mode section table:
-#   | [`skill-slug`](../skills/skill-slug/SKILL.md) | ... |
+#   | [`skill-slug`](../plugins/magpie-<family>/skills/<alias>/SKILL.md) | ... |
+# The real plugin path is what docs/ links (#2330: GitHub does not follow the
+# skills/ symlinks); a link through skills/<skill-slug>/ is accepted too.
 # Group 1: skill slug (the backtick-quoted identifier).
-_MODES_DOC_SKILL_ROW_RE = re.compile(r"^\|\s*\[`([a-z][a-z0-9-]*)`\]\(\.\./skills/[^)]+/SKILL\.md\)")
+_MODES_DOC_SKILL_ROW_RE = re.compile(
+    r"^\|\s*\[`([a-z][a-z0-9-]*)`\]\(\.\./(?:plugins/[^/)]+/)?skills/[^)]+/SKILL\.md\)"
+)
 
 # Regex that matches the skill-count cell in the "Modes at a glance" table:
 #   | **ModeName** | purpose text | status text | 30 |
@@ -3911,7 +3915,7 @@ def validate_pre_pr_review_block(root: Path | None = None) -> Iterable[Violation
         for path in files:
             try:
                 text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
+            except OSError, UnicodeDecodeError:
                 continue
             if path.suffix == ".md" and PRE_PR_REVIEW_MARKER in text:
                 has_block = True

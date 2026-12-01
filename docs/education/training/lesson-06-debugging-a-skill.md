@@ -29,7 +29,7 @@
 
 **Source page:** [Debugging a skill](../debugging-skills.md)
 **Estimated time:** 50 minutes (30 min reading + 20 min exercises and self-check)
-**Lesson in sequence:** 6 of 11
+**Lesson in sequence:** 6 of 12
 
 ---
 

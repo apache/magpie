@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -25,8 +25,6 @@ and starts every tool in it: its `[project.scripts]` entry with `--help`, or,
 for a library with no scripts, an import of its package. With no workspace
 above the copy, uv resolves exactly what an adopter installs.
 """
-
-from __future__ import annotations
 
 import argparse
 import os

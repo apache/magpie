@@ -4,7 +4,7 @@
     "preToolUse": [
       {
         "type": "command",
-        "bash": "python3 tools/agent-guard/src/agent_guard/__init__.py --copilot",
+        "bash": "command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    t=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/apache/magpie/main/plugins/magpie-setup/bin/magpie-python -o \"$t\" && cmp \"$t\" \"plugins/magpie-setup/bin/magpie-python\" && install -m 0755 \"$t\" ~/.local/bin/magpie-python\\n' >&2; exit 2; }; PYTHONPATH=tools/agent-guard/src exec magpie-python -m agent_guard --copilot",
         "timeoutSec": 10
       }
     ]

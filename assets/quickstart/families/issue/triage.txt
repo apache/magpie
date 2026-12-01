@@ -20,14 +20,19 @@
 
 > /magpie-issue:triage
 
-  23 issues carry needs-triage
+  4 issues in the default triage pool. Triage these? [Y/n]  y
 
-  #3312  crash on startup with an empty config file
-         bug - reproducible from the report, has a stack trace
-  #3319  "add a dark mode"
-         feature request - no design, routing to discussion
-  #3321  "it does not work"
-         needs info - drafted a reply asking for version and steps
-  #3324  duplicate of #3298, same root cause
+  BUG
+    1. #3312  crash on startup with an empty config file
+              reachable from documented usage, stack trace in the report
+  FEATURE-REQUEST
+    2. #3319  "add a dark mode": works as designed, asks for more
+  NEEDS-INFO
+    3. #3321  "it does not work": asks for the version and the steps
+  DUPLICATE
+    4. #3324  same root cause as #3298, next: /magpie-issue:deduplicate
 
-  Labels, replies and closes are all proposals. Confirm each? [Y/n]
+  Each item is one proposal comment for the team to react to.
+  Post which? [all / 1,3 / NN:edit / NN:skip / none]
+
+  Comments only: no labels, closes, transitions or assignments.

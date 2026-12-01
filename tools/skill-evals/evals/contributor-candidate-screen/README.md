@@ -21,3 +21,14 @@ skill. Tests six decision points:
 ```bash
 uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/contributor-candidate-screen/
 ```
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-11-29 | `8c88325e` (fix/skill-evals-missing-field) | `opus[1m]` | 1 | pass |  |

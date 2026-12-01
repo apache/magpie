@@ -17,7 +17,7 @@
   - [Agent harnesses](#agent-harnesses)
   - [Code in this repo](#code-in-this-repo)
     - [Python (uv-managed)](#python-uv-managed)
-    - [Groovy](#groovy)
+    - [Per-runtime probe templates](#per-runtime-probe-templates)
     - [Shell scripts](#shell-scripts)
   - [Getting set up](#getting-set-up)
     - [Agent settings](#agent-settings)
@@ -93,7 +93,7 @@ A `SKILL.md` is no less code than a `.py` file — it is code at a
 **higher abstraction level**, interpreted by a more capable
 interpreter.
 
-Traditional programming languages (Python and Groovy in this
+Traditional programming languages (Python and shell in this
 repo) still have their place. They handle the deterministic
 pieces where bit-exact output matters more than judgement — CVE
 JSON emission, OAuth dance, archive parsing, dashboard rendering.
@@ -124,7 +124,7 @@ Four practical consequences:
   or a Python bridge, because the meta-level operation (state
   intent, iterate, probe edges, test) is the same. Only the
   feedback signal differs — eval suite for the English layer,
-  `pytest` / `mypy` / `ruff` for the traditional-language layer.
+  `pytest` / `ty` / `ruff` for the traditional-language layer.
 
 Read the rest of this guide with that frame in mind. When
 something looks like "just documentation", check whether it
@@ -226,7 +226,7 @@ every piece of context it needs from some combination of the four
 │
 ├── tools/                # Project-agnostic adapters per external system
 │   ├── github/           # Forge + tracker bridge (read + write)
-│   ├── jira/             # Tracker bridge (read-only Groovy; write path = issue #301)
+│   ├── jira/             # Tracker bridge (read + write, Python stdlib)
 │   ├── gmail/            # Mail backend (read + write + drafts)
 │   ├── ponymail/         # Archive viewer (read-only)
 │   ├── mail-source/      # Abstract mail-backend contract; imap/ + mbox/ stubs
@@ -237,7 +237,7 @@ every piece of context it needs from some combination of the four
 │   ├── sandbox-lint/     # Lint settings.json for sandbox correctness
 │   ├── skill-and-tool-validator/  # Validate SKILL.md frontmatter + links + placeholders
 │   ├── skill-evals/      # Behavioral eval harness for skill steps
-│   ├── dashboard-generator/  # HTML dashboard reference impl (Groovy + Python)
+│   ├── dashboard-generator/  # HTML dashboard reference impl (Python stdlib)
 │   ├── pr-management/    # Deterministic core of the pr-management skills (triage, stats dashboard)
 │   ├── security-tracker-stats-dashboard/  # Security-side stats
 │   ├── probe-templates/  # Boilerplate for sandbox-probe scripts
@@ -273,7 +273,7 @@ is loaded only after the decision.
 | Repository maintenance (`repo-health-*`) | Audits and `audit-finding-fix` | Audits and fixes for dependency, workflow, license, runner, and test-maintenance findings. See [`docs/repo-health/`](docs/repo-health/README.md). |
 | Local code review (`pairing-*`) | `pairing-self-review`, `pairing-multi-agent-review` | Developer-side self-review and multi-agent review before opening a pull request. See [`docs/pairing/`](docs/pairing/README.md). |
 | Committer readiness and onboarding (`contributor-growth-*`) | `contributor-*`, `committer-onboarding`, `onboarding-concierge` | Readiness signals, nomination support, and onboarding. ASF-specific. See [`docs/contributor-growth/`](docs/contributor-growth/README.md). |
-| Skill tools (`utilities-*`) | `write-skill`, `optimize-skill`, `optimize-agents-md`, `skill-reconciler`, `report-framework-issue`, `list-skills` | Discover, author, and maintain skills, and report framework bugs. See [`docs/utilities/`](docs/utilities/README.md). |
+| Skill tools (`utilities-*`) | `write-skill`, `optimize-skill`, `optimize-agents-md`, `prepare-for-agents`, `skill-reconciler`, `report-framework-issue`, `list-skills` | Discover, author, and maintain skills, prepare a repository for agentic contributions, and report framework bugs. See [`docs/utilities/`](docs/utilities/README.md). |
 | Releases (`release-*`) | `release-*` | ASF release lifecycle and records. ASF-specific. See [`docs/release-management/`](docs/release-management/README.md). |
 
 Each skill's frontmatter `description` is the agent-router contract.
@@ -312,7 +312,7 @@ needs to fill in.
 
 | Family | Tools | What they bridge to |
 |---|---|---|
-| Forge / tracker | `github/`, `jira/` | GitHub Issues + PRs (full); JIRA (read-only Groovy bridge — write path tracked at [#301](https://github.com/apache/magpie/issues/301)) |
+| Forge / tracker | `github/`, `jira/` | GitHub Issues + PRs (full); JIRA (read + write Python bridge) |
 | Mail | `gmail/`, `ponymail/`, `mail-source/imap/`, `mail-source/mbox/` | Gmail (full); PonyMail archive (read-only); IMAP + mbox stubs |
 | CVE workflow | `vulnogram/`, `cve-org/` | ASF Vulnogram (CVE allocation + JSON generation); MITRE CVE Services v2 |
 | Runtime / safety | `agent-isolation/`, `privacy-llm/`, `sandbox-lint/` | Bubblewrap + network-allowlist sandbox; redactor + checker for privacy-LLM gating; settings.json linter |
@@ -322,8 +322,7 @@ needs to fill in.
 
 New tool subtrees follow the same pattern: a `tool.md` or
 `README.md`, an adapter-surface declaration with variables the
-adopter fills in, and (for code) a `pyproject.toml` if Python or
-a self-contained `.groovy` if Groovy.
+adopter fills in, and (for code) a `pyproject.toml`.
 
 ## Cross-cutting concerns
 
@@ -451,6 +450,15 @@ repo root pins versions across all packages.
 | [`tools/privacy-llm/checker/`](tools/privacy-llm/checker/) | Verifies that data destined for an LLM matches the privacy-LLM policy. |
 | [`tools/privacy-llm/redactor/`](tools/privacy-llm/redactor/) | Redacts reporter PII before content reaches a non-approved LLM. |
 
+The packages require Python 3.14, and the workspace runs on it (the root
+`.python-version` pins it for `uv`, locally and in CI). Nothing runs on the
+machine's own `python3`: every tool, hook and skill step starts Python through
+the `magpie-python` launcher (`plugins/magpie-setup/bin/magpie-python`), which
+runs an installed 3.14 and never a project `.venv`, uv config or uv cache.
+Inside this repository, prek and CI run that file in place; adopters install it
+to `~/.local/bin` (`/magpie-setup:upgrade` gives the command). The
+`check-no-bare-python` hook keeps it that way.
+
 Common invocation pattern (run from the package directory):
 
 ```bash
@@ -458,7 +466,14 @@ cd tools/cve-tool-vulnogram/generate-cve-json
 uv run pytest                  # unit tests
 uv run ruff check              # lint
 uv run ruff format             # auto-format (check-only in CI)
-uv run mypy                    # type-check
+```
+
+Type-check from the repository root: the runner adds the workspace's shared
+ty rules (`tools/dev/shared/ty.toml`), which a bare `uv run ty check` in a
+package would not, and checks every package in a few seconds:
+
+```bash
+tools/dev/run-workspace-check.sh ty "ty check"
 ```
 
 To run a package's CLI from the repo root:
@@ -470,46 +485,20 @@ uv run --project tools/cve-tool-vulnogram/generate-cve-json generate-cve-json <N
 `skill-evals` is a special case — pure stdlib, no `uv` needed:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 ```
 
-### Groovy
+### Per-runtime probe templates
 
-Two Groovy reference implementations live in the tree. Groovy is
-used where a deterministic CLI is needed but Python's startup cost
-or async story is awkward — JVM warmup is a one-time cost per
-invocation, after which HTTP and JSON are fast and stdlib-only.
-
-| File | Purpose |
-|---|---|
-| [`tools/jira/bridge.groovy`](tools/jira/bridge.groovy) | Read-only JIRA REST bridge — `search <JQL>`, `issue <KEY>`, `projects`. Uses `@Grab` for HTTP deps, no separate install step. |
-| [`tools/dashboard-generator/reference.groovy`](tools/dashboard-generator/reference.groovy) | Reference impl of the issue-reassess-stats HTML dashboard. Reads `verdict.json` artefacts from a campaign directory and emits HTML. |
-
-Install Groovy 4.x or newer on `PATH` — `sdk install groovy` via
-[SDKMAN!](https://sdkman.io/) or your package manager. Then:
-
-```bash
-# JIRA bridge — list open issues for a project
-ISSUE_TRACKER_URL=https://issues.apache.org/jira \
-ISSUE_TRACKER_PROJECT=FOO \
-  groovy tools/jira/bridge.groovy \
-    search 'project = FOO AND status = Open AND resolution = Unresolved'
-
-# Dashboard generator
-groovy tools/dashboard-generator/reference.groovy \
-    /path/to/campaign-dir --output dashboard.html
-```
-
-The first invocation downloads `@Grab` dependencies into the
-local Grape cache; subsequent runs are fast.
-
-Both Groovy files have parallel Python reference implementations
-under the same subtree (`reference.py` for the dashboard;
-[#301](https://github.com/apache/magpie/issues/301) tracks
-the Python port of the JIRA bridge alongside the write path).
-**Languages other than Groovy or Python are welcome via PR** — the
-contract that matters is the CLI surface and the JSON output shape.
+[`tools/probe-templates/<runtime>/`](tools/probe-templates/) holds the
+probe scripts the [`issue-reproducer`](plugins/magpie-issue/skills/reproducer/SKILL.md)
+skill hands to adopters.
+They are written in the language of the project being probed
+(today `groovy/`), because they exist to exercise that language's
+semantics; they are templates, not framework code, and the framework
+never runs them.
+Templates for other runtimes are welcome via PR.
 
 ### Shell scripts
 
@@ -530,18 +519,19 @@ You need these tools on your machine:
 - **`uv`** — the Python runner for every Python package.
   `curl -LsSf https://astral.sh/uv/install.sh | sh` or your package
   manager.
+- **Python 3.14** — `uv python install 3.14`. The `magpie-python` launcher the
+  hooks run never downloads an interpreter, so install it once.
 - **`prek`** — the `pre-commit`-compatible hook runner.
   `uv tool install prek` or `pipx install prek`.
 - **`gh` CLI** — needed to drive tracker reads (and writes) if you
   run any skill end-to-end. `brew install gh` or equivalent.
-- **`groovy`** — only if you're working on a Groovy tool. SDKMAN!
-  (`sdk install groovy`) or your package manager.
 
 First-time clone:
 
 ```bash
 git clone git@github.com:apache/magpie.git
 cd magpie
+uv python install 3.14         # the hooks' launcher runs only an installed one
 uv tool install prek
 prek install                   # wire the hooks into .git/hooks
 prek run --all-files --skip workspace-pytest   # every hook but the tests, on every file
@@ -703,8 +693,8 @@ What the project expects from an AI-assisted contribution — licensing, the `Ge
 **The framework is code at two abstraction levels.** The bulk —
 skills, tool contracts, RFCs — is English, executed by an agent
 (see [English as code](#english-as-code)). The minority — Python
-and Groovy bridges under [`tools/`](tools/) — is traditional-
-programming-language code, executed by `python` / `groovy`. Both
+and shell bridges under [`tools/`](tools/) — is traditional-
+programming-language code, executed by `python` / `bash`. Both
 layers are best authored by describing intent to the agent and
 reviewing the diff, not by typing each line by hand. The artefact
 you ship is text; the *method* by which the text gets produced is
@@ -788,20 +778,20 @@ or *"the eval case under `step-3-classify/` will fail with this
 change"*, listen — that's the agent earning its seat.
 
 **Where traditional programming languages enter the picture.** The
-Python and Groovy bridges under `tools/` are written in lower-level
+Python bridges under `tools/` are written in lower-level
 languages with stronger machine-checked feedback than the English
 layer gets. Both layers are code (see
 [English as code](#english-as-code)); they differ in what *catches*
-your mistakes — `pytest` / `mypy` / `ruff` catch syntactic and type
+your mistakes — `pytest` / `ty` / `ruff` catch syntactic and type
 bugs deterministically; the eval suite catches semantic regressions
 in skill behaviour. The loop is the same — intent-first, iterate,
-probe edges — but for the Python / Groovy pieces the inner-loop
+probe edges — but for the Python pieces the inner-loop
 feedback is faster. When working on a Python bridge:
 
 - Run `uv run pytest` *between every revision*, not just at the
   end. A failing test halfway through is information; a stack of
   failing tests at the end is a mess.
-- `mypy` errors are the agent's responsibility to diagnose, not
+- `ty` errors are the agent's responsibility to diagnose, not
   yours — paste the error back into the conversation and let the
   agent reason about it.
 - Resist the temptation to hand-edit the agent's code mid-loop.
@@ -875,7 +865,7 @@ The hook set:
   framework convention is the `<PROJECT>` / `<tracker>` /
   `<upstream>` placeholder set.
 - **Per-package Python checks** — `ruff check`, `ruff format --check`,
-  `mypy`, `pytest` against each `tools/*/` Python package, scoped
+  `ty`, `pytest` against each `tools/*/` Python package, scoped
   to changes inside that package directory via the hook's `files:`
   pattern. `pytest` runs only for the packages with a changed file
   other than Markdown or a plugin manifest (also through a symlinked
@@ -886,7 +876,15 @@ The hook set:
 
 Separate GitHub workflows:
 
-- **`pre-commit.yml`** — runs prek in CI, in two shapes. On a pull
+- **`ci.yml`** — the pull-request CI. It calls `pre-commit.yml`
+  (prek), `tests.yml` (pytest) and `codeql.yml` as reusable workflows,
+  so the Actions UI nests their jobs under one run, and their checks
+  are named `<caller job> / <job>`: the required ones are
+  `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+- **`pre-commit.yml`** — runs prek in CI as two parallel jobs
+  (the hooks; and the workspace type check with the link and Claude Code
+  mod checks), gathered by its `prek-ok` job.
+  Each runs in two shapes. On a pull
   request the hooks are scoped to the PR's own diff (`--from-ref` /
   `--to-ref`) on `ubuntu-slim`; on a push to `main` they run
   `--all-files` on `ubuntu-latest`. So a green PR check is not a
@@ -901,9 +899,9 @@ Separate GitHub workflows:
   [Bumping the dev version](#bumping-the-dev-version) below.
 The link check ([lychee](https://lychee.cli.rs/)) is **not** a
 separate workflow — it runs as the `lychee` hook inside the
-`pre-commit.yml` workflow above (over the PR's changed files on a pull
-request, over the whole tree on `main`), and so is part of the required
-`prek` status check. It is a **hard gate**: a
+`pre-commit.yml` workflow above (over the whole tree on every event,
+pull request and `main` alike), and so is part of the required
+`prek / prek-ok` status check. It is a **hard gate**: a
 single broken internal link, dead `#anchor` fragment, or unreachable
 external URL fails `prek` and blocks merge. The hook is
 `language: rust`, so prek installs lychee itself — `prek run lychee`
@@ -917,16 +915,17 @@ cd tools/skill-and-tool-validator
 uv run pytest
 ```
 
-To run a Groovy tool directly:
+To run a tool's command-line entry point directly:
 
 ```bash
-groovy tools/jira/bridge.groovy projects
+ISSUE_TRACKER_URL=https://issues.apache.org/jira \
+  uv run --project tools/jira jira-bridge projects
 ```
 
 To run skill-evals for one skill:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 ```
 
@@ -1016,8 +1015,8 @@ on *"N of N required status checks are expected"*.
 
 Opening it as a draft turns that into a normal gesture. Marking a draft
 ready raises `pull_request: ready_for_review`, which **is** a real event
-because a human does it, so `pre-commit.yml`, `tests.yml`, `rat.yml` and
-`zizmor.yml` list that activity type explicitly — it is not in the
+because a human does it, so `ci.yml` (which calls the prek, tests and
+CodeQL workflows), `rat.yml` and `zizmor.yml` list that activity type explicitly — it is not in the
 default `opened` / `synchronize` / `reopened` set. Pressing *Ready for
 review* starts the required checks against the PR head exactly as an
 ordinary PR gets them.
@@ -1074,8 +1073,9 @@ change.
 - **PR description:** one `## Summary` section (1–3 bullets of
   *what changed and why*) and one `## Test plan` section (how you
   verified). The `gh pr create` template in this repo matches.
-- **CI gates:** `prek run --all-files`, `zizmor`, `lychee`, and
-  every entry in the `tests-ok` pytest-matrix umbrella must pass.
+- **CI gates:** `prek run --all-files`, `zizmor`, `lychee`,
+  every entry in the `tests-ok` pytest-matrix umbrella, and the
+  CodeQL analyses (`codeql-ok`) must pass.
   All gates run automatically on every PR.
 - **Reviews:** at least one approval from a repo collaborator. Any
   change that edits [`AGENTS.md`](AGENTS.md), an RFC, or a skill
@@ -1164,7 +1164,7 @@ Good entry points, in rough order of ramp-up cost:
    with API design). Pick a `tool/*` stub or a `good first issue`
    bridge, follow the contract in `tools/<system>/tool.md` (or for
    mail backends, [`tools/mail-source/contract.md`](tools/mail-source/contract.md)),
-   land a Python or Groovy implementation, document the adapter
+   land a Python implementation, document the adapter
    surface variables, and add eval cases for any new skill steps
    that depend on it.
 

@@ -22,8 +22,6 @@ after each former case, with the same scenario and the same assertions; the
 expected records are byte-identical to what `render_record.py` printed.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

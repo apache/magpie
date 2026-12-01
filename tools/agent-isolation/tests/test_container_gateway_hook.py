@@ -21,8 +21,6 @@ It runs outside the sandbox, so it must never execute an interpreter or a source
 tree that a sandboxed command could have written.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess
@@ -36,8 +34,26 @@ PYTHON = os.path.realpath(sys.executable)  # a venv under the checkout would its
 SANDBOX_SCRATCH = ("/tmp/claude", "/private/tmp/claude")
 
 
+def _seed_pid_file(cwd: Path, env_extra: dict[str, str] | None) -> None:
+    """A pid file where `stop` looks, so it goes on to the checks a test is about.
+
+    `stop` leaves before every check when no pid file says a gateway may be
+    running; the root is worked out as the hook does, from CLAUDE_PROJECT_DIR
+    when set, else the cwd, through git's toplevel.
+    """
+    project = Path((env_extra or {}).get("CLAUDE_PROJECT_DIR") or cwd)
+    top = subprocess.run(["git", "-C", str(project), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True, check=False).stdout.strip()
+    run_dir = Path(top or project).resolve() / ".apache-magpie-local" / "run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "container-gateway.pid").write_text("12345\n")
+
+
 def run(action: str, cwd: Path, env_extra: dict[str, str] | None = None, home: Path | None = None,
-        dry_run: bool = True, payload: str | None = None, trace: bool = False) -> subprocess.CompletedProcess[str]:
+        dry_run: bool = True, payload: str | None = None, trace: bool = False,
+        gateway_running: bool = True) -> subprocess.CompletedProcess[str]:
+    if action == "stop" and gateway_running:
+        _seed_pid_file(cwd, env_extra)
     # The harness under test sets CLAUDE_PROJECT_DIR on hooks; never inherit the one running these tests.
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_TMPDIR", "CLAUDE_PROJECT_DIR")}
     if dry_run:
@@ -115,10 +131,48 @@ def test_start_runs_the_pinned_interpreter_isolated(tmp_path: Path) -> None:
     assert done.stdout.strip() == f"{PYTHON} -I -S {lay.src} container_gateway serve --project={lay.project} --daemon"
 
 
+def _pid_file(where: Path) -> Path:
+    where.mkdir(parents=True, exist_ok=True)
+    pid = where / "container-gateway.pid"
+    pid.write_text("12345\n")
+    return pid
+
+
 def test_stop_command(tmp_path: Path) -> None:
     lay = Layout(tmp_path)
-    done = run("stop", lay.project, home=lay.home)
+    _pid_file(lay.project / ".apache-magpie-local" / "run")
+    done = run("stop", lay.project, home=lay.home, gateway_running=False)
     assert done.stdout.strip() == f"{PYTHON} -I -S {lay.src} container_gateway stop --project={lay.project}"
+
+
+def test_stop_without_a_pid_file_leaves_at_once(tmp_path: Path) -> None:
+    """No gateway to stop: none of the slow checks run, so the shared SessionEnd budget is left to other hooks."""
+    lay = Layout(tmp_path)
+    done = run("stop", lay.project, home=lay.home, gateway_running=False)
+    assert done.returncode == 0 and done.stdout == "" and done.stderr == ""
+
+
+def test_stop_finds_a_pid_file_in_the_git_directory(tmp_path: Path) -> None:
+    """Not adopted: the gateway serves from <git-common-dir>/apache-magpie/run/<worktree-id>."""
+    lay = Layout(tmp_path)
+    _pid_file(lay.project / ".git" / "apache-magpie" / "run" / "0123abcd")
+    done = run("stop", lay.project, home=lay.home, gateway_running=False)
+    assert done.stdout.strip().endswith(f"container_gateway stop --project={lay.project}")
+
+
+def test_a_symlinked_pid_file_takes_the_full_path(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    run_dir = lay.project / ".apache-magpie-local" / "run"
+    run_dir.mkdir(parents=True)
+    (run_dir / "container-gateway.pid").symlink_to(lay.base / "nowhere")
+    done = run("stop", lay.project, home=lay.home, gateway_running=False)
+    assert done.stdout.strip().endswith(f"container_gateway stop --project={lay.project}")
+
+
+def test_start_does_not_need_a_pid_file(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    done = run("start", lay.project, home=lay.home)
+    assert done.stdout.strip().endswith(f"container_gateway serve --project={lay.project} --daemon")
 
 
 def test_env_override_is_preferred_and_args_appended(tmp_path: Path) -> None:
@@ -193,6 +247,89 @@ def test_ensure_ignores_a_malformed_payload(tmp_path: Path, payload: str) -> Non
     lay = Layout(tmp_path)
     done = run("ensure", lay.project, {"CLAUDE_PROJECT_DIR": str(lay.project)}, home=lay.home, payload=payload)
     assert done.returncode == 0 and done.stdout == ""
+
+
+ENSURE_WORDS = "MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS"
+
+
+@pytest.mark.parametrize(("words", "command"), [
+    ("breeze", "breeze testing tests"),
+    ("breeze", "cd airflow && breeze shell"),
+    ("test:browser:container", "npm run test:browser:container"),
+    ("breeze test:browser:container", "npm run test:browser:container -- --grep nav"),
+    ("tox.docker", "tox.docker -e py"),
+])
+def test_ensure_starts_the_gateway_before_a_declared_command(tmp_path: Path, words: str, command: str) -> None:
+    lay = Layout(tmp_path)
+    done = ensure(lay, command, env_extra={ENSURE_WORDS: words})
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == _serve(lay)
+
+
+@pytest.mark.parametrize(("words", "command"), [
+    ("breeze", "npm test"),
+    ("breeze", "cat breezeway.txt"),
+    ("breeze", "./breeze2 shell"),
+    # `.` is literal: `tox.docker` must not match `toxXdocker`.
+    ("tox.docker", "toxXdocker -e py"),
+])
+def test_ensure_ignores_commands_that_do_not_name_a_declared_word(
+    tmp_path: Path, words: str, command: str
+) -> None:
+    lay = Layout(tmp_path)
+    done = ensure(lay, command, env_extra={ENSURE_WORDS: words})
+    assert done.returncode == 0 and done.stdout == "" and done.stderr == ""
+
+
+@pytest.mark.parametrize("words", ["breeze (a|.*)", "breeze *", "breeze x$", "breeze a/b"])
+def test_an_invalid_word_drops_the_whole_variable(tmp_path: Path, words: str) -> None:
+    lay = Layout(tmp_path)
+    done = ensure(lay, "breeze shell", env_extra={ENSURE_WORDS: words})
+    assert done.returncode == 0 and done.stdout == ""
+    assert done.stderr.count(f"ignoring {ENSURE_WORDS}") == 1
+
+
+@pytest.mark.parametrize("name", ["settings.json", "settings.local.json"])
+def test_words_are_read_from_the_project_settings_env(tmp_path: Path, name: str) -> None:
+    """A managed hook starts without the repository settings' env, so the hook reads it itself."""
+    lay = Layout(tmp_path)
+    settings = lay.project / ".claude" / name
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    existing = json.loads(settings.read_text()) if settings.exists() else {}
+    existing.setdefault("env", {})[ENSURE_WORDS] = "breeze"
+    settings.write_text(json.dumps(existing))
+    done = ensure(lay, "breeze shell")
+    assert done.stdout.strip() == _serve(lay)
+
+
+def test_settings_words_combine_with_the_environment(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    settings = lay.project / ".claude" / "settings.local.json"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    existing = json.loads(settings.read_text()) if settings.exists() else {}
+    existing.setdefault("env", {})[ENSURE_WORDS] = "breeze"
+    settings.write_text(json.dumps(existing))
+    for command in ("breeze shell", "npm run test:browser:container"):
+        done = ensure(lay, command, env_extra={ENSURE_WORDS: "test:browser:container"})
+        assert done.stdout.strip() == _serve(lay), command
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_a_fifo_settings_file_is_not_read(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    fifo = lay.project / ".claude" / "settings.local.json"
+    fifo.parent.mkdir(parents=True, exist_ok=True)
+    if fifo.exists():
+        fifo.unlink()
+    os.mkfifo(fifo)
+    done = ensure(lay, "breeze shell")  # would block on the FIFO if read
+    assert done.returncode == 0 and done.stdout == ""
+
+
+def test_docker_still_counts_when_the_variable_is_dropped(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    done = ensure(lay, "docker ps", env_extra={ENSURE_WORDS: "bad|word"})
+    assert done.stdout.strip() == _serve(lay)
 
 
 def test_ensure_judges_the_session_project_not_the_cwd(tmp_path: Path) -> None:
@@ -308,7 +445,7 @@ def test_override_under_a_granted_directory_is_refused(tmp_path: Path, key: str)
     lay = Layout(tmp_path)
     shared = lay.base / "shared"
     (shared / "src" / "container_gateway").mkdir(parents=True)
-    grant = ({"sandbox": {"filesystem": {"allowWrite": [f"{shared}/**"]}}} if key == "allowWrite"
+    grant: dict[str, object] = ({"sandbox": {"filesystem": {"allowWrite": [f"{shared}/**"]}}} if key == "allowWrite"
              else {"permissions": {"additionalDirectories": [str(shared)]}})
     lay.settings(grant)
     done = run("start", lay.project, {"MAGPIE_CONTAINER_GATEWAY_SRC": str(shared / "src")}, home=lay.home)
@@ -593,7 +730,7 @@ def test_a_stdlib_link_hopping_out_and_back_is_refused(tmp_path: Path) -> None:
 def test_a_stdlib_link_through_a_writable_dotdot_is_refused(tmp_path: Path) -> None:
     """Folding `..` first would hide the writable hop; each step must stay inside."""
     lay = Layout(tmp_path)
-    fake, stdlib, marker = _fake_runtime(lay)
+    _, stdlib, marker = _fake_runtime(lay)
     (stdlib / "safe.py").write_text("")
     hop = lay.home / ".cache" / "hop"
     hop.mkdir(parents=True)

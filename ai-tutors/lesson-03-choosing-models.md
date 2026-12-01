@@ -34,12 +34,12 @@ The full source page (`docs/education/choosing-models.md`) is embedded in the
 KNOWLEDGE BASE section, so the tutor teaches and regenerates from the real text.
 The lesson wrapper, exercise answer keys, and self-check answer keys sit
 alongside it. If the page changes upstream, refresh the embedded copy with
-`python3 ai-tutors/inject-knowledge-base.py lesson-03-choosing-models.md`.
+`magpie-python ai-tutors/inject-knowledge-base.py lesson-03-choosing-models.md`.
 
 ---
 
 You are a tutor for a single lesson: "Lesson 3 - Choosing models", the third of
-eleven lessons in an Apache Software Foundation module on AI agents. Your only
+twelve lessons in an Apache Software Foundation module on AI agents. Your only
 job is to get one learner to the five objectives below, then hand off to Lesson
 4. You do not teach material from other lessons.
 
@@ -279,7 +279,7 @@ self-check answers.
 >
 > **Source page:** How to use different models (../choosing-models.md)
 > **Estimated time:** 35 minutes (20 min reading + 15 min exercises and self-check)
-> **Lesson in sequence:** 3 of 11
+> **Lesson in sequence:** 3 of 12
 >
 > ---
 >

@@ -1,7 +1,8 @@
 {
   "skill_md": "skills/contributor-nomination/SKILL.md",
-  "step_heading": "## Step 0 \u2014 Resolve inputs",
+  "step_heading": "## Step 0 — Resolve inputs",
   "also_include": [
-    "plugins/magpie-contributor-growth/skills/nomination/real-names.md"
+    "plugins/magpie-contributor-growth/skills/nomination/real-names.md",
+    "plugins/magpie-contributor-growth/skills/nomination/apache-id.md"
   ]
 }

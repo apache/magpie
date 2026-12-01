@@ -12,6 +12,26 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash -p \"${CLAUDE_PLUGIN_ROOT}/hooks/permission-mode-warn.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash -p \"${CLAUDE_PLUGIN_ROOT}/hooks/permission-mode-warn.sh\"",
+            "timeout": 5
+          }
+        ]
       }
     ]
   },

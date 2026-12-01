@@ -65,6 +65,10 @@ code lands.
   `plugins/magpie-setup/templates/` since #1410 so a marketplace install of
   `magpie-setup` ships them; `projects/_template` is a symlink to that
   directory, so the old paths still resolve.
+  `magpie-security-tools` also bundles `workflows/release-candidate.yml`,
+  the template `release-prepare` passes to `prepare signing-render
+  --template`, so a marketplace install can render it (#2522;
+  `tools/dev/check-family-plugins.py`).
   The filled-example values in the template use the neutral `Apache Foo`
   project rather than a real adopter (#1407).
 - Magpie's own release configuration: `projects/magpie/` holds the filled
@@ -140,6 +144,9 @@ code lands.
   `values`) and the Step 1 config metadata (`release-config load`), with
   shared rules (version / RC format, approver roster, ASF identity,
   automated-signing offer, archive destination) implemented once.
+  `render_dist_url` fills `<project>` in `release_dist_url_template` from
+  `project_dist_name`, so preflight's `staging_url` / `target_url` carry no
+  literal placeholder (#2451).
   `tools/release-management` renders rc-cut's tag, build, sign, checksum,
   staging and reproducibility blocks from that loaded configuration without
   executing them. Rebuild commands preserve shell comments and heredocs,
@@ -168,6 +175,16 @@ code lands.
   date such as `2026-02-30` blocks (#1605).
   `prepare plan-query --tag-date` refuses an impossible date or time the
   same way, not only a malformed one (#2291).
+  `prepare plan --opened-at` gets the same check before the empty-PR-set
+  hand-off, so an impossible date, free text or a value with a newline exits
+  `2` instead of reaching the planning-issue body (#2443).
+  `verify-rc jvm` classifies a POM `maven-artifact-verify` could not parse,
+  which it reports as one status string with the reason in `detail`, as a
+  `FAIL` naming the POM instead of raising (#2449).
+  `archive-sweep retention` puts a version listed under the explicit
+  `versions` of more than one train into `unmapped`, with a reason naming
+  the trains, instead of giving it to the last train in `trains.json`;
+  a train listing the same version twice is not an overlap (#2446).
   `tools/release-verify` (#1511) runs `release-verify-rc`'s mechanical steps
   offline (`inventory`, `signatures`, `checksums`, `notice-license`,
   `binaries`, `symlinks`, `version`, `verdict`), verifying signatures in a
@@ -183,6 +200,9 @@ code lands.
   A `**/` in a prohibited-binaries glob matches zero or more directories,
   so `**/gradle-wrapper.jar` matches a jar at the root but not
   `fake-gradle-wrapper.jar` (#2257).
+  Its `version` step reads a `--manifest` only inside `--tree`: one that
+  resolves outside it (`..`, an absolute path elsewhere, or a symlink) is
+  not read and `FAIL`s, so Step 8 cannot pass on a file the RC lacks (#2424).
   Per-skill sibling scripts (#1512) under `skills/<alias>/scripts/` with
   stdlib `unittest` suites have all moved into `tools/release-management`
   beside each skill's renders: the `vote-tally` tally (formerly `tally.py`)
@@ -203,6 +223,13 @@ code lands.
   `plan.md`, `prep.md`, `post.md` and `automated-signing.md`; `rc-cut` into
   `ci-signed.md` and `reproducibility-self-check.md`; `verify-rc` into
   `jvm-artefacts.md`, `nexus-staging.md` and `reproducibility.md`.
+  Body-budget passes moved more conditional text, unchanged, behind pointers
+  that name their trigger: `verify-rc` into `commands.md` (read before Step 1's
+  first command), `source-tree.md` (Step 7) and `podling-disclaimer.md`, with
+  the trusted-hardware attestation folded into `report.md` (#2441, #2507);
+  `promote`, `rc-cut` and `vote-draft` into `failure-modes.md`, and `rc-cut`
+  into `without-secure-setup.md` and `reproducibility-self-check.md`
+  (#2507, #2517).
   Since #1604–#1625 every skill in the family also keeps its prerequisites
   and references in `prerequisites.md` / `references.md` and loads one file
   per outcome, backend or classification (`outcomes/`, `backends/`,
@@ -404,6 +431,9 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/release-an
   cut a full release through the family yet, so the RM/binding-voter
   evidence window that would justify default-on or a state-changing lane
   has no data behind it.
+  Unverified in this pass: whether an adopter has cut a release through
+  the family is not recorded anywhere in the tree.
+  <!-- gap-closes-when: none (narrative) -->
 - **Release audit record schema has shipped.** The canonical structured
   schema lives at
   `plugins/magpie-release-management/skills/audit-report/audit-record-schema.md`
@@ -421,9 +451,3 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/release-an
   values (`project_dist_name: magpie`, ATR for both backends).
   `.apache-magpie-overrides/release-build.md` likewise differs from
   `projects/magpie/release-build.md`.
-- **`release-verify-rc` is back over the 500-line cap.** The
-  decide-and-render-as-code passes (#1604, #1617–#1619, #1624, #1625) brought
-  every `SKILL.md` in the family under it (`release-prepare` fell from 1,208
-  to 367), but later additions grew `verify-rc/SKILL.md` to 527 lines;
-  `rc-cut/SKILL.md` (498) is next.
-  <!-- gap-closes-when: none (narrative) -->

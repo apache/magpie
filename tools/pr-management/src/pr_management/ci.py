@@ -16,8 +16,6 @@
 # under the License.
 """CI state: failed checks, the real-CI guard, grace windows, systemic failures."""
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import re

@@ -78,6 +78,12 @@ trustworthy as it grows.
   A compatible recommended next action the reference omits is not a
   mismatch, and the grader must make each boolean verdict agree with its
   stated reason before returning (#1751).
+  `--cli-cwd <dir>` starts the model-under-test CLI in `<dir>` while the
+  runner stays at the repository root: an agent CLI started at the root also
+  loads the repository's own `AGENTS.md`, which let a pointer mutation check
+  pass on the very pointer it deleted. `magpie-run-evals.sh` always passes a
+  fresh empty directory and removes it afterwards, and the journal records
+  `cli_cwd_isolated`.
   CI never runs a live model, so every live `--cli` run under
   `evals/<skill>/` appends one record (skill, ref, branch, model, the CLI
   strings, inputs, per-case outcome, cost, notes) to the append-only journal
@@ -101,6 +107,19 @@ trustworthy as it grows.
   case report followed by "Return JSON only."; a step that needs the
   `{corpus}` / `{roster}` / `{report}` framing carries its own template, as
   `security-issue-import/step-2a-semantic-sweep` does (#1524).
+  An `expected.json` key is an assertion only when it starts with `has_` or
+  `mention_`; any other key is compared as a field, so `load_assertions`
+  refuses an unprefixed assertion key and every suite's `assertions.json` is
+  loaded and validated, not only for structural cases (#2487).
+  Every field `expected.json` declares belongs in the answer, and an expected
+  `null` is met by an absent key. A declared field the output leaves out is,
+  for now, a `WARN missing field` line under the case and a
+  `missing_field_cases` entry in the run journal rather than a failure;
+  `MISSING_FIELDS_FAIL` in `runner.py` makes it one once the suites are in
+  line. The runner also names each case whose `expected.json` compares a key
+  the model is never shown as a key in its prompts or the case's data, since
+  such a key would be checked only by luck; a reviewer's comment goes in
+  `case-meta.json` as `note`, never in `expected.json` (#2543).
 - `tools/sandbox-lint/` — lints the sandbox/permissions configuration.
 - `tools/symlink-lint/` — lints the framework's self-adoption skill
   symlinks: rejects cyclic symlinks, misdirected relays (canonical/
@@ -175,6 +194,10 @@ trustworthy as it grows.
   Validation code block present,
   filesystem paths in Validation blocks must exist under repo root);
   the spec-side counterpart to `skill-and-tool-validator`.
+  Its frontmatter parser applies the same YAML comment rule as
+  `spec-status-index` and `spec-inventory`, so a spec copied from the
+  template in `specs/README.md` (`status: experimental   # stable | …`)
+  validates as written; a test validates that template block (#2381).
   It also checks `gap-closes-when` predicates on Known gaps and cross-spec
   "N-skill family" counts (#1940; see
   [`spec-gap-staleness.md`](spec-gap-staleness.md)).
@@ -190,7 +213,12 @@ trustworthy as it grows.
   `scripts/measure.py`, keep pinned sections in place, move subtree-only
   sections into a nested `<dir>/AGENTS.md` by default with `scripts/nest.py`,
   move task-only sections behind triggered pointers, and prove each pass
-  with `scripts/rule_inventory.py` and the file's own eval suite), `list-skills` (live,
+  with `scripts/rule_inventory.py` and the file's own eval suite),
+  `prepare-for-agents` (walk a maintainer through preparing a
+  repository for agentic contributions, or re-checking one already prepared,
+  from one read-only `scripts/inventory.py` scorecard; each phase — Magpie
+  adoption, skill families, `AGENTS.md`, project skills, harness wiring,
+  contributor docs — hands off to the skill that owns it), `list-skills` (live,
   generated index of every skill, grouped by family), `pre-release-sweep`
   (before a release: the mechanical checks, then read-only reviews of eleven
   areas — specs behind `main`, docs and principles against the tree, commands
@@ -201,6 +229,12 @@ trustworthy as it grows.
   a ref that close or reference each issue).
   The utility skills live at `plugins/magpie-utilities/skills/<alias>/`,
   reached through `skills/<name>` symlinks.
+  A skill runs its own `scripts/` as
+  `magpie-python <framework>/plugins/magpie-<family>/skills/<alias>/scripts/<file>`,
+  never from the skill directory, which on a marketplace install sits in the
+  plugin cache the sandbox cannot read; `magpie-security-tools` ships those
+  script files (#2522, see
+  [`marketplace-distribution.md`](marketplace-distribution.md)).
 - Claude Code mod: `plugins/magpie-utilities/hooks/skills-command.ts`
   (registered in that plugin's `hooks/hooks.json` `modules`, #1667)
   registers `/magpie-skills` at session start and answers it by running
@@ -223,6 +257,8 @@ trustworthy as it grows.
     from `.apache-magpie-overrides/commit-attribution.toml` and the personal layer
     as `docs/setup/commit-attribution.md` describes (default `generated-by`)
     and answers `attribution.text` with the sanitised trailer, falling back to `Generated-by:` on error.
+    That hook is registered unless the plugin's `attribution_hook` option is false,
+    which `setup-upgrade` sets where Claude Code's built-in `sec-default` mod answers the event first.
     Its `tool.call` hook on Bash denies a `git commit` carrying a `Co-Authored-By:` trailer
     unless the convention is `co-authored-by` (or `MAGPIE_ALLOW_COAUTHOR=1` / `MAGPIE_GUARD_OFF=1`),
     with the agent-guard `commit-trailer` message, and fails open on its own errors.
@@ -316,6 +352,25 @@ trustworthy as it grows.
   bullets-only region of `optimize-skill/SKILL.md` in this repository —
   never headings, which would move its `surface_hash` — and into an
   override file for adopters (#1331).
+  A body cut counts only what a run stops reading: moving text every run
+  reads into a sibling every run also opens lowers the body, not the run.
+  When what is left over the budget is safety text, or text every run reads
+  that no other file holds, the pass stops and proposes a documented
+  exception rather than cutting a rule; a skill left within about 100 tokens
+  under the line gets one too (#2526).
+  Every pass that changed a word lists each base sentence no longer present
+  verbatim in the skill directory, with where its content now lives or why it
+  may go; when the maintainer delegates the drafting, that sentence list is the
+  review, and safety text and generated `<!-- BEGIN MAGPIE … -->` regions are
+  not reworded (`rewrite.md`).
+  A block moved into a sibling under its own label opens with a bold lead-in
+  rather than a new heading, which would move `surface_hash` (`patterns.md`).
+  `sweeps.md`, behind a pointer with its own `pointer-routing` suite, covers
+  passes across many skills or by parallel agents: one worktree per agent,
+  rebases and branch switches through the vetted git operations in a sandboxed
+  session (#2529), no bare `git stash`, at most about three concurrent eval
+  runners, per-agent mutant prefixes, and generated files restored to the new
+  base and regenerated rather than merged.
 - **Agent-instruction files are optimized for what every session pays.**
   An `AGENTS.md` is read whole into every session, so `optimize-agents-md`
   measures it as always-on text (characters ÷ 4, the 40,000-character
@@ -336,6 +391,82 @@ trustworthy as it grows.
   `tools/skill-evals/evals/agents-md/`, a `rules` and a `pointer-routing`
   suite with the whole file as the system prompt), stays at its baseline,
   with each new pointer proved against a copy with the pointer deleted.
+  That proof starts the model CLI in an empty directory, since one started
+  at the repository root also loads the real file: a copy's failure counts
+  however it ran, its pass only from a clean run (#2434, #2435).
+  When a moved section is what a `rules` case tests, the destination joins
+  that step's `also_include`; a new pointer's trigger must not overlap
+  another's; and a heading kept only for inbound links gets a one-line
+  *Moved to* body.
+  A pinned section that governs a task this repository's sessions rarely do is
+  raised as a question, never proposed: only the maintainer, in the session,
+  can unpin it, and it then moves only by the on-demand pass with its full
+  proof.
+  This repository's own `AGENTS.md` went through these passes (#2412, #2417,
+  #2427, #2429, #2433): no `AGENTS.md` carries a doctoc table of contents
+  (the doctoc hook skips them), and task-only sections moved byte for byte
+  behind triggered pointers to `docs/configuration-resolution.md`,
+  `docs/placeholders.md`, `docs/labels-and-capabilities.md`, the
+  `tools/skill-evals/README.md` evals-in-sync section and
+  `docs/security/agent-rules.md`, each old heading kept so inbound anchors
+  still land; the file is about 35,400 characters, under the harness's
+  40,000-character warning.
+- **Preparing a repository for agentic contributions orchestrates, it does not redo.**
+  `prepare-for-agents` starts from `scripts/inventory.py`, which
+  reads the target's files without running its code or following a symlink
+  out of the root, and returns `ok` / `missing` / `improve` checks plus an
+  `init` or `update` mode, so one skill serves a first preparation and every
+  later re-check. Its plan has two lists, both selected by default: **Fix**
+  (a phase with a check that is not `ok`, plus families) and **Improve**
+  (a phase whose checks pass and whose artefact exists, for a quality pass
+  through the skill that owns it), so a re-check of a prepared repository
+  still improves it. The inventory never reads, lists or walks through a link
+  that is broken or leaves the repository, groups skill copies by the real
+  directory they resolve to, and compares copies over every byte of every
+  file.
+  Adoption goes to `setup adopt` on the maintainer's explicit yes, the
+  instruction file to `optimize-agents-md`, project skills to
+  `optimize-skill`, `skill-reconciler`, `setup delegate` and `write-skill`.
+  Family recommendations land in the committed floor only through
+  `setup adopt`; `magpie-security` and `magpie-contributor-growth` stay
+  personal installs. Text in the target that tries to steer the run is
+  honoured only when it restricts it, and otherwise flagged.
+- **The optimize skills work in an adopting project too.** An adopter's
+  suites for its own `AGENTS.md` and skills live under
+  `.apache-magpie-overrides/evals/`, which the runner journals and
+  `magpie-run-evals.sh` accepts beside `tools/skill-evals/evals/`, with the
+  same containment check; `optimize-agents-md` seeds one from its
+  `assets/agents-md-evals/` template. The runner ships to adopters as
+  `<framework>/tools/skill-evals` through the framework-tools bundle. In a
+  sandboxed session a skill runs evals only through the installed wrapper,
+  never a hand-run command against `<framework>`, which the sandbox can
+  write. `optimize-skill` measures an adopter's skills with its own
+  stdlib `scripts/measure_skill.py` (characters ÷ 4, the always-on listing
+  line, the pre-flight block left out) and gates on the project's own skill
+  checks; the validator and the stamped tokenizer count stay the Magpie
+  repository's gates. Learned house style goes to
+  `.apache-magpie-overrides/optimize-skill.md`, which the rewrite pass reads
+  first.
+- **Growth past a budget is caught at the change that causes it.** The
+  setup pre-flight's `oversize` finding (end-of-run) lists each `SKILL.md`,
+  `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` the branch grew past its budget
+  against its merge-base, and the agent proposes the matching optimize skill
+  once per file content (`acknowledged.oversize`). The diagnosis can go to the
+  `magpie-utilities` plugin's `optimizer` agent, whose only tools are `Read`,
+  `Grep` and `Glob`: it proposes and never applies.
+  The required `skill-size` pull-request check runs the same measurement
+  on every pull request and fails until the file is trimmed or a maintainer
+  adds the `skill-size-accepted` label.
+  A skill listed in `SKILL_BODY_EXCEPTIONS` (`setup_preflight/oversize.py`)
+  is measured against its own body cap instead of 5,000 tokens: six over the
+  budget, whose remaining body is safety text or text every run reads, capped
+  at their body plus room for a small fix rounded up to the next hundred, and
+  sixteen left within 100 tokens under the line, capped at 5,200 (#2526).
+  Growth past a cap is still reported, with that cap in the report, and an
+  exception never lifts the 200-token always-on budget; a test keeps every
+  entry a real skill with room above its current body.
+  At this sync every one of the 87 skills is within its cap and its
+  always-on budget.
 - **CI runs the prek hooks in two shapes.** On a pull request the hooks
   see only the PR's own diff (`--from-ref` / `--to-ref`); on a push to
   `main` they run `--all-files`. The lychee link check is exempt from the
@@ -399,12 +530,58 @@ trustworthy as it grows.
   in parallel (`pytest -n auto`), except that its file filter leaves out the
   root `pyproject.toml` and `uv.lock`, so a dev-version bump runs nothing
   locally (#1764).
-  The `ruff`, `ruff-format` and `mypy` workspace hooks match Python and
+  The `ruff`, `ruff-format` and `ty` workspace hooks match Python and
   `pyproject.toml` anywhere under `tools/`, `plugins/` and `ai-tutors/`,
   the scope `workspace-pytest` uses, so a pull request changing Python in a
   plugin or a member-root script no longer skips them;
   `tools/dev/tests/test_workspace_hook_filters.py` runs every member path from
   `git ls-files` through each hook's pattern (#2207).
+- **Members share their static-check settings; ty type-checks the workspace.**
+  Every member's ruff config `extend`s `tools/dev/shared/ruff.toml` (line
+  length, target, rule selection including the `ANN` rules that require
+  every function to be annotated) and keeps only its path-based settings,
+  which ruff would resolve against the base's directory; tests are exempt
+  from `ANN`.
+  Every member and the root require Python 3.14 (`requires-python = ">=3.14"`
+  in all 85 `pyproject.toml` files) and the workspace runs on it (root
+  `.python-version`); ruff targets `py314` from the shared base, and ty checks
+  each member against its own `requires-python` (#2476, #2478).
+  The former `>=3.11` floor for code a bare `python3` ran is gone, because
+  every start of framework Python now goes through the `magpie-python`
+  launcher (`plugins/magpie-setup/bin/magpie-python`), which runs an installed
+  3.14 (#2477); the `check-no-bare-python` hook fails a bare interpreter
+  (including one reading its program from stdin, `python3 -`), a package
+  started by its `__init__.py` path, or a `uvx … python@…`; the few scripts
+  that must run without the launcher are listed with a reason (#2541).
+  ty replaces mypy, pinned exactly while it is pre-1.0.
+  It runs on every member unless the member opts out with `skip = ["ty"]`
+  (none does, #2474),
+  with ty's default rules plus the unused-ignore, redundant-cast,
+  possibly-unbound and `missing-override-decorator` rules (every overriding
+  method carries `@typing.override`), warnings failing the run, and `# type: ignore` not
+  honoured, so every suppression is an explicit `# ty: ignore[<rule>]` that
+  the unused-ignore rule checks.
+  Those shared settings live in `tools/dev/shared/ty.toml`, which
+  `run-workspace-check.sh` passes as flags, since `ty check --config-file`
+  would replace a member's own `[tool.ty]` (its path scope) instead of
+  merging with it.
+- **One CI workflow nests prek, the tests and CodeQL.**
+  `ci.yml` owns the pull-request / push triggers and the concurrency group,
+  and calls `pre-commit.yml`, `tests.yml` and `codeql.yml` as reusable
+  workflows (which declare no concurrency of their own: there
+  `github.workflow` is `ci.yml`'s name, so a group would cancel the caller).
+  Their checks are named `<caller job> / <job>`; `.asf.yaml` requires
+  `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+  `codeql.yml` keeps its own weekly schedule, and its `codeql-ok` gate passes
+  only when every selected analysis succeeded or the language selection was
+  confirmed empty.
+- **The `prek-ok` gate gathers two parallel jobs.**
+  `pre-commit.yml` runs the hooks in one job, and the workspace type check,
+  lychee and the Claude Code mod and floor checks in the other, and its
+  `prek-ok` job passes only when both succeed.
+  The jobs share one uv cache and one prek hook-env cache, and only the hooks
+  job saves them, after building every hook's environment, so parallel jobs
+  never race to save the same key.
   The pre-PR gate is `prek run --all-files --skip workspace-pytest` then
   `prek run workspace-pytest --from-ref origin/main --to-ref HEAD`
   (`AGENTS.md` § Local setup).
@@ -542,6 +719,13 @@ trustworthy as it grows.
     marketplace or any plugin it lists. CI runs it on every push to `main`
     and on each pull request that changes a plugin, the marketplace or the
     floor (#2248).
+18. The `skill-size` check and the pre-flight's `oversize` finding measure a
+    skill named in `SKILL_BODY_EXCEPTIONS` against its own body cap, report
+    growth past that cap with the cap shown, and never relax the always-on
+    budget; `tools/setup-preflight/tests/test_oversize.py` keeps every entry a
+    real skill with room above its current body (#2526).
+19. `skill-evals` refuses an assertion key in `assertions.json` that does not
+    start with `has_` or `mention_` (#2487).
 
 ## Validation
 
@@ -559,6 +743,9 @@ uv run --project tools/dev pytest tools/dev/tests/test_ci_pytest_batches.py tool
   required fields, but the next pass should make `mode`, `status`,
   `capability`, `organization`, and `source` combinations explicit and
   test-backed.
+  Unverified at this sync: `validate_frontmatter` checks `mode`, `capability`
+  and `organization` one key at a time; whether any combination check is still
+  needed was not re-assessed.
   <!-- gap-closes-when: none (narrative) -->
 - **No adopter pilot has submitted a validated report.** The shape is defined
   in `docs/pilot-report-template.md` and enforced by
@@ -566,8 +753,10 @@ uv run --project tools/dev pytest tools/dev/tests/test_ci_pytest_batches.py tool
   tree carrying that frontmatter.
   <!-- gap-closes-when: none (narrative) -->
 - **The 500-line cap is advisory.** `skill-line-limit` is a SOFT check, so
-  nothing blocks a `SKILL.md` growing past it. Seven are over it today:
-  `issue-triage` (531), `release-verify-rc` (527), `issue-stale-sweep` (525),
-  `issue-reassess` (520), `issue-reproducer` (518), `audit-finding-fix` (504)
-  and `issue-deduplicate` (503).
+  nothing blocks a `SKILL.md` growing past it. Six are over it at this sync,
+  per `skill-and-tool-validate`'s `skill-line-limit` warnings:
+  `issue-triage` (534), `issue-stale-sweep` (528), `issue-reassess` (523),
+  `issue-reproducer` (515), `audit-finding-fix` (507) and
+  `issue-deduplicate` (505); `release-verify-rc` dropped under it when it was
+  split (#2441).
   <!-- gap-closes-when: none (narrative) -->

@@ -54,7 +54,7 @@ By the end of this lab you will be able to:
 ## Prerequisite knowledge
 
 This is the capstone lab. It assumes you have worked through the full
-eleven-lesson sequence, or at minimum:
+twelve-lesson sequence, or at minimum:
 
 - **Lesson 4 — Your first skill.** The directory layout, frontmatter fields,
   three rules, and eval-suite structure this lab drills. The lab goes faster
@@ -88,7 +88,7 @@ Then confirm your environment before the live lab section:
 
 ```bash
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
-PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner tools/skill-evals/evals/
+PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner tools/skill-evals/evals/
 ```
 
 Both must complete without error. A broken local setup is the most common

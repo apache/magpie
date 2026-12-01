@@ -108,6 +108,10 @@ identical "ASF default" values in its own `project.md`.
   allocation), which replaced the per-project `asf_org_id` row of the
   project template, and `security_inbox.cve_tool_senders:
   [security@apache.org]`, the organization-wide CVE bookkeeping sender.
+  It also sets `security_inbox.bcc_private_list: true` (`false` in
+  `independent`), so when a project has no dedicated security list its
+  reporter drafts Bcc the project's `private_list`, never To or Cc
+  (`security_management/shared/recipients.py`, #2409).
   A project list replaces, never merges with, an organization list, so a
   project override repeats the inherited entries.
 - **Curated skill sources are checked against their source weekly (#2040).**

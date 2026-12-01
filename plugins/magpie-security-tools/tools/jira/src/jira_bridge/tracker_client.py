@@ -10,8 +10,6 @@ refused, and writes refused outright when the token was withheld.  Tests replace
 network with a `Transport`; production never takes that path.
 """
 
-from __future__ import annotations
-
 import json
 import secrets
 import urllib.parse

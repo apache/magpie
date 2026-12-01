@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env magpie-python
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -33,8 +33,6 @@ directory. Needs ``node``, ``npm`` and the npm registry.
 Exits 1 when the floor rejects the marketplace or a plugin.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -44,7 +42,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -105,7 +103,7 @@ def plugin_dirs(marketplace: Path = MARKETPLACE) -> list[Path]:
 
 
 @contextmanager
-def workdir() -> Iterator[Path]:
+def workdir() -> Generator[Path]:
     """A throwaway directory for the install, npm cache and configuration.
 
     Falls back to the git directory when a sandbox blocks the system temp

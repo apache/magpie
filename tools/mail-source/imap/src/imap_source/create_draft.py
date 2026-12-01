@@ -34,8 +34,6 @@ reporter address); this adapter never invents a recipient and never reads
 ``<project-config>/``.
 """
 
-from __future__ import annotations
-
 import argparse
 import email.message
 import email.utils

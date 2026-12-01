@@ -86,7 +86,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-release-management:prepare
 ```
 
-![A prepare run that drafted a planning issue and a version-bump PR for 1.4.0 and filed neither](../../assets/quickstart/families/release-management/prepare.svg)
+![A prepare run that drafts the 1.4.0 planning issue and asks before creating it, leaving the version-bump PR to prepare prep](../../assets/quickstart/families/release-management/prepare.svg)
 
 **Check an RC before you vote.**
 
@@ -94,7 +94,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-release-management:verify-rc
 ```
 
-![A verify-rc run: five green checks across signatures, checksums, licence headers, NOTICE and prohibited binaries, one warning about a stale version string, and a PASS WITH WARNINGS verdict](../../assets/quickstart/families/release-management/verify-rc.svg)
+![A verify-rc run: green checks across signatures, checksums, licence headers, prohibited binaries, the source tree and version strings, one warning about a NOTICE change to review, and a PASS-WITH-WARNINGS verdict that does not replace your own checks before voting](../../assets/quickstart/families/release-management/verify-rc.svg)
 
 **Tally the vote thread.**
 

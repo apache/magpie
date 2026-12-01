@@ -17,8 +17,6 @@
 
 """When the pre-flight reports container-gateway hooks Claude Code never loads, as tests."""
 
-from __future__ import annotations
-
 import json
 import os
 from pathlib import Path
@@ -253,3 +251,75 @@ def test_the_finding_ships_its_rules(project: Path, managed: Path) -> None:
     wire(project)
     [finding] = container_gateway_findings(project, "claude")
     assert "container-gateway-hooks-not-loaded" in sections.load(finding.section)
+
+
+DISPATCH = "'/Library/Application Support/ClaudeCode/magpie/container-gateway-dispatch'"
+DROP_IN = "managed-settings.d/50-magpie-container-gateway.json"
+
+
+def drop_in(**stop_handler: object) -> dict:
+    """The managed drop-in, its `SessionEnd` handler carrying `stop_handler`'s extra fields."""
+    return {
+        "hooks": {
+            "SessionStart": [{"hooks": [{"type": "command", "command": f"{DISPATCH} start"}]}],
+            "SessionEnd": [{"hooks": [{"type": "command", **stop_handler, "command": f"{DISPATCH} stop"}]}],
+        }
+    }
+
+
+def budget(project: Path, **env: str) -> dict | None:
+    return gateway.stop_without_timeout(project, environ=env)
+
+
+def test_a_stop_hook_without_a_timeout_is_reported(project: Path, managed: Path) -> None:
+    write(managed / DROP_IN, drop_in())
+    assert budget(project) == {
+        "files": [str(managed / DROP_IN)],
+        "minimum_seconds": gateway.SESSIONEND_TIMEOUT_MIN,
+    }
+
+
+def test_the_documented_drop_in_is_not_reported(project: Path, managed: Path) -> None:
+    write(managed / DROP_IN, drop_in(timeout=10))
+    assert budget(project) is None
+
+
+@pytest.mark.parametrize("timeout", [1, 2.5, "10", True, None])
+def test_a_short_or_malformed_timeout_is_reported(project: Path, managed: Path, timeout: object) -> None:
+    write(managed / DROP_IN, drop_in(timeout=timeout))
+    assert budget(project) is not None
+
+
+def test_a_stop_hook_in_the_user_settings_is_checked(
+    project: Path, managed: Path, isolated_home: Path
+) -> None:
+    path = isolated_home / ".claude" / "settings.json"
+    write(path, drop_in())
+    facts = budget(project)
+    assert facts is not None
+    assert facts["files"] == [str(path)]
+
+
+def test_a_budget_from_the_environment_is_enough(project: Path, managed: Path) -> None:
+    write(managed / DROP_IN, drop_in())
+    assert budget(project, **{gateway.SESSIONEND_BUDGET_VAR: "10000"}) is None
+    assert budget(project, **{gateway.SESSIONEND_BUDGET_VAR: "1500"}) is not None
+
+
+def test_no_stop_hook_means_nothing_to_report(project: Path, managed: Path) -> None:
+    write(managed / DROP_IN, hooks())
+    assert budget(project) is None
+
+
+def test_the_per_run_pre_flight_does_not_report_it(project: Path, managed: Path) -> None:
+    """Every skill runs the pre-flight; the missing timeout is the upgrade's to fix, not a nag on each run."""
+    write(managed / DROP_IN, drop_in())
+    assert container_gateway_findings(project, "claude") == []
+
+
+def test_the_setup_guide_drop_in_sets_the_timeout() -> None:
+    """The guide's drop-in and its install recipe both give `stop` the timeout the check expects."""
+    guide = Path(__file__).resolve().parents[3] / "docs" / "setup" / "secure-agent-setup.md"
+    text = guide.read_text(encoding="utf-8")
+    assert f'"type": "command", "timeout": 10, "command": "{DISPATCH} stop"' in text
+    assert 'SessionEnd: [{hooks: [{type: "command", timeout: 10, command: ($q + " stop")}]}]' in text

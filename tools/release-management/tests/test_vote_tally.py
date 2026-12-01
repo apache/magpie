@@ -21,8 +21,6 @@ The scripted cases of the retired model-graded suites live at the end of this
 file, named after each former case, with the same scenario and assertions.
 """
 
-from __future__ import annotations
-
 import contextlib
 import io
 import json
@@ -31,6 +29,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -62,6 +61,7 @@ def vote(sender: str, value: str) -> dict[str, str]:
 
 
 class RosterTest(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.roster = tally.parse_roster(ROSTER)
 
@@ -105,6 +105,7 @@ class RosterTest(unittest.TestCase):
 
 
 class TallyTest(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.roster = tally.parse_roster(ROSTER)
 
@@ -217,6 +218,7 @@ class TallyTest(unittest.TestCase):
 class TallyEdgeTest(unittest.TestCase):
     """Pass-rule boundaries and the guarantees the skill relies on."""
 
+    @override
     def setUp(self) -> None:
         self.roster = tally.parse_roster(ROSTER)
 
@@ -279,11 +281,13 @@ class TallyEdgeTest(unittest.TestCase):
 
 
 class TallyCliTest(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
         self.roster = self.tmp / "roster.md"
         self.roster.write_text(ROSTER, encoding="utf-8")
 
+    @override
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -326,6 +330,7 @@ class TallyCliTest(unittest.TestCase):
 class LatestVoteTest(unittest.TestCase):
     """One person, one vote: only a voter's latest vote counts."""
 
+    @override
     def setUp(self) -> None:
         self.roster = tally.parse_roster(ROSTER)
 

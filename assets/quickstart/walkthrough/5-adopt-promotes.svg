@@ -23,14 +23,14 @@
   Edit the transcript and re-render; check-quickstart-recording.py fails
   the build when this file no longer matches its source.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 823 638"
-     width="823" height="638" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 834 638"
+     width="834" height="638" role="img"
      data-magpie-rendered="render-screenshot"
      aria-label="Terminal transcript: 5-adopt-promotes">
   <title>5-adopt-promotes</title>
-  <rect width="823" height="638" rx="10" fill="#1d1f21"/>
-  <rect x="0" y="0" width="823" height="34" rx="10" fill="#2b2e31"/>
-  <rect x="0" y="24" width="823" height="10" fill="#2b2e31"/>
+  <rect width="834" height="638" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="834" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="834" height="10" fill="#2b2e31"/>
   <circle cx="22" cy="17" r="6" fill="#3f4448"/>
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
@@ -41,10 +41,10 @@
     <text x="28" y="214" fill="#c5c8c6">    [x] project.md                   upstream repo, tracker, mail lists</text>
     <text x="28" y="240" fill="#c5c8c6">    [x] pr-management-config.md      committers team, label prefix</text>
     <text x="28" y="266" fill="#c5c8c6">    [ ] pr-management-triage-comment-templates.md</text>
-    <text x="28" y="292" fill="#c5c8c6">          still has 4 TODOs - promote it once it says something</text>
+    <text x="28" y="292" fill="#c5c8c6">          left out: still 4 TODOs, so it stays yours</text>
     <text x="28" y="344" fill="#c5c8c6">  Staged, not committed:</text>
-    <text x="28" y="370" fill="#c5c8c6">    .apache-magpie.lock              method: marketplace, floor 0.2.0</text>
-    <text x="28" y="396" fill="#c5c8c6">    .claude/settings.json            marketplace + 3 plugins, merged</text>
+    <text x="28" y="370" fill="#c5c8c6">    .apache-magpie.lock              method: marketplace, the floor</text>
+    <text x="28" y="396" fill="#c5c8c6">    .claude/settings.json            marketplace + floor plugins, merged</text>
     <text x="28" y="422" fill="#c5c8c6">    .apache-magpie-overrides/        the 2 files above</text>
     <text x="28" y="448" fill="#c5c8c6">    .gitignore                       /.apache-magpie-local/</text>
     <text x="28" y="500" fill="#c5c8c6">  Local copies now identical to the project's: removed, so the project</text>

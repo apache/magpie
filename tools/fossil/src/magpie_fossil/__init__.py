@@ -17,8 +17,6 @@
 
 """Fossil SCM forge and tracker bridge."""
 
-from __future__ import annotations
-
 from magpie_fossil.cli import main
 
 __all__ = ["main"]

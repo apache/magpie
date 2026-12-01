@@ -31,8 +31,6 @@ validates; any other name is accepted and reported as unvalidated, so the RM
 decides. Add a scheme by adding a `Scheme` to `SCHEMES`.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from datetime import date

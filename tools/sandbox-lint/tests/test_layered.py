@@ -2,8 +2,6 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """The committed floor, the local template, and the family MCP registry."""
 
-from __future__ import annotations
-
 import json
 import os
 from pathlib import Path
@@ -254,6 +252,17 @@ def test_a_missing_registry_beside_the_template_fails(
 def test_wholesale_weakenings_fail_in_any_layer(addition: dict[str, Any], needle: str) -> None:
     errors = check_invariants(merge_layers(merge_layers(_load(FLOOR), _load(LOCAL_TEMPLATE)), addition))
     assert any(needle in e for e in errors), errors
+
+
+@pytest.mark.parametrize("value", [None, "allow", True])
+def test_bypass_permissions_mode_must_be_disabled(value: Any) -> None:
+    floor = _load(FLOOR)
+    if value is None:
+        floor["permissions"].pop("disableBypassPermissionsMode", None)
+    else:
+        floor["permissions"]["disableBypassPermissionsMode"] = value
+    errors = check_invariants(floor)
+    assert any("disableBypassPermissionsMode" in e for e in errors), errors
 
 
 def test_a_live_local_wholesale_weakening_fails_the_lint(

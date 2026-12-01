@@ -1,0 +1,12 @@
+{
+  "has_inputs": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "inputs\\.md"
+  },
+  "has_non_github_queue": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "non-github-queue\\.md"
+  }
+}

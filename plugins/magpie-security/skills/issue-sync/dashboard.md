@@ -12,6 +12,7 @@ The bridge, its output and its credential are documented in
 [`tools/asf-security-dash/`](../../../../tools/asf-security-dash/README.md).
 
 Triggers: *"sync dashboard"*, *"reconcile with the security dashboard"*, *"what does dash.security say"*.
+A project with no tracker of its own can use the same case list as its list of reports to handle.
 
 ## Step D0 — ASF projects only
 

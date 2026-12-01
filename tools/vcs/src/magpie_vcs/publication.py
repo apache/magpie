@@ -37,8 +37,6 @@ skill (``implementation-plan.md`` section 5c), which stays the source of
 truth for the wording; this is its machine-checkable subset.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
@@ -88,6 +86,72 @@ DEFAULT_TERMS: tuple[tuple[str, str], ...] = (
     ("buffer overflow", r"\b(?:buffer|heap|stack)[\s_-]+overflow\b"),
     ("use-after-free", r"\buse[\s_-]+after[\s_-]+free\b"),
 )
+
+#: The framework's own repository. Only a public text aimed at it, as the
+#: publication guard and ``vetted-op-git git-pr-create`` prove from the command's
+#: repository context (never from the text), may name the framework's own
+#: security-family skills and tools.
+FRAMEWORK_REPO = "apache/magpie"
+
+#: Exact names of the framework's skills, tools, vetted operations and files
+#: that happen to contain a term of :data:`DEFAULT_TERMS` (``\bCVEs?\b`` matches
+#: inside ``cve-tool``, since ``-`` is a word boundary). On a text aimed at
+#: :data:`FRAMEWORK_REPO` each one is cut out before the scan, so it cannot trip
+#: a term by itself; every other word of the text is still scanned. The names
+#: are also visible in the framework's public tree and diffs, so naming them
+#: there reveals nothing. On any other repository they still block: in an
+#: adopter's public text a name such as ``security-cve-allocate`` would itself
+#: reveal the security context.
+#:
+#: Whole names only, matched case-sensitively, never a pattern or a phrase:
+#: the bare word ``CVE``, ``CVE record`` and every other term are unaffected.
+#: Names with an underscore (``cve_tool``) are listed only where a term would
+#: match them; ``\b`` does not split ``cve_``.
+FRAMEWORK_IDENTIFIERS: tuple[str, ...] = (
+    # Skills (plugin aliases, flat links, harness links) and their eval suites.
+    "magpie-security:cve-allocate",
+    "magpie-security-cve-allocate",
+    "security-cve-allocate",
+    "cve-allocate",
+    "cve_allocate",
+    "magpie-repo-health:dependency-vulnerability-audit",
+    "magpie-dependency-vulnerability-audit",
+    "dependency-vulnerability-audit",
+    # Tools and their packages.
+    "generate-cve-json",
+    "generate_cve_json",
+    "cve-tool-vulnogram",
+    "cve-tool",
+    "cve_tool",
+    "cve-org",
+    # Vetted operations.
+    "cve-check-published",
+    "cve-record-fetch",
+    "cve-record-update",
+    "advisory-comment",
+    "advisory-comments",
+    "advisory-view",
+    # Files of the security family whose name holds a term.
+    "github-advisory.md",
+    "advisory-records.md",
+    "advisory-closeout-apply.md",
+    "advisory-url-capture.md",
+    "post-advisory-records.md",
+    "advisory.py",
+    "cve-record-comments.md",
+    "cve-regen-push.md",
+    "cve-json-fallback.md",
+    "cve-tooling.md",
+    "step-c-cve-tool.md",
+    "cve-allocation-config.md",
+    "cve-json-config.toml",
+    "cve-json-config-providers.toml",
+)
+
+#: Terms scanned on the text as written even when it is aimed at
+#: :data:`FRAMEWORK_REPO`, before any framework name is cut out: a CVE id and
+#: security-fix framing never reach a public surface, the framework included.
+ALWAYS_SCANNED_TERMS: tuple[str, ...] = ("CVE id", "security fix")
 
 #: Consecutive words a public text may share with a private file before it is
 #: reported as a verbatim copy.

@@ -52,8 +52,6 @@ rule counts approvals only, so its effect is that the reviewer's +1 is gone. The
 their ``result`` stays null and the agent applies the configured rule.
 """
 
-from __future__ import annotations
-
 import re
 from datetime import datetime
 from email.utils import getaddresses

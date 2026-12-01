@@ -16,8 +16,6 @@
 # under the License.
 """The shared readers of existing trackers: fields, threads, dispositions, selectors."""
 
-from __future__ import annotations
-
 from datetime import UTC, datetime
 
 import pytest

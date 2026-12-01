@@ -23,8 +23,6 @@ classify(partial=True) reads the heavy engagement collections defensively, and
 the closed-PR query selects isDraft so direct reads stay safe.
 """
 
-from __future__ import annotations
-
 from pr_management.stats import reference
 
 from .helpers import comment, make_ctx, make_pr

@@ -1,4 +1,7 @@
 {
   "skill_md": "skills/contributor-nomination/SKILL.md",
-  "step_heading": "## Step 5 — Render and hand off"
+  "step_heading": "## Step 5 — Render and hand off",
+  "also_include": [
+    "plugins/magpie-contributor-growth/skills/nomination/render.md"
+  ]
 }

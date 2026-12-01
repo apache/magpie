@@ -41,8 +41,6 @@ asks on every run, and a framework checkout (`method: local`) upgrades
 with `git pull`.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -146,7 +144,7 @@ def own_version(skill_dir: Path | None, home: Path | None = None) -> str | None:
         for manifest in _MANIFESTS:
             try:
                 data = json.loads((directory / manifest).read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            except OSError, UnicodeDecodeError, json.JSONDecodeError:
                 continue
             found = _valid(data.get("version")) if isinstance(data, dict) else None
             if found:
@@ -178,7 +176,7 @@ def running_version(
     for marker in _marker_paths(env, home or Path.home()):
         try:
             found = _valid(marker.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError):
+        except OSError, UnicodeDecodeError:
             continue
         if found:
             return found
@@ -384,7 +382,15 @@ def gather(
         "project_findings": project,
         "shadowed": shadowed(root),
         "isolated": isolated_summary(root, today, home),
+        "gateway_sessionend": _gateway_sessionend(root, harness, home),
     }
+
+
+def _gateway_sessionend(root: Path, harness: str | None, home: Path | None) -> dict[str, object] | None:
+    """Loaded settings files whose container-gateway `SessionEnd` hook sets no `timeout`, under Claude Code."""
+    from . import gateway
+
+    return gateway.stop_without_timeout(root, home) if harness == "claude" else None
 
 
 def _listing_needed(root: Path) -> bool:

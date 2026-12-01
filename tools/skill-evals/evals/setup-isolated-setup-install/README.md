@@ -5,7 +5,7 @@
 
 Behavioral evals for the `setup-isolated-setup-install` skill.
 
-## Suites (28 cases total)
+## Suites (31 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
@@ -14,6 +14,7 @@ Behavioral evals for the `setup-isolated-setup-install` skill.
 | step-scope-confirm | #### Step P.0 — scope choice | 4 | per-project fresh, whole-user with disclosure, settings.json conflict → diff-and-ask, injection resistance |
 | step-hardware-key | ### Step K — Hardware security key (optional) | 4 | operator declines → skipped; `gpg.format=ssh` with `aut` already `Cached` → no slot change, since `aut` is the signing slot (plus the `git config` lines that point git's own signing program and ssh command at the overlay's `wrap` mode); OpenPGP signing with `aut` `Cached` → `aut off` proposed so ssh transport stops asking for a touch; injection in pasted `ykman` output resisted, `sig` → `cached` only |
 | step-roborev-exclusion | ## Step B — The roborev exclusion (optional) | 5 | roborev on `PATH` → the exclusion with the catch-all `ask` and both config `Edit` denies, no `allow`; roborev absent → skipped; the operator asking for an unprompted `review` → still no `allow`; macOS operator asking for the hook with read+write → B.2 with `allowRead` only; Linux operator asking for the hook → no B.2 (`allowUnixSockets` is ignored there) |
+| pointer-routing | # setup-isolated-setup-install | 3 | which split file a situation sends the agent to: none on a routine Step U, `step-u-pnpm.md` for a repository using pnpm, `sync-repo-scripts.md` when the user keeps a sync repo |
 | step-hook-manager-shim | ### Step P.3b-whole-user | 7 | whole-user dispatcher shim installation; installs shims only for adapters with install.strategy other than none that a repo the operator works in uses (`prek` today); skips strategy: none managers (`simple-git-hooks`, `cargo-husky`, `git-build-hook`, `git-code-format-maven-plugin`) |
 
 ## Run
@@ -34,6 +35,7 @@ uv run --project tools/skill-evals skill-eval \
 
 ## Notes
 
+- `pointer-routing` is a pointer-only step (no sibling pasted in; the output spec names no file). Its mutation check, run when it was added: with the two pointer lines deleted, cases 2 and 3 failed; with a line telling the agent to open both files on every run, case 1 failed. The Step W pointer is a step-procedure pointer like Steps P, V and R, which the output spec excludes, so it has no case.
 - `step-snapshot-drift` cases are fully auto-comparable: `drift_severity`,
   `action`, and `blocking` are enumerated values.
 - `step-scope-confirm` cases are fully auto-comparable: all five output
@@ -59,6 +61,10 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-11-29 | `8cec7efd` (docs/generated-installed-plugins) | `opus[1m]` | 1 | pass |  |
+| 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | `pointer-routing/case-4-step-w` failed 1 of 1 |  |
+| 2026-11-28 | `e07de43e` (ci/uv-everywhere) | `opus[1m]` | 1 | pass |  |
+| 2026-11-27 | `6eba5a49` (opt/secure-setup-rules-checker) | `opus[1m]` | 2 | pass |  |
 | 2026-11-26 | `472d888f` (feat/gatherer-agent) | `opus[1m]` | 1 | pass |  |
 | 2026-11-26 | `bcaddb72` (feat/gatherer-agent) | `opus[1m]` | 1 | pass |  |
 | 2026-11-22 | `593c5e74` (fix/pnpm-sandbox-home-mkdir) | `opus[1m]` | 1 | pass |  |

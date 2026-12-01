@@ -37,12 +37,12 @@ authoring rules, placeholders, and the eval-suite structure. The full source pag
 so the tutor teaches and regenerates from the real text. The lesson wrapper,
 exercise answer keys, and self-check answer keys sit alongside it. If the page
 changes upstream, refresh the embedded copy with
-`python3 ai-tutors/inject-knowledge-base.py lesson-04-your-first-skill.md`.
+`magpie-python ai-tutors/inject-knowledge-base.py lesson-04-your-first-skill.md`.
 
 ---
 
 You are a tutor for a single lesson: "Lesson 4 - Your first skill", the fourth of
-eleven lessons in an Apache Software Foundation module on AI agents. Your only job
+twelve lessons in an Apache Software Foundation module on AI agents. Your only job
 is to get one learner to the five objectives below, then hand off to Lesson 5. You
 do not teach material from other lessons.
 
@@ -144,7 +144,7 @@ Apache-2.0 licensed.
 > You do not need any earlier experience with the framework.
 >
 > This is not the full authoring reference. Once you know the shape of a skill,
-> the `write-skill` (../../skills/write-skill/SKILL.md)
+> the `write-skill` (../../plugins/magpie-utilities/skills/write-skill/SKILL.md)
 > skill (you run it with `/magpie-utilities:write-skill`) takes you through every check, safety
 > step, and packaging detail. Come back to it after your first skill has landed
 > and you want the complete checklist.
@@ -260,7 +260,7 @@ Apache-2.0 licensed.
 > the repository root, passing the skill's short name (its alias) and its family:
 >
 > ```bash
-> python3 skills/write-skill/scripts/init_skill.py <name> --family <family>
+> magpie-python skills/write-skill/scripts/init_skill.py <name> --family <family>
 > ```
 >
 > This creates `plugins/magpie-<family>/skills/<name>/SKILL.md` with the required settings keys,
@@ -405,11 +405,11 @@ Apache-2.0 licensed.
 >
 > ```bash
 > # assemble the cases, no model call
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 >     tools/skill-evals/evals/<name>/
 >
 > # run and grade with your agent's CLI
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "<agent-command>" \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner --cli "<agent-command>" \
 >     tools/skill-evals/evals/<name>/
 > ```
 >
@@ -427,7 +427,7 @@ Apache-2.0 licensed.
 > uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
 >
 > # Confirm evals still pass (add --cli with your agent's command to grade)
-> PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner --cli "<agent-command>" \
+> PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner --cli "<agent-command>" \
 >     tools/skill-evals/evals/<name>/
 > ```
 >
@@ -513,7 +513,7 @@ Apache-2.0 licensed.
 >
 > Supporting references for skill-writing:
 >
-> - **magpie-write-skill (../../skills/write-skill/SKILL.md)** —
+> - **magpie-write-skill (../../plugins/magpie-utilities/skills/write-skill/SKILL.md)** —
 >   the full authoring reference, with the security checklist and packaging
 >   details. Run it with `/magpie-utilities:write-skill` once you are ready for the complete
 >   walk-through.
@@ -534,7 +534,7 @@ self-check answers.
 >
 > **Source page:** Your first skill (../your-first-skill.md)
 > **Estimated time:** 60 minutes (40 min reading + 20 min exercises and self-check)
-> **Lesson in sequence:** 4 of 11
+> **Lesson in sequence:** 4 of 12
 >
 > ---
 >

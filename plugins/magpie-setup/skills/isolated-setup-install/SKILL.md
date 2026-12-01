@@ -17,7 +17,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:c311b3e3fb82c31d
 license: Apache-2.0
-measured_tokens: 6490
+measured_tokens: 5154
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -67,13 +67,9 @@ When the harness is Claude Code, continue below. If the harness cannot be
 determined from the session or executable, stop and report that; never guess and never prompt.
 
 This skill is the **on-ramp** for adopters who do not yet have the
-secure setup running. It is a thin walkthrough wrapper around the
-canonical install path documented in
-[`docs/setup/secure-agent-setup.md`](../../../../docs/setup/secure-agent-setup.md). The
-authoritative content lives there; this skill exists so an adopter
-can say *"set up the secure agent setup"* in a fresh session and
-land in the right step-by-step flow without first reading the
-document.
+secure setup running: a thin walkthrough over the canonical install path in
+[`docs/setup/secure-agent-setup.md`](../../../../docs/setup/secure-agent-setup.md),
+which stays the authoritative content.
 
 ## Adopter overrides
 
@@ -102,8 +98,8 @@ fetch) against the committed `.apache-magpie.lock`
 (the project pin). On mismatch the skill surfaces the
 gap and proposes
 [`setup update`](../setup/update.md).
-The proposal is non-blocking — the user may defer if
-they want to run with the local snapshot for now. See
+The proposal is non-blocking: the user may defer
+and run with the local snapshot for now. See
 [`docs/setup/install-recipes.md` § Subsequent runs and drift detection](../../../../docs/quick-start/other-install-methods.md#subsequent-runs-and-drift-detection)
 for the full flow.
 
@@ -139,18 +135,17 @@ Drift severity:
   out makes every skill read prompt. Only read-only entries belong in
   `allow`. Re-installs / partial-state recoveries
   are common — the skill must not blow away an unrelated
-  pre-existing hook or `permissions.ask` rule. The desired merge
-  **includes the agent-guard `hooks.PreToolUse` entry** (matcher
-  `Bash`, command running the user-scope `~/.claude/scripts/agent-guard.py`)
-  — the deterministic guard from
-  [`tools/agent-guard`](../../../../tools/agent-guard/README.md). Install
-  the script as `~/.claude/scripts/agent-guard.py` and populate
-  `~/.claude/scripts/guards.d/` from both the engine's bundled
-  `guards.d/*.py` and every skill-owned `skills/*/guards/*.py`
-  (so skill-owned guards like `mention` / `mark-ready` are active),
-  alongside the other user-scope scripts (Step P); wire the
-  `PreToolUse` entry once, and preserve any pre-existing `hooks`
-  entries.
+  pre-existing hook or `permissions.ask` rule.
+- **The guard comes from the `magpie-agent-guard` plugin, never from
+  this merge.** The plugin registers the `PreToolUse` hook and resolves
+  every bundled and skill-owned guard from its own root
+  ([`tools/agent-guard` → Wiring](../../../../tools/agent-guard/README.md#wiring)).
+  When the installed plugin list lacks it, propose
+  `/plugin install magpie-agent-guard@apache-magpie`. Never copy
+  `agent-guard.py` or `guards.d/` into `~/.claude/scripts/`, and never
+  add a `PreToolUse` entry for it: beside the plugin that runs the
+  guard twice. A pre-plugin setup's copy and hook (Up-front
+  confirmation 3) are proposed for removal once the plugin is on.
 - **Stop on the first failure.** If a step fails (manifest read
   fails, framework path wrong, an existing file conflicts in a way
   the user has not yet decided about), stop and report. Do not
@@ -160,49 +155,35 @@ Drift severity:
 
 Before walking any install step, confirm with the user:
 
-1. **OS / distro.** macOS, Ubuntu / Debian (apt), Fedora / RHEL
-   (dnf), or Arch / NixOS / other. macOS skips bubblewrap +
-   socat (Seatbelt is built-in); Linux installs both per the
-   distro shortcut.
-2. **Framework checkout path.** The path to the user's local
-   `magpie` clone. Required to read
-   `tools/agent-isolation/pinned-versions.toml`,
-   `.claude/settings.json`, and the
-   `tools/agent-isolation/*.sh` scripts. If the user does not
-   have a clone, walk them through `git clone` first.
+1. **OS / distro.** macOS (Seatbelt built in, so no bubblewrap or socat),
+   Ubuntu / Debian (apt), Fedora / RHEL (dnf), or Arch / NixOS / other;
+   Linux installs both per the distro shortcut.
+2. **Framework checkout path.** The local `magpie` clone, needed for
+   `tools/agent-isolation/pinned-versions.toml`, `.claude/settings.json` and
+   the `tools/agent-isolation/*.sh` scripts; without one, walk them through
+   `git clone` first.
 3. **Fresh install or re-install.** For a re-install on a partial
    existing state, the skill must enumerate the existing wiring
    (project settings.json, user settings.json, hooks dir, the
-   agent-guard `hooks.PreToolUse` entry + `~/.claude/scripts/agent-guard.py`,
-   shell rc) before any merge so the user knows what is being
+   `magpie-agent-guard` plugin or a pre-plugin `hooks.PreToolUse` entry +
+   `~/.claude/scripts/agent-guard.py`, shell rc) before any merge so the user knows what is being
    preserved vs replaced.
 4. **Sync repo (optional).** Whether the user maintains a
    private dotfile-style `~/.claude-config` repo per
    [Syncing user-scope config across machines](../../../../docs/setup/secure-agent-setup.md#syncing-user-scope-config-across-machines).
-   If yes, the skill installs user-scope scripts as **symlinks**
-   into `~/.claude-config/scripts/` rather than `cp`-ing into
-   `~/.claude/scripts/` — the symlink approach is what makes
-   sync push the upgrades to other machines automatically.
-   **Except `container-gateway-hook.sh`**, which is always a plain
-   copy owned by the user: the managed-settings dispatcher that runs
-   it refuses a symlink, whose target could be swapped after the
-   checks. A symlink already in its place is replaced by a copy
-   (`rm` the link first — a `cp` onto it would write through it into
-   the sync repo), and `setup-isolated-setup-update` reports the copy
-   when it drifts from the framework's.
+   If yes, install the user-scope scripts as
+   [`sync-repo-scripts.md`](sync-repo-scripts.md) describes: symlinks into
+   the sync repo, with one exception that is always a plain copy.
 
 ## Walk-through
 
 Follow the canonical step list at
 [docs/setup/secure-agent-setup.md → Adopter setup → Via a Claude Code prompt](../../../../docs/setup/secure-agent-setup.md#via-a-claude-code-prompt).
-Each step in that list maps 1:1 to a step in this skill. Do not
-re-write the list here — read the doc, follow it, and surface each
-sub-step with the user. The doc names are the source of truth; the
-skill is the runner.
+Each step there maps 1:1 to a step here: read the doc, follow it, and
+surface each sub-step with the user; the doc's names are the source of truth.
 
-For the verification step at the end, hand off to the
-`setup-isolated-setup-verify` skill rather than re-walking the checklist
-inline.
+For the verification step at the end, hand off to
+`setup-isolated-setup-verify` rather than re-walking the checklist.
 
 ### Agent harness — install `@latest`, enforce the floor
 
@@ -212,9 +193,8 @@ command in the doc's install list) — latest always carries the newest
 permission-rule / sandbox / prompt-injection fixes. The manifest's
 `[tools.claude-code]` table in
 [`pinned-versions.toml`](../../../../tools/agent-isolation/pinned-versions.toml)
-declares a `min_version` **floor**, not a pin. Because this install is
-driven from Claude Code, apply the same hard gate
-`setup-isolated-setup-verify` check 5 applies: read the running
+declares a `min_version` **floor**, not a pin. Apply the hard gate of
+`setup-isolated-setup-verify` check 5: read the running
 version (`command claude --version`, which skips an
 `alias claude=claude-iso`) and, if it is **below** `min_version`,
 **hard-fail** — stop the install, tell the operator to upgrade to
@@ -223,14 +203,12 @@ on a below-floor runtime.
 
 ### Step P — Project-root coverage in the sandbox allowlists
 
-The harness drops the literal `.` when it pre-resolves
-`sandbox.filesystem.allowRead: ["."]`, so a session in a fresh clone can
-write to the project root but not read from it. The fix is to add the root
-as an absolute path to the project-local `settings.local.json`.
-
-This step asks one question first — per-project or whole-user scope — and
-the whole-user answer overrides git's hook lookup for every repository on
-the machine, so it carries a disclosure the operator has to acknowledge.
+The harness drops the literal `.` from `sandbox.filesystem.allowRead`, so
+the project root goes in the project-local `settings.local.json` as an
+absolute path.
+This step first asks per-project or whole-user scope; the whole-user answer
+overrides git's hook lookup for every repository on the machine, so it
+carries a disclosure the operator has to acknowledge.
 
 **Full procedure, both scopes and both whole-user flavours:**
 [`step-p-sandbox-allowlists.md`](step-p-sandbox-allowlists.md).
@@ -238,13 +216,11 @@ the machine, so it carries a disclosure the operator has to acknowledge.
 ### Step V — The vetted-ops split and exclusion
 
 Only applies when the adopter routes forge operations through the
-`vetted-ops` dispatcher — i.e. the repo has
+`vetted-ops` dispatcher: the repo has
 `.apache-magpie-overrides/tools/vetted-ops/config.toml`, the maintainer
-keeps a personal one (`<personal layer>/tools/vetted-ops/config.toml`,
-for a project that has not adopted Magpie), or the operator asks for the
-dispatcher to be wired now. If neither is
-true, skip this step, report it as **n/a**, and continue with the
-next step: a missing policy is never a blocker for this install.
+keeps a personal `<personal layer>/tools/vetted-ops/config.toml`, or the
+operator asks for the dispatcher to be wired now. Otherwise skip this step
+as **n/a** and continue: a missing policy is never a blocker for this install.
 Do not create a policy the project has not asked for.
 
 **Only with the sandbox on.** The allow rules and sandbox exclusions
@@ -261,67 +237,41 @@ and Step V.2 (the read-only gatherer agent, Claude Code):**
 
 ### Step R — The adversarial-review exclusion
 
-Only applies when the `magpie-adversarial-review` plugin is installed. If it
-is not, skip this step and say so.
+Only when the `magpie-adversarial-review` plugin is installed; otherwise
+skip this step and say so.
 
 **Full procedure:** [`step-r-adversarial-review.md`](step-r-adversarial-review.md).
 
 ### Step W — Working directories for the read block
 
-Where the vetted-ops dispatcher is used, Step V.1 already requires
-`permissions.blockReadsOutsideWorkingDirectories` to be off, and these
-entries cannot stand in for that: they do not stop the `vetted-op-read`
-prompt. They remain useful for the agent's own reads of the scratch root
-where the block is on for other reasons.
-
-Nothing extra to write: the `sandbox-add-project-root.sh` run in Step P also
-adds `/tmp/claude-<uid>`, resolved, to `permissions.additionalDirectories` of
-each worktree's project-local `settings.local.json`. Under
-`permissions.blockReadsOutsideWorkingDirectories` the skills read it on every
-run; without the entry each read prompts, and a bulk sync multiplies that by
-its gatherer agents. The script also removes `$HOME/.claude/magpie` where an
-earlier version added it.
-
-After Step P, show the operator the resulting `additionalDirectories` list and
-check three things:
-
-- **Never `~/.claude/magpie`.** If any scope lists `$HOME/.claude/magpie` or a
-  parent of it, propose removing it. A working directory is writable to
-  sandboxed Bash, and the vetted-ops commands run from that checkout outside
-  the sandbox. `/add-dir` has the same effect for a session.
-
-- **No glob and no `~`.** If the operator already has an entry such as
-  `/tmp/claude-*` in any scope, say it does nothing: the setting matches
-  literal paths only, so the glob is listed but never matched.
-- **Nothing per-host in a synced or committed file.** If the operator put the
-  paths in a user-scope `~/.claude/settings.json` that is synced across
-  machines, or in the committed project settings, suggest moving them: they
-  name this host's uid.
-
-Rationale and the rules in full:
-[`docs/setup/secure-agent-setup.md` → Working directories under the read-outside-working-directories block](../../../../docs/setup/secure-agent-setup.md#working-directories-under-the-read-outside-working-directories-block).
+Nothing extra to write: the Step P helper adds the scratch root. After Step P,
+show the operator the resulting `additionalDirectories` list and check it as
+[`step-w-working-directories.md`](step-w-working-directories.md) describes;
+**never `~/.claude/magpie`** or a parent of it in any scope.
 
 ### Step U — Host-only uv state
 
-The excluded `uvx` / `uv run` commands, MCP servers launched with `uv`, hooks
-that call `python3` and the operator's own terminal all run uv-managed code
-outside the sandbox. None of it may come from a directory a sandboxed command
-can write:
+Excluded `uvx` / `uv run` commands, `uv`-launched MCP servers, hooks and the
+operator's terminal run uv-managed code outside the sandbox, so none of it may
+come from a directory a sandboxed command can write.
 
-- **`~/.local/share/uv` is read-only to the sandbox.** No scope may list it,
-  or a parent of it, in `allowWrite` or `additionalDirectories`. The Step P
-  helper removes the write an earlier version added; propose removing any other
-  by hand.
-- **The host gets its own uv cache.** Read `~/.config/uv/uv.toml`. Unless it
-  sets a `cache-dir` that is absolute and, symlinks resolved, outside every
-  directory a sandboxed command can write (every `allowWrite` and `additionalDirectories` entry in any scope, every project root, and the roots the sandbox writes without a grant (`/tmp`, `/private/tmp`, `/var/folders`, `/private/var/folders`, `$TMPDIR`)),
-  stage it with `cache-dir = "<resolved $HOME>/.local/share/uv-host/cache"`
-  added, keeping every other setting, and give the operator the copy command:
+Propose only what `setup-isolated-setup-verify`'s checker (§ *The checks*)
+reports as not `pass` in check 19 (19a–19e); 19b is usually `unknown`, since
+the sandbox cannot read `~/.config/uv/uv.toml`: read it with the file-reading
+tool and apply [check 19's rules](../isolated-setup-verify/manual-checks.md#check-19--host-only-uv-and-prek-state),
+as also with no checker.
+
+- **`~/.local/share/uv` is read-only to the sandbox** (19a). The Step P
+  helper drops an earlier version's write; propose removing any other.
+- **The host installs Python 3.14 and `magpie-python`** ([`launcher.md`](../upgrade/launcher.md)).
+- **The host gets its own uv cache** (19b). Stage `~/.config/uv/uv.toml` with
+  `cache-dir = "<resolved $HOME>/.local/share/uv-host/cache"`
+  added, keeping the rest, and give the operator the copy command:
   `Edit(~/.config/uv/**)` keeps the agent from writing it. Never `~` (uv does
-  not expand it there) and never a relative path.
+  not expand it there), nor a relative path.
 - **The sandbox cannot read that file.** `permissions.deny` carries
   `Read(~/.config/uv/uv.toml)` and `Edit(~/.config/uv/**)` (both in the
-  framework's `.claude/settings.json`, so Step 2's copy brings them). Sandboxed
+  framework's `.claude/settings.json`, which Step 2 copies). Sandboxed
   uv then keeps its default, writable cache.
 
 - **Sandboxed prek gets its own home.** The `env` entry is needed only where a
@@ -337,47 +287,18 @@ can write:
   too; if a repository sets its own `core.hooksPath`, propose unsetting it so
   the dispatcher runs there.
 - **Sandboxed pnpm gets its own home.** `permissions.deny` always carries
-  `Edit(~/.cache/pnpm/**)` (in the framework's `.claude/settings.json`). Where
-  a repository uses pnpm (a tracked `pnpm-lock.yaml` or `pnpm-workspace.yaml`),
-  propose adding to the project's own `.claude/settings.json`, with
-  `<project>` the repository's name (lower-case letters, digits, `.`, `_`,
-  `-`), spelled exactly as here: in `env`,
-  `"PNPM_HOME": "~/.local/share/pnpm-sandbox/<project>"`,
-  `"npm_config_cache_dir": "~/.local/share/pnpm-sandbox/<project>/cache"` and
-  `"npm_config_cache": "~/.local/share/pnpm-sandbox/<project>/npm-cache"`
-  (npm's own cache, for the commands pnpm hands to npm, which otherwise fail
-  on `~/.npm` with a misleading `sudo chown` hint), spelled with a leading
-  `~/` (pnpm expands nothing else); and
-  `~/.local/share/pnpm-sandbox/<project>/` in `sandbox.filesystem.allowRead`
-  and `allowWrite`. Also propose `mkdir -p ~/.local/share/pnpm-sandbox/<project>`
-  for the user to run outside the sandbox: a grant takes effect only on a
-  directory that exists, and a sandboxed command cannot create it, since
-  `~/.local/share` is not writable. Without them a sandboxed `pnpm install` fails on
-  `~/Library/pnpm`. Never put
-  the home under `~/.cache/` or grant `~/.local/share/pnpm-sandbox/` itself:
-  the project's hooks run the packages in it outside the sandbox, so only this
-  project's sessions may write it. Never set `npm_config_store_dir`,
-  `npm_config_state_dir` or `npm_config_virtual_store_dir`: pnpm keeps them
-  in the home. Never turn on `npm_config_enable_global_virtual_store`: a
-  virtual store outside the project hides the project's own `@types/*`
-  packages from TypeScript. A dependency that ships `.idea/codeStyles`
-  (`iconv-lite` 0.6.3) still fails a sandboxed install inside the project;
-  point the user at the project-side override in
-  [the troubleshooting entry](../../../../docs/setup/sandbox-troubleshooting.md#pnpm-install-fails-with-eperm-inside-the-sandbox).
-  Never add the env where pnpm is not used:
-  npm reads the same `npm_config_*` names and warns about each on every
-  command.
+  `Edit(~/.cache/pnpm/**)` (in the framework's `.claude/settings.json`). Where a repository uses pnpm (a tracked
+  `pnpm-lock.yaml` or `pnpm-workspace.yaml`), propose its sandbox home as
+  [`step-u-pnpm.md`](step-u-pnpm.md) describes; never where it does not.
 
-Then hand the operator the reinstall commands from the doc to run in a
-terminal: interpreters and tools the sandbox could write before may already
-have been changed. Rationale and commands:
+Then hand the operator the doc's reinstall commands for a terminal, since
+what the sandbox could write before may have been changed:
 [`docs/setup/secure-agent-setup.md` → Host-only uv state](../../../../docs/setup/secure-agent-setup.md#host-only-uv-state).
 
 ### Step T — Local agent settings
 
-The committed `.claude/settings.json` is only the shared floor; the rest
-of a working setup is personal and goes in `.claude/settings.local.json`.
-Build and hand over that file exactly as
+The rest of a working setup beyond the committed floor goes in
+`.claude/settings.local.json`. Build and hand over that file exactly as
 [`setup update` → Reconcile the local agent settings](../setup/update.md#reconcile-the-local-agent-settings)
 does: the MCP tools for families installed here but not adopted by the
 project and, **only when this project is the Magpie framework checkout**,
@@ -395,8 +316,8 @@ network grants in user-scope settings or the shared gateway baseline.
 
 ### Steps K, L, M and B — optional extras
 
-None of these is needed for a working install. Walk the one the operator
-asks for: a hardware security key (K), the container gateway (L), the
+None is needed for a working install; walk the one the operator asks
+for: a hardware security key (K), the container gateway (L), the
 eval-harness exclusion (M), or the exclusion for the third-party
 [roborev](../../../../docs/setup/companion-skills.md#roborev) CLI (B) — offer B
 unprompted when `command -v roborev` finds it.
@@ -406,8 +327,7 @@ unprompted when `command -v roborev` finds it.
 ## After the install lands
 
 **Tell the operator what to look for in the footer**, and what each
-state means. This is the one piece of the install they will see on
-every render afterwards, so a wrong reading here persists:
+state means; they see it on every render afterwards:
 
 | Tag | Means |
 |---|---|
@@ -415,11 +335,10 @@ every render afterwards, so a wrong reading here persists:
 | `[sandbox-auto]` yellow | sandboxed, **not** prompting per command — auto-allow; wider blast radius, which is why it is not green |
 | `[NO SANDBOX]` bold red | not sandboxed; the state this install exists to make impossible to miss |
 
-Captures of each are in
-[*What a session looks like*](../../../../docs/setup/secure-agent-setup.md#what-a-session-looks-like);
-point the operator there rather than describing the colours twice.
+Point the operator at the captures in
+[*What a session looks like*](../../../../docs/setup/secure-agent-setup.md#what-a-session-looks-like).
 
-Two things to say explicitly, because both are counter-intuitive:
+Say two counter-intuitive things explicitly:
 
 - **The tag reads the settings files, not the running process.** A
   CLI flag that disables sandboxing mid-session is not visible here.
@@ -431,55 +350,42 @@ Two things to say explicitly, because both are counter-intuitive:
 Suggest two follow-up routines the user can wire later:
 
 - `setup-isolated-setup-verify` — re-run after every Claude Code upgrade
-  or settings-file edit, to confirm denials still fire as
-  expected. The "did a denial silently turn into an allow?"
-  signal is exactly what this skill exists for.
-- `setup-isolated-setup-update` — periodic check for framework
-  updates, pinned-tool upgrade candidates, and drift between the
-  installed user-scope copies and the framework's
-  source-of-truth. The pre-flight of every skill proposes it for them
-  once the install is recorded (below): after an upgrade that changes
-  the secure-setup files, and weekly otherwise.
+  or settings-file edit, to confirm no denial silently turned into an allow.
+- `setup-isolated-setup-update` — periodic check for framework updates,
+  pinned-tool upgrade candidates, and drift of the user-scope copies.
+  Every skill's pre-flight proposes it once the install is recorded (below):
+  after an upgrade that changes the secure-setup files, and weekly otherwise.
 
 **Record the install** so that pre-flight knows the isolated setup is
 used on this machine and what it was installed against:
 
 ```bash
 PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
-  python3 -P -m setup_preflight.isolated record-update
+  magpie-python -P -m setup_preflight.isolated record-update
 ```
 
-It writes the `isolated_setup` block of the personal layer's
-`reconciled.json` (`<git-common-dir>/apache-magpie/` when the project has
-not adopted Magpie, `.apache-magpie-local/` when it has) and nothing
-else. Skip it when the command cannot find `setup_preflight` — say that
-`/magpie-setup:setup config` installs the checker, and that the reminders start
-once it is there.
+It writes only the `isolated_setup` block of the personal layer's
+`reconciled.json`. Skip it when the command cannot find `setup_preflight`:
+say that `/magpie-setup:setup config` installs the checker, and that the
+reminders start once it is there.
 
 **Check that the vetted-ops plugin is installed.** `magpie-vetted-ops`
-is part of the baseline: the family skills run their forge operations
-through its dispatcher, and Step V's permission rules point at it.
+is part of the baseline (Step V's rules point at its dispatcher).
 If the harness's plugin listing lacks it, propose
 `claude plugin install magpie-vetted-ops@apache-magpie`
 (`codex plugin add magpie-vetted-ops@apache-magpie` on Codex) and run it once the operator confirms.
 Where the harness has no plugin CLI, print the command instead of running it.
 
 **Always propose shared-config sync once the install lands.**
-Regardless of whether the operator already maintains the
-`~/.claude-config` sync repo, proactively offer to run
-`setup-shared-config-sync` as a follow-up:
+Whether or not the operator already has the `~/.claude-config` sync repo,
+offer `setup-shared-config-sync` as a follow-up, so the just-installed
+config does not stay machine-local:
 
-- If the `~/.claude-config` sync repo is already in place, the
-  skill commits + pushes the local modifications (the user-scope
-  scripts, hooks, and settings this install just wired up) so the
-  other machines pick them up.
-- If the operator does **not** yet have `~/.claude-config`, the
-  `setup-shared-config-sync` skill bootstraps it (clones the
-  default private remote if it exists, or creates a fresh private
-  remote and scaffolds the layout). Mention this so a first-time
-  operator knows the follow-up will set sync up from scratch — the
-  point of proposing it is precisely so the just-installed config
-  does not stay machine-local.
+- With the sync repo in place, it commits and pushes what this install
+  wired up (user-scope scripts, hooks, settings) for the other machines.
+- Without one, it bootstraps it (clones the default private remote if it
+  exists, or creates a fresh private remote and scaffolds the layout);
+  say so, so a first-time operator knows what the follow-up does.
 - Either way, propose the user-scope `allowRead` grant for
   `~/.claude-config/` (merge diff and ask, as for the other
   user-scope grants), **read-only, never write**: without it the

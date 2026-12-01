@@ -17,8 +17,6 @@
 
 """Bitbucket forge bridge implementation for Apache Magpie."""
 
-from __future__ import annotations
-
 import sys
 from collections.abc import Sequence
 

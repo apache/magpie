@@ -22,8 +22,6 @@ The CVE token rule (`^CVE-\\d{4}-\\d{4,7}$`) lives here too: an unvalidated
 token never reaches a search argument.
 """
 
-from __future__ import annotations
-
 import re
 
 MAX_RANGE = 1000

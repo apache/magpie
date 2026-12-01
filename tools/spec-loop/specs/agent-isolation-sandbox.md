@@ -297,10 +297,17 @@ See `docs/adapters/harnesses/goose.md`.
   and there is no framework tree, the `skills/*/guards` of the family
   plugins cached beside `magpie-agent-guard`, each at the engine's own
   version, else its most recently installed one (#1762).
-  Hooks invoke the engine as a bare `python3`; when that resolves to a
-  pre-3.11 interpreter, the engine re-runs itself under the newest
-  `python3.N` (3.11+) on `PATH`, and exits 1 with an actionable message
-  when none exists.
+  Every hook (the Claude Code / Grok plugin, Antigravity, the Grok
+  template, Copilot and Codex) starts the engine through the launcher, as
+  `PYTHONPATH=<src> magpie-python -m agent_guard` (#2488); with no
+  `magpie-python` on `PATH` the hook blocks with exit 2 and prints the two
+  commands that install it, and the agent-guard and vetted-ops plugins
+  ship a launcher copy for that message to name.
+  `sandbox-lint` accepts that launcher form for Antigravity and Codex
+  beside the older engine-path form installed hooks keep.
+  Run directly as a bare `python3` older than 3.11, the engine still
+  re-runs itself under the newest `python3.N` (3.11+) on `PATH`, and exits
+  1 with an actionable message when none exists.
   The `commit-trailer` guard follows the project's commit-attribution
   convention (#1385): it denies a `Co-Authored-By:` trailer unless the
   convention resolved for the repository being committed to (following
@@ -317,7 +324,14 @@ See `docs/adapters/harnesses/goose.md`.
   `permissions.allow[]` entries in `.claude/settings.json` and
   `.claude/settings.local.json`. Backs the `--apply-permission-audit`
   flag of `/magpie-setup:setup verify` (check 8d). Also handles OpenCode
-  `permission` config via `audit-opencode`. Capability: `substrate:sandbox`.
+  `permission` config via `audit-opencode`.
+  An edit locks the settings file and, once the lock is granted, checks
+  that the path still names the locked file (`os.path.samestat`), starting
+  again on the file now there if another writer replaced it, so two
+  concurrent edits never drop each other's entry; a missing file is
+  created with an exclusive open (#2360).
+  The audit flags `Bash(gh api graphql *)`, which the settings template
+  shipped until #2375. Capability: `substrate:sandbox`.
 - `tools/agent-isolation/sandbox-add-project-root.sh` — writes the
   worktree's absolute path, and the absolute dev-tool paths `prek` and
   `uv` need (`~/.gitconfig`, `~/.config/git`, `~/.cache`,
@@ -325,7 +339,9 @@ See `docs/adapters/harnesses/goose.md`.
   and it removes a `~/.local/share/uv` write an earlier version added,
   because uv's interpreters and tool venvs there run outside the
   sandbox; sandbox-lint rejects any write grant over that directory,
-  #1785), into each worktree's gitignored
+  #1785; the Python the tools require is therefore installed from a
+  terminal, and the skill pre-flight's `python-missing` finding asks for
+  `uv python install 3.14` when `uv python find` finds none), into each worktree's gitignored
   `.claude/settings.local.json`, through a temporary copy and a final
   rename. A rename the sandbox denies — the dispatcher runs the helper
   sandboxed on every post-checkout — removes the copy, warns and leaves
@@ -531,13 +547,26 @@ See `docs/adapters/harnesses/goose.md`.
   two merged and keeps every `deny` / `ask` in the floor. Its workflow also
   runs when `.claude/settings.local.json` changes and fails while that file
   is tracked, since a committed copy would load for everyone and its
-  scalars override the floor's (#1692). sandbox-lint refuses
+  scalars override the floor's (#1692). The floor sets
+  `permissions.disableBypassPermissionsMode` to `"disable"` and sandbox-lint
+  requires it, so `--dangerously-skip-permissions` and a switch into bypass
+  mode both fail; the spec loop's Claude profile runs with
+  `--permission-mode acceptEdits` and exact `--allowedTools` prefixes
+  instead. sandbox-lint refuses
   `~/.config/apache-magpie` in `allowRead`: the Gmail OAuth token there is
   read only by the drafting MCP server outside the sandbox, and the
   template no longer grants it or the Google API hosts (#1681).
   It refuses `~/.config/gh` in `allowRead` too: `gh *` is excluded from the
   sandbox and reads its own token outside it, so no sandboxed command needs
   `hosts.yml`, and the template no longer grants it.
+  A forbidden credential root is matched with its subtree, by whole path
+  components, in `allowRead` and `allowWrite` alike, so `~/.ssh/id_ed25519`
+  fails as `~/.ssh` does while `~/.sshx` passes; `~/` and `/` stay
+  exact-match, and the Docker Desktop CLI directories are the one
+  read-only exception (#2490).
+  Before matching, each path drops later empty and `.` segments and folds
+  a leading run of slashes, so `~/./.ssh` or `~//.ssh` is caught (#2406),
+  and an entry with a `..` segment is refused rather than resolved (#2421).
   Because that server runs outside the sandbox, it accepts a
   caller-supplied `credentials_path` only as a `.json` file directly in
   `~/.config/apache-magpie/` or in the directory of
@@ -550,6 +579,9 @@ See `docs/adapters/harnesses/goose.md`.
   The settings enable the terminal sandbox, keep tool approval on, deny non-workspace access,
   and carry `permissions` rules: scoped read commands allow, other commands and MCP calls ask,
   and credential/export commands and credential paths deny.
+  They set `"agentMode": ""` (the Default mode), because since `agy` 1.5.7 an unset `agentMode` starts in Auto,
+  which approves edits; sandbox-lint accepts only `""` or `plan` (#2407).
+  The profile no longer allows `command(gh api graphql)` (#2375).
   The hooks file registers one `PreToolUse` hook on `run_command` that runs `agent_guard --antigravity`.
   `sandbox-lint --antigravity tools/agent-isolation/antigravity` checks the static templates;
   static checks do not establish what a live `agy` session enforces.
@@ -566,7 +598,13 @@ See `docs/adapters/harnesses/goose.md`.
   under `${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}` (#1516), so an absent `~/.claude/scripts/agent-guard.py`
   is the expected shape rather than drift, and on either wiring a
   `git commit` carrying a `Co-Authored-By:` trailer must be denied as a
-  behavioural canary (#1323). The diagnostic side — the failure catalog in
+  behavioural canary (#1323).
+  The install skill wires the guard only through that plugin: it proposes
+  installing `magpie-agent-guard` when it is missing, never copies
+  `agent-guard.py` or `guards.d/` into `~/.claude/scripts/` or adds a
+  `PreToolUse` entry for it (beside the plugin that runs the guard twice),
+  and proposes removing a pre-plugin copy once the plugin is on (#2521).
+  The diagnostic side — the failure catalog in
   `docs/setup/sandbox-troubleshooting.md`, the `sandbox-error-hint.sh`
   hook, the doctor's live probes and the verify checks — is specified
   in [`sandbox-diagnostics.md`](sandbox-diagnostics.md).
@@ -582,6 +620,13 @@ The reference model is four layers, layered:
    `AGENT_ISO_ALLOW` explicitly names additional variables required by runtime authentication or tooling.
    It replaces `CLAUDE_ISO_ALLOW` when set, including an empty value; the legacy name remains supported otherwise.
    Unlisted variables stay stripped and values are never printed by the wrapper.
+   Every harness page has the operator source the user-scope copy,
+   `~/.claude/agent-isolation/agent-iso.sh`, copied once from a checkout
+   checked against upstream, never a framework checkout, snapshot or
+   cache: the shell rc runs it outside every sandbox, and those trees are
+   agent-writable (#2387).
+   `Edit(~/.claude/agent-isolation/**)` is in the user-scope deny list, the
+   framework's `.claude/settings.json` and sandbox-lint's baseline.
    The sourced-mode flag that makes `claude-iso` and friends launch a
    child rather than `exec` is a `local` inside each sourced entry point,
    not a global: Claude Code's Bash tool replays a snapshot of functions
@@ -643,6 +688,13 @@ The reference model is four layers, layered:
      forms in `excludedCommands` and `ask`; its tests assert each is
      excluded and asked but not allowed, and its invariants fail an
      excluded or allowed write dispatcher that no `ask` rule matches.
+   - the private-tracker batch dispatchers `vetted-op-tracker-batch` and
+     `vetted-op-tracker-batch-unprompted`, and the git dispatcher
+     `vetted-op-git`, each in both forms and on `ask`
+     (`tools/sandbox-lint/expected.json`); sandbox-lint accepts an `allow`
+     for `vetted-op-tracker-batch-unprompted` alone, which runs only a policy
+     set to `private_tracker_writes = "none"` (#2369; see
+     [`vetted-command-surface.md`](vetted-command-surface.md)).
    - the adversarial-review tool, in its single-line form
      (`uvx --from ~/.claude/magpie/adversarial-review adversarial-review *`),
      because the reviewer CLIs need network and their own credentials
@@ -781,6 +833,9 @@ The reference model is four layers, layered:
    allow rules, which a blanket `Bash(gh api *)` ask had silently
    overridden, take effect. GraphQL still asks, since every call sends
    `-f query=…` and a pattern cannot tell a query from a mutation.
+   The settings template no longer allows `Bash(gh api graphql *)`, and
+   sandbox-lint refuses an `allow` rule for `gh api`, `gh api *` or
+   `gh api graphql *` (#2375).
    sandbox-lint's `expected.json` mirrors the rules.
 
    The **allow** half ships too (#1393). `setup-isolated-setup-install`
@@ -845,13 +900,13 @@ uv run --project tools/agent-isolation --group dev pytest
 uv run --directory tools/agent-guard --group dev pytest
 uv run --project tools/permission-audit --group dev pytest
 uv run --project tools/egress-gateway --group dev pytest
-python3 -c "import json,sys; s=json.load(open('.claude/settings.json')); \
+magpie-python -c "import json,sys; s=json.load(open('.claude/settings.json')); \
   ask=s['permissions']['ask']; \
   sys.exit(0 if any(a.startswith('Bash(git push') for a in ask) \
     and 'Bash(gh pr merge *)' in ask and 'Bash(gh *)' not in ask \
     and 'Bash(gh api -X*)' in ask and 'Bash(gh api *)' not in ask else 1)"
 uv run --project tools/sandbox-lint --group dev pytest
-python3 tools/dev/sync-hook-managers.py --check
+magpie-python tools/dev/sync-hook-managers.py --check
 uv run --project tools/setup-preflight --group dev pytest \
   tools/setup-preflight/tests/test_session_hook.py
 ```
@@ -864,6 +919,8 @@ uv run --project tools/setup-preflight --group dev pytest \
 - **`tools/agent-guard/` and `tools/egress-gateway/` are new additions**
   since the last pilot cycle; end-to-end integration with a real adopter
   session has not yet been exercised.
+  Unverified: no evidence either way was found in the tree on the
+  2026-11-29 sync.
   <!-- gap-closes-when: none (narrative) -->
 
 ## Antigravity setup lifecycle

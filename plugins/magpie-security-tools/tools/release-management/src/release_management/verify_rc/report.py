@@ -22,8 +22,6 @@ the planning-issue comment carries the trusted-hardware attestation
 `release-promote` Step 0 looks for. It never posts anything.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 from release_management.verify_rc.common import VOTER_OBLIGATION_REMINDER, VerifyError, VerifyRc

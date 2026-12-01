@@ -69,12 +69,12 @@ enforced as `ALLOWED_FAMILIES` by
 summarised in [`README.md` → Skill families](../README.md#skill-families).
 Two of them (`setup`, `utilities`) are the always-on families wired on
 every install; the other eight are opt-in (see
-[`skills/setup/SKILL.md`](../skills/setup/SKILL.md) Golden rule 8).
+[`skills/setup/SKILL.md`](../plugins/magpie-setup/skills/setup/SKILL.md) Golden rule 8).
 
 | Label | Type | Covers |
 |---|---|---|
 | `family:setup` | always-on | `setup` plus the `setup-*` skills — framework adoption / upgrade / verify, isolated-agent sandbox setup, shared-config sync ([`docs/setup/`](setup/README.md)) |
-| `family:utilities` | always-on | Framework meta-skills: `write-skill`, `optimize-skill`, `optimize-agents-md`, `skill-reconciler`, `report-framework-issue`, `list-skills`, `pre-release-sweep` ([`docs/utilities/`](utilities/README.md)) |
+| `family:utilities` | always-on | Framework meta-skills: `write-skill`, `optimize-skill`, `optimize-agents-md`, `prepare-for-agents`, `skill-reconciler`, `report-framework-issue`, `list-skills`, `pre-release-sweep` ([`docs/utilities/`](utilities/README.md)) |
 | `family:security` | opt-in | `security-issue-*`, `security-cve-allocate`, `security-model-*`, `security-tracker-stats-dashboard` ([`docs/security/`](security/README.md)) |
 | `family:issue` | opt-in | `issue-*` skills (`issue-triage`, `issue-reproducer`, `issue-fix-workflow`, `issue-reassess`, `issue-reassess-stats`, `issue-stale-sweep`, `issue-deduplicate`, `issue-backlog-stats`) ([`docs/issue-management/`](issue-management/README.md)) |
 | `family:pr-management` | opt-in | `pr-management-*` skills plus `pr-stale-sweep`, `pre-first-pr-check`, `reviewer-routing` ([`docs/pr-management/`](pr-management/README.md)) |
@@ -316,6 +316,7 @@ Capabilities for every skill currently in
 | `write-skill` | `capability:authoring` |
 | `optimize-skill` | `capability:authoring` |
 | `optimize-agents-md` | `capability:authoring` |
+| `prepare-for-agents` | `capability:authoring` + `capability:platform` *(authors the repository's agent-facing artefacts — `AGENTS.md`, skills, contributor docs — and hands adoption and family wiring to the `setup` skill)* |
 | `pre-release-sweep` | `capability:reconciliation` + `capability:triage` *(checks specs, docs, principles, tool shipping and evals against the code — reconciliation; finds open issues already resolved on `main` — triage)* |
 | `skill-reconciler` | `capability:reconciliation` *(compares two near-duplicate skill copies and classifies every difference as ALLOWED, DRIFT, or SAFETY-BASELINE; proposes convergence; never writes either copy)* |
 
@@ -353,7 +354,7 @@ or a contract-free mix of substrates (e.g. `tools/spec-inventory` is
 | [`tools/github-body-field`](../tools/github-body-field/) | `contract:tracker` + `contract:body-field` | Reference implementation of the body-field contract. Read or rewrite one `### Field` section of a GitHub issue body without bringing the body into agent context — substrate helper for the security-sync skills |
 | [`tools/github-rollup`](../tools/github-rollup/) | `contract:tracker` | Append to (or create) the status-rollup comment on a GitHub issue without bringing the rollup body into agent context — substrate helper for every status-update-emitting skill |
 | [`tools/gmail`](../tools/gmail/) | `contract:mail-source` + `contract:mail-create` + `contract:mail-archive` | Gmail API substrate — inbound report intake (`mail-source`), thread / archive reads (`mail-archive`), plus outbound courtesy-reply drafting (`mail-create`); read + draft only, never sends |
-| [`tools/jira`](../tools/jira/) | `contract:tracker` + `contract:people` + `contract:security-tracker` + `contract:body-field` | JIRA REST substrate (general-tracker writes in the Groovy bridge, tracked in [#301](https://github.com/apache/magpie/issues/301)); the tracker's contributor-activity reads run in the `jira` backend of `tools/contributor-metrics`, and `people` provides profile lookup only (display name, existence). `magpie-jira-tracker` is the private-Jira security-tracker backend: `create` always sets the configured issue-security level, every write on an issue without one is refused, and all requests go through the shared host-bound-token REST client |
+| [`tools/jira`](../tools/jira/) | `contract:tracker` + `contract:people` + `contract:security-tracker` + `contract:body-field` | JIRA REST substrate (general-tracker reads and writes in the `jira-bridge` CLI); the tracker's contributor-activity reads run in the `jira` backend of `tools/contributor-metrics`, and `people` provides profile lookup only (display name, existence). `magpie-jira-tracker` is the private-Jira security-tracker backend: `create` always sets the configured issue-security level, every write on an issue without one is refused, and all requests go through the shared host-bound-token REST client |
 | [`tools/jira-patch`](../tools/jira-patch/) | `contract:change-request` | JIRA-patch change-request backend: patches attached to JIRA issues as the proposal, reviewed via JIRA comments, landed via `contract:source-control` (`svn patch` + `svn commit`). Composes `tools/jira/` (REST) + `tools/asf-svn/` (land). Implements the `tools/change-request/` contract |
 | [`tools/chat`](../tools/chat/) | `contract:chat` | Adapter contract for project chat (Slack, Discord): public-channel reads for community signals. Pure interface spec. |
 | [`tools/chat-slack`](../tools/chat-slack/) | `contract:chat` | Slack adapter for the `tools/chat/` contract, over the Slack MCP; public channels only, never posts. |
@@ -529,7 +530,7 @@ capability: capability:NAME
 ```
 
 The value is a string, or a YAML list for multi-capability skills.
-The [`write-skill`](../skills/write-skill/SKILL.md) skill
+The [`write-skill`](../plugins/magpie-utilities/skills/write-skill/SKILL.md) skill
 prompts for this on every new-skill scaffold.
 
 ### A new doc under `docs/`

@@ -84,7 +84,7 @@ In Cursor:
 ## Deterministic guard rules and tool bridges
 
 Cursor runs tool commands through standard subshells in your project environment.
-Deterministic tool scripts under `tools/` (e.g. `tools/cve-tool-vulnogram/`, `tools/github/`, `tools/privacy-llm/`) execute with standard Python / Groovy runtimes.
+Deterministic tool scripts under `tools/` (e.g. `tools/cve-tool-vulnogram/`, `tools/github/`, `tools/privacy-llm/`) execute with standard Python and shell runtimes.
 
 When running in environments where `agent-guard` is enabled:
 - The command dispatcher checks shell calls before execution.
@@ -146,6 +146,6 @@ uv run prek run doctoc --all-files
 ## See also
 
 - [`docs/adapters/add-a-harness.md`](../add-a-harness.md) — recipe for adding runtime harnesses.
-- [`skills/setup/agents.md`](../../../skills/setup/agents.md) — agent-target registry (`universal` canonical path).
+- [`skills/setup/agents.md`](../../../plugins/magpie-setup/skills/setup/agents.md) — agent-target registry (`universal` canonical path).
 - [`docs/rfcs/RFC-AI-0004.md`](../../rfcs/RFC-AI-0004.md) — normative principles for vendor neutrality and HITL.
 - [`docs/vendor-neutrality.md`](../../vendor-neutrality.md) — framework vendor neutrality index.

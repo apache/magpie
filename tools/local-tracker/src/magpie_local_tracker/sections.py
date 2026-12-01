@@ -11,8 +11,6 @@ rollup sections, comment headings, a descriptor's non-``###`` field level)
 keeps the heading-level section split below.
 """
 
-from __future__ import annotations
-
 import re
 import urllib.parse
 from collections.abc import Callable

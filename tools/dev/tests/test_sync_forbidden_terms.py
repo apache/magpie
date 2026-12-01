@@ -17,8 +17,6 @@
 
 """Tests for `tools/dev/sync-forbidden-terms.py`."""
 
-from __future__ import annotations
-
 import importlib.util
 import subprocess
 import sys
@@ -52,6 +50,30 @@ def test_terms_match_canonical_publication_terms() -> None:
     assert "SSRF" in names
     assert "buffer overflow" in names
     assert "use-after-free" in names
+
+
+def test_both_targets_carry_the_framework_exemption_data() -> None:
+    mod = _load()
+    data = mod.generate_terms_data()
+    for content in (mod.generate_ts_content(data), mod.generate_py_content(data)):
+        assert 'FRAMEWORK_REPO = "apache/magpie"' in content
+        assert '"github-advisory.md",' in content
+        assert '"dependency-vulnerability-audit",' in content
+        assert "ALWAYS_SCANNED_TERMS" in content and '"CVE id", "security fix"' in content
+
+
+def test_generated_python_target_is_importable_and_matches_the_source(tmp_path: Path) -> None:
+    mod = _load()
+    target = tmp_path / "forbidden_terms.py"
+    target.write_text(mod.generate_py_content(mod.generate_terms_data()), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("generated_forbidden_terms", target)
+    assert spec and spec.loader
+    generated = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generated)
+    assert generated.DEFAULT_TERMS == mod.DEFAULT_TERMS
+    assert generated.FRAMEWORK_REPO == mod.FRAMEWORK_REPO
+    assert generated.FRAMEWORK_IDENTIFIERS == mod.FRAMEWORK_IDENTIFIERS
+    assert generated.ALWAYS_SCANNED_TERMS == mod.ALWAYS_SCANNED_TERMS
 
 
 def test_sync_script_check_passes_on_current_tree() -> None:

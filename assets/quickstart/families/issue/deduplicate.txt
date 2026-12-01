@@ -18,18 +18,21 @@
 # Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
 # strips this header. Edit here, never there.
 
-> /magpie-issue:deduplicate
+> /magpie-issue:deduplicate 3298 3324
 
-  Scanning 140 open issues for duplicate root causes
+  kept      #3298  scheduler crashes when the retry key is missing
+  dropped   #3324  KeyError on startup with retries enabled
 
-  STRONG
-    #3324 and #3298   same traceback, same config key
+  Same root cause: both trace to the unguarded lookup of the retry key.
 
-  WORTH A LOOK
-    #3201 and #3155   both describe a hang on shutdown, different paths
+  Proposed
+    1. comment on #3324: a duplicate of #3298, thanks, add any extra
+       detail there
+    2. add the duplicate label to #3324
+    3. close #3324
+    4. cross-reference comment on #3298 (optional)
 
-  Proposed for the strong match: keep #3298, close #3324 as a duplicate,
-  and carry the second reporter's extra detail into the kept issue so no
-  one loses credit.
+  Apply which? [all / 1,2,3 / none]
 
-  Apply? [y/N]
+  Nothing is posted or closed until you choose. Issues that only share a
+  surface get a cross-link, never a close.

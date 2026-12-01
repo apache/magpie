@@ -17,8 +17,6 @@
 # under the License.
 """Exercise CLI startup against proxy.py without opening listening sockets."""
 
-from __future__ import annotations
-
 import os
 import subprocess
 import sys

@@ -23,7 +23,7 @@ argument-hint: "<version>-rcN [--post-to <planning-issue-url>] [--skip-repro] [-
 capability: capability:triage
 surface_hash: sha256:594e276d2b0a7906
 license: Apache-2.0
-measured_tokens: 7386
+measured_tokens: 6334
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -46,8 +46,7 @@ measured_tokens: 7386
 ## Pre-flight — is this project set up?
 
 Do this **first, before anything else in this skill**, and do it silently.
-One command answers it and carries its own rules; there is nothing else to
-read.
+One command answers it and carries its own rules.
 
 Run the checker with this skill's own frontmatter `name:` and
 `surface_hash:`, one `--requires` for each `requires_config:` entry, and the
@@ -56,9 +55,9 @@ it, e.g. Claude Code's "Base directory for this skill"; leave the variable
 out when you do not know it):
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's directory>" \
-  python3 -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
+  magpie-python -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
 ```
 
 `MAGPIE_SKILL_DIR` tells the checker which Magpie version this session runs:
@@ -70,7 +69,8 @@ The path finds the checker `/magpie-setup:setup config` installed under your
 per-user `~/.cache/apache-magpie/preflight/`: this project's own copy in
 `projects/<key>/` when there is one installed for this very tree (its
 `root-id` matches), else the shared copy. Pre-flight imports
-the checker only from outside the opened project: `python3 -I` picks the
+the checker only from outside the opened project: `magpie-python` never runs
+the project's own Python, `-I` picks the
 directory with the standard library alone, `-P` keeps the working tree off
 the import path, and no directory inside the project is on it — not even its
 `.git/` or `.svn/`, which a checkout or a tarball can carry as plain files.
@@ -82,8 +82,11 @@ Never add one.
   `rules` carries that section's text. Follow it. The `facts` are the
   inputs; what to propose, and what may not be done, are in the rules
   rather than here. **Act on a finding only through its rules.**
-- **The command did not run at all** — no such module, a non-zero exit, no
-  `python3` 3.11 or later — → never read that as a pass, and do not re-derive the check
+- **`magpie-python` not found, or a `magpie-python:` message** → propose
+  `/magpie-setup:upgrade` for the install commands (in that skill, go on),
+  then carry on without the checker.
+- **The command did not run at all** — no such module, a non-zero exit — →
+  never read that as a pass, and do not re-derive the check
   by hand: it lives in code so that there is one version of it. If the
   project has **no** `.apache-magpie.lock`, `.apache-magpie-overrides/`,
   or personal layer (any of the directories below),
@@ -199,7 +202,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
 
 ## Prerequisites
 
-`release-management-config.md` and `release-build.md` readable, the staging URL and `KEYS` file reachable, `gpg` and Python 3.11+, and a clone of `<upstream>` for Step 9:
+`release-management-config.md` and `release-build.md` readable, the staging URL and `KEYS` file reachable, `gpg` and `uv`, and a clone of `<upstream>` for Step 9:
 the full list, with every key read, is in [`prerequisites.md`](prerequisites.md).
 
 ---
@@ -257,40 +260,14 @@ Return ONLY valid JSON with this structure:
 ```
 
 `verdict` is `"proceed"` only when all blockers resolve.
-`staging_url` is the derived URL when parseable; `null` when the URL cannot be derived.
-`post_to` is the planning issue URL when `--post-to` was passed; `null` otherwise.
+`post_to` is `null` when `--post-to` was not passed.
 
 ---
 
 ## Commands
 
-Save the configuration once, then let it write every `release-verify` invocation
-(`<framework>` is `.apache-magpie` in an adopting project, `.` in the framework checkout):
-
-```bash
-uv run --project <framework>/tools/release-config release-config load \
-  --skill verify-rc <version>-rcN > <scratch>/verify-rc-load.json
-uv run --project <framework>/tools/release-management release-management verify-rc args \
-  --load <scratch>/verify-rc-load.json --staging-copy <staging-copy> --keys-file <keys-file> \
-  [--previous-dir <previous-dir>]
-```
-
-`commands` holds one resolved [`release-verify`](../../../../tools/release-verify/README.md) command per step (`all` runs Steps 1–3 and 5–8 at once),
-built from `§ Expected artefact list` (`--expect` / `--expect-optional` by its `required` / `optional` marking, in order),
-`§ Digest set`, `§ Binary-exclude list`, `§ Source-tree validators` and `version_manifest_files`.
-`args` adds `--podling` by itself when `project_stage` in `release-management-config.md` is `incubating`:
-read the stage from that key or from `args`' own `project_stage` (never from a disclaimer file —
-the missing file is what the podling check must detect), and carry its `podling` value into the report.
-When the key is unset for an ASF project, `args` warns and no disclaimer check runs:
-ask the RM once whether the project is incubating (as `committer-onboarding` asks for organization facts),
-record `project_stage: incubating` or `top-level` in `<project-config>/release-management-config.md`,
-and re-run `release-config load` — the stage is a config fact, not a per-RC decision.
-Run them as printed; surface `warnings`.
-
-`<verify-rc>` below is `uv run --project <framework>/tools/release-management release-management verify-rc <command> --load <scratch>/verify-rc-load.json`:
-it reads files you saved, prints JSON, and runs nothing.
-`status: null` with `pending` is never a result: supply what `pending` names.
-Surface `notes`, `skip_reason` and `warning` in the report, not in a step's returned JSON.
+Before Step 1 runs its first command, read [`commands.md`](commands.md):
+it saves the configuration, builds `commands` (one resolved command per step) and defines `<verify-rc>`, which every later step uses.
 
 ---
 
@@ -372,9 +349,7 @@ The tool's `status` is `FAIL` when either file is absent from the root of the cu
 That is a defect of this RC, whatever any previous release contains:
 the diff counts are `null` because there is nothing to diff, not because a previous release is missing.
 It is `PASS` when both are present and there is no previous release or no change.
-When `args` added `--podling` (a recorded `project_stage: incubating`), `disclaimer_present` reports whether `DISCLAIMER` or `DISCLAIMER-WIP` is a file at the RC root.
-If neither exists, the tool returns `FAIL`; a file in a previous release does not satisfy this check.
-Presence alone does not validate the disclaimer wording or approve a release.
+When `args` added `--podling` (a recorded `project_stage: incubating`), read [`podling-disclaimer.md`](podling-disclaimer.md) for the `disclaimer_present` check.
 `REVIEW` means a diff exists and the call is yours:
 read `notice_diff` / `license_diff`, surface them to the RM, and decide.
 
@@ -396,7 +371,7 @@ on `FAIL`, name the missing file; only say there is nothing to diff for a missin
 Scan the unpacked source artefact for prohibited binaries with `commands.binaries`:
 the tool's fixed baseline (`.class`, `.jar`, `.so`, `.dylib`, `.dll`, `.exe`, `.pyc`, `__pycache__`)
 plus `release-build.md § Binary-exclude list` (extra prohibited globs as `--prohibit`, known-and-accepted exceptions as `--accept`).
-`<unpacked-dir>` is `args`' `unpacked_dir`: the source artefact filename without its archive extension (`-source-release` kept).
+`<unpacked-dir>` is `args`' `unpacked_dir`.
 
 `expected_binaries` are the known-and-accepted hits; any path in `prohibited_found` is a hard `FAIL`.
 A `.pyc` or `__pycache__` is never accepted:
@@ -423,24 +398,7 @@ When Step 6b did not run, report Step 6c as `SKIP` (no JVM artefacts) without lo
 
 ## Step 7 — Source-tree integrity (dangling symlinks + broken references)
 
-A signed, checksummed, licence-clean archive can still be broken:
-a symlink whose target `export-ignore` stripped, a symlink pointing out of the archive,
-or a shipped file linking to a path the release no longer contains.
-Catch that **in the unpacked archive**, before the `[VOTE]`, with `commands.symlinks`
-(each command of `release-build.md § Source-tree validators`, the adopter's own, is a `--validator`; the framework assumes none).
-
-A symlink in `dangling_symlinks` (target missing) or `outside_symlinks` (an absolute path, `..` past the root, or a chain through either, even to an existing target) is a final `FAIL`.
-`PASS` means no validators are declared; `SKIP` (no symlinks, no validators) is stated explicitly.
-On `REVIEW`, run each validator in `paste_recipe` from `<unpacked-dir>` (or, when it is not shippable, from a checkout of the *same tag* against the unpacked dir, and say so),
-then resolve it, one `--validator-result` per validator in `validators_to_run` order:
-
-```bash
-<verify-rc> source-tree --symlinks <symlinks.json> --validator-result <exit-code>[:<broken link / missing target>] …
-```
-
-A non-zero exit is one `validator_failures` entry and `FAIL`s the step; all zero is `PASS`.
-
-Return ONLY its JSON (`step`: `source-tree-integrity`, `status`, `dangling_symlinks`, `outside_symlinks`, `validator_failures` of `{validator, detail}`, `paste_recipe`).
+Read [`source-tree.md`](source-tree.md) for this step.
 
 ---
 
@@ -472,25 +430,12 @@ The report carries the voter-obligation reminder in every outcome, `FAIL` includ
    > `+1`.*
 
 The `--post-to` comment is a proposal, posted only after the RM confirms it (Golden rule 2).
-🪶 ASF-specific: under `automated_release_signing: enabled`,
-when Step 9 is `PASS` with every artefact `identical` **and** `--trusted-hardware` was passed,
-the comment carries the attestation block `release-promote` Step 0 looks for:
-
-   > **Reproducibility validated on trusted hardware** — `<rc-tag>` at
-   > commit `<sha>`, `SOURCE_DATE_EPOCH <epoch>`; every staged artefact
-   > rebuilt on `@<committer>`'s own hardware and confirmed bit-by-bit
-   > identical (`repro-archive compare --require-identical`). Per
-   > [Infra § Automated release signing](https://infra.apache.org/release-signing.html#automated-release-signing).
-
-Without `--trusted-hardware`, or with any non-`identical` result, the
-comment carries no attestation and says why.
 
 ---
 
 ## Interactive verification checklist pane (Claude Code)
 
 Under Claude Code, the `verify-rc-pane` mod shows each step's live status from the commands above.
-Other harnesses see the plain command output.
 
 ---
 
@@ -523,5 +468,4 @@ the likely cause and the RM remediation of each outcome, loaded only for that ca
 
 ## References
 
-The process and per-skill specification, the adopter config files, the tools behind each step and the ASF policies they implement:
-[`references.md`](references.md).
+Specs, adopter config, tools and ASF policy this skill draws on: [`references.md`](references.md).

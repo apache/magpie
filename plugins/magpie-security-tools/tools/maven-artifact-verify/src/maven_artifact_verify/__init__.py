@@ -89,8 +89,6 @@ Output is a single JSON document on stdout, in the shape
 `release-verify-rc` Step 6b consumes.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json

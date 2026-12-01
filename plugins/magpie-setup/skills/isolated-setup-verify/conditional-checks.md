@@ -343,6 +343,11 @@ reading this file; read the section for a check whose condition holds.
       and so is one that runs it through `bash`/`sh` rather than
       directly (its `#!/bin/bash -p` shebang is what keeps `BASH_ENV`
       and exported functions out).
+      A `SessionEnd` gateway hook with no `"timeout"` (or one under 5
+      seconds) is ◐: Claude Code then gives every `SessionEnd` hook a
+      shared 1.5 s budget, which `stop` can use up on its own, so the
+      others are cancelled on exit; the remedy is the guide's drop-in,
+      which sets `"timeout": 10`.
       A missing `PreToolUse` hook (matcher `Bash`) running
       `container-gateway-hook.sh ensure` is ◐, not ✗: the gateway
       still starts with each session, but once it exits mid-session

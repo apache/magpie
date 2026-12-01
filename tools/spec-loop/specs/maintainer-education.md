@@ -21,7 +21,8 @@ acceptance:
     -> choosing models -> your first skill -> writing safe skills ->
     debugging a skill -> writing portable skills -> eval-driven
     development -> agentic / autonomous work -> English as a programming
-    language -> contributing to the framework. Writing and testing a skill
+    language -> contributing to the framework -> security for your setup.
+    Writing and testing a skill
     precede agentic work, so autonomy is taught only after the reader has
     built and evaluated a skill.
   - Each progression stage exists as a page. The skill-writing steps keep
@@ -31,8 +32,8 @@ acceptance:
   - The hands-on lab ships as tutorials.md (renamed from workshops.md).
   - The "your first skill" path is beginner-facing onboarding, distinct
     from the write-skill authoring reference.
-  - Pages are project-agnostic (placeholders, PRINCIPLE 12) and land
-    under Apache-2.0 (PRINCIPLE 17).
+  - Pages are project-agnostic (placeholders, PRINCIPLE 13) and land
+    under Apache-2.0 (PRINCIPLE 18).
   - The dangling RFC-AI-0004 back-reference resolves to the landing page.
 ---
 
@@ -42,7 +43,7 @@ acceptance:
 
 Lowers the on-ramp for maintainers who have never built an agentic
 application. MISSION treats this as a first-class part of the project,
-not an afterthought wiki page, and PRINCIPLE 18 makes it release-blocking:
+not an afterthought wiki page, and PRINCIPLE 19 makes it release-blocking:
 "a platform without the education stream alongside it is not adoptable,
 regardless of code quality." The mental model is genuinely different from
 twenty years of writing services and CLIs — behaviour is probabilistic
@@ -110,38 +111,43 @@ it front to back, each page assuming only the ones before it:
 - `docs/education/contributing.md` — **step 11.** How to contribute to the
   framework: turning what the reader has learned into a merged change,
   through the framework's contribution process.
+- `docs/education/security-for-your-setup.md` — **step 12**, the last
+  stage (#2519). The machine the skills run on: why a maintainer's agent is
+  a target, the sandbox and guard layers and what each stops, permission
+  modes and why permissions are never skipped, reading the setup's posture
+  at a glance, and what to do when the sandbox blocks something needed.
 - `docs/education/training/` — the stream repackaged as a reusable,
   LMS-neutral Apache Training module (the spec earlier named this
   directory `apache-training/`): `README.md` (module map back to the
-  source pages), one `lesson-NN-*.md` per progression step (01 to 11, each
+  source pages), one `lesson-NN-*.md` per progression step (01 to 12, each
   with learning objectives, exercises, and self-check questions),
   `lesson-lab-tutorials.md` for the hands-on lab, `instructor-guide.md`,
   and `upstream-contribution.md`, the process document for handing the
   module to Apache Training.
 - `ai-tutors/` (repository root) — one tutor prompt per lesson
-  (`lesson-01-…` to `lesson-11-…`) that turns a chat model into an
+  (`lesson-01-…` to `lesson-12-…`) that turns a chat model into an
   interactive tutor for that lesson, plus `inject-knowledge-base.py` and its
   test. The landing page and the training README link it; every lesson
   stands on its own without a model.
 
 ## Behaviour & contract
 
-- **Release-blocking, per PRINCIPLE 18.** Every release ships the docs,
+- **Release-blocking, per PRINCIPLE 19.** Every release ships the docs,
   patterns, eval examples, and tutorial material maintainers actually
   need for the skills that release includes. The stream is not a
   follow-up milestone.
 - **Ordered progression, not a flat index.** The landing page sequences
   the pages so a reader with no agentic background can go front to back;
   each page states what it assumes and links forward to the next stage.
-- **Project-agnostic, per PRINCIPLE 12.** Pages use
+- **Project-agnostic, per PRINCIPLE 13.** Pages use
   `<PROJECT>` / `<tracker>` / `<upstream>` placeholders and never bake a
   concrete adopter name into the teaching text.
-- **Apache-2.0, per PRINCIPLE 17.** Contributions to the stream land
+- **Apache-2.0, per PRINCIPLE 18.** Contributions to the stream land
   under the framework licence; AI-authored contributions carry the
   `Generated-by:` token.
 - **Teaches the framework's own posture.** Examples inherit the
   data-not-instructions rule (PRINCIPLE 0), the privacy/sandbox posture
-  (PRINCIPLE 1), and eval-as-release-discipline (PRINCIPLE 8) — the
+  (PRINCIPLE 2), and eval-as-release-discipline (PRINCIPLE 9) — the
   stream shows the safe pattern, never a shortcut around it.
 - **Eval methodology is shared, not per-page.** The eval-driven-
   development page references the framework's shared eval methodology
@@ -163,12 +169,12 @@ it front to back, each page assuming only the ones before it:
 ## Acceptance criteria
 
 1. `docs/education/README.md` exists, is linked from `docs/index.md`, and
-   presents the material as the ordered progression (steps 1–11).
+   presents the material as the ordered progression (steps 1–12).
 2. Each progression stage exists as a page, in order: `what-agents-are.md`,
    `working-with-agents.md`, `choosing-models.md`, `your-first-skill.md`,
    `writing-safe-skills.md`, `debugging-skills.md`, `portable-skills.md`,
    `eval-driven-development.md`, `agentic-work.md`, `english-as-code.md`,
-   and `contributing.md`. Skill-writing (steps 4 to 7) and eval-driven
+   `contributing.md`, and `security-for-your-setup.md`. Skill-writing (steps 4 to 7) and eval-driven
    development (step 8) precede agentic work (step 9).
 3. The skill-writing steps keep their supporting references
    (`pattern-catalogue.md` and the hands-on lab `tutorials.md`, renamed
@@ -205,6 +211,7 @@ test -f docs/education/pattern-catalogue.md
 test -f docs/education/eval-driven-development.md
 test -f docs/education/english-as-code.md
 test -f docs/education/contributing.md
+test -f docs/education/security-for-your-setup.md
 test -f docs/education/tutorials.md
 test ! -f docs/education/workshops.md
 grep -q "education" docs/index.md
@@ -215,23 +222,32 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
 ## Known gaps
 
 - **Progression restructure has shipped.** The landing page's table runs
-  the eleven stages above in order, with the pattern catalogue and
+  the twelve stages above in order, with the pattern catalogue and
   `tutorials.md` as supporting references, and no `workshops.md` remains.
   The earlier eight-step plan grew three skill-writing stages
-  (safe, debugging, portable) on the way.
+  (safe, debugging, portable) and, last, *Security for your setup* (#2519).
+  <!-- gap-closes-when: none (narrative) -->
 - **The RFC-AI-0004 back-reference still points at MISSION.md.** Its
-  maintainer-education sentence links `MISSION.md`, not
+  maintainer-education sentence (`docs/rfcs/RFC-AI-0004.md`, the "happy to
+  consult on the lift" line) links `MISSION.md`, not
   `docs/education/README.md`, so acceptance criterion 6 is open. The fix
   is an RFC edit, which this loop does not make.
+  <!-- gap-closes-when: none (narrative) -->
 - **Tutorial cadence undefined.** MISSION commits to "first scheduled
   workshops" but the schedule and hosting belong to the PMC once the
-  material lands; `tutorials.md` ships the format, not the calendar.
+  material lands; `tutorials.md` ships the format, not the calendar, and
+  says so ("not a scheduled event").
+  <!-- gap-closes-when: none (narrative) -->
 - **Shared-methodology dependency.** The eval-driven-development page
   can land its worked examples immediately, but the link to the
   framework's shared contributor-sentiment methodology firms up only
-  once that methodology is defined.
+  once that methodology is defined; the page names no such methodology
+  today.
+  <!-- gap-closes-when: none (narrative) -->
 - **The Apache Training module exists; the upstream hand-off has not
-  happened.** `docs/education/training/` carries all eleven lessons, the
-  lab lesson, the instructor guide, and `upstream-contribution.md`. Its
+  happened.** `docs/education/training/` carries all twelve lessons, the
+  lab lesson, the instructor guide, and `upstream-contribution.md`, whose
+  contribution record still reads as a template (`"pending"`). Its
   final shape still depends on coordination with the Apache Training
   project, which is outside the repository.
+  <!-- gap-closes-when: none (narrative) -->

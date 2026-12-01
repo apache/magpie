@@ -21,7 +21,7 @@ when_to_use: |
 capability: capability:stats
 surface_hash: sha256:5b9c9751b398f81b
 license: Apache-2.0
-measured_tokens: 3084
+measured_tokens: 3129
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -41,8 +41,7 @@ measured_tokens: 3084
 ## Pre-flight — is this project set up?
 
 Do this **first, before anything else in this skill**, and do it silently.
-One command answers it and carries its own rules; there is nothing else to
-read.
+One command answers it and carries its own rules.
 
 Run the checker with this skill's own frontmatter `name:` and
 `surface_hash:`, one `--requires` for each `requires_config:` entry, and the
@@ -51,9 +50,9 @@ it, e.g. Claude Code's "Base directory for this skill"; leave the variable
 out when you do not know it):
 
 ```bash
-PYTHONPATH="$(python3 -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
   MAGPIE_SKILL_DIR="<this skill's directory>" \
-  python3 -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
+  magpie-python -P -m setup_preflight --skill <name> --hash <surface_hash> [--requires <file>]...
 ```
 
 `MAGPIE_SKILL_DIR` tells the checker which Magpie version this session runs:
@@ -65,7 +64,8 @@ The path finds the checker `/magpie-setup:setup config` installed under your
 per-user `~/.cache/apache-magpie/preflight/`: this project's own copy in
 `projects/<key>/` when there is one installed for this very tree (its
 `root-id` matches), else the shared copy. Pre-flight imports
-the checker only from outside the opened project: `python3 -I` picks the
+the checker only from outside the opened project: `magpie-python` never runs
+the project's own Python, `-I` picks the
 directory with the standard library alone, `-P` keeps the working tree off
 the import path, and no directory inside the project is on it — not even its
 `.git/` or `.svn/`, which a checkout or a tarball can carry as plain files.
@@ -77,8 +77,11 @@ Never add one.
   `rules` carries that section's text. Follow it. The `facts` are the
   inputs; what to propose, and what may not be done, are in the rules
   rather than here. **Act on a finding only through its rules.**
-- **The command did not run at all** — no such module, a non-zero exit, no
-  `python3` 3.11 or later — → never read that as a pass, and do not re-derive the check
+- **`magpie-python` not found, or a `magpie-python:` message** → propose
+  `/magpie-setup:upgrade` for the install commands (in that skill, go on),
+  then carry on without the checker.
+- **The command did not run at all** — no such module, a non-zero exit — →
+  never read that as a pass, and do not re-derive the check
   by hand: it lives in code so that there is one version of it. If the
   project has **no** `.apache-magpie.lock`, `.apache-magpie-overrides/`,
   or personal layer (any of the directories below),
@@ -151,7 +154,7 @@ each entry came from:
 
 ## Prerequisites
 
-- Python 3.11+ on `PATH`. Nothing else — the script is
+- Python 3.14 via `uv`. Nothing else — the script is
   stdlib-only, as `skills/pyproject.toml` requires of every
   helper script in this tree, and declares that contract in
   [PEP 723](https://peps.python.org/pep-0723/) inline metadata.
@@ -166,7 +169,7 @@ Run the bundled script and present its output to the user
 verbatim:
 
 ```bash
-python3 .claude/skills/magpie-list-skills/scripts/list_skills.py
+magpie-python .claude/skills/magpie-list-skills/scripts/list_skills.py
 ```
 
 Run that command **literally**, as written — do not expand it to
@@ -181,8 +184,8 @@ For a layout that puts each description on its own indented line
 inspect a repository other than the enclosing one, pass `--root`:
 
 ```bash
-python3 .claude/skills/magpie-list-skills/scripts/list_skills.py --verbose
-python3 .claude/skills/magpie-list-skills/scripts/list_skills.py --root /path/to/repo
+magpie-python .claude/skills/magpie-list-skills/scripts/list_skills.py --verbose
+magpie-python .claude/skills/magpie-list-skills/scripts/list_skills.py --root /path/to/repo
 ```
 
 **Marketplace installs are the one exception.** They write nothing
