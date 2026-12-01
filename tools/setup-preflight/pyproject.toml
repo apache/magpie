@@ -57,3 +57,14 @@ testpaths = ["tests"]
 # via `uv run --directory <member> --project . python -m <tool>` — see
 # tools/dev/run-workspace-check.sh.
 dev = ["magpie-dev"]
+
+[tool.magpie.checks]
+# Repository files consumed by this member's tests (paths are repo-relative).
+reads = [
+  "docs/setup/secure-agent-setup.md",
+  "organizations/ASF/skill-sources.md",
+  "plugins/magpie-setup/skills/setup/config.md",
+  "plugins/magpie-setup/skills/upgrade/SKILL.md",
+  "plugins/magpie-setup/skills/upgrade/launcher.md",
+  "tools/dev/preflight-block.md",
+]

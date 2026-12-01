@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+     https://www.apache.org/licenses/LICENSE-2.0 -->
+
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 **Table of Contents**  *generated with [DocToc](https://github.com/thlorenz/doctoc)*
@@ -5,6 +8,7 @@
 - [`tools/dev/`](#toolsdev)
   - [The shared dev toolchain](#the-shared-dev-toolchain)
   - [The scripts](#the-scripts)
+  - [Declaring pytest inputs](#declaring-pytest-inputs)
   - [Prerequisites](#prerequisites)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -89,6 +93,29 @@ Each `check-doc-sync.py` check was added after the drift it catches had been
 found by hand. None of them break anything when wrong, which is precisely why
 they need a machine rather than a reviewer: they are numbers and index entries
 a human has to remember to update while thinking about something else.
+
+## Declaring pytest inputs
+
+Tests that read repository files declare those inputs in their workspace
+member's `pyproject.toml`:
+
+```toml
+[tool.magpie.checks]
+reads = ["tools/gmail/operations.md"]
+```
+
+Paths are relative to the repository root, including inputs inside the member.
+Use POSIX `/` separators and the paths Git tracks, rather than a symlink alias.
+For tests that scan a directory, patterns such as `docs/recipes/**/*.md` cover
+new and deleted files too (`*` matches within a path segment; `**` is recursive).
+Matching is case-sensitive on every platform and does not require a file to exist.
+
+Both CI and the local `workspace-pytest` hook select a consumer and its dependents
+when one of these inputs changes, before applying the default Markdown and
+plugin-manifest exclusions.
+Unrelated Markdown still skips members that do not declare it.
+Keep declarations alongside tests when adding or changing repository reads;
+the selector does not infer them from Python source.
 
 ## Prerequisites
 

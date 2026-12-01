@@ -21,7 +21,8 @@ A member gets pytest when it has a `[tool.pytest.ini_options]` section and does
 not opt out with `[tool.magpie.checks] skip = [..., "pytest"]` — the same rule
 as `tools/dev/run-workspace-check.sh`. On a pull request only the members with a
 changed file other than Markdown or a `.claude-plugin/` manifest (directly or
-through a symlinked source) are picked, together with every member that depends on one of them, unless
+through a symlinked source), or an input declared in `[tool.magpie.checks] reads`,
+are picked, together with every member that depends on one of them, unless
 a shared build input changed; on any other event every member is.
 
 Most of a pytest job is setup (checkout, uv, a workspace sync), so the picked
@@ -47,7 +48,7 @@ import os
 import re
 import sys
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 SOLO_MAX = 6
 MAX_BATCHES = 8
@@ -98,17 +99,47 @@ def find_linked_sources(root: Path, path: str) -> list[str]:
     return sorted(linked)
 
 
-def member_changed(path: str, changed: list[str], linked: list[str] | None = None) -> bool:
-    """Any file under the member or its linked sources, but Markdown and plugin manifests.
+def declared_reads(root: Path, path: str) -> list[str]:
+    """Explicit test inputs: repo-relative POSIX paths or glob patterns."""
+    with (root / path / "pyproject.toml").open("rb") as f:
+        tool = tomllib.load(f).get("tool", {})
+    reads = tool.get("magpie", {}).get("checks", {}).get("reads", [])
+    if not isinstance(reads, list) or any(
+        not isinstance(p, str)
+        or not p
+        or p.startswith("/")
+        or "\\" in p
+        or ":" in p
+        or any(part in {"", ".", ".."} for part in p.split("/"))
+        for p in reads
+    ):
+        raise ValueError(
+            f"{path}/pyproject.toml: tool.magpie.checks.reads must be a list of "
+            "repo-relative POSIX paths or glob patterns"
+        )
+    return reads
+
+
+def member_changed(
+    path: str,
+    changed: list[str],
+    linked: list[str] | None = None,
+    reads: list[str] | None = None,
+) -> bool:
+    """A declared input, or a file under the member other than Markdown/plugin manifests.
 
     Not only Python: tests also run shell scripts and read data files beside
     the code (`tools/agent-isolation` tests `agent-iso.sh`). A dev-version bump
     rewrites every `.claude-plugin/plugin.json`, which no member's tests read;
-    the `check-family-plugins` hook checks them.
+    the `check-family-plugins` hook checks them. Explicit reads override these
+    exclusions and can live outside the member. Match names, not files on disk,
+    so added and deleted inputs work too; use Git's case-sensitive POSIX paths.
     """
     prefixes = tuple(p + "/" for p in [path, *(linked or [])])
     return any(
-        c.startswith(prefixes) and not c.endswith(".md") and "/.claude-plugin/" not in c for c in changed
+        any(PurePosixPath(c).full_match(pattern, case_sensitive=True) for pattern in (reads or []))
+        or (c.startswith(prefixes) and not c.endswith(".md") and "/.claude-plugin/" not in c)
+        for c in changed
     )
 
 
@@ -157,7 +188,11 @@ def select(root: Path, changed: list[str] | None) -> list[str]:
     if changed is None or any(c in GLOBAL for c in changed):
         affected = set(paths)
     else:
-        affected = {p for p in paths if member_changed(p, changed, find_linked_sources(root, p))}
+        affected = {
+            p
+            for p in paths
+            if member_changed(p, changed, find_linked_sources(root, p), declared_reads(root, p))
+        }
         dependents = find_dependents(root, paths)
         pending = list(affected)
         while pending:

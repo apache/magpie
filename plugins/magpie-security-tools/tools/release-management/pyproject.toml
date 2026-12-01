@@ -46,5 +46,12 @@ minversion = "8.0"
 addopts = "-ra -q"
 testpaths = ["tests"]
 
+[tool.magpie.checks]
+# Repository files consumed by this member's tests (paths are repo-relative).
+reads = [
+  "plugins/magpie-release-management/skills/promote/blockers/trusted-hardware.md",
+  "plugins/magpie-release-management/skills/verify-rc/**/*.md",
+]
+
 [tool.uv]
 exclude-newer = "7 days"
