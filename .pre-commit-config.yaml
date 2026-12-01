@@ -375,14 +375,16 @@ repos:
   # that the flat skills/ tree mirrors back with single-hop symlinks. Catches a
   # new skill, a changed family, a stale symlink, or a malformed manifest.
   #
-  # Runs as `--fix`, so the hook *regenerates* rather than merely reporting: the
-  # manifests and catalogue entries are a pure function of the frontmatter and
-  # `pyproject.toml`'s version, so there is nothing for a contributor to decide
-  # when they drift, and a check-only hook just made them run the fixer by hand.
-  # Skill directories are source and are never generated — moving one is a
-  # decision `--fix` refuses to make. prek fails the run
-  # when a hook modifies files, so drift still stops the commit — it now arrives
-  # already corrected and staged-ready instead of as an instruction.
+  # Runs as `--fix --fail-on-change`, so the hook *regenerates* rather than merely
+  # reporting: the manifests and catalogue entries are a pure function of the
+  # frontmatter and `pyproject.toml`'s version, so there is nothing for a
+  # contributor to decide when they drift, and a check-only hook just made them
+  # run the fixer by hand. Skill directories are source and are never generated —
+  # moving one is a decision `--fix` refuses to make. `--fail-on-change` exits
+  # non-zero whenever drift was repaired, because prek only detects modifications
+  # to already-tracked files (`git diff`) and would otherwise pass silently when
+  # `--fix` creates a brand-new untracked file (such as a newly added skill
+  # script copied into `magpie-security-tools`).
   - repo: local
     hooks:
       - id: check-forbidden-terms-sync
@@ -403,7 +405,7 @@ repos:
       - id: check-family-plugins
         name: check-family-plugins (marketplace plugins vs frontmatter)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-family-plugins.py --fix
+        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-family-plugins.py --fix --fail-on-change
         files: ^(tools/(agent-guard/src/.*|vetted-ops/(src/.*|hooks/.*|pyproject\.toml|README\.md))|tools/(jira|local-tracker|security-management|skill-lock|pr-management|typed-decision|release-config|release-management|release-verify|reproducible-archive|contributor-metrics|permission-audit|privacy-llm/redactor|github-body-field|github-rollup|vcs|cve-tool|cve-tool-vulnogram/(generate-cve-json|oauth-api)|privacy-llm/checker|asf-security-dash|gmail/oauth-draft|maildir|maven-artifact-verify|skill-evals)/(src/.*|hooks/.*|pyproject\.toml|README\.md)|tools/forwarder-relay/README\.md|tools/gmail/asf-relay\.md|tools/scan-format/README\.md|tools/agent-isolation/agents/magpie-gatherer\.md|organizations/[^/]+/organization\.md|tools/security-tracker-stats-dashboard/[^/]+|tools/security-tracker-stats-dashboard/src/.*|tools/dev/check-family-plugins\.py|\.pre-commit-config\.yaml|skills/.*/SKILL\.md|plugins/.*|\.claude-plugin/(marketplace|plugin)\.json|\.codex-plugin/plugin\.json|\.agents/plugins/marketplace\.json|(plugin|marketplace)\.json|apm\.yml|pyproject\.toml)$
         pass_filenames: false
   # Claude Code mods — `claude plugin validate --strict` and `claude plugin

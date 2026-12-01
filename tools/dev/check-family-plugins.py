@@ -1888,15 +1888,30 @@ def fix(fam: dict[str, set[str]]) -> int:
     return 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fix", action="store_true", help="regenerate plugins from frontmatter")
+    ap.add_argument(
+        "--fail-on-change",
+        action="store_true",
+        help="with --fix, exit 1 when drift was found (catches newly created untracked files under prek)",
+    )
     ap.add_argument("files", nargs="*", help="(ignored; present for pre-commit)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     fam = families_from_frontmatter()
     if args.fix:
-        return fix(fam)
+        before = check(fam) if args.fail_on_change else []
+        rc = fix(fam)
+        if rc != 0:
+            return rc
+        if args.fail_on_change and before:
+            print("Family plugins were out of sync and have been regenerated:", file=sys.stderr)
+            for e in before:
+                print(f"  - {e}", file=sys.stderr)
+            print("\nRe-stage any new or updated files and commit again.", file=sys.stderr)
+            return 1
+        return 0
 
     errors = check(fam)
     if errors:

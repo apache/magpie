@@ -78,9 +78,20 @@ def split_message(text: str) -> tuple[str, str]:
     return headline.strip(), body.lstrip("\n")
 
 
+def status_porcelain(root: Path) -> str:
+    """
+    Run `git status` with `--untracked-files=all` so untracked directories expand to files.
+
+    Git's default (`--untracked-files=normal`) collapses a brand-new untracked
+    directory into a single `?? path/to/dir/` record, which cannot be read as
+    file bytes for `createCommitOnBranch`.
+    """
+    return _run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd=root)
+
+
 def collect_changes(root: Path, porcelain: str) -> tuple[list[str], list[str]]:
     """
-    Split `git status --porcelain=v1 -z` output into changed and deleted paths.
+    Split `git status --porcelain=v1 -z --untracked-files=all` output into changed and deleted paths.
 
     Renames are reported by git as a rename record carrying both paths; they
     are decomposed into a deletion of the old path and an addition of the new
@@ -110,6 +121,12 @@ def collect_changes(root: Path, porcelain: str) -> tuple[list[str], list[str]]:
             deleted.append(path)
         else:
             changed.append(path)
+    for path in changed:
+        if path.endswith("/") or (root / path).is_dir():
+            raise CommitError(
+                f"cannot commit directory path {path!r} "
+                "(expected individual files from `git status --untracked-files=all`)"
+            )
     return sorted(set(changed)), sorted(set(deleted))
 
 
@@ -177,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
 
     root = Path(_run(["git", "rev-parse", "--show-toplevel"]).strip())
     headline, body = split_message(args.message_file.read_text(encoding="utf-8"))
-    changed, deleted = collect_changes(root, _run(["git", "status", "--porcelain=v1", "-z"], cwd=root))
+    changed, deleted = collect_changes(root, status_porcelain(root))
     if not changed and not deleted:
         print("gh-signed-commit: working tree is clean; nothing to commit")
         return 0
