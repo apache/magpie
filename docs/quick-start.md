@@ -58,7 +58,7 @@ people — and you do not have to choose before installing.
 
 **Preparing the repository for agentic contributions** is a third, separate
 step, and it is the maintainers' too. The
-[`prepare-for-agents`](../skills/prepare-for-agents/SKILL.md) skill walks
+[`prepare-for-agents`](../plugins/magpie-utilities/skills/prepare-for-agents/SKILL.md) skill walks
 through it: a root `AGENTS.md` with every agent's instruction file pointing at
 it, the project's own skills, the harness settings and hooks, and the
 contributor docs (AI-contribution policy, PR disclosure, commit attribution).

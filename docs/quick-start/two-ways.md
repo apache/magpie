@@ -48,7 +48,7 @@ agent's instruction file says the same thing, whether the project's own skills
 fit their budgets, and whether the contributor docs say how AI-assisted work is
 disclosed and reviewed.
 That is a separate step, and the
-[`prepare-for-agents`](../../skills/prepare-for-agents/SKILL.md) skill walks a
+[`prepare-for-agents`](../../plugins/magpie-utilities/skills/prepare-for-agents/SKILL.md) skill walks a
 maintainer through it.
 
 | | **Preparing for agentic contributions** |
