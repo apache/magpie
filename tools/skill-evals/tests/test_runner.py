@@ -553,6 +553,40 @@ def test_load_step_config_refuses_a_git_symlink_stub_escaping_the_repo(tmp_path:
     assert "secret content" not in str(excinfo.value)
 
 
+def test_load_step_config_refuses_a_missing_absolute_skill_md(tmp_path: Path):
+    """An absolute `skill_md` that does not exist reaches `resolve_contained`
+    and is refused there, like any other path outside the repository."""
+    repo = _make_repo(tmp_path)
+    fixtures_dir = _make_fixtures_dir(
+        repo / "step-dir",
+        step_config={"skill_md": str(tmp_path.parent / "no-such" / "SKILL.md"), "step_heading": "## Step"},
+    )
+    with pytest.raises(ValueError, match="resolves outside"):
+        load_step_config(fixtures_dir)
+
+
+def test_follow_symlink_stubs_reads_nothing_outside_the_repo(tmp_path: Path, monkeypatch):
+    """A stub whose target steps above the repository stops the walk before
+    any file outside it is opened, even one shaped like another stub."""
+    (tmp_path / "repo").mkdir()
+    repo = _make_repo(tmp_path / "repo")
+    (tmp_path / "outside").write_text("repo/plugins")
+    (repo / "skills").mkdir()
+    (repo / "skills" / "my-skill").write_text("../../outside")
+
+    read: list[Path] = []
+    real_target = runner_mod._symlink_stub_target
+
+    def spy(stub: Path) -> str | None:
+        read.append(stub)
+        return real_target(stub)
+
+    monkeypatch.setattr(runner_mod, "_symlink_stub_target", spy)
+    result = runner_mod.follow_symlink_stubs(repo / "skills" / "my-skill" / "SKILL.md", repo)
+    assert not result.resolve().is_relative_to(repo.resolve())
+    assert read == [repo / "skills" / "my-skill"]
+
+
 def test_load_case_tags_missing_meta_returns_empty_set(tmp_path: Path):
     fixtures_dir = tmp_path / "fixtures"
     fixtures_dir.mkdir()

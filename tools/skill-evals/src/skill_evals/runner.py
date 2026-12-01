@@ -271,17 +271,21 @@ def follow_symlink_stubs(path: Path, root: Path) -> Path:
     ``path`` is missing, walk it from ``root`` and, where a regular file sits
     in place of a directory, continue from the target it names.
 
-    Returns ``path`` unchanged when it exists or when no stub explains the
-    miss. The result still goes through :func:`resolve_contained`, so a stub
-    cannot point a read outside the repository.
+    Returns ``path`` unchanged when it exists, when it is not under ``root``,
+    or when no stub explains the miss. A walk that steps outside ``root``
+    stops there and returns the outside path, so no file outside ``root`` is
+    read on the way and :func:`resolve_contained` refuses the result.
     """
-    if path.exists():
+    if path.exists() or not path.is_relative_to(root):
         return path
+    root_resolved = root.resolve()
     parts = list(path.relative_to(root).parts)
     current = root
     hops = 0
     while parts:
         candidate = current / parts.pop(0)
+        if not candidate.resolve().is_relative_to(root_resolved):
+            return candidate.joinpath(*parts)
         if parts and candidate.is_file() and not candidate.is_symlink():
             target = _symlink_stub_target(candidate)
             hops += 1
