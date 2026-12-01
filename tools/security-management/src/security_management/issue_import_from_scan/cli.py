@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from security_management.cli import emit, read_json, read_object, refuse
-from security_management.issue_import_from_scan import archive, oss_scanner, scan
+from security_management.issue_import_from_scan import archive, claude_security, oss_scanner, scan
 
 FAMILY = "issue-import-from-scan"
 
@@ -52,6 +52,17 @@ def add_parsers(sub: Any) -> None:
     e.add_argument(
         "--attachments-dir", help="save the .eml's attachments here (byte-exact; never decrypted or opened)"
     )
+
+    c = commands.add_parser(
+        "parse-claude-security",
+        help="Step A: read a Claude Security report directory into a scan folder",
+    )
+    c.add_argument(
+        "--source",
+        required=True,
+        help="the report directory (CLAUDE-SECURITY-RESULTS.jsonl + CLAUDE-SECURITY-REVISION-*.json)",
+    )
+    c.add_argument("--out-dir", required=True, help="the scan folder to write (index.json + evidence/)")
 
     o = commands.add_parser(
         "open-archive",
@@ -129,6 +140,11 @@ def dispatch(args: argparse.Namespace) -> int:
                 Path(args.source), Path(args.attachments_dir)
             )
         emit(summary)
+    elif command == "parse-claude-security":
+        source = Path(args.source)
+        if claude_security.detect(source) is None:
+            return refuse(f"{source} is not a Claude Security report directory")
+        emit(claude_security.materialise(claude_security.parse(source), source, Path(args.out_dir)))
     elif command == "open-archive":
         try:
             emit(

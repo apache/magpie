@@ -68,6 +68,7 @@ things the contract below maps to:
 |---|---|---|---|
 | `asvs` (reference) | a dir holding both files below | `issues.md` (`## Issue: FINDING-NNN - <title>` blocks) | `consolidated.md` (`#### FINDING-NNN: <title>` sections with an attribute table + Description + Remediation) |
 | `anthropic-oss-scanner` | a dir holding an `index.json` whose `format` is `anthropic-oss-scanner`, materialised from the disclosure **email** (see [Email-delivered scans](#email-delivered-scans)) | `index.json` (`findings[]`, `not_security[]`, completeness `checks`) | `evidence/<ANT-id>.md` (the finding's verbatim block); `<severity>/<id>/REPORT.md` in the opened archive (`open-archive`, then `--archive-dir`) |
+| `claude-security` | a Claude Security plugin report directory: `CLAUDE-SECURITY-RESULTS.jsonl` beside one `CLAUDE-SECURITY-REVISION-<sha>.json` stamp; `parse-claude-security` materialises it as a dir holding an `index.json` whose `format` is `claude-security` | `index.json` (`findings[]`, completeness `checks` against the stamp's totals; the scanned commit, branch and verification status from the stamp) | `evidence/<id>.md`, written from the record's description, impact, exploit scenario, preconditions, recommendation and code excerpt |
 
 ### Email-delivered scans
 

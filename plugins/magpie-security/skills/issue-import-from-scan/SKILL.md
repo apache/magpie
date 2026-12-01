@@ -19,7 +19,7 @@ argument-hint: "[scan-source ...]  (one or more GitHub issues and/or report fold
 capability: capability:intake
 surface_hash: sha256:977aacb3bf57c160
 license: Apache-2.0
-measured_tokens: 6135
+measured_tokens: 6169
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -192,6 +192,7 @@ issues, report folders and **scanner disclosure emails** (e.g. *"import #23, #24
 
 **Email sources** (a scanner that mails the whole scan, e.g. the Anthropic OSS Scanner) are first materialised into a scan folder:
 [`email-scan.md` → Materialising the mail](email-scan.md#materialising-the-mail).
+A **Claude Security report directory** is materialised the same way, with `<sm> parse-claude-security` ([sources](backends/sources.md)).
 
 **Multiple sources in one run.** Resolve every source to a concrete set
 of **scan folders** (each a directory the scan-format adapter recognises
