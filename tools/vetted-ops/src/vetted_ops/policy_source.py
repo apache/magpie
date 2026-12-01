@@ -41,6 +41,7 @@ does — it never runs the dispatcher, the project, or anything a policy names.
 from __future__ import annotations
 
 import errno
+import hashlib
 import os
 import re
 import stat
@@ -133,6 +134,99 @@ def read_regular_file(path: Path) -> bytes | None:
 def approved_dir(home: Path) -> Path:
     """The directory of approved policies for the write entry points."""
     return home / APPROVED_RELATIVE_DIR
+
+
+#: A plain slug: the copy name lands in a command the user runs, so it can never
+#: climb out of the approved directory or name a hidden file.
+_COPY_SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+#: Hex digits of the checkout-path digest in an approved copy's name: 64 bits, so
+#: no agent-chosen path can be searched out that lands on another checkout's name.
+COPY_DIGEST_LEN = 16
+#: The longest checkout-name stem that leaves room for `-<digest>` in a slug.
+_COPY_STEM_MAX = 64 - 1 - COPY_DIGEST_LEN
+
+
+def _registered_worktree(base: Path, main: Path) -> bool:
+    """Whether git registered ``base`` as a linked worktree of ``main``.
+
+    ``base/.git`` names ``main/.git/worktrees/<name>``, and that directory's
+    ``gitdir`` file names ``base/.git`` back. The first file is the agent's to
+    write; the second sits in the main checkout's git directory, which the secure
+    sandbox keeps read-only, so a directory cannot claim a checkout it is not a
+    worktree of.
+    """
+    dotgit = base / ".git"
+    try:
+        # A regular file, not a link: a link to a registered worktree's `.git`
+        # would otherwise match git's pointer back to that worktree.
+        if not stat.S_ISREG(os.lstat(dotgit).st_mode):
+            return False
+        first = dotgit.read_text(encoding="utf-8").splitlines()[0].strip()
+    except OSError, UnicodeDecodeError, IndexError:
+        return False
+    if not first.startswith("gitdir:"):
+        return False
+    gitdir = Path(os.path.realpath(base / first.removeprefix("gitdir:").strip()))
+    if gitdir.parent != Path(os.path.realpath(main / ".git" / "worktrees")):
+        return False
+    try:
+        back = read_regular_file(gitdir / "gitdir")
+    except TamperedPath, OSError:
+        return False
+    if back is None:
+        return False
+    registered = back.decode("utf-8", errors="replace").strip()
+    # The directory resolved, its `.git` not: the registration must name this very file.
+    return bool(registered) and os.path.realpath(gitdir / registered) == os.path.join(
+        os.path.realpath(base), ".git"
+    )
+
+
+def checkout_root(base: Path, *, main_worktree: Callable[[Path], Path | None]) -> Path:
+    """The checkout an approval belongs to: ``base``'s main checkout, resolved.
+
+    The main checkout is authoritative: a linked worktree resolves to it and
+    acts only while its policy is byte for byte the one approved there, and only
+    the main checkout's own policy is ever approved (`vetted-op-approve`), so a
+    branch that changes the policy cannot replace the approval the main checkout
+    and its other worktrees rely on. A worktree of a bare repository has no main
+    checkout and stands on its own, and so does a directory whose `.git` claims a
+    main checkout that did not register it (`_registered_worktree`).
+    ``main_worktree`` is passed in because each package owns its copy (`layers`
+    in vetted-ops, `agent-guard`'s own).
+    """
+    main = main_worktree(base)
+    if main is not None and not _registered_worktree(base, main):
+        main = None
+    return Path(os.path.realpath(main or base))
+
+
+def approved_copy_name(checkout: Path) -> str:
+    """The approved copy's file name for ``checkout`` (a `checkout_root`).
+
+    The checkout's basename, lowercased, then `-` and the first hex digits of the
+    SHA-256 of its resolved path (`magpie-3fa9c1d2e07b4a61.toml`): one name per checkout,
+    whatever its policy or manifest declares. The basename is agent-chosen text,
+    so only a plain slug is kept, else `policy`.
+    """
+    digest = hashlib.sha256(str(checkout).encode("utf-8", "surrogateescape")).hexdigest()
+    stem = checkout.name.strip().lower().removesuffix(".git")[:_COPY_STEM_MAX]
+    if not _COPY_SLUG.fullmatch(stem):
+        stem = "policy"
+    return f"{stem}-{digest[:COPY_DIGEST_LEN]}.toml"
+
+
+def is_approved(data: bytes, approved: Path, checkout: Path) -> bool:
+    """Whether ``data`` is byte for byte ``checkout``'s own copy in ``approved``.
+
+    Only the checkout's own copy counts: a copy approved for another checkout, or
+    left under any other name (an earlier policy, a moved checkout), approves
+    nothing here, so a superseded policy cannot come back by restoring its bytes.
+    """
+    try:
+        return read_regular_file(approved / approved_copy_name(checkout)) == data
+    except TamperedPath, OSError:
+        return False
 
 
 def parse_toml(data: bytes, named: str) -> dict[str, object]:

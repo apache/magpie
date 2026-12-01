@@ -31,11 +31,15 @@ is refused, a missing file is `None`. On POSIX this file changes nothing.
 
 from __future__ import annotations
 
+import errno
+import functools
 import os
+import re
 import shutil
 import stat
 import subprocess
-from collections.abc import Callable
+import tempfile
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -113,3 +117,59 @@ def launcher_env(tmp_path: Path) -> Callable[[dict[str, str]], dict[str, str]]:
         return {**env, "PATH": f"{bin_dir}{os.pathsep}{path}", "UV_PYTHON_INSTALL_DIR": python_dir}
 
     return add
+
+
+#: The policy locations the secure setup denies to every sandboxed write, as in
+#: vetted-ops' own conftest: tests that build a policy there cannot run inside
+#: that sandbox, so they skip there; CI runs them outside it.
+_POLICY_PATH = re.compile(
+    r"/(?:\.apache-magpie-overrides|\.apache-magpie-local|\.git(?:/[^/]+)*/apache-magpie|\.svn/apache-magpie)"
+    r"/tools/vetted-ops(?:/|$)"
+)
+
+
+@functools.cache
+def _policy_paths_writable() -> bool:
+    """Whether this process may create a policy directory at all (False inside the secure sandbox)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            os.makedirs(Path(tmp) / policy_source.DEFAULT_RELATIVE_PATH.parent)
+        except PermissionError:
+            return False
+    return True
+
+
+def _denied_policy_path(exc: BaseException) -> str | None:
+    for err in (exc, exc.__cause__, exc.__context__):
+        if isinstance(err, OSError) and err.errno in (errno.EPERM, errno.EACCES):
+            for name in (err.filename, err.filename2):
+                if name and _POLICY_PATH.search(os.fspath(name)):
+                    return os.fspath(name)
+    return None
+
+
+def _skip_if_denied(exc: OSError) -> None:
+    path = _denied_policy_path(exc)
+    if path is None or _policy_paths_writable():
+        return
+    pytest.skip(f"the sandbox denies writes to vetted-ops policy paths ({path}); CI runs this test")
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_setup(item: pytest.Item) -> Iterator[None]:
+    """The same skip for a fixture that builds the policy before the test runs."""
+    try:
+        return (yield)
+    except OSError as exc:
+        _skip_if_denied(exc)
+        raise
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
+    """Skip, rather than fail, a test the secure sandbox stops from writing a policy."""
+    try:
+        return (yield)
+    except OSError as exc:
+        _skip_if_denied(exc)
+        raise

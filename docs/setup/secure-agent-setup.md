@@ -1029,6 +1029,9 @@ Approve a policy yourself, in your own terminal, after reviewing it, and again a
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
+Or, easier, from the checkout: `uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve` shows the policy (or its diff since the last approval), asks, and writes the copy.
+`<project>` names the checkout, with a digest of its path, and only that checkout's copy approves; worktrees reuse the main checkout's approval while their policy matches it, and only the main checkout's policy is approved ([the naming rule](../../tools/vetted-ops/README.md#configuration)).
+
 The home directory comes from the password database, not `$HOME`, so `HOME=… vetted-op …` cannot move it.
 Both also stay in `ask`, so every write still prompts, and `sandbox-lint` fails an exclusion without its `ask`.
 
