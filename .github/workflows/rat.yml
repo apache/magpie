@@ -71,7 +71,7 @@ jobs:
           # pinned in RAT_SHA512, independent of the download host.
           base="https://archive.apache.org/dist/creadur/apache-rat-${RAT_VERSION}"
           tarball="apache-rat-${RAT_VERSION}-bin.tar.gz"
-          curl --fail --silent --show-error --location --retry 3 -o "${RUNNER_TEMP}/${tarball}" "${base}/${tarball}"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --retry-delay 2 -o "${RUNNER_TEMP}/${tarball}" "${base}/${tarball}"
           echo "${RAT_SHA512}  ${RUNNER_TEMP}/${tarball}" | sha512sum --check --strict -
           tar xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}"
       - name: Run Apache RAT licence check
