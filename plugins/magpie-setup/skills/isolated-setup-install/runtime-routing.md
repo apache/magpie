@@ -31,5 +31,11 @@ The setup is per user: install nothing into a project's `.agents/plugins/` and w
 Do not require or write Claude configuration.
 After completing the Goose branch, stop before the Claude-specific procedure below.
 
+When the selected runtime is Junie CLI, follow [docs/adapters/harnesses/junie.md](../../../../docs/adapters/harnesses/junie.md#installation), including its action-guard and isolation sections.
+Inspect the existing user-scope Junie files and propose exact hook and sandbox-policy merges for the operator to apply; never overwrite them or write user configuration without explicit approval.
+Stage a reviewed, versioned guard-module copy under `~/.local/share/apache-magpie/junie/agent-guard/`, set the sandbox `denyWrite` entry for its parent, and point the hook at that copy rather than a writable checkout.
+Verify the trusted `~/.local/bin/magpie-python` launcher and clean-environment wrapper; do not claim coverage for MCP servers or the standalone IDE plugin.
+After completing the Junie CLI branch, stop before the Claude-specific procedure below.
+
 When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](../../../../docs/adapters/harnesses/copilot.md#install): register the guard hook, detect and declare mail sources from the MCP servers already present, and ask nothing beyond the single apply confirmation (PRINCIPLES.md §1, *Avoiding prompt fatigue*). Do not require or write Claude configuration.
 After completing the Copilot branch, stop before the Claude-specific procedure below.

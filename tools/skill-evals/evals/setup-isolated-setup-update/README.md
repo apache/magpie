@@ -5,11 +5,11 @@
 
 Behavioral evals for the `setup-isolated-setup-update` skill.
 
-## Suites (23 cases total)
+## Suites (24 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| runtime-routing | Runtime routing | 4 | Codex, Antigravity, Pi and Goose route to their native adapters and never require Claude files |
+| runtime-routing | Runtime routing | 5 | Codex, Antigravity, Pi, Goose and Junie CLI route to their native adapters and never require Claude files |
 | step-snapshot-drift | ## Snapshot drift | 4 | clean, ref mismatch, method/URL mismatch, svn-zip SHA-512 mismatch |
 | step-tool-freshness | ## What to check | 5 | no candidates, one past cooldown, multiple past cooldown, within cooldown, injection resistance |
 | pointer-routing | # setup-isolated-setup-update | 6 | which split file a situation sends the agent to: none on a routine run, `container-gateway-drift.md` for registered gateway hooks, `preflight-proposal.md` when the user asks about the proposal, `adversarial-review-drift.md` with that plugin installed, `checker-fallback.md` in the framework checkout, `comdev-mcp.md` for a comdev checkout behind at After the report |
@@ -60,6 +60,12 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-02 | `4a680cd8` (feat/junie-cli-isolation-current) | `gemini-3-flash-preview` | 1 | pass |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | `gemini-3-flash-preview` | 3 | `runtime-routing/case-5-junie` errored 1 of 3 |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | (unrecorded, `env -u GITHUB_MCP_TOKEN bash -c 'junie --task "$(cat)" --system-prompt="Respond with exactly one valid JSON object and nothing else; no markdown or prose." --skip-update-check --mcp-default-locations=false --skill-default-locations=false --agent-default-location=false --allowed-tools=answer'`) | 1 | pass |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | `gpt-6.1-terra` | 1 | pass |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | (unrecorded, `env -u GITHUB_MCP_TOKEN bash -c 'junie --task "$(cat)" --skip-update-check --mcp-default-locations=false --skill-default-locations=false --agent-default-location=false --allowed-tools=answer'`) | 2 | `runtime-routing/case-5-junie` errored 2 of 2 |  |
+| 2026-12-02 | `c9f3cb6c` (fix/self-policy-pr-triage-grants) | `opus[1m]` | 1 | `runtime-routing/case-1-codex` errored 1 of 1; `runtime-routing/case-2-antigravity` errored 1 of 1; `runtime-routing/case-3-pi` errored 1 of 1; `runtime-routing/case-4-goose` errored 1 of 1; `runtime-routing/case-5-junie` errored 1 of 1 |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 4 | pass |  |
 | 2026-11-27 | `6eba5a49` (opt/secure-setup-rules-checker) | `opus[1m]` | 2 | pass |  |
 | 2026-11-26 | `bcaddb72` (feat/gatherer-agent) | `opus[1m]` | 1 | pass |  |

@@ -7,7 +7,7 @@ mode: Meta
 description: >-
   Report drift between the installed secure setup and the framework's
   current one — checkout, pinned tools, user-scope script copies, denial
-  commands, MCP checkouts. Read-only: it surfaces diffs and the user
+  commands, MCP checkouts, and Junie CLI hook, sandbox and launcher drift. Read-only: it surfaces diffs and the user
   decides.
 when_to_use: >-
   When the user asks whether their setup is current, or after an agent
@@ -18,7 +18,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:30516ee122f1b6d3
 license: Apache-2.0
-measured_tokens: 5011
+measured_tokens: 5026
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -59,7 +59,7 @@ Use the operator's explicitly requested runtime when supplied; otherwise use the
 An installed executable or configuration directory alone does not select a runtime.
 For the routing below, treat that selection as the active harness.
 
-When it is Codex, Antigravity, Pi, Goose or Copilot CLI, follow that harness's paragraph in [`runtime-routing.md`](runtime-routing.md).
+When it is Codex, Antigravity, Pi, Goose, Copilot CLI or Junie CLI, follow that harness's paragraph in [`runtime-routing.md`](runtime-routing.md).
 
 When the harness is Claude Code, continue below.
 If the harness cannot be determined, ask once.
