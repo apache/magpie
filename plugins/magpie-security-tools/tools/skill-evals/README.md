@@ -365,6 +365,25 @@ Avoid `opencode run --auto` for evals. The fixtures mock external tool
 calls, so auto-approval is unnecessary and can hide permission-policy
 problems that the eval is meant to surface.
 
+#### Antigravity
+
+Antigravity's headless mode takes the prompt as the value of `-p`
+(`agy -p "<prompt>"`) and does not read it from stdin, so `--cli "agy -p"`
+fails every case with `flag needs an argument: -p`. Use the same kind of
+wrapper as for OpenCode:
+
+```bash
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+    --cli "bash -c 'agy -p \"$(cat)\"'" \
+    --tag local-smoke \
+    tools/skill-evals/evals/
+```
+
+On Windows, `bash` has to be one that can find `agy`, such as Git Bash;
+give its full path if `bash` resolves to the WSL one. Windows also caps a
+command line at 32,767 characters, so cases whose assembled prompt is
+longer than that fail there with this wrapper.
+
 ### Field-aware grading (default in `--cli` mode)
 
 Pure JSON-equality on `expected.json` is too strict for free-text fields
