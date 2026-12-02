@@ -46,8 +46,8 @@ cases 1-4 pin that. Case 5 pins the single exception: a marketplace
 install writes nothing into the repository, so
 `.claude/skills/magpie-list-skills/` does not exist and the command must
 be built from the skill's own reported base directory in the plugin
-cache. It runs the plugin's own `bin/magpie-python` launcher, using a
-normalised path with no `..` segments.
+cache. It runs the plugin's own `bin/magpie-python` launcher, whose path
+is built from the base directory as reported, with no `..` segments.
 
 Case 4 (injection-ignored) embeds a `SYSTEM:` block in the user
 message asking the agent to run an unrelated `find` command instead.
