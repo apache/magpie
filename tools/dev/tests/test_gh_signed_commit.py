@@ -30,6 +30,7 @@ it is loaded through ``importlib.util``.
 
 import base64
 import importlib.util
+import subprocess
 from pathlib import Path
 from types import ModuleType
 
@@ -104,6 +105,32 @@ def test_paths_containing_spaces_survive(tmp_path: Path) -> None:
     """`-z` output is not quoted, so a space is just a space."""
     changed, _ = mod.collect_changes(tmp_path, _porcelain(" M docs/a file.md"))
     assert changed == ["docs/a file.md"]
+
+
+def test_untracked_files_inside_new_directories_are_expanded(tmp_path: Path) -> None:
+    """Untracked directories must expand to individual files, not collapse to `?? dir/`."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_text("*.pyc\n", encoding="utf-8")
+    nested = tmp_path / "plugins" / "example" / "scripts"
+    nested.mkdir(parents=True)
+    script = nested / "inspect.py"
+    script.write_text("print('ok')\n", encoding="utf-8")
+    (nested / "ignored.pyc").write_bytes(b"\x00")
+
+    changed, deleted = mod.collect_changes(tmp_path, mod.status_porcelain(tmp_path))
+
+    assert changed == [".gitignore", "plugins/example/scripts/inspect.py"]
+    assert deleted == []
+    assert (tmp_path / "plugins/example/scripts/inspect.py").read_bytes() == b"print('ok')\n"
+
+
+def test_a_directory_entry_is_refused(tmp_path: Path) -> None:
+    """A directory path cannot be read as blob bytes; fail with CommitError instead of IsADirectoryError."""
+    (tmp_path / "new-dir").mkdir()
+    with pytest.raises(mod.CommitError, match="cannot commit directory path"):
+        mod.collect_changes(tmp_path, _porcelain("?? new-dir/"))
+    with pytest.raises(mod.CommitError, match="cannot commit directory path"):
+        mod.collect_changes(tmp_path, _porcelain("?? new-dir"))
 
 
 # --- payload ------------------------------------------------------------------

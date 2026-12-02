@@ -15,6 +15,7 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+import dataclasses
 import json
 import tomllib
 import urllib.error
@@ -26,7 +27,7 @@ from typing import Any, NoReturn
 
 import pytest
 
-from vetted_ops import cli, config, cve_tool, ops, procedures
+from vetted_ops import cli, config, cve_tool, ops, procedures, wiki
 
 CONFIG_TOML = """
 workspace = '{workspace}'
@@ -46,9 +47,18 @@ close_reasons = ["completed", "not planned"]
 ecosystems = ["PyPI", "Maven", "npm"]
 board_project_id = "PVT_proj"
 board_status_field_id = "PVTSSF_field"
+board_area_field_id = "PVTSSF_area"
+board_product_field_id = "PVTSSF_product"
 
 [values.board_columns]
 "Assessed" = "opt_assessed"
+
+[values.board_areas]
+"Sandbox" = "opt_sandbox"
+"Skills" = "opt_skills"
+
+[values.board_products]
+"Apache Foo" = "opt_foo"
 
 [callers]
 "security-issue-sync" = ["issue-view", "issue-add-label", "issue-comment", "issue-close", "cve-check-published"]
@@ -115,6 +125,8 @@ def test_every_op_declares_validators_for_all_its_params() -> None:
         "field",
         "date",
         "cursor",
+        "board_field",
+        "name",
     }
     for op in ops.OPS.values():
         for param in op.params:
@@ -150,6 +162,9 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
         "state": "open",
         "reason": "completed",
         "column": "Assessed",
+        "area": "Sandbox",
+        "product": "Apache Foo",
+        "board_field": "area",
         "body": "unused",
         "vuln_id": "OSV-2020-111",
         "package_name": "pytest",
@@ -160,6 +175,7 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
         "ecosystem": "PyPI",
         "action": "Sync",
         "field": "CVE tool link",
+        "name": "scan-2026-11",
     }
     body = policy.workspace / "body.md"
     body.write_text("x")
@@ -181,6 +197,10 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
             assert isinstance(result.get("url"), str), op.name
         elif op.backend == "procedure":
             assert isinstance(result, procedures.Plan), op.name
+            assert result.tracker == "acme/tracker", op.name
+        elif op.backend == "wiki":
+            # Report pages on the tracker's wiki, through the wiki-only runner.
+            assert isinstance(result, wiki.WikiPlan), op.name
             assert result.tracker == "acme/tracker", op.name
         elif op.backend == "cve-tool":
             # The shipped Vulnogram client, run with a fixed argv (cve_tool.py).
@@ -849,6 +869,9 @@ def test_no_read_operation_sends_fields_without_an_explicit_get(policy: config.C
         "state": "open",
         "reason": "completed",
         "column": "Assessed",
+        "area": "Sandbox",
+        "product": "Apache Foo",
+        "board_field": "area",
         "query": "pr-liveness",
         "body": "unused",
     }
@@ -977,6 +1000,119 @@ def test_board_archive_item_targets_the_configured_project(policy: config.Config
     assert "item=PVTI_kwDOabc" in argv
     assert "project=PVT_proj" in argv
     assert "archiveProjectV2Item" in argv[-1]
+
+
+_LANE_KEYS = {"board_area_field_id", "board_areas", "board_product_field_id", "board_products"}
+
+
+def _without_areas(policy: config.Config) -> config.Config:
+    """The fixture policy with the Area and Product fields left out: today's default board."""
+    values = {k: v for k, v in policy.values.items() if k not in _LANE_KEYS}
+    return dataclasses.replace(policy, values=values)
+
+
+def test_board_set_product_sets_the_configured_product_option(policy: config.Config) -> None:
+    op = ops.resolve("board-set-product")
+    assert op.writes
+    params, _ = cli._validate_params(op, ["PVTI_kwDOabc", "Apache Foo"], policy)
+    argv = cli.build_argv(op, params, policy)
+    assert isinstance(argv, list)
+    assert "field=PVTSSF_product" in argv and "option=opt_foo" in argv
+    assert "project=PVT_proj" in argv and "updateProjectV2ItemFieldValue" in argv[-1]
+    with pytest.raises(ops.UnlistedValue):
+        cli._validate_params(op, ["PVTI_kwDOabc", "Apache Bar"], policy)
+    with pytest.raises(config.ConfigError, match="board_products"):
+        cli._validate_params(op, ["PVTI_kwDOabc", "Apache Foo"], _without_areas(policy))
+
+
+@pytest.mark.parametrize(
+    ("field", "field_id"),
+    [("status", "PVTSSF_field"), ("area", "PVTSSF_area"), ("product", "PVTSSF_product")],
+)
+def test_board_clear_field_clears_a_configured_field(
+    policy: config.Config, field: str, field_id: str
+) -> None:
+    op = ops.resolve("board-clear-field")
+    assert op.writes
+    params, _ = cli._validate_params(op, ["PVTI_kwDOabc", field], policy)
+    argv = cli.build_argv(op, params, policy)
+    assert isinstance(argv, list)
+    assert argv[:3] == ["gh", "api", "graphql"]
+    assert f"field={field_id}" in argv and "project=PVT_proj" in argv and "item=PVTI_kwDOabc" in argv
+    assert "clearProjectV2ItemFieldValue" in argv[-1]
+
+
+@pytest.mark.parametrize("field", ["Title", "labels", "PVTSSF_area", "milestone", "STATUS"])
+def test_board_clear_field_refuses_any_other_field(policy: config.Config, field: str) -> None:
+    """Only the three board fields the catalogue names, never a field id or another field."""
+    with pytest.raises(ops.ParamError, match="board field"):
+        cli._validate_params(ops.resolve("board-clear-field"), ["PVTI_kwDOabc", field], policy)
+
+
+def test_board_clear_field_refuses_a_field_the_policy_does_not_configure(policy: config.Config) -> None:
+    op = ops.resolve("board-clear-field")
+    params, _ = cli._validate_params(op, ["PVTI_kwDOabc", "product"], policy)
+    with pytest.raises(ops.ParamError, match="Product field"):
+        op.build(_without_areas(policy).as_mapping(), **params)
+
+
+def test_board_set_area_sets_the_configured_area_option(policy: config.Config) -> None:
+    """The Area write takes an area name, never an option or field id, and maps it through the policy."""
+    cfg = policy
+    op = ops.resolve("board-set-area")
+    assert op.writes
+    params, _ = cli._validate_params(op, ["PVTI_kwDOabc", "Sandbox"], cfg)
+    argv = cli.build_argv(op, params, cfg)
+    assert isinstance(argv, list)
+    assert argv[:3] == ["gh", "api", "graphql"]
+    assert "project=PVT_proj" in argv
+    assert "item=PVTI_kwDOabc" in argv
+    assert "field=PVTSSF_area" in argv
+    assert "option=opt_sandbox" in argv
+    assert "updateProjectV2ItemFieldValue" in argv[-1]
+
+
+def test_board_set_area_refuses_an_unlisted_area(policy: config.Config) -> None:
+    op = ops.resolve("board-set-area")
+    with pytest.raises(ops.UnlistedValue):
+        cli._validate_params(op, ["PVTI_kwDOabc", "Elsewhere"], policy)
+
+
+def test_board_set_area_refuses_without_area_swimlanes(policy: config.Config) -> None:
+    """Area swimlanes are opt-in: a policy without them refuses by name."""
+    op = ops.resolve("board-set-area")
+    with pytest.raises(config.ConfigError, match="board_areas"):
+        cli._validate_params(op, ["PVTI_kwDOabc", "Sandbox"], _without_areas(policy))
+    no_field = dict(policy.as_mapping())
+    no_field.pop("board_area_field_id")
+    with pytest.raises(ops.ParamError, match="Area field"):
+        op.build(no_field, item_id="PVTI_kwDOabc", area="Sandbox")
+
+
+def test_board_reads_report_the_area_only_when_configured(policy: config.Config) -> None:
+    """Without area swimlanes the board reads keep today's shape; with them they add `area`."""
+    for name, args in (("board-item", {"number": "12"}), ("board-items", {})):
+        op = ops.resolve(name)
+        plain = op.build(_without_areas(policy).as_mapping(), **args)
+        assert isinstance(plain, list)
+        assert "area:" not in plain[plain.index("--jq") + 1]
+        assert "product:" not in plain[plain.index("--jq") + 1]
+        assert "fieldValues(" not in next(a for a in plain if a.startswith("query="))
+        with_area = op.build(policy.as_mapping(), **args)
+        assert isinstance(with_area, list)
+        jq = with_area[with_area.index("--jq") + 1]
+        assert 'select(.field.id == "PVTSSF_area")' in jq and "area:" in jq
+        assert 'select(.field.id == "PVTSSF_product")' in jq and "product:" in jq
+        query = next(a for a in with_area if a.startswith("query="))
+        assert "fieldValues(first:30)" in query and "mutation" not in query
+
+
+def test_label_list_reads_each_label_with_its_colour(policy: config.Config) -> None:
+    """Triage checks a proposed area or product label by its colour, so the read carries it."""
+    argv = ops.resolve("label-list").build(policy.as_mapping())
+    assert isinstance(argv, list)
+    assert argv[:5] == ["gh", "label", "list", "--repo", "acme/tracker"]
+    assert argv[argv.index("--json") + 1] == "name,color"
 
 
 def test_milestone_close_is_by_number_and_hits_the_tracker(policy: config.Config) -> None:
@@ -1254,6 +1390,9 @@ def test_tracker_and_upstream_operations_never_cross(policy: config.Config) -> N
         "state": "open",
         "reason": "completed",
         "column": "Assessed",
+        "area": "Sandbox",
+        "product": "Apache Foo",
+        "board_field": "area",
         "body": "unused",
     }
     body = policy.workspace / "split.md"
@@ -1352,6 +1491,7 @@ def test_no_operation_interpolates_a_traversing_ref(policy: config.Config) -> No
         "query": "path traversal",
         "attachment": "cve.json",
         "body": "unused",
+        "board_field": "area",
     }
     body = policy.workspace / "ref.md"
     body.write_text("x")
@@ -1808,6 +1948,7 @@ def test_every_tracker_operation_refuses_rather_than_retargeting(
             "labels": '["needs triage"]',
             "query": "path traversal",
             "attachment": "cve.json",
+            "board_field": "area",
         }
         out = {}
         for name in op.params:
@@ -2139,7 +2280,7 @@ def test_policy_from_reads_through_an_approved_site_policy(
     tmp_path: Path, approved: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     site, policy = _site_policy(tmp_path, monkeypatch, approved)
-    (approved / "site.toml").write_bytes(policy.read_bytes())
+    (approved / config.approved_copy_name(site)).write_bytes(policy.read_bytes())
     argv = ["--caller", "security-issue-sync", "--policy-from", str(site), "--dry-run"]
     rc = cli.main([*argv, "repo-file", "content/security/json/a.json", "main"], read_only=True)
     assert rc == cli.EXIT_OK

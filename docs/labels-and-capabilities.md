@@ -69,7 +69,7 @@ enforced as `ALLOWED_FAMILIES` by
 summarised in [`README.md` → Skill families](../README.md#skill-families).
 Two of them (`setup`, `utilities`) are the always-on families wired on
 every install; the other eight are opt-in (see
-[`skills/setup/SKILL.md`](../skills/setup/SKILL.md) Golden rule 8).
+[`skills/setup/SKILL.md`](../plugins/magpie-setup/skills/setup/SKILL.md) Golden rule 8).
 
 | Label | Type | Covers |
 |---|---|---|
@@ -143,6 +143,7 @@ framework substrate:
 | `contract:cve-authority` | contract | CVE allocation / record management / publication. |
 | `contract:report-relay` | contract | Inbound security-report relay detection. |
 | `contract:scan-format` | contract | Security-scanner report parsing. |
+| `contract:report-store` | contract | Publishing summary reports by visibility class (local file, private wiki, secret gist). |
 | `contract:project-metadata` | contract | Governance rosters / people / releases. |
 | `contract:release-staging` | contract | Release-staging repository reads (ASF Nexus at `repository.apache.org`). Read-only — never closes, drops, or promotes. |
 | `contract:security-cross-ref` | contract | Vulnerability database / cross-reference alias lookup (OSV.dev / NVD). |
@@ -367,6 +368,7 @@ or a contract-free mix of substrates (e.g. `tools/spec-inventory` is
 | [`tools/people`](../tools/people/) | `contract:people` | Adapter contract for accounts on a forge or tracker: profile lookup, repository collaborators, team membership (one confirmed write). Pure interface spec; GitHub implements every verb, Jira profile lookup only |
 | [`tools/ponymail`](../tools/ponymail/) | `contract:mail-archive` + `contract:mail-source` | PonyMail public mail-archive substrate (ASF `lists.apache.org`); implements the `tools/mail-archive/` contract for archive reads and the `tools/mail-source/` contract for inbound list-traffic ingestion |
 | [`tools/scan-format`](../tools/scan-format/) | `contract:scan-format` | Adapter contract for security-scanner report formats (ASVS reference; `anthropic-oss-scanner` for scans delivered as one email); reads a scan's finding index + per-finding evidence for the `security-issue-import-from-scan` pipeline. |
+| [`tools/report-store`](../tools/report-store/) | `contract:report-store` | Contract for publishing summary reports by visibility class (`private`, `shareable-secret`, `local`): `local` (default), `github-wiki` through `tools/vetted-ops`, `gist`; a report built from a private source goes only to a `private` store. |
 | [`tools/permission-audit`](../tools/permission-audit/) | `substrate:sandbox` | Audit + atomically edit Claude Code `permissions.allow[]` entries; backs `/magpie-setup:setup verify --apply-permission-audit` (check 8d) |
 | [`tools/adversarial-review`](../tools/adversarial-review/) | `substrate:review` | Runs other models' CLIs (Codex, Copilot, Antigravity, Pi, Grok, Goose, Claude) read-only over a change before its PR is created, and merges their findings into one advisory JSON report |
 | [`tools/vetted-ops`](../tools/vetted-ops/) | `substrate:sandbox` | Fixed, policy-scoped forge operations — a closed catalogue whose parameters can never become commands or flags, so one `allow` entry replaces the wildcard Layer 3 `ask` rules |
@@ -530,7 +532,7 @@ capability: capability:NAME
 ```
 
 The value is a string, or a YAML list for multi-capability skills.
-The [`write-skill`](../skills/write-skill/SKILL.md) skill
+The [`write-skill`](../plugins/magpie-utilities/skills/write-skill/SKILL.md) skill
 prompts for this on every new-skill scaffold.
 
 ### A new doc under `docs/`

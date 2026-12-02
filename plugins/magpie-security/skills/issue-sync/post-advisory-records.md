@@ -92,7 +92,8 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   and run the planner (no `--apply`) with `--recheck --from-saved <path>=<saved file>` (or `--site-absent <path>` for a 404) and the record regenerated now.
   A GitHub site without a site policy is read with `gh api repos/<site repo>/contents/<path>?ref=<base> --jq .content` (the `.content` it prints is what `--from-saved` takes).
   A direct-mode site with a working copy the session can read (a Subversion site among them) is rechecked there instead:
-  bring it up to date with the `update` command and run the planner with `--recheck --working-copy <copy>`. `--recheck` compares contents, not presence: a JSON file must equal the rendered record,
+  bring it up to date with the `update` command and run the planner with `--recheck --working-copy <copy>`. `--recheck` compares contents, not presence: a JSON file must equal the rendered record in the content the tracker owns
+  (a file stored as cve.org publishes it matches; what cve.org adds, such as the ADP container and the publication dates, is ignored),
   and a page entry must match the entry rendered from it, or the planner reports `unverified`, since a hand-kept page entry cannot be replaced safely.
   Pass `site_recheck: unchanged` for `unchanged`, `differs` for a proposed change, `unverified` for `unverified`, and `failed` when the read fails.
   `recheck_unverified` is a blocker: the team compares the entry by hand and records the result with the closing comment below; it is never reported as matching.

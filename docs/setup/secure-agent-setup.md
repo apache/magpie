@@ -126,6 +126,7 @@ spots are — lives in the companion document
 [`secure-agent-internals.md`](secure-agent-internals.md). It is
 optional reading for adopters; required reading for anyone
 modifying the setup or debugging an unexpected denial.
+How the setup compares with other ways to isolate an agent, what it does not cover, and how to combine it with a sandbox around the whole agent is in [`agent-isolation-approaches.md`](agent-isolation-approaches.md).
 
 The framework's tracker repo and `<security-list>` thread content are
 **pre-disclosure CVE material**. A default agent session with
@@ -185,7 +186,7 @@ select. The end state and verification commands are documented in the
    of the secure-agent setup.
 5. When you want to be on the framework's latest: on the
    marketplace install, run `/plugin marketplace update
-   apache-magpie` then `/plugin update <plugin>@apache-magpie`; on
+   apache-magpie`, which updates the installed plugins too; on
    the pinned-snapshot fallback, run `/magpie-setup update` instead
    — pulls your local magpie checkout to origin/main with
    --ff-only, refuses to touch a dirty working tree, surfaces what
@@ -202,12 +203,12 @@ select. The end state and verification commands are documented in the
 ```
 
 The skills are at
-[`.claude/skills/magpie-setup/verify.md`](../../skills/setup/verify.md),
-[`.claude/skills/setup-isolated-setup-install/`](../../skills/setup-isolated-setup-install/SKILL.md),
-[`.claude/skills/setup-isolated-setup-verify/`](../../skills/setup-isolated-setup-verify/SKILL.md),
-[`.claude/skills/magpie-setup/update.md`](../../skills/setup/update.md),
-[`.claude/skills/setup-isolated-setup-update/`](../../skills/setup-isolated-setup-update/SKILL.md),
-[`.claude/skills/setup-shared-config-sync/`](../../skills/setup-shared-config-sync/SKILL.md).
+[`.claude/skills/magpie-setup/verify.md`](../../plugins/magpie-setup/skills/setup/verify.md),
+[`.claude/skills/setup-isolated-setup-install/`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md),
+[`.claude/skills/setup-isolated-setup-verify/`](../../plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md),
+[`.claude/skills/magpie-setup/update.md`](../../plugins/magpie-setup/skills/setup/update.md),
+[`.claude/skills/setup-isolated-setup-update/`](../../plugins/magpie-setup/skills/isolated-setup-update/SKILL.md),
+[`.claude/skills/setup-shared-config-sync/`](../../plugins/magpie-setup/skills/shared-config-sync/SKILL.md).
 Each skill references back into the canonical sections of this
 document rather than duplicating them, so anything the skill walks
 you through has a longer-form section here you can read for
@@ -1028,6 +1029,9 @@ Approve a policy yourself, in your own terminal, after reviewing it, and again a
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
+Or, easier, from the checkout: `uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve` shows the policy (or its diff since the last approval), asks, and writes the copy.
+`<project>` names the checkout, with a digest of its path, and only that checkout's copy approves; worktrees reuse the main checkout's approval while their policy matches it, and only the main checkout's policy is approved ([the naming rule](../../tools/vetted-ops/README.md#configuration)).
+
 The home directory comes from the password database, not `$HOME`, so `HOME=… vetted-op …` cannot move it.
 Both also stay in `ask`, so every write still prompts, and `sandbox-lint` fails an exclusion without its `ask`.
 
@@ -1325,7 +1329,7 @@ auditable:
 **4. No vector via commits.**
 `<repo>/.claude/settings.local.json` is gitignored — the adopt
 flow adds the line to `.gitignore`, and
-[`/magpie-setup:setup verify`](../../skills/setup/verify.md)
+[`/magpie-setup:setup verify`](../../plugins/magpie-setup/skills/setup/verify.md)
 Check 4 surfaces ✗ if it is missing. The helper itself runs
 `git check-ignore` against the target file before writing and
 *refuses* to write when the file is not ignored (defense in depth
@@ -1361,7 +1365,7 @@ configure it, but it can verify and document it.
 The framework ships
 [`tools/agent-isolation/sandbox-add-project-root.sh`](../../tools/agent-isolation/sandbox-add-project-root.sh)
 to perform this addition idempotently. Installed during
-[`setup-isolated-setup-install`](../../skills/setup-isolated-setup-install/SKILL.md)
+[`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md)
 into `~/.claude/scripts/sandbox-add-project-root.sh` (the
 *script file* lives user-scope so a single install covers every
 adopter project on the host; what it *writes* is project-local).
@@ -1431,17 +1435,17 @@ The helper is invoked from four points in the framework's lifecycle:
 
 The verification surface:
 
-- [`setup-isolated-setup-verify`](../../skills/setup-isolated-setup-verify/SKILL.md)
+- [`setup-isolated-setup-verify`](../../plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md)
   Check 8 — live sandboxed read+write probe of the project root,
   plus the static cross-check that the abs path is in the current
   worktree's `.claude/settings.local.json`.
-- [`/magpie-setup:setup verify`](../../skills/setup/verify.md)
+- [`/magpie-setup:setup verify`](../../plugins/magpie-setup/skills/setup/verify.md)
   Check 8b — static cross-check that the current worktree's
   abs path is in its own `.claude/settings.local.json`.
 
 ### Per-project vs whole-user scope
 
-[`setup-isolated-setup-install`](../../skills/setup-isolated-setup-install/SKILL.md)
+[`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md)
 offers two scopes for the project-root sandbox-allowlist setup.
 The operator picks one during install; both are reversible.
 
@@ -1485,7 +1489,7 @@ footprint.
 The install skill surfaces this trade-off loudly before setting
 `core.hooksPath` and requires explicit operator acknowledgement.
 See
-[`setup-isolated-setup-install` Step P.0a](../../skills/setup-isolated-setup-install/step-p-sandbox-allowlists.md#step-p0a--loud-disclosure-before-setting-whole-user-scope).
+[`setup-isolated-setup-install` Step P.0a](../../plugins/magpie-setup/skills/isolated-setup-install/step-p-sandbox-allowlists.md#step-p0a--loud-disclosure-before-setting-whole-user-scope).
 
 #### When to pick which scope
 
@@ -2104,6 +2108,35 @@ and tracked by the pre-commit sync check).
   (`upstream_repo` in `project.md`) or operating within an upstream working tree
   are scrubbed. Commands targeting unrelated third-party or adopter documentation
   repositories pass unchecked.
+- **Simple commands only**: The tracker exemption and the unrelated-repository pass apply
+  only to a *simple* `gh` command, one the hook reads exactly as `gh` will; every other
+  command is scanned (a scan blocks only when a forbidden term is present). Simple means:
+  the group and verb are known and only `-R` / `--repo` came before the verb (`gh -R x pr
+  create`, `gh pr -R x create`); at most one repository flag; no `--`; none of
+  `` $ ` { } * ? [ `` where the shell can still act on it (outside quotes, or `$` / a backtick
+  inside double quotes; `$'...'` and `$"..."` count); every other flag has the same arity in
+  every `gh` command (an ambiguous short flag such as `-a`, `-r`, `-l`, `-d`, an unknown
+  flag, `--hostname`, or grouped short flags make it not simple); no positional holding `/`
+  together with a repository flag, and without one only a single exact
+  `https://github.com/<owner>/<repo>/(pull|issues)/<n>` URL (another host, a trailing path,
+  `owner/repo#7` or `owner/repo` disqualify); no `GH_HOST`,
+  `GH_CONFIG_DIR`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `HOME` or
+  `XDG_CONFIG_HOME` set for the command, none of them but `HOME` inherited by the session
+  (an inherited `XDG_CONFIG_HOME` included, deliberately), and no earlier segment of the
+  line that may have changed the environment (anything but a short list of read-only
+  commands: `export`, `declare`, `set`, `read`, `printf -v`, `alias`, `unset`, a function
+  definition, an assignment, `eval`, `source`, a conditional `cd`, ...). A flag's value is
+  never read as a repository flag (`--body "-Rx/y"` is text). The exemption for a command
+  run in the tracker checkout without a repository flag, and the pass for one run in an
+  unrelated checkout, need a simple command too (`gh api` keeps its own rules).
+  A `pr`, `issue`, `release`, `gist` or `repo` command whose verb is hidden behind another
+  flag, or whose verb writes but has no parser of its own (`gh issue develop`, `gh gist
+  create`, `gh release edit`, ...), is scanned whole: every word, every file a file flag
+  names in any spelling (`-F x`, `-Fx`, `--body-file=x`, `--notes-file=x`; unreadable fails
+  closed), and every word that names a readable file. Only `view`, `list`, `status` and
+  `diff` are left alone. `gh release create` scans its tag and asset names, after any
+  repository flag. An unquoted brace expansion (`{a,b}`, `{1..3}`) in a `gh` command is
+  dynamic input and fails closed.
 - **Framework names on the framework repository**: On a command provably aimed at
   `apache/magpie` itself (an explicit `--repo apache/magpie`, or a checkout whose remote
   is the upstream and whose directory is trusted; never anything in the message), the
@@ -2182,9 +2215,15 @@ The review findings mod introduces the framework's first use of `$.fs.write` in 
 ## Duplicate candidate picker mod (Claude Code plugin / hook)
 
 For Claude Code harnesses using the `magpie-issue` plugin, the duplicate candidate interactive pane mod ([`plugins/magpie-issue/hooks/duplicate-picker.ts`](../../plugins/magpie-issue/hooks/duplicate-picker.ts)) provides an interactive terminal overview of candidate duplicates during issue triage and deduplication.
-The pane has no input until part 2 of #2075 wires the candidates file, and this part's capability surface is session state and UI rendering only.
-Part 2 will add the `$.fs` IPC surface, which this section will then document.
+Communication between the skill and the mod uses two-way filesystem IPC via gitignored session files.
+The capability surface is strictly scoped to reactive session state, UI pane rendering, reading candidate files (`$.fs.read`), and staging curated decision files (`$.fs.write`).
 
+- **Filesystem IPC and permission boundaries**: The mod reads candidate payloads from `.magpie-issue-candidates-<target>.json` and writes staged decisions to `.magpie-issue-decision-<target>.json`.
+  The `Write` and `Bash` hooks call `next(e)` and only hydrate from `.magpie-issue-candidates-<target>.json` in the session working directory; other paths or traversal attempts are ignored (not blocked).
+  Both file patterns are excluded by `.gitignore` in this framework repository; in an adopting tracker repository without matching ignore entries, session files remain untracked-but-committable working tree files cleaned up at the end of the deduplication workflow (Step 4 or Step 3 on cancel).
+  To prevent symlink traversal outside the intended directory, both candidate reads (`hydrateCandidatesFromFile`) and decision writes (`safeWriteDecisionFile`) pre-check the target path via `$.fs.stat` (`classifyWriteTarget`) and refuse symbolic links and non-regular files.
+  Fresh hydration invalidates any prior decision file on disk, and decision writes are serialized per target issue so the file on disk matches the pane.
+  The decision file embeds `source_candidates_sha256` matching the candidates payload digest; Step 2 (Decision file resolution) validates this hash against the active candidates payload before loading and bypasses any stale, mismatched, or invalidated decision file left by prior or interrupted runs.
 - **Threat model and untrusted content boundaries**: Inbound candidate issue titles, excerpts, and author handles are untrusted external data.
   The mod strictly sanitizes text, stripping ANSI escapes, control codes, zero-width characters, and Unicode bidirectional overrides while preserving legitimate syntax like `Map<String, Foo>`.
   It renders inert text components within the UI pane, never evaluates issue content as instructions, and never executes unverified scripts.
@@ -2192,6 +2231,7 @@ Part 2 will add the `$.fs` IPC surface, which this section will then document.
   Adhering to the framework requirement that every agent-authored proposal requires human sign-off, an untouched state remains in `reviewing` status and never drops or closes candidate issues.
   Candidates are only marked for closure upon deliberate maintainer action via interactive buttons ("Keep Target" or "Set as Kept").
   Dismissed candidates provide a `Restore` button to undo accidental dismissals, and pressing a kept selection a second time clears the selection back to unselected.
+  Pane interactions only stage a local decision file; they never trigger autonomous GitHub API calls or issue closures without explicit maintainer sign-off in the skill workflow.
 
 ## Multi-agent review comparison pane mod (Claude Code plugin / hook)
 
@@ -2243,7 +2283,7 @@ the user) does not have to remember the catalog exists.
 ### Why install it
 
 The catalog (PR #291) and the diagnostic skill
-[`setup-isolated-setup-doctor`](../../skills/setup-isolated-setup-doctor/SKILL.md)
+[`setup-isolated-setup-doctor`](../../plugins/magpie-setup/skills/isolated-setup-doctor/SKILL.md)
 (PR #292) cover the same ground but require explicit
 recall — *"my SSH push failed; let me check the catalog"* or
 *"let me run the doctor"*. The hint hook closes the loop by
@@ -2407,7 +2447,10 @@ another when several are open across worktrees and repos:
   stripped, so `cpython.gh-156021` reads `cpython/gh-156021`), Claude
   Code's own `.claude/worktrees/<name>`, or a plain `git worktree add`;
 - **the git branch**, with a dirty marker and ahead/behind against the
-  upstream — read from local refs only, no network;
+  upstream — read from local refs only, no network (changes inside
+  submodules are not counted); `?` in place of the
+  dirty marker means the check was skipped because the repository's
+  config sets a command;
 - **the PR**, number and title, from one cached `gh pr view` per
   branch;
 - **the model**.

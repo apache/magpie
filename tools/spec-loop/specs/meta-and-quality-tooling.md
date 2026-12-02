@@ -257,6 +257,8 @@ trustworthy as it grows.
     from `.apache-magpie-overrides/commit-attribution.toml` and the personal layer
     as `docs/setup/commit-attribution.md` describes (default `generated-by`)
     and answers `attribution.text` with the sanitised trailer, falling back to `Generated-by:` on error.
+    That hook is registered unless the plugin's `attribution_hook` option is false,
+    which `setup-upgrade` sets where Claude Code's built-in `sec-default` mod answers the event first.
     Its `tool.call` hook on Bash denies a `git commit` carrying a `Co-Authored-By:` trailer
     unless the convention is `co-authored-by` (or `MAGPIE_ALLOW_COAUTHOR=1` / `MAGPIE_GUARD_OFF=1`),
     with the agent-guard `commit-trailer` message, and fails open on its own errors.
@@ -584,8 +586,9 @@ trustworthy as it grows.
   `prek run workspace-pytest --from-ref origin/main --to-ref HEAD`
   (`AGENTS.md` § Local setup).
   The required `tests-ok` job runs `if: always()` and fails unless member
-  discovery succeeded and the matrix either succeeded or was skipped on an
-  explicitly empty `[]` selection (#1807).
+  discovery succeeded, the matrix either succeeded or was skipped on an
+  explicitly empty `[]` selection (#1807), and every copied plugin tool
+  started once from a temporary copy outside the checkout (#2170).
   CodeQL, not a required check, picks its analyses per pull request: `python`
   only when a `.py` file changed, `actions` only when something under
   `.github/` did, both when the workflow itself changed or on a push to
@@ -705,8 +708,8 @@ trustworthy as it grows.
     vendors or an empty entry (#1575).
 15. A pull request's `tests` run picks only the workspace members its
     changes affect, and the required `tests-ok` gate fails when member
-    discovery fails or the matrix is skipped without an empty selection
-    (#1717, #1807).
+    discovery fails, the matrix is skipped without an empty selection,
+    or a packaged tool cannot start (#1717, #1807, #2170).
 16. `pre-release-sweep` changes nothing before its PR plan is approved,
     lands one concern per PR, and closes no issue on a commit message
     alone or without the maintainer's confirmation; its classification of

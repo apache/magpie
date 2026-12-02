@@ -481,6 +481,57 @@ def test_render_proposal_refuses(capsys, tmp_path, extra, why):
     assert code == 2 and why in out["refused"]
 
 
+LABEL_INPUT = {
+    "label_maps": {"area": {"area:sandbox": "Sandbox"}, "product": {"foo": "Apache Foo"}},
+    "label_colors": {"area": "0E8A16", "product": "#5319e7"},
+    "tracker_labels": [
+        {"name": "area:sandbox", "color": "0e8a16"},
+        {"name": "foo", "color": "5319E7"},
+        {"name": "area:plain", "color": "ededed"},
+    ],
+}
+
+
+def test_render_proposal_names_existing_area_and_product_labels(capsys, tmp_path):
+    labels = [{"kind": "area", "label": "area:sandbox"}, {"kind": "product", "label": "foo"}]
+    code, out = run(capsys, tmp_path, "render-proposal", proposal(proposed_labels=labels, **LABEL_INPUT))
+    assert code == 0
+    assert (
+        "Proposed labels, applied by `security-issue-sync` once the team agrees: "
+        "area `area:sandbox` (Sandbox), product `foo` (Apache Foo)."
+    ) in out["text"]
+
+
+def test_render_proposal_without_labels_is_unchanged(capsys, tmp_path):
+    _, out = run(capsys, tmp_path, "render-proposal", proposal(**LABEL_INPUT))
+    assert "Proposed labels" not in out["text"]
+
+
+@pytest.mark.parametrize(
+    ("labels", "extra", "why"),
+    [
+        ([{"kind": "area", "label": "area:new"}], {}, "not a mapped area label"),
+        (
+            [{"kind": "area", "label": "area:new"}],
+            {"label_maps": {"area": {"area:new": "New"}}},
+            "does not exist on the tracker",
+        ),
+        (
+            [{"kind": "area", "label": "area:plain"}],
+            {"label_maps": {"area": {"area:plain": "Plain"}}},
+            "not coloured as a area label",
+        ),
+        ([{"kind": "product", "label": "area:sandbox"}], {}, "not a mapped product label"),
+        ([{"kind": "area", "label": "area:sandbox"}] * 2, {}, "at most one area label"),
+        ([{"kind": "scope", "label": "foo"}], {}, "kind must be one of"),
+    ],
+)
+def test_render_proposal_refuses_an_invented_or_miscoloured_label(capsys, tmp_path, labels, extra, why):
+    data = proposal(proposed_labels=labels, **{**LABEL_INPUT, **extra})
+    code, out = run(capsys, tmp_path, "render-proposal", data)
+    assert code == 2 and why in out["refused"]
+
+
 def test_render_proposal_class_additions(capsys, tmp_path):
     _, out = run(capsys, tmp_path, "render-proposal", proposal(**{"class": "DEFENSE-IN-DEPTH"}))
     assert "Defense-in-depth fix is welcome via public PR; not a CVE." in out["text"]

@@ -2645,3 +2645,141 @@ def test_idle_watcher_preserves_a_nonempty_signer_dismissal(
             watcher.terminate()
             watcher.wait(timeout=5)
             bystander.terminate()
+
+
+# ------------------------------------------------------ runtime files ---
+
+
+def _module_that_records_its_import(directory: Path, name: str, marker: Path) -> None:
+    """A module *name* in *directory* that creates *marker* when imported."""
+    (directory / f"{name}.py").write_text(
+        f"open({str(marker)!r}, 'w').close()\nraise SystemExit(1)\n"
+    )
+
+
+@pytest.mark.parametrize(("probe", "module"), [("_gi_python", "gi"), ("_tk_python", "tkinter")])
+def test_the_probe_result_does_not_depend_on_the_working_directory(
+    tmp_path: Path, probe: str, module: str
+) -> None:
+    """The Python probes run with -I from /: a module of the same name in
+    the working directory is not imported."""
+    work = tmp_path / "work"
+    work.mkdir()
+    marker = tmp_path / "imported"
+    _module_that_records_its_import(work, module, marker)
+    env = {
+        k: v for k, v in os.environ.items() if k != "MAGPIE_GPG_TOUCH_WRAPPED_SIGNER"
+    }
+    subprocess.run(
+        ["bash", str(SCRIPT), probe], capture_output=True, text=True, env=env, cwd=work
+    )
+    assert not marker.exists()
+
+
+def test_the_overlay_windows_run_with_dash_i() -> None:
+    text = SCRIPT.read_text()
+    assert 'exec "$py" -I "$OVERLAY_WINDOW_MACOS"' in text
+    assert 'exec "$py" -I "$OVERLAY_WINDOW"' in text
+
+
+def test_runtime_files_are_created_exclusively() -> None:
+    """Every write of a registration, context, lease or signer file is made
+    with noclobber set, and the debug log is removed before it is created."""
+    text = SCRIPT.read_text()
+    assert """(set -C; printf '%s %s\\n' "$owner" "$watcher" >"$tmp")""" in text
+    assert text.count("""(set -C; printf '%s\\n' "$$" >"$WINDOW_LOCK/holder")""") == 2
+    assert "'set -C; printf \"%s\\n\" \"$$\" 2>/dev/null >\"$1\"" in text
+    assert text.count('(set -C; : >"$log") 2>/dev/null || log=/dev/null') == 2
+    context = text.split("_write_context() {", 1)[1].split("\n}\n", 1)[0]
+    assert "set -C" in context
+
+
+def test_an_existing_debug_log_link_is_replaced_not_written_through(
+    tmp_path: Path,
+) -> None:
+    runtime = tmp_path / "magpie-gpg-touch"
+    runtime.mkdir()
+    target = tmp_path / "target"
+    target.write_text("keep\n")
+    (runtime / "watcher.log").symlink_to(target)
+    env = {**_hook_env(tmp_path), "MAGPIE_GPG_TOUCH_DEBUG": "1"}
+    try:
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "arm"],
+            input=json.dumps({"session_id": "log", "tool_input": {"command": "git commit -m x"}}),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert result.returncode == 0, result.stderr
+    finally:
+        _disarm_session(tmp_path, "log")
+    assert target.read_text() == "keep\n"
+    assert not (runtime / "watcher.log").is_symlink()
+
+
+def _files_under(directory: Path) -> list[Path]:
+    return [p for p in directory.rglob("*") if not p.is_dir()]
+
+
+@pytest.mark.parametrize("linked", ["magpie-gpg-touch", "magpie-gpg-touch/owners", "magpie-gpg-touch/context"])
+def test_a_symlinked_runtime_directory_is_not_used(tmp_path: Path, linked: str) -> None:
+    """No file is written through the link, and `wrap` still runs the
+    command it was given."""
+    root = tmp_path / "root"
+    root.mkdir()
+    if linked != "magpie-gpg-touch":
+        (root / "magpie-gpg-touch").mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (root / linked).symlink_to(elsewhere)
+    try:
+        _arm_session(root, "linked")
+        assert _files_under(elsewhere) == []
+    finally:
+        _disarm_session(root, "linked")
+    wrapped = subprocess.run(
+        ["bash", str(SCRIPT), "wrap", "sh", "-c", 'find "$1" -type f; echo signed', "_", str(elsewhere)],
+        capture_output=True,
+        text=True,
+        env=_wrap_env(root),
+    )
+    assert wrapped.returncode == 0, wrapped.stderr
+    assert wrapped.stdout.strip() == "signed"
+    assert _files_under(elsewhere) == []
+
+
+def test_a_symlinked_touch_policy_cache_is_not_read(tmp_path: Path) -> None:
+    runtime = tmp_path / "run" / "magpie-gpg-touch"
+    runtime.mkdir(parents=True)
+    target = tmp_path / "target"
+    target.write_text("off\n")
+    (runtime / "touch-policy").symlink_to(target)
+    assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:3"))) == "arm"
+    assert target.read_text() == "off\n"
+
+
+def test_the_touch_policy_cache_is_written_through_a_temporary_file(
+    tmp_path: Path,
+) -> None:
+    """An existing link at the cache name is replaced, not written through."""
+    runtime = tmp_path / "run" / "magpie-gpg-touch"
+    runtime.mkdir(parents=True)
+    target = tmp_path / "target"
+    target.write_text("keep\n")
+    cache = runtime / "touch-policy"
+    cache.symlink_to(target)
+    assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:0"))) == ""
+    assert target.read_text() == "keep\n"
+    assert not cache.is_symlink()
+    assert cache.read_text().strip() == "off"
+    assert [p.name for p in runtime.iterdir() if p.name.startswith(".touch-policy.")] == []
+
+
+def test_the_dismissal_marker_and_the_window_log_are_not_written_through_a_link() -> None:
+    """The dismissal marker's temporary file is created with noclobber, and
+    the window logs to /dev/null when its log is a symlink."""
+    text = SCRIPT.read_text()
+    assert """(set -C; printf '%s\\n' "$overlay_signers" >"$DISMISSED_MARKER.$$")""" in text
+    overlay = text.split("\n_overlay() {", 1)[1].split("\n}\n", 1)[0]
+    assert "{ [[ -L $out ]] || ! _runtime_dirs_usable; } && out=/dev/null" in overlay

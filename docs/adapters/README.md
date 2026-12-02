@@ -59,9 +59,9 @@ reaches nine of twelve.
 |---|---|---|---|
 | **Claude Code** | `claude-iso` | Seatbelt / bubblewrap, plus a per-repo allowlist | ✅ `PreToolUse` |
 | **Antigravity** | `agent-iso agy` | terminal sandbox + user-scope permission rules | ✅ `PreToolUse` |
-| **OpenCode** | `opencode-iso` | from the OS-level sandbox | ✅ `tool.execute.before` |
+| **OpenCode** | `opencode-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `tool.execute.before` |
 | **Pi** | `agent-iso pi` | sandbox-runtime (Seatbelt / bubblewrap) for bash, from the Claude baseline | ✅ `tool_call` extension |
-| **Kiro CLI** | `kiro-iso` | from the OS-level sandbox | ✅ `preToolUse` |
+| **Kiro CLI** | `kiro-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `preToolUse` |
 | **Grok Build** | ❌ **none** | ❌ **none** | ✅ `PreToolUse` |
 | **JetBrains Junie** | `junie --sandbox` (srt; MCP and hooks unsandboxed) | `/brave` levels and `~/.junie/allowlist.json` | ✅ `PreToolUse` (Early Access) |
 | **OpenAI Codex CLI** | `agent-iso codex` | Codex's own sandbox and exec policy, statically validated by [sandbox-lint](../../tools/sandbox-lint/README.md) | ❌ **none** |

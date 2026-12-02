@@ -29,6 +29,7 @@
     - [Project metadata](#project-metadata)
     - [Security cross-reference](#security-cross-reference)
     - [Tracker](#tracker)
+    - [Report store](#report-store)
     - [Advisory records](#advisory-records)
     - [Scope detection](#scope-detection)
     - [Invalidate](#invalidate)
@@ -88,6 +89,7 @@ produces.
 | `tracker_repo` | TODO: e.g. `foo-s/foo-s` | Private security tracker (this repo) |
 | `tracker_repo_url` | TODO | |
 | `tracker_default_branch` | TODO: e.g. `main` | Default PR target for the tracker repo |
+| `private_repos` | none | Optional. Other private repositories (space- or comma-separated `owner/name` slugs, case-insensitive), such as a private staging fork, on which agent-guard's `security-language` guard lets a plain `gh pr create` or `gh pr edit` with `--repo <owner/name>` carry security wording, as on `tracker_repo`. The guard takes the tracker from `tracker_repo` of the `project.md` committed in the checkout it runs in, reads this row only from that tracker's committed `.apache-magpie-overrides/project.md` on GitHub, and needs GitHub to report the listed repository's visibility as `private`; the command must name the repository with `--repo`. Never applied to `upstream_repo`, a fork of it (same name under another owner, unless under the tracker's own owner) or `apache/magpie`. The cell must hold slugs only: a TODO note or an `e.g.` example declares nothing. The `public-surface-scrub` hook does not read this key |
 | `tracker_project_board_url` | TODO: URL of the GitHub Project V2 board, if any | Security board |
 | `upstream_repo` | TODO: e.g. `apache/foo` (auto-sourced from repo name/git remote) | Public codebase where fixes land |
 | `upstream_repo_url` | TODO | |
@@ -511,6 +513,31 @@ tracker:
   # Whether the tracker drives a board / kanban view.
   project_board_enabled: true
 
+  # Optional board fields beside Status, each a single-select set by
+  # security-issue-sync from the tracker's labels; turn on either or both
+  # (tools/github/project-board.md#product-and-area-fields).
+  # Consumed by: security-issue-sync, security-issue-triage, setup config.
+  board_fields:
+    # Product: from the scope label, named by `scope_detection.labels.<label>.product`
+    # (`product.name` for every tracker when scope detection is off).
+    product: false
+    # Area: the part of the code a finding came from.
+    area: false
+  # Area labels -> area name (the Area option), in lane order. A tracker with
+  # several takes the first; one with none has no Area.
+  area_labels: {}
+
+  # The board view's swimlanes: the one field it groups by, `product` (default)
+  # or `area`. GitHub groups a view by a single field; the lanes appear once
+  # that field is on in `board_fields`. (A later `views:` list may add more.)
+  board_swimlanes:
+    by: product
+    # One colour per label kind, so area and product labels read apart on the
+    # board's cards (hex, no `#`).
+    label_colors:
+      product: "5319e7"
+      area: "0e8a16"
+
   # Body-field heading names — role -> the concrete `###` heading in this
   # project's issue template. Skills refer to these by role.
   # Consumed by: every skill that reads/writes the issue body.
@@ -569,6 +596,26 @@ single `<!-- rejection-backfill v1 count: N -->` comment. The
 `security-tracker-stats-dashboard` renderer parses these and excludes the
 ledger issue from all tracker classification. Closes handled by
 `security-issue-invalidate` are **not** ledger entries.
+
+### Report store
+
+Where the summary reports a skill writes for the team are published
+(today the triage report of `security-issue-import-from-scan`) — the
+[report-store contract](../../../tools/report-store/README.md).
+Unset or `TODO` means `local`: the report stays a file on the operator's machine.
+A report built from a private source (a scanner disclosure email) is published only to a `private` store;
+with any other store it stays a local file.
+
+```yaml
+report_store:
+  # local (default): a local file, nothing published.
+  # github-wiki: a page under reports/ in the private tracker's wiki (private:
+  #   the tracker's own access, checked on every write; needs a GitHub tracker,
+  #   its wiki enabled with one page, and the vetted-ops wiki-page-* grants).
+  # gist: a secret gist (shareable-secret: anyone holding the link); public
+  #   sources only, scrubbed first.
+  backend: TODO
+```
 
 ### Advisory records
 

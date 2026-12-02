@@ -20,7 +20,9 @@ discovery path — exactly how an adopter runs them. ``MAGPIE_GUARD_DIRS`` point
 the dispatcher at the canonical plugin or skill guard directories in this repo, so
 these tests fail if a guard file is moved, renamed, or broken."""
 
+import importlib.util
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -536,6 +538,369 @@ def test_mark_ready_override(monkeypatch):
     assert dispatch(cmd) is None
 
 
+# The triage actions add the label through the vetted `pr-add-label` operation;
+# rule 1b has to hold there too, so the guard reads the operation's arguments.
+VETTED_READY = (
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+    'pr-add-label 5 "ready for maintainer review"'
+)
+
+POLICY_RELATIVE = Path("tools/vetted-ops/config.toml")
+
+
+def write_policy(base, upstream, layer=".apache-magpie-overrides"):
+    """A policy at one config layer of ``base``, as the dispatcher discovers it."""
+    path = base / layer / POLICY_RELATIVE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'[repos]\nupstream = "{upstream}"\n', encoding="utf-8")
+    return path
+
+
+def in_checkout(cwd, monkeypatch, handler):
+    """Dispatch as if the session ran in ``cwd`` — where the policy is read."""
+    monkeypatch.setattr(agent_guard, "_run", fake_run(handler))
+
+    def _dispatch(command):
+        return agent_guard.dispatch(command, cwd=str(cwd))
+
+    return _dispatch
+
+
+def write_operator(home, checkouts, upstream="apache/up"):
+    """The operator's own git table, the only file that authorises a checkout."""
+    path = home / ".config/apache-magpie/vetted-ops/operator-git.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    listed = ", ".join(f'"{checkout.as_posix()}"' for checkout in checkouts)
+    path.write_text(f'["{upstream}"]\ncheckouts = [{listed}]\n', encoding="utf-8")
+    return path
+
+
+def with_home(home, monkeypatch):
+    """Put the account's home at ``home`` — where `--policy-from` is authorised."""
+    monkeypatch.setattr(agent_guard, "_account_home", lambda: str(home))
+
+
+def _vetted_handler(pending, calls, *, head="deadbeefcafebabe1234"):
+    """`gh` answers for the vetted lookups, recording every call."""
+
+    def handler(args):
+        calls.append(args)
+        if args[:3] == ["gh", "repo", "view"]:
+            return "fork/checkout"  # the checkout, which the guard must not use
+        if args[:3] == ["gh", "pr", "view"]:
+            return head
+        if args[:2] == ["gh", "api"]:
+            return pending
+        return None
+
+    return handler
+
+
+def test_mark_ready_checks_the_policy_upstream_not_the_checkout(monkeypatch, tmp_path):
+    # `pr-add-label` writes to the policy's upstream; the PR head must be read
+    # there, not in the checkout the session happens to run in.
+    write_policy(tmp_path, "apache/up")
+    calls = []
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(VETTED_READY)
+    assert reason and "awaiting approval" in reason and "apache/up" in reason
+    view = next(args for args in calls if args[:3] == ["gh", "pr", "view"])
+    assert view[view.index("--repo") + 1] == "apache/up"
+    api = next(args for args in calls if args[:2] == ["gh", "api"])
+    assert api[2].startswith("repos/apache/up/actions/runs?")
+    assert not any(args[:3] == ["gh", "repo", "view"] for args in calls)
+
+
+def test_mark_ready_allows_a_clean_target_upstream(monkeypatch, tmp_path):
+    # The policy's upstream has no run awaiting approval: the label may go on.
+    write_policy(tmp_path, "apache/up")
+    calls = []
+    assert in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))(VETTED_READY) is None
+    api = next(args for args in calls if args[:2] == ["gh", "api"])
+    assert api[2].startswith("repos/apache/up/actions/runs?")
+
+
+def test_mark_ready_denies_when_the_target_upstream_is_unknown(monkeypatch, tmp_path):
+    # No policy: nothing says which repository the write reaches, so there is no
+    # head to check — the label may not be added.
+    calls = []
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))(VETTED_READY)
+    assert reason and "cannot tell which repository" in reason
+    assert calls == []
+
+
+def test_mark_ready_uses_the_committed_policy_over_a_personal_layer(monkeypatch, tmp_path):
+    # `candidates()` is first-match-wins with the committed file first, so a
+    # personal layer below it is never the policy the write acts on. Demanding
+    # agreement across layers would block a label the dispatcher would write.
+    write_policy(tmp_path, "apache/up")
+    write_policy(tmp_path, "personal/other", layer=".apache-magpie-local")
+    calls = []
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(VETTED_READY)
+    assert reason and "awaiting approval" in reason and "apache/up" in reason
+    api = next(args for args in calls if args[:2] == ["gh", "api"])
+    assert api[2].startswith("repos/apache/up/actions/runs?")
+
+
+def test_mark_ready_uses_the_personal_layer_when_the_committed_one_is_absent(monkeypatch, tmp_path):
+    # With no committed policy the personal layer is the one that takes effect.
+    write_policy(tmp_path, "personal/other", layer=".apache-magpie-local")
+    calls = []
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(VETTED_READY)
+    assert reason and "personal/other" in reason
+    api = next(args for args in calls if args[:2] == ["gh", "api"])
+    assert api[2].startswith("repos/personal/other/actions/runs?")
+
+
+def test_mark_ready_denies_when_the_policy_read_raises(monkeypatch, tmp_path):
+    # The dispatcher skips a contributed guard that raises, which would let the
+    # write through: a policy read that throws has to become a denial instead.
+    write_policy(tmp_path, "apache/up")
+    calls = []
+
+    def boom(_base):
+        raise OSError("denied")
+
+    monkeypatch.setattr(agent_guard, "personal_layers", boom)
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))(VETTED_READY)
+    assert reason and "reading the policy raised OSError" in reason
+    assert calls == []
+
+
+def test_mark_ready_reads_the_policy_behind_policy_from(monkeypatch, tmp_path):
+    # `--policy-from` moves the policy the operation reads, so it moves the
+    # repository the guard checks with it — once the operator listed it.
+    site = tmp_path / "site"
+    write_policy(site, "site/up")
+    write_operator(tmp_path / "home", [site], upstream="site/up")
+    with_home(tmp_path / "home", monkeypatch)
+    calls = []
+    cmd = (
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        f'--policy-from "{site.as_posix()}" pr-add-label 5 "ready for maintainer review"'
+    )
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd)
+    assert reason and "site/up" in reason
+    api = next(args for args in calls if args[:2] == ["gh", "api"])
+    assert api[2].startswith("repos/site/up/actions/runs?")
+
+
+def test_mark_ready_refuses_an_unlisted_policy_from_before_reading_it(monkeypatch, tmp_path):
+    # The dispatcher refuses a directory the operator did not list before it
+    # touches the file system, so no policy in it is read here either — the
+    # guard runs the dispatcher's own `policy_source.policy_from_checkout`.
+    site = tmp_path / "site"
+    write_policy(site, "site/up")
+    write_operator(tmp_path / "home", [tmp_path / "elsewhere"], upstream="site/up")
+    with_home(tmp_path / "home", monkeypatch)
+    reads = []
+    original = agent_guard.policy_source.read_regular_file
+
+    def counting(path):
+        reads.append(path)
+        return original(path)
+
+    monkeypatch.setattr(agent_guard.policy_source, "read_regular_file", counting)
+    calls = []
+    cmd = (
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        f'--policy-from "{site.as_posix()}" pr-add-label 5 "ready for maintainer review"'
+    )
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))(cmd)
+    assert reason and "is not a checkout your" in reason
+    # The operator's own table is read — it is the authorisation — but nothing
+    # inside the unlisted checkout is.
+    assert not [path for path in reads if path.name == "config.toml"]
+    assert calls == []
+
+
+def test_mark_ready_refuses_a_policy_from_when_no_operator_table_can_be_read(monkeypatch, tmp_path):
+    # No account home (Windows) means the authorisation cannot be checked: the
+    # guard says so instead of reading a policy it cannot vouch for.
+    site = tmp_path / "site"
+    write_policy(site, "site/up")
+    monkeypatch.setattr(agent_guard, "_account_home", lambda: None)
+    calls = []
+    cmd = (
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        f'--policy-from "{site.as_posix()}" pr-add-label 5 "ready for maintainer review"'
+    )
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))(cmd)
+    assert reason and "operator-git.toml cannot be read" in reason
+    assert calls == []
+
+
+def test_mark_ready_denies_a_policy_from_whose_policy_names_another_upstream(monkeypatch, tmp_path):
+    # The policy found in an authorised checkout must be for an upstream whose
+    # operator table lists that checkout — the dispatcher refuses it otherwise.
+    site = tmp_path / "site"
+    write_policy(site, "other/up")
+    write_operator(tmp_path / "home", [site], upstream="apache/up")
+    with_home(tmp_path / "home", monkeypatch)
+    calls = []
+    cmd = (
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        f'--policy-from "{site.as_posix()}" pr-add-label 5 "ready for maintainer review"'
+    )
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))(cmd)
+    assert reason and "does not list" in reason and "as a checkout" in reason
+    assert calls == []
+
+
+def test_mark_ready_denies_when_the_head_cannot_be_read(monkeypatch, tmp_path):
+    write_policy(tmp_path, "apache/up")
+    calls = []
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler(None, calls, head=None))(VETTED_READY)
+    assert reason and "cannot read the head SHA" in reason
+
+
+def test_mark_ready_denies_when_the_runs_cannot_be_read(monkeypatch, tmp_path):
+    write_policy(tmp_path, "apache/up")
+    calls = []
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler(None, calls))(VETTED_READY)
+    assert reason and "cannot read the GitHub Actions runs" in reason
+
+
+def test_mark_ready_denies_a_gh_write_whose_repository_is_unknown(monkeypatch, tmp_path):
+    # `gh repo view` cannot name the default repository: the head is unknown, so
+    # neither is the workflow state, and the label stays off.
+    calls = []
+
+    def handler(args):
+        calls.append(args)
+        return None
+
+    reason = in_checkout(tmp_path, monkeypatch, handler)(
+        'gh pr edit 5 --add-label "ready for maintainer review"'
+    )
+    assert reason and "could not resolve the repository" in reason
+
+
+def test_mark_ready_gh_form_keeps_the_checkout_default(monkeypatch, tmp_path):
+    # `gh pr edit <N>` without --repo writes to the checkout's repo, so that is
+    # the repository the guard resolves (and never the policy's).
+    calls = []
+
+    def handler(args):
+        calls.append(args)
+        if args[:3] == ["gh", "repo", "view"]:
+            return "fork/checkout"
+        if args[:3] == ["gh", "pr", "view"]:
+            return "deadbeefcafebabe1234"
+        if args[:2] == ["gh", "api"]:
+            return "0"
+        return None
+
+    command = 'gh pr edit 5 --add-label "ready for maintainer review"'
+    assert in_checkout(tmp_path, monkeypatch, handler)(command) is None
+    assert any(args[:3] == ["gh", "repo", "view"] for args in calls)
+
+
+def test_mark_ready_pending_denied_through_the_uvx_spelling(monkeypatch, tmp_path):
+    write_policy(tmp_path, "apache/up")
+    calls = []
+    cmd = (
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        'pr-add-label 5 "ready for maintainer review"'
+    )
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd)
+    assert reason and "awaiting approval" in reason
+
+
+def test_mark_ready_vetted_operation_honours_the_override(monkeypatch, tmp_path):
+    # The override is the human escape hatch, read before the target is: it
+    # works even when no policy can be resolved.
+    calls = []
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(
+        f"MAGPIE_ALLOW_MARK_READY=1 {VETTED_READY}"
+    )
+    assert reason is None
+    assert calls == []
+
+
+def test_mark_ready_denies_when_the_shared_resolver_is_not_installed(monkeypatch):
+    # A hand-assembled copy of the engine without the generated resolver: every
+    # other rule keeps working, and this one refuses instead of the hook dying.
+    monkeypatch.setattr(agent_guard, "policy_source", None)
+    monkeypatch.setattr(agent_guard, "_run", fake_run(lambda a: None))
+    reason = dispatch(VETTED_READY)
+    assert reason and "shared policy resolver" in reason
+    assert dispatch('gh pr edit 5 --repo o/r --add-label "area:scheduler"') is None
+
+
+def test_mark_ready_fails_closed_where_the_policy_cannot_be_read_safely(monkeypatch, tmp_path):
+    # The real reader needs `O_NOFOLLOW` and `O_DIRECTORY`. Where they are
+    # missing it raises on its first open, and the write is refused: the guard
+    # must not then fall back to the checkout's default repository, which can be
+    # another project's fork. (`conftest.py` stands the reader in for every
+    # other test on such a platform; this one puts the real one back.)
+    if hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY"):
+        pytest.skip("the real reader runs here; this pins its POSIX-only refusal")
+    write_policy(tmp_path, "fork/checkout")
+    spec = importlib.util.spec_from_file_location(
+        "agent_guard_policy_source_unpatched", Path(agent_guard.__file__).with_name("policy_source.py")
+    )
+    fresh = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = fresh
+    spec.loader.exec_module(fresh)
+    monkeypatch.setattr(agent_guard, "policy_source", fresh)
+    calls = []
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))(VETTED_READY)
+    assert reason and "reading the policy raised" in reason
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(
+            "--caller=pr-management-triage --config=/tmp/policy.toml",
+            id="equals-form",
+        ),
+        pytest.param("--caller pr-management-triage --dry-run", id="dry-run"),
+    ],
+)
+def test_mark_ready_vetted_operation_reads_every_option_form(monkeypatch, tmp_path, options):
+    write_policy(tmp_path, "apache/up")
+    calls = []
+    cmd = f"uv run --project ~/.claude/magpie/vetted-ops vetted-op {options} pr-add-label 5 'ready for maintainer review'"
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd)
+    assert reason and "awaiting approval" in reason
+
+
+def test_mark_ready_vetted_operation_behind_the_end_of_options(monkeypatch, tmp_path):
+    # `argparse` ends the options at `--`, so the operation still runs and the
+    # rule still applies.
+    write_policy(tmp_path, "apache/up")
+    calls = []
+    cmd = (
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        "-- pr-add-label 5 'ready for maintainer review'"
+    )
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd)
+    assert reason and "awaiting approval" in reason
+
+
+def test_mark_ready_other_label_through_the_vetted_operation_allowed(monkeypatch, tmp_path):
+    calls = []
+    cmd = (
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        "pr-add-label 5 'area:scheduler'"
+    )
+    assert in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd) is None
+
+
+def test_mark_ready_ignores_the_vetted_reads(monkeypatch, tmp_path):
+    # `vetted-op-read` runs no operation a guard has a rule for, so it stays on
+    # the fast path even with runs awaiting approval.
+    calls = []
+    cmd = (
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage "
+        "--save recovery-5.json pr-triage-recovery-state 5"
+    )
+    assert in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd) is None
+    assert calls == []
+
+
 # --- security-language guard (skill-owned) --------------------------------- #
 
 
@@ -574,6 +939,319 @@ def test_security_language_in_comment_allowed():
 def test_security_override():
     cmd = 'MAGPIE_ALLOW_SECURITY_LANG=1 gh pr create --title "Fix CVE-2026-1234" --body "x"'
     assert dispatch(cmd) is None
+
+
+def _manifest(tracker="airflow-s/airflow-s", private=None, upstream="apache/airflow"):
+    rows = f"| Key | Value | Purpose |\n|---|---|---|\n| `tracker_repo` | `{tracker}` | |\n"
+    if upstream:
+        rows += f"| `upstream_repo` | `{upstream}` | |\n"
+    if private is not None:
+        rows += f"| `private_repos` | {private} | |\n"
+    return rows
+
+
+def github(manifests, private_repos=()):
+    """A `_run` stub for a GitHub that serves each repository's committed project.md
+    (``manifests``: repo -> text, or an exception to raise) and reports
+    ``private_repos`` as private; anything else is not found. The checkout the
+    command runs in has ``manifests["__local__"]`` committed at HEAD, by default
+    the tracker's manifest (the adopter's tracker checkout)."""
+
+    def _stub(args, cwd=None):
+        _stub.calls.append(args)
+        if args[:2] == ["git", "show"]:
+            local = manifests.get("__local__", manifests.get(TRACKER))
+            if isinstance(local, BaseException):
+                raise local
+            return local
+        for a in args:
+            if a.startswith("repos/") and a.endswith("/contents/.apache-magpie-overrides/project.md"):
+                answer = manifests.get(
+                    a[len("repos/") : -len("/contents/.apache-magpie-overrides/project.md")]
+                )
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
+        if args[:2] == ["gh", "api"] and "--jq" in args and args[2].startswith("repos/"):
+            repo = args[2][len("repos/") :]
+            return (
+                private_repos.get(repo, "private")
+                if isinstance(private_repos, dict)
+                else ("private" if repo in private_repos else "public")
+            )
+        return None
+
+    _stub.calls = []
+    return _stub
+
+
+TRACKER = "airflow-s/airflow-s"
+PRIVATE = "airflow-s/airflow-private"
+SECURITY_PR = '--title "Fix CVE-2026-1234" --body "backports the SSRF security fix"'
+
+
+@pytest.fixture
+def private_world(monkeypatch):
+    for name in ("GH_HOST", "GH_REPO", "GH_CONFIG_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), PRIVATE: _manifest()}
+    stub = github(manifests, {TRACKER, PRIVATE})
+    monkeypatch.setattr(agent_guard, "_run", stub)
+    return stub
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"gh pr create -R {PRIVATE} {SECURITY_PR}",
+        f"gh pr create --repo={PRIVATE} --head fix-1 --draft -B main -l bug -a alice -r bob {SECURITY_PR}",
+        f"gh pr create -R {PRIVATE} --title=Fix --body-file notes.md --no-maintainer-edit -m 1 -p board",
+        f"gh pr edit 7 --repo {TRACKER} {SECURITY_PR}",
+        f"gh pr edit --repo {PRIVATE} 7 --add-label bug --remove-reviewer bob {SECURITY_PR}",
+    ],
+)
+def test_security_language_passes_a_plain_pr_on_a_private_destination(
+    private_world, tmp_path, monkeypatch, command
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "notes.md").write_text("Fix CVE-2026-1234", encoding="utf-8")
+    assert dispatch(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"env gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"command gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"bash -c 'gh pr create --repo {TRACKER} --title \"Fix CVE-2026-1234\"'",
+        f"FOO=1 gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"GH_HOST=ghe.example.com gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"true; gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"true && gh pr create --repo {TRACKER} {SECURITY_PR}",
+        f"true\ngh pr create --repo {TRACKER} {SECURITY_PR}",
+        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234 {{a,b}}"',
+        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234 $HOME"',
+        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234 (backport)"',
+        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234" > out.txt',
+        f"gh pr create --repo {TRACKER} --fill-first {SECURITY_PR}",
+        f"gh pr create --repo {TRACKER} --repo {TRACKER} {SECURITY_PR}",
+        f"gh pr create --repo {TRACKER} -R {PRIVATE} {SECURITY_PR}",
+        f'gh pr create --body "-R{TRACKER}" --title "Fix CVE-2026-1234"',
+        f"gh pr create -dR {TRACKER} {SECURITY_PR}",
+        f"gh pr create --repo {TRACKER} extra {SECURITY_PR}",
+        f"gh pr edit https://github.com/{TRACKER}/pull/7 {SECURITY_PR}",
+        f"gh pr edit 7 8 --repo {TRACKER} {SECURITY_PR}",
+        f"gh --repo {TRACKER} pr create {SECURITY_PR}",
+        f"gh pr create --repo https://github.com/{TRACKER} {SECURITY_PR}",
+        f"gh pr create --repo {TRACKER}/x {SECURITY_PR}",
+        f"gh pr create {SECURITY_PR}",
+    ],
+)
+def test_security_language_disqualifiers_keep_the_block(private_world, command):
+    reason = dispatch(command)
+    assert reason and "security-language" in reason
+
+
+def test_security_language_explicit_repo_refuses_wrapped_lines():
+    """`sudo` and `eval` lines never reach the guard as `gh pr` (agent-guard does
+    not unwrap them); the exemption's own parser refuses them as well."""
+    from types import SimpleNamespace
+
+    spec = importlib.util.spec_from_file_location(
+        "security_language_under_test", SECURITY_GUARDS / "security_language.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def ctx(line, wrapped=False, env=None):
+        return SimpleNamespace(seg=SimpleNamespace(command=line, wrapped=wrapped, env=env or {}))
+
+    plain = f"gh pr create --repo {TRACKER} --title Fix"
+    assert module._explicit_repo(ctx(plain)) == TRACKER
+    for line in (f"sudo {plain}", f"eval {plain}", f"exec {plain}", f"nohup {plain}"):
+        assert module._explicit_repo(ctx(line)) is None, line
+    assert module._explicit_repo(ctx(plain, wrapped=True)) is None
+    assert module._explicit_repo(ctx(plain, env={"X": "1"})) is None
+
+
+@pytest.mark.parametrize("name", ["GH_HOST", "GH_REPO", "GH_CONFIG_DIR"])
+def test_security_language_gh_context_in_the_environment_keeps_the_block(private_world, monkeypatch, name):
+    monkeypatch.setenv(name, "x")
+    assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
+
+
+def test_security_language_repository_listing_itself_is_ignored(monkeypatch):
+    repo = "someone/public-repo"
+    manifests = {TRACKER: _manifest(), repo: _manifest(private=f"`{repo}`")}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, repo}))
+    assert dispatch(f"gh pr create --repo {repo} {SECURITY_PR}") is not None
+
+
+@pytest.mark.parametrize("repo", ["apache/airflow", "someone/airflow", "apache/magpie"])
+def test_security_language_never_exempts_upstream_fork_or_framework(monkeypatch, repo):
+    manifests = {TRACKER: _manifest(private=f"`{repo}`"), repo: _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, repo}))
+    assert dispatch(f"gh pr create --repo {repo} {SECURITY_PR}") is not None
+
+
+def test_security_language_private_mirror_under_the_tracker_owner(monkeypatch):
+    mirror = "airflow-s/airflow"
+    manifests = {TRACKER: _manifest(private=f"`{mirror}`"), mirror: _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, mirror}))
+    assert dispatch(f"gh pr create --repo {mirror} {SECURITY_PR}") is None
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
+    assert dispatch(f"gh pr create --repo {mirror} {SECURITY_PR}") is not None
+
+
+def test_security_language_needs_github_to_report_private(monkeypatch):
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), PRIVATE: _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
+    assert dispatch(f"gh pr create --repo {PRIVATE} {SECURITY_PR}") is not None
+    monkeypatch.setattr(agent_guard, "_run", github({"someone/x": _manifest(tracker="someone/x")}))
+    assert dispatch(f"gh pr create --repo someone/x {SECURITY_PR}") is not None
+
+
+@pytest.mark.parametrize(
+    "cell",
+    ["TODO: e.g. `foo-s/x`", "e.g. `foo-s/x`", "`<owner/name>`", "*TODO*", "`foo-s/x` (see notes)"],
+)
+def test_security_language_placeholder_cells_declare_nothing(monkeypatch, cell):
+    manifests = {TRACKER: _manifest(private=cell), "foo-s/x": _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, "foo-s/x"}))
+    assert dispatch(f"gh pr create --repo foo-s/x {SECURITY_PR}") is not None
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        None,
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+        OSError("gone"),
+        ValueError("x"),
+    ],
+)
+def test_security_language_unreadable_manifest_keeps_the_block(monkeypatch, failure):
+    manifests = {TRACKER: failure, PRIVATE: _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, PRIVATE}))
+    for repo in (TRACKER, PRIVATE):
+        reason = dispatch(f"gh pr create --repo {repo} {SECURITY_PR}")
+        assert reason and "security-language" in reason
+
+
+def test_security_language_internal_visibility_is_not_private(monkeypatch):
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), PRIVATE: _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER: "private", PRIVATE: "internal"}))
+    assert dispatch(f"gh pr create --repo {PRIVATE} {SECURITY_PR}") is not None
+    assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is None
+
+
+def test_security_language_asks_github_only_when_needed(private_world):
+    # No hits: nothing to exempt, nothing asked.
+    assert dispatch(f'gh pr create --repo {TRACKER} --title "Add retry" --body "x"') is None
+    # Hits, but the command does not qualify (or names the framework): nothing asked.
+    assert dispatch(f"gh pr create --repo {TRACKER} --fill-first {SECURITY_PR}") is not None
+    assert dispatch(f"gh pr create --repo apache/magpie {SECURITY_PR}") is not None
+    assert private_world.calls == []
+
+
+def _guard_module():
+    spec = importlib.util.spec_from_file_location(
+        "security_language_under_test", SECURITY_GUARDS / "security_language.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_security_language_lookups_share_one_budget(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    module = _guard_module()
+    monkeypatch.setattr(module, "LOOKUP_BUDGET", 0.2)
+    for name in ("GH_HOST", "GH_REPO", "GH_CONFIG_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    release = threading.Event()
+
+    def slow_run(args):
+        release.wait(5)
+        return None
+
+    ctx = SimpleNamespace(
+        seg=SimpleNamespace(command=f"gh pr create --repo {TRACKER} --title x", wrapped=False, env={}),
+        run=slow_run,
+    )
+    try:
+        assert module._exempt(ctx) is False
+    finally:
+        release.set()
+
+
+def test_security_language_failed_manifest_fetch_is_not_cached():
+    from types import SimpleNamespace
+
+    module = _guard_module()
+    answers = [None, "text"]
+    ctx = SimpleNamespace(run=lambda args: answers.pop(0))
+    assert module._manifest(ctx, TRACKER) is None
+    assert module._manifest(ctx, TRACKER) == "text"
+    assert module._manifest(ctx, TRACKER) == "text"
+
+
+def test_security_language_reads_each_manifest_once(private_world):
+    assert dispatch(f"gh pr create --repo {PRIVATE} {SECURITY_PR}") is None
+    fetched = [a for a in private_world.calls if any("/contents/" in x for x in a)]
+    # Only the tracker's manifest is fetched from GitHub; the target's is never read.
+    assert fetched == [
+        [
+            "gh",
+            "api",
+            f"repos/{TRACKER}/contents/.apache-magpie-overrides/project.md",
+            "-H",
+            "Accept: application/vnd.github.raw",
+        ]
+    ]
+    assert [a for a in private_world.calls if a[:2] == ["git", "show"]] == [
+        ["git", "show", "HEAD:.apache-magpie-overrides/project.md"]
+    ]
+
+
+def test_security_language_tracker_comes_from_the_local_checkout(monkeypatch):
+    # A private repository whose own manifest names itself the tracker is not exempt:
+    # the tracker is the one the local checkout's committed manifest names.
+    rogue = "someone/private-thing"
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), rogue: _manifest(tracker=rogue)}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, PRIVATE, rogue}))
+    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is not None
+    # Run from the rogue repository's checkout, whose HEAD names itself, it is.
+    local = dict(manifests, __local__=_manifest(tracker=rogue))
+    monkeypatch.setattr(agent_guard, "_run", github(local, {TRACKER, PRIVATE, rogue}))
+    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is None
+    # ...but a public one never is.
+    monkeypatch.setattr(agent_guard, "_run", github(local, {TRACKER, PRIVATE}))
+    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is not None
+
+
+def test_security_language_tracker_must_confirm_itself_on_github(monkeypatch):
+    # Local HEAD names X the tracker, but X's committed manifest on GitHub does not.
+    other = "someone/elsewhere"
+    for remote in (None, _manifest(tracker=other), "no table here"):
+        manifests = {"__local__": _manifest(), TRACKER: remote}
+        monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
+        assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
+    # An upstream named only in the tracker's GitHub manifest is refused as well.
+    manifests = {"__local__": _manifest(upstream=None), TRACKER: _manifest(upstream="airflow-s/airflow-s")}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
+    assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
+
+
+@pytest.mark.parametrize("local", [None, "no table here", _manifest(tracker="TODO: e.g. `foo-s/foo-s`")])
+def test_security_language_no_local_tracker_no_exemption(monkeypatch, local):
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), "__local__": local}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, PRIVATE}))
+    for repo in (TRACKER, PRIVATE):
+        assert dispatch(f"gh pr create --repo {repo} {SECURITY_PR}") is not None
 
 
 @pytest.mark.parametrize("prefix", ["env ", "env -i ", "env FOO=1 ", "command ", "env command "])

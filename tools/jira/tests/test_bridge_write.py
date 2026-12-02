@@ -292,6 +292,14 @@ class TestUsage:
         assert result.returncode == 2
         assert "usage" in result.stderr
 
+    @pytest.mark.parametrize("flag", ["--help", "-h"])
+    def test_help(self, bridge: BridgeRunner, flag: str) -> None:
+        # The packaged-tools probe starts every script with `--help`; it needs no
+        # tracker URL and exits 0.
+        result = bridge(flag)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.startswith("usage: jira-bridge")
+
 
 class TestTrackerUrl:
     @pytest.mark.parametrize(

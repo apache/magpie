@@ -36,14 +36,14 @@ the file change, and the version-control commands that publish it.
 
 **When the advisory is announced.** The record is public the moment the advisory is archived on the project's public list,
 so sync writes it in the same pass that records the announcement: the *Advisory archived on `<users-list>`* combined apply
-([Step 1d](../../skills/security-issue-sync/gather.md#1d-mine-comments-and-mail-messages-for-actionable-signals))
+([Step 1d](../../plugins/magpie-security/skills/issue-sync/gather.md#1d-mine-comments-and-mail-messages-for-actionable-signals))
 captures the archive URL, regenerates the CVE JSON with it as a `vendor-advisory` reference, and then proposes the site record
 from that just-regenerated JSON, as one more item of the same batch and under the same confirmation.
 The planner gets `--announced-url <archive URL>` and refuses unless the record carries exactly that URL as a `vendor-advisory` reference,
 so a mistaken run cannot record an embargoed CVE.
 The record is written the way the planner always writes it: sorted keys, the configured indent, without `CNA_private`.
 
-**When cve.org lists it.** In the [Step 1g](../../skills/security-issue-sync/gather.md#1g-recently-closed-trackers--check-cveorg-publication-state) closed-bucket scan,
+**When cve.org lists it.** In the [Step 1g](../../plugins/magpie-security/skills/issue-sync/gather.md#1g-recently-closed-trackers--check-cveorg-publication-state) closed-bucket scan,
 once cve.org reports the CVE `PUBLISHED` (the condition sync uses for the final *"CVE is live"* reporter email),
 a record already on the site is checked once more against the record regenerated now;
 sync proposes a refresh only when the two differ, and records the refresh with an `advisory-records-refresh v1` comment.
@@ -175,7 +175,7 @@ The planner cannot see an open pull request, since the base branch does not hold
 | … merged | proposes a status comment opening with `<!-- apache-magpie: advisory-records-merged v1 -->` and the ticked security-pages checklist item |
 | … closed without merging | a blocker naming the pull request; nothing is re-proposed until the team decides how to record the CVE (to try again, a team member deletes the status comment, and the operator the branch on the fork and in the working copy) |
 | an `advisory-records-merged v1` comment (or a direct-mode `advisory-records v1` comment), cve.org not `PUBLISHED` yet | done for now |
-| … and cve.org lists the CVE `PUBLISHED` | reads the site's copy of the record from the forge (`vetted-op-read … repo-file <path> <base>` with `--save`) and runs the planner against it (`--from-saved`) with `--recheck` and the record regenerated now, which compares contents (a JSON file with the rendered record, a page entry with the entry rendered from it): `unchanged` → one closing `advisory-records-recheck v1` comment, so the site is read once; a difference → proposes a refresh, the same publication on a `advisory-records/<CVE-ID>-refresh` branch; a page entry that does not match → a blocker for the team to compare by hand, never reported as matching; a failed read → try again next sync |
+| … and cve.org lists the CVE `PUBLISHED` | reads the site's copy of the record from the forge (`vetted-op-read … repo-file <path> <base>` with `--save`) and runs the planner against it (`--from-saved`) with `--recheck` and the record regenerated now, which compares contents (a JSON file with the rendered record in the content the tracker owns, so a file stored as cve.org publishes it matches; a page entry with the entry rendered from it): `unchanged` → one closing `advisory-records-recheck v1` comment, so the site is read once; a difference → proposes a refresh, the same publication on a `advisory-records/<CVE-ID>-refresh` branch; a page entry that does not match → a blocker for the team to compare by hand, never reported as matching; a failed read → try again next sync |
 | an `advisory-records-refresh v1` comment naming a pull request | follows it like the first one: open → waits; merged → proposes the `advisory-records-refresh-merged v1` comment; closed without merging → proposes the refresh again, on `advisory-records/<CVE-ID>-refresh-<N>` |
 | an `advisory-records-recheck v1` or `advisory-records-refresh-merged v1` comment | done |
 
@@ -261,7 +261,7 @@ Until both are there, `vetted-op-git` refuses and sync hands over the `magpie-vc
 The pull request is opened only after the planner's gate (the confirmed announcement URL as the record's `vendor-advisory` reference, or cve.org `PUBLISHED` and a `vendor-advisory` reference), so naming the CVE is right.
 Four guards look at publishing commands; each was checked against the commands above:
 
-- **agent-guard's `security-language` guard** refuses a CVE ID in the title or body of any `gh pr create`, whatever the repository.
+- **agent-guard's `security-language` guard** refuses a CVE ID in the title or body of any `gh pr create`, whatever the repository, except a private destination (`tracker_repo` or `private_repos`), which a site repository is not.
   Its documented exemption for a disclosure that is already public is the inline `MAGPIE_ALLOW_SECURITY_LANG=1`,
   so the planner puts it on step 11, where the user sees it in the command they confirm.
   Without it the default title (`Add {cve_id} to the security pages`) is refused.

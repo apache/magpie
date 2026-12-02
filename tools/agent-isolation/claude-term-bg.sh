@@ -140,7 +140,9 @@ classify_last_message() {
   local transcript="$1" py
   py=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)
   [ -n "$py" ] && [ -f "$transcript" ] || { echo calm; return; }
-  "$py" - "$transcript" <<'PY' 2>/dev/null || echo calm
+  # Isolated mode (-I) started from /, so the classifier's imports resolve
+  # the same way whatever directory the hook runs in.
+  (cd / && "$py" -I - "$transcript") <<'PY' 2>/dev/null || echo calm
 import json, re, sys
 last = ""
 try:

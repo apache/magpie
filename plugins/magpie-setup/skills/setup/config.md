@@ -335,7 +335,9 @@ and `tracker.project_board_enabled` is not `false`.
 The board is the team's overview of every tracker by lifecycle state, and `security-issue-sync` keeps it current;
 without one, the sync has nothing to reconcile and says so on every run.
 
-Ask once, in Step 3's batch: *create a board*, *use an existing board* (its URL), or *no board*.
+Ask once, in Step 3's batch: *create a board*, *use an existing board* (its URL), or *no board*;
+and, unless the answer is *no board*: which optional fields to keep (*Product*, from the scope labels; *Area*, the part of the code a finding came from; either, both or neither),
+and which one the board's swimlanes group by, *product* (the default) or *area*.
 
 - **No board**: write `tracker.project_board_enabled: false` to `project.md`. Nothing asks again.
 - **Create a board** (an outward-facing action, so only on the user's explicit yes):
@@ -366,7 +368,28 @@ Then, for both:
 
    Offer to set the board's short description and README (the `updateProjectV2` mutation in
    [`tools/github/project-board.md`](../../../../tools/github/project-board.md#keep-the-board-security-only)) to say it holds security trackers only.
-4. Suggest a first `sync all` so the sync adds the open trackers to the board and archives the closed ones and anything else.
+4. **Product and Area fields**, for each one turned on
+   ([`tools/github/project-board.md` → Product and Area fields](../../../../tools/github/project-board.md#product-and-area-fields)):
+   1. *Area* only: build `tracker.area_labels` with the user, tracker label → area name, in lane order.
+      Propose labels from the upstream repository's area-like labels (component or area prefixes), and leave out any that
+      name a vulnerability class or a security topic, since the label names show in public issues.
+      *Product* needs no map: it reads `scope_detection.labels.<label>.product`.
+   2. Write `tracker.board_fields`, `tracker.board_swimlanes.by` and `tracker.board_swimlanes.label_colors` to `project.md`
+      (defaults `5319e7` for product labels, `0e8a16` for area labels: one colour per kind, so the two read apart on the cards).
+   3. Print, for the user to run, a `gh label create <label> --repo <tracker> --color <hex>` line for each mapped label the tracker lacks,
+      and a `gh label edit <label> --repo <tracker> --color <hex>` line for each that exists in another colour. Run none of them.
+   4. Add each field with the `createProjectV2Field` mutation from that page, one option per area or product
+      (an outward-facing action: show it and run it only on the user's yes), and record its field id and option ids.
+   5. Add to the policy draft of item 2: `board_area_field_id` and `[values.board_areas]`, or `board_product_field_id` and
+      `[values.board_products]`; `board-set-area` / `board-set-product` and `board-clear-field` for `security-issue-sync`;
+      and `label-list` for `security-issue-triage`.
+   6. Make the cards show the labels: read the view's visible fields, then show the `updateProjectV2View` mutation from that page
+      with them plus `Labels` and the new fields, and run it on the user's yes.
+   7. Give the operator the one UI action the API cannot do, and confirm it is done:
+      at `<project_board_url>`, **View options** → **Group by** → the `board_swimlanes.by` field → **Save**.
+
+   With neither field on, the board stays as it is; still offer item 6 for `Labels` alone.
+5. Suggest a first `sync all` so the sync adds the open trackers to the board and archives the closed ones and anything else.
 
 ## Step 3a.2 — Security advisories page (security family)
 

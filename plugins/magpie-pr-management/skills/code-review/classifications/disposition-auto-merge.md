@@ -4,6 +4,7 @@
 # Action `APPROVE+AUTO-MERGE` / `FIXUP+APPROVE+AUTO-MERGE`
 
 [`code-review`](../../../../../tools/pr-management/README.md#code-review--pr-management-code-review) `disposition` makes it the default when the repository allows auto-merge (`autoMergeAllowed`), the viewer can enable it on this PR (`viewerCanEnableAutoMerge`), and the action ends in an `APPROVE` — a plain `APPROVE`, or a [`FIXUP`](disposition-fixup.md) that earns one.
+GitHub reports `viewerCanEnableAutoMerge` false on a PR that is already `CLEAN`, since nothing is left to wait for; there a viewer with merge rights (`write`, `maintain` or `admin`) is still offered it, and `auto_merge.merges_now` says that `gh pr merge --auto` will merge at once.
 It is never offered on a self-authored PR, on a PR that already has auto-merge enabled, on a branch that conflicts, or while an approval gate is open — except running CI, which auto-merge holds instead of gating.
 Plain `APPROVE` and `FIXUP` stay in the overrides unless CI is still running; a repository without auto-merge sees no change.
 
@@ -28,5 +29,6 @@ Plain `APPROVE` and `FIXUP` stay in the overrides unless CI is still running; a 
    `render --auto-merge` re-runs the `disposition` gates itself — pass it the same `--viewer` and flags (`--unanswered-question`, `--addressed-thread`, `--head-pushable`) — and refuses unless they still say auto-merge is eligible.
    It is a separate write; the maintainer's confirmation of this disposition covers it, and the confirmation prompt names it.
 5. **Report** that auto-merge is on, and which held runs were released. GitHub holds the merge itself until the required checks pass and every conversation the branch rules require is resolved, so "enabled" is not "merged".
+   With `merges_now`, the command merged the PR instead: say so.
 
 Disabling it again is `gh pr merge <N> --repo <repo> --disable-auto`, on the maintainer's word.

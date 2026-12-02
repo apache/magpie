@@ -19,12 +19,11 @@
 
 The Claude Code lint compares `.claude/settings.json` against a shipped
 baseline *and* a set of hard invariants. OpenCode has no `sandbox.filesystem`
-allow/deny model — its filesystem isolation comes from the OS-level sandbox of
-the secure-agent setup, configured out of band — so there is nothing to diff
-against a baseline. What OpenCode *does* own is the `permission` policy, and
-that carries the security weight here. This module encodes the invariants that
-policy must satisfy: it must not auto-approve dangerous shell execution or
-blanket-allow exfiltration/scope-escape surfaces.
+allow/deny model, and Magpie's clean-env wrapper supplies no OS-level filesystem
+isolation, so there is nothing to diff against a baseline. What OpenCode *does*
+own is the `permission` policy, and that carries the security weight here. This
+module encodes the invariants that policy must satisfy: it must not auto-approve
+dangerous shell execution or blanket-allow exfiltration/scope-escape surfaces.
 
 Invariants only, no baseline — an adopter's `opencode.json` is their own, so
 the lint asserts safety properties rather than an exact shape.

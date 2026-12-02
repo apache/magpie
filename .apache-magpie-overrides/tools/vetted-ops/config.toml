@@ -26,14 +26,9 @@
 workspace = "~/.cache/apache-magpie/vetted-ops-workspace"
 
 [repos]
-# `tracker` is optional and deliberately unset. The value is not derivable from
-# this repository, and pointing tracker operations at a *public* repo would
-# publish embargoed content, so it is not guessed. Leaving it out costs nothing
-# here: no caller below runs a tracker operation, and the ones that address the
-# tracker refuse by name if they are ever granted without it.
-#
-# To enable them, declare it:
-#     tracker = "apache/<tracker>"
+# Magpie's private security tracker (`tracker_repo` in project.md). The security
+# callers below write to it; it is private, so nothing they post there is public.
+tracker = "apache/magpie-security"
 upstream = "apache/magpie"
 
 [values]
@@ -45,6 +40,8 @@ pr_states = ["open", "closed", "merged", "all"]
 # (they reach gh search qualifiers), so a new taxonomy label is added here.
 upstream_labels = [
     "ready for maintainer review",
+    "suspicious changes detected",
+    "closed because of multiple quality violations",
     "capability:authoring",
     "capability:fix",
     "capability:intake",
@@ -67,6 +64,7 @@ upstream_labels = [
     "contract:project-metadata",
     "contract:release-staging",
     "contract:report-relay",
+    "contract:report-store",
     "contract:sbom-pipeline",
     "contract:scan-format",
     "contract:security-cross-ref",
@@ -111,6 +109,8 @@ upstream_labels = [
     "substrate:setup",
 ]
 close_reasons = ["completed", "not planned"]
+labels = ["needs triage", "security issue", "cve allocated", "pr created", "fix released", "pr merged", "announced"]
+pmcs = ["magpie"]
 
 [callers]
 # The reads run through `vetted-op-read`, which refuses writes before it
@@ -175,8 +175,8 @@ close_reasons = ["completed", "not planned"]
 
 # pr-management-triage reads a whole sweep through `vetted-op-read --save`,
 # so the pages land in the workspace for `pr-management triage classify`
-# rather than in the agent's context. Reads only: every triage mutation stays a
-# confirmed `gh` call.
+# rather than in the agent's context. Confirmed PR label additions use
+# `pr-add-label` and the upstream label allowlist.
 "pr-management-triage" = [
     "viewer",
     "gql-pr-triage-preflight",
@@ -198,6 +198,15 @@ close_reasons = ["completed", "not planned"]
     # of the PR before each write, and the exact comment after a comment write.
     "pr-triage-recovery-state",
     "pr-triage-comment-receipt",
+    "pr-add-label",
+    "upstream-label-list",
+    "pr-remove-label",
+    "pr-draft",
+    "pr-ready",
+    "pr-comment",
+    "pr-update-branch",
+    "run-rerun-failed",
+    "workflow-approve",
     "pr-list",
     "pr-view",
     "pr-checks",
@@ -468,6 +477,173 @@ close_reasons = ["completed", "not planned"]
     "pr-add-label",
     "upstream-label-list",
     "git-delete-fork-branch",
+]
+
+# The security family, granted exactly as the [callers] example in
+# tools/vetted-ops/README.md lists them (the source adopters and
+# `setup reconcile` take their grants from). Their writes go to the private
+# tracker declared in [repos] and ask every time.
+"security-cve-allocate" = [
+    "body-field-get",
+    "body-field-set",
+    "collaborators",
+    "comment-update",
+    "cve-allocate",
+    "cve-record-fetch",
+    "cve-record-update",
+    "issue-add-label",
+    "issue-edit-body",
+    "issue-edit-title",
+    "issue-view",
+    "rollup-amend-latest",
+    "rollup-append",
+    "rollup-fold",
+]
+"security-issue-deduplicate" = [
+    "collaborators",
+    "issue-edit-body",
+    "issue-view",
+    "rollup-append",
+    "rollup-fold",
+]
+"security-issue-fix" = [
+    "body-field-get",
+    "body-field-set",
+    "git-cherry-pick",
+    "git-commit",
+    "git-delete-fork-branch",
+    "git-fetch",
+    "git-pr-create",
+    "git-push-branch",
+    "git-rebase",
+    "git-stage",
+    "git-switch",
+    "git-switch-create",
+    "git-worktree-add",
+    "git-worktree-remove",
+    "git-worktree-sync",
+    "issue-add-assignee",
+    "issue-add-label",
+    "issue-remove-label",
+    "issue-set-milestone",
+    "label-list",
+    "milestone-create",
+    "milestone-list",
+    "pr-add-label",
+    "rollup-append",
+    "rollup-fold",
+    "upstream-label-list",
+]
+"security-issue-import" = [
+    "advisory-comment",
+    "advisory-comments",
+    "advisory-view",
+    "board-add-item",
+    "board-item",
+    "board-set-status",
+    "body-field-get",
+    "body-field-set",
+    "issue-comment",
+    "issue-create-labeled",
+    "issue-list-with-bodies",
+    "issue-search",
+    "issue-view",
+    "repo-pr-search",
+    "rollup-append",
+]
+"security-issue-import-from-md" = [
+    "issue-create-labeled",
+    "rollup-append",
+]
+"security-issue-import-from-pr" = [
+    "issue-create-labeled",
+    "pr-view-with-body",
+    "rollup-append",
+]
+"security-issue-import-from-scan" = [
+    "compare",
+    "issue-comment",
+    "issue-list-with-bodies",
+    "issue-search",
+    "issue-view",
+    "pr-diff",
+    "pr-view",
+    "repo-pr-search",
+]
+"security-issue-invalidate" = [
+    "advisory-comment",
+    "rollup-amend-latest",
+    "rollup-append",
+]
+"security-issue-sync" = [
+    "advisory-comment",
+    "advisory-comments",
+    "advisory-view",
+    "board-add-item",
+    "board-archive-item",
+    "board-clear-field",
+    "board-item",
+    "board-items",
+    "board-set-area",
+    "board-set-product",
+    "board-set-status",
+    "body-field-get",
+    "body-field-set",
+    "collaborators",
+    "comment-update",
+    "cve-check-published",
+    "cve-record-fetch",
+    "cve-record-update",
+    "git-commit",
+    "git-delete-fork-branch",
+    "git-fetch",
+    "git-pr-create",
+    "git-push-branch",
+    "git-stage",
+    "git-worktree-add",
+    "git-worktree-remove",
+    "issue-add-label",
+    "issue-close",
+    "issue-comment",
+    "issue-comments",
+    "issue-create-labeled",
+    "issue-edit-body",
+    "issue-set-milestone",
+    "issue-view",
+    "milestone-close",
+    "repo-file",
+    "repo-pr-search",
+    "repo-tree",
+    "rollup-amend-latest",
+    "rollup-append",
+    "rollup-fold",
+]
+"security-issue-triage" = [
+    "issue-comment",
+    "issue-comments",
+    "issue-list-label",
+    "issue-search",
+    "issue-view",
+    "label-list",
+    "repo-code-search",
+    "repo-pr-search",
+]
+"security-submit-to-oss-scan" = [
+    "git-cherry-pick",
+    "git-commit",
+    "git-delete-fork-branch",
+    "git-fetch",
+    "git-pr-create",
+    "git-push-branch",
+    "git-rebase",
+    "git-stage",
+    "git-switch",
+    "git-switch-create",
+    "git-worktree-add",
+    "git-worktree-remove",
+    "git-worktree-sync",
+    "pr-add-label",
+    "upstream-label-list",
 ]
 
 [git]

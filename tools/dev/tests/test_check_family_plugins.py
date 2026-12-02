@@ -637,6 +637,13 @@ def test_every_copied_file_triggers_packaging_hook():
 # --- the packaged pyproject of a copied tool -------------------------------------
 
 
+def _root_pyproject(root: Path, exclude_newer: str = "7 days") -> None:
+    (root / "pyproject.toml").write_text(
+        f'[project]\nname = "root"\n\n[tool.uv]\nexclude-newer = "{exclude_newer}"\n',
+        encoding="utf-8",
+    )
+
+
 def test_a_copied_tool_pyproject_resolves_inside_the_plugin(tmp_path, monkeypatch):
     # A tool depending on another copied tool, with the workspace-only dev group.
     (tmp_path / "tools" / "a").mkdir(parents=True)
@@ -649,6 +656,7 @@ def test_a_copied_tool_pyproject_resolves_inside_the_plugin(tmp_path, monkeypatc
     (tmp_path / "tools" / "nested" / "b" / "pyproject.toml").write_text(
         '[project]\nname = "b"\ndependencies = []\n', encoding="utf-8"
     )
+    _root_pyproject(tmp_path)
     monkeypatch.chdir(tmp_path)
     copies = {
         "tools/a/pyproject.toml": "tools/a/pyproject.toml",
@@ -668,6 +676,7 @@ def test_a_copied_tool_drops_the_shared_ruff_base_it_cannot_ship(tmp_path, monke
         '[project]\nname = "a"\n\n[tool.ruff]\nextend = "../dev/shared/ruff.toml"\nsrc = ["src"]\n',
         encoding="utf-8",
     )
+    _root_pyproject(tmp_path)
     monkeypatch.chdir(tmp_path)
     copies = {"tools/a/pyproject.toml": "tools/a/pyproject.toml"}
     packaged = mod.packaged_file_bytes(Path("tools/a/pyproject.toml"), copies).decode()
@@ -686,6 +695,7 @@ def test_a_copied_tool_with_its_own_workspace_source_resolves_inside_the_plugin(
         encoding="utf-8",
     )
     (tmp_path / "tools" / "b" / "pyproject.toml").write_text('[project]\nname = "b"\n', encoding="utf-8")
+    _root_pyproject(tmp_path)
     monkeypatch.chdir(tmp_path)
     copies = {
         "tools/a/pyproject.toml": "tools/a/pyproject.toml",
@@ -697,6 +707,22 @@ def test_a_copied_tool_with_its_own_workspace_source_resolves_inside_the_plugin(
     assert sources["b"] == {"path": "../b"}
     assert sources["other"] == {"git": "https://example.invalid/other"}  # unrelated sources stay
     assert packaged.count("[tool.uv.sources]") == 1
+
+
+def test_a_copied_tool_pyproject_inherits_the_root_exclude_newer(tmp_path, monkeypatch):
+    (tmp_path / "tools" / "a").mkdir(parents=True)
+    (tmp_path / "tools" / "a" / "pyproject.toml").write_text(
+        '[project]\nname = "a"\n\n[tool.uv]\npackage = false\n', encoding="utf-8"
+    )
+    _root_pyproject(tmp_path, "14 days")
+    monkeypatch.chdir(tmp_path)
+    packaged = mod.packaged_file_bytes(
+        Path("tools/a/pyproject.toml"), {"tools/a/pyproject.toml": "tools/a/pyproject.toml"}
+    ).decode()
+    uv = tomllib.loads(packaged)["tool"]["uv"]
+    assert uv["exclude-newer"] == "14 days"
+    assert uv["package"] is False
+    assert packaged.count("[tool.uv]") == 1
 
 
 def _framework_tools_named_by(family_dir):
@@ -994,3 +1020,18 @@ def test_a_claude_hook_file_with_an_empty_hooks_object_passes(tmp_path, monkeypa
 def test_every_real_claude_hook_file_carries_a_hooks_object(monkeypatch):
     monkeypatch.chdir(REPO_ROOT)
     assert mod.check_claude_hook_files() == []
+
+
+def test_fix_fail_on_change_exits_nonzero_when_drift_was_repaired(monkeypatch, capsys):
+    # prek only inspects `git diff` on tracked files, so creating a brand-new
+    # untracked copy exits silently unless the hook reports drift via exit code.
+    monkeypatch.setattr(mod, "families_from_frontmatter", lambda: {})
+    monkeypatch.setattr(mod, "fix", lambda fam: 0)
+
+    monkeypatch.setattr(mod, "check", lambda fam: ["magpie-security-tools: missing copy"])
+    assert mod.main(["--fix"]) == 0
+    assert mod.main(["--fix", "--fail-on-change"]) == 1
+    assert "missing copy" in capsys.readouterr().err
+
+    monkeypatch.setattr(mod, "check", lambda fam: [])
+    assert mod.main(["--fix", "--fail-on-change"]) == 0

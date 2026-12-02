@@ -6,8 +6,8 @@ method: local
 source: skills/
 
 reconciled:
-  version: 0.9.0.dev202611300938
-  at:      2026-11-30
+  version: 0.9.0.dev202612012257
+  at:      2026-12-01
   skills:
     activity-sweep:             sha256:a39919af92a37e2d
     announce-draft:             sha256:edffafcd9d9948ab
@@ -21,7 +21,7 @@ reconciled:
     code-review:                sha256:0411b3fbfc2061d9
     committer-onboarding:       sha256:fc0108bae9d7b687
     contributor-to-committer:   sha256:bdf92c88a304ddea
-    deduplicate:                sha256:10a3cb1b8a2892e2
+    deduplicate:                sha256:a2de67a9772c9dc0
     dependency-license-audit:   sha256:9723ef52fb16204e
     dependency-vulnerability-audit: sha256:19ba62ec34a55604
     fix-workflow:               sha256:cdd7487f53514882
@@ -32,7 +32,7 @@ reconciled:
     isolated-setup-doctor:      sha256:cd9060f872e88f60
     isolated-setup-install:     sha256:c311b3e3fb82c31d
     isolated-setup-update:      sha256:30516ee122f1b6d3
-    isolated-setup-verify:      sha256:48f94e320677084d
+    isolated-setup-verify:      sha256:4a0aefab07a59e51
     issue-fix:                  sha256:2a75797e813d8c7e
     issue-import-from-scan:     sha256:977aacb3bf57c160
     issue-import-via-forwarder: sha256:43894008501eb56d
@@ -51,7 +51,7 @@ reconciled:
     optimize-skill:             sha256:be9968c266788028
     override-upstream:          sha256:648571f721f7d32d
     pr-stale-sweep:             sha256:086e859fb8751476
-    pr-triage:                  sha256:a72418ac1e5ebbf9
+    pr-triage:                  sha256:7dd4ad7a778a646b
     pre-first-pr-check:         sha256:4219bd5fdce4e81d
     pre-release-sweep:          sha256:52048f763e3f5742
     prepare:                    sha256:9380580d6421d8b4
@@ -77,7 +77,7 @@ reconciled:
     submit-to-oss-scan:         sha256:cefbd533dc1009f2
     thread-mentor:              sha256:bdf8343d503d01ef
     triage:                     sha256:fb90bdc45aec5f8a
-    upgrade:                    sha256:dca9eace9a58f2e3
+    upgrade:                    sha256:8cb0726a79e3fd17
     upstream-fix:               sha256:1170879305343034
     verify-rc:                  sha256:594e276d2b0a7906
     vote-draft:                 sha256:6d70a52ead840ca2

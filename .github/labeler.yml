@@ -551,6 +551,12 @@ contract:report-relay:
           - any-glob-to-any-file:
               - 'tools/forwarder-relay/**'
 
+contract:report-store:
+  - any:
+      - changed-files:
+          - any-glob-to-any-file:
+              - 'tools/report-store/**'
+
 contract:sbom-pipeline:
   - any:
       - changed-files:

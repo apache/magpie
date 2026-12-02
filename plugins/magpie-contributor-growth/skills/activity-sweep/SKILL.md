@@ -20,7 +20,7 @@ argument-hint: "<github-handle> [window:Nm]"
 capability: capability:stats
 surface_hash: sha256:a39919af92a37e2d
 license: Apache-2.0
-measured_tokens: 4284
+measured_tokens: 4340
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -352,3 +352,7 @@ project root using the Write tool.
 
 If [2], hand off to `contributor-nomination` with `<login>` and
 `<window>` already resolved — do not re-fetch data already collected.
+
+*(Optional mod integration)* If running with the Claude Code contributor-sweep
+pane mod, emit `.magpie-contributor-sweep-queue.json` to
+`<git-common-dir>/apache-magpie/` per [`queue-emission.md`](queue-emission.md).

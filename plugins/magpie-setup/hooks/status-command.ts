@@ -30,17 +30,22 @@ export type ProcessRunner = (
 
 const PROCESS_TIMEOUT_MS = 30_000;
 
+export interface PythonCommandOptions {
+  scriptLabel: string;
+  fallbackHint: string;
+}
+
 /**
- * Executes collect_status.py through the plugin's own launcher
- * (`sh <plugin>/bin/magpie-python`), the Python 3.14 every Magpie tool runs on.
- * A bare `python3` from PATH can be older, and the collector uses 3.14 syntax.
+ * Executes a Python 3.14 skill script through the plugin's own launcher
+ * (`sh <plugin>/bin/magpie-python`) with `--format md|json` support.
  */
-export async function executeMagpieStatus(
+export async function executeMagpiePythonCommand(
   runProcess: ProcessRunner,
   launcherPath: string,
   scriptPath: string,
   workspaceDir: string,
-  rawArgs?: string
+  rawArgs: string | undefined,
+  options: PythonCommandOptions
 ): Promise<{ text: string }> {
   const args = (rawArgs || '').trim();
   const isJson = /(?:--format[=\s]+json|--json)(?:\s|$)/i.test(args);
@@ -69,18 +74,35 @@ export async function executeMagpieStatus(
   }
 
   const errorLines = [
-    '⚠️ Apache Magpie: Unable to execute deterministic status collector (`collect_status.py`).',
+    `⚠️ Apache Magpie: Unable to execute ${options.scriptLabel}.`,
   ];
   if (result?.stderr?.trim()) {
     errorLines.push(`Error: ${result.stderr.trim()}`);
   } else if (executionError?.message) {
     errorLines.push(`Error: ${executionError.message}`);
   }
-  errorLines.push(
-    'The collector runs on Python 3.14 through the plugin\'s `bin/magpie-python` launcher: run `uv python install 3.14` if the error names no interpreter, or invoke the full workflow via `/magpie-setup:status`.'
-  );
+  errorLines.push(options.fallbackHint);
 
   return { text: errorLines.join('\n\n') };
+}
+
+/**
+ * Executes collect_status.py through the plugin's own launcher
+ * (`sh <plugin>/bin/magpie-python`), the Python 3.14 every Magpie tool runs on.
+ * A bare `python3` from PATH can be older, and the collector uses 3.14 syntax.
+ */
+export async function executeMagpieStatus(
+  runProcess: ProcessRunner,
+  launcherPath: string,
+  scriptPath: string,
+  workspaceDir: string,
+  rawArgs?: string
+): Promise<{ text: string }> {
+  return executeMagpiePythonCommand(runProcess, launcherPath, scriptPath, workspaceDir, rawArgs, {
+    scriptLabel: 'deterministic status collector (`collect_status.py`)',
+    fallbackHint:
+      'The collector runs on Python 3.14 through the plugin\'s `bin/magpie-python` launcher: run `uv python install 3.14` if the error names no interpreter, or invoke the full workflow via `/magpie-setup:status`.',
+  });
 }
 
 export default executeMagpieStatus;

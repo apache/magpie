@@ -24,6 +24,7 @@
     - [The other pr-management reads](#the-other-pr-management-reads)
     - [The pr-management-stats reads](#the-pr-management-stats-reads)
   - [Tracker procedures: rollup and body-field writes](#tracker-procedures-rollup-and-body-field-writes)
+  - [Report pages on the tracker's wiki](#report-pages-on-the-trackers-wiki)
   - [Batches of private-tracker writes](#batches-of-private-tracker-writes)
   - [Tracker backends](#tracker-backends)
   - [Git operations the sandbox blocks](#git-operations-the-sandbox-blocks)
@@ -156,7 +157,7 @@ scripts over one catalogue:
 | Entry point | Can write? | Intended permission |
 |---|---|---|
 | `vetted-op-read` | never — refused before policy is consulted | `allow` |
-| `vetted-op-tracker` | only the [tracker procedures](#tracker-procedures-rollup-and-body-field-writes) — everything else refused before policy is consulted | `ask`, and excluded from the sandbox |
+| `vetted-op-tracker` | only the [tracker procedures](#tracker-procedures-rollup-and-body-field-writes), `tracker-publish` and [`wiki-page-put`](#report-pages-on-the-trackers-wiki) — everything else refused before policy is consulted | `ask`, and excluded from the sandbox |
 | `vetted-op-git` | only the [git operations](#git-operations-the-sandbox-blocks), plus `git-pr-create` (the one `gh` call there) | `ask`, and excluded from the sandbox |
 | `vetted-op` | yes, subject to policy | `ask` (or unlisted) |
 
@@ -209,7 +210,12 @@ upstream = "acme/product"
 labels        = ["needs triage", "security issue", "cve allocated", "pr merged"]
 # Issues *and* PRs. List every label a skill may set, by name: a publishing
 # skill labels the pull request it opened with pr-add-label, one per call.
-upstream_labels = ["ready for maintainer review", "area:scheduler"]
+# `pr-management-triage` adds three of these by name: mark-ready and
+# promote-bot-draft add "ready for maintainer review", flag-suspicious
+# "suspicious changes detected", and close the multiple-violations one.
+upstream_labels = ["ready for maintainer review", "area:scheduler",
+                   "suspicious changes detected",
+                   "closed because of multiple quality violations"]
 milestones    = ["1.2.3", "1.3.0"]
 # Optional: full-match patterns that widen the list above (see below).
 milestones_patterns = ['Providers \d{4}-\d{2}-\d{2}']
@@ -228,6 +234,15 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "Assessed"      = "aee65beb"
 "CVE allocated" = "aae2beb3"
 
+# Optional: Product and Area fields (see "The project board"). Leave a
+# field's pair out to keep it off; the default board has neither.
+# board_area_field_id    = "PVTSSF_…"   # its Area field id
+# board_product_field_id = "PVTSSF_…"   # its Product field id
+# [values.board_areas]                  # area name -> single-select option id
+# "Sandbox" = "5f1c2a9e"
+# [values.board_products]               # product name -> single-select option id
+# "Acme Product" = "8d0e4b17"
+
 [callers]                        # caller -> operations it may run
 "security-issue-sync"   = ["issue-view", "issue-comments", "issue-add-label",
                            # Step 5: the saved issue and roster the generator reads,
@@ -242,6 +257,11 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "cve-record-fetch", "cve-record-update",
                            "board-item", "board-items", "board-add-item", "board-set-status",
                            "board-archive-item",
+                           # Only with the Product / Area fields (their field ids set).
+                           "board-set-area", "board-set-product", "board-clear-field",
+                           # Advisory close-out: close the announced tracker and, when
+                           # it was the last open one, its milestone.
+                           "issue-close", "milestone-close",
                            # Step 1b: upstream PRs that mention the tracker.
                            "repo-pr-search"]
 "security-cve-allocate" = ["issue-view", "issue-add-label", "comment-update",
@@ -343,7 +363,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Step B: the fix-already-public / fixed-since-the-scan check.
                            "repo-pr-search", "pr-view", "pr-diff", "compare",
                            # Step F: a finding's candidate patches, on its new tracker.
-                           "issue-comment"]
+                           "issue-comment",
+                           # Step D/F, with `report_store.backend: github-wiki`: the
+                           # report page on the tracker's wiki.
+                           "wiki-page-put", "wiki-page-get", "wiki-page-list"]
 "security-issue-import-from-md" = ["issue-create-labeled", "rollup-append"]
 "security-issue-import-from-pr" = ["pr-view-with-body", "issue-create-labeled", "rollup-append"]
 
@@ -384,6 +407,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "issue-list-label", "issue-search",
                            # Step 2: linked and independent upstream fixes.
                            "repo-pr-search", "repo-code-search",
+                           # Step 4: the tracker's labels and colours, to name an existing area or product label.
+                           "label-list",
                            # Step 6: the confirmed triage-proposal comment.
                            "issue-comment"]
 "security-issue-deduplicate" = ["rollup-append", "rollup-fold",
@@ -548,26 +573,50 @@ act on must be one the agent cannot write. An agent-written policy could set
 so it passes the workspace check) and post a key from it as a comment on a
 repository it chose. So they refuse `--config`, and they act on the discovered
 policy — `.apache-magpie-overrides/tools/vetted-ops/config.toml`, else a
-personal-layer copy — **only when it is byte-for-byte a copy you placed in
+personal-layer copy — **only when it is byte-for-byte this checkout's copy in
 `~/.config/apache-magpie/vetted-ops/`**. Discovery starts from the working
 directory, which the agent picks, and a directory renamed into place gets past
 any deny glob; the approved directory is outside every sandbox-writable root and
 `Edit`-denied, so nothing the agent can do puts a policy there. A planted copy of
-an approved policy gains nothing. Approve a policy in your own terminal, after
-reviewing it, and again after every change:
+an approved policy gains nothing.
+
+Approve a policy in your own terminal, from the checkout, after every change to it:
+
+```bash
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve
+```
+
+It finds the policy the way the write entry points do, validates it, shows it in full the first time
+and as a diff against the approved copy after that, asks, and on `y` writes this checkout's copy.
+It refuses without an interactive terminal and has no flag that skips the question:
+approving is your act, so it is never in `sandbox.excludedCommands` and an agent cannot run it for you.
+The write dispatchers' refusal and `vetted-op-read approval-status` (as `approve_command`) print it with the `cd` to the checkout filled in.
+By hand, the same approval is:
 
 ```bash
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
-`<project>` is the project's slug: `short_name` in its `project.md`, lowercased,
-or the basename of the main checkout when there is no `project.md` (`foo.toml`).
-Only a plain slug is used (lowercase letters, digits, `-` and `_`), else `policy.toml`:
-both sources are text the agent can write, and the name lands in a `cp` you run.
-The write dispatchers print their refusal with this name filled in, and a skill that renders the command does the same, since it cannot list the directory.
-Any `.toml` name approves except `operator-git.toml`, which holds the operator's `[git]` table;
-the fixed name only makes each approval replace the stale copy instead of adding one beside it.
-A stale copy approves nothing, so an earlier one under another name is clutter to delete, not a risk.
+`<project>` names the checkout: the main checkout's basename, lowercased, then `-` and the first sixteen hex digits of the SHA-256 of its resolved path (`magpie-3fa9c1d2e07b4a61.toml`).
+Only a plain slug is used for the basename part (lowercase letters, digits, `-` and `_`), else `policy`:
+the checkout name is text the agent can choose, and the name lands in a command you run.
+The refusal prints this command with the name filled in too.
+
+**The main checkout is authoritative; its worktrees reuse its approval.**
+A linked worktree resolves to its main checkout, so every worktree whose policy is byte-for-byte the main checkout's approved one acts on that approval, with nothing more to approve.
+Only the main checkout's policy is ever approved: `vetted-op-approve` run in a worktree approves the main checkout's policy, never the worktree's,
+so a branch that changes the policy (a PR adding a grant, say) stays refused until the change is in the main checkout and approved there,
+and cannot replace the approval the main checkout and its other worktrees rely on.
+The refusal in such a worktree says so and points at the main checkout.
+A worktree of a bare repository has no main checkout and stands on its own.
+Two checkouts never share a file, even when they declare the same `short_name` or `[repos]` pair (a project and its private security tracker, say).
+Moving or re-cloning a checkout changes its name, so the policy asks to be approved again there.
+
+**Only the checkout's own copy approves.**
+A copy under any other name approves nothing: not an earlier copy left after a move,
+not another checkout's copy of the same bytes, and not a copy under the names used before (`short_name` from `project.md`, such as `magpie.toml`).
+Otherwise a stale, wider policy would keep its approval, and an agent able to write the checkout could put those bytes back.
+After upgrading from those names, approve each project once with `vetted-op-approve`; delete the old copies whenever you like.
 
 The home directory comes from the password database, not `$HOME`, and so does a
 `~` in the policy's `workspace`. Every policy file and every body is opened one
@@ -671,14 +720,14 @@ The plugin's hook moves only a link into its own cache; a copy or a checkout lin
 
 ```bash
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
-# {"policy": "/work/repo/.apache-magpie-overrides/tools/vetted-ops/config.toml", "approved": false, "approved_dir": "/Users/me/.config/apache-magpie/vetted-ops"}
+# {"policy": "/work/repo/.apache-magpie-overrides/tools/vetted-ops/config.toml", "approved": false, "approved_dir": "/Users/me/.config/apache-magpie/vetted-ops", "approve_command": "cd /work/repo && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve", "note": null}
 ```
 
 `approval-status` tells a sandboxed session whether the write entry points would act on the policy it works with.
 After a policy change merges, the approved copy is stale until the user copies the policy again, and the first write is refused;
 the sandbox cannot read `~/.config/apache-magpie/`, so without this subcommand a skill cannot see that coming.
 It discovers the policy from the working directory exactly as `vetted-op`, `vetted-op-tracker` and `vetted-op-git` do, and compares it byte for byte with the approved copies, as they do.
-It prints one JSON object and nothing else: `policy` (the discovered path, or `null` when there is none), `approved` (`true` only when an approved copy matches) and `approved_dir`.
+It prints one JSON object and nothing else: `policy` (the discovered path, or `null` when there is none), `approved` (`true` only when this checkout's approved copy matches), `approved_dir`, and `approve_command` (the `vetted-op-approve` line the user runs, with the `cd` to the main checkout, or `null` when there is no policy), and `note`: in a linked worktree whose policy differs from the main checkout's, `approve_command` is `null` and `note` says the change takes effect once it is in the main checkout and approved there; otherwise `null`.
 
 - It never prints a file's content, parses nothing and runs nothing, so it needs no approval itself.
 - It takes no `--config`, `--caller`, `--save`, `--dry-run` or parameter; any of them is a usage error (exit `2`).
@@ -827,10 +876,25 @@ policy without them is refused by name.
 | `board-items` | read | — | Every item still on the board, every page, one JSON line each: `{item_id, type, repo, number, state, labels, status}`. The sweep uses it to find anything that is not a security tracker. |
 | `board-add-item` | write | `content_id` | Add an issue (by its node id, from `board-item`) to the board; returns the item id. Idempotent. |
 | `board-set-status` | write | `item_id column` | Move an item to a configured column. |
+| `board-set-area` | write | `item_id area` | Set an item's `Area` to a configured area. Needs `board_area_field_id` and `[values.board_areas]`; refused by name without them. |
+| `board-set-product` | write | `item_id product` | Set an item's `Product` to a configured product. Needs `board_product_field_id` and `[values.board_products]`. |
+| `board-clear-field` | write | `item_id board_field` | Clear an item's `status`, `area` or `product`: one of those three names, and a field the policy configures. |
 | `board-archive-item` | write | `item_id` | Archive an item off the board (a closed tracker). Idempotent. |
 
+**Product and Area fields (opt-in).** Beside `Status`, a board may keep a `Product` field (from the scope label)
+and an `Area` field (from the area label), either or both; the view groups by one of them.
+Each needs its field id and option table: `board_product_field_id` with `[values.board_products]`,
+`board_area_field_id` with `[values.board_areas]` (name → option id; the names are the project's own, from `project.md`).
+`board-item` and `board-items` then also report each item's `product` / `area` (or `null`).
+`board-set-product` and `board-set-area` take a *name* the policy must list, like `board-set-status` takes a column;
+`board-clear-field` takes one of the three field names, never a field id. Without a field's keys, the reads keep
+their default shape and its operations are refused by name.
+They are separate operations rather than one `board-set-field <field> <item> <value>`: each value parameter is checked
+against one fixed `[values]` table, and a caller can be granted one field without the other.
+
 `security-issue-sync` reads `board-item` for each tracker it syncs and, on confirmation, adds a
-missing item, moves it to the column its labels call for, and archives it once the tracker is closed;
+missing item, moves it to the column its labels call for, sets or clears its `Product` and `Area` when the project keeps them,
+and archives it once the tracker is closed;
 its end-of-sync sweep also reads `board-items` and archives anything that is not a security tracker
 ([`tools/github/project-board.md`](../github/project-board.md)).
 
@@ -956,6 +1020,69 @@ The parsing and composing code is vendored byte-for-byte from the two tools
 copy of its own directory and cannot import them; a test fails if a copy drifts
 from its source.
 
+## Report pages on the tracker's wiki
+
+The `github-wiki` backend of the [report-store contract](../report-store/README.md):
+a report is the file `reports/report-<name>.md` in the wiki of the policy's tracker repository,
+so it has exactly the tracker's access.
+GitHub addresses a wiki page by file name, ignoring folders, so the page is `report-<name>`:
+the prefix keeps a report from clashing with any other page, and get and list ignore files without it.
+GitHub has no API for wiki pages; the wiki is a git repository beside the tracker,
+so these operations clone it, and the write commits and pushes.
+
+| Operation | Kind | Parameters | Prints |
+|---|---|---|---|
+| `wiki-page-put` | write | `name title body` | `{"url", "revision"}`: the page URL and the pushed commit. An unchanged page is not committed. |
+| `wiki-page-get` | read | `name` | The page. |
+| `wiki-page-list` | read | — | `{"reports": [{"name", "url"}]}`. |
+
+```bash
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-import-from-scan wiki-page-put scan-2026-11 <workspace>/title.txt <workspace>/report.md
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan wiki-page-get scan-2026-11
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan wiki-page-list
+```
+
+- `name` is a slug, `[a-z0-9-]{1,80}`: no `/`, no `..`, no uppercase.
+  `title` is a workspace file holding one line, read like any title file; it becomes the page's first heading, `# <title>`, above the body.
+  `body` is a body file. Both are deleted after a successful write, as for every write.
+- **A page write proves the store private before anything is cloned.** `wiki-page-put` first reads
+  `gh api --hostname github.com repos/<tracker> --jq '{private: .private, has_wiki: .has_wiki}'` and refuses unless both are true.
+  The runner admits no other gh argv, and runs this one with every `GH_*` and `GITHUB_*` variable dropped
+  but `GH_TOKEN` and `GITHUB_TOKEN`, no proxy variable (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, either case),
+  no `XDG_CONFIG_HOME` and the account's own `HOME`, so `GH_HOST`, `GH_REPO`, an enterprise token or a
+  config directory cannot aim the check anywhere but github.com.
+  Only the write path runs it: `wiki-page-get` and `wiki-page-list` run no `gh` at all (a read runner refuses
+  the call), since a read of the tracker's own wiki puts nothing anywhere; everything else stays pinned for them.
+- **The remote is not addressable.** It is `git@github.com:<tracker>.wiki.git`, or
+  `https://github.com/<tracker>.wiki.git` when the operator's `[git] transport` is `https`
+  (read as [`vetted-op-git`](#git-operations-the-sandbox-blocks) reads it), built from the policy's tracker;
+  no parameter reaches a URL, and the runner refuses a clone or push naming any other remote, the other transport's included.
+- **A closed set of git commands.** Every command goes through `WikiRunner` ([`wiki.py`](src/vetted_ops/wiki.py)),
+  the counterpart of the procedures' runner: `git clone --depth 1` into a fresh owner-only temporary directory,
+  `rev-parse` there, `add -- reports/report-<name>.md`, `commit --no-verify -m "Update report <name>"`,
+  `push --no-verify -- <wiki> HEAD:refs/heads/<default branch>`, and `git -C / config --get` for the few
+  user settings below. Anything else is refused, and so are add, commit and push from a read operation.
+  The temporary clone is removed when the operation ends.
+- **No configuration file steers git.** Every git command runs with `GIT_CONFIG_NOSYSTEM=1`,
+  `GIT_CONFIG_GLOBAL=/dev/null` and every other `GIT_*` variable dropped, hooks off (`core.hooksPath=/dev/null`),
+  no file-system monitor, symlinks checked out as plain files, and only the chosen transport
+  (`GIT_ALLOW_PROTOCOL` and `protocol.<transport>.allow`; every other protocol off),
+  so no `url.*.insteadOf`, include or global hook applies.
+  The values that must stay the user's are read from the user's own configuration first and pinned on the command line:
+  on the clone and the push, `core.sshCommand` for `ssh`, or for `https` the user's `credential.helper`
+  (and `credential.https://github.com.helper`), as `vetted-op-git` leaves the user's own global helper in effect;
+  no helper is pinned on `ssh`, nor on any command that does not reach the network.
+  On the commit, `user.name`, `user.email`, `commit.gpgSign` and the
+  signing settings, so a signed commit is still signed with the user's key.
+- `wiki-page-put` runs on **`vetted-op-tracker`**, outside the sandbox, because the push needs the user's credentials;
+  it stays in `ask`. It is not a batch operation: one report is one confirmed write.
+  The reads run on `vetted-op-read` and keep the caller's proxy variables for their git, so over `https` they work
+  inside a sandbox whose network goes through a proxy; an `ssh` clone has no egress there (exit `4`).
+- GitHub creates a wiki's repository with its first page: create one page in the web interface once.
+  On a non-GitHub tracker all three refuse by name.
+- `--dry-run` runs the store check (put only) and the clone, and prints the add, commit and push instead of running them.
+  Refusals exit `3`, a failed command `4`.
+
 ## Batches of private-tracker writes
 
 A bulk run (an import of a dozen reports, a bulk sync) makes dozens of tracker writes, and each vetted call is one permission prompt.
@@ -1019,7 +1146,7 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller se
 The whole batch is refused, with nothing run, when any of these fails:
 batching is on in the approved policy and the policy declares a tracker;
 the manifest matches the schema (exactly `version` and `ops`, each entry exactly `op` and `params`, 1–200 entries);
-every operation is a private-tracker write (`issue-create`, `issue-create-labeled`, the `issue-*` label, milestone, assignee, comment, body, title, close and reopen writes, `comment-update`, `milestone-create`, `milestone-close`, the four procedure writes, and `board-add-item`, `board-set-status`, `board-archive-item`);
+every operation is a private-tracker write (`issue-create`, `issue-create-labeled`, the `issue-*` label, milestone, assignee, comment, body, title, close and reopen writes, `comment-update`, `milestone-create`, `milestone-close`, the four procedure writes, and `board-add-item`, `board-set-status`, `board-set-area`, `board-set-product`, `board-clear-field`, `board-archive-item`);
 the caller is granted every one of them;
 every entry passes the same parameter checks and builder as a single call, and the built command addresses the tracker or the policy's board;
 and, on GitHub, the tracker reports itself private and the board, when a board write is present, not public.
@@ -1098,7 +1225,7 @@ Eleven operations exist for it:
 | `tracker-pending` | read | — | `local-files` only: uncommitted changes and unpushed commits. |
 | `tracker-publish` | write | `message` | `local-files` only: commit the tracker folder and push. Runs on `vetted-op-tracker`, outside the sandbox, because the push needs credentials. |
 
-`tracker-publish` is the one non-procedure operation `vetted-op-tracker` admits.
+`tracker-publish` and [`wiki-page-put`](#report-pages-on-the-trackers-wiki) are the non-procedure operations `vetted-op-tracker` admits.
 On `github` every `tracker-*` operation refuses, and on `jira` `tracker-pending`
 and `tracker-publish` do: those writes are visible as soon as they return.
 On a non-GitHub tracker the `number` parameter of a tracker operation takes the

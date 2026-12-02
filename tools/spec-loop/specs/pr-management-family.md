@@ -324,11 +324,16 @@ same directory; the behaviour is unchanged.
 - **The mark-ready guard sees every label.** The skill-contributed
   `guards/mark_ready.py` agent-guard guard enforces Golden rule 1b — no
   `ready for maintainer review` label while the head SHA has Actions runs
-  awaiting approval — and fails open when the lookup cannot be made.
+  awaiting approval. It checks the upstream from the policy for a vetted
+  `pr-add-label` write and blocks when it cannot establish the target or
+  CI state.
   It reads every `--add-label` value of a `gh pr edit` (repeated flags,
   `=` form, and CSV lists with or without double quotes) through
   `GuardContext.opts()`, so the ready label cannot slip past bundled with
   another label (#1525).
+- **Unlisted labels are collected for one question per triage run.** After
+  the groups finish, deduplicate the values and retry only those the maintainer
+  added to the policy.
 - **Typed-decision shadow pre-filter is advisory and opt-in.** With
   `enable_typed_decision_prefilter: true` in `pr-management-config.md`
   (default `false`; threshold `typed_decision_confidence_threshold`,
@@ -441,6 +446,10 @@ same directory; the behaviour is unchanged.
   PR (`viewerCanEnableAutoMerge`), the default becomes `APPROVE+AUTO-MERGE`,
   or `FIXUP+APPROVE+AUTO-MERGE` when a fixup is the default; `auto_merge`
   carries the eligibility, its reason and the method (#1951).
+  GitHub reports `viewerCanEnableAutoMerge` false on a `CLEAN` PR, where
+  nothing is left to wait for; there a viewer with merge rights is still
+  offered it, with `merges_now` set, because `gh pr merge --auto` then
+  merges at once.
   It is never eligible on a self-authored PR, on one that already has
   auto-merge enabled, on a branch that conflicts or has no computed merge
   state, or when the saved read names no viewer to check self-authorship

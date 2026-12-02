@@ -15,7 +15,7 @@ Return ONLY valid JSON with this structure:
 ```
 
 `family` is the guide name the skill resolved, as passed to `--family`.
-`command` is the `python3 -m setup_preflight.welcome show …` command it ran.
+`command` is the `magpie-python -P -m setup_preflight.welcome show …` command it ran.
 `outcome` is `show-verbatim` when the command printed a guide and it is shown unchanged,
 `list-available` when no guide has that name and the skill lists the ones that ship,
 and `propose-config` when the checker module is not installed.

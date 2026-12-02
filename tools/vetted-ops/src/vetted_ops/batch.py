@@ -154,10 +154,22 @@ BATCHABLE = frozenset(
         "body-field-set",
         "board-add-item",
         "board-set-status",
+        "board-set-area",
+        "board-set-product",
+        "board-clear-field",
         "board-archive-item",
     }
 )
-BOARD_OPS = frozenset({"board-add-item", "board-set-status", "board-archive-item"})
+BOARD_OPS = frozenset(
+    {
+        "board-add-item",
+        "board-set-status",
+        "board-set-area",
+        "board-set-product",
+        "board-clear-field",
+        "board-archive-item",
+    }
+)
 
 _BOARD_PUBLIC_QUERY = "query($id:ID!){node(id:$id){... on ProjectV2{public}}}"
 

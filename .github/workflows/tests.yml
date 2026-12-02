@@ -46,7 +46,7 @@ jobs:
           fetch-depth: 0
       # The framework's helpers run on Python 3.14 through `magpie-python`,
       # which only runs an installed interpreter: install it explicitly.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         env:
           # Outside the directories above the checkout, which magpie-python
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
@@ -138,7 +138,7 @@ jobs:
       # `pyproject.toml` + the workspace `uv.lock`. Minimum uv
       # version is enforced by the root `pyproject.toml`'s
       # `[tool.uv] required-version`.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         env:
           # Outside the directories above the checkout, which magpie-python
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
@@ -217,26 +217,56 @@ jobs:
             exit 1
           fi
 
+  # The copies under `plugins/*/tools/` are what an adopter actually installs.
+  # Nothing started them, so a copy uv could not resolve shipped twice
+  # (#1357, #1937). This starts every one from a temporary copy outside the
+  # checkout, where no workspace can hide a broken packaged `pyproject.toml`.
+  packaged-tools:
+    name: packaged tools start
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # The tools require Python 3.14, and the script runs through
+      # `magpie-python`, which only runs an installed interpreter: install it.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
+        with:
+          enable-cache: true
+          cache-suffix: "packaged-tools"
+          cache-dependency-glob: "**/pyproject.toml"
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
+      - name: Start every copied tool once
+        run: sh plugins/magpie-setup/bin/magpie-python tools/dev/start-packaged-tools.py
+
   # Umbrella status check. `.asf.yaml`'s `required_status_checks`
   # cannot use patterns or wildcards (GitHub's branch-protection and
   # rulesets APIs both require exact context names), so a matrix job
   # with N entries would otherwise force N `.asf.yaml` lines that
   # must be kept in lock-step with the matrix. This single
   # `tests-ok` job is the only pytest-related context required by
-  # branch protection — it requires successful member discovery and
-  # a passing matrix (or a confirmed empty selection). Matrix changes
-  # no longer require `.asf.yaml` updates.
+  # branch protection — it requires successful member discovery, a
+  # passing matrix (or a confirmed empty selection) and a successful
+  # packaged-tool probe. Matrix changes no longer require `.asf.yaml`
+  # updates.
   tests-ok:
     name: tests-ok
     runs-on: ubuntu-slim
-    needs: [members, pytest]
+    needs: [members, pytest, packaged-tools]
     # `always()` — without it, this job would be skipped (not
     # failed) when an upstream matrix entry fails, and a skipped
     # required check does not block merging. Run unconditionally and
     # assert on discovery as well: its failure skips the matrix too.
     if: always()
     steps:
-      - name: Assert member discovery and pytest matrix results
+      - name: Assert member discovery, pytest matrix, and packaged-tool results
         # Explicit, so the runner uses the same flags the gate test runs it
         # with (`--noprofile --norc -eo pipefail`), not the `bash -e` default.
         shell: bash
@@ -259,6 +289,11 @@ jobs:
           fi
           if [ "${result}" != "success" ] && [ "${result}" != "skipped" ]; then
             echo "pytest matrix result: ${result}"
+            exit 1
+          fi
+          packaged="${{ needs.packaged-tools.result }}"
+          if [ "${packaged}" != "success" ]; then
+            echo "packaged tools result: ${packaged}"
             exit 1
           fi
           echo "pytest gate satisfied (matrix result: ${result})"

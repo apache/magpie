@@ -82,6 +82,11 @@ git commit -F "$TMPDIR/commit-msg.txt" --trailer "Generated-by: Claude Code (Cla
 It also keeps it on the command line, where the agent-guard and any other hook that inspects the command can see it, even when the body travels in a file.
 For `none`, pass no `--trailer`.
 
+Under Claude Code, [`/magpie-setup:upgrade`](../../plugins/magpie-setup/skills/upgrade/settings-items.md#gather-and-plan-commit-attribution) sets `attribution.commit` in each worktree's `.claude/settings.local.json` to the resolved convention's trailer, so the trailer Claude Code asks for is the project's.
+A `custom` template is never written for you: set `attribution.commit` to it yourself.
+Where Claude Code's built-in `sec-default` mod is seated, it answers the trailer question before any installed plugin, so the `magpie-utilities` hook is skipped and Claude Code says so in the transcript.
+The same upgrade step then turns that hook off with the plugin's `attribution_hook` option; elsewhere the hook stays and answers with the same trailer.
+
 ## What the guard does with it
 
 The agent-guard `commit-trailer` guard blocks a `git commit` that carries `Co-Authored-By:` (in the message, a `-F <file>`, or a `--trailer`) unless the resolved convention for the repository being committed to is `co-authored-by`.

@@ -157,15 +157,17 @@ reading this file; read the section for a check whose condition holds.
 
    **9c — the approved copy.** The project's policy has a
    byte-for-byte regular-file copy (not a symlink) in
-   `~/.config/apache-magpie/vetted-ops/`. The sandbox cannot read that
+   `~/.config/apache-magpie/vetted-ops/`, under this checkout's own name
+   (a linked worktree is held to the main checkout's). The sandbox cannot read that
    directory; `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status`,
    run from the repository root, answers with `"approved": true|false`
    ([`setup verify` check 11a](../setup/verify.md#11a-vetted-ops-policy-approval)).
    Missing or stale is ✗:
    every `vetted-op` / `vetted-op-tracker` / `vetted-op-git` write is refused with
    *"not an approved copy"*. The fix is the user's to run in their
-   own terminal after reviewing the policy — never propose writing
-   that directory from the agent.
+   own terminal: the `approve_command` that `approval-status` reports
+   (`vetted-op-approve`, which shows the policy and asks) — never propose
+   writing that directory from the agent.
 
    Any one missing is ✗. One `Edit` rule per surface is the whole
    coverage — in `permissions`, `Edit(path)` binds every file-editing
@@ -685,3 +687,7 @@ reading this file; read the section for a check whose condition holds.
 
     A copy that differs from the framework's only in its prose is a note for
     `setup-isolated-setup-update`, not a failure here.
+
+## Additive Claude Code Mod Inspection
+
+When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls. On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/bin/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.

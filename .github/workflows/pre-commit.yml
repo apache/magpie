@@ -113,7 +113,7 @@ jobs:
       # `cache-suffix` still sets this workflow's slot apart from the other
       # workflows' (`setup-uv` derives its key from the runner, arch, Python
       # version and lock files only), and must match in both jobs.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         env:
           # Outside the directories above the checkout, which magpie-python
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
@@ -226,7 +226,7 @@ jobs:
           # `--from-ref`; see `hooks`.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       # The `hooks` job's uv cache, restored only: that job alone saves it.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         env:
           # Outside the directories above the checkout, which magpie-python
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
@@ -294,7 +294,7 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/lychee"
           mkdir -p "$dir/bin"
-          curl -sSfL --retry 3 -o "$dir/lychee.tar.gz" \
+          curl -sSfL --retry 3 --retry-all-errors --retry-delay 2 -o "$dir/lychee.tar.gz" \
             "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-x86_64-unknown-linux-musl.tar.gz"
           echo "${LYCHEE_SHA256}  $dir/lychee.tar.gz" | sha256sum --check --strict
           tar -xzf "$dir/lychee.tar.gz" -C "$dir"

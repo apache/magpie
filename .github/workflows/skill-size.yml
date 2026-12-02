@@ -46,7 +46,17 @@ on:  # yamllint disable-line rule:truthy
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  # Only a push or the `skill-size-accepted` label can change the result, so only
+  # those replace an in-flight run. Any other label (the labeler adds several as
+  # a pull request opens) measures the same commit to the same answer: its run
+  # gets a group of its own, so it neither cancels the run measuring the commit
+  # nor is cancelled by it. It is never skipped, since a skipped required check
+  # would count as passed.
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number }}-${{
+    contains(fromJSON('["labeled","unlabeled"]'), github.event.action)
+    && github.event.label.name != 'skill-size-accepted'
+    && github.run_id || 'measure' }}
   cancel-in-progress: true
 
 jobs:
@@ -64,7 +74,7 @@ jobs:
           persist-credentials: false
       # The framework's helpers run on Python 3.14 through `magpie-python`,
       # which only runs an installed interpreter: install it explicitly.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         env:
           # Outside the directories above the checkout, which magpie-python
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.

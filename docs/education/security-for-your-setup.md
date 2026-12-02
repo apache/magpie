@@ -166,6 +166,7 @@ A bypass fixes today's step and leaves the door open for every step after it.
 - **[The quick-start security page](../quick-start/security.md)** is the how-to:
   installing, verifying and choosing a mode.
 - **[The secure setup guide](../setup/secure-agent-setup.md)** is the full install walkthrough for every supported agent.
+- **[Agent isolation approaches](../setup/agent-isolation-approaches.md)** places the setup among other ways to isolate an agent, says what it does not cover, and how to add a sandbox around the whole agent.
 
 ## Licence
 

@@ -86,6 +86,7 @@ ship in the same adopter directory and are referenced from here:
 > (`verify-rc args` warns) and the JVM recipe falls back to the
 > `DISCLAIMER` / `DISCLAIMER-WIP` file at the source root. Non-ASF
 > adopters leave it unset.
+> For `incubating`, announce-draft render always warns: it adds an `<incubation disclaimer>` placeholder when neither disclaimer wording nor the placeholder is present; a body with the placeholder gets the placeholder warning; matched wording always requires the release manager to check the final text against this release's `DISCLAIMER` / `DISCLAIMER-WIP` file because another project's or an older release's disclaimer also matches, and to confirm it is visible in the published announcement, so both warnings can appear.
 
 > `changelog_label_categories` (optional) maps PR labels to the
 > `release-prepare prep` changelog sections (*Features*, *Bug fixes*,

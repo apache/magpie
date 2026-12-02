@@ -327,6 +327,9 @@ content:
   [Sandbox-bypass visibility hook](secure-agent-setup.md#sandbox-bypass-visibility-hook)
   — the install instructions for the surfacing pieces this
   document only describes mechanically.
+- [`agent-isolation-approaches.md`](agent-isolation-approaches.md) —
+  how this setup compares with whole-agent sandboxes and how to combine
+  them.
 - [`AGENTS.md`](../../AGENTS.md) — placeholder convention used in skill
   files.
 - [`README.md`](../../README.md) — framework overview.

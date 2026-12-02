@@ -197,6 +197,62 @@ def scrub(text: str, names: Mapping[str, str], tracker: str) -> dict[str, Any]:
     return {"text": refs.linkify(text, tracker), "replacements_made": replacements, "linked_refs": found}
 
 
+#: The board-field kinds a triage proposal may name a label for.
+LABEL_KINDS = ("area", "product")
+
+
+def _colour(value: object) -> str:
+    return str(value or "").strip().lstrip("#").lower()
+
+
+def proposed_labels(data: Mapping[str, Any]) -> tuple[str | None, str]:
+    """
+    Check the area / product labels the proposal names, and render their line.
+
+    Each entry is `{kind, label}`. The label must be one the project maps for
+    that kind (`label_maps[kind]`, label -> area or product name), must already
+    exist on the tracker (`tracker_labels`, the `label-list` read), and must
+    carry that kind's colour (`label_colors[kind]`): triage names an existing
+    label, never invents one. At most one label per kind.
+    Returns (refusal or None, the rendered line or "").
+    """
+    entries = data.get("proposed_labels") or []
+    if not entries:
+        return None, ""
+    maps = data.get("label_maps") or {}
+    colours = data.get("label_colors") or {}
+    existing = {str(lab.get("name")): _colour(lab.get("color")) for lab in data.get("tracker_labels") or []}
+    seen: set[str] = set()
+    rendered = []
+    for entry in entries:
+        kind = str(entry.get("kind") or "")
+        label = str(entry.get("label") or "")
+        if kind not in LABEL_KINDS:
+            return f"proposed label kind must be one of {', '.join(LABEL_KINDS)}, got {kind!r}", ""
+        if kind in seen:
+            return f"propose at most one {kind} label", ""
+        seen.add(kind)
+        mapped = (maps.get(kind) or {}).get(label)
+        if not mapped:
+            return f"{label!r} is not a mapped {kind} label in project.md", ""
+        if label not in existing:
+            return (
+                f"{label!r} does not exist on the tracker: name an existing {kind} label, never a new one",
+                "",
+            )
+        want = _colour(colours.get(kind))
+        if not want or existing[label] != want:
+            return (
+                f"{label!r} is not coloured as a {kind} label (`board_swimlanes.label_colors.{kind}`): "
+                "fix the label's colour first",
+                "",
+            )
+        rendered.append(f"{kind} `{label}` ({mapped})")
+    return None, "Proposed labels, applied by `security-issue-sync` once the team agrees: " + ", ".join(
+        rendered
+    ) + "."
+
+
 def render(data: Mapping[str, Any]) -> dict[str, Any]:
     tracker = str(data["tracker"])
     number = int(data["number"])
@@ -230,6 +286,9 @@ def render(data: Mapping[str, Any]) -> dict[str, Any]:
     quote_problem, verified_quotes = check_model_quotes(summary, data)
     if quote_problem:
         return {"ok": False, "refused": quote_problem}
+    label_problem, label_line = proposed_labels(data)
+    if label_problem:
+        return {"ok": False, "refused": label_problem}
     fix_shape = str(data.get("fix_shape") or "").strip()
     extra: list[str] = []
     if klass == "DEFENSE-IN-DEPTH" and DID_SENTENCE.lower() not in fix_shape.lower():
@@ -268,6 +327,8 @@ def render(data: Mapping[str, Any]) -> dict[str, Any]:
         parts += ["", fix_shape]
     for block in extra:
         parts += ["", block.rstrip("\n")]
+    if label_line:
+        parts += ["", label_line]
     if len(items) > 1:
         parts += ["", "Action items:", "", *(f"{i}. {item}" for i, item in enumerate(items, 1))]
     elif items:

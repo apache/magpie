@@ -24,7 +24,7 @@ argument-hint: "<github-handle>[:committer|pmc]... [window:Nm] [target:committer
 capability: capability:stats
 surface_hash: sha256:27a90529f978d235
 license: Apache-2.0
-measured_tokens: 6041
+measured_tokens: 6112
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -426,3 +426,8 @@ When the nominator asks to nominate, or accepts the offer in Step 5, draft the e
 
 Do not open any GitHub thread, send any email, or post any comment.
 The maintainer decides when and where to use the brief and the email.
+
+*(Optional mod integration)* If `.magpie-contributor-sweep-action.json` is
+staged in `<git-common-dir>/apache-magpie/`, consume it and refresh
+`.magpie-contributor-sweep-queue.json` per
+[`../activity-sweep/queue-emission.md`](../activity-sweep/queue-emission.md).

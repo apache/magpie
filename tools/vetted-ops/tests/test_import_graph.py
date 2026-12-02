@@ -20,7 +20,9 @@
 A cycle makes a name undefined when the modules load in another order (CodeQL's
 "module-level cyclic import"); `ops → cve_tool → config → tracker_backends → ops`
 was one. Imports inside a function run later and cannot cause it, so only the
-top-level ones count.
+top-level ones count, those under a module-level `if` (such as `if
+TYPE_CHECKING:`) included: CodeQL reports those too, and `ops → wiki → ops`
+hid behind one.
 """
 
 import ast
@@ -36,7 +38,9 @@ def _graph() -> dict[str, set[str]]:
     graph: dict[str, set[str]] = {}
     for path in PACKAGE.glob("*.py"):
         deps: set[str] = set()
-        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        body = ast.parse(path.read_text(encoding="utf-8")).body
+        top = [*body, *(inner for node in body if isinstance(node, ast.If) for inner in node.body)]
+        for node in top:
             if not (isinstance(node, ast.ImportFrom) and node.level == 1):
                 continue
             if node.module:

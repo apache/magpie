@@ -76,8 +76,10 @@ adopted or merely configured; they are not specific to this branch.
    (Claude Code: `~/.claude/plugins/known_marketplaces.json`),
    and whether it tracks `main` or is pinned to a tag. ⚠ if it
    is registered but no Magpie plugin is installed.
-3. **Update path.** State the two commands for this client
-   (marketplace update, then plugin update) — a plugin compares
+3. **Update path.** State the update command for this client
+   (Claude Code: `/plugin marketplace update apache-magpie` in a session, which also updates the installed plugins;
+   in a terminal, `claude plugin marketplace update apache-magpie` refreshes the listing only,
+   so `claude plugin update <plugin>@apache-magpie` follows it, as it does for a plugin the session form left behind) — a plugin compares
    **version strings**, so a stale marketplace clone reports
    "already at the latest" indefinitely
    ([`marketplace.md`](../../../../docs/setup/marketplace.md#automatic-upgrade-detection)).
@@ -1074,8 +1076,8 @@ which runs outside it, from the repository root:
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
 ```
 
-It prints `{"policy": …, "approved": …, "approved_dir": …}` and nothing
-else ([the subcommand](../../../../tools/vetted-ops/README.md#is-the-policy-approved)).
+It prints `{"policy": …, "approved": …, "approved_dir": …, "approve_command": …, "note": …}`
+and nothing else ([the subcommand](../../../../tools/vetted-ops/README.md#is-the-policy-approved)).
 
 - ✓ `policy` is `null` (no vetted-ops policy: not applicable), or
   `approved` is `true`.
@@ -1089,15 +1091,17 @@ else ([the subcommand](../../../../tools/vetted-ops/README.md#is-the-policy-appr
   mkdir -p <approved_dir> && cp '<policy>' <approved_dir>/<project>.toml
   ```
 
-  Render `<project>` as the concrete name, never the placeholder: the
-  project's slug, `short_name` in `project.md` lowercased, else the main
-  checkout's basename
-  ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)),
-  so the stale copy is replaced rather than kept beside it.
-  An earlier approved copy under another name approves nothing now; say
-  the user may delete it.
-  Quote `<policy>` as shown: the path is the checkout's, not a value to
-  trust.
+  Show instead the command exactly as `approve_command` reports it
+  (`cd <checkout> && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve`):
+  it shows the user the policy's diff, asks, and writes this checkout's
+  copy; worktrees reuse the main checkout's approval and never replace it
+  ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)).
+  The `cp` line is the by-hand equivalent; never render it with the
+  placeholder. When `approve_command` is `null` and `note` is set (a
+  worktree whose policy differs from the main checkout's), show the note
+  instead: there is nothing to approve here.
+  When `approve_command` is missing (an older vetted-ops),
+  show the `cp` line and say the filled-in name is in the write refusal.
 - `?` unchecked: `vetted-op-read` refuses `approval-status` as an
   unknown operation (a vetted-ops copy older than the subcommand), the
   call is denied, or it exits non-zero.

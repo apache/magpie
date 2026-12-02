@@ -96,6 +96,25 @@ SETUP_HOOKS = {
         }
     ]
 }
+# Claude Code plugin options (`userConfig`), per family plugin: the values a
+# plugin's hooks module receives as `register(on, options)`, stored in settings
+# under `pluginConfigs["<plugin>@apache-magpie"].options`. magpie-utilities'
+# `attribution_hook` lets `setup-upgrade` turn its `attribution.text` hook off
+# where Claude Code's built-in sec-default mod answers that event first.
+USER_CONFIG = {
+    "magpie-utilities": {
+        "attribution_hook": {
+            "type": "boolean",
+            "title": "Commit attribution hook",
+            "description": (
+                "Answer Claude Code's attribution.text with the project's commit-attribution "
+                "trailer. The setup upgrade skill turns it off where Claude Code's built-in "
+                "sec-default mod answers that event (it then sets attribution.commit instead)."
+            ),
+            "default": True,
+        }
+    }
+}
 # The root plugin's Codex manifest. Nothing installs the repo root as a Codex
 # plugin (the Codex catalogue lists the family and substrate plugins only), so
 # it declares no `hooks`: the upgrade check is wired on magpie-setup, below.
@@ -417,11 +436,13 @@ def _security_tool_copies() -> dict[str, str]:
             copies[f"{tool}/{part}"] = f"{tool}/{part}"
     # The forwarder registry `issue-import-via-forwarder` reads, the shipping
     # adapter's doc its README row names, and the scan-format contract
-    # `issue-import-from-scan` reads (adapters, email-delivered scans).
+    # `issue-import-from-scan` reads (adapters, email-delivered scans), and the
+    # report-store contract its Step D publishes through.
     for path in (
         "tools/forwarder-relay/README.md",
         "tools/gmail/asf-relay.md",
         "tools/scan-format/README.md",
+        "tools/report-store/README.md",
         # The read-only gatherer agent `setup-isolated-setup-install` Step V.2
         # copies into ~/.claude/agents/. On a marketplace install it is copied
         # from the installed plugin (~/.claude/magpie/security-tools/...), never
@@ -691,6 +712,29 @@ def check_setup_templates() -> list[str]:
     return errors
 
 
+def _root_exclude_newer() -> str:
+    data = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+    value = data["tool"]["uv"]["exclude-newer"]
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{PYPROJECT}: [tool.uv] exclude-newer must be a non-empty string")
+    return value
+
+
+def _with_exclude_newer(text: str) -> str:
+    key = f"exclude-newer = {json.dumps(_root_exclude_newer())}"
+    table = re.search(r"(?ms)^\[tool\.uv\][ \t]*\n(.*?)(?=^\[|\Z)", text)
+    if table:
+        block = table.group(0)
+        if re.search(r"(?m)^exclude-newer[ \t]*=", block):
+            block = re.sub(r"(?m)^exclude-newer[ \t]*=.*$", key, block, count=1)
+        else:
+            block = block.replace("\n", f"\n{key}\n", 1)
+        return text[: table.start()] + block + text[table.end() :]
+    if re.search(r"(?m)^\[tool\.uv\.", text):
+        return re.sub(r"(?m)^(?=\[tool\.uv\.)", f"[tool.uv]\n{key}\n\n", text, count=1)
+    return text.rstrip("\n") + f"\n\n[tool.uv]\n{key}\n"
+
+
 def _packaged_pyproject(src: Path, copies: dict[str, str]) -> bytes:
     """A copied tool's pyproject, made to resolve inside the plugin.
 
@@ -728,6 +772,7 @@ def _packaged_pyproject(src: Path, copies: dict[str, str]) -> bytes:
             )
         else:
             text += "\n[tool.uv.sources]\n" + lines
+    text = _with_exclude_newer(text)
     return text.encode()
 
 
@@ -1778,6 +1823,8 @@ def fix(fam: dict[str, set[str]]) -> int:
         manifest["skills"] = "./skills"
         if name == "magpie-setup" and not (pdir / "hooks" / "hooks.json").is_file():
             manifest["hooks"] = SETUP_HOOKS
+        if name in USER_CONFIG:
+            manifest["userConfig"] = USER_CONFIG[name]
         (pdir / ".claude-plugin" / "plugin.json").write_text(
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
         )
@@ -1843,15 +1890,30 @@ def fix(fam: dict[str, set[str]]) -> int:
     return 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fix", action="store_true", help="regenerate plugins from frontmatter")
+    ap.add_argument(
+        "--fail-on-change",
+        action="store_true",
+        help="with --fix, exit 1 when drift was found (catches newly created untracked files under prek)",
+    )
     ap.add_argument("files", nargs="*", help="(ignored; present for pre-commit)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     fam = families_from_frontmatter()
     if args.fix:
-        return fix(fam)
+        before = check(fam) if args.fail_on_change else []
+        rc = fix(fam)
+        if rc != 0:
+            return rc
+        if args.fail_on_change and before:
+            print("Family plugins were out of sync and have been regenerated:", file=sys.stderr)
+            for e in before:
+                print(f"  - {e}", file=sys.stderr)
+            print("\nRe-stage any new or updated files and commit again.", file=sys.stderr)
+            return 1
+        return 0
 
     errors = check(fam)
     if errors:

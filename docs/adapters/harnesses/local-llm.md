@@ -55,7 +55,7 @@ Local LLM runtimes serve three primary operational requirements:
 | Repository instructions | The agent ingests repository guidance from `AGENTS.md` and adopter instructions from `<project-config>/`. |
 | Human-in-the-loop (HITL) | The agent frontend enforces strict proposal-then-confirm discipline before executing shell commands, file edits, or dispatch actions. |
 | Tool bridges | Deterministic tool scripts under `tools/` execute as language-agnostic local CLI commands without sending tool code to the model. |
-| Credential & network isolation | `agent-iso` strips ambient cloud credentials and network sockets, ensuring zero inadvertent outbound telemetry. |
+| Credential isolation | `agent-iso` strips credential-shaped environment variables; it does not block network access, so outbound telemetry is controlled by the engine settings and network policy. |
 
 ## Serving engines and endpoints
 
