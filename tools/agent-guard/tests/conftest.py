@@ -102,6 +102,8 @@ def launcher_env(tmp_path: Path) -> Callable[[dict[str, str]], dict[str, str]]:
     The uv Python directory is resolved with the real environment first, so a
     test that moves ``HOME`` still finds the installed Python 3.14.
     """
+    if os.name == "nt" or not Path("/bin/sh").exists():
+        pytest.skip("magpie-python is a POSIX /bin/sh launcher")
     uv = shutil.which("uv")
     if uv is None:
         pytest.skip("uv is not installed")
@@ -110,7 +112,10 @@ def launcher_env(tmp_path: Path) -> Callable[[dict[str, str]], dict[str, str]]:
     ).stdout.strip()
     bin_dir = tmp_path / "launcher-bin"
     bin_dir.mkdir()
-    (bin_dir / "magpie-python").symlink_to(LAUNCHER)
+    try:
+        (bin_dir / "magpie-python").symlink_to(LAUNCHER)
+    except OSError:
+        shutil.copy2(LAUNCHER, bin_dir / "magpie-python")
 
     def add(env: dict[str, str]) -> dict[str, str]:
         path = env.get("PATH", os.environ.get("PATH", ""))

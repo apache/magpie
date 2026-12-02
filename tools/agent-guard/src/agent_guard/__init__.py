@@ -186,7 +186,9 @@ _EXPANSION_RE = re.compile(r"[$`*?\[{(]|\\\n")
 # with an optional leading `~/`. Anything else may be expanded by the shell
 # (`$CMD`, `/usr/bin/gi?`, zsh's `=git` and `g(i)t` globs), so the guards
 # cannot see which command it resolves to.
-_LITERAL_HEAD_RE = re.compile(r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%,-]*")
+_LITERAL_HEAD_RE = re.compile(
+    r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%,\\-]*" if os.name == "nt" else r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%,-]*"
+)
 
 
 def _names_guarded(text: str) -> bool:
@@ -2579,9 +2581,10 @@ def guard_vetted_ops_spelling(seg: Segment, cwd: str | None = None, harness: str
     # Another absolute or `~` path is a harness's own installed plugin
     # directory (docs: tools/adversarial-review/README.md) and is left to that
     # harness's rules.
-    stable_elsewhere = "/.claude/magpie/" in base or base.startswith(VETTED_STABLE_BASE)
-    relative = not base.startswith(("/", "~"))
-    checkout = base.startswith("/") and not stable_elsewhere and _inside_checkout(base, cwd)
+    stable_elsewhere = "/.claude/magpie/" in base.replace("\\", "/") or base.startswith(VETTED_STABLE_BASE)
+    is_abs = base.startswith("/") or os.path.isabs(base)
+    relative = not base.startswith("~") and not is_abs
+    checkout = is_abs and not stable_elsewhere and _inside_checkout(base, cwd)
     if not (stable_elsewhere or relative or checkout or base.startswith("$")):
         return None
     if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
@@ -4229,6 +4232,8 @@ def exec_main(argv: list[str]) -> int:
     # execvp replaces the process image on success; on failure it raises OSError
     # and control falls through to the explicit return below.
     try:
+        if os.name == "nt":
+            return subprocess.run(argv, check=False).returncode
         os.execvp(argv[0], argv)
     except OSError as exc:
         sys.stderr.write(f"agent-guard --exec: {exc}\n")
