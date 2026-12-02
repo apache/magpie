@@ -63,6 +63,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tomllib
@@ -825,7 +826,7 @@ def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
 
 
 def check_family_copies(name: str) -> list[str]:
-    """Report missing or stale generated files shipped by a family plugin."""
+    """Report missing or stale generated files and mode mismatches in a family plugin."""
     copies = FAMILY_COPIES.get(name, {})
     errors = []
     for dest_rel, src_rel in copies.items():
@@ -848,6 +849,13 @@ def check_family_copies(name: str) -> list[str]:
                 errors.append(f"{name}: missing generated copy {dest} (regenerate with --fix)")
             elif dest.read_bytes() != packaged_file_bytes(src, copies):
                 errors.append(f"{name}: {dest} is out of sync with {src} (regenerate with --fix)")
+            elif (dest_mode := stat.S_IMODE(dest.stat().st_mode)) & 0o111 != (
+                src_mode := stat.S_IMODE(src.stat().st_mode)
+            ) & 0o111:
+                errors.append(
+                    f"{name}: {dest} mode {oct(dest_mode)} differs from {src} {oct(src_mode)} "
+                    "(regenerate with --fix)"
+                )
     return errors
 
 
@@ -885,6 +893,7 @@ def write_family_copies(name: str) -> None:
                 shutil.rmtree(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(packaged_file_bytes(src, copies))
+        shutil.copymode(src, dest)
 
 
 def check_substrate(name: str, shared: dict) -> list[str]:

@@ -638,6 +638,27 @@ def test_in_sync_family_copy_passes(tmp_path, monkeypatch):
     assert mod.unowned_entries(tmp_path / "plugins" / "magpie-utilities") == []
 
 
+def test_family_copy_preserves_and_checks_executable_bits(tmp_path, monkeypatch):
+    launcher = _utilities_copy_tree(tmp_path, monkeypatch)
+    source = tmp_path / mod.LAUNCHER
+    source.chmod(0o755)
+
+    mod.write_family_copies("magpie-utilities")
+
+    assert launcher.stat().st_mode & 0o111 == source.stat().st_mode & 0o111
+    assert mod.check_family_copies("magpie-utilities") == []
+
+    launcher.chmod(0o711)
+    assert mod.check_family_copies("magpie-utilities") == []
+
+    launcher.chmod(0o644)
+    errors = mod.check_family_copies("magpie-utilities")
+    assert any("mode" in e and "regenerate with --fix" in e for e in errors)
+
+    mod.write_family_copies("magpie-utilities")
+    assert mod.check_family_copies("magpie-utilities") == []
+
+
 def test_family_copy_with_symlinked_parent_is_reported_and_repaired(tmp_path, monkeypatch):
     launcher = _utilities_copy_tree(tmp_path, monkeypatch)
     source = tmp_path / mod.LAUNCHER
