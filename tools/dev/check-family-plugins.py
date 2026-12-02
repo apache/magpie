@@ -342,6 +342,9 @@ AGENT_GUARD_ENGINE = "tools/agent-guard/src/agent_guard/__init__.py"
 # hook that finds none installed can name an install source the sandbox cannot
 # have written (the plugin directory).
 LAUNCHER = "plugins/magpie-setup/bin/magpie-python"
+# The /magpie-skills mod runs list_skills.py through this plugin-local copy,
+# just as magpie-setup's mods do. A marketplace install has no repository copy.
+FAMILY_COPIES = {"magpie-utilities": {"bin/magpie-python": LAUNCHER}}
 _GUARD_ROOT = "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"
 # Fail closed: a missing launcher blocks the call (exit 2) and prints the two
 # install commands itself, since the blocked agent cannot run a skill for them.
@@ -819,6 +822,69 @@ def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
         else:
             output.append(re.sub(r"\]\(([^)\s]+)(\s+\"[^\"]*\"|\s+'[^']*')?\)", rebase, line))
     return "".join(output).encode()
+
+
+def check_family_copies(name: str) -> list[str]:
+    """Report missing or stale generated files shipped by a family plugin."""
+    copies = FAMILY_COPIES.get(name, {})
+    errors = []
+    for dest_rel, src_rel in copies.items():
+        pdir = PLUGINS / name
+        dest_rel_path = Path(dest_rel)
+        dest = pdir / dest_rel_path
+        src = Path(src_rel)
+        if not src.is_file():
+            errors.append(f"{name}: source {src} for {dest} is missing")
+            continue
+        for depth in range(1, len(dest_rel_path.parts)):
+            ancestor = pdir.joinpath(*dest_rel_path.parts[:depth])
+            if ancestor.is_symlink():
+                errors.append(
+                    f"{name}: generated copy {dest} has symlink ancestor {ancestor} (regenerate with --fix)"
+                )
+                break
+        else:
+            if not dest.is_file() or dest.is_symlink():
+                errors.append(f"{name}: missing generated copy {dest} (regenerate with --fix)")
+            elif dest.read_bytes() != packaged_file_bytes(src, copies):
+                errors.append(f"{name}: {dest} is out of sync with {src} (regenerate with --fix)")
+    return errors
+
+
+def family_copy_source_errors() -> list[str]:
+    """Report missing sources before ``--fix`` mutates the repository."""
+    return [
+        f"{name}: source {src_rel} for {dest_rel} is missing"
+        for name, copies in FAMILY_COPIES.items()
+        for dest_rel, src_rel in copies.items()
+        if not Path(src_rel).is_file()
+    ]
+
+
+def write_family_copies(name: str) -> None:
+    """Write the generated files a family plugin must carry in its own root."""
+    copies = FAMILY_COPIES.get(name, {})
+    for dest_rel, src_rel in copies.items():
+        pdir = PLUGINS / name
+        dest_rel_path = Path(dest_rel)
+        dest = pdir / dest_rel_path
+        src = Path(src_rel)
+        if not src.is_file():
+            continue
+
+        for depth in range(1, len(dest_rel_path.parts)):
+            ancestor = pdir.joinpath(*dest_rel_path.parts[:depth])
+            if ancestor.is_symlink():
+                ancestor.unlink()
+                break
+
+        if dest.exists() or dest.is_symlink():
+            if dest.is_symlink() or dest.is_file():
+                dest.unlink()
+            else:
+                shutil.rmtree(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(packaged_file_bytes(src, copies))
 
 
 def check_substrate(name: str, shared: dict) -> list[str]:
@@ -1619,6 +1685,7 @@ def check(fam: dict[str, set[str]]) -> list[str]:
     for family, skills in sorted(fam.items()):
         name = f"magpie-{family}"
         pdir = PLUGINS / name
+        errors += check_family_copies(name)
         manifest_errs = validate_manifest(
             pdir / ".claude-plugin" / "plugin.json", name, inherited=shared or None
         )
@@ -1718,6 +1785,7 @@ def unowned_entries(pdir: Path) -> list[str]:
             owned.add(hook_dir)
     else:
         owned = {mdir, pdir / "skills"}
+        owned |= {pdir / Path(dest).parts[0] for dest in FAMILY_COPIES.get(pdir.name, {})}
         link_dirs = [pdir / "skills"]
 
     unexpected = sorted(p for p in pdir.iterdir() if p not in owned)
@@ -1741,6 +1809,11 @@ def unowned_entries(pdir: Path) -> list[str]:
 
 
 def fix(fam: dict[str, set[str]]) -> int:
+    if copy_errs := family_copy_source_errors():
+        for e in copy_errs:
+            print(f"  - {e}", file=sys.stderr)
+        return 1
+
     # Propagate the authoritative version outward before reading the root
     # manifest's metadata, so a bump in pyproject.toml alone is enough.
     version, verr = pyproject_version()
@@ -1830,6 +1903,7 @@ def fix(fam: dict[str, set[str]]) -> int:
         )
         if name in CODEX_FAMILY_HOOKS:
             write_codex_family_hooks(name, manifest["description"], shared)
+        write_family_copies(name)
 
     write_icons(fam)
 

@@ -239,8 +239,10 @@ trustworthy as it grows.
   (registered in that plugin's `hooks/hooks.json` `modules`, #1667)
   registers `/magpie-skills` at session start and answers it by running
   `list-skills`' `list_skills.py` locally, with no model turn: a 30-second
-  timeout, UTF-8 output, `python3` falling back to `python`, and
-  `--verbose` / `-v`, `--help` / `-h` and `--root` passed through.
+  timeout, UTF-8 output, and the plugin's own `bin/magpie-python` launcher —
+  a generated copy of magpie-setup's, kept in sync by `check-family-plugins.py` —
+  with no bare-Python fallback, and `--verbose` / `-v`, `--help` / `-h` and
+  `--root` passed through.
   `skills-command.test.ts` covers it.
   The same module registers two more mods, so `hooks.json` still lists only
   `skills-command.ts` and the plugin manifest declares `"types": "./hooks/types.d.ts"`:

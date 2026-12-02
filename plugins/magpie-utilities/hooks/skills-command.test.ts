@@ -45,6 +45,7 @@ function assertDeepStrictEqual(actual: any, expected: any): void {
 
 describe('magpie-skills mod command (Pilot 3)', () => {
   const workspaceDir = '/test/workspace';
+  const launcherPath = '/test/plugin/bin/magpie-python';
   const scriptPath = '/test/plugin/skills/list-skills/scripts/list_skills.py';
   const MOCK_SKILLS_OUTPUT =
     'Skills installed for this repository (74 total)\n==================================================\n\nsetup/ (8)\n  setup  Install, update, or verify Apache Magpie';
@@ -65,18 +66,19 @@ describe('magpie-skills mod command (Pilot 3)', () => {
   });
 
   describe('executeMagpieSkills logic', () => {
-    test('invokes python3 with default workspace repo passed to --root', async () => {
+    test('invokes the plugin launcher once with default workspace repo passed to --root', async () => {
       const calls: Array<{ argv: readonly string[]; init?: any }> = [];
       const runner: ProcessRunner = async (argv, init) => {
         calls.push({ argv, init });
         return { exitCode: 0, stdout: MOCK_SKILLS_OUTPUT, stderr: '' };
       };
 
-      const result = await executeMagpieSkills(runner, scriptPath, workspaceDir);
+      const result = await executeMagpieSkills(runner, launcherPath, scriptPath, workspaceDir);
       assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'python3',
+        'sh',
+        launcherPath,
         scriptPath,
         '--root',
         workspaceDir,
@@ -93,11 +95,18 @@ describe('magpie-skills mod command (Pilot 3)', () => {
         return { exitCode: 0, stdout: MOCK_VERBOSE_OUTPUT, stderr: '' };
       };
 
-      const result = await executeMagpieSkills(runner, scriptPath, workspaceDir, '--verbose');
+      const result = await executeMagpieSkills(
+        runner,
+        launcherPath,
+        scriptPath,
+        workspaceDir,
+        '--verbose'
+      );
       assertStrictEqual(result.text, MOCK_VERBOSE_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'python3',
+        'sh',
+        launcherPath,
         scriptPath,
         '--root',
         workspaceDir,
@@ -112,10 +121,16 @@ describe('magpie-skills mod command (Pilot 3)', () => {
         return { exitCode: 0, stdout: MOCK_VERBOSE_OUTPUT, stderr: '' };
       };
 
-      const result1 = await executeMagpieSkills(runner, scriptPath, workspaceDir, '-v');
+      const result1 = await executeMagpieSkills(runner, launcherPath, scriptPath, workspaceDir, '-v');
       assertStrictEqual(result1.text, MOCK_VERBOSE_OUTPUT);
 
-      const result2 = await executeMagpieSkills(runner, scriptPath, workspaceDir, '--VERBOSE');
+      const result2 = await executeMagpieSkills(
+        runner,
+        launcherPath,
+        scriptPath,
+        workspaceDir,
+        '--VERBOSE'
+      );
       assertStrictEqual(result2.text, MOCK_VERBOSE_OUTPUT);
       assertStrictEqual(calls.length, 2);
     });
@@ -130,6 +145,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
 
       const result = await executeMagpieSkills(
         runner,
+        launcherPath,
         scriptPath,
         workspaceDir,
         `--root ${customRoot}`
@@ -137,7 +153,8 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'python3',
+        'sh',
+        launcherPath,
         scriptPath,
         '--root',
         customRoot,
@@ -155,6 +172,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
 
       const result = await executeMagpieSkills(
         runner,
+        launcherPath,
         scriptPath,
         workspaceDir,
         `--root "${customRootWithSpaces}"`
@@ -162,7 +180,8 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'python3',
+        'sh',
+        launcherPath,
         scriptPath,
         '--root',
         customRootWithSpaces,
@@ -180,6 +199,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
 
       const result = await executeMagpieSkills(
         runner,
+        launcherPath,
         scriptPath,
         workspaceDir,
         `--root='${customRootWithSpaces}' -v`
@@ -187,7 +207,8 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'python3',
+        'sh',
+        launcherPath,
         scriptPath,
         '--root',
         customRootWithSpaces,
@@ -206,6 +227,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
 
       const result = await executeMagpieSkills(
         runner,
+        launcherPath,
         scriptPath,
         workspaceDir,
         `--root=${customRoot} --verbose`
@@ -213,7 +235,8 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'python3',
+        'sh',
+        launcherPath,
         scriptPath,
         '--root',
         customRoot,
@@ -230,6 +253,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
 
       const result = await executeMagpieSkills(
         runner,
+        launcherPath,
         scriptPath,
         workspaceDir,
         '--root --verbose'
@@ -237,7 +261,8 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_VERBOSE_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'python3',
+        'sh',
+        launcherPath,
         scriptPath,
         '--root',
         workspaceDir,
@@ -253,76 +278,74 @@ describe('magpie-skills mod command (Pilot 3)', () => {
         return { exitCode: 0, stdout: HELP_OUTPUT, stderr: '' };
       };
 
-      const result1 = await executeMagpieSkills(runner, scriptPath, workspaceDir, '--help');
+      const result1 = await executeMagpieSkills(
+        runner,
+        launcherPath,
+        scriptPath,
+        workspaceDir,
+        '--help'
+      );
       assertStrictEqual(result1.text, HELP_OUTPUT);
-      assertDeepStrictEqual(calls[0]?.argv, ['python3', scriptPath, '--help']);
+      assertDeepStrictEqual(calls[0]?.argv, ['sh', launcherPath, scriptPath, '--help']);
 
-      const result2 = await executeMagpieSkills(runner, scriptPath, workspaceDir, '-h');
+      const result2 = await executeMagpieSkills(
+        runner,
+        launcherPath,
+        scriptPath,
+        workspaceDir,
+        '-h'
+      );
       assertStrictEqual(result2.text, HELP_OUTPUT);
-      assertDeepStrictEqual(calls[1]?.argv, ['python3', scriptPath, '--help']);
+      assertDeepStrictEqual(calls[1]?.argv, ['sh', launcherPath, scriptPath, '--help']);
       assertStrictEqual(calls.length, 2);
     });
 
-    test('falls back cleanly to python when python3 command throws (e.g. ENOENT)', async () => {
+    test('returns launcher diagnostic without retry when magpie-python exits non-zero', async () => {
       const calls: string[][] = [];
       const runner: ProcessRunner = async (argv) => {
         calls.push([...argv]);
-        if (argv[0] === 'python3') {
-          throw new Error('spawn python3 ENOENT');
-        }
-        return { exitCode: 0, stdout: MOCK_SKILLS_OUTPUT, stderr: '' };
+        return {
+          exitCode: 2,
+          stdout: '',
+          stderr: 'magpie-python: no trusted Python 3.14',
+        };
       };
 
-      const result = await executeMagpieSkills(runner, scriptPath, workspaceDir);
-      assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
-      assertStrictEqual(calls.length, 2);
-      assertStrictEqual(calls[0]?.[0], 'python3');
-      assertStrictEqual(calls[1]?.[0], 'python');
-      assertDeepStrictEqual(calls[1]?.slice(1), [
+      const result = await executeMagpieSkills(runner, launcherPath, scriptPath, workspaceDir);
+      assertStrictEqual(calls.length, 1);
+      assertDeepStrictEqual(calls[0], [
+        'sh',
+        launcherPath,
         scriptPath,
         '--root',
         workspaceDir,
       ]);
-    });
-
-    test('falls back to python when python3 exits with non-zero exit code', async () => {
-      const calls: string[][] = [];
-      const runner: ProcessRunner = async (argv) => {
-        calls.push([...argv]);
-        if (argv[0] === 'python3') {
-          return { exitCode: 127, stdout: '', stderr: 'python3 not found' };
-        }
-        return { exitCode: 0, stdout: MOCK_SKILLS_OUTPUT, stderr: '' };
-      };
-
-      const result = await executeMagpieSkills(runner, scriptPath, workspaceDir);
-      assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
-      assertStrictEqual(calls.length, 2);
-      assertStrictEqual(calls[0]?.[0], 'python3');
-      assertStrictEqual(calls[1]?.[0], 'python');
-    });
-
-    test('returns actionable diagnostic error when both python3 and python fail', async () => {
-      const runner: ProcessRunner = async () => {
-        return { exitCode: 1, stdout: '', stderr: 'No module named stdlib_error' };
-      };
-
-      const result = await executeMagpieSkills(runner, scriptPath, workspaceDir);
-      assert(result.text.includes('Unable to execute deterministic skills indexer'));
-      assert(result.text.includes('No module named stdlib_error'));
+      assert(result.text.includes('magpie-python: no trusted Python 3.14'));
+      assert(result.text.includes('`bin/magpie-python` launcher'));
+      assert(result.text.includes('`uv python install 3.14`'));
       assert(result.text.includes('/magpie-utilities list-skills'));
     });
 
-    test('prefers python error when python3 exits with 127 (not found)', async () => {
+    test('returns launcher diagnostic without retry when the process runner throws', async () => {
+      const calls: string[][] = [];
       const runner: ProcessRunner = async (argv) => {
-        if (argv[0] === 'python3') {
-          return { exitCode: 127, stdout: '', stderr: 'python3: command not found' };
-        }
-        return { exitCode: 1, stdout: '', stderr: 'SyntaxError: invalid syntax in list_skills.py' };
+        calls.push([...argv]);
+        throw new Error('spawn sh ENOENT');
       };
 
-      const result = await executeMagpieSkills(runner, scriptPath, workspaceDir);
-      assert(result.text.includes('SyntaxError: invalid syntax in list_skills.py'));
+      const result = await executeMagpieSkills(runner, launcherPath, scriptPath, workspaceDir);
+      assertStrictEqual(calls.length, 1);
+      assertDeepStrictEqual(calls[0], [
+        'sh',
+        launcherPath,
+        scriptPath,
+        '--root',
+        workspaceDir,
+      ]);
+      assert(result.text.includes('spawn sh ENOENT'));
+      assert(result.text.includes('`bin/magpie-python` launcher'));
+      assert(result.text.includes('`uv python install 3.14`'));
+      assert(result.text.includes('/magpie-utilities list-skills'));
     });
   });
 
@@ -381,8 +404,13 @@ describe('magpie-skills mod command (Pilot 3)', () => {
 
       const answer = await $.command.run({ command: 'magpie-skills', args: '--verbose' });
       assertStrictEqual(answer.text, MOCK_VERBOSE_OUTPUT);
-      assert(receivedArgv.includes('--verbose'), 'Expected argv to include --verbose');
-      assert(receivedArgv.includes('--root'), 'Expected argv to include --root');
+      assertStrictEqual(receivedArgv[0], 'sh');
+      assert(String(receivedArgv[1]).endsWith('/bin/magpie-python'), 'Expected the plugin launcher');
+      assert(
+        String(receivedArgv[2]).endsWith('/skills/list-skills/scripts/list_skills.py'),
+        'Expected the plugin list_skills.py'
+      );
+      assertDeepStrictEqual(receivedArgv.slice(3), ['--root', '/test/workspace', '--verbose']);
     });
 
     test('ui.render mounts AbovePrompt live token meter banner when usage is active', async ($: any, on: any) => {
