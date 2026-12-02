@@ -78,6 +78,18 @@ An observed probe on Goose 1.56.0 (macOS) could not read `~/.ssh`, write under `
 a `--no-verify` commit, `curl`, a `load` of `~/.aws/credentials` and a write of Goose's `permission.yaml`.
 See `docs/adapters/harnesses/goose.md`.
 
+Junie CLI's Early Access `PreToolUse` hook invokes `agent-guard --junie` for `Bash`, `Read`, `Write`, `Edit` and `apply_patch`.
+The adapter fails closed on malformed events, applies the shared shell deny rules, and denies documented file-path operations on credential paths, `.env` files and Junie configuration, resolving symlinks before the check.
+Those path checks are not race-free OS restrictions and do not constrain unmatched operations.
+The host-side hook uses the trusted `~/.local/bin/magpie-python` launcher and a reviewed, versioned guard copy under `~/.local/share/apache-magpie/junie/agent-guard/`, protected by the global Junie sandbox's `denyWrite` rule; updates stage a new copy rather than overwrite the active one.
+The `agent-iso junie` launcher strips inherited credential-shaped variables and requires `~/.junie/sandbox.json` to deny credential reads without overlapping explicit `allowRead` exceptions, protect user/project configuration and staged guard writes, and set `network.unrestricted` to `false` without wildcard domains.
+It forces `junie --sandbox` on macOS and Linux.
+This is not whole-process isolation: Junie excludes hooks and MCP servers from its sandbox, native-read enforcement is unverified, and the adapter does not provide a Magpie confirmation gate for ordinary `git push`; keep Brave mode at `Off` and do not allowlist writes while an SSH agent is reachable.
+The standalone Junie IDE plugin is a separate runtime and is not covered.
+The isolated-setup install, update, verify and doctor skills route Junie CLI to its own lifecycle rather than the Claude-specific procedures.
+Install proposes user-scope merges for approval; update reports drift without applying it; verify and doctor distinguish static checks from live results and leave untested behavior unverified.
+See `docs/adapters/harnesses/junie.md`.
+
 ## Where it lives
 
 - `tools/agent-isolation/` — the harness (clean-env wrapper +
