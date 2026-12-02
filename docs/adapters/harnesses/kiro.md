@@ -92,8 +92,9 @@ kiro-iso
 ```
 
 The `kiro` name normalises to the `kiro-cli` binary. Like OpenCode and unlike
-Claude Code, it takes no `--settings` filesystem grant: Kiro gets its
-filesystem isolation from the OS-level sandbox.
+Claude Code, it takes no `--settings` filesystem grant or OS-level filesystem
+isolation from Magpie. Its agent-guard hook still applies, but filesystem
+isolation requires a sandbox the adopter runs around the whole agent.
 
 ## Upgrade Magpie
 

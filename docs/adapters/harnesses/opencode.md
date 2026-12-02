@@ -88,8 +88,9 @@ opencode-iso
 ```
 
 `opencode-iso` applies the same `env -i` credential strip as `claude-iso`, and
-adds no settings grant: OpenCode takes its filesystem isolation from the
-OS-level sandbox rather than from a per-launch allowlist. Network restrictions
+adds no settings grant or OS-level filesystem isolation from Magpie. OpenCode's
+`permission` policy and agent-guard hook still apply, but filesystem isolation
+requires a sandbox the adopter runs around the whole agent. Network restrictions
 and tool approval are separate controls, described in the
 [secure-agent setup](../../setup/secure-agent-setup.md).
 

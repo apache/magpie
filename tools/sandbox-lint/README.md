@@ -35,8 +35,8 @@ merge.
 
 **OpenCode.** `--opencode opencode.json` lints the other harness's
 security config. OpenCode has no `sandbox.filesystem` allow/deny model
-(its filesystem isolation comes from the OS-level sandbox of the
-secure-agent setup), so there is no baseline to diff — instead the lint
+(and Magpie's clean-env wrapper supplies no OS-level filesystem isolation),
+so there is no baseline to diff — instead the lint
 asserts **invariants on the `permission` policy**
 ([OpenCode permissions](https://opencode.ai/docs/permissions/)): the
 policy must not be a blanket `"allow"`, `permission.bash` must not default
