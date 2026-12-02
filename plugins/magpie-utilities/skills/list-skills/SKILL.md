@@ -21,7 +21,7 @@ when_to_use: |
 capability: capability:stats
 surface_hash: sha256:5b9c9751b398f81b
 license: Apache-2.0
-measured_tokens: 3129
+measured_tokens: 3257
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -158,8 +158,8 @@ each entry came from:
   stdlib-only, as `skills/pyproject.toml` requires of every
   helper script in this tree, and declares that contract in
   [PEP 723](https://peps.python.org/pep-0723/) inline metadata.
-  `uv run --script` and a bare `python3` therefore behave
-  identically.
+  It runs with `magpie-python`, whose `uv`-backed launcher finds
+  an installed Python 3.14, and needs no packages.
 
 ---
 
@@ -191,11 +191,18 @@ magpie-python .claude/skills/magpie-list-skills/scripts/list_skills.py --root /p
 **Marketplace installs are the one exception.** They write nothing
 into the repository, so that path does not exist — the skill lives
 in the plugin cache. Build the command from the base directory
-reported for this skill instead:
+reported for this skill instead, written exactly as reported. The
+plugin directory is that base directory without its trailing
+`/skills/list-skills`; do not write it with `..`:
 
 ```bash
-python3 <the base directory reported for this skill>/scripts/list_skills.py
+sh <the plugin directory>/bin/magpie-python <the base directory reported for this skill>/scripts/list_skills.py
 ```
+
+A bare `python3` can be older than the 3.14 the script needs, and
+`magpie-python` may not be on PATH in a marketplace install. The
+plugin ships its own launcher copy, as the `/magpie-skills` mod uses.
+Append `--verbose` or `--root` to it as in the commands above.
 
 The script:
 
