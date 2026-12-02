@@ -1035,12 +1035,13 @@ Or, easier, from the checkout: `uvx --from ~/.claude/magpie/vetted-ops vetted-op
 The home directory comes from the password database, not `$HOME`, so `HOME=… vetted-op …` cannot move it.
 Both also stay in `ask`, so every write still prompts, and `sandbox-lint` fails an exclusion without its `ask`.
 
-**OpenCode parity.** OpenCode has no per-command sandbox exclusion — its
-isolation is the OS-level sandbox of the [clean-env wrapper](#the-clean-env-wrapper),
-which already runs `gh` with the host keyring, so there is no `excludedCommands`
-equivalent to add. The "always confirm" half carries over via OpenCode's own
-policy: `sandbox-lint --opencode` requires `permission.bash` to default to
-`ask`/`deny` (never a blanket `allow`), so `gh` write subcommands prompt there
+**OpenCode parity.** OpenCode has no per-command sandbox exclusion, and the
+[clean-env wrapper](#the-clean-env-wrapper) adds no OS-level filesystem
+isolation from Magpie: it only rebuilds the environment, and `gh` runs with the
+host keyring, so there is no `excludedCommands` equivalent to add. Filesystem
+isolation requires a sandbox the adopter runs around the whole agent. The
+"always confirm" half carries over via OpenCode's own policy:
+`sandbox-lint --opencode` requires `permission.bash` to default to `ask`/`deny` (never a blanket `allow`), so `gh` write subcommands prompt there
 by default. No `opencode.json` change is needed to match the Claude config.
 
 ## Read-only vetted ops never prompt

@@ -28,8 +28,9 @@
 # The clean-env strip is agent-agnostic. Two entry points share the core:
 # `claude-iso` (the default) launches Claude Code, and `opencode-iso`
 # launches OpenCode. Only the Claude Code path additionally injects the
-# in-process `--settings` sandbox grant below; OpenCode gets its
-# filesystem isolation from the OS-level sandbox of the secure setup.
+# in-process `--settings` sandbox grant below; OpenCode gets no
+# filesystem isolation from this wrapper (that requires a sandbox the
+# adopter runs around the whole agent).
 #
 # Filesystem-level isolation (the bigger lift) is enforced by
 # Claude Code's `sandbox` feature — see the `.claude/settings.json`
@@ -525,9 +526,9 @@ agent_iso_run() {
 
   # The `--settings` sandbox-allowRead injection is Claude Code's in-process
   # sandbox feature and is applied only for that agent. Other harnesses (e.g.
-  # OpenCode) get their filesystem isolation from the OS-level sandbox of the
-  # secure-agent setup, which is configured out of band — so the clean-env
-  # launch below still applies, we just skip the Claude-only settings grant.
+  # OpenCode) get no filesystem isolation from Magpie; that requires a sandbox
+  # the adopter runs around the whole agent. The clean-env launch below still
+  # applies, we just skip the Claude-only settings grant.
   if [[ "$agent" == "claude" ]] && (( ${#allow_read_paths[@]} > 0 )); then
     # Hand-roll the JSON array literal (escape backslashes and
     # double quotes) so a pathological repo path can't break out

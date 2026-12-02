@@ -41,16 +41,17 @@ the same `env -i` credential-strip core:
 - **`claude-iso`** — launches Claude Code; additionally injects a one-shot
   `--settings` sandbox `allowRead` grant for the current repo (Claude-specific).
 - **`opencode-iso`** — launches OpenCode with the same clean env; no settings
-  grant (OpenCode takes its filesystem isolation from the OS-level sandbox).
+  grant and no OS-level filesystem isolation from Magpie (that requires a
+  sandbox the adopter runs around the whole agent).
 - **`kiro-iso`** — launches Kiro CLI (the `kiro` name normalises to its
-  `kiro-cli` binary) with the same clean env; like OpenCode, it takes its
-  filesystem isolation from the OS-level sandbox (no `--settings` grant).
+  `kiro-cli` binary) with the same clean env; like OpenCode, it gets no
+  `--settings` grant and no OS-level filesystem isolation from Magpie.
 - **`agent-iso <cli>`** — launches *any* agentic CLI (`codex`, `cursor`,
   `agy`, `aider`, …) with the same credential strip. The `--settings`
-  injection is skipped for non-Claude CLIs, which take their filesystem
-  isolation from the OS-level sandbox. The `-w` / `--worktree` flag is a
-  Claude-only control flag and is stripped from the argv of non-Claude CLIs
-  (it has no meaning for them). For `agy` inside an explicit ASF project, it
+  injection is skipped for non-Claude CLIs, which get no filesystem isolation
+  from Magpie unless the adopter runs a sandbox around the whole agent. The
+  `-w` / `--worktree` flag is a Claude-only control flag and is stripped from
+  the argv of non-Claude CLIs (it has no meaning for them). For `agy` inside an explicit ASF project, it
   passes the reviewed ASF hosts as session-only `read_url` rules with
   `agy --settings`, once the user has approved that checkout (asked on the
   first launch, default yes)
