@@ -2452,6 +2452,56 @@ def test_load_step_config_appends_also_include_files(tmp_path: Path) -> None:
     assert "The branch handling." in system_prompt
 
 
+def test_load_step_config_includes_further_sections_in_document_order(tmp_path: Path) -> None:
+    """A step that applies a rubric written in another section of the same
+    SKILL.md ("the rubric above") must be graded with that rubric in the
+    prompt, ahead of the step as the SKILL.md has it."""
+    repo = tmp_path
+    (repo / ".git").mkdir()
+    (repo / "SKILL.md").write_text(
+        "## Rubric\n\nG1 the issue has a code pointer.\n\n"
+        "## Step 1\n\nCollect.\n\n"
+        "## Step 2\n\nScore against the rubric above.\n"
+    )
+    fixtures = repo / "evals" / "s" / "fixtures"
+    fixtures.mkdir(parents=True)
+    (fixtures / "step-config.json").write_text(
+        json.dumps(
+            {
+                "skill_md": "SKILL.md",
+                "step_heading": "## Step 2",
+                "also_include_headings": ["## Rubric"],
+            }
+        )
+    )
+
+    system_prompt, _ = load_step_config(fixtures)
+
+    assert "G1 the issue has a code pointer." in system_prompt
+    assert system_prompt.index("## Rubric") < system_prompt.index("## Step 2")
+    assert "Collect." not in system_prompt
+
+
+def test_load_step_config_with_a_missing_further_section_raises(tmp_path: Path) -> None:
+    repo = tmp_path
+    (repo / ".git").mkdir()
+    (repo / "SKILL.md").write_text("## Step 2\n\nScore.\n")
+    fixtures = repo / "evals" / "s" / "fixtures"
+    fixtures.mkdir(parents=True)
+    (fixtures / "step-config.json").write_text(
+        json.dumps(
+            {
+                "skill_md": "SKILL.md",
+                "step_heading": "## Step 2",
+                "also_include_headings": ["## Rubric"],
+            }
+        )
+    )
+
+    with pytest.raises(ValueError, match="Rubric"):
+        load_step_config(fixtures)
+
+
 def test_load_step_config_without_also_include_is_unchanged(tmp_path: Path) -> None:
     repo = tmp_path
     (repo / ".git").mkdir()

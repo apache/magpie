@@ -1,4 +1,7 @@
 {
   "skill_md": "skills/good-first-issue-sweep/SKILL.md",
-  "step_heading": "## Step 2 — Classify each issue"
+  "step_heading": "## Step 2 — Classify each issue",
+  "also_include_headings": [
+    "## Suitability rubric (G1–G7)"
+  ]
 }
