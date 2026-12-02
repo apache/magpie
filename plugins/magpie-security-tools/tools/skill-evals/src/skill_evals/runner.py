@@ -206,8 +206,6 @@ def load_step_config(fixtures_dir: Path) -> tuple[str, str]:
         # repository rather than trusted as written.
         skill_md_path = follow_symlink_stubs(repo_root / config["skill_md"], repo_root)
         skill_md_path = resolve_contained(skill_md_path, repo_root)
-        section = extract_skill_section(skill_md_path, config["step_heading"])
-        skill_md_path = resolve_contained(repo_root / config["skill_md"], repo_root)
         headings = [config["step_heading"], *config.get("also_include_headings", [])]
         lines = [line.rstrip() for line in skill_md_path.read_text().split("\n")]
 
