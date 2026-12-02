@@ -230,7 +230,8 @@ read block off in every scope, and the three vetted-ops `Edit` deny rules presen
 The install skill applies it (Step V.1), verify checks it (check 16), update
 reports drift as must-fix, and sandbox-lint enforces it on the committed
 settings. `vetted-op-tracker` and `vetted-op` keep their `ask`.
-Under Claude Code, `pr-management-code-review`'s prefetch and
+Under Claude Code, `pr-management-code-review` prefetch uses `magpie-gatherer-offline` with only `Read`, `Grep` and `Glob`, no hooks and no dispatcher access.
+If that grant is unavailable, the parent assesses the saved reads without prefetch (#2580).
 `pr-management-stack-review`'s layer readers fan out into a dedicated
 read-only agent where it is installed (else `general-purpose`),
 `tools/agent-isolation/agents/magpie-gatherer.md`: `Read`, `Grep`, `Glob`,

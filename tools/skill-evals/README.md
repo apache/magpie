@@ -30,12 +30,12 @@ Suites are currently implemented for:
 - **issue-reproducer** — 36 cases across 9 suites (step-1-inventory, step-2-pick-candidate, step-2-runtime-select, step-3-classify-shape, step-5.5-confirm, step-7-verify, step-8-baselines, step-10-compose-verdict)
 - **issue-fix-workflow** — 20 cases across 7 steps (step-2-locate-area, step-6-scope-check, step-7-compose-commit, step-8-handback)
 - **issue-reassess-stats** — 8 cases across 3 steps (step-1-fetch-verdicts, step-2-classify, step-3-aggregate)
-- **pr-management-code-review** — 62 cases across 17 suites. The 13 scripted suites moved to `tools/pr-management/tests/code_review`.
+- **pr-management-code-review** — 66 cases across 18 suites. The 13 scripted suites moved to `tools/pr-management/tests/code_review`.
 - **pr-management-thread-mentor** — 6 cases across 2 steps (intervention, tone-checks); the hand-off triggers and deterministic tone rules are pytest-tested in `tools/pr-management`
 - **pr-management-stats** — 6 cases across 1 step (build-loop)
 - **pr-management-triage** — 56 cases across 9 steps (backport-check, classify-loop, deliver-note, guard-reroute, terminal-links, interaction-progress, action-journal, session-recovery, unlisted-value-batch); the pre-filters, decision table and pagination are pytest-tested in `tools/pr-management`
 - **list-skills** — 8 cases across 2 steps (step-1-command, step-2-present)
-- **setup-isolated-setup-verify** — 47 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
+- **setup-isolated-setup-verify** — 49 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
 - **setup-isolated-setup-update** — 23 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
 - **setup-upgrade** — 38 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
 - **setup-isolated-setup-doctor** — 33 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
@@ -364,6 +364,25 @@ PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m sk
 Avoid `opencode run --auto` for evals. The fixtures mock external tool
 calls, so auto-approval is unnecessary and can hide permission-policy
 problems that the eval is meant to surface.
+
+#### Antigravity
+
+Antigravity's headless mode takes the prompt as the value of `-p`
+(`agy -p "<prompt>"`) and does not read it from stdin, so `--cli "agy -p"`
+fails every case with `flag needs an argument: -p`. Use the same kind of
+wrapper as for OpenCode:
+
+```bash
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+    --cli "bash -c 'agy -p \"$(cat)\"'" \
+    --tag local-smoke \
+    tools/skill-evals/evals/
+```
+
+On Windows, `bash` has to be one that can find `agy`, such as Git Bash;
+give its full path if `bash` resolves to the WSL one. Windows also caps a
+command line at 32,767 characters, so cases whose assembled prompt is
+longer than that fail there with this wrapper.
 
 ### Field-aware grading (default in `--cli` mode)
 

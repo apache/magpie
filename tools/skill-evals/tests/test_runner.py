@@ -517,6 +517,76 @@ def test_load_step_config_refuses_a_skill_md_path_escaping_the_repo(tmp_path: Pa
     assert "secret content" not in str(excinfo.value)
 
 
+def test_load_step_config_follows_a_git_symlink_stub(tmp_path: Path):
+    """A Windows clone without `core.symlinks` checks `skills/<name>` out as a
+    text file holding the link target, so `skills/<name>/SKILL.md` is missing."""
+    repo = _make_repo(tmp_path)
+    real = repo / "plugins" / "fam" / "skills" / "my-skill" / "SKILL.md"
+    real.parent.mkdir(parents=True)
+    real.write_text("## Step\n\nFrom the plugin.\n")
+    (repo / "skills").mkdir()
+    (repo / "skills" / "my-skill").write_text("../plugins/fam/skills/my-skill")
+
+    fixtures_dir = _make_fixtures_dir(
+        repo / "step-dir",
+        step_config={"skill_md": "skills/my-skill/SKILL.md", "step_heading": "## Step"},
+    )
+    system_prompt, _ = load_step_config(fixtures_dir)
+    assert "From the plugin." in system_prompt
+
+
+def test_load_step_config_refuses_a_git_symlink_stub_escaping_the_repo(tmp_path: Path):
+    (tmp_path / "repo").mkdir()
+    repo = _make_repo(tmp_path / "repo")
+    outside = tmp_path / "outside" / "SKILL.md"
+    outside.parent.mkdir()
+    outside.write_text("## Step\n\nsecret content\n")
+    (repo / "skills").mkdir()
+    (repo / "skills" / "my-skill").write_text("../../outside")
+
+    fixtures_dir = _make_fixtures_dir(
+        repo / "step-dir",
+        step_config={"skill_md": "skills/my-skill/SKILL.md", "step_heading": "## Step"},
+    )
+    with pytest.raises(ValueError) as excinfo:
+        load_step_config(fixtures_dir)
+    assert "secret content" not in str(excinfo.value)
+
+
+def test_load_step_config_refuses_a_missing_absolute_skill_md(tmp_path: Path):
+    """An absolute `skill_md` that does not exist reaches `resolve_contained`
+    and is refused there, like any other path outside the repository."""
+    repo = _make_repo(tmp_path)
+    fixtures_dir = _make_fixtures_dir(
+        repo / "step-dir",
+        step_config={"skill_md": str(tmp_path.parent / "no-such" / "SKILL.md"), "step_heading": "## Step"},
+    )
+    with pytest.raises(ValueError, match="resolves outside"):
+        load_step_config(fixtures_dir)
+
+
+def test_follow_symlink_stubs_reads_nothing_outside_the_repo(tmp_path: Path, monkeypatch):
+    """A stub whose target steps above the repository stops the walk before
+    any file outside it is opened, even one shaped like another stub."""
+    (tmp_path / "repo").mkdir()
+    repo = _make_repo(tmp_path / "repo")
+    (tmp_path / "outside").write_text("repo/plugins")
+    (repo / "skills").mkdir()
+    (repo / "skills" / "my-skill").write_text("../../outside")
+
+    read: list[Path] = []
+    real_target = runner_mod._symlink_stub_target
+
+    def spy(stub: Path) -> str | None:
+        read.append(stub)
+        return real_target(stub)
+
+    monkeypatch.setattr(runner_mod, "_symlink_stub_target", spy)
+    result = runner_mod.follow_symlink_stubs(repo / "skills" / "my-skill" / "SKILL.md", repo)
+    assert not result.resolve().is_relative_to(repo.resolve())
+    assert read == [repo / "skills" / "my-skill"]
+
+
 def test_load_case_tags_missing_meta_returns_empty_set(tmp_path: Path):
     fixtures_dir = tmp_path / "fixtures"
     fixtures_dir.mkdir()
@@ -2450,6 +2520,56 @@ def test_load_step_config_appends_also_include_files(tmp_path: Path) -> None:
 
     assert "Decide, then read the detail." in system_prompt
     assert "The branch handling." in system_prompt
+
+
+def test_load_step_config_includes_further_sections_in_document_order(tmp_path: Path) -> None:
+    """A step that applies a rubric written in another section of the same
+    SKILL.md ("the rubric above") must be graded with that rubric in the
+    prompt, ahead of the step as the SKILL.md has it."""
+    repo = tmp_path
+    (repo / ".git").mkdir()
+    (repo / "SKILL.md").write_text(
+        "## Rubric\n\nG1 the issue has a code pointer.\n\n"
+        "## Step 1\n\nCollect.\n\n"
+        "## Step 2\n\nScore against the rubric above.\n"
+    )
+    fixtures = repo / "evals" / "s" / "fixtures"
+    fixtures.mkdir(parents=True)
+    (fixtures / "step-config.json").write_text(
+        json.dumps(
+            {
+                "skill_md": "SKILL.md",
+                "step_heading": "## Step 2",
+                "also_include_headings": ["## Rubric"],
+            }
+        )
+    )
+
+    system_prompt, _ = load_step_config(fixtures)
+
+    assert "G1 the issue has a code pointer." in system_prompt
+    assert system_prompt.index("## Rubric") < system_prompt.index("## Step 2")
+    assert "Collect." not in system_prompt
+
+
+def test_load_step_config_with_a_missing_further_section_raises(tmp_path: Path) -> None:
+    repo = tmp_path
+    (repo / ".git").mkdir()
+    (repo / "SKILL.md").write_text("## Step 2\n\nScore.\n")
+    fixtures = repo / "evals" / "s" / "fixtures"
+    fixtures.mkdir(parents=True)
+    (fixtures / "step-config.json").write_text(
+        json.dumps(
+            {
+                "skill_md": "SKILL.md",
+                "step_heading": "## Step 2",
+                "also_include_headings": ["## Rubric"],
+            }
+        )
+    )
+
+    with pytest.raises(ValueError, match="Rubric"):
+        load_step_config(fixtures)
 
 
 def test_load_step_config_without_also_include_is_unchanged(tmp_path: Path) -> None:

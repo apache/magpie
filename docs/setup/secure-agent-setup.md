@@ -1124,9 +1124,14 @@ Unprompted reads are safe in a background agent only if that agent cannot act on
 A general-purpose agent can: it has `Bash`, `Edit` and `Write`, and it reads private mail and tracker text written by outsiders, any of which may carry a prompt injection.
 For Claude Code the framework ships a narrower agent,
 [`tools/agent-isolation/agents/magpie-gatherer.md`](../../tools/agent-isolation/agents/magpie-gatherer.md).
-`pr-management-code-review`'s prefetch and `pr-management-stack-review`'s layer readers dispatch it where it is installed, and fall back to `general-purpose` where it is not.
+`pr-management-stack-review`'s layer readers dispatch it where it is installed, and fall back to `general-purpose` where it is not.
+`pr-management-code-review` prefetch instead uses
+[`magpie-gatherer-offline`](../../tools/agent-isolation/agents/magpie-gatherer-offline.md),
+whose only tools are `Read`, `Grep` and `Glob`; it has no hooks and cannot make dispatcher or other remote calls.
+If that local-read-only grant is unavailable, the parent assesses the saved reads with prefetch disabled.
+Install Step V.2, verify check 21 and the update inventory cover both user-scope files.
 The `security-issue-sync` and `security-issue-triage` bulk agents are not on it yet: they still run raw `gh`, Gmail reads and file writes, which it does not allow.
-The agent:
+The remote-read agent, `magpie-gatherer`:
 
 - **Tools:** `Read`, `Grep`, `Glob` and `Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)`; no MCP tool, nothing that writes.
   It runs on the session's model.

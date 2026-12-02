@@ -66,10 +66,13 @@ export function joinPath(...segments: string[]): string {
 }
 
 /**
- * Executes list_skills.py deterministically via process runner (python3 or python).
+ * Executes list_skills.py through the plugin's own launcher
+ * (`sh <plugin>/bin/magpie-python`), the Python 3.14 every Magpie tool runs on.
+ * A bare `python3` from PATH can be older, and list_skills.py requires 3.14.
  */
 export async function executeMagpieSkills(
   runProcess: ProcessRunner,
+  launcherPath: string,
   scriptPath: string,
   workspaceDir: string,
   rawArgs?: string
@@ -101,31 +104,13 @@ export async function executeMagpieSkills(
     timeoutMs: PROCESS_TIMEOUT_MS,
   };
 
-  // Try python3 first, fallback to python
   let result: ProcessRunResult | undefined;
   let executionError: Error | undefined;
 
   try {
-    result = await runProcess(['python3', ...scriptArgs], runInit);
+    result = await runProcess(['sh', launcherPath, ...scriptArgs], runInit);
   } catch (err: any) {
     executionError = err instanceof Error ? err : new Error(String(err));
-  }
-
-  // If python3 failed to run (e.g. command not found) or returned non-zero, try python
-  if (!result || result.exitCode !== 0) {
-    try {
-      const fallbackResult = await runProcess(['python', ...scriptArgs], runInit);
-      if (fallbackResult.exitCode === 0 || !result || result.exitCode === 127) {
-        result = fallbackResult;
-        if (fallbackResult.exitCode === 0) {
-          executionError = undefined;
-        }
-      }
-    } catch (fallbackErr: any) {
-      if (!executionError) {
-        executionError = fallbackErr instanceof Error ? fallbackErr : new Error(String(fallbackErr));
-      }
-    }
   }
 
   if (result && result.exitCode === 0) {
@@ -141,7 +126,9 @@ export async function executeMagpieSkills(
     errorLines.push(`Error: ${executionError.message}`);
   }
   errorLines.push(
-    'Please verify that Python 3 is installed and available on PATH, or invoke the full workflow via `/magpie-utilities list-skills`.'
+    'The indexer runs on Python 3.14 through the plugin\'s `bin/magpie-python` launcher: ' +
+      'run `uv python install 3.14` if the error names no interpreter, or invoke the full ' +
+      'workflow via `/magpie-utilities list-skills`.'
   );
 
   return { text: errorLines.join('\n\n') };
@@ -174,6 +161,7 @@ export function register(on: any, options: Record<string, unknown> = {}): void {
     try {
       const workspaceDir = await $.session.root();
       const pluginDir = $.plugin.root;
+      const launcherPath = joinPath(pluginDir, 'bin', 'magpie-python');
       const scriptPath = joinPath(
         pluginDir,
         'skills',
@@ -184,6 +172,7 @@ export function register(on: any, options: Record<string, unknown> = {}): void {
 
       return await executeMagpieSkills(
         (argv, init) => $.process.run(argv, init),
+        launcherPath,
         scriptPath,
         workspaceDir,
         e.args
