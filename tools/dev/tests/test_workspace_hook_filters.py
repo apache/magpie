@@ -104,6 +104,11 @@ def test_pytest_hook_passes_external_markdown_inputs_to_the_selector():
         "tools/example/.claude-plugin/plugin.json",
     ):
         assert included(path), path
-    # Retain the local exemption for root dev-version bumps.
-    assert not included("pyproject.toml")
-    assert not included("uv.lock")
+    # CI covers global build inputs; local commits must not run every member.
+    for path in (
+        "pyproject.toml",
+        "uv.lock",
+        ".github/workflows/ci.yml",
+        ".github/workflows/tests.yml",
+    ):
+        assert not included(path), path

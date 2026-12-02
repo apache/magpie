@@ -189,6 +189,8 @@ def test_only_members_with_pytest_and_no_opt_out_are_picked(tmp_path):
         (["tools/a/pyproject.toml"], ["tools/a"]),
         (["tools/a/.claude-plugin/plugin.json"], []),
         (["uv.lock"], ["tools/a", "tools/b"]),
+        ([".github/workflows/ci.yml"], ["tools/a", "tools/b"]),
+        ([".github/workflows/tests.yml"], ["tools/a", "tools/b"]),
         (["tools/dev/ci-pytest-batches.py"], ["tools/a", "tools/b"]),
         ([], []),
     ],
