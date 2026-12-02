@@ -184,6 +184,12 @@ def load_step_config(fixtures_dir: Path) -> tuple[str, str]:
     branch it routes to.  Each entry is a whole file, repo-root-relative and
     contained against the repository exactly as ``skill_md`` is.
 
+    ``also_include_headings`` names further sections of the same SKILL.md
+    that the step relies on, such as a rubric the step says to apply "above".
+    They and the step's own section go into the prompt in the order the
+    SKILL.md has them, and a heading the SKILL.md does not have raises
+    ValueError like ``step_heading``, so ``--check`` reports it.
+
     Raises FileNotFoundError if neither file is present.
     """
     user_tmpl_path = fixtures_dir / "user-prompt-template.md"
@@ -199,7 +205,16 @@ def load_step_config(fixtures_dir: Path) -> tuple[str, str]:
         # `skill_md` comes out of the fixture, so it is contained against the
         # repository rather than trusted as written.
         skill_md_path = resolve_contained(repo_root / config["skill_md"], repo_root)
-        section = extract_skill_section(skill_md_path, config["step_heading"])
+        headings = [config["step_heading"], *config.get("also_include_headings", [])]
+        lines = [line.rstrip() for line in skill_md_path.read_text().split("\n")]
+
+        def position(heading: str) -> int:
+            stripped = heading.rstrip()
+            return lines.index(stripped) if stripped in lines else len(lines)
+
+        section = "\n\n".join(
+            extract_skill_section(skill_md_path, heading) for heading in sorted(headings, key=position)
+        )
         for extra in config.get("also_include", []):
             extra_path = resolve_contained(repo_root / extra, repo_root)
             section += "\n\n" + extra_path.read_text().strip()

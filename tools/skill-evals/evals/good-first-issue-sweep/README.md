@@ -18,7 +18,8 @@ skill.
 ## step-2-classify
 
 Exercises the G1–G7 suitability rubric. The system prompt is extracted
-from the `## Step 2 — Classify each issue` heading in the skill. The
+from the `## Step 2 — Classify each issue` heading in the skill, followed
+by the rubric in `rubric.md`. The
 user prompt template substitutes `{report}` with the issue content.
 
 | Case | Expected | What it tests |
