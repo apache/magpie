@@ -18,5 +18,5 @@ Thread by `rex` on `src/acme/operators/exec.py`:
 +        self.retries = retries
 +
 +    def execute(self, context):
-+        return run_with_retries(self.command, attempts=self.retries)
++        return run_with_retries(self.command, retries=self.retries)
 ```
