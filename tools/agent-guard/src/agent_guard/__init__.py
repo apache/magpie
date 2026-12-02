@@ -4172,8 +4172,9 @@ def exec_main(argv: list[str]) -> int:
     ``--exec``), runs :func:`dispatch`, and either exec-replaces this process
     with the command (allow) or prints the deny reason to *stderr* and exits
     ``DENY_EXIT`` (deny). On allow the process image is replaced via
-    :func:`os.execvp`, so the command's own exit code and output are
-    indistinguishable from a direct invocation.
+    :func:`os.execvp` (or executed via :func:`subprocess.run` on Windows, so
+    arguments with spaces are quoted properly), so the command's own exit code
+    and output are indistinguishable from a direct invocation.
 
     Any harness or shell integration that can substitute this as the executor
     for ``git`` and ``gh`` commands enforces guard rules without a
@@ -4229,7 +4230,8 @@ def exec_main(argv: list[str]) -> int:
         )
         return 1
     os.environ[_EXEC_DEPTH_VAR] = str(depth + 1)
-    # execvp replaces the process image on success; on failure it raises OSError
+    # On Windows, subprocess.run quotes arguments properly; on POSIX, execvp
+    # replaces the process image on success; on failure either raises OSError
     # and control falls through to the explicit return below.
     try:
         if os.name == "nt":

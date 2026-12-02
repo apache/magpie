@@ -112,10 +112,7 @@ def launcher_env(tmp_path: Path) -> Callable[[dict[str, str]], dict[str, str]]:
     ).stdout.strip()
     bin_dir = tmp_path / "launcher-bin"
     bin_dir.mkdir()
-    try:
-        (bin_dir / "magpie-python").symlink_to(LAUNCHER)
-    except OSError:
-        shutil.copy2(LAUNCHER, bin_dir / "magpie-python")
+    (bin_dir / "magpie-python").symlink_to(LAUNCHER)
 
     def add(env: dict[str, str]) -> dict[str, str]:
         path = env.get("PATH", os.environ.get("PATH", ""))
