@@ -533,17 +533,20 @@ git clone git@github.com:apache/magpie.git
 cd magpie
 uv python install 3.14         # the hooks' launcher runs only an installed one
 uv tool install prek
-prek install                   # wire the hooks into .git/hooks
+prek install                   # install the repository's pre-commit hook
 prek run --all-files --skip workspace-pytest   # every hook but the tests, on every file
 ```
 
-Note that if you are already using `prek` for some other project, you
-may need to do the following:
+For an existing clone or linked worktree, verify the hook before reinstalling it:
 
 ```bash
-git config --local core.hooksPath .git/hooks
-prek install
+test -x "$(git rev-parse --git-common-dir)/hooks/pre-commit" || prek install
 ```
+
+This checks the repository-local hook shared by linked worktrees and used by Magpie's global dispatcher.
+A different `core.hooksPath` can leave this hook installed but unused.
+If you use one, also verify that commits run this repository's `prek` checks.
+Do not set `core.hooksPath` to `.git/hooks`: in a linked worktree, `.git` is a file.
 
 The hooks are described in detail under [Running the dev loop](#running-the-dev-loop).
 
