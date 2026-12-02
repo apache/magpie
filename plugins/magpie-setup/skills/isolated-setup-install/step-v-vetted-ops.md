@@ -223,8 +223,8 @@ On another harness, report **n/a**.
    (`mkdir -p ~/.claude/agents && cp ~/.claude/magpie/security-tools/agent-isolation/agents/magpie-gatherer.md ~/.claude/magpie/security-tools/agent-isolation/agents/magpie-gatherer-offline.md ~/.claude/agents/`;
    the plugin cache it resolves to is not writable from the sandbox, and the tamper rules above deny `Edit(~/.claude/magpie/**)`);
    in the framework checkout, both files under `tools/agent-isolation/agents/`, once `git status` and
-   `git diff origin/main -- tools/agent-isolation/agents/` show it unmodified.
-   Never copy it from `<framework>` on a marketplace install: that tree under `~/.cache/apache-magpie/framework/`
+   `git diff origin/main -- tools/agent-isolation/agents/` show them unmodified.
+   Never copy them from `<framework>` on a marketplace install: that tree under `~/.cache/apache-magpie/framework/`
    is writable from the sandbox.
    It must be a user-scope agent, not a plugin agent: Claude Code ignores a plugin agent's `hooks`, `mcpServers` and `permissionMode`, and a plugin-wide hook matching the agent's name would match any agent that takes the name.
    The operator runs the copy; never write it yourself.

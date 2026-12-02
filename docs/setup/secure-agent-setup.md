@@ -1129,7 +1129,7 @@ whose only tools are `Read`, `Grep` and `Glob`; it has no hooks and cannot make 
 If that local-read-only grant is unavailable, the parent assesses the saved reads with prefetch disabled.
 Install Step V.2, verify check 21 and the update inventory cover both user-scope files.
 The `security-issue-sync` and `security-issue-triage` bulk agents are not on it yet: they still run raw `gh`, Gmail reads and file writes, which it does not allow.
-The agent:
+The remote-read agent, `magpie-gatherer`:
 
 - **Tools:** `Read`, `Grep`, `Glob` and `Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)`; no MCP tool, nothing that writes.
   It runs on the session's model.

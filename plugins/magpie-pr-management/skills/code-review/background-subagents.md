@@ -59,7 +59,10 @@ The prompt is **self-contained** (no shared conversation context) and includes:
   the unresolved-review-threads JSON. The parent runs `gh pr
   view`, `gh pr diff`, and the review-threads GraphQL query
   itself before invoking the subagent and embeds the raw
-  output in the prompt, or supplies paths to those saved reads.
+  output in the prompt.
+  Inline the saved reads rather than passing their paths: cache files under
+  `~/.cache/apache-magpie/` are outside the project and may trigger a
+  working-directory permission prompt that a background agent cannot answer.
   Missing input is reported to the parent; the subagent does not fetch it.
 
   Why pre-fetch in the parent: in many harness configurations
