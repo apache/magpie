@@ -7,7 +7,7 @@ source: skills/
 
 reconciled:
   version: 0.9.0.dev202612012257
-  at:      2026-12-01
+  at:      2026-12-02
   skills:
     activity-sweep:             sha256:a39919af92a37e2d
     announce-draft:             sha256:edffafcd9d9948ab
@@ -34,7 +34,7 @@ reconciled:
     isolated-setup-update:      sha256:30516ee122f1b6d3
     isolated-setup-verify:      sha256:4a0aefab07a59e51
     issue-fix:                  sha256:2a75797e813d8c7e
-    issue-import-from-scan:     sha256:977aacb3bf57c160
+    issue-import-from-scan:     sha256:3996296e476c9519
     issue-import-via-forwarder: sha256:43894008501eb56d
     keys-sync:                  sha256:61e10c986bb0d3ec
     license-compliance-audit:   sha256:b40b2993e5f18f54
