@@ -1041,7 +1041,8 @@ isolation from Magpie: it only rebuilds the environment, and `gh` runs with the
 host keyring, so there is no `excludedCommands` equivalent to add. Filesystem
 isolation requires a sandbox the adopter runs around the whole agent. The
 "always confirm" half carries over via OpenCode's own policy:
-`sandbox-lint --opencode` requires `permission.bash` to default to `ask`/`deny` (never a blanket `allow`), so `gh` write subcommands prompt there
+`sandbox-lint --opencode` requires `permission.bash` to default to
+`ask`/`deny` (never a blanket `allow`), so `gh` write subcommands prompt there
 by default. No `opencode.json` change is needed to match the Claude config.
 
 ## Read-only vetted ops never prompt
