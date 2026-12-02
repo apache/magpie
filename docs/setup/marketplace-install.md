@@ -127,7 +127,8 @@ codex plugin add magpie-utilities@apache-magpie
 
 `magpie-setup` and `magpie-vetted-ops` install by default when you add the marketplace, so their lines are only needed if you removed them.
 `magpie-utilities` is not installed by default, so add it explicitly.
-`magpie-agent-guard` is not listed in [Magpie's Codex marketplace](../../.agents/plugins/marketplace.json).
+`magpie-agent-guard` is available as an optional install in [Magpie's Codex marketplace](../../.agents/plugins/marketplace.json).
+See the Codex harness guide for [hook setup](../adapters/harnesses/codex.md#install) and [verification](../adapters/harnesses/codex.md#verify).
 Add further families the same way.
 Verify with `/plugins` inside Codex, or `codex plugin list` from the shell.
 
