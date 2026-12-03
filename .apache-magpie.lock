@@ -6,8 +6,8 @@ method: local
 source: skills/
 
 reconciled:
-  version: 0.9.0.dev202612012257
-  at:      2026-12-02
+  version: 0.9.0.dev202612031137
+  at:      2026-12-03
   skills:
     activity-sweep:             sha256:a39919af92a37e2d
     announce-draft:             sha256:edffafcd9d9948ab
@@ -27,7 +27,7 @@ reconciled:
     fix-workflow:               sha256:cdd7487f53514882
     flaky-test-triage:          sha256:eda3c3891897f08d
     good-first-issue-author:    sha256:ac2d0fda09c67231
-    good-first-issue-sweep:     sha256:591ae352325ca83d
+    good-first-issue-sweep:     sha256:aa2a37038ff2896f
     identity-map:               sha256:78eccfcead182fca
     isolated-setup-doctor:      sha256:cd9060f872e88f60
     isolated-setup-install:     sha256:c311b3e3fb82c31d
