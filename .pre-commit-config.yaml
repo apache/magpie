@@ -776,14 +776,15 @@ repos:
         entry: tools/dev/run-workspace-check.sh pytest "pytest --color=yes -n auto"
         # Each member's tests run in parallel (`pytest-xdist`, from the
         # shared `magpie-dev` toolchain). Only the members the changed
-        # files touch run, with the members depending on them
-        # (`tools/dev/ci-pytest-batches.py`); the root `pyproject.toml`,
-        # `uv.lock` and the plugin manifests are left out so a
-        # dev-version bump runs nothing. CI's `tests` workflow still runs
-        # them all when either root file changes. Serial, so one
-        # invocation sees every file.
-        files: ^(tools|plugins|ai-tutors)/
-        exclude: (\.md$|/\.claude-plugin/)
+        # files touch run, with the members depending on them.
+        # Pass Markdown and inputs outside member directories through
+        # to `ci-pytest-batches.py`, which applies declared `reads` before
+        # its default exclusions. Leave root `pyproject.toml`, `uv.lock`,
+        # and the `ci.yml` / `tests.yml` workflows out so dev-version bumps
+        # and workflow edits do not run every member locally. CI still
+        # runs them all for these inputs. Serial, so one invocation sees
+        # every file.
+        exclude: ^(pyproject\.toml|uv\.lock|\.github/workflows/(ci|tests)\.yml)$
         require_serial: true
       # Skills' sibling scripts (plugins/*/skills/*/scripts) are not
       # workspace members; their stdlib unittest suites run here.

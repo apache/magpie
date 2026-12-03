@@ -75,3 +75,9 @@ dev = [
   "magpie-dev",
   "mcp>=2.0.0",
 ]
+
+[tool.magpie.checks]
+# Repository files consumed by this member's tests (paths are repo-relative).
+reads = [
+  "tools/gmail/operations.md",
+]

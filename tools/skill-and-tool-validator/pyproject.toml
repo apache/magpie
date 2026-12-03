@@ -50,3 +50,11 @@ testpaths = ["tests"]
 
 [dependency-groups]
 dev = ["magpie-dev"]
+
+[tool.magpie.checks]
+# Repository files consumed by this member's tests (paths are repo-relative).
+reads = [
+  "docs/labels-and-capabilities.md",
+  "docs/modes.md",
+  "organizations/*/organization.md",
+]

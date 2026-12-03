@@ -62,5 +62,11 @@ testpaths = ["tests"]
 # shared toolchain still reaches this project's tests: CI and the workspace
 # checks sync the root `dev` group, which names `magpie-dev`.
 
+[tool.magpie.checks]
+# Repository files consumed by this member's tests (paths are repo-relative).
+reads = [
+  "**/*.md",
+]
+
 [tool.uv]
 exclude-newer = "7 days"

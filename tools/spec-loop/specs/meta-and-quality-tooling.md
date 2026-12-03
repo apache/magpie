@@ -519,7 +519,8 @@ trustworthy as it grows.
   `[tool.pytest.ini_options]` section and no `[tool.magpie.checks]` opt-out,
   the rule `run-workspace-check.sh` uses): on a pull request only members with
   a changed file other than Markdown or a `.claude-plugin/` manifest
-  (directly or through a symlinked source) plus every member depending on
+  (directly or through a symlinked source), or a test input declared in
+  `[tool.magpie.checks] reads`, plus every member depending on
   one, unless a shared build input (root `pyproject.toml`, `uv.lock`, the two
   selection scripts, `tests.yml`) changed; on any other event, every member
   (#1717).
@@ -530,11 +531,17 @@ trustworthy as it grows.
   path separators normalised (#1767); `--paths` feeds the local
   `workspace-pytest` hook, which runs the same members a pull request would,
   in parallel (`pytest -n auto`), except that its file filter leaves out the
-  root `pyproject.toml` and `uv.lock`, so a dev-version bump runs nothing
-  locally (#1764).
+  root `pyproject.toml`, `uv.lock`, `.github/workflows/ci.yml` and
+  `.github/workflows/tests.yml`, so dev-version bumps and edits to these
+  workflows do not run every member locally; CI still does (#1764).
+  `reads` lists repository-relative POSIX paths or glob patterns, matched
+  case-sensitively against changed names before the Markdown/manifest exclusions.
+  It covers inputs outside the member and deleted files without reading the
+  filesystem; `**` matches recursively.
+  The local hook passes those paths through to the same selector (#2420).
   The `ruff`, `ruff-format` and `ty` workspace hooks match Python and
   `pyproject.toml` anywhere under `tools/`, `plugins/` and `ai-tutors/`,
-  the scope `workspace-pytest` uses, so a pull request changing Python in a
+  so a pull request changing Python in a
   plugin or a member-root script no longer skips them;
   `tools/dev/tests/test_workspace_hook_filters.py` runs every member path from
   `git ls-files` through each hook's pattern (#2207).
