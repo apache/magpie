@@ -627,6 +627,7 @@ class TestGenericIsoSourced:
         aliases = {
             "claude": "claude-iso",
             "opencode": "opencode-iso",
+            "grok": "grok-iso",
             "kiro": "kiro-iso",
             "junie": "junie-iso",
             "codex": "codex-iso",
@@ -658,12 +659,48 @@ class TestGenericIsoSourced:
         for name, target in aliases.items():
             assert f"alias {name}='{target}'" in res.stdout
 
+    def test_sourced_aliases_can_be_excluded(self, tmp_path: Path) -> None:
+        env = {
+            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": "/tmp/testhome",
+            "USER": "testuser",
+            "SHELL": "/bin/bash",
+            "AGENT_ISO_EXCLUDE": "claude,codex",
+            "AGENT_ISO_DISABLE_COPILOT": "1",
+        }
+        res = subprocess.run(
+            [
+                BASH,
+                "--noprofile",
+                "--norc",
+                "-ic",
+                f'source "{SCRIPT}"\n'
+                "printf 'claude=%s\\n' \"$(alias claude 2>/dev/null || true)\"\n"
+                "printf 'codex=%s\\n' \"$(alias codex 2>/dev/null || true)\"\n"
+                "printf 'grok=%s\\n' \"$(alias grok 2>/dev/null || true)\"\n"
+                "printf 'copilot=%s\\n' \"$(alias copilot 2>/dev/null || true)\"\n"
+                "type agent-iso\n",
+            ],
+            check=False,
+            env=env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, res.stderr
+        assert "claude=" in res.stdout and "claude-iso" not in res.stdout
+        assert "codex=" in res.stdout and "codex-iso" not in res.stdout
+        assert "grok='grok-iso'" in res.stdout
+        assert "copilot=" in res.stdout and "copilot-iso" not in res.stdout
+        assert "agent-iso is a function" in res.stdout
+
     @pytest.mark.parametrize(
         ("alias_name", "cli_name"),
         [
             ("codex", "codex"),
             ("cursor-agent", "cursor-agent"),
             ("agy", "agy"),
+            ("grok", "grok"),
             ("pi", "pi"),
             ("aider", "aider"),
         ],

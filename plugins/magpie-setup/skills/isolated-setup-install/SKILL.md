@@ -15,9 +15,9 @@ when_to_use: >-
   If it is already installed, use `setup-isolated-setup-verify` to check
   it or `setup-isolated-setup-update` to refresh it.
 capability: capability:platform
-surface_hash: sha256:c311b3e3fb82c31d
+surface_hash: sha256:d7446af2e74dfbd7
 license: Apache-2.0
-measured_tokens: 5166
+measured_tokens: 5351
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -122,8 +122,12 @@ Drift severity:
 - **Do not edit shell rc files without approval.** `~/.bashrc` /
   `~/.zshrc` modifications (sourcing `agent-iso.sh`, the optional
   `alias claude='claude-iso'`) are surfaced as the exact line to
-  add; the user pastes it themselves. The skill confirms the rc
-  file path with the user first; it does not assume.
+  add. The skill confirms rc path.
+- The clean-env wrapper is provisioned as a user-owned copy at
+  `~/.config/apache-magpie/agent-iso.sh`, never under one harness
+  vendor's directory. During an upgrade, remove the legacy
+  `~/.claude/agent-isolation/agent-iso.sh` only when it is identical
+  to the newly provisioned copy; otherwise surface it for review.
 - **Do not overwrite an existing settings file silently.** If the
   user already has a project `.claude/settings.json` or a
   user-scope `~/.claude/settings.json`, the skill *diffs* the
@@ -150,6 +154,17 @@ Drift severity:
   fails, framework path wrong, an existing file conflicts in a way
   the user has not yet decided about), stop and report. Do not
   push past a failure to the next step.
+
+## Safe default proposals
+
+Propose restrictive native defaults where supported: Claude Code
+`permissions.disableBypassPermissionsMode: "disable"`; Codex
+`sandbox_mode: "workspace-write"` with `approval_policy: "on-request"`;
+Antigravity `enableTerminalSandbox: true` and
+`allowNonWorkspaceAccess: false`; Junie’s restricted policy plus
+`--sandbox`; Goose’s approve mode; and no Copilot `--allow-all`/`--yolo`.
+If no native bypass control exists, keep the wrapper and OS sandbox.
+Never silently rewrite an existing policy.
 
 ## Up-front confirmations
 
