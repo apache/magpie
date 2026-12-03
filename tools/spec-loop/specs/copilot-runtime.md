@@ -101,6 +101,9 @@ machine and the other on shared cloud infrastructure.
   `git push`. Branch protection and keeping the permissive flags off are
   what actually hold. Stripping local environment variables also does
   nothing to the cloud inference boundary above.
+- **The sourced launcher is the default command.** Sourcing
+  `agent-iso.sh` defines `copilot-iso` and aliases `copilot` to it, so
+  interactive sessions use the clean launcher without a second command.
 - **Copilot CLI as a reviewer.** The adversarial-review tool runs
   `copilot -p` with the brief directory added and the `shell` and `write`
   tools denied, pinned by `tools/adversarial-review/tests/test_backends.py`,
@@ -139,6 +142,8 @@ machine and the other on shared cloud infrastructure.
    `<project-config>/privacy-llm.md`.
 6. The Layer 0 isolation caveat is stated in the adapter guide rather
    than left for the operator to infer.
+7. Sourcing the launcher makes `copilot` run through the clean environment
+   wrapper, while the explicit `agent-iso copilot` form remains available.
 
 ## Validation
 

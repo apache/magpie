@@ -59,7 +59,7 @@ GitHub Copilot spans two distinct operational surfaces:
 | Model Context Protocol (MCP) | Supported natively in Copilot CLI via `~/.copilot/mcp-config.json`; Coding Agent configures MCP servers in repository Copilot settings. |
 | Human-in-the-loop (HITL) | Interactive CLI prompts before command execution; server-side Coding Agent operates exclusively under a **Draft Pull Request** boundary. |
 | Privacy & Security | Magpie policy restricts Coding Agent dispatch to public, non-embargoed issues. Copilot CLI routes prompts to GitHub-hosted models; adopters must opt in per `<project-config>/privacy-llm.md` before processing `<security-list>` content. |
-| Credential & environment isolation | `agent-iso copilot` launches local sessions with ambient cloud tokens stripped. |
+| Credential & environment isolation | Sourcing `agent-iso.sh` aliases `copilot` to the clean launcher, which strips ambient cloud tokens. |
 
 ## Invoke a Magpie skill
 
@@ -82,8 +82,11 @@ Launch an interactive session under Magpie's clean-environment isolation wrapper
 
 ```bash
 source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
-agent-iso copilot
+copilot
 ```
+
+After sourcing the wrapper, `copilot` is the isolated launcher; the explicit
+`agent-iso copilot` form remains available for scripts and direct invocation.
 
 `<framework>` is a directory holding the framework's `tools/agent-isolation/`: a framework checkout or a pinned snapshot.
 The Claude Code and Codex marketplace plugins do not ship it; see [where the wrapper comes from](../../setup/secure-agent-setup.md#the-clean-env-wrapper).
@@ -238,7 +241,7 @@ diff and applies it on a single confirmation:
 3. **Keep repository policy repository-safe.** `.github/copilot/settings.json`
    accepts only a fixed key set (`hooks`, `deniedUrls`, `disableAllHooks`, ...);
    it cannot carry tool allow rules, so nothing else is written there.
-4. **Launch.** `agent-iso copilot` (see above). Trust the folder yourself;
+4. **Launch.** `copilot` after sourcing `agent-iso.sh` (see above). Trust the folder yourself;
    repository content cannot grant its own trust, and setup never edits
    `trustedFolders`.
 
@@ -265,7 +268,7 @@ make that unforgeable.
 - `allow` is emitted only for a single simple command: any shell metacharacter,
   redirection, substitution, `-c` config override or write-shaped `gh api` flag
   falls back to the prompt.
-- `agent-iso copilot` remains Layer 0 only (no push gate at the wrapper).
+- `copilot` remains Layer 0 only (no push gate at the wrapper).
 
 ## Upgrade Magpie
 

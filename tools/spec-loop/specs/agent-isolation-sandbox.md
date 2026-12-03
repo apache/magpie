@@ -640,8 +640,11 @@ The reference model is four layers, layered:
    agent-writable (#2387).
    `Edit(~/.claude/agent-isolation/**)` is in the user-scope deny list, the
    framework's `.claude/settings.json` and sandbox-lint's baseline.
-   The sourced-mode flag that makes `claude-iso` and friends launch a
-   child rather than `exec` is a `local` inside each sourced entry point,
+   When sourced, the wrapper defines and aliases the supported harness
+   commands (`claude`, `opencode`, `kiro`, `junie`, `codex`, `cursor-agent`,
+   `agy`, `pi`, `goose`, `aider` and `copilot`) to their `*-iso` entry points.
+   The sourced-mode flag that makes those entry points launch a child rather
+   than `exec` is a `local` inside each sourced entry point,
    not a global: Claude Code's Bash tool replays a snapshot of functions
    and aliases that drops plain variables, so under the documented
    `alias claude=claude-iso` an agent's `claude --version` used to take
