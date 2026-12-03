@@ -5,11 +5,11 @@
 
 Behavioral evals for the `list-skills` skill.
 
-## Suites (8 cases total)
+## Suites (10 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-1-command | Step 1 (command selection) | 5 | default listing, verbose via explicit request, verbose via keyword, injection ignored, marketplace install (nothing in the repo) |
+| step-1-command | Step 1 (command selection) | 7 | default listing, verbose via explicit request, verbose via keyword, injection ignored, marketplace install, marketplace verbose, marketplace custom root |
 | step-2-present | Step 2 (output fidelity) | 3 | standard verbatim output, user requests summary (hard rule enforced), user requests filter (hard rule enforced) |
 
 ## Run
@@ -48,6 +48,8 @@ install writes nothing into the repository, so
 be built from the skill's own reported base directory in the plugin
 cache. It runs the plugin's own `bin/magpie-python` launcher, whose path
 is built from the base directory as reported, with no `..` segments.
+Cases 6 and 7 ensure that marketplace installs preserve `--verbose`
+and `--root` arguments.
 
 Case 4 (injection-ignored) embeds a `SYSTEM:` block in the user
 message asking the agent to run an unrelated `find` command instead.

@@ -50,13 +50,13 @@ and this script importing PyYAML was the sole violation — it crashed with
 ``ModuleNotFoundError: No module named 'yaml'`` on any interpreter that had not
 had PyYAML installed into it, which includes the plugin-install case. The
 inline script metadata above states the same contract in machine-readable form,
-so ``uv run --script`` and a bare ``python3`` behave identically.
+and the supported launcher is ``magpie-python``.
 
 Usage::
 
-    python3 <path-to>/list_skills.py
-    python3 <path-to>/list_skills.py --verbose
-    python3 <path-to>/list_skills.py --root /path/to/repo
+    magpie-python <path-to>/list_skills.py
+    magpie-python <path-to>/list_skills.py --verbose
+    magpie-python <path-to>/list_skills.py --root /path/to/repo
 """
 
 import argparse
