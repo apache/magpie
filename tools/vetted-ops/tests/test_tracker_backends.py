@@ -323,6 +323,12 @@ def test_query_keeps_lowercase_and_embedded_operator_words(plain: str) -> None:
     assert ops.query(plain) == plain
 
 
+def test_jira_search_is_restricted(jira_policy: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, _ = _dry_run(jira_policy, "issue-search", capsys)
+    assert code == cli.EXIT_OK
+    assert out.splitlines()[0].endswith(" --restricted")
+
+
 def test_github_search_ends_options_before_the_query(tmp_path: Path) -> None:
     workspace = tmp_path / "w"
     workspace.mkdir()

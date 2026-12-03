@@ -208,7 +208,7 @@ NOT_ON_BACKEND: dict[str, str] = {
 
 #: Listing operations that, on Jira, are scoped to issues at the security level:
 #: the project also holds ordinary issues, which are not trackers.
-JIRA_RESTRICTED_LISTS = {"issue-list", "issue-list-label"}
+JIRA_RESTRICTED_LISTS = {"issue-list", "issue-list-label", "issue-search"}
 
 #: Operations that only exist for a working-copy or non-GitHub backend.
 GITHUB_NOT_APPLICABLE = {
