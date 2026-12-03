@@ -96,9 +96,9 @@
 #     Magpie plugin, ~/.gemini/config/plugins/magpie/, which the shipped
 #     profile denies agents writing (write_file(~/.gemini/config)) and no
 #     other harness's sandbox can reach: the check runs outside the sandbox,
-#     so it is only ever taken from there, with a stripped environment and no
-#     site-packages, its answer counting only when it is exactly the reviewed
-#     host list below;
+#     so it is only ever taken from there and run on the Python 3.14 that
+#     magpie-python finds, with a stripped environment and no site-packages,
+#     its answer counting only when it is exactly the reviewed host list below;
 #   - the user approved this checkout (agent_iso_agy_asf_approved).
 # AGENT_ISO_ASF=0 turns it off. Anything unexpected means no grant.
 # The reviewed host list, as a function rather than a variable: a shell that
@@ -257,8 +257,22 @@ agent_iso_agy_asf_settings() {
     [[ -z "$up" ]] && up="/"
   done
   [[ -n "$root" && "$root" != *$'\n'* && "$PWD" != *$'\n'* ]] || return 0
-  if ! py="$(_agent_iso_trusted_bin python3 "$root")"; then
-    echo "agy-iso: the python3 on PATH is inside the checkout or a temporary directory; starting without ASF hosts." >&2
+  # The check is framework code and needs Python 3.14, while the python3 on
+  # PATH is often older (macOS ships 3.9), so the interpreter comes from
+  # magpie-python, the launcher the guard hook uses, which finds a 3.14 that no
+  # sandbox can write; it is given where uv keeps its Pythons, when that is
+  # not the default, and the check itself then runs as before.
+  local launcher
+  if ! launcher="$(_agent_iso_trusted_bin magpie-python "$root")"; then
+    echo "agy-iso: magpie-python is not on PATH, or it is inside the checkout or a temporary directory, so the ASF network check cannot run; starting without ASF hosts." >&2
+    return 0
+  fi
+  local -a uvenv=(PATH="$PATH" HOME="$HOME")
+  [[ -n "${UV_PYTHON_INSTALL_DIR-}" ]] && uvenv+=(UV_PYTHON_INSTALL_DIR="$UV_PYTHON_INSTALL_DIR")
+  [[ -n "${XDG_DATA_HOME-}" ]] && uvenv+=(XDG_DATA_HOME="$XDG_DATA_HOME")
+  py="$(command -p env -i "${uvenv[@]}" "$launcher" -I -S -c 'import sys; print(sys.executable)' 2>/dev/null)"
+  if [[ "$py" != /* || "$py" == *$'\n'* || ! -x "$py" ]]; then
+    echo "agy-iso: magpie-python could not start Python 3.14 for the ASF network check (run magpie-python --version to see why); starting without ASF hosts." >&2
     return 0
   fi
   local selected

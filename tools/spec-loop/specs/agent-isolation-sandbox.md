@@ -814,10 +814,12 @@ The reference model is four layers, layered:
    selector from agy's own installed Magpie plugin
    (`~/.gemini/config/plugins/magpie/`, its real path inside that directory),
    whichever wrapper copy is sourced, with a stripped environment
-   and no site-packages, a `python3` whose real path is outside the checkout,
-   the launch directory and the directories above it (home, its parents and
-   system install locations aside), temporary directories and `~/.cache`
-   (never one from the checkout or an agent-writable cache), finds the
+   and no site-packages, on the Python 3.14 that `magpie-python` finds rather
+   than the often older `python3` on `PATH`, taking the launcher only when its
+   real path is outside the checkout, the launch directory and the directories
+   above it (home, its parents and system install locations aside), temporary
+   directories and `~/.cache` (never one from the checkout or an
+   agent-writable cache; the launcher itself refuses such a Python), finds the
    checkout root by the nearest `.git` without running `git`, accepts only
    the reviewed host list, fails
    closed on an unreadable user profile or a rule it cannot anchor, and passes
