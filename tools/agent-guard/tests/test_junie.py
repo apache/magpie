@@ -84,6 +84,7 @@ def test_native_file_tool_denies_sensitive_home_paths(
     secret.parent.mkdir(parents=True)
     secret.write_text("test credential")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     _feed(monkeypatch, _file_event(tool, str(secret)))
 
     assert agent_guard.junie_main() == agent_guard.DENY_EXIT
@@ -129,6 +130,7 @@ def test_native_write_denies_staged_guard_code(
     home = tmp_path / "home"
     target = home / ".local/share/apache-magpie/junie/agent-guard/v1/agent_guard/__init__.py"
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     _feed(monkeypatch, _file_event("Write", str(target)))
 
     assert agent_guard.junie_main() == agent_guard.DENY_EXIT
@@ -145,8 +147,12 @@ def test_native_read_denies_symlink_to_sensitive_home_path(
     secret.write_text("test key")
     link = tmp_path / "project" / "ordinary.txt"
     link.parent.mkdir(parents=True)
-    link.symlink_to(secret)
+    try:
+        link.symlink_to(secret)
+    except OSError as exc:
+        pytest.skip(f"symlinks not supported on this platform: {exc}")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     _feed(monkeypatch, _file_event("Read", str(link)))
 
     assert agent_guard.junie_main() == agent_guard.DENY_EXIT
