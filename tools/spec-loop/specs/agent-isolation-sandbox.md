@@ -634,15 +634,20 @@ The reference model is four layers, layered:
    It replaces `CLAUDE_ISO_ALLOW` when set, including an empty value; the legacy name remains supported otherwise.
    Unlisted variables stay stripped and values are never printed by the wrapper.
    Every harness page has the operator source the user-scope copy,
-   `~/.claude/agent-isolation/agent-iso.sh`, copied once from a checkout
+   `~/.config/apache-magpie/agent-iso.sh`, copied once from a checkout
    checked against upstream, never a framework checkout, snapshot or
    cache: the shell rc runs it outside every sandbox, and those trees are
    agent-writable (#2387).
-   `Edit(~/.claude/agent-isolation/**)` is in the user-scope deny list, the
+   `Edit(~/.config/apache-magpie/**)` is in the user-scope deny list, the
    framework's `.claude/settings.json` and sandbox-lint's baseline.
    When sourced, the wrapper defines and aliases the supported harness
-   commands (`claude`, `opencode`, `kiro`, `junie`, `codex`, `cursor-agent`,
-   `agy`, `pi`, `goose`, `aider` and `copilot`) to their `*-iso` entry points.
+   commands (`claude`, `opencode`, `grok`, `kiro`, `junie`, `codex`,
+   `cursor-agent`, `agy`, `pi`, `goose`, `aider` and `copilot`) to their
+   `*-iso` entry points
+   by default. `AGENT_ISO_EXCLUDE` and the per-harness
+   `AGENT_ISO_DISABLE_<HARNESS>` variables, set before sourcing, can
+   suppress selected normal-command aliases without removing explicit
+   `*-iso` entry points or the generic `agent-iso <harness>` launcher.
    The sourced-mode flag that makes those entry points launch a child rather
    than `exec` is a `local` inside each sourced entry point,
    not a global: Claude Code's Bash tool replays a snapshot of functions

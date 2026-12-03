@@ -54,7 +54,7 @@ machine and the other on shared cloud infrastructure.
 - `~/.copilot/mcp-config.json` - MCP servers for the CLI; the Coding
   Agent configures its own in repository Copilot settings.
 - `tools/agent-isolation/agent-iso.sh` - the clean-environment launcher,
-  sourced from its user-scope copy `~/.claude/agent-isolation/agent-iso.sh`,
+  sourced from its user-scope copy `~/.config/apache-magpie/agent-iso.sh`,
   never from a framework checkout or cache (#2387).
 - `.github/hooks/magpie.json` - the `preToolUse` guard hook, which starts
   the engine as `PYTHONPATH=tools/agent-guard/src magpie-python -m
