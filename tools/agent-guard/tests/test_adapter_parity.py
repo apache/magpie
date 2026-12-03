@@ -67,8 +67,8 @@ def _raw(outcome: Outcome) -> str:
     )
 
 
-def _fail(adapter: str, outcome: Outcome) -> None:
-    pytest.fail(f"unrecognised {adapter} output: {_raw(outcome)}")
+def _unrecognised(adapter: str, outcome: Outcome) -> BaseException:
+    return pytest.fail.Exception(f"unrecognised {adapter} output: {_raw(outcome)}")
 
 
 def _feed(monkeypatch: pytest.MonkeyPatch, event: object) -> None:
@@ -160,22 +160,22 @@ def _invoke_argv(flag: str) -> Invoke:
 
 def _decision_payload(outcome: Outcome, adapter: str) -> tuple[str, str]:
     if outcome.returncode != 0 or outcome.stderr or not outcome.stdout.endswith("\n"):
-        _fail(adapter, outcome)
+        raise _unrecognised(adapter, outcome)
     try:
         payload = json.loads(outcome.stdout)
     except json.JSONDecodeError:
-        _fail(adapter, outcome)
+        raise _unrecognised(adapter, outcome)
     if not isinstance(payload, dict) or set(payload) != {"hookSpecificOutput"}:
-        _fail(adapter, outcome)
+        raise _unrecognised(adapter, outcome)
     hook = payload["hookSpecificOutput"]
     if not isinstance(hook, dict) or set(hook) != {
         "hookEventName",
         "permissionDecision",
         "permissionDecisionReason",
     }:
-        _fail(adapter, outcome)
+        raise _unrecognised(adapter, outcome)
     if hook["hookEventName"] != "PreToolUse" or not isinstance(hook["permissionDecisionReason"], str):
-        _fail(adapter, outcome)
+        raise _unrecognised(adapter, outcome)
     return hook["permissionDecision"], hook["permissionDecisionReason"]
 
 
@@ -185,7 +185,7 @@ def _normalise_claude(outcome: Outcome, _command: str) -> Normalised:
     decision, reason = _decision_payload(outcome, "Claude Code")
     if decision in {"deny", "ask"} and reason:
         return decision, reason
-    _fail("Claude Code", outcome)
+    raise _unrecognised("Claude Code", outcome)
 
 
 def _normalise_codex(outcome: Outcome, _command: str) -> Normalised:
@@ -194,7 +194,7 @@ def _normalise_codex(outcome: Outcome, _command: str) -> Normalised:
     decision, reason = _decision_payload(outcome, "Codex")
     if decision == "deny" and reason:
         return "deny", reason
-    _fail("Codex", outcome)
+    raise _unrecognised("Codex", outcome)
 
 
 def _normalise_stdout_deny(outcome: Outcome, _command: str) -> Normalised:
@@ -207,7 +207,7 @@ def _normalise_stdout_deny(outcome: Outcome, _command: str) -> Normalised:
         and not outcome.stderr
     ):
         return "deny", outcome.stdout.strip()
-    _fail("stdout/exit-2 adapter", outcome)
+    raise _unrecognised("stdout/exit-2 adapter", outcome)
 
 
 def _normalise_kiro(outcome: Outcome, _command: str) -> Normalised:
@@ -220,18 +220,18 @@ def _normalise_kiro(outcome: Outcome, _command: str) -> Normalised:
         and outcome.stderr.strip()
     ):
         return "deny", outcome.stderr.strip()
-    _fail("Kiro", outcome)
+    raise _unrecognised("Kiro", outcome)
 
 
 def _normalise_antigravity(outcome: Outcome, _command: str) -> Normalised:
     if outcome.returncode != 0 or outcome.stderr or not outcome.stdout.endswith("\n"):
-        _fail("Antigravity", outcome)
+        raise _unrecognised("Antigravity", outcome)
     try:
         payload = json.loads(outcome.stdout)
     except json.JSONDecodeError:
-        _fail("Antigravity", outcome)
+        raise _unrecognised("Antigravity", outcome)
     if not isinstance(payload, dict):
-        _fail("Antigravity", outcome)
+        raise _unrecognised("Antigravity", outcome)
     if payload == {"decision": "allow"}:
         return "allow", ""
     if (
@@ -241,22 +241,22 @@ def _normalise_antigravity(outcome: Outcome, _command: str) -> Normalised:
         and payload["reason"]
     ):
         return "deny", payload["reason"]
-    _fail("Antigravity", outcome)
+    raise _unrecognised("Antigravity", outcome)
 
 
 def _normalise_copilot(outcome: Outcome, _command: str) -> Normalised:
     if outcome.returncode != 0 or outcome.stderr or not outcome.stdout.endswith("\n"):
-        _fail("Copilot", outcome)
+        raise _unrecognised("Copilot", outcome)
     try:
         payload = json.loads(outcome.stdout)
     except json.JSONDecodeError:
-        _fail("Copilot", outcome)
+        raise _unrecognised("Copilot", outcome)
     if not isinstance(payload, dict) or set(payload) != {
         "permissionDecision",
         "permissionDecisionReason",
         "hookSpecificOutput",
     }:
-        _fail("Copilot", outcome)
+        raise _unrecognised("Copilot", outcome)
     decision = payload["permissionDecision"]
     reason = payload["permissionDecisionReason"]
     hook = payload["hookSpecificOutput"]
@@ -271,7 +271,7 @@ def _normalise_copilot(outcome: Outcome, _command: str) -> Normalised:
         or not isinstance(reason, str)
         or not reason
     ):
-        _fail("Copilot", outcome)
+        raise _unrecognised("Copilot", outcome)
     return (decision, reason) if decision == "deny" else (decision, "")
 
 
@@ -279,13 +279,13 @@ def _normalise_grok(outcome: Outcome, _command: str) -> Normalised:
     if outcome == Outcome(0, "", ""):
         return "no-op", ""
     if outcome.returncode != 2 or outcome.stderr or not outcome.stdout.endswith("\n"):
-        _fail("Grok", outcome)
+        raise _unrecognised("Grok", outcome)
     try:
         payload = json.loads(outcome.stdout)
     except json.JSONDecodeError:
-        _fail("Grok", outcome)
+        raise _unrecognised("Grok", outcome)
     if not isinstance(payload, dict):
-        _fail("Grok", outcome)
+        raise _unrecognised("Grok", outcome)
     if (
         set(payload) == {"decision", "reason"}
         and payload["decision"] == "deny"
@@ -293,20 +293,20 @@ def _normalise_grok(outcome: Outcome, _command: str) -> Normalised:
         and payload["reason"]
     ):
         return "deny", payload["reason"]
-    _fail("Grok", outcome)
+    raise _unrecognised("Grok", outcome)
 
 
 def _normalise_junie(outcome: Outcome, _command: str) -> Normalised:
     if outcome == Outcome(0, "", ""):
         return "no-op", ""
     if outcome.returncode != 2 or not outcome.stdout.endswith("\n") or not outcome.stderr.endswith("\n"):
-        _fail("Junie", outcome)
+        raise _unrecognised("Junie", outcome)
     try:
         payload = json.loads(outcome.stdout)
     except json.JSONDecodeError:
-        _fail("Junie", outcome)
+        raise _unrecognised("Junie", outcome)
     if not isinstance(payload, dict):
-        _fail("Junie", outcome)
+        raise _unrecognised("Junie", outcome)
     if (
         set(payload) == {"decision", "reason"}
         and payload["decision"] == "deny"
@@ -315,7 +315,7 @@ def _normalise_junie(outcome: Outcome, _command: str) -> Normalised:
         and outcome.stderr == payload["reason"] + "\n"
     ):
         return "deny", payload["reason"]
-    _fail("Junie", outcome)
+    raise _unrecognised("Junie", outcome)
 
 
 def _normalise_check(outcome: Outcome, _command: str) -> Normalised:
@@ -328,7 +328,7 @@ def _normalise_check(outcome: Outcome, _command: str) -> Normalised:
         and not outcome.stderr
     ):
         return "deny", outcome.stdout.strip()
-    _fail("--check", outcome)
+    raise _unrecognised("--check", outcome)
 
 
 def _normalise_exec(outcome: Outcome, command: str) -> Normalised:
@@ -346,7 +346,7 @@ def _normalise_exec(outcome: Outcome, command: str) -> Normalised:
         and outcome.stderr.endswith("\n")
     ):
         return "deny", outcome.stderr.strip()
-    _fail("--exec", outcome)
+    raise _unrecognised("--exec", outcome)
 
 
 ADAPTERS = {
