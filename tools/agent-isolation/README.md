@@ -54,7 +54,9 @@ aliases, all sharing the same `env -i` credential-strip core:
 - **`cursor-agent-iso`** — launches Cursor Agent CLI; `cursor-agent` is
   aliased to it.
 - **`agy-iso`** — launches Antigravity; `agy` is aliased to it.
-- **`pi-iso`** — launches Pi; `pi` is aliased to it.
+- **`pi-iso`** — launches Pi (its own extension runs bash inside
+  `sandbox-runtime`; see the [Pi adapter](../../docs/adapters/harnesses/pi.md));
+  `pi` is aliased to it.
 - **`goose-iso`** — launches Goose through its sandbox runtime; `goose` is
   aliased to it.
 - **`aider-iso`** — launches Aider; `aider` is aliased to it.
@@ -63,8 +65,9 @@ aliases, all sharing the same `env -i` credential-strip core:
   `agy`, `aider`, …) with the same credential strip. The `--settings`
   injection is skipped for non-Claude CLIs, which get no filesystem isolation
   from Magpie unless the adopter runs a sandbox around the whole agent. Junie
-  and Goose are the exceptions: Junie also validates the restricted global
-  policy and forces its CLI sandbox, and Goose runs inside the sandbox runtime.
+  and Goose are the wrapper exceptions: Junie also validates the restricted
+  global policy and forces its CLI sandbox, and Goose runs inside the sandbox
+  runtime (Pi gets `sandbox-runtime` for bash from its own extension).
   The `-w` / `--worktree` flag is a
   Claude-only control flag and is stripped from the argv of non-Claude CLIs
   (it has no meaning for them). For `agy` inside an explicit ASF project, it
