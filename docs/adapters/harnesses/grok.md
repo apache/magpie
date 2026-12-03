@@ -31,6 +31,9 @@
 Grok Build is supported for the deterministic Magpie action guard and the
 spec-loop headless runner.
 This does not add a dedicated Grok sandbox profile.
+Authenticated forge, tracker, workflow, and publication actions use the
+[vetted-operations contract](vetted-operations.md) by default; the action
+guard is an additional boundary, not a replacement for the dispatcher.
 
 ## Harness contract
 

@@ -39,7 +39,7 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 |---|---|
 | Skill discovery | Pi reads `.agents/skills/` from the working directory up to the repository root, the canonical `universal` row in `skills/setup/agents.md`. The Pi package adds the framework's `skills/`. Each skill is also a `/skill:<name>` command. |
 | Repository instructions | Pi loads `AGENTS.md` (and `CLAUDE.md`) natively, before project trust. |
-| Tool bridges | Skills invoke the existing `tools/*` CLI adapters through the `bash` tool, subject to the extension's rules and sandbox. |
+| Tool bridges | Skills invoke the existing `tools/*` CLI adapters through the `bash` tool; authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
 | Deterministic guard | The extension sends every bash command to `agent_guard/__init__.py --pi` before it runs; a deny blocks the call. See [agent-guard](../../../tools/agent-guard/README.md#pi). |
 | Permission rules | The extension derives them from the Claude Code baseline ([`expected.json`](../../../tools/sandbox-lint/expected.json)): denied commands are blocked, asked ones need confirmation, and native reads and writes of credential paths, `.env` files, agent settings and Pi's own configuration are refused. |
 | Filesystem and network | Bash runs in [`@anthropic-ai/sandbox-runtime`](https://github.com/anthropics/sandbox-runtime), the engine of Claude Code's sandbox, with the baseline's `denyRead` / `allowRead` / `allowWrite` and domain allowlist. |
@@ -87,6 +87,10 @@ Pi keeps provider credentials in `~/.pi/agent/auth.json` after `/login`; pass an
 ## Security model
 
 ### What asks and what denies
+
+Vetted operations are the default route for authenticated forge and tracker
+actions. A refusal is resolved by a reviewed catalogue or caller-policy
+change, never by bypassing the dispatcher with raw `gh`, `curl`, or `git push`.
 
 | Requested action | Result |
 |---|---|

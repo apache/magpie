@@ -41,7 +41,7 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 |---|---|
 | Skill discovery | The plugin's skills load as `magpie:<skill>`. A pinned-snapshot repository's `.agents/skills/` links work too. |
 | Repository instructions | Goose loads `.goosehints` and the files named in `CONTEXT_FILE_NAMES`; point it at `AGENTS.md` (see [Repository instructions](#repository-instructions)). |
-| Tool bridges | Skills invoke the existing `tools/*` CLI adapters through Goose's `shell` tool. |
+| Tool bridges | Skills invoke the existing `tools/*` CLI adapters through Goose's `shell` tool; authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
 | Deterministic guard | The plugin's [`hooks/hooks.json`](../../../hooks/hooks.json) runs [`goose/hook.ts`](../../../tools/agent-isolation/goose/hook.ts) before every `shell`, `write`, `edit`, `tree`, `analyze`, `load` and `read_image` call; it sends shell commands to `agent_guard/__init__.py --goose`. |
 | Permission rules | The hook applies the Claude Code baseline's deny rules ([`expected.json`](../../../tools/sandbox-lint/expected.json), through the same [`policy.ts`](../../../tools/agent-isolation/pi/policy.ts) as the Pi extension). Goose's approve mode supplies the prompt for everything else. |
 | Filesystem and network | `agent-iso goose` runs the whole Goose process in sandbox-runtime with the baseline's `denyRead` / `allowRead` / `allowWrite` and domain allowlist, plus Goose's own state directories and the model provider's API host. |
@@ -79,6 +79,11 @@ Set `MAGPIE_GOOSE_DOMAINS` for any extra host a provider needs.
 ## Security model
 
 ### What asks and what denies
+
+Vetted operations are the default route for authenticated forge and tracker
+actions in every Goose mode. If one is refused, stop and add the smallest
+reviewed catalogue or caller-policy entry; do not fall back to raw `gh`,
+`curl`, or `git push`.
 
 | Requested action | Result |
 |---|---|

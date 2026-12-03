@@ -48,7 +48,7 @@ layers.
 |---|---|
 | Skill discovery | Codex reads the existing canonical `.agents/skills/magpie-*/SKILL.md` symlinks directly. No SKILL.md-to-AGENTS.md translation or duplicate source tree is needed. |
 | Repository instructions | Codex reads the repository `AGENTS.md` hierarchy natively. |
-| Tool bridges | Skills invoke the same language-neutral `tools/` CLI adapters. Network is disabled inside `workspace-write`; approved network actions cross the sandbox through Codex rules and approval policy. |
+| Tool bridges | Skills invoke the same language-neutral `tools/` CLI adapters. Authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md); network is disabled inside `workspace-write`. |
 | Filesystem sandbox | Project `.codex/config.toml` selects `workspace-write`. |
 | Human in the loop | `approval_policy = "on-request"` and `.codex/rules/magpie.rules` allow scoped reads, prompt mutations, and forbid credential disclosure. |
 | Deterministic guard | Native `PreToolUse` invokes the shared `tools/agent-guard` dispatcher; guard denials use Codex’s hook-specific JSON response. |
@@ -118,7 +118,7 @@ lifecycle:
 5. Asks the operator to trust the project and review the guard in Codex’s `/hooks` browser.
    Project trust and hook-definition trust are separate decisions.
    Repository content cannot grant either trust.
-6. When vetted operations are enabled, follows [Vetted operations](#vetted-operations) to render and review the per-machine rules.
+6. Uses [Vetted operations](#vetted-operations) by default for forge, tracker, workflow, and publication actions, then renders and reviews the per-machine rules.
 
 When `.codex/` already exists, setup preserves unrelated keys. `magpie.rules`
 is Magpie-owned; hand edits are shown before replacement.
