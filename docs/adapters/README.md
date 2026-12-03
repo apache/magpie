@@ -65,7 +65,7 @@ reaches nine of twelve.
 | **Grok Build** | ❌ **none** | ❌ **none** | ✅ `PreToolUse` |
 | **JetBrains Junie** | `junie --sandbox` (srt; MCP and hooks unsandboxed) | `/brave` levels and `~/.junie/allowlist.json` | ✅ `PreToolUse` (Early Access) |
 | **OpenAI Codex CLI** | `agent-iso codex` | Codex's own sandbox and exec policy, statically validated by [sandbox-lint](../../tools/sandbox-lint/README.md) | ❌ **none** |
-| **Cursor** | `agent-iso cursor` | Cursor's own policy | ❌ **none** |
+| **Cursor** | `agent-iso cursor-agent` | Cursor's own policy | ❌ **none** |
 | **Goose** | `agent-iso goose` | sandbox-runtime around the whole Goose process, from the Claude baseline; approve mode | ✅ `PreToolUse` plugin hook |
 | **Aider** | `agent-iso aider` | Aider's own policy / git repository map | ❌ **none** |
 | **Copilot CLI** | `agent-iso copilot` | Copilot's own approval prompts | ✅ `preToolUse` |

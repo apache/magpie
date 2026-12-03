@@ -34,8 +34,8 @@ plain shell scripts plus a TOML manifest of pinned upstream
 versions.
 
 The clean-environment launcher [`agent-iso.sh`](agent-iso.sh) provides
-harness-agnostic env isolation. It exposes five entry points, all sharing
-the same `env -i` credential-strip core:
+harness-agnostic env isolation. When sourced, it exposes eleven named
+aliases, all sharing the same `env -i` credential-strip core:
 
 - **`claude-iso`** — launches Claude Code; additionally injects a one-shot
   `--settings` sandbox `allowRead` grant for the current repo (Claude-specific).
@@ -49,7 +49,16 @@ the same `env -i` credential-strip core:
   and guard-code writes, and restrict network domains; it then forces
   `--sandbox` on macOS and Linux. It is the same as `agent-iso junie`.
   See the [Junie adapter](../../docs/adapters/harnesses/junie.md#isolation).
-- **`agent-iso <cli>`** — launches *any* agentic CLI (`codex`, `cursor`,
+- **`codex-iso`** — launches OpenAI Codex CLI; `codex` is aliased to it.
+- **`cursor-agent-iso`** — launches Cursor Agent CLI; `cursor-agent` is
+  aliased to it.
+- **`agy-iso`** — launches Antigravity; `agy` is aliased to it.
+- **`pi-iso`** — launches Pi; `pi` is aliased to it.
+- **`goose-iso`** — launches Goose through its sandbox runtime; `goose` is
+  aliased to it.
+- **`aider-iso`** — launches Aider; `aider` is aliased to it.
+- **`copilot-iso`** — launches GitHub Copilot CLI; `copilot` is aliased to it.
+- **`agent-iso <cli>`** — launches *any* agentic CLI (`codex`, `cursor-agent`,
   `agy`, `aider`, …) with the same credential strip. The `--settings`
   injection is skipped for non-Claude CLIs, which take their filesystem
   isolation from the OS-level sandbox. Junie is the exception: it also
@@ -137,7 +146,7 @@ claude-iso
 
 # For any other harness — same credential strip, no Claude-specific settings:
 agent-iso codex [codex-args]
-agent-iso cursor [cursor-args]
+agent-iso cursor-agent [cursor-agent-args]
 agent-iso agy [agy-args]
 agent-iso pi [pi-args]
 # Junie: requires a restricted ~/.junie/sandbox.json and forces --sandbox:

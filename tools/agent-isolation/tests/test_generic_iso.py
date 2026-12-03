@@ -600,6 +600,97 @@ class TestGenericIsoSourced:
             assert res.returncode == 0, f"CLI {cli!r} failed: {res.stderr}"
             assert f"[{cli}-iso] running in isolated env" in res.stderr
 
+    def test_sourced_copilot_alias_launches_isolated_cli(self, tmp_path: Path) -> None:
+        _make_fake_cli(tmp_path, "copilot")
+        env = {
+            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": "/tmp/testhome",
+            "USER": "testuser",
+            "SHELL": "/bin/bash",
+            "TERM": "xterm",
+            "LANG": "en_US.UTF-8",
+            "GH_TOKEN": "ghp_secret",
+        }
+        res = subprocess.run(
+            [BASH, "--noprofile", "--norc", "-ic", f'source "{SCRIPT}"\ncopilot\n'],
+            check=False,
+            env=env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, res.stderr
+        assert "[copilot-iso] running in isolated env" in res.stderr
+        assert "GH_TOKEN" not in _parse_env(res.stdout)
+
+    def test_sourced_supported_aliases_are_all_defined(self, tmp_path: Path) -> None:
+        aliases = {
+            "claude": "claude-iso",
+            "opencode": "opencode-iso",
+            "kiro": "kiro-iso",
+            "junie": "junie-iso",
+            "codex": "codex-iso",
+            "cursor-agent": "cursor-agent-iso",
+            "agy": "agy-iso",
+            "pi": "pi-iso",
+            "goose": "goose-iso",
+            "aider": "aider-iso",
+            "copilot": "copilot-iso",
+        }
+        alias_checks = "; ".join(
+            f"alias {name}" for name in aliases
+        )
+        env = {
+            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": "/tmp/testhome",
+            "USER": "testuser",
+            "SHELL": "/bin/bash",
+        }
+        res = subprocess.run(
+            [BASH, "--noprofile", "--norc", "-ic", f'source "{SCRIPT}"\n{alias_checks}\n'],
+            check=False,
+            env=env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, res.stderr
+        for name, target in aliases.items():
+            assert f"alias {name}='{target}'" in res.stdout
+
+    @pytest.mark.parametrize(
+        ("alias_name", "cli_name"),
+        [
+            ("codex", "codex"),
+            ("cursor-agent", "cursor-agent"),
+            ("agy", "agy"),
+            ("pi", "pi"),
+            ("aider", "aider"),
+        ],
+    )
+    def test_sourced_supported_alias_launches_isolated_cli(
+        self, tmp_path: Path, alias_name: str, cli_name: str
+    ) -> None:
+        _make_fake_cli(tmp_path, cli_name)
+        env = {
+            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": "/tmp/testhome",
+            "USER": "testuser",
+            "SHELL": "/bin/bash",
+            "TERM": "xterm",
+            "LANG": "en_US.UTF-8",
+        }
+        res = subprocess.run(
+            [BASH, "--noprofile", "--norc", "-ic", f'source "{SCRIPT}"\n{alias_name}\n'],
+            check=False,
+            env=env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, res.stderr
+        assert f"[{cli_name}-iso] running in isolated env" in res.stderr
+
     def test_sourced_no_cli_arg_exits_nonzero(self, tmp_path: Path) -> None:
         # Sourced `agent-iso` with no CLI must match the direct-exec path: a
         # usage hint and a non-zero exit, not a confusing "'' not found".
