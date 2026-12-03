@@ -81,7 +81,7 @@ npm install -g @github/copilot
 Launch an interactive session under Magpie's clean-environment isolation wrapper:
 
 ```bash
-source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
+source ~/.config/apache-magpie/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 copilot
 ```
 
@@ -210,7 +210,7 @@ When using the Copilot CLI:
 To run the Copilot CLI under Magpie's standard credential isolation policy:
 
 ```bash
-source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
+source ~/.config/apache-magpie/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 agent-iso copilot
 ```
 
