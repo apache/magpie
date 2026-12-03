@@ -298,8 +298,11 @@ trustworthy as it grows.
 - **Installation-aware discovery.** `list-skills` resolves the repository
   under inspection (git toplevel, or `--root`) and unions the agent-target
   directories an install writes into, the framework's own `skills/` when the
-  repository is the framework checkout, and the sibling plugins in the
-  marketplace cache when it is running from a plugin install. It must never
+  repository is the framework checkout, the sibling plugins in the
+  marketplace cache when it is running from a plugin install, and the copy's
+  own `skills/` when it is running from an Antigravity plugin install, each
+  named `/<plugin>:<name>` after its frontmatter `name:`, as Antigravity
+  offers it. It must never
   derive the skill set from its own location: under a per-family plugin
   install that is one family, not the install.
 - **Declared family, never inferred.** Grouping uses each skill's `family:`
@@ -677,7 +680,8 @@ trustworthy as it grows.
 
 1. `skill-and-tool-validate` enforces required frontmatter + link integrity.
 2. `list-skills` generates its index from live frontmatter, covering every
-   install method (snapshot, framework checkout, marketplace plugin) and
+   install method (snapshot, framework checkout, marketplace plugin,
+   Antigravity plugin) and
    grouping by declared `family:`.
 3. Each meta tool ships with its own tests.
 4. Frontmatter values for `mode`, `status`, `capability`,

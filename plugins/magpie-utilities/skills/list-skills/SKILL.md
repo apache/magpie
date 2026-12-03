@@ -21,7 +21,7 @@ when_to_use: |
 capability: capability:stats
 surface_hash: sha256:5b9c9751b398f81b
 license: Apache-2.0
-measured_tokens: 3129
+measured_tokens: 3283
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -141,7 +141,7 @@ agents route invocations via the same frontmatter the script reads, so
 this skill is purely informational.
 
 What counts as "installed" depends on how Magpie was put in
-place, so the script covers all three shapes and labels which one
+place, so the script covers each shape and labels which one
 each entry came from:
 
 | Install | Where the skills live | Invocation shown |
@@ -149,6 +149,7 @@ each entry came from:
 | Pinned snapshot | `.agents/skills/` plus the per-agent relays beside it | `/magpie-<skill>` |
 | Framework checkout | the repo's own `skills/` | `/magpie-<skill>` |
 | Marketplace plugin | the plugin cache this script runs from, and its sibling plugins | `/<plugin>:<skill>` |
+| Antigravity plugin | the copy of the repository this script runs from, under `~/.gemini/config/plugins/<plugin>/` | `/<plugin>:<name>`, after the skill's frontmatter `name:` |
 
 ---
 
@@ -197,6 +198,16 @@ reported for this skill instead:
 python3 <the base directory reported for this skill>/scripts/list_skills.py
 ```
 
+An Antigravity plugin install is the same case: the skill lives in
+the copy of the repository Antigravity keeps under
+`~/.gemini/config/plugins/`. Build the command the same way, with
+`magpie-python`, which the Antigravity guard hook already needs on
+`PATH`:
+
+```bash
+magpie-python <the base directory reported for this skill>/scripts/list_skills.py
+```
+
 The script:
 
 - resolves the repository from `git rev-parse --show-toplevel`
@@ -207,8 +218,9 @@ The script:
   (`.agents/skills/` and its relays — the registry in
   [`../../../magpie-setup/skills/setup/agents.md`](../../../magpie-setup/skills/setup/agents.md) is the source of
   truth), the framework's own `skills/` when the repo is the
-  framework checkout, and the sibling plugins in the marketplace
-  cache when it is running from one;
+  framework checkout, the sibling plugins in the marketplace
+  cache when it is running from one, and the copy's own `skills/`
+  when it is running from an Antigravity plugin install;
 - de-duplicates by the name you would type, so relay directories
   collapse to one entry while a skill available from *two*
   install methods keeps both — they are two different things to
