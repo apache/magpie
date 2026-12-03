@@ -246,13 +246,13 @@ its repeated model turns, and the markdown fallback that must remain.
 the skill family's plugin, following `<framework>/docs/when-to-use-mods.md`
 ([repository copy](../../../../docs/when-to-use-mods.md)); outside Magpie, use
 the project's own plugin. Keep the skill step as its markdown fallback. Put
-the file under `plugins/<family>/hooks/`; import and register it from the
+the file under `plugins/magpie-<family>/hooks/`; import and register it from the
 plugin's one hooks module, or create that module when the family has none,
 keep the `hooks` object and the single `modules` entry in
 `hooks/hooks.json`, expose minimal `calls:`, and give the mod its own section
 in [`secure-agent-setup.md`](../../../../docs/setup/secure-agent-setup.md).
-Validate with `claude plugin validate <dir> --strict`, `claude plugin test`
-plus `*.test.ts`, and the manual-stage `check-claude-mods` and
+Validate with `claude plugin validate <dir> --strict`, `claude plugin test`,
+and the manual-stage `check-claude-mods` and
 `check-claude-floor` hooks (`prek run <hook> --hook-stage manual --all-files`).
 In a sweep, list mod rows apart from the ranking: they move no budget.
 
