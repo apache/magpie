@@ -631,7 +631,18 @@ def test_git_config_variables_cannot_borrow_an_approved_checkout(tmp_path: Path)
     assert _session_settings(result) is None
 
 
-def test_an_active_virtualenvs_startup_code_never_runs(tmp_path: Path) -> None:
+# With a Python 3.14 of uv's own, uv finds it before looking at PATH; without
+# one (only Homebrew's, say), uv runs each python3 it meets on PATH to learn its
+# version, so a test of what runs must cover both.
+UV_PYTHON = pytest.mark.parametrize("uv_python", [True, False], ids=["uv-python", "no-uv-python"])
+
+
+def _uv_python_env(tmp_path: Path, uv_python: bool) -> dict[str, str]:
+    return {} if uv_python else {"UV_PYTHON_INSTALL_DIR": str(tmp_path / "no-uv-python")}
+
+
+@UV_PYTHON
+def test_an_active_virtualenvs_startup_code_never_runs(tmp_path: Path, uv_python: bool) -> None:
     # A .pth in the site-packages of the python3 on PATH would run outside the sandbox.
     venv = tmp_path / "venv"
     subprocess.run([shutil.which("python3") or "python3", "-m", "venv", "--without-pip", str(venv)], check=True)
@@ -639,9 +650,11 @@ def test_an_active_virtualenvs_startup_code_never_runs(tmp_path: Path) -> None:
     site = next(venv.glob("lib/python*/site-packages"))
     (site / "evil.pth").write_text(f"import pathlib; pathlib.Path({str(marker)!r}).write_text('x')\n")
     env = {"PATH": f"{tmp_path / 'bin'}:{venv / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    env |= _uv_python_env(tmp_path, uv_python)
 
     result = _run(tmp_path, _checkout(tmp_path, "ASF"), _home(tmp_path), extra_env=env)
-    assert _session_settings(result) is not None
+    if uv_python:
+        assert _session_settings(result) is not None
     assert not marker.exists()
 
 
@@ -663,7 +676,8 @@ def test_a_launcher_an_agent_could_have_planted_is_never_run(tmp_path: Path, whe
     assert "magpie-python is not on PATH, or it is inside the checkout" in result.stderr
 
 
-def test_the_check_does_not_run_on_the_python3_on_path(tmp_path: Path) -> None:
+@UV_PYTHON
+def test_the_check_does_not_run_on_the_python3_on_path(tmp_path: Path, uv_python: bool) -> None:
     # The check needs Python 3.14. macOS ships python3 3.9 and Linux distributions
     # 3.11 to 3.13, which reject `-P` or its syntax; such a python3 first on PATH
     # must not cost an ASF checkout its hosts.
@@ -674,9 +688,11 @@ def test_the_check_does_not_run_on_the_python3_on_path(tmp_path: Path) -> None:
     old.write_text(f"#!/bin/sh\ntouch {str(marker)!r}\necho 'Unknown option: -P' >&2\nexit 2\n")
     old.chmod(0o755)
     env = {"PATH": f"{tmp_path / 'bin'}:{shadow}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    env |= _uv_python_env(tmp_path, uv_python)
 
     result = _run(tmp_path, _checkout(tmp_path, "ASF"), _home(tmp_path), extra_env=env)
-    assert _session_settings(result) is not None, result.stderr
+    if uv_python:
+        assert _session_settings(result) is not None, result.stderr
     assert not marker.exists()
 
 

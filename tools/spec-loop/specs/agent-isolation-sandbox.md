@@ -819,7 +819,9 @@ The reference model is four layers, layered:
    real path is outside the checkout, the launch directory and the directories
    above it (home, its parents and system install locations aside), temporary
    directories and `~/.cache` (never one from the checkout or an
-   agent-writable cache; the launcher itself refuses such a Python), finds the
+   agent-writable cache; the launcher itself refuses such a Python) and handing
+   it only the `PATH` directories outside them, since uv runs each Python it
+   meets on `PATH` while looking for one, finds the
    checkout root by the nearest `.git` without running `git`, accepts only
    the reviewed host list, fails
    closed on an unreadable user profile or a rule it cannot anchor, and passes
