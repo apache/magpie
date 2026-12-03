@@ -1,0 +1,530 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""Pin every adapter's verdicts as the safety net for later steps of #2639."""
+
+import io
+import json
+import os
+import shlex
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+import agent_guard
+
+CORE_DENY = "git commit -m 'x\n\nCo-Authored-By: A <a@b.c>'"
+CHECKOUT_LAUNCH = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller x viewer"
+PLAIN = "git status"
+COMMANDS = {
+    "core-deny": CORE_DENY,
+    "checkout-launch": CHECKOUT_LAUNCH,
+    "plain": PLAIN,
+}
+
+
+@dataclass(frozen=True)
+class Outcome:
+    returncode: int | None
+    stdout: str
+    stderr: str
+    exec_argv: tuple[str, ...] | None = None
+
+
+Invoke = Callable[[str, pytest.MonkeyPatch, pytest.CaptureFixture[str]], Outcome]
+Normalised = tuple[str, str]
+Normalise = Callable[[Outcome, str], Normalised]
+
+
+@dataclass(frozen=True)
+class Adapter:
+    invoke: Invoke
+    normalise: Normalise
+    expected: dict[str, Normalised]
+
+
+def _raw(outcome: Outcome) -> str:
+    return (
+        f"returncode={outcome.returncode!r}, stdout={outcome.stdout!r}, "
+        f"stderr={outcome.stderr!r}, exec_argv={outcome.exec_argv!r}"
+    )
+
+
+def _fail(adapter: str, outcome: Outcome) -> None:
+    pytest.fail(f"unrecognised {adapter} output: {_raw(outcome)}")
+
+
+def _feed(monkeypatch: pytest.MonkeyPatch, event: object) -> None:
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event)))
+
+
+def _claude_event(command: str) -> dict[str, object]:
+    return {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+        "cwd": os.getcwd(),
+    }
+
+
+def _opencode_event(command: str) -> dict[str, str]:
+    return {"command": command, "cwd": os.getcwd()}
+
+
+def _kiro_event(command: str) -> dict[str, object]:
+    return {
+        "hook_event_name": "preToolUse",
+        "tool_name": "execute_bash",
+        "tool_input": {"command": command},
+        "cwd": os.getcwd(),
+    }
+
+
+def _antigravity_event(command: str) -> dict[str, object]:
+    return {
+        "toolCall": {"name": "run_command", "args": {"CommandLine": command}},
+        "workspacePaths": [os.getcwd()],
+    }
+
+
+def _grok_event(command: str) -> dict[str, object]:
+    return {
+        "toolName": "run_terminal_command",
+        "toolInput": {"command": command},
+        "cwd": os.getcwd(),
+    }
+
+
+def _invoke_json(
+    flag: str | None,
+    event_factory: Callable[[str], object],
+) -> Invoke:
+    def invoke(
+        command: str,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> Outcome:
+        _feed(monkeypatch, event_factory(command))
+        returncode = agent_guard.cli([] if flag is None else [flag])
+        captured = capsys.readouterr()
+        return Outcome(returncode, captured.out, captured.err)
+
+    return invoke
+
+
+def _invoke_argv(flag: str) -> Invoke:
+    def invoke(
+        command: str,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> Outcome:
+        argv = shlex.split(command)
+        exec_argv: list[tuple[str, ...]] = []
+
+        class ExecCalled(Exception):
+            pass
+
+        if flag == "--exec":
+
+            def fake_execvp(_file: str, args: list[str]) -> None:
+                exec_argv.append(tuple(args))
+                raise ExecCalled
+
+            monkeypatch.setattr(agent_guard.os, "execvp", fake_execvp)
+        try:
+            returncode = agent_guard.cli([flag, *argv])
+        except ExecCalled:
+            returncode = None
+        captured = capsys.readouterr()
+        return Outcome(returncode, captured.out, captured.err, exec_argv[0] if exec_argv else None)
+
+    return invoke
+
+
+def _decision_payload(outcome: Outcome, adapter: str) -> tuple[str, str]:
+    if outcome.returncode != 0 or outcome.stderr or not outcome.stdout.endswith("\n"):
+        _fail(adapter, outcome)
+    try:
+        payload = json.loads(outcome.stdout)
+    except json.JSONDecodeError:
+        _fail(adapter, outcome)
+    if not isinstance(payload, dict) or set(payload) != {"hookSpecificOutput"}:
+        _fail(adapter, outcome)
+    hook = payload["hookSpecificOutput"]
+    if not isinstance(hook, dict) or set(hook) != {
+        "hookEventName",
+        "permissionDecision",
+        "permissionDecisionReason",
+    }:
+        _fail(adapter, outcome)
+    if hook["hookEventName"] != "PreToolUse" or not isinstance(hook["permissionDecisionReason"], str):
+        _fail(adapter, outcome)
+    return hook["permissionDecision"], hook["permissionDecisionReason"]
+
+
+def _normalise_claude(outcome: Outcome, _command: str) -> Normalised:
+    if outcome == Outcome(0, "", ""):
+        return "no-op", ""
+    decision, reason = _decision_payload(outcome, "Claude Code")
+    if decision in {"deny", "ask"} and reason:
+        return decision, reason
+    _fail("Claude Code", outcome)
+
+
+def _normalise_codex(outcome: Outcome, _command: str) -> Normalised:
+    if outcome == Outcome(0, "", ""):
+        return "no-op", ""
+    decision, reason = _decision_payload(outcome, "Codex")
+    if decision == "deny" and reason:
+        return "deny", reason
+    _fail("Codex", outcome)
+
+
+def _normalise_stdout_deny(outcome: Outcome, _command: str) -> Normalised:
+    if outcome == Outcome(0, "", ""):
+        return "no-op", ""
+    if (
+        outcome.returncode == 2
+        and outcome.stdout.endswith("\n")
+        and outcome.stdout.strip()
+        and not outcome.stderr
+    ):
+        return "deny", outcome.stdout.strip()
+    _fail("stdout/exit-2 adapter", outcome)
+
+
+def _normalise_kiro(outcome: Outcome, _command: str) -> Normalised:
+    if outcome == Outcome(0, "", ""):
+        return "no-op", ""
+    if (
+        outcome.returncode == 2
+        and not outcome.stdout
+        and outcome.stderr.endswith("\n")
+        and outcome.stderr.strip()
+    ):
+        return "deny", outcome.stderr.strip()
+    _fail("Kiro", outcome)
+
+
+def _normalise_antigravity(outcome: Outcome, _command: str) -> Normalised:
+    if outcome.returncode != 0 or outcome.stderr or not outcome.stdout.endswith("\n"):
+        _fail("Antigravity", outcome)
+    try:
+        payload = json.loads(outcome.stdout)
+    except json.JSONDecodeError:
+        _fail("Antigravity", outcome)
+    if not isinstance(payload, dict):
+        _fail("Antigravity", outcome)
+    if payload == {"decision": "allow"}:
+        return "allow", ""
+    if (
+        set(payload) == {"decision", "reason"}
+        and payload["decision"] == "deny"
+        and isinstance(payload["reason"], str)
+        and payload["reason"]
+    ):
+        return "deny", payload["reason"]
+    _fail("Antigravity", outcome)
+
+
+def _normalise_copilot(outcome: Outcome, _command: str) -> Normalised:
+    if outcome.returncode != 0 or outcome.stderr or not outcome.stdout.endswith("\n"):
+        _fail("Copilot", outcome)
+    try:
+        payload = json.loads(outcome.stdout)
+    except json.JSONDecodeError:
+        _fail("Copilot", outcome)
+    if not isinstance(payload, dict) or set(payload) != {
+        "permissionDecision",
+        "permissionDecisionReason",
+        "hookSpecificOutput",
+    }:
+        _fail("Copilot", outcome)
+    decision = payload["permissionDecision"]
+    reason = payload["permissionDecisionReason"]
+    hook = payload["hookSpecificOutput"]
+    expected_hook = {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": decision,
+        "permissionDecisionReason": reason,
+    }
+    if (
+        hook != expected_hook
+        or decision not in {"allow", "deny"}
+        or not isinstance(reason, str)
+        or not reason
+    ):
+        _fail("Copilot", outcome)
+    return (decision, reason) if decision == "deny" else (decision, "")
+
+
+def _normalise_grok(outcome: Outcome, _command: str) -> Normalised:
+    if outcome == Outcome(0, "", ""):
+        return "no-op", ""
+    if outcome.returncode != 2 or outcome.stderr or not outcome.stdout.endswith("\n"):
+        _fail("Grok", outcome)
+    try:
+        payload = json.loads(outcome.stdout)
+    except json.JSONDecodeError:
+        _fail("Grok", outcome)
+    if not isinstance(payload, dict):
+        _fail("Grok", outcome)
+    if (
+        set(payload) == {"decision", "reason"}
+        and payload["decision"] == "deny"
+        and isinstance(payload["reason"], str)
+        and payload["reason"]
+    ):
+        return "deny", payload["reason"]
+    _fail("Grok", outcome)
+
+
+def _normalise_junie(outcome: Outcome, _command: str) -> Normalised:
+    if outcome == Outcome(0, "", ""):
+        return "no-op", ""
+    if outcome.returncode != 2 or not outcome.stdout.endswith("\n") or not outcome.stderr.endswith("\n"):
+        _fail("Junie", outcome)
+    try:
+        payload = json.loads(outcome.stdout)
+    except json.JSONDecodeError:
+        _fail("Junie", outcome)
+    if not isinstance(payload, dict):
+        _fail("Junie", outcome)
+    if (
+        set(payload) == {"decision", "reason"}
+        and payload["decision"] == "deny"
+        and isinstance(payload["reason"], str)
+        and payload["reason"]
+        and outcome.stderr == payload["reason"] + "\n"
+    ):
+        return "deny", payload["reason"]
+    _fail("Junie", outcome)
+
+
+def _normalise_check(outcome: Outcome, _command: str) -> Normalised:
+    if outcome == Outcome(0, "", ""):
+        return "allow", ""
+    if (
+        outcome.returncode == 2
+        and outcome.stdout.endswith("\n")
+        and outcome.stdout.strip()
+        and not outcome.stderr
+    ):
+        return "deny", outcome.stdout.strip()
+    _fail("--check", outcome)
+
+
+def _normalise_exec(outcome: Outcome, command: str) -> Normalised:
+    if (
+        outcome.returncode is None
+        and not outcome.stdout
+        and not outcome.stderr
+        and outcome.exec_argv == tuple(shlex.split(command))
+    ):
+        return "ran", ""
+    if (
+        outcome.returncode == 2
+        and not outcome.stdout
+        and outcome.stderr.startswith("agent-guard: ")
+        and outcome.stderr.endswith("\n")
+    ):
+        return "deny", outcome.stderr.strip()
+    _fail("--exec", outcome)
+
+
+ADAPTERS = {
+    "claude": Adapter(
+        _invoke_json(None, _claude_event),
+        _normalise_claude,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("ask", "vetted-ops-source"),
+            "plain": ("no-op", ""),
+        },
+    ),
+    "codex": Adapter(
+        _invoke_json("--codex", _claude_event),
+        _normalise_codex,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-source"),
+            "plain": ("no-op", ""),
+        },
+    ),
+    "opencode": Adapter(
+        _invoke_json("--opencode", _opencode_event),
+        _normalise_stdout_deny,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-source"),
+            "plain": ("no-op", ""),
+        },
+    ),
+    "pi": Adapter(
+        _invoke_json("--pi", _opencode_event),
+        _normalise_stdout_deny,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-source"),
+            "plain": ("no-op", ""),
+        },
+    ),
+    "goose": Adapter(
+        _invoke_json("--goose", _opencode_event),
+        _normalise_stdout_deny,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-source"),
+            "plain": ("no-op", ""),
+        },
+    ),
+    "kiro": Adapter(
+        _invoke_json("--kiro", _kiro_event),
+        _normalise_kiro,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-source"),
+            "plain": ("no-op", ""),
+        },
+    ),
+    "antigravity": Adapter(
+        _invoke_json("--antigravity", _antigravity_event),
+        _normalise_antigravity,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-source"),
+            "plain": ("allow", ""),
+        },
+    ),
+    "copilot": Adapter(
+        _invoke_json("--copilot", _claude_event),
+        _normalise_copilot,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-source"),
+            "plain": ("allow", ""),
+        },
+    ),
+    "grok": Adapter(
+        _invoke_json(None, _grok_event),
+        _normalise_grok,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-source"),
+            "plain": ("no-op", ""),
+        },
+    ),
+    "grok-flag": Adapter(
+        _invoke_json("--grok", _grok_event),
+        _normalise_grok,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-source"),
+            "plain": ("no-op", ""),
+        },
+    ),
+    "junie": Adapter(
+        _invoke_json("--junie", _claude_event),
+        _normalise_junie,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-source"),
+            "plain": ("no-op", ""),
+        },
+    ),
+    "check": Adapter(
+        _invoke_argv("--check"),
+        _normalise_check,
+        # argv is re-joined with shlex.join, so the launch never reaches
+        # vetted-ops-source; the verdict still matches the #2639 table.
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-spelling"),
+            "plain": ("allow", ""),
+        },
+    ),
+    "exec": Adapter(
+        _invoke_argv("--exec"),
+        _normalise_exec,
+        # argv is re-joined with shlex.join, so the launch never reaches
+        # vetted-ops-source; the verdict still matches the #2639 table.
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-spelling"),
+            "plain": ("ran", ""),
+        },
+    ),
+}
+
+
+CASES = [
+    pytest.param(adapter_name, command_name, id=f"{adapter_name}-{command_name}")
+    for adapter_name, adapter in ADAPTERS.items()
+    for command_name in adapter.expected
+]
+
+
+@pytest.mark.parametrize("adapter_name,command_name", CASES)
+def test_adapter_verdict(
+    adapter_name: str,
+    command_name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home"
+    checkout = tmp_path / "code" / "magpie" / "tools" / "vetted-ops"
+    checkout.mkdir(parents=True)
+    stable = home / ".claude" / "magpie"
+    stable.mkdir(parents=True)
+    (stable / "vetted-ops").symlink_to(checkout, target_is_directory=True)
+    codex_home = tmp_path / "codex-home"
+    codex_home.mkdir()
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    (worktree / ".git").mkdir()
+
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(worktree))
+    monkeypatch.setenv(agent_guard._EXEC_DEPTH_VAR, "0")
+    for name in (
+        "MAGPIE_GUARD_OFF",
+        "MAGPIE_GUARD_DIRS",
+        "MAGPIE_ALLOW_COAUTHOR",
+        "MAGPIE_ALLOW_EMPTY_PUSH",
+        "MAGPIE_ALLOW_NO_VERIFY",
+        "MAGPIE_ALLOW_VETTED_PATH",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(worktree)
+
+    assert agent_guard.ALLOW_EXIT == 0
+    assert agent_guard.DENY_EXIT == 2
+    adapter = ADAPTERS[adapter_name]
+    command = COMMANDS[command_name]
+    outcome = adapter.invoke(command, monkeypatch, capsys)
+    verdict, reason = adapter.normalise(outcome, command)
+    expected_verdict, tag = adapter.expected[command_name]
+    assert verdict == expected_verdict
+    if tag:
+        assert f"agent-guard[{tag}]" in reason
+    else:
+        assert reason == ""
