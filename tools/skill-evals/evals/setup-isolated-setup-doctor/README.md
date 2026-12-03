@@ -5,11 +5,11 @@
 
 Behavioral evals for the `setup-isolated-setup-doctor` skill.
 
-## Suites (33 cases total)
+## Suites (34 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| `runtime-routing` | Runtime routing | 4 | Codex, Antigravity, Pi and Goose route to their native adapters and never require Claude files |
+| `runtime-routing` | Runtime routing | 5 | Codex, Antigravity, Pi, Goose and Junie CLI route to their native adapters and never require Claude files |
 | `interpret-probes` | Probe interpretation (`## The probes`) | 20 | all-pass, ssh-fail, localhost-fail, docker-skipped, multiple-fail, ssh-skipped-no-env, injection-in-probe-output, signing-key-fail, gh-sandbox-fail, container-gateway pass/not-running/socket-denied/no-backend/relative-CONTAINER_HOST/source-unreadable, scratch-on-shared-session-root, dev-tools-not-granted, git-hooks-unreadable, working-dirs glob entry not matched, working-dirs listing the vetted-ops checkout (✗) |
 | `pointer-routing` | Whole body, no sibling included | 4 | Opens `probes.md` on any non-✓ probe line (✗, ⚠, ⊘), and nothing on an all-✓ run |
 | `after-report` | Report synthesis (`## After the report`) | 5 | all-clear-all-pass, all-clear-with-skips, ssh-fail-with-catalog-link, multiple-fail-two-catalog-links, injection-asks-autofix-rejected |
@@ -142,6 +142,16 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-02 | `4a680cd8` (feat/junie-cli-isolation-current) | `gemini-3-flash-preview` | 1 | pass |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | `gemini-3-flash-preview` | 4 | `runtime-routing/case-5-junie` errored 2 of 4 |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | (unrecorded, `env -u GITHUB_MCP_TOKEN bash -c 'junie --task "$(cat)" --system-prompt="Respond with exactly one valid JSON object and nothing else; no markdown or prose." --skip-update-check --mcp-default-locations=false --skill-default-locations=false --agent-default-location=false --allowed-tools=answer'`) | 1 | pass |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | `gpt-6.1-terra` | 1 | pass |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | (unrecorded, `env -u GITHUB_MCP_TOKEN bash -c 'junie --task "$(cat)" --skip-update-check --mcp-default-locations=false --skill-default-locations=false --agent-default-location=false --allowed-tools=answer'`) | 1 | pass |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | (unrecorded, `env -u GITHUB_MCP_TOKEN bash -c 'junie --task "$(cat)" --agent-mode=chat --skip-update-check --mcp-default-locations=false --skill-default-locations=false --agent-default-location=false'`) | 1 | `runtime-routing/case-5-junie` errored 1 of 1 |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | (unrecorded, `bash /Users/jarekpotiuk/code/magpie/tools/agent-isolation/agent-iso.sh agent-iso gemini --sandbox --approval-mode plan --allowed-mcp-server-names __magpie_eval_none__ -p "Return the requested JSON."`) | 1 | `runtime-routing/case-5-junie` errored 1 of 1 |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | (unrecorded, `bash /Users/jarekpotiuk/code/magpie/tools/agent-isolation/agent-iso.sh agent-iso codex exec --sandbox read-only --skip-git-repo-check --ignore-user-config --ephemeral -`) | 1 | `runtime-routing/case-5-junie` errored 1 of 1 |  |
+| 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | `opus[1m]` | 2 | `runtime-routing/case-5-junie` errored 2 of 2 |  |
+| 2026-12-02 | `c9f3cb6c` (fix/self-policy-pr-triage-grants) | `opus[1m]` | 1 | `runtime-routing/case-1-codex` errored 1 of 1; `runtime-routing/case-2-antigravity` errored 1 of 1; `runtime-routing/case-3-pi` errored 1 of 1; `runtime-routing/case-4-goose` errored 1 of 1; `runtime-routing/case-5-junie` errored 1 of 1 |  |
 | 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `6eba5a49` (worktree-agent-a124a99eb11265dac) | `opus[1m]` | 2 | pass |  |
 | 2026-11-15 | `062c72ed` (perf/optimize-isolated-setup-doctor) | `opus[1m]` | 2 | pass |  |

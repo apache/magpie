@@ -156,6 +156,8 @@ before entering any Claude-only settings flow.
 The same four skills route Antigravity to its [setup lifecycle](../adapters/harnesses/antigravity.md#setup-isolated-lifecycle), which configures the user's `~/.gemini/` files once and never asks for per-repository setup.
 They route Pi to its [setup lifecycle](../adapters/harnesses/pi.md#setup-isolated-lifecycle): one per-user package install carries the action guard, the permission rules and an OS sandbox for bash, all derived from the same Claude Code baseline.
 They route Goose to its [setup lifecycle](../adapters/harnesses/goose.md#setup-isolated-lifecycle): one per-user plugin install carries the guard hook and the baseline's deny rules, and `agent-iso goose` runs the whole Goose process in sandbox-runtime in approve mode.
+They route the Junie CLI to its [setup lifecycle](../adapters/harnesses/junie.md): the hook checks shell commands and selected native file paths, while `junie-iso` requires a restricted global sandbox policy and forces `--sandbox`.
+Junie's hooks and MCP servers remain outside that sandbox, so this is not whole-process isolation.
 
 ### Agent-guided (recommended)
 

@@ -7,7 +7,7 @@ mode: Meta
 description: >-
   Walk an adopter through the first-time install of the secure agent
   setup (sandbox, approval and clean-environment layers) for Claude
-  Code, Codex, Antigravity, Pi or Goose. Interactive throughout; never runs sudo,
+  Code, Codex, Antigravity, Pi, Goose, Copilot CLI or Junie CLI. Interactive throughout; never runs sudo,
   edits a shell rc, or overwrites settings on its own.
 when_to_use: >-
   When the user wants the secure setup installed for the first time, or
@@ -17,7 +17,7 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:c311b3e3fb82c31d
 license: Apache-2.0
-measured_tokens: 5154
+measured_tokens: 5166
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -61,7 +61,7 @@ An installed executable or configuration directory alone does not select a runti
 For the routing below, treat that selection as the active harness.
 
 Determine the active harness from the session metadata and executable.
-When it is Codex, Antigravity, Pi, Goose or Copilot CLI, follow that harness's paragraph in [`runtime-routing.md`](runtime-routing.md).
+When it is Codex, Antigravity, Pi, Goose, Copilot CLI or Junie CLI, follow that harness's paragraph in [`runtime-routing.md`](runtime-routing.md).
 
 When the harness is Claude Code, continue below. If the harness cannot be
 determined from the session or executable, stop and report that; never guess and never prompt.

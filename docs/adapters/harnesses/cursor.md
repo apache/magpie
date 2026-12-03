@@ -109,7 +109,7 @@ To isolate sensitive tokens and run Cursor under the standard Magpie credential 
 
 ```bash
 source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
-agent-iso cursor .
+agent-iso cursor-agent .
 ```
 
 `<framework>` is a directory holding the framework's `tools/agent-isolation/`: a framework checkout or a pinned snapshot.

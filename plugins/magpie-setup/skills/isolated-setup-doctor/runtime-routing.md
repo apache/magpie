@@ -20,6 +20,11 @@ When the selected runtime is Goose, follow
 Distinguish sandbox limits or a missing sandbox runtime, hook denials (deny rules or the guard), a hook that failed closed, approve-mode declines, and wrapper or provider-key problems.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the Claude-specific probes below.
 
+When the selected runtime is Junie CLI, follow [docs/adapters/harnesses/junie.md](../../../../docs/adapters/harnesses/junie.md#verify) for static hook, staged-guard, sandbox-policy and launcher checks before diagnosing a live failure.
+Distinguish a missing or non-fail-closed hook, shell-guard denial, sensitive native-path denial, environment stripping, sandbox filesystem/network behavior, and provider or wrapper failures.
+Do not infer native-read, MCP, hook-process or IDE-plugin isolation from a passing CLI command; mark untested behavior unverified.
+Do not require Claude configuration or prescribe Claude settings changes; then stop before the Claude-specific probes below.
+
 When the selected runtime is Pi, follow
 [docs/adapters/harnesses/pi.md](../../../../docs/adapters/harnesses/pi.md#doctor): verify the package install first, then diagnose the actual tool result in the active Pi session.
 Distinguish sandbox limits or a sandbox that could not start, permission-rule denials, guard denials, and wrapper or authentication problems.

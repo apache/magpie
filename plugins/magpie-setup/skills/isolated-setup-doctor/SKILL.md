@@ -21,7 +21,7 @@ capability:
   - capability:reassess
 surface_hash: sha256:cd9060f872e88f60
 license: Apache-2.0
-measured_tokens: 4736
+measured_tokens: 4740
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -62,7 +62,7 @@ Use the operator's explicitly requested runtime when supplied; otherwise use the
 An installed executable or configuration directory alone does not select a runtime.
 For the routing below, treat that selection as the active harness.
 
-When it is Codex, Antigravity, Goose, Pi or Copilot CLI, follow that harness's paragraph in [`runtime-routing.md`](runtime-routing.md).
+When it is Codex, Antigravity, Goose, Pi, Copilot CLI or Junie CLI, follow that harness's paragraph in [`runtime-routing.md`](runtime-routing.md).
 
 When the harness is Claude Code, continue below.
 If the harness cannot be determined, ask once.

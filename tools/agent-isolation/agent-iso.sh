@@ -25,12 +25,15 @@
 # etc. that an unrelated terminal session may have exported into your
 # interactive shell.
 #
-# The clean-env strip is agent-agnostic. Two entry points share the core:
-# `claude-iso` (the default) launches Claude Code, and `opencode-iso`
-# launches OpenCode. Only the Claude Code path additionally injects the
-# in-process `--settings` sandbox grant below; OpenCode gets no
+# The clean-env strip is agent-agnostic. Sourcing the script exposes an
+# isolated `*-iso` entry point and aliases the normal command for every
+# supported harness, so the clean launcher is the normal command in an
+# interactive shell.
+# Only the Claude Code path additionally injects the in-process `--settings`
+# sandbox grant below; OpenCode, Copilot and the other harnesses get no
 # filesystem isolation from this wrapper (that requires a sandbox the
-# adopter runs around the whole agent).
+# adopter runs around the whole agent), except Junie, whose CLI sandbox is
+# forced, and Goose, which runs inside the sandbox runtime.
 #
 # Filesystem-level isolation (the bigger lift) is enforced by
 # Claude Code's `sandbox` feature — see the `.claude/settings.json`
@@ -40,8 +43,7 @@
 # Usage:
 #   - Source it from your shell rc:
 #       source /path/to/agent-iso.sh
-#     and then invoke `claude-iso` (or `opencode-iso`) instead of the
-#     agent CLI.
+#       and then invoke the agent CLI normally.
 #   - Or invoke directly: `bash agent-iso.sh [claude args ...]`. To
 #     isolate OpenCode when executing directly, either set
 #     `AGENT_ISO_AGENT=opencode` or invoke via a symlink named
@@ -354,8 +356,8 @@ print(json.dumps(session, separators=(",", ":")))
 
 # Core: launch agent CLI "$1" (claude / opencode / …) in a clean environment.
 # The env-stripping below is identical for every agent — only the injected
-# settings differ (the `--settings` sandbox grant is Claude-specific). The
-# `claude-iso` / `opencode-iso` entry points are thin wrappers over this.
+# settings differ (the `--settings` sandbox grant is Claude-specific). All
+# sourced `*-iso` entry points are thin wrappers over this.
 agent_iso_run() {
   local agent="$1"
   # The Kiro harness is invoked as `kiro` but ships the `kiro-cli` binary;
@@ -379,6 +381,108 @@ agent_iso_run() {
   if [[ -z "$agent_bin" ]]; then
     echo "${agent}-iso: '${agent}' not found on PATH. Install per docs/setup/secure-agent-setup.md." >&2
     return 127
+  fi
+
+  # Junie's sandbox is opt-in and its default network policy is unrestricted.
+  # Refuse the secure launcher unless the user has configured an explicit
+  # domain allowlist, then lock the session into sandbox mode.
+  if [[ "$agent" == "junie" ]]; then
+    case "$(command -p uname -s 2>/dev/null)" in
+      Darwin|Linux) ;;
+      *) echo "junie-iso: Junie sandbox mode is supported only on macOS and Linux; not starting Junie." >&2; return 2 ;;
+    esac
+    local junie_policy="${HOME:-}/.junie/sandbox.json"
+    local python_bin
+    local junie_project_root
+    local junie_project_config
+    python_bin="$(_agent_iso_trusted_bin python3 "$PWD" 2>/dev/null || true)"
+    junie_project_root="$(command -p git -C "$PWD" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$PWD")"
+    junie_project_config="${junie_project_root%/}/.junie"
+    if [[ -z "${HOME:-}" || -z "$python_bin" || -L "${HOME%/}/.junie" || -L "$junie_policy" || ! -f "$junie_policy" || -L "$junie_project_config" ]] || ! "$python_bin" -I -S - "$junie_policy" "$junie_project_config" 2>/dev/null <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+def normalized(entries):
+    if not isinstance(entries, list):
+        return None
+    paths = []
+    for entry in entries:
+        if not isinstance(entry, str) or not entry.strip() or "*" in entry:
+            return None
+        paths.append(Path(os.path.expanduser(entry)).resolve(strict=False))
+    return paths
+
+def covered(path, denied):
+    return any(path == root or path.is_relative_to(root) for root in denied)
+
+with open(sys.argv[1], encoding="utf-8") as policy_file:
+    policy = json.load(policy_file)
+filesystem = policy.get("filesystem")
+network = policy.get("network")
+if not isinstance(filesystem, dict) or not isinstance(network, dict):
+    sys.exit(1)
+deny_read = normalized(filesystem.get("denyRead"))
+deny_write = normalized(filesystem.get("denyWrite"))
+allow_read = normalized(filesystem.get("allowRead", []))
+domains = network.get("allowedDomains")
+if deny_read is None or deny_write is None or allow_read is None or not isinstance(domains, list):
+    sys.exit(1)
+if network.get("unrestricted") is not False or any(
+    not isinstance(domain, str) or not domain.strip() or "*" in domain for domain in domains
+):
+    sys.exit(1)
+home = Path.home().resolve(strict=False)
+required_reads = [
+    (home / path).resolve(strict=False)
+    for path in (
+        ".aws",
+        ".ssh",
+        ".docker",
+        ".kube",
+        ".config/gh",
+        ".config/apache-magpie",
+        ".config/gcloud",
+        ".azure",
+        ".netrc",
+        ".config/uv/uv.toml",
+        ".junie",
+    )
+]
+required_writes = [
+    (home / path).resolve(strict=False)
+    for path in (
+        ".junie",
+        ".config/apache-magpie",
+        ".local/share/apache-magpie/junie/agent-guard",
+    )
+]
+required_writes.append(Path(sys.argv[2]).resolve(strict=False))
+if not all(covered(path, deny_read) for path in required_reads):
+    sys.exit(1)
+if any(covered(path, [exception]) or covered(exception, [path])
+       for path in required_reads for exception in allow_read):
+    sys.exit(1)
+if not all(covered(path, deny_write) for path in required_writes):
+    sys.exit(1)
+PY
+    then
+      echo "junie-iso: configure ~/.junie/sandbox.json with credential denyRead paths and no overlapping allowRead exceptions, protected denyWrite paths, network.unrestricted=false, and a wildcard-free allowedDomains list before launching Junie." >&2
+      return 2
+    fi
+    local arg
+    for arg in "$@"; do
+      case "$arg" in
+        --no-sandbox|--sandbox=*)
+          echo "junie-iso: do not override the required --sandbox setting." >&2
+          return 2
+          ;;
+      esac
+    done
+    if [[ "${1:-}" != "--sandbox" ]]; then
+      set -- --sandbox "$@"
+    fi
   fi
 
   # The minimal env every interactive shell needs. We deliberately
@@ -613,8 +717,8 @@ agent_iso_run() {
 # still honours AGENT_ISO_AGENT for callers that set it.
 claude_iso_main() { agent_iso_run "${AGENT_ISO_AGENT:-claude}" "$@"; }
 
-# When sourced, expose one launcher per agent as a shell function (so a user
-# can `alias claude=claude-iso` and/or `alias opencode=opencode-iso`). When
+# When sourced, expose one launcher per supported harness as a shell function
+# and alias each normal CLI name to its isolated entry point. When
 # executed directly, pick the agent from the invoked name (a symlink such as
 # `opencode-iso` selects OpenCode) or from AGENT_ISO_AGENT, defaulting to
 # `claude` so existing `bash agent-iso.sh …` invocations are unchanged.
@@ -642,6 +746,25 @@ if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
   claude-iso()   { local _AGENT_ISO_SOURCED=1; agent_iso_run claude "$@"; }
   opencode-iso() { local _AGENT_ISO_SOURCED=1; agent_iso_run opencode "$@"; }
   kiro-iso()     { local _AGENT_ISO_SOURCED=1; agent_iso_run kiro "$@"; }
+  junie-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run junie "$@"; }
+  codex-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run codex "$@"; }
+  cursor-agent-iso() { local _AGENT_ISO_SOURCED=1; agent_iso_run cursor-agent "$@"; }
+  agy-iso()      { local _AGENT_ISO_SOURCED=1; agent_iso_run agy "$@"; }
+  pi-iso()       { local _AGENT_ISO_SOURCED=1; agent_iso_run pi "$@"; }
+  goose-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run goose "$@"; }
+  aider-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run aider "$@"; }
+  copilot-iso()  { local _AGENT_ISO_SOURCED=1; agent_iso_run copilot "$@"; }
+  alias claude=claude-iso
+  alias opencode=opencode-iso
+  alias kiro=kiro-iso
+  alias junie=junie-iso
+  alias codex=codex-iso
+  alias cursor-agent=cursor-agent-iso
+  alias agy=agy-iso
+  alias pi=pi-iso
+  alias goose=goose-iso
+  alias aider=aider-iso
+  alias copilot=copilot-iso
   # Harness-agnostic entry point: agent-iso <cli> [cli-args]
   # Guard the no-CLI case so it matches the direct-exec path (usage + exit 1)
   # instead of falling through to agent_iso_run with an empty agent name.
@@ -661,6 +784,7 @@ else
   case "$_aig_basename" in
     opencode-iso*) agent_iso_run opencode "$@" ;;
     kiro-iso*)     agent_iso_run kiro "$@" ;;
+    junie-iso*)    agent_iso_run junie "$@" ;;
     # Symlink named exactly `agent-iso` (no .sh extension) → first positional
     # arg is the harness CLI name.
     agent-iso)

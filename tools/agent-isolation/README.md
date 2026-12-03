@@ -23,9 +23,8 @@
 
 **Harness:** agnostic
 
-One exception to that tag:
 [`sandbox-status-line.sh`](sandbox-status-line.sh) is Claude Code only.
-Every other script here is harness-agnostic.
+The generic launcher has a dedicated Junie branch that validates its global network policy and forces CLI sandbox mode.
 
 This directory ships the moving pieces the framework's
 [`docs/setup/secure-agent-setup.md`](../../docs/setup/secure-agent-setup.md) document
@@ -35,8 +34,8 @@ plain shell scripts plus a TOML manifest of pinned upstream
 versions.
 
 The clean-environment launcher [`agent-iso.sh`](agent-iso.sh) provides
-harness-agnostic env isolation. It exposes four entry points, all sharing
-the same `env -i` credential-strip core:
+harness-agnostic env isolation. When sourced, it exposes eleven named
+aliases, all sharing the same `env -i` credential-strip core:
 
 - **`claude-iso`** — launches Claude Code; additionally injects a one-shot
   `--settings` sandbox `allowRead` grant for the current repo (Claude-specific).
@@ -46,12 +45,29 @@ the same `env -i` credential-strip core:
 - **`kiro-iso`** — launches Kiro CLI (the `kiro` name normalises to its
   `kiro-cli` binary) with the same clean env; like OpenCode, it gets no
   `--settings` grant and no OS-level filesystem isolation from Magpie.
-- **`agent-iso <cli>`** — launches *any* agentic CLI (`codex`, `cursor`,
+- **`junie-iso`** — launches Junie with the same clean env, requiring
+  `~/.junie/sandbox.json` to deny credential reads, protect user/project config
+  and guard-code writes, and restrict network domains; it then forces
+  `--sandbox` on macOS and Linux. It is the same as `agent-iso junie`.
+  See the [Junie adapter](../../docs/adapters/harnesses/junie.md#isolation).
+- **`codex-iso`** — launches OpenAI Codex CLI; `codex` is aliased to it.
+- **`cursor-agent-iso`** — launches Cursor Agent CLI; `cursor-agent` is
+  aliased to it.
+- **`agy-iso`** — launches Antigravity; `agy` is aliased to it.
+- **`pi-iso`** — launches Pi; `pi` is aliased to it.
+- **`goose-iso`** — launches Goose through its sandbox runtime; `goose` is
+  aliased to it.
+- **`aider-iso`** — launches Aider; `aider` is aliased to it.
+- **`copilot-iso`** — launches GitHub Copilot CLI; `copilot` is aliased to it.
+- **`agent-iso <cli>`** — launches *any* agentic CLI (`codex`, `cursor-agent`,
   `agy`, `aider`, …) with the same credential strip. The `--settings`
   injection is skipped for non-Claude CLIs, which get no filesystem isolation
-  from Magpie unless the adopter runs a sandbox around the whole agent. The
-  `-w` / `--worktree` flag is a Claude-only control flag and is stripped from
-  the argv of non-Claude CLIs (it has no meaning for them). For `agy` inside an explicit ASF project, it
+  from Magpie unless the adopter runs a sandbox around the whole agent. Junie
+  and Goose are the exceptions: Junie also validates the restricted global
+  policy and forces its CLI sandbox, and Goose runs inside the sandbox runtime.
+  The `-w` / `--worktree` flag is a
+  Claude-only control flag and is stripped from the argv of non-Claude CLIs
+  (it has no meaning for them). For `agy` inside an explicit ASF project, it
   passes the reviewed ASF hosts as session-only `read_url` rules with
   `agy --settings`, once the user has approved that checkout (asked on the
   first launch, default yes)
@@ -67,7 +83,7 @@ which harness drives the session. Harness-specific layers (the in-process
 action guard, the `permissions.ask` confirmation list) are wired separately
 per runtime — see [`docs/adapters/add-a-harness.md`](../../docs/adapters/add-a-harness.md).
 
-> ⚠️ **Generic harnesses (`agent-iso <cli>`) get Layer 0 only — no push gate.**
+> ⚠️ **Other generic harnesses (`agent-iso <cli>`) get Layer 0 only — no push gate.**
 > Claude and OpenCode ship a Layer 3 push gate (agent-guard / `permissions.ask`),
 > so a `git push` from those harnesses is gated. An arbitrary CLI launched via
 > `agent-iso` (`codex`, `aider`, …) receives the live `SSH_AUTH_SOCK` with
@@ -75,10 +91,15 @@ per runtime — see [`docs/adapters/add-a-harness.md`](../../docs/adapters/add-a
 > harnesses, but the *net* protection is weaker: a runtime with no Layer 3 adapter
 > is responsible for providing its own push gate before it is trusted with the
 > agent socket.
+>
+> Junie has a separate Early Access guard and CLI sandbox, but these do not
+> contain MCP servers or hooks and do not establish native-read denial.
+> Junie has no Magpie confirmation gate for `git push`; keep Brave mode at `Off`
+> and do not allowlist write commands if the session can reach an SSH agent.
 
 ## Prerequisites
 
-- **Runtime:** Bash + coreutils — this directory is plain shell scripts plus a TOML manifest, not a Python project (the `pyproject.toml` ships only the test harness, which runs under Python 3.11+ via `uv`). `claude-term-bg.sh` uses `python3` / `python` for one heuristic and falls back to calm when absent.
+- **Runtime:** Bash + coreutils — this directory is plain shell scripts plus a TOML manifest, not a Python project (the `pyproject.toml` ships only the test harness, which runs under Python 3.11+ via `uv`). The Junie launcher requires `python3` to validate `~/.junie/sandbox.json`; `claude-term-bg.sh` uses Python for one heuristic and falls back to calm when absent.
 - **CLIs:** `jq` (required by `check-tool-updates.sh` and the status-line scripts), `curl` (the update check), `git` (status line / git hooks), and `gh` (optional — status-line PR title). The secure setup itself installs the pinned `bubblewrap` and `socat` (via `apt-get`) and `@anthropic-ai/claude-code@latest` (via `npm` — the agent harness is intentionally unpinned; see [`pinned-versions.toml`](pinned-versions.toml)).
 - **Optional:** Node.js 22.18+ to run the Pi extension's and Goose hook's tests (`pi/policy.test.ts`, `goose/goose.test.ts`); without it `tests/test_pi_policy.py` skips. Goose users need it anyway: the hook and the launcher are TypeScript run by Node. The extension itself runs inside Pi, which installs its `@anthropic-ai/sandbox-runtime` dependency.
 - **Credentials / auth:** None for these helpers; the wrapped runtime authenticates separately. For authentication requiring environment variables, use the explicit opt-in below.
@@ -92,7 +113,7 @@ per runtime — see [`docs/adapters/add-a-harness.md`](../../docs/adapters/add-a
 | [`pi/`](pi/) | Magpie's secure setup for **Pi**, as one user-scope extension loaded by the repository's root `package.json` (`pi install git:github.com/apache/magpie`). [`magpie.ts`](pi/magpie.ts) sends every bash call to agent-guard (`--pi`), applies the permission rules, refuses native reads and writes of credential paths and agent configuration, and runs bash in [`@anthropic-ai/sandbox-runtime`](https://github.com/anthropics/sandbox-runtime) (bash is refused if the sandbox cannot start). [`policy.ts`](pi/policy.ts) derives those decisions from the Claude Code baseline in [`tools/sandbox-lint/expected.json`](../sandbox-lint/expected.json) and reads no project configuration; [`policy.test.ts`](pi/policy.test.ts) runs under `node --test`, wrapped by `tests/test_pi_policy.py`. See [`docs/adapters/harnesses/pi.md`](../../docs/adapters/harnesses/pi.md). |
 | [`goose/`](goose/) | Magpie's secure setup for **Goose**, shipped in the Magpie Goose plugin (`goose plugin install https://github.com/apache/magpie`; the root [`.goose-plugin/plugin.json`](../../.goose-plugin/plugin.json) names the skill directories and [`hooks/hooks.json`](../../hooks/hooks.json) registers the hook). [`hook.ts`](goose/hook.ts) is the PreToolUse hook: it sends shell commands to agent-guard (`--goose`), applies the baseline's deny rules through [`pi/policy.ts`](pi/policy.ts), refuses file tools on credential paths and Goose's own configuration, and outside approve mode blocks what would need confirmation. [`launch.ts`](goose/launch.ts) runs the whole Goose process in [`@anthropic-ai/sandbox-runtime`](https://github.com/anthropics/sandbox-runtime) with `GOOSE_MODE=approve`, using the settings [`settings.ts`](goose/settings.ts) derives from the baseline plus Goose's state directories and the model provider's host; `agent-iso goose` calls it from the installed plugin and refuses to start Goose without it. [`goose.test.ts`](goose/goose.test.ts) runs under `node --test`, wrapped by `tests/test_pi_policy.py`. See [`docs/adapters/harnesses/goose.md`](../../docs/adapters/harnesses/goose.md). |
 | [`check-tool-updates.sh`](check-tool-updates.sh) | Reads the manifest and reports upstream releases that are newer than the pin AND have themselves aged past the 7-day cooldown. Side-effect-free — no installs, no edits, no PRs. |
-| [`agent-iso.sh`](agent-iso.sh) | Shell function to launch Claude Code with `env -i` and a tiny passthrough list, stripping every credential-shaped environment variable from the parent shell. The framework's "layer 0" of the secure setup. |
+| [`agent-iso.sh`](agent-iso.sh) | Clean-environment launcher that strips credential-shaped environment variables. Junie additionally requires an explicit restricted global network policy and is launched with `--sandbox`; see the [Junie adapter](../../docs/adapters/harnesses/junie.md). |
 | [`sandbox-bypass-warn.sh`](sandbox-bypass-warn.sh) | Claude Code `PreToolUse` hook (Bash matcher). Prints a bold-red banner to stderr whenever the model invokes the Bash tool with `dangerouslyDisableSandbox: true`. Belt-and-braces visibility for the sandbox-bypass permission prompt. Recommended user-scope (`~/.claude/settings.json`) so it fires across every session on the host. |
 | [`sandbox-error-hint.sh`](sandbox-error-hint.sh) | Claude Code `PostToolUse` hook (Bash matcher). Scans the tool's stdout + stderr for the four known sandbox-shaped error signatures (SSH agent / Yubikey unreachable, loopback port-bind blocked, docker / podman socket denied, temp files blocked under `/tmp`) and prints a `[sandbox-hint]` line pointing at the matching entry in [`docs/setup/sandbox-troubleshooting.md`](../../docs/setup/sandbox-troubleshooting.md). Fail-open: any unexpected JSON shape exits silent. Recommended user-scope so the hint fires across every session. Complements `setup-isolated-setup-doctor` (the structured probe) by surfacing the catalog reference at the moment of failure, without the user having to remember the catalog exists. |
 | [`sandbox-status-line.sh`](sandbox-status-line.sh) | Claude Code `statusLine` helper, and the only one Magpie ships. **Claude Code only** — the one script in this directory that is not harness-agnostic: it is wired through Claude Code's `statusLine` setting, is fed Claude Code's statusLine payload on stdin, and reads Claude Code's `sandbox.enabled` schema. No other harness the framework supports has a status-line hook of that shape; Codex, Antigravity, OpenCode and Kiro carry their sandbox posture in their own config and surface it, where they surface it at all, through their own UI. A harness that grows one gets its own helper — see [`docs/adapters/add-a-harness.md`](../../docs/adapters/add-a-harness.md). Leads with the sandbox state — green `[sandbox]`, yellow `[sandbox-auto]` when `autoAllowBashIfSandboxed` widens the blast radius, bold-red `[NO SANDBOX]` — read from `sandbox.enabled` in the active settings, project `settings.local.json` first, then project `settings.json`, then user-scope, mirroring Claude Code's own precedence, so in-session `/sandbox` toggles are reflected. Inside a linked git worktree the walk **leads with the main checkout** — that is where Claude Code scopes the project and where `/sandbox` persists the toggle, so it is the only file that can describe the session; reading `<cwd>` alone there falls through to user scope and paints a green `[sandbox]` on a session that has none. Layout-agnostic: worktrunk's `<repo>.<branch>/` siblings, `.claude/worktrees/<name>`, and plain `git worktree add` all resolve the same way, and a bare repo's worktrees — which have no main checkout at all — fall through to user scope rather than reading the bare directory's parent. Then the context that tells sessions apart: hash-coloured folder (stable per repo and worktree), git branch + dirty (`*`, changes inside submodules are not counted, or `?` when the dirty check was skipped because the repository's config sets a command) + ahead/behind (local only, no network), the branch's PR number and title (cached, gated by `gh`, silent without it), and the model. Every segment degrades to silence when its input is missing. Install user-scope. |
@@ -127,9 +148,12 @@ claude-iso
 
 # For any other harness — same credential strip, no Claude-specific settings:
 agent-iso codex [codex-args]
-agent-iso cursor [cursor-args]
+agent-iso cursor-agent [cursor-agent-args]
 agent-iso agy [agy-args]
 agent-iso pi [pi-args]
+# Junie: requires a restricted ~/.junie/sandbox.json and forces --sandbox:
+junie-iso [junie-args]
+agent-iso junie [junie-args]
 # Goose: the same strip, then the whole process in the sandbox runtime, in
 # approve mode, through the installed Magpie Goose plugin's launcher:
 agent-iso goose session

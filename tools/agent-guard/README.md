@@ -69,8 +69,9 @@ so every wired harness enforces an identical rule set from one source of truth:
   Source/snapshot project hooks use `--grok`; marketplace plugin hooks are
   selected automatically from Grok's incoming hook payload shape.
   See [Grok](#grok).
-- **Junie CLI** — a `PreToolUse` hook (Early Access) on the `Bash` matcher,
+- **Junie CLI** — an Early Access `PreToolUse` hook on `Bash|Read|Write|Edit|apply_patch`,
   using `--junie` (exit `2` plus a `decision` JSON and a stderr reason).
+  Native checks cover only documented file paths; `Glob`, `Grep`, MCP, hooks and the IDE plugin are not covered.
   See [Junie CLI](#junie-cli).
 - **Any other runtime** — the `--check` and `--exec` CLI modes let any
   harness or shell wrapper enforce guard rules without a harness-specific hook
@@ -543,13 +544,15 @@ See the [Grok adapter contract](../../docs/adapters/harnesses/grok.md).
 
 ### Junie CLI
 
-Junie's `PreToolUse` payload is Claude-shaped (`tool_name`, `tool_input.command`),
-so the no-argument dispatcher would route it to the Claude adapter,
+Junie's Early Access `PreToolUse` payload uses `tool_name` and `tool_input`;
+the no-argument dispatcher would route it to the Claude adapter,
 whose `hookSpecificOutput` deny Junie ignores and exit 0 would let the command run.
 Junie hooks must therefore invoke `--junie` explicitly.
-The adapter blocks with exit `2`, the one signal Junie honours regardless of output,
-and also prints a `decision` JSON and the reason on stderr.
-Other non-zero exits only warn in Junie, so the adapter never uses them.
+The adapter handles `Bash` plus documented `file_path` inputs for `Read`, `Write` and `Edit`,
+and parseable `apply_patch` paths; it denies malformed events and protected credential/config paths.
+It blocks with exit `2`, a top-level `decision` JSON, and a stderr reason.
+Configure `blockOnError` and `strictJsonOutput` to make hook failures block the matched call.
+Do not infer coverage for `Glob`, `Grep`, MCP, hooks themselves, or Junie's IDE plugin.
 See [the Junie adapter](../../docs/adapters/harnesses/junie.md).
 
 ### Harness-neutral path (any runtime)

@@ -77,3 +77,14 @@ ignore = [
 minversion = "8.0"
 addopts = "-ra -q"
 testpaths = ["tests"]
+
+[tool.magpie.checks]
+# Repository files consumed by this member's tests (paths are repo-relative).
+reads = [
+  "docs/**/*.md",
+  "plugins/*/skills/**/*.md",
+  "plugins/magpie-setup/templates/*.md",
+  "skills/**/*.md",
+  "tools/*/README.md",
+  "tools/dev/**/*.md",
+]
