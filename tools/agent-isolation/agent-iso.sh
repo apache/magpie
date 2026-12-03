@@ -53,6 +53,10 @@
 #   AGENT_ISO_ALLOW=GH_TOKEN claude-iso       # token already set in the shell
 #   AGENT_ISO_ALLOW=AWS_PROFILE AWS_PROFILE=read-only claude-iso
 #
+#   # Keep selected normal commands unwrapped; explicit *-iso commands remain available.
+#   AGENT_ISO_EXCLUDE=claude,codex
+#   AGENT_ISO_DISABLE_CLAUDE=1
+#
 # Current-repo auto-allow:
 #   Whenever the wrapper is invoked from inside a git working
 #   tree, claude-iso automatically grants the session's sandbox
@@ -717,8 +721,31 @@ PY
 # still honours AGENT_ISO_AGENT for callers that set it.
 claude_iso_main() { agent_iso_run "${AGENT_ISO_AGENT:-claude}" "$@"; }
 
+agent_iso_excluded() {
+  local agent="$1"
+  case ",${AGENT_ISO_EXCLUDE-}," in
+    *,"$agent",*) return 0 ;;
+  esac
+  case "$agent" in
+    claude) [[ "${AGENT_ISO_DISABLE_CLAUDE-}" == "1" ]] ;;
+    opencode) [[ "${AGENT_ISO_DISABLE_OPENCODE-}" == "1" ]] ;;
+    grok) [[ "${AGENT_ISO_DISABLE_GROK-}" == "1" ]] ;;
+    kiro) [[ "${AGENT_ISO_DISABLE_KIRO-}" == "1" ]] ;;
+    junie) [[ "${AGENT_ISO_DISABLE_JUNIE-}" == "1" ]] ;;
+    codex) [[ "${AGENT_ISO_DISABLE_CODEX-}" == "1" ]] ;;
+    cursor-agent) [[ "${AGENT_ISO_DISABLE_CURSOR_AGENT-}" == "1" ]] ;;
+    agy) [[ "${AGENT_ISO_DISABLE_AGY-}" == "1" ]] ;;
+    pi) [[ "${AGENT_ISO_DISABLE_PI-}" == "1" ]] ;;
+    goose) [[ "${AGENT_ISO_DISABLE_GOOSE-}" == "1" ]] ;;
+    aider) [[ "${AGENT_ISO_DISABLE_AIDER-}" == "1" ]] ;;
+    copilot) [[ "${AGENT_ISO_DISABLE_COPILOT-}" == "1" ]] ;;
+    *) return 1 ;;
+  esac
+}
+
 # When sourced, expose one launcher per supported harness as a shell function
-# and alias each normal CLI name to its isolated entry point. When
+# and alias each normal CLI name to its isolated entry point unless that
+# harness is excluded. When
 # executed directly, pick the agent from the invoked name (a symlink such as
 # `opencode-iso` selects OpenCode) or from AGENT_ISO_AGENT, defaulting to
 # `claude` so existing `bash agent-iso.sh …` invocations are unchanged.
@@ -726,7 +753,7 @@ claude_iso_main() { agent_iso_run "${AGENT_ISO_AGENT:-claude}" "$@"; }
 # Generic entry point:
 #   agent-iso() / `bash agent-iso.sh agent-iso <cli> [args]` takes the
 #   harness CLI name as its first positional argument and works for ANY
-#   agentic harness — Codex, Cursor, Antigravity (`agy`), Aider, or any future CLI.
+#   agentic harness — Codex, Cursor, Antigravity (`agy`), Grok, Aider, or any future CLI.
 #   The credential-strip and clean-env launch are harness-agnostic; only the
 #   `--settings` sandbox allowRead injection is skipped (it is Claude-specific
 #   and already guarded by `if [[ "$agent" == "claude" ]]`).
@@ -745,6 +772,7 @@ if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
   # command.
   claude-iso()   { local _AGENT_ISO_SOURCED=1; agent_iso_run claude "$@"; }
   opencode-iso() { local _AGENT_ISO_SOURCED=1; agent_iso_run opencode "$@"; }
+  grok-iso()     { local _AGENT_ISO_SOURCED=1; agent_iso_run grok "$@"; }
   kiro-iso()     { local _AGENT_ISO_SOURCED=1; agent_iso_run kiro "$@"; }
   junie-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run junie "$@"; }
   codex-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run codex "$@"; }
@@ -754,17 +782,18 @@ if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
   goose-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run goose "$@"; }
   aider-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run aider "$@"; }
   copilot-iso()  { local _AGENT_ISO_SOURCED=1; agent_iso_run copilot "$@"; }
-  alias claude=claude-iso
-  alias opencode=opencode-iso
-  alias kiro=kiro-iso
-  alias junie=junie-iso
-  alias codex=codex-iso
-  alias cursor-agent=cursor-agent-iso
-  alias agy=agy-iso
-  alias pi=pi-iso
-  alias goose=goose-iso
-  alias aider=aider-iso
-  alias copilot=copilot-iso
+  agent_iso_excluded claude || alias claude=claude-iso
+  agent_iso_excluded opencode || alias opencode=opencode-iso
+  agent_iso_excluded grok || alias grok=grok-iso
+  agent_iso_excluded kiro || alias kiro=kiro-iso
+  agent_iso_excluded junie || alias junie=junie-iso
+  agent_iso_excluded codex || alias codex=codex-iso
+  agent_iso_excluded cursor-agent || alias cursor-agent=cursor-agent-iso
+  agent_iso_excluded agy || alias agy=agy-iso
+  agent_iso_excluded pi || alias pi=pi-iso
+  agent_iso_excluded goose || alias goose=goose-iso
+  agent_iso_excluded aider || alias aider=aider-iso
+  agent_iso_excluded copilot || alias copilot=copilot-iso
   # Harness-agnostic entry point: agent-iso <cli> [cli-args]
   # Guard the no-CLI case so it matches the direct-exec path (usage + exit 1)
   # instead of falling through to agent_iso_run with an empty agent name.
@@ -783,6 +812,7 @@ else
   _aig_basename="$(basename "${0}")"
   case "$_aig_basename" in
     opencode-iso*) agent_iso_run opencode "$@" ;;
+    grok-iso*)     agent_iso_run grok "$@" ;;
     kiro-iso*)     agent_iso_run kiro "$@" ;;
     junie-iso*)    agent_iso_run junie "$@" ;;
     # Symlink named exactly `agent-iso` (no .sh extension) → first positional

@@ -14,7 +14,7 @@ re-`cp` — is in the body.
 |---|---|
 | `~/.claude/scripts/sandbox-bypass-warn.sh` | `tools/agent-isolation/` |
 | `~/.claude/scripts/sandbox-status-line.sh`, or whatever the user's `statusLine` command actually resolves to | `tools/agent-isolation/` |
-| `~/.claude/agent-isolation/agent-iso.sh` (global wrapper install) | `tools/agent-isolation/` |
+| `~/.config/apache-magpie/agent-iso.sh` (global wrapper install) | `tools/agent-isolation/agent-iso.sh` |
 | `~/.claude/scripts/sandbox-add-project-root.sh` (the issue-#197 project-root helper) | `tools/agent-isolation/` |
 | `~/.claude/scripts/gpg-touch-overlay.sh`, with `gpg-touch-overlay-window.py` and `gpg-touch-overlay-window-macos.py` | `tools/agent-isolation/` |
 | `~/.claude/scripts/container-gateway-hook.sh` | `tools/agent-isolation/container-gateway-hook.sh` |
@@ -74,7 +74,7 @@ as Claude Code, exposing `claude-iso` and `opencode-iso` entry points
 from one file.
 
 When a pre-rename copy exists at
-`~/.claude/agent-isolation/claude-iso.sh` — or wherever the adopter
+`~/.config/apache-magpie/claude-iso.sh` — or wherever the adopter
 installed the wrapper — surface it as a migration candidate: install the
 new `agent-iso.sh` by the Step P re-install path, remove the stale
 `claude-iso.sh`, and update any `source …/claude-iso.sh` line in the
@@ -86,6 +86,11 @@ file**. List it as a candidate and show the two commands the user would
 run:
 
 ```bash
-cp tools/agent-isolation/agent-iso.sh ~/.claude/agent-isolation/agent-iso.sh
-rm ~/.claude/agent-isolation/claude-iso.sh
+cp tools/agent-isolation/agent-iso.sh ~/.config/apache-magpie/agent-iso.sh
+rm ~/.config/apache-magpie/claude-iso.sh
 ```
+
+On the first upgrade after the neutral-path change, compare the legacy
+`~/.claude/agent-isolation/agent-iso.sh` with the new copy.
+If they are identical, remove the legacy file and update the rc source
+line; if they differ, keep it and report the conflict for review.

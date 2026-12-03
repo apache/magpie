@@ -503,7 +503,7 @@ class FossilBackend(VCSBackend):
     @override
     def status(self) -> str:
         try:
-            out = _run(["fossil", "changes"], self.root)
+            out = _run(["fossil", "changes", "--no-merge"], self.root)
         except VCSError:
             out = ""
         try:
@@ -516,11 +516,19 @@ class FossilBackend(VCSBackend):
             parts = line.split(None, 1)
             if len(parts) == 2:
                 status_type, path = parts
-                status_char = "M"
-                if "ADDED" in status_type:
-                    status_char = "A"
-                elif "DELETED" in status_type:
-                    status_char = "D"
+                status_char = {
+                    "EDITED": "M",
+                    "ADDED": "A",
+                    "ADDED_BY_MERGE": "A",
+                    "ADDED_BY_INTEGRATE": "A",
+                    "DELETED": "D",
+                    # Like Git's working-tree D: the tracked path is absent.
+                    "MISSING": "D",
+                    "CONFLICT": "U",
+                    "RENAMED": "R",
+                    "UPDATED_BY_MERGE": "M",
+                    "UPDATED_BY_INTEGRATE": "M",
+                }.get(status_type, "M")
                 lines.append(f"{status_char} {path}")
         for path in extras.splitlines():
             if path.strip():

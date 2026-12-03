@@ -12,7 +12,7 @@ These are also the rules the checker implements, for when the user asks why a ch
 
 Checks 5, 10a and 13c compare against files that exist only in a `magpie` checkout; a marketplace-only install has no `tools/` in the plugin cache.
 Look, in order, for: the current repository when it is the framework itself; an `.apache-magpie/` snapshot in the adopter repo; the checkout the shell rc sources `agent-iso.sh` or `claude-iso.sh` from (`grep` the source line in `~/.bashrc` / `~/.zshrc`).
-A candidate counts only when it has `tools/agent-isolation/pinned-versions.toml`; a copy under `~/.claude/agent-isolation/` is not a checkout.
+A candidate counts only when it has `tools/agent-isolation/pinned-versions.toml`; a copy under `~/.config/apache-magpie/` is not a checkout.
 With none found, ask the user for the path once.
 With no checkout at all, report 10a's script comparison and 13c as **unchecked — no framework checkout**, not ✗ or ⚠, and say which path to supply.
 Check 5's `bubblewrap`/`socat` pin comparisons are likewise unchecked, but the `claude-code` `min_version` floor is a hard gate that cannot be read without the manifest: an unenforced floor is **⚠** (overall `warn`), never unchecked, because a marketplace-only install below the minimum would otherwise pass.
