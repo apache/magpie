@@ -20,7 +20,6 @@ when_to_use: |
 capability: capability:reconciliation
 surface_hash: sha256:964dbda42cb402ce
 license: Apache-2.0
-measured_tokens: 5431
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

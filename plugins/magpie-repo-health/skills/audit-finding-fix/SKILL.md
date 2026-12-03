@@ -25,7 +25,6 @@ argument-hint: "[--tool <name>] [--report <path>] [--finding <id>]"
 capability: capability:fix
 surface_hash: sha256:a31ea1f8e96846eb
 license: Apache-2.0
-measured_tokens: 5639
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

@@ -13,7 +13,6 @@ when_to_use: |
   end-of-day sweep of their open PRs.
 surface_hash: sha256:cd4c424406623b33
 license: Apache-2.0
-measured_tokens: 3938
 family: pr-management
 mode: Drafting
 capability:

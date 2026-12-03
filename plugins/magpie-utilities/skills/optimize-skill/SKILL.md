@@ -15,7 +15,6 @@ when_to_use: >-
 capability: capability:authoring
 surface_hash: sha256:be9968c266788028
 license: Apache-2.0
-measured_tokens: 5292
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -161,10 +160,10 @@ In any project, [`scripts/measure_skill.py`](scripts/measure_skill.py) gives bot
 magpie-python <framework>/plugins/magpie-utilities/skills/optimize-skill/scripts/measure_skill.py <SKILL.md or skills directory>…
 ```
 
-In the Magpie repository, use its own tools instead, since a hook checks the stamped count:
+In the Magpie repository, use its own tools instead, since a hook calculates the count:
 
 ```bash
-uv run --project tools/skill-token-count skill-token-count --write   # body
+uv run --project tools/skill-token-count skill-token-count --check   # body
 magpie-python tools/dev/estimate-skill-tokens.py --per-skill               # always-on
 ```
 

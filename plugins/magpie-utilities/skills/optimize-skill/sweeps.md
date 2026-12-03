@@ -36,5 +36,5 @@ Counts and generated copies (in the Magpie repository `tools/skill-evals/README.
 Restore them to the new base, then let the hooks and generators rewrite them: `check-doc-sync` names each stale count.
 
 **Read the stamp for what it is.**
-In the Magpie repository the `measured_tokens` stamp counts the whole file; the budget counts the body without the pre-flight block.
+In the Magpie repository the token-count tool measures the whole file; the budget counts the body without the pre-flight block.
 Report the budget figure from `measure_skill.py`, or the size check's own counter.

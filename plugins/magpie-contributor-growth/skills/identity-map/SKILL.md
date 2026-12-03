@@ -23,7 +23,6 @@ argument-hint: "<github-handle>[,<github-handle>...] [context:standalone|onboard
 capability: capability:intake
 surface_hash: sha256:78eccfcead182fca
 license: Apache-2.0
-measured_tokens: 4292
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

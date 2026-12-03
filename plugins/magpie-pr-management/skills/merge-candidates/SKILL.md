@@ -26,7 +26,6 @@ capability:
   - capability:review
 surface_hash: sha256:99ac70a7b7f1228c
 license: Apache-2.0
-measured_tokens: 3876
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

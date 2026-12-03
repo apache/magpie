@@ -22,7 +22,6 @@ argument-hint: "[what broke, or a problem description]"
 capability: capability:platform
 surface_hash: sha256:f14640fa1249c172
 license: Apache-2.0
-measured_tokens: 5405
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

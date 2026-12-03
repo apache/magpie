@@ -24,7 +24,6 @@ argument-hint: "[repo:owner/name] [since:date] [--markdown] [--tables-only] [cle
 capability: capability:stats
 surface_hash: sha256:0f124437a9fa54f9
 license: Apache-2.0
-measured_tokens: 5805
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

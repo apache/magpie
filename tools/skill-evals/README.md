@@ -711,8 +711,9 @@ follow-up actions are part of the change, not optional polish:
    restructures, behaviour changes that cross a classification
    boundary).
 2. **Restamp and review the token cost.** Every `SKILL.md` edit needs
-   `uv run --project tools/skill-token-count skill-token-count --write`,
-   which rewrites that skill's own `measured_tokens:` frontmatter line (the
+   `uv run --project tools/skill-token-count skill-token-count --check`,
+   which calculates that skill's deterministic token count without changing
+   frontmatter (the
    hook fails until it matches). Separately, update the prose in
    [`docs/mode-economics.md`](../../docs/mode-economics.md) if the change
    materially shifts the per-invocation token shape — a new step that loads
