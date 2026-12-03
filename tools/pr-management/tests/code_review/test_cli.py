@@ -1369,3 +1369,24 @@ def test_disposition_needs_check_runs_before_approving(
     dis3 = _disposition(capsys, project, saved)
     assert dis3["disposition"] == "APPROVE"
     assert not dis3["approval_gates"]
+
+
+def test_context_uses_configured_upstream_url_for_fork_pr(
+    capsys: pytest.CaptureFixture[str], project: Path, tmp_path: Path
+) -> None:
+    saved = _saved_reads(tmp_path, "potiuk/product")
+    out = _run(
+        capsys,
+        "--config-dir",
+        str(project),
+        "code-review",
+        "context",
+        "--saved-dir",
+        str(saved),
+        "--pr",
+        "7",
+        "--repo-root",
+        str(tmp_path),
+    )
+    assert "https://github.com/acme/product/pull/7" in out["headline"]
+    assert out["files_tab"] == "https://github.com/acme/product/pull/7/files"
