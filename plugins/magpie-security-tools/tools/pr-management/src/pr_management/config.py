@@ -32,6 +32,7 @@ Files read, each personal layer first (see `layers.config_layers`):
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from . import mdconfig
 
@@ -144,6 +145,27 @@ class Config:
             if row.matches(check_name):
                 return row
         return CheckCategory("*", "Failing CI checks", self.contributing_docs_url)
+
+
+def upstream_pr_url(upstream_repo: str | None, number: int, fallback: str | None = None) -> str:
+    """Build the canonical upstream pull request URL used in generated output."""
+    if not upstream_repo:
+        if fallback:
+            return fallback
+        raise ValueError("upstream_repo is required to build a pull request URL")
+    return f"https://github.com/{upstream_repo}/pull/{number}"
+
+
+def upstream_github_url(upstream_repo: str | None, url: str) -> str:
+    """Rewrite a GitHub pull request or issue URL to the configured upstream repository."""
+    if not upstream_repo:
+        return url
+    parsed = urlsplit(url)
+    parts = parsed.path.split("/")
+    if parsed.netloc != "github.com" or len(parts) < 5 or parts[3] not in {"issues", "pull"}:
+        return url
+    path = f"/{upstream_repo}/{parts[3]}/{'/'.join(parts[4:])}"
+    return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment))
 
 
 def _days(cell: str) -> int | None:
