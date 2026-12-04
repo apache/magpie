@@ -30,3 +30,7 @@ Report static and live checks separately, including any checks not run and the d
 Do not require Claude configuration; then stop before the Claude-specific checks below.
 
 When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](../../../../docs/adapters/harnesses/copilot.md#verify): check the hook registration and probe an allow, a deny and a silent write.
+
+When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](../../../../docs/adapters/harnesses/grok.md#verify): check with `grok inspect --json` that exactly one Magpie action-guard hook is active (the `magpie-agent-guard` plugin's, or the single project hook of a source or snapshot install), then probe one command Magpie permits and one known guard denial through the active Grok session.
+Report static and live checks separately, including any checks not run and the documented limits: the guard inspects shell commands only and does not sandbox native file tools, MCP tools or the rest of the process ([trust and security boundary](../../../../docs/adapters/harnesses/grok.md#trust-and-security-boundary)).
+Do not require Claude configuration; then stop before the Claude-specific checks below.
