@@ -42,7 +42,7 @@ The integration follows [RFC-AI-0004 Principle 3 (Vendor Neutrality)](../../rfcs
 | Skill discovery | Cursor reads the canonical `.agents/skills/magpie-*/SKILL.md` symlinks directly. The existing `universal` row in `skills/setup/agents.md` covers this path. |
 | Repository instructions | Cursor ingests repository instructions from `AGENTS.md` and project rules from `.cursor/rules/` or `.cursorrules`. |
 | Human-in-the-loop (HITL) | Cursor Composer enforces per-action approval modals for file edits and terminal commands. Auto-Run permissions map directly to Magpie's proposal-then-confirm discipline. |
-| Tool bridges | Skills invoke the standard `tools/*` CLI adapters. Network access for authenticated operations respects the project isolation policy. |
+| Tool bridges | Skills invoke the standard `tools/*` CLI adapters; authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
 | Model and MCP bridges | Cursor's MCP support connects to framework MCP servers (PonyMail, Gmail, ASF project metadata). |
 | Spec-loop | The `cursor` profile forwards `--workspace`, `--print`, `--force`, and `--trust` flags for automated non-interactive runs. |
 | Credential isolation | `agent-iso` launches Cursor or `cursor-agent` through the shared clean-environment wrapper, stripping unapproved ambient tokens. |
@@ -84,11 +84,12 @@ In Cursor:
 ## Deterministic guard rules and tool bridges
 
 Cursor runs tool commands through standard subshells in your project environment.
-Deterministic tool scripts under `tools/` (e.g. `tools/cve-tool-vulnogram/`, `tools/github/`, `tools/privacy-llm/`) execute with standard Python and shell runtimes.
+Vetted operations execute with standard local runtimes, while raw `gh`, `curl`, and `git push` are not substitutes for catalogue entries.
 
 When running in environments where `agent-guard` is enabled:
 - The command dispatcher checks shell calls before execution.
 - Any attempt to bypass git verification flags (such as `--no-verify`) or push to protected branches is rejected deterministically.
+- A refused vetted operation is reported and resolved by a reviewed catalogue or caller-policy change, never by bypassing the dispatcher.
 
 ## Spec-loop runner
 

@@ -55,7 +55,7 @@ GitHub Copilot spans two distinct operational surfaces:
 |---|---|
 | Skill discovery | Discovers workflows via canonical `.agents/skills/` (universal) and relay `.github/skills/` paths. |
 | Repository instructions | Ingests `.github/copilot-instructions.md` and `AGENTS.md` (referencing adopter instructions from `<project-config>/`). |
-| Tool execution | Executes deterministic `tools/*` CLI bridges via local subshell with interactive operator confirmation. |
+| Tool execution | Executes local `tools/*` CLI bridges; authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
 | Model Context Protocol (MCP) | Supported natively in Copilot CLI via `~/.copilot/mcp-config.json`; Coding Agent configures MCP servers in repository Copilot settings. |
 | Human-in-the-loop (HITL) | Interactive CLI prompts before command execution; server-side Coding Agent operates exclusively under a **Draft Pull Request** boundary. |
 | Privacy & Security | Magpie policy restricts Coding Agent dispatch to public, non-embargoed issues. Copilot CLI routes prompts to GitHub-hosted models; adopters must opt in per `<project-config>/privacy-llm.md` before processing `<security-list>` content. |
@@ -107,7 +107,7 @@ For non-interactive triage sweeps or scripted runs, invoke the CLI headlessly us
 copilot --prompt "Run the magpie-list-skills skill and summarize available workflows."
 ```
 
-Keep permissive execution flags (`--allow-all`, `--yolo`) disabled during skill runs to guarantee that tool bridges and file mutations do not execute unconfirmed.
+Keep permissive execution flags (`--allow-all`, `--yolo`) disabled during skill runs. If a vetted operation is refused, report the refusal and extend the reviewed catalogue or caller policy; do not substitute a raw `gh` or shell command.
 
 ### GitHub Coding Agent (server-side PR author)
 
@@ -148,10 +148,10 @@ Per `AGENTS.md`, external issue descriptions, PR bodies, and reporter comments a
 
 ## Tool bridges and command execution
 
-Magpie skills execute deterministic operations via language-agnostic scripts under `tools/` (e.g. `tools/cve-tool-vulnogram/`, `tools/github/`, `tools/privacy-llm/`).
+Magpie skills use `vetted-op-read`, `vetted-op`, and `vetted-op-git` for their corresponding read, mutation, and publication effects.
 
 When executing tools via GitHub Copilot:
-- In the CLI, Copilot inspects the workflow and executes deterministic operations from `tools/github/operations.md` (e.g. `gh issue view <issue-number> --repo <tracker>`).
+- In the CLI, Copilot inspects the workflow and executes the matching vetted operation; raw `gh`, `curl`, and `git push` are not substitutes.
 - The human operator reviews the proposed command and confirms execution in the local terminal.
 - Deterministic scripts execute locally without transmitting tool source code to the model.
 
