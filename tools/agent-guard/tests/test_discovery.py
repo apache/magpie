@@ -230,3 +230,24 @@ def test_marketplace_install_falls_back_to_the_latest_installed_version(tmp_path
 def test_framework_checkout_does_not_scan_a_plugin_cache():
     """In a checkout the plugins sit under ``plugins/``, not a marketplace cache."""
     assert agent_guard.installed_plugin_guard_dirs() == []
+
+
+def test_marketplace_install_reads_sibling_skills_for_their_callers(tmp_path):
+    """The vetted-ops-caller rule maps skills to callers through the same
+    sibling-plugin walk the guard discovery uses."""
+    cache = tmp_path / "cache" / "apache-magpie"
+    engine = _install(cache, "magpie-agent-guard", "1.2.0")
+    security = _install(cache, "magpie-security", "1.2.0")
+    skill = security / "skills" / "issue-sync"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: issue-sync\n---\n")
+    (skill / "steps.md").write_text("Run `vetted-op --caller security-issue-sync x`.\n")
+    stale = _install(cache, "magpie-security", "1.3.0")
+    (stale / "skills" / "issue-sync").mkdir(parents=True)
+    (stale / "skills" / "issue-sync" / "SKILL.md").write_text("---\nname: issue-sync\n---\n")
+    module = _load_engine_from(engine)
+
+    assert module.framework_root() is None
+    assert module._skill_dirs() == [("magpie-security", skill)]
+    assert module._skill_callers("magpie-security:issue-sync") == {"security-issue-sync"}
+    assert module._skill_callers("magpie-other:skill") is None
