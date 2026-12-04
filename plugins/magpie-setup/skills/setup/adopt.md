@@ -211,7 +211,12 @@ do not stage it. The shipped merge cannot repair that result because it
 never removes or rewrites an entry. It refuses a file that does not parse
 rather than replacing it.
 
-In the framework checkout, use the trusted in-tree package:
+In the framework checkout, use the in-tree package only once `git status`
+and `git diff origin/main -- tools/setup-preflight/ plugins/magpie-setup/skills/setup/setup_preflight/`
+show it unmodified.
+Both paths matter: `tools/setup-preflight/src/setup_preflight` is a
+symlink, so a diff of `tools/setup-preflight/` alone sees the link, not
+the `.py` files it points to.
 
 ```bash
 uv run --project tools/setup-preflight setup-settings-merge
@@ -256,9 +261,13 @@ bypass. Show the report and the diff the merge would produce, then give
 them one command that runs only code the sandbox cannot write: the module
 imported from the installed plugin's own copy under
 `~/.claude/plugins/cache/apache-magpie/magpie-setup/<version>/skills/setup`
-on `PYTHONPATH`, or
+on `PYTHONPATH` (the floor denies
+`Edit(~/.claude/plugins/cache/apache-magpie/magpie-setup/**)`, so the
+agent's edit tools cannot change it), or
 `uv run --project tools/setup-preflight setup-settings-merge --write` in
-a framework checkout. A reviewed JSON file for them to copy into
+a framework checkout, only once `git status` and
+`git diff origin/main -- tools/setup-preflight/ plugins/magpie-setup/skills/setup/setup_preflight/`
+show it unmodified. A reviewed JSON file for them to copy into
 `.claude/settings.json` is the other acceptable handoff. The maintainer
 runs it; read the result back and stage it as above.
 
@@ -318,10 +327,13 @@ whatever they put there.
 - **When the sandbox owns the write, the maintainer makes it.** A session
   under the secure setup cannot write `.claude/settings.json`, so the
   report and the diff are the agent's output and the `--write` is the
-  maintainer's, run from code the sandbox cannot write (the installed
-  plugin's own copy under `~/.claude/plugins/`, or the in-tree package in
-  a framework checkout) or from a reviewed JSON file they copy into
-  place. Never the `~/.cache` pre-flight copy, and never a sandbox bypass.
+  maintainer's, run from code the sandbox cannot write: the installed
+  plugin's own copy under `~/.claude/plugins/` (denied to the agent's
+  edit tools), or the in-tree package in a framework checkout once
+  `git status` and `git diff origin/main -- tools/setup-preflight/
+  plugins/magpie-setup/skills/setup/setup_preflight/` show it unmodified,
+  or a reviewed JSON file they copy into place. Never the `~/.cache`
+  pre-flight copy, and never a sandbox bypass.
 - **If the file does not exist**, create it with exactly those keys:
   `extraKnownMarketplaces` defining `apache-magpie`, `enabledPlugins`
   containing the floor, and `permissions.allow` with the derived MCP

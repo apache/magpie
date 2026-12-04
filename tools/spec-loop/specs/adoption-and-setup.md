@@ -203,10 +203,12 @@ acceptance:
     `Edit(.claude/settings.json)` deny keep the file unwritable, `adopt`
     reports the merge and the diff and hands the `--write` to the
     maintainer as one command that runs only code the sandbox cannot write
-    (the installed plugin's own copy or the in-tree package), or a
-    reviewed JSON file to copy into place — never the sandbox-writable
-    pre-flight copy and never a sandbox bypass. `adopt` checks the
-    external CLI's
+    (the installed plugin's own copy, denied to the agent's edit tools, or
+    the in-tree package once `git status` and
+    `git diff origin/main -- tools/setup-preflight/ plugins/magpie-setup/skills/setup/setup_preflight/`
+    show it unmodified), or a reviewed JSON file to copy into place —
+    never the sandbox-writable pre-flight copy and never a sandbox bypass.
+    `adopt` checks the external CLI's
     result against the merge rules before the merge runs, comparing with
     and restoring from the scratch pre-run copy it took, never with
     `git diff` or `git checkout`, which mix an adopter's own uncommitted

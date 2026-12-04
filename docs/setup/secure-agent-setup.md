@@ -799,7 +799,10 @@ The full block below is the two merged, annotated.
       // the code it runs must not be editable by the agent that calls it.
       "Edit(~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/**)",
       // Likewise cve-tool, run outside the sandbox from the plugin's tools/.
-      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)"
+      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)",
+      // The adopt merge runs outside the sandbox from this plugin's copy, so
+      // the agent that hands the command over must not be able to edit it.
+      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-setup/**)"
     ],
     "ask": [
       "Bash(git push *)",                        // including --force / --force-with-lease variants
