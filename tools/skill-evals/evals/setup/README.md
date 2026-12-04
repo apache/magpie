@@ -160,6 +160,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-04 | `d602fa8f` (feat/welcome-guide-structured-choice) | `opus[1m]` | 2 | pass |  |
 | 2026-12-04 | `67a3850d` (feat/welcome-guide-structured-choice) | `opus[1m]` | 2 | pass | PR #2649: choices at the end of the turn that showed the guide |
 | 2026-11-29 | `9d208a41` (fix/setup-unknown-subaction-case) | `opus[1m]` | 4 | `step-unknown-subaction/case-1-typo` failed 1 of 4 |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 5 | `step-unknown-subaction/case-1-typo` failed 2 of 2; `step-unknown-subaction/case-4-ambiguous-prefix` failed 1 of 2 |  |
