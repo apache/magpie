@@ -178,6 +178,10 @@ by swapping the adapter, not the skill.
   (`startAt` = issues so far), not from a page index,
   so a server whose `jira.search.views.default.max` caps a page below 100
   skips no issue (#2258).
+  `list --restricted` adds `level = <configured security level>` to the JQL
+  and is a usage error without one; vetted-ops appends it to every Jira
+  `issue-list`, `issue-list-label` and `issue-search`, because the project
+  also holds ordinary issues that are not trackers (#2569).
   Body fields go through a byte-identical copy of github-body-field's
   parser, with wiki `h1.`–`h3.` headings outside closed code blocks read
   as `### <Heading>`; `body` exports exactly those fields. The CLI takes
@@ -384,6 +388,10 @@ by swapping the adapter, not the skill.
   and `upstream_default_branch: trunk` for the user to confirm (#1638).
   A Fossil checkout is detected by its `.fslckout` (or `_FOSSIL_`) marker
   (#1494).
+  Fossil `status` runs `fossil changes --no-merge`, so merge-contributor
+  records are not reported as paths, and keeps each state distinct:
+  `MISSING` reports as `D` (like Git's working-tree deletion), `CONFLICT`
+  as `U`, `RENAMED` as `R`, merge and integrate additions as `A` (#2632).
 - `tools/fossil/` (`magpie-fossil`) — stdlib-only Fossil SCM forge bridge,
   `contract:tracker + contract:source-control`: ticket read/write (create,
   comment, status, fields), wiki and forum reads, by direct queries on the
