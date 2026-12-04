@@ -165,8 +165,8 @@ def write_answer(module, cwd: Path, home: Path, personal, policy_from: Path | No
 
 
 def test_the_guard_ships_the_dispatcher_resolver_verbatim() -> None:
-    canonical = CANONICAL.read_bytes()
-    guard = GUARD_COPY.read_bytes()
+    canonical = CANONICAL.read_bytes().replace(b"\r\n", b"\n")
+    guard = GUARD_COPY.read_bytes().replace(b"\r\n", b"\n")
     licence, rest = canonical.split(LICENCE_END.encode(), 1)
 
     # Same licence, then the note, then the canonical body — not a second
