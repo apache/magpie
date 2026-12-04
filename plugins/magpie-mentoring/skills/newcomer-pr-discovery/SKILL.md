@@ -203,13 +203,18 @@ requiring flags.
    cross-area starter list is being returned and invite follow-up narrowing.
 3. **Fetch a bounded candidate pool.** Always pass `--limit` to `gh` list and
    search commands.
-   When `--area` supplies free-text keywords, write the raw text to a tempfile
-   with the Write tool and strip to safe characters before interpolation:
+   When `--area` supplies free-text keywords, write the raw text to
+   `<scratch>/pr-study-kw.txt` (the session scratch directory as an absolute
+   path, or `$TMPDIR`) with the Write tool, strip to safe characters, and pass
+   the cleaned single-quoted string to a plain `gh` command:
 
    ```bash
-   KEYWORDS=$(tr -cd 'A-Za-z0-9._ -' < /tmp/pr-study-kw.txt)
+   tr -cd 'A-Za-z0-9._ -' < <scratch>/pr-study-kw.txt > <scratch>/pr-study-kw.clean.txt
+   ```
+
+   ```bash
    gh pr list --repo <upstream> --state merged \
-     --search "$KEYWORDS" \
+     --search '<cleaned keyword>' \
      --json number,title,body,url,state,mergedAt,createdAt,updatedAt,author,labels,files,comments,reviews,closingIssuesReferences \
      --limit 30
    ```
