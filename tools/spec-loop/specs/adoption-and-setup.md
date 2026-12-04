@@ -1016,9 +1016,12 @@ committed version with drift detection.
     `isolated_setup_update_interval_days` (the personal layer's
     `project.md` → `.apache-magpie-overrides/project.md`,
     default 7, `0` disables the timer but not the change report). The
-    fingerprint is computed from the framework source when the checkout
-    carries it and otherwise read from a constant generated into the
-    checker, kept current by the `isolated-setup-fingerprint` prek hook.
+    fingerprint is computed on demand, never committed: from the checkout
+    when it carries the framework source, else from the framework tree the
+    calling skill was loaded from (only under a known framework install),
+    else from a full framework copy a harness keeps under the home
+    directory; with none, the change report is silent and the timer still
+    applies.
     The stamp is written only by `magpie-python -P -m setup_preflight.isolated
     record-update | record-reminder`, never by hand; the proposal never
     runs the update and never blocks the skill.

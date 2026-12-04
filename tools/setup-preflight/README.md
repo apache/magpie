@@ -291,9 +291,12 @@ when the fingerprint of the secure-setup files differs from the one the
 last `setup-isolated-setup-update` run recorded, and
 `isolated-setup-update-due` when that run or its last reminder is older
 than `isolated_setup_update_interval_days` (default 7). The fingerprint
-is computed from the framework source when the checkout has it, and
-otherwise read from the generated `isolated_fingerprint.py`, which the
-`isolated-setup-fingerprint` prek hook keeps current.
+is computed on demand from the framework source, never committed:
+from the checkout when it has it, else from the framework tree the calling
+skill was loaded from, else from a full framework copy a harness keeps under
+the home directory (Claude Code's marketplace clone, Goose's plugin clone,
+`~/.cache/apache-magpie/framework`). With none, there is no change report
+and only the timer applies.
 `magpie-python -m setup_preflight.isolated record-update | record-reminder`
 writes the stamp.
 

@@ -35,13 +35,16 @@ local stamp (written by the install and update skills), or a project
 `.claude/settings*.json` that enables the sandbox.  Anyone else is never
 told about it.
 
-The fingerprint is computed from the framework source when this checkout
-has it — the framework's own tree, or a pinned snapshot under
-`.apache-magpie/` — and otherwise taken from the constant generated into
-`isolated_fingerprint.py`.  The constant is what a marketplace install
-sees: the copy of this package in the personal config layer (see
-`layers.py`) is refreshed by `/magpie-setup update`, which is exactly the
-moment the constant moves.
+The fingerprint is computed on demand from the framework source, never
+committed: a generated constant made every pair of pull requests touching
+these files conflict.  The source is this checkout when it has it (the
+framework's own tree, or a pinned snapshot under `.apache-magpie/`), else
+a full framework copy a harness keeps under the home directory
+(`INSTALLED_TREES`, then the harness plugin locations of `FRAMEWORK_ROOTS`).
+The lookup reads nothing from the environment, so the pre-flight and the
+`record-*` commands always agree on the tree.  With none there is no
+fingerprint: the change check stays silent and the timer below still
+applies.
 
 Run as a module it also records what happened, so nothing hand-writes a
 fingerprint into the stamp:
@@ -53,7 +56,6 @@ fingerprint into the stamp:
     python3 -m setup_preflight.isolated installed         # {"installed": true|false}
     python3 -m setup_preflight.isolated sandbox-active    # {"sandbox_active": true|false}
     python3 -m setup_preflight.isolated session-start     # the SessionStart hook's output
-    python3 -m setup_preflight.isolated write-constant    # framework repo only (prek)
 """
 
 import argparse
@@ -65,12 +67,12 @@ import re
 import secrets
 import stat
 import subprocess
-import sys
 from datetime import date
 from pathlib import Path
 
 from .gateway import managed_settings_files
 from .layers import (
+    FRAMEWORK_ROOTS,
     OVERRIDES_DIR,
     adopted,
     config_layers,
@@ -103,7 +105,22 @@ _COUNTED_MARKDOWN = ("tools/agent-isolation/agents/",)
 
 #: The directory whose presence marks a tree as carrying the framework source.
 _MARKER = "tools/agent-isolation"
+#: What an installed tree must also carry to count as the whole framework: a
+#: plugin's own copy can hold `tools/agent-isolation` alone, and a partial
+#: tree would give a partial fingerprint.
+_WHOLE_TREE = "plugins/magpie-setup/bin/magpie-python"
 SNAPSHOT_DIR = ".apache-magpie"
+#: Full framework copies a harness keeps, relative to the home directory:
+#: Claude Code's marketplace clone, Goose's plugin clone, and the copy
+#: `/magpie-setup` materialises under the cache.
+INSTALLED_TREES: tuple[Path, ...] = (
+    Path(".claude") / "plugins" / "marketplaces" / "apache-magpie",
+    Path(".agents") / "plugins" / "magpie",
+    Path(".cache") / "apache-magpie" / "framework",
+)
+#: How deep below a `FRAMEWORK_ROOTS` location a whole framework copy may sit
+#: (`<root>/<name>/<version>/`).
+_INSTALL_DEPTH = 2
 
 STAMP_NAME = "reconciled.json"
 BLOCK = "isolated_setup"
@@ -149,21 +166,55 @@ def compute(base: Path) -> str | None:
     return "sha256:" + digest.hexdigest()[:16]
 
 
-def shipped() -> str | None:
-    """The fingerprint generated into this package, if the constant exists."""
-    try:
-        from .isolated_fingerprint import FRAMEWORK_FINGERPRINT
-    except ImportError:
+def _whole_tree(base: Path) -> bool:
+    return (base / _MARKER).is_dir() and (base / _WHOLE_TREE).is_file()
+
+
+def _installed_tree(home: Path) -> Path | None:
+    """A full framework copy a harness keeps under `home`, or `None`.
+
+    The fixed copies come first; then the harness plugin locations, searched
+    a fixed depth down, newest copy first.  A plugin's own directory carries
+    only part of the framework, so `_whole_tree` passes it by.
+    """
+    for relative in INSTALLED_TREES:
+        if _whole_tree(home / relative):
+            return home / relative
+    found: list[Path] = []
+    for relative in FRAMEWORK_ROOTS:
+        level = [home / relative]
+        for _ in range(_INSTALL_DEPTH + 1):
+            found.extend(candidate for candidate in level if _whole_tree(candidate))
+            try:
+                level = [child for parent in level if parent.is_dir() for child in sorted(parent.iterdir())]
+            except OSError:
+                break
+    if not found:
         return None
-    return FRAMEWORK_FINGERPRINT
+    try:
+        return max(found, key=lambda tree: (tree / _MARKER).stat().st_mtime)
+    except OSError:
+        return None
 
 
-def current(root: Path) -> str | None:
-    """The framework's current fingerprint, as seen from this checkout."""
+def source_tree(root: Path, home: Path | None = None) -> Path | None:
+    """Where the framework source this fingerprint is computed from lives."""
     for base in (root, root / SNAPSHOT_DIR):
         if (base / _MARKER).is_dir():
-            return compute(base)
-    return shipped()
+            return base
+    return _installed_tree(Path.home() if home is None else home)
+
+
+def current(root: Path, home: Path | None = None) -> str | None:
+    """The framework's current fingerprint, or `None` with no source to read."""
+    tree = source_tree(root, home)
+    if tree is None:
+        return None
+    try:
+        return compute(tree)
+    except OSError:
+        # A sandboxed session may see the tree and be denied its files.
+        return None
 
 
 def _sandbox_settings(paths: list[Path]) -> list[bool]:
@@ -863,37 +914,6 @@ def record(root: Path, event: str, today: date | None = None) -> dict[str, objec
     return block
 
 
-# --- the generated constant ---------------------------------------------------------
-
-CONSTANT_PATH = Path(__file__).with_name("isolated_fingerprint.py")
-_CONSTANT_TEMPLATE = '''\
-# Licensed to the Apache Software Foundation (ASF) under one
-# or more contributor license agreements.  See the NOTICE file
-# distributed with this work for additional information
-# regarding copyright ownership.  The ASF licenses this file
-# to you under the Apache License, Version 2.0 (the
-# "License"); you may not use this file except in compliance
-# with the License.  You may obtain a copy of the License at
-#
-#   http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing,
-# software distributed under the License is distributed on an
-# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-# KIND, either express or implied.  See the License for the
-# specific language governing permissions and limitations
-# under the License.
-
-"""Generated by `python -m setup_preflight.isolated write-constant`. Do not edit.
-
-The isolated-setup fingerprint of the framework this package shipped with,
-for installs that do not carry the framework source (see `isolated.py`).
-"""
-
-FRAMEWORK_FINGERPRINT = "{value}"
-'''
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="setup_preflight.isolated", description=__doc__.split("\n")[0])
     parser.add_argument(
@@ -906,8 +926,6 @@ def main(argv: list[str] | None = None) -> int:
             "session-start",
             "record-update",
             "record-reminder",
-            "write-constant",
-            "check-constant",
         ],
     )
     parser.add_argument("--project-root", default=".", type=Path)
@@ -935,22 +953,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.action in ("record-update", "record-reminder"):
         block = record(root, args.action.removeprefix("record-"))
         print(json.dumps({BLOCK: block}, indent=2, sort_keys=True))
-        return 0
-
-    value = compute(root)
-    if value is None:
-        print(f"{args.action}: no isolated-setup sources under {root}", file=sys.stderr)
-        return 2
-    wanted = _CONSTANT_TEMPLATE.format(value=value)
-    have = CONSTANT_PATH.read_text(encoding="utf-8") if CONSTANT_PATH.exists() else ""
-    if have == wanted:
-        return 0
-    if args.action == "check-constant":
-        print(f"{CONSTANT_PATH.name} is stale; run write-constant", file=sys.stderr)
-        return 1
-    CONSTANT_PATH.write_text(wanted, encoding="utf-8")
-    print(f"{CONSTANT_PATH.name}: {value}")
-    return 1  # a fixer that changed a file fails the hook, as prek expects
+    return 0
 
 
 if __name__ == "__main__":  # pragma: no cover
