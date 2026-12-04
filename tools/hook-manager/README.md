@@ -63,7 +63,7 @@ A manager's install must put its hook in the repository's own `$(git rev-parse -
 
 - The shared directory belongs to the dispatcher. A manager that writes there replaces the dispatcher for every repository on the host.
 - A repository-level `core.hooksPath` overrides the global one, so git never reaches the dispatcher, and with it the host-only home below.
-  magpie-setup's session-start hook removes one that points at the repository's own `.git/hooks` and reports any other value.
+  magpie-setup's session-start hook removes one that points at the repository's own `.git/hooks`, moves husky's exact `.husky/_` to `magpie.localHooksPath` (the `session-start` strategy), and reports any other value.
 - `--git-common-dir`, not `--git-dir`: a linked worktree shares its main checkout's hooks.
 
 The fix is an **install strategy**, applied by [`hook-manager-shim.sh`](../agent-isolation/hook-manager-shim.sh), installed as `~/.claude/bin/<tool>` ahead of the real binary on `PATH`.
@@ -79,8 +79,10 @@ It leaves the install alone when the caller already chose a target, asked for he
 | `hide-global-config` | Runs the install with `GIT_CONFIG_GLOBAL=/dev/null` whenever the global config holds a `core.hooksPath`, for a manager that writes to the common dir but refuses while one is set (pre-commit, lefthook); a host without one keeps its global `credential.helper` / `url.*.insteadOf` settings. The override also applies to an install carrying `--force` or `--reset-hooks-path`, so neither can reach the shared directory through the shim; run the real binary to do that. | implemented |
 | `hooks-path-env` | Runs the install with `core.hooksPath=<common dir>/hooks` in the next free `GIT_CONFIG_*` slot, preserving a caller's existing entries, for a manager that writes into whatever `core.hooksPath` names (overcommit, CaptainHook). The value must be that absolute path: git treats an empty `core.hooksPath` as set, and hooks then resolve against the filesystem root. The run-time override is exported, so git commands the chained hook starts inherit it, including ones aimed at another repository; only the manager's self-check needs it, so that leak is a known limitation. | implemented |
 | `none` | The manager already writes to the repository's own hooks directory whatever the global value (simple-git-hooks, cargo-husky, the JGit-based Maven plugins). | implemented |
+| `session-start` | No shim; the session-start hook relocates the manager's exact repository-level hooks path to a key the dispatcher chains through (husky). | implemented |
 
-A manager whose install the shim cannot reach (one run from `node_modules/.bin` by an npm script, from `vendor/bin` by a composer plugin, or from a `build.rs`, all ahead of `~/.claude/bin` or off `PATH` entirely) needs a strategy outside the shim, and a manager that writes a repository-level `core.hooksPath` itself (husky on every `npm install`) needs the dispatcher to chain to that directory instead; the adapter issues name the candidates.
+A manager whose install the shim cannot reach (one run from `node_modules/.bin` by an npm script, from `vendor/bin` by a composer plugin, or from a `build.rs`, all ahead of `~/.claude/bin` or off `PATH` entirely) needs a strategy outside the shim.
+Husky writes a repository-level `core.hooksPath` on every `npm install`, so its `session-start` strategy moves the exact supported value to a key the dispatcher chains through.
 
 ### Home
 
@@ -114,7 +116,7 @@ Detection decides what the setup configures *for a repository*; it never decides
 | Integration | Scope | Rule |
 |---|---|---|
 | Sandbox home (`env.<var>`) | per repository | `sandbox-lint` (`uses_hook_manager`) requires it only for a project that uses the manager; with no project to look at, every manager counts. A project without it is still safe: its sandboxed runs of the manager fail on the denied default home. The generator checks the framework's own settings the same way, from the root config files. |
-| Shim | per host, for the repositories the operator works in | `setup-isolated-setup-install` installs `~/.claude/bin/<tool>` only when such a repository uses the manager, and only for adapters with an install strategy other than `none` (managers requiring no install fix need no shim). |
+| Shim | per host, for the repositories the operator works in | `setup-isolated-setup-install` installs `~/.claude/bin/<tool>` only when such a repository uses the manager, and only for adapters with a shim install strategy (neither `none` nor `session-start`). |
 | Verify check 19d | per repository | **n/a** for a project that does not use prek. |
 | Default-home deny (`Edit(<default>/**)`) | per user | Always, for every registered manager: another repository's terminal commits run from that home. |
 | Host home (dispatcher) | per user | Always, outside the sandbox, for every registered manager: an unused variable is harmless, a missed detection would let a bypassed command inherit the sandbox home. |
@@ -151,7 +153,7 @@ The generated shell and PHP templates run the binary and configuration through r
 | `detect.config_files` | The config file names that say a repository uses it (bare names, no directories). |
 | `detect.nested` | Whether a tracked config below the root counts (rule 2 of [Detection](#detection)). |
 | `detect.hook_marker` | Text every hook the manager installs contains (rule 3). |
-| `install.subcommand` | The subcommand or flag the shim rewrites. |
+| `install.subcommand` | The subcommand or flag the shim rewrites; omitted for `none` and `session-start`. |
 | `install.aliases` | Other spellings of a flag-style subcommand (`overcommit`: `-i`), matched anywhere in argv. |
 | `install.strategy` | One of the install strategies above. |
 | `install.flag` | For `git-dir-flag`: the long option that takes the git directory. |
@@ -180,7 +182,7 @@ Its operations are carried out by the scripts generated from the registry:
 | Operation | Run by | Invocation | Behaviour |
 |---|---|---|---|
 | Install rewrite | [`hook-manager-shim.sh`](../agent-isolation/hook-manager-shim.sh), installed as `~/.claude/bin/<tool>` | `<tool> [args…]`, e.g. `prek install`, `lefthook install`, `overcommit --install` (also `-i`, or after other options) or `captainhook -n install` (also `inst`) | Applies the adapter's install strategy: `git-dir-flag` runs `prek install --git-dir <absolute common dir> [args…]`; `hooks-path-env` runs `overcommit --install` or `-i`, or `captainhook install` in any of its spellings, with `core.hooksPath` pointed at `<absolute common dir>/hooks`, appending to any existing `GIT_CONFIG_*` entries; `hide-global-config` runs the install with `GIT_CONFIG_GLOBAL=/dev/null` when the global config holds a `core.hooksPath`. Left unchanged when `args` already carry the target flag or ask for `-h` / `--help`, or outside a git work tree; a `hide-global-config` install carrying `--force` or `--reset-hooks-path` still gets the override, so neither reaches the shared directory through the shim. Every other subcommand passes through to the real binary, the next `<tool>` on `PATH` that is not the shim, or `<repository root>/vendor/bin/<tool>` for an adapter with `install.vendor_bin`. Exits 127 when the name it is installed under has no adapter or no real binary is found. |
-| Host home and run-time override | [`git-hook-dispatcher.sh`](../agent-isolation/git-hook-dispatcher.sh), from `~/.claude/git-hooks/` | Every hook git runs, before it chains to the repository's own hook | Outside the sandbox (no `SANDBOX_RUNTIME`), exports `<home.env>=~/.local/share/<home.host>` for every registered manager unless the operator's value lies outside `~/.cache`, and moves `XDG_CACHE_HOME` to `~/.local/share/prek-host/cache` by the same rule. Sandboxed hooks keep their values. Before chaining to a hook whose marker matches an adapter with `install.runtime_env`, exports the same `core.hooksPath` override the shim used, so the manager's own run-time check accepts the hook. |
+| Host home and run-time override | [`git-hook-dispatcher.sh`](../agent-isolation/git-hook-dispatcher.sh), from `~/.claude/git-hooks/` | Every hook git runs, before it chains to the repository's own hook | Outside the sandbox (no `SANDBOX_RUNTIME`), exports `<home.env>=~/.local/share/<home.host>` for every registered manager unless the operator's value lies outside `~/.cache`, and moves `XDG_CACHE_HOME` to `~/.local/share/prek-host/cache` by the same rule. Sandboxed hooks keep their values. It chains to `.husky/_/<hook>` when the exact saved husky key is active and that worktree has `.husky/_`; otherwise it uses `.git/hooks/<hook>`. Before chaining to a hook whose marker matches an adapter with `install.runtime_env`, exports the same `core.hooksPath` override the shim used, so the manager's own run-time check accepts the hook. |
 | Home check | [`sandbox-lint`](../sandbox-lint/) | `uv run --project tools/sandbox-lint sandbox-lint` | Fails a settings file whose `permissions.deny` lacks `Edit(<home.default>/**)` for any registered manager, and, for a project that uses a manager (see [Detection](#detection)), one whose `env.<home.env>` is missing or overlaps the default home. |
 | Registry sync | [`tools/dev/sync-hook-managers.py`](../dev/sync-hook-managers.py) | `tools/dev/sync-hook-managers.py [--check]`; the `sync-hook-managers` prek hook | Validates `registry.json`, rewrites the generated blocks of the scripts above plus the absolute-home table in [`sandbox-add-project-root.sh`](../agent-isolation/sandbox-add-project-root.sh), and checks the committed settings and the sandbox-lint baseline. Exits 1 when a block changed (re-stage and commit), or, with `--check`, when one would. |
 
@@ -206,6 +208,7 @@ What a repository or an operator configures is where each manager's environments
 | `cargo-husky` | Rust | `none`; detected by a hook mentioning `cargo-husky` | none (no external home) | shipping (in linked worktrees `build.rs` skips hook install: searches for a `.git` directory) |
 | `git-build-hook` | Java | `none`; detected by `pom.xml` (nested too) or a hook mentioning `git-build-hook` | none (no external home) | shipping (JGit `getGitDir()` targets `<worktree>/hooks` in linked worktrees; `configure` goal can set repo-local `core.hooksPath`) |
 | `git-code-format-maven-plugin` | Java | `none`; detected by `pom.xml` (nested too) or a hook mentioning `git-code-format-maven-plugin` | none (no external home) | shipping (JGit `getCommonDirectory()` targets common hooks dir, coexisting cleanly in linked worktrees) |
+| `husky` | JavaScript | `session-start`; session start detects the exact repository-level `core.hooksPath` value `.husky/_`; husky installs no hook in `.git/hooks/` | none (no external home) | shipping |
 | `lefthook` | Go | `hide-global-config`; detected by `lefthook.yml`, `lefthook.yaml`, `lefthook.json`, `lefthook.jsonc`, `lefthook.toml`, their `.lefthook` and `-local` variants, or a hook mentioning `call_lefthook` | none: remote configs live under `<git info>/lefthook-remotes`, inside `.git` | shipping |
 | `pre-commit` | Python | `hide-global-config`; detected by `.pre-commit-config.yaml` or `.pre-commit-config.yml`, or a hook mentioning `pre-commit.com` (the URL its generated hook carries; a `prek` hook mentions only `--hook-type=pre-commit`) | `PRE_COMMIT_HOME`: `~/.cache/pre-commit` → sandbox `~/.cache/pre-commit-sandbox`, host `~/.local/share/pre-commit-host`; the sandbox value is absolute (see *Home*) | shipping (verified: v4.7.0 through the shim writes `$(git rev-parse --git-common-dir)/hooks/pre-commit` and leaves the shared directory empty, including from a linked worktree; a bare install refuses) |
 | `prek` | Rust | `git-dir-flag` (`--git-dir`); detected by `prek.toml`, `.pre-commit-config.yaml` or `.pre-commit-config.yml` (nested too) or a hook mentioning `prek` | `PREK_HOME`: `~/.cache/prek` → sandbox `~/.cache/prek-sandbox`, host `~/.local/share/prek-host` | shipping |
@@ -213,6 +216,15 @@ What a repository or an operator configures is where each manager's environments
 | `simple-git-hooks` | JavaScript | `none`; detected by `package.json`, `.simple-git-hooks.{js,cjs,json}`, `simple-git-hooks.{js,cjs,json}` or a hook mentioning `simple-git-hooks` | none (no external home) | shipping |
 
 *Ecosystem notes:*
+- **husky:** The session start relocates only the exact husky v9 value `.husky/_`; custom directories such as `frontend/.husky/_` are reported without being changed.
+  An `npm install` during a session restores repository-level `core.hooksPath` and bypasses the dispatcher until the next session start in the main checkout; husky still runs, but without the dispatcher's host-only homes and post-checkout sync.
+  A session started in a linked worktree does not relocate that shared configuration.
+  Session start rewrites only the main checkout, while each linked worktree uses its own `.husky/_` when present and falls back to `.git/hooks` when absent.
+  After removing husky, run `git config --unset magpie.localHooksPath`; otherwise a leftover untracked `.husky/_` keeps taking precedence over `.git/hooks`.
+  After removing the dispatcher, husky stays off until the next `npm install` because git uses `.git/hooks` and nothing reads `magpie.localHooksPath`.
+  Restore husky with `git config core.hooksPath .husky/_` (or re-run the husky install) and `git config --unset magpie.localHooksPath`.
+  Husky sources `${XDG_CONFIG_HOME:-~/.config}/husky/init.sh`; the default `~/.config/husky` is denied and lies under no sandbox write grant, while a custom `XDG_CONFIG_HOME` or operator-widened grant is not checked.
+  `detect.config_files` is empty because `.husky/` is a directory and detection only gates homes and shims, which husky has neither of; session start keys on the exact config value instead.
 - **Behavior and verification under whole-user dispatcher:**
   - `simple-git-hooks` (v2.14.0, empirically verified):
     Installs to `$(git rev-parse --git-common-dir)/hooks/` directly, ignoring global `core.hooksPath`.
@@ -260,11 +272,20 @@ An install strategy is written from the manager's source. Where a run against th
   Both controls fail without the adapter, which is why it needs a strategy of its own. A bare `overcommit --install` (no shim) installs *into* the shared dir and moves the dispatcher's symlinks aside — `Hook '…/pre-commit' already exists and was not installed by Overcommit. Moving to '…/.claude/git-hooks/old-hooks'` — and a correct install under a dispatcher that does not export the run-time override dies in overcommit's own check with `No such file or directory @ rb_file_s_size - ~/.claude/git-hooks/overcommit-hook` (`installer.rb:59`, `compare_file`).
 - **`captainhook`, v5.29.2 on PHP 8.5.12, Composer 2.11.1 and git 2.54.0 in a `composer:2` container, whole-user dispatcher.** The global `core.hooksPath` named a shared dir with `git-hook-dispatcher.sh` symlinked under every hook name; the repository required `captainhook/captainhook` through Composer, so its binary was only at `vendor/bin/captainhook`. `~/.claude/bin/captainhook install` exited 0 through the shim: it found the binary with the `vendor/bin` fallback, installed `pre-commit` (525 bytes, carrying the CaptainHook marker) and the other hooks in the repository's own `.git/hooks/`, left every shared symlink and the global `core.hooksPath` unchanged, and created no `old-hooks/`. A commit behind the dispatcher ran the repository's own `captainhook.json`: its `pre-commit` `Exists` action failed on the missing file, printed `Error: 1 file(s) could not be found`, and the commit was rejected.
   The control fails without the adapter. A bare `vendor/bin/captainhook install` with the shim removed from `PATH` wrote through the shared dispatcher symlinks, so `git-hook-dispatcher.sh` became CaptainHook's last-installed hook instead of the dispatcher. The next commit did not run the repository's own hook and died inside the wrong CaptainHook subcommand.
+- **`husky`, v9.1.7 from the npm tarball on macOS 26 (arm64), git 2.54.0 (Apple), Node 26.7.0 and npm 11.19.0:** The run used a whole-user dispatcher with all fourteen dispatcher symlinks under a temporary `HOME`.
+  `husky init` wrote `core.hooksPath=.husky/_`, and session start moved it to `magpie.localHooksPath`.
+  A commit behind the dispatcher ran `.husky/pre-commit` with `PREK_HOME=~/.local/share/prek-host`.
+  A failing `pre-commit` and a failing `commit-msg` each aborted the commit.
+  `pre-push` received its arguments and stdin.
+  `HUSKY=0` skipped the hook.
+  After another `npm install`, the next session start removed the value again with a single saved entry.
+  A linked worktree ran nothing until its own `npm install` and then ran its own wrappers.
+  The control without the adapter ran the same commit through husky without the dispatcher or the host `PREK_HOME` before relocation, and the unchanged session start only reported the value.
 
 ## Adding an adapter
 
 1. Read the manager's source for the answers the registry needs — where its install writes and whether it honours, refuses or sets `core.hooksPath`; whether a `PATH` shim can reach the install; the home variable, its default, and whether it expands `~`; whether a hook run executes code from the home.
-2. Add the adapter to `registry.json`. If it needs an install strategy the shim does not implement, add the strategy to the shim and to `STRATEGIES` in the generator in the same change. A positional action a manager accepts after global options or in shortened form sets `install.match: prefix`; one Composer installs into `vendor/bin` sets `install.vendor_bin`.
+2. Add the adapter to `registry.json`. If it needs an install strategy the shim does not implement, add the strategy to the shim and to `STRATEGIES` in the generator in the same change. A no-shim strategy (`session-start`) goes in the session-start hook and the dispatcher instead, with its tests there. A positional action a manager accepts after global options or in shortened form sets `install.match: prefix`; one Composer installs into `vendor/bin` sets `install.vendor_bin`.
 3. Give the detection rules: the config file names, whether nested configs count, and a marker every hook it installs contains.
 4. Deny the default home in `.claude/settings.json` and `tools/sandbox-lint/expected.json`, and, if this repository uses the manager, give the sandbox home in their `env`.
 5. Run `tools/dev/sync-hook-managers.py`, then the agent-isolation, sandbox-lint and dev tests, and add shim and dispatcher tests for the new strategy.
@@ -273,5 +294,5 @@ An install strategy is written from the manager's source. Where a run against th
 
 ## Consumers
 
-- [`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/step-p-sandbox-allowlists.md) Step P.3b-whole-user installs the shim once per adapter the operator uses.
+- [`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/step-p-sandbox-allowlists.md) Step P.3b-whole-user installs shims for adapters that use them and dispatcher symlinks for repository hook names, including husky's.
 - [`setup-isolated-setup-verify`](../../plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md) check 19 and [`setup-isolated-setup-update`](../../plugins/magpie-setup/skills/isolated-setup-update/SKILL.md) check the homes through `sandbox-lint`.
