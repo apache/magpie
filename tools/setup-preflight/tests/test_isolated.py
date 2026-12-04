@@ -233,14 +233,91 @@ def test_a_snapshot_install_reads_the_fingerprint_from_the_snapshot(project: Pat
     assert isolated.current(project) == isolated.compute(project / ".apache-magpie")
 
 
-def test_without_framework_source_the_shipped_constant_is_used(project: Path) -> None:
-    assert isolated.current(project) == isolated.shipped()
+def whole_tree(root: Path, script: str = "echo one\n") -> Path:
+    """A full framework copy, as a harness install keeps one."""
+    framework_tree(root, script)
+    launcher = root / "plugins" / "magpie-setup" / "bin" / "magpie-python"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+    return root
+
+
+def test_without_framework_source_there_is_no_fingerprint(project: Path, isolated_home: Path) -> None:
+    assert isolated.current(project, isolated_home) is None
+
+
+@pytest.mark.parametrize("relative", isolated.INSTALLED_TREES)
+def test_a_harness_framework_copy_is_read_on_demand(
+    project: Path, isolated_home: Path, relative: Path
+) -> None:
+    tree = whole_tree(isolated_home / relative)
+    assert isolated.current(project, isolated_home) == isolated.compute(tree)
+
+
+def test_a_partial_copy_does_not_count(project: Path, isolated_home: Path) -> None:
+    # A plugin's own copy can carry tools/agent-isolation alone.
+    framework_tree(isolated_home / isolated.INSTALLED_TREES[0])
+    assert isolated.current(project, isolated_home) is None
+
+
+def test_a_copy_under_a_harness_plugin_location_is_found(project: Path, isolated_home: Path) -> None:
+    tree = whole_tree(isolated_home / ".gemini" / "config" / "plugins" / "magpie")
+    assert isolated.current(project, isolated_home) == isolated.compute(tree)
+
+
+def test_a_fixed_copy_comes_before_a_plugin_location(project: Path, isolated_home: Path) -> None:
+    fixed = whole_tree(isolated_home / isolated.INSTALLED_TREES[0], "echo marketplace\n")
+    whole_tree(isolated_home / ".gemini" / "config" / "plugins" / "magpie", "echo agy\n")
+    assert isolated.current(project, isolated_home) == isolated.compute(fixed)
+
+
+def test_the_environment_does_not_steer_the_lookup(
+    project: Path, isolated_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The record-* commands run without the pre-flight's variables, so both
+    # must find the same tree; a planted tree in the environment is ignored.
+    planted = whole_tree(tmp_path / "planted")
+    monkeypatch.setenv("MAGPIE_SKILL_DIR", str(planted))
+    assert isolated.current(project, isolated_home) is None
+
+
+def test_recording_an_update_silences_the_change_from_an_installed_copy(
+    project: Path, isolated_home: Path
+) -> None:
+    whole_tree(isolated_home / isolated.INSTALLED_TREES[0])
+    enable_sandbox(project)
+    [finding] = isolated_setup_findings(project, today=TODAY)
+    assert finding.code == "isolated-setup-changed"
+    assert finding.facts["current"] == isolated.current(project)
+
+    isolated.record(project, "update", today=TODAY)
+
+    assert isolated_setup_findings(project, today=TODAY) == []
+
+
+def test_an_unreadable_copy_gives_no_fingerprint(
+    project: Path, isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    whole_tree(isolated_home / isolated.INSTALLED_TREES[0])
+
+    def denied(base: Path) -> str:
+        raise PermissionError("sandbox")
+
+    monkeypatch.setattr(isolated, "compute", denied)
+    assert isolated.current(project, isolated_home) is None
+
+
+def test_the_checkout_comes_before_any_install(project: Path, isolated_home: Path) -> None:
+    whole_tree(isolated_home / isolated.INSTALLED_TREES[0], "echo marketplace\n")
+    framework_tree(project)
+    assert isolated.current(project, isolated_home) == isolated.compute(project)
 
 
 @pytest.mark.skipif(not (REPO_ROOT / "tools" / "agent-isolation").is_dir(), reason="needs the framework tree")
-def test_the_shipped_constant_matches_the_framework_tree() -> None:
-    """The prek hook keeps this in sync; a failure means it was bypassed."""
-    assert isolated.shipped() == isolated.compute(REPO_ROOT)
+def test_no_fingerprint_constant_is_committed() -> None:
+    """Generated constants made every two secure-setup pull requests conflict."""
+    package = REPO_ROOT / "plugins" / "magpie-setup" / "skills" / "setup" / "setup_preflight"
+    assert not (package / "isolated_fingerprint.py").exists()
 
 
 def test_nothing_configured_is_not_configured(project: Path) -> None:
