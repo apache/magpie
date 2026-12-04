@@ -16,7 +16,6 @@ argument-hint: "[skill-name]"
 capability: capability:platform
 surface_hash: sha256:648571f721f7d32d
 license: Apache-2.0
-measured_tokens: 4589
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

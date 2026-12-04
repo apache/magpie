@@ -21,7 +21,6 @@ argument-hint: "[install|config|adopt|unadopt|update|worktree-init|verify|reconc
 capability: capability:platform
 surface_hash: sha256:1c6f918a9dc3d71f
 license: Apache-2.0
-measured_tokens: 5139
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

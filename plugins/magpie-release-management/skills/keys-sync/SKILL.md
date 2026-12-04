@@ -20,7 +20,6 @@ argument-hint: "[--fingerprint <fp>] [--keys-url <url>] [--keyserver <host>]"
 capability: capability:resolve
 surface_hash: sha256:61e10c986bb0d3ec
 license: Apache-2.0
-measured_tokens: 5585
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

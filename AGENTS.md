@@ -183,15 +183,16 @@ Before writing, resolving or reviewing a placeholder such as `<PROJECT>`, `<trac
 
 ## Local setup
 
-**`prek install` MUST be run before any other work in this repository —
-including the first commit on a fresh clone.**
+**Make sure the `prek` hook is installed before any work in this repository.**
+Run `prek install` on a fresh clone.
+Linked worktrees share the repository's hooks in the common Git directory.
 [`prek`](https://github.com/j178/prek), a drop-in replacement for `pre-commit`, runs the hooks
 (TOCs, whitespace, line endings, secrets, and the `ruff` / `ty` / `pytest` gates; config in [`.pre-commit-config.yaml`](.pre-commit-config.yaml)).
 
 ```bash
 uv python install 3.14 # the hooks' launcher (magpie-python) never downloads one
 uv tool install prek   # or: pipx install prek
-prek install           # installs the git hook into .git/hooks/pre-commit
+prek install           # installs the pre-commit hook for this repository
 ```
 
 **Verify the hook before every commit** (agents and humans alike):
@@ -199,8 +200,12 @@ CI re-runs the same hooks and rejects any commit whose contents do not match the
 so a missing local hook silently becomes a CI failure.
 
 ```bash
-test -x .git/hooks/pre-commit || prek install
+test -x "$(git rev-parse --git-common-dir)/hooks/pre-commit" || prek install
 ```
+
+This checks the repository-local hook shared by linked worktrees and used by Magpie's global dispatcher.
+A different `core.hooksPath` can leave this hook installed but unused.
+If you use one, also verify that commits run this repository's `prek` checks.
 
 **Before opening or updating a PR, run every hook but the tests on every
 file, then the tests for what the branch changed**, as a hard pre-flight
