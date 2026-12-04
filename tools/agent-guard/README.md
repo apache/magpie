@@ -593,6 +593,7 @@ exec magpie-python "${MAGPIE_AGENT_GUARD:-/path/to/agent-guard.py}" --exec /usr/
 ```
 
 On Windows, `--exec` runs the command with `subprocess.run` instead.
+A program name whose last part ends in a dot or a space, or holds a `:` (a data stream), is refused, since Windows would open a different file than the one named.
 A bare name gets `.exe` when it has no extension and is looked up in the absolute `PATH` entries only, never in the working directory; pass a path to run a program from there.
 A `.bat` or `.cmd` target is refused when an argument contains a character `cmd.exe` acts on (`"`, `%`, `!`, `^`, `&`, `|`, `<`, `>`, `(`, `)` or a line break), because `cmd.exe` reads a batch file's arguments again by its own rules.
 

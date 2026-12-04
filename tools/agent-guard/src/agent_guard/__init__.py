@@ -4457,8 +4457,26 @@ def _windows_program(argv0: str, search_path: str) -> str | None:
     return None
 
 
+def _windows_name_is_plain(argv0: str) -> bool:
+    """Whether Windows opens the file ``argv0`` names, and no other.
+
+    Windows drops trailing dots and spaces from a file name and reads
+    ``name:stream`` as a data stream, so ``x.cmd.`` or ``x.cmd::$DATA`` would
+    run ``x.cmd`` past an extension check.  A drive prefix sits before the
+    last component and is not affected.
+    """
+    base = os.path.basename(argv0.replace("\\", "/"))
+    return bool(base) and base == base.rstrip(". \t") and ":" not in base
+
+
 def _run_on_windows(argv: list[str]) -> int:
     """Run an allowed command on Windows: resolved as above, no batch reparse."""
+    if not _windows_name_is_plain(argv[0]):
+        sys.stderr.write(
+            f"agent-guard --exec: refusing to run {argv[0]!r}: a program name ending in a dot or a space, "
+            "or holding ':' after the drive, is not run on Windows\n"
+        )
+        return 1
     program = _windows_program(argv[0], os.environ.get("PATH", ""))
     if program is None:
         sys.stderr.write(

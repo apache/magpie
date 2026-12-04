@@ -301,3 +301,17 @@ def test_windows_exec_reports_a_program_not_on_path(
     assert agent_guard.exec_main(["git", "status"]) == 1
     assert windows_exec == []
     assert "not found on PATH" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["npm.cmd.", "npm.cmd ", "npm.cmd. .", "npm.cmd::$DATA", "npm.cmd:x", ""])
+def test_windows_exec_refuses_a_name_windows_would_rewrite(
+    windows_exec, tmp_path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    _program(tmp_path / "bin", "npm.cmd")
+    assert agent_guard.exec_main([name, "run", "x&calc"]) == 1
+    assert windows_exec == []
+
+
+@pytest.mark.parametrize("name", ["gh", "gh.exe", "C:\\Tools\\gh.exe", "C:/Tools/gh", "./gh"])
+def test_windows_plain_names_pass(name: str) -> None:
+    assert agent_guard._windows_name_is_plain(name)
