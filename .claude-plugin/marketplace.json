@@ -46,7 +46,7 @@
       "name": "magpie-mentoring",
       "source": "./plugins/magpie-mentoring",
       "version": "0.9.0.dev202612031137",
-      "description": "Apache Magpie mentoring family (4 skills)."
+      "description": "Apache Magpie mentoring family (5 skills)."
     },
     {
       "name": "magpie-pairing",

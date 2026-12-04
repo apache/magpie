@@ -9,7 +9,7 @@ mode: Mentoring
 source: >
   MISSION.md § Technical scope (Mentoring) — "the highest-value
   project-side mode and the one off-the-shelf agent tooling skips".
-  docs/modes.md § Mentoring (experimental, 7 skills). Spec exists at
+  docs/modes.md § Mentoring (experimental, 8 skills). Spec exists at
   docs/mentoring/spec.md ahead of any skill code. MISSION.md names
   onboarding latency as one of the two loudest ecosystem complaints;
   authoring newcomer-ready good first issues targets it directly.
@@ -53,7 +53,8 @@ a project can offer a first-time contributor.
 - Skills ship across three plugins, each reachable through a
   `skills/<dir>` symlink: `plugins/magpie-mentoring/skills/`
   (`welcome` as `mentoring-welcome`, `good-first-issue-author`,
-  `good-first-issue-sweep`, `newcomer-issue-explainer`),
+  `good-first-issue-sweep`, `newcomer-issue-explainer`,
+  `newcomer-pr-discovery`),
   `plugins/magpie-contributor-growth/skills/`
   (`contributor-to-committer`, `onboarding-concierge`), and
   `plugins/magpie-pr-management/skills/thread-mentor/`
@@ -116,6 +117,15 @@ a project can offer a first-time contributor.
   scope-unclear issues. Nothing is posted without maintainer
   confirmation. Ships `mode: Mentoring` + `experimental`, with an eval
   suite under `tools/skill-evals/evals/newcomer-issue-explainer/`.
+- Skill: `newcomer-pr-discovery` — helps new contributors find merged or
+  open pull requests worth studying in a target project. Returns a
+  ranked, annotated list with each PR's learning value, relevant code
+  areas, links to the PR and supporting code, and explicit notes when
+  available evidence is limited. Distinguishes merged PRs from open
+  ones, keeps open PRs study-only (never a recommendation to contribute
+  to them), and makes no PR modifications or reviews. Ships `mode:
+  Mentoring` + `experimental`, with an eval suite under
+  `tools/skill-evals/evals/newcomer-pr-discovery/`.
 
 ## Behaviour & contract
 
@@ -159,30 +169,33 @@ test -f .agents/skills/magpie-contributor-to-committer/SKILL.md
 test -f .agents/skills/magpie-good-first-issue-sweep/SKILL.md
 test -f .agents/skills/magpie-onboarding-concierge/SKILL.md
 test -f .agents/skills/magpie-newcomer-issue-explainer/SKILL.md
+test -f .agents/skills/magpie-newcomer-pr-discovery/SKILL.md
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
 uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/good-first-issue-author/
 uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/mentoring-welcome/
 uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/good-first-issue-sweep/
 uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/onboarding-concierge/
 uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/newcomer-issue-explainer/
+uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/newcomer-pr-discovery/
 ```
 
 ## Known gaps
 
 - **The family now covers the newcomer journey end to end.**
-  All seven skills ship: `pr-management-thread-mentor`, `good-first-issue-author`,
+  All eight skills ship: `pr-management-thread-mentor`, `good-first-issue-author`,
   `mentoring-welcome` (first-contribution welcome / orientation),
   `onboarding-concierge` (how-to-contribute answers),
   `newcomer-issue-explainer` (beginner explanation of a filed issue),
+  `newcomer-pr-discovery` (ranked study-PR discovery for newcomers),
   `contributor-to-committer` (readiness path tracker), and
   `good-first-issue-sweep` (backlog curation / labelling). The on-ramp
   supply chain is complete from both the authoring side
   (`good-first-issue-author`) and the curation side (`good-first-issue-sweep`).
-- **Mode and plugin do not line up.** The seven `mode: Mentoring` skills
+- **Mode and plugin do not line up.** The eight `mode: Mentoring` skills
   ship in three plugins (`magpie-mentoring`, `magpie-contributor-growth`,
   `magpie-pr-management`); see
   [contributor-growth.md](contributor-growth.md) § Known gaps.
-- **`experimental` — no adopter pilot has run.** All seven shipped skills
+- **`experimental` — no adopter pilot has run.** All eight shipped skills
   may change shape as adopter pilots and contributor-sentiment evaluations
   land.
 - **`good-first-issue-author` and `good-first-issue-sweep` shipped
