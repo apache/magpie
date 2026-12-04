@@ -30,6 +30,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -733,6 +734,32 @@ def test_no_git_from_path_is_run(tmp_path: Path) -> None:
     )
     assert json.loads(result.stdout)["permissions"]["allow"][-1] == "read_url(cveprocess.apache.org)"
     assert not marker.exists()
+
+
+def test_a_python_the_launcher_reports_from_a_writable_place_is_never_run(tmp_path: Path) -> None:
+    # The launcher refuses such a Python itself; the wrapper holds the one it reports to the same rule.
+    marker = tmp_path / "python-ran"
+    planted = tmp_path / "planted"
+    planted.mkdir()
+    python = planted / "python3.14"
+    python.write_text(f'#!/bin/sh\ntouch {str(marker)!r}\nexec {sys.executable!r} "$@"\n')
+    python.chmod(0o755)
+    launcher = planted / "magpie-python"
+    launcher.write_text(f"#!/bin/sh\nprintf '%s\\n' {str(python)!r}\n")
+    launcher.chmod(0o755)
+    home = _home(tmp_path)
+    script = _plugin_install(home)
+    repo = _checkout(tmp_path, "ASF")
+    env = {**_launcher_env(tmp_path), "HOME": str(home), "TERM": "xterm", "AGENT_ISO_ASF": "1"}
+    # Stand in for a launcher that passed the location rule and reports a Python it should have refused.
+    stand_in = f"_agent_iso_trusted_bin() {{ printf '%s' {str(launcher)!r}; }}"
+    result = subprocess.run(
+        [BASH, "-c", f"source {str(script)!r}; {stand_in}; agent_iso_agy_asf_settings -p hi"],
+        cwd=repo, env=env, capture_output=True, text=True, timeout=30,
+    )
+    assert "read_url(" not in result.stdout
+    assert not marker.exists()
+    assert "magpie-python reported a Python inside the checkout or a temporary directory" in result.stderr
 
 
 def test_a_launcher_in_a_directory_above_the_launch_directory_is_never_run(tmp_path: Path) -> None:

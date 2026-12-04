@@ -98,8 +98,8 @@
 #     other harness's sandbox can reach: the check runs outside the sandbox,
 #     so it is only ever taken from there and run on the Python 3.14 that
 #     magpie-python finds on the PATH directories no sandbox can write, with a
-#     stripped environment and no site-packages,
-#     its answer counting only when it is exactly the reviewed host list below;
+#     stripped environment and no site-packages, its answer counting only when
+#     it is exactly the reviewed host list below;
 #   - the user approved this checkout (agent_iso_agy_asf_approved).
 # AGENT_ISO_ASF=0 turns it off. Anything unexpected means no grant.
 # The reviewed host list, as a function rather than a variable: a shell that
@@ -318,6 +318,20 @@ agent_iso_agy_asf_settings() {
     echo "agy-iso: magpie-python could not start Python 3.14 for the ASF network check (run magpie-python --version to see why); starting without ASF hosts." >&2
     return 0
   fi
+  # The launcher refuses a Python a sandbox can write; the one it reports is
+  # held to the same rule here too, and run by its resolved path.
+  local real_py
+  if [[ -n "${ZSH_VERSION-}" ]]; then
+    # shellcheck disable=SC2296
+    real_py="${py:A}"
+  else
+    real_py="$(command -p realpath -- "$py" 2>/dev/null)"
+  fi
+  if [[ "$real_py" != /* ]] || ! _agent_iso_trusted_path "$real_py" "$root"; then
+    echo "agy-iso: magpie-python reported a Python inside the checkout or a temporary directory; starting without ASF hosts." >&2
+    return 0
+  fi
+  py="$real_py"
   local selected
   if ! selected="$(command -p env -i PATH="$PATH" HOME="$HOME" PYTHONPATH="$checker" "$py" -P -S -m setup_preflight.organization_network --project-root "$root" 2>/dev/null)"; then
     echo "agy-iso: the ASF network check failed; starting without ASF hosts." >&2
