@@ -28,7 +28,6 @@ capability:
   - capability:resolve
 surface_hash: sha256:34592bfacb7cf955
 license: Apache-2.0
-measured_tokens: 6301
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

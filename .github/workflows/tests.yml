@@ -134,6 +134,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # The runner image ships git and Mercurial but neither Subversion nor
+      # Fossil, so the tests of `tools/vcs` and `tools/local-tracker` that
+      # drive a real `svn` / `svnadmin` or `fossil` binary skipped silently
+      # in CI. Install both, only for a batch that runs one of those members.
+      - name: Install Subversion and Fossil for the VCS backend tests
+        env:
+          MEMBER_PATHS: ${{ matrix.batch.paths }}
+        run: |
+          case " ${MEMBER_PATHS} " in
+            *" tools/vcs "*|*" tools/local-tracker "*)
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq --no-install-recommends subversion fossil
+              svn --version --quiet
+              fossil version
+              ;;
+            *) echo "No member of this batch needs Subversion or Fossil." ;;
+          esac
       # uv brings its own Python and reads each project's
       # `pyproject.toml` + the workspace `uv.lock`. Minimum uv
       # version is enforced by the root `pyproject.toml`'s

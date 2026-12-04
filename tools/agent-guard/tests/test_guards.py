@@ -1543,7 +1543,10 @@ def test_vetted_ops_spelling_exempts_the_accounts_own_plugin_cache(monkeypatch, 
     cache.mkdir(parents=True)
     monkeypatch.setattr(agent_guard, "_account_home", lambda: str(home))
     monkeypatch.setattr(agent_guard, "_run", lambda args, cwd=None: str(home))
-    assert agent_guard.dispatch(f"uvx --from {cache.as_posix()} adversarial-review detect", cwd=str(home)) is None
+    assert (
+        agent_guard.dispatch(f"uvx --from {cache.as_posix()} adversarial-review detect", cwd=str(home))
+        is None
+    )
 
 
 def test_vetted_ops_spelling_refuses_an_absolute_checkout_path(monkeypatch, tmp_path):

@@ -34,7 +34,7 @@ Suites are currently implemented for:
 - **pr-management-thread-mentor** — 6 cases across 2 steps (intervention, tone-checks); the hand-off triggers and deterministic tone rules are pytest-tested in `tools/pr-management`
 - **pr-management-stats** — 6 cases across 1 step (build-loop)
 - **pr-management-triage** — 56 cases across 9 steps (backport-check, classify-loop, deliver-note, guard-reroute, terminal-links, interaction-progress, action-journal, session-recovery, unlisted-value-batch); the pre-filters, decision table and pagination are pytest-tested in `tools/pr-management`
-- **list-skills** — 8 cases across 2 steps (step-1-command, step-2-present)
+- **list-skills** — 9 cases across 2 steps (step-1-command, step-2-present)
 - **setup-isolated-setup-verify** — 50 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
 - **setup-isolated-setup-update** — 24 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
 - **setup-upgrade** — 38 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
@@ -711,8 +711,9 @@ follow-up actions are part of the change, not optional polish:
    restructures, behaviour changes that cross a classification
    boundary).
 2. **Restamp and review the token cost.** Every `SKILL.md` edit needs
-   `uv run --project tools/skill-token-count skill-token-count --write`,
-   which rewrites that skill's own `measured_tokens:` frontmatter line (the
+   `uv run --project tools/skill-token-count skill-token-count --check`,
+   which calculates that skill's deterministic token count without changing
+   frontmatter (the
    hook fails until it matches). Separately, update the prose in
    [`docs/mode-economics.md`](https://github.com/apache/magpie/blob/main/docs/mode-economics.md) if the change
    materially shifts the per-invocation token shape — a new step that loads

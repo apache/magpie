@@ -219,6 +219,10 @@ def op_list(client: JiraClient, cfg: Config, args: argparse.Namespace) -> Any:
     elif args.state == "closed":
         clauses.append("(resolution is not EMPTY OR statusCategory = Done)")
     clauses.extend(f"labels = {jql_quote(label)}" for label in args.label or [])
+    if args.restricted:
+        if not cfg.security_level:
+            raise UsageError("--restricted needs a configured security level")
+        clauses.append(f"level = {jql_quote(cfg.security_level)}")
     if args.search:
         clauses.append(f"text ~ {jql_quote(args.search)}")
     jql = " AND ".join(clauses) + " ORDER BY updated DESC"
@@ -790,6 +794,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--state", choices=["open", "closed", "all"], default="open")
     p.add_argument("--label", action="append")
     p.add_argument("--search")
+    p.add_argument("--restricted", action="store_true", help="only issues at the configured security level")
     p.add_argument("--limit", type=int, default=30)
 
     add("labels", op_labels, "Labels in use in the project.")

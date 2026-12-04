@@ -20,7 +20,6 @@ argument-hint: "[enrol | update] [project-name]"
 capability: capability:authoring
 surface_hash: sha256:cefbd533dc1009f2
 license: Apache-2.0
-measured_tokens: 4881
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

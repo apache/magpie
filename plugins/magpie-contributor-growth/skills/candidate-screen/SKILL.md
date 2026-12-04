@@ -23,7 +23,6 @@ argument-hint: "[target:committer|pmc|both] [window:6m] [end:YYYY-MM-DD]"
 capability: capability:stats
 surface_hash: sha256:0d00099fe9910caa
 license: Apache-2.0
-measured_tokens: 5492
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

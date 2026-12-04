@@ -20,7 +20,6 @@ argument-hint: "[import] [last Nd|all] [skip threadId]"
 capability: capability:intake
 surface_hash: sha256:4c8e25e3e90f5b48
 license: Apache-2.0
-measured_tokens: 7506
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):

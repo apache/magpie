@@ -67,5 +67,5 @@ jobs:
           cache-suffix: "skill-token-count"
       - name: Prepare verified tokenizer vocabulary
         run: uv run --locked --project tools/skill-token-count skill-token-count --prepare-tokenizer
-      - name: Check measured_tokens stamps
+      - name: Calculate skill token counts
         run: uv run --locked --project tools/skill-token-count skill-token-count --check

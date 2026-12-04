@@ -15,15 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Reproducible full-file skill token measurements, stamped into each skill.
-
-Each ``SKILL.md`` carries its own count in a generated ``measured_tokens:``
-frontmatter line, the same way it carries ``surface_hash:``. A committed
-table of every skill in one document made any two skill PRs conflict on its
-shared header lines and on adjacent rows; a per-file stamp only conflicts when
-two PRs edit the same skill, which they would anyway. The table is rendered on
-demand (``--table``) and by the website build, never committed.
-"""
+"""Reproducible full-file skill token measurements."""
 
 import argparse
 import hashlib
@@ -119,34 +111,14 @@ def measure(source: str, encoder: tiktoken.Encoding) -> int:
     return len(encoder.encode_ordinary(split_stamp(source)[0]))
 
 
-def stamp(source: str, count: int) -> str:
-    """Place the stamp immediately after `license:`.
-
-    `surface_hash:` sits immediately *before* `license:`; anchoring on the other
-    side keeps the two stampers from reordering each other's line, so each tool
-    is idempotent whichever runs last.
-    """
-    stripped, _ = split_stamp(source)
-    match = FRONTMATTER_RE.match(stripped)
-    if not match:
-        raise ValueError("no YAML frontmatter to stamp")
-    lines = match.group(1).split("\n")
-    try:
-        index = next(i for i, line in enumerate(lines) if line.startswith("license:")) + 1
-    except StopIteration:
-        raise ValueError(f"no 'license:' line to anchor {FIELD} to") from None
-    lines.insert(index, f"{FIELD}: {count}")
-    return "---\n" + "\n".join(lines) + "\n---\n" + stripped[match.end() :]
-
-
-def measure_all(root: Path) -> list[tuple[Path, str, int, str | None]]:
-    """(path, normalized source, measured count, stamped value) per skill."""
+def measure_all(root: Path) -> list[tuple[Path, str, int]]:
+    """Return each skill path, source, and its deterministic token count."""
     encoder = offline_encoding()
     rows = []
     for path in skill_paths(root):
         # Normalize CRLF/CR exactly as text-mode reading does, across platforms.
         source = path.read_text(encoding="utf-8")
-        rows.append((path, source, measure(source, encoder), split_stamp(source)[1]))
+        rows.append((path, source, measure(source, encoder)))
     return rows
 
 
@@ -154,13 +126,13 @@ def table(root: Path) -> str:
     """The markdown table the website renders; never committed."""
     lines = [
         f"Tokenizer: **tiktoken {version('tiktoken')}, `{ENCODING}`**. Method: full UTF-8 file,",
-        f"including frontmatter and comments, excluding the `{FIELD}:` line itself;",
+        f"including frontmatter and comments; legacy `{FIELD}:` lines are ignored;",
         "line endings normalized to LF; special-token spellings counted as ordinary text.",
         "",
         "| Skill file | Measured tokens |",
         "|---|---:|",
     ]
-    for path, _, count, _ in measure_all(root):
+    for path, _, count in measure_all(root):
         name = path.relative_to(root).as_posix()
         label = name.removeprefix("skills/").removesuffix("/SKILL.md").replace("|", "&#124;")
         lines.append(f"| [{label}](../{quote(name, safe='/')}) | {count:,} |")
@@ -171,8 +143,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="Repository root (default: cwd)")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check", action="store_true", help="Fail on a missing or stale stamp (default)")
-    mode.add_argument("--write", action="store_true", help=f"Stamp `{FIELD}:` into every SKILL.md")
+    mode.add_argument(
+        "--check",
+        action="store_true",
+        help="Calculate all skill token counts without modifying files (default)",
+    )
     mode.add_argument("--table", action="store_true", help="Print the per-skill table to stdout")
     mode.add_argument(
         "--prepare-tokenizer", action="store_true", help="Download and verify the vocabulary cache"
@@ -186,24 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.table:
             print(table(args.root))
             return 0
-        stale = []
-        for path, source, count, stamped in measure_all(args.root):
-            if stamped == str(count):
-                continue
-            if args.write:
-                path.write_text(stamp(source, count), encoding="utf-8", newline="\n")
-                print(f"Stamped {FIELD}: {count} in {path.relative_to(args.root)}")
-            else:
-                stale.append(
-                    f"{path.relative_to(args.root)}: {FIELD} {stamped or 'missing'}, measured {count}"
-                )
-        if stale:
-            print("Skill token stamps are stale:", *stale, sep="\n  ", file=sys.stderr)
-            print(
-                "Run: uv run --project tools/skill-token-count skill-token-count --write",
-                file=sys.stderr,
-            )
-            return 1
+        measure_all(args.root)
         return 0
     except (OSError, ValueError) as exc:
         print(f"skill-token-count: {exc}", file=sys.stderr)

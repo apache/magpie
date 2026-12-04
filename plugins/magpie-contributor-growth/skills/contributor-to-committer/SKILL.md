@@ -24,7 +24,6 @@ argument-hint: "<github-handle> [target:committer|pmc] [window:Nm]"
 capability: capability:stats
 surface_hash: sha256:bdf92c88a304ddea
 license: Apache-2.0
-measured_tokens: 6078
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

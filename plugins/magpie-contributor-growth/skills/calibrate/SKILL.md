@@ -24,7 +24,6 @@ argument-hint: "[since:YYYY-MM-DD] [holdout:YYYY-MM-DD] [exclude-thread:<id>] [w
 capability: capability:stats
 surface_hash: sha256:9c623c35a58589e5
 license: Apache-2.0
-measured_tokens: 4757
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

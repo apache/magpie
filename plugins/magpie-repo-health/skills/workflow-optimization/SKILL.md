@@ -18,7 +18,6 @@ argument-hint: "--repo owner/name"
 capability: capability:triage
 surface_hash: sha256:bbfe83b236640f9e
 license: Apache-2.0
-measured_tokens: 3905
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
