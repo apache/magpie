@@ -51,11 +51,11 @@ so every wired harness enforces an identical rule set from one source of truth:
   `tool.execute.before` hook for the `bash` tool, which blocks a call by
   throwing (`agent-guard.py --opencode`). See [Wiring](#wiring).
 - **Pi** — Magpie's user-scope Pi extension, which sends every `bash` call to
-  `agent-guard.py --pi` (the OpenCode transport) and blocks it on a deny.
-  See [Pi](#pi).
+  `magpie-python -m agent_guard --pi` (the OpenCode transport) and blocks it
+  on a deny or when the launcher cannot run. See [Pi](#pi).
 - **Goose** — the Magpie Goose plugin's `PreToolUse` hook, which sends every
-  `shell` call to `agent-guard.py --goose` (the same transport) and blocks it
-  on a deny. See [Goose](#goose).
+  `shell` call to `magpie-python -m agent_guard --goose` (the same transport)
+  and blocks it on a deny or when the launcher cannot run. See [Goose](#goose).
 - **Kiro CLI** — a [`preToolUse`](https://kiro.dev/docs/cli/hooks) hook on the
   `execute_bash` matcher, which blocks a call when the hook exits `2`
   (`agent-guard.py --kiro`, reason on stderr). See [Wiring](#wiring).
@@ -69,8 +69,9 @@ so every wired harness enforces an identical rule set from one source of truth:
   Source/snapshot project hooks use `--grok`; marketplace plugin hooks are
   selected automatically from Grok's incoming hook payload shape.
   See [Grok](#grok).
-- **Junie CLI** — a `PreToolUse` hook (Early Access) on the `Bash` matcher,
+- **Junie CLI** — an Early Access `PreToolUse` hook on `Bash|Read|Write|Edit|apply_patch`,
   using `--junie` (exit `2` plus a `decision` JSON and a stderr reason).
+  Native checks cover only documented file paths; `Glob`, `Grep`, MCP, hooks and the IDE plugin are not covered.
   See [Junie CLI](#junie-cli).
 - **Any other runtime** — the `--check` and `--exec` CLI modes let any
   harness or shell wrapper enforce guard rules without a harness-specific hook
@@ -351,11 +352,9 @@ byte-for-byte identical across the two; nothing about a guard is harness-aware.
 
 Pi has no hook configuration of its own; extensions intercept tool calls.
 Magpie's Pi extension, [`tools/agent-isolation/pi/magpie.ts`](../agent-isolation/pi/magpie.ts),
-sends every `bash` command to `agent-guard.py --pi` before it runs and blocks
-the call on exit `2`, using the reason the engine prints on stdout. `--pi`
-shares the `{"command", "cwd"}` stdin transport with `--opencode`, so the
-decisions and reasons are identical; a missing engine or interpreter fails
-open, like every other adapter.
+sends every `bash` command to `PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --pi` before it runs and blocks the call on exit `2`, using the reason printed on stdout (else stderr).
+`--pi` shares the `{"command", "cwd"}` stdin transport with `--opencode`, so the decisions and reasons are identical.
+As in the shell adapters, a missing `magpie-python` blocks the call with the two install commands, and so does every launcher failure (no Python 3.14, an unsafe start directory), which the launcher reports with exit `2`, an interpreter the launcher cannot exec (exit `126` or `127`), a guard that runs longer than the shell adapters' 30 seconds, and a launcher or interpreter killed by a signal; an error inside the engine itself fails open.
 
 The extension is installed **once per user**, never per repository, by the
 framework's Pi package:
@@ -364,21 +363,17 @@ framework's Pi package:
 pi install git:github.com/apache/magpie
 ```
 
-It resolves the engine relative to its own file, so the installed package
-carries everything it runs. The same extension adds the permission rules and
-the OS sandbox for bash; see [the Pi harness](../../docs/adapters/harnesses/pi.md).
+It resolves the engine's source directory relative to its own file, so the installed package carries everything it runs except `magpie-python`, which is installed once to `~/.local/bin`.
+The same extension adds the permission rules and the OS sandbox for bash; see [the Pi harness](../../docs/adapters/harnesses/pi.md).
 
 ### Goose
 
 Goose runs hooks shipped in a plugin. The Magpie Goose plugin's
 [`hooks/hooks.json`](../../hooks/hooks.json) registers a `PreToolUse` hook,
 [`tools/agent-isolation/goose/hook.ts`](../agent-isolation/goose/hook.ts),
-which sends every `shell` command to `agent-guard.py --goose` before it runs
-and blocks the call on exit `2`, using the reason the engine prints on stdout.
-`--goose` shares the `{"command", "cwd"}` stdin transport with `--opencode`
-and `--pi`, so the decisions and reasons are identical; a missing engine fails
-open, like every other adapter, while a crash of the hook itself fails closed
-(`on_failure: block`).
+which sends every `shell` command to `magpie-python -m agent_guard --goose` the same way, through the helper it shares with the Pi extension ([`pi/guard.ts`](../agent-isolation/pi/guard.ts)).
+`--goose` shares the `{"command", "cwd"}` stdin transport with `--opencode` and `--pi`, so the decisions and reasons are identical.
+A missing launcher or a launcher failure blocks the call and an error inside the engine fails open, as for Pi, while a crash of the hook itself fails closed (`on_failure: block`).
 
 The plugin is installed **once per user**, never per repository:
 
@@ -543,13 +538,15 @@ See the [Grok adapter contract](../../docs/adapters/harnesses/grok.md).
 
 ### Junie CLI
 
-Junie's `PreToolUse` payload is Claude-shaped (`tool_name`, `tool_input.command`),
-so the no-argument dispatcher would route it to the Claude adapter,
+Junie's Early Access `PreToolUse` payload uses `tool_name` and `tool_input`;
+the no-argument dispatcher would route it to the Claude adapter,
 whose `hookSpecificOutput` deny Junie ignores and exit 0 would let the command run.
 Junie hooks must therefore invoke `--junie` explicitly.
-The adapter blocks with exit `2`, the one signal Junie honours regardless of output,
-and also prints a `decision` JSON and the reason on stderr.
-Other non-zero exits only warn in Junie, so the adapter never uses them.
+The adapter handles `Bash` plus documented `file_path` inputs for `Read`, `Write` and `Edit`,
+and parseable `apply_patch` paths; it denies malformed events and protected credential/config paths.
+It blocks with exit `2`, a top-level `decision` JSON, and a stderr reason.
+Configure `blockOnError` and `strictJsonOutput` to make hook failures block the matched call.
+Do not infer coverage for `Glob`, `Grep`, MCP, hooks themselves, or Junie's IDE plugin.
 See [the Junie adapter](../../docs/adapters/harnesses/junie.md).
 
 ### Harness-neutral path (any runtime)

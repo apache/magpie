@@ -21,7 +21,6 @@ argument-hint: "[repo:owner/name] [since:date] [clear-cache]"
 capability: capability:stats
 surface_hash: sha256:9e5dedfbf2f9f716
 license: Apache-2.0
-measured_tokens: 3321
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

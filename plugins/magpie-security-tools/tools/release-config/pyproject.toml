@@ -48,5 +48,15 @@ minversion = "8.0"
 addopts = "-ra -q"
 testpaths = ["tests"]
 
+[tool.magpie.checks]
+# Repository files consumed by this member's tests (paths are repo-relative).
+reads = [
+  "organizations/ASF/organization.md",
+  "organizations/independent/organization.md",
+  "plugins/magpie-setup/templates/pmc-roster.md",
+  "plugins/magpie-setup/templates/release-build.md",
+  "plugins/magpie-setup/templates/release-management-config.md",
+]
+
 [tool.uv]
 exclude-newer = "7 days"

@@ -19,7 +19,7 @@
 from collections import Counter
 from typing import Any
 
-from ..config import Config
+from ..config import Config, upstream_pr_url
 from ..model import PR
 from .classify import ACTION_DOCS, DESTRUCTIVE, GROUP_ORDER, ROW_DOCS, Decision
 
@@ -41,7 +41,7 @@ def _pr(pr: PR, cfg: Config) -> dict[str, Any]:
     return {
         "number": pr.number,
         "title": pr.title,
-        "url": pr.url,
+        "url": upstream_pr_url(cfg.upstream_repo, pr.number, pr.url),
         "author": pr.author,
         "association": pr.association,
         "draft": pr.is_draft,

@@ -446,7 +446,7 @@ repos:
         name: check-claude-mods (claude plugin validate --strict / test)
         language: node
         entry: tools/dev/check-claude-mods.sh
-        additional_dependencies: ["@anthropic-ai/claude-code@2.1.333"]
+        additional_dependencies: ["@anthropic-ai/claude-code@2.1.335"]
         files: ^(.*/hooks/.*|.*\.claude-plugin/plugin\.json|tools/dev/check-claude-mods\.sh)$
         pass_filenames: false
         stages: [manual]
@@ -556,7 +556,7 @@ repos:
   - repo: local
     hooks:
       - id: skill-token-count
-        name: Check measured_tokens stamps in SKILL.md frontmatter
+        name: Calculate skill token counts
         language: system
         entry: uv run --project tools/skill-token-count skill-token-count --check
         files: ^(skills/.*/SKILL\.md|plugins/magpie-[^/]+/skills/.*/SKILL\.md|tools/dev/preflight-block\.md|tools/skill-token-count/.*|uv\.lock|\.pre-commit-config\.yaml)$
@@ -776,14 +776,15 @@ repos:
         entry: tools/dev/run-workspace-check.sh pytest "pytest --color=yes -n auto"
         # Each member's tests run in parallel (`pytest-xdist`, from the
         # shared `magpie-dev` toolchain). Only the members the changed
-        # files touch run, with the members depending on them
-        # (`tools/dev/ci-pytest-batches.py`); the root `pyproject.toml`,
-        # `uv.lock` and the plugin manifests are left out so a
-        # dev-version bump runs nothing. CI's `tests` workflow still runs
-        # them all when either root file changes. Serial, so one
-        # invocation sees every file.
-        files: ^(tools|plugins|ai-tutors)/
-        exclude: (\.md$|/\.claude-plugin/)
+        # files touch run, with the members depending on them.
+        # Pass Markdown and inputs outside member directories through
+        # to `ci-pytest-batches.py`, which applies declared `reads` before
+        # its default exclusions. Leave root `pyproject.toml`, `uv.lock`,
+        # and the `ci.yml` / `tests.yml` workflows out so dev-version bumps
+        # and workflow edits do not run every member locally. CI still
+        # runs them all for these inputs. Serial, so one invocation sees
+        # every file.
+        exclude: ^(pyproject\.toml|uv\.lock|\.github/workflows/(ci|tests)\.yml)$
         require_serial: true
       # Skills' sibling scripts (plugins/*/skills/*/scripts) are not
       # workspace members; their stdlib unittest suites run here.

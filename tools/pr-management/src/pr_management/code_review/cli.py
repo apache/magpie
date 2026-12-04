@@ -241,7 +241,7 @@ def _queue(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         rows.append(
             {
                 "number": pr.number,
-                "url": pr.url,
+                "url": config.upstream_pr_url(cfg.upstream_repo, pr.number, pr.url),
                 "title": pr.title,
                 "author": pr.author,
                 "association": pr.association,
@@ -357,7 +357,7 @@ def _context(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         )
     headline = [
         f"PR #{pr.number} — {pr.title}",
-        f"  {pr.url}",
+        f"  {config.upstream_pr_url(cfg.upstream_repo, pr.number, pr.url)}",
         f"  Author: {pr.author} ({pr.association})",
         f"  Base:   {pr.base}  •  Head: {pr.head_sha[:8]}"
         + (f"  •  Stack: #{stack.get('number')} of {stack.get('size')}" if stack else ""),
@@ -391,7 +391,7 @@ def _context(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         "node_id": pr.node_id,
         "needs": needs,
         "headline": "\n".join(headline),
-        "files_tab": f"{pr.url}/files" if pr.url else None,
+        "files_tab": f"{config.upstream_pr_url(cfg.upstream_repo, pr.number, pr.url)}/files",
         "ci": {"state": pr.rollup_state, "real_ci": real, "outdated_query": pr.ci_outdated_query},
         "mergeable": pr.mergeable,
         "merge_state": pr.merge_state,

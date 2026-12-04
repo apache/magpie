@@ -15,7 +15,6 @@ when_to_use: >-
 capability: capability:authoring
 surface_hash: sha256:74d98bb87dcced60
 license: Apache-2.0
-measured_tokens: 4642
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

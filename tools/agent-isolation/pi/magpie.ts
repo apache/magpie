@@ -34,14 +34,14 @@
 // git:github.com/apache/magpie` loads it through the root package.json. It
 // reads no project configuration, so a repository cannot weaken it.
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { BashOperations, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createBashTool } from "@earendil-works/pi-coding-agent";
+import { runGuard } from "./guard.ts";
 import { type Baseline, candidates, Policy } from "./policy.ts";
 
-const ENGINE = fileURLToPath(new URL("../../agent-guard/src/agent_guard/__init__.py", import.meta.url));
 const BASELINE = fileURLToPath(new URL("../../sandbox-lint/expected.json", import.meta.url));
 const FILE_TOOLS: Record<string, "read" | "tree" | "write"> = {
 	read: "read",
@@ -52,13 +52,9 @@ const FILE_TOOLS: Record<string, "read" | "tree" | "write"> = {
 	edit: "write",
 };
 
-/** The guard's deny reason, or null. A missing engine fails open, like every guard adapter. */
+/** The guard's deny reason, or null (see guard.ts for what blocks and what fails open). */
 function guard(command: string, cwd: string): string | null {
-	const result = spawnSync("python3", [ENGINE, "--pi"], {
-		input: JSON.stringify({ command, cwd }),
-		encoding: "utf8",
-	});
-	return result.status === 2 ? result.stdout.trim() || "agent-guard denied this command" : null;
+	return runGuard("pi", command, cwd);
 }
 
 // Loaded at session start rather than imported, so a missing dependency

@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import ci, markers, model
-from ..config import Config
+from ..config import Config, upstream_pr_url
 from ..model import PR
 from ..triage import signals
 from . import globs
@@ -364,7 +364,7 @@ def _entry(item: Screened, repo: str, qcfg: QuickMergeConfig) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "number": pr.number,
         "title": pr.title,
-        "url": pr.url,
+        "url": upstream_pr_url(repo, pr.number),
         "author": pr.author,
         "head_sha": pr.head_sha,
         "size": f"+{pr.additions}/-{pr.deletions}",

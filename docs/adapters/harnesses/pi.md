@@ -39,8 +39,8 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 |---|---|
 | Skill discovery | Pi reads `.agents/skills/` from the working directory up to the repository root, the canonical `universal` row in `skills/setup/agents.md`. The Pi package adds the framework's `skills/`. Each skill is also a `/skill:<name>` command. |
 | Repository instructions | Pi loads `AGENTS.md` (and `CLAUDE.md`) natively, before project trust. |
-| Tool bridges | Skills invoke the existing `tools/*` CLI adapters through the `bash` tool, subject to the extension's rules and sandbox. |
-| Deterministic guard | The extension sends every bash command to `agent_guard/__init__.py --pi` before it runs; a deny blocks the call. See [agent-guard](../../../tools/agent-guard/README.md#pi). |
+| Tool bridges | Skills invoke the existing `tools/*` CLI adapters through the `bash` tool; authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
+| Deterministic guard | The extension sends every bash command to `magpie-python -m agent_guard --pi` before it runs; a deny blocks the call, and so does a missing launcher. See [agent-guard](../../../tools/agent-guard/README.md#pi). |
 | Permission rules | The extension derives them from the Claude Code baseline ([`expected.json`](../../../tools/sandbox-lint/expected.json)): denied commands are blocked, asked ones need confirmation, and native reads and writes of credential paths, `.env` files, agent settings and Pi's own configuration are refused. |
 | Filesystem and network | Bash runs in [`@anthropic-ai/sandbox-runtime`](https://github.com/anthropics/sandbox-runtime), the engine of Claude Code's sandbox, with the baseline's `denyRead` / `allowRead` / `allowWrite` and domain allowlist. |
 | Credential isolation | The sandbox strips the baseline's credential variables (`GH_TOKEN`, cloud keys, …) from bash; `agent-iso pi` launches Pi through the generic clean-environment wrapper. |
@@ -52,14 +52,17 @@ The repository's root [`package.json`](../../../package.json) makes the reposito
 
 ## Install
 
-Use Pi **1.4.0 or later** and Python 3.14 via `uv` (for the guard).
+Use Pi **1.4.0 or later**, Python 3.14 via `uv`, and the [`magpie-python`](../../../plugins/magpie-setup/bin/magpie-python) launcher in `~/.local/bin` (for the guard).
 On Linux the sandbox also needs `bubblewrap`, `socat` and `ripgrep`; use the framework's [sandbox primitive versions](../../../tools/agent-isolation/pinned-versions.toml).
 
 ```bash
 pi install git:github.com/apache/magpie
+uv python install 3.14
+install -m 0755 <Pi's clone of the framework>/plugins/magpie-setup/bin/magpie-python ~/.local/bin/magpie-python
 ```
 
-That one command is the whole install, for every repository: Pi clones the framework, installs the pinned sandbox dependency, and records the package in `~/.pi/agent/settings.json`.
+The first command installs the package for every repository: Pi clones the framework, installs the pinned sandbox dependency, and records the package in `~/.pi/agent/settings.json`.
+The other two install the guard's Python and launcher once per user ([installing `magpie-python`](../../../plugins/magpie-setup/skills/upgrade/launcher.md)); until they run, the extension blocks every bash call and prints them with the clone's path filled in.
 Pi runs `npm install --omit=dev --legacy-peer-deps` in its clone, which honours the committed [`package-lock.json`](../../../package-lock.json): every package in the sandbox runtime's tree is pinned to an exact version and integrity hash, and none has an install script.
 To refresh the lockfile, resolve with the same flags and the repository's 7-day cooldown, without installing or running anything:
 
@@ -75,7 +78,7 @@ For guided setup, ask Pi: `/skill:isolated-setup-install`.
 Then start every session through the clean-environment wrapper:
 
 ```bash
-source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
+source ~/.config/apache-magpie/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 agent-iso pi
 ```
 
@@ -87,6 +90,10 @@ Pi keeps provider credentials in `~/.pi/agent/auth.json` after `/login`; pass an
 ## Security model
 
 ### What asks and what denies
+
+Vetted operations are the default route for authenticated forge and tracker
+actions. A refusal is resolved by a reviewed catalogue or caller-policy
+change, never by bypassing the dispatcher with raw `gh`, `curl`, or `git push`.
 
 | Requested action | Result |
 |---|---|
@@ -174,6 +181,7 @@ Ask `/skill:isolated-setup-update` for a read-only drift report first.
 |---|---|
 | Bash refused: "the OS sandbox could not start" | On Linux install `bubblewrap`, `socat` and `ripgrep`; check that `pi update --extensions` installed the package's dependencies. |
 | Guard never denies | Check `magpie-python --version` and that `pi list` shows the framework package. |
+| Every bash call blocked: "the Magpie launcher (magpie-python) is not installed" | Run the two commands the message prints in your own terminal, then retry. |
 | A command fails only inside the sandbox | Network and most of the home directory are unavailable there. Report what it needs; do not widen the baseline without the operator's decision. |
 | A command keeps asking in a headless run | Asked commands need an interactive session. |
 

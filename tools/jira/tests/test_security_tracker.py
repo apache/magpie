@@ -161,6 +161,15 @@ def test_jql_quote_escapes() -> None:
     assert jql_quote('a "b" \\c') == '"a \\"b\\" \\\\c"'
 
 
+def test_list_restricted_jql(run: Run, fake: FakeJira) -> None:
+    fake.on("GET", "/rest/api/2/search", (200, {"issues": [], "total": 0}))
+    result = run("list", "--restricted")
+    assert result.code == 0
+    assert fake.calls[0].query["jql"] == (
+        'project = "FOOSEC" AND resolution is EMPTY AND statusCategory != Done AND level = "Security Team" ORDER BY updated DESC'
+    )
+
+
 def test_list_jql(run: Run, fake: FakeJira) -> None:
     fake.on(
         "GET",

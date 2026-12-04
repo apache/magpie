@@ -124,7 +124,7 @@ with the credential-isolation setup documented in
 [`docs/setup/secure-agent-setup.md`](../setup/secure-agent-setup.md) — a layered
 defence built around the agent's filesystem sandbox, tool-level
 permission rules, and a harness-neutral clean-env wrapper
-(`agent-iso.sh`, exposing `claude-iso`, `opencode-iso`, and
+(`agent-iso.sh`, exposing `claude-iso`, `opencode-iso`, `grok-iso`, `copilot`, and
 `agent-iso codex`) that strips credential-shaped variables from the
 agent's environment. The permission + sandbox posture is enforced per
 harness: Claude Code and OpenCode wire a pre-execution `agent-guard`

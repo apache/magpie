@@ -83,3 +83,32 @@ def test_every_workspace_static_check_fires_on_every_member():
 def test_markdown_only_changes_skip_the_static_checks():
     for hook in HOOKS:
         assert not re.match(files_pattern(hook), MARKDOWN_ONLY_PATH), hook
+
+
+def test_pytest_hook_passes_external_markdown_inputs_to_the_selector():
+    text = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    block = text.split("- id: workspace-pytest\n", 1)[1].split("- id:", 1)[0]
+    files = re.search(r"^        files: (.+)$", block, re.M)
+    exclude = re.search(r"^        exclude: (.+)$", block, re.M)
+
+    def included(path):
+        return (files is None or re.search(files.group(1), path)) and (
+            exclude is None or not re.search(exclude.group(1), path)
+        )
+
+    for path in (
+        "tools/gmail/operations.md",
+        "organizations/ASF/organization.md",
+        "docs/setup/secure-agent-setup.md",
+        "plugins/magpie-setup/templates/adversarial-review.md",
+        "tools/example/.claude-plugin/plugin.json",
+    ):
+        assert included(path), path
+    # CI covers global build inputs; local commits must not run every member.
+    for path in (
+        "pyproject.toml",
+        "uv.lock",
+        ".github/workflows/ci.yml",
+        ".github/workflows/tests.yml",
+    ):
+        assert not included(path), path

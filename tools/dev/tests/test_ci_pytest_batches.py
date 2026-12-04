@@ -55,6 +55,118 @@ def _workspace(tmp_path: Path, members: dict[str, str]) -> Path:
 PYTEST = "[tool.pytest.ini_options]\ntestpaths = ['tests']\n"
 
 
+def _reads(*paths: str) -> str:
+    return "[tool.magpie.checks]\nreads = " + json.dumps(paths) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("changed", "picked"),
+    [
+        ("tools/a/recipe.md", ["tools/a"]),
+        ("docs/shared.md", ["tools/a", "tools/b"]),
+        ("docs/data.json", ["tools/a"]),
+        ("docs/recipes/new.md", ["tools/a"]),
+        ("docs/recipes/nested/deleted.md", ["tools/a"]),
+        ("tools/a/.claude-plugin/plugin.json", ["tools/a"]),
+        ("tools/a/README.md", []),
+        ("docs/shared.md.bak", []),
+        ("docs/SHARED.md", []),
+        ("other/docs/shared.md", []),
+        ("docs/recipes/example.txt", []),
+    ],
+)
+def test_declared_reads_select_consumers_without_requiring_files_to_exist(tmp_path, changed, picked):
+    root = _workspace(
+        tmp_path,
+        {
+            "tools/a": PYTEST
+            + _reads(
+                "tools/a/recipe.md",
+                "docs/shared.md",
+                "docs/data.json",
+                "docs/recipes/**/*.md",
+                "tools/a/.claude-plugin/plugin.json",
+            ),
+            "tools/b": PYTEST + _reads("docs/shared.md"),
+            "tools/c": PYTEST,
+        },
+    )
+    assert cpb.select(root, [changed]) == picked
+
+
+def test_declared_reads_propagate_to_transitive_dependents(tmp_path):
+    root = _workspace(
+        tmp_path,
+        {
+            "tools/a": PYTEST + _reads("docs/input.md"),
+            "tools/b": 'dependencies = ["pkg-a"]\n' + PYTEST,
+            "tools/c": '[dependency-groups]\ntest = ["pkg-b"]\n' + PYTEST,
+        },
+    )
+    assert cpb.select(root, ["docs/input.md"]) == ["tools/a", "tools/b", "tools/c"]
+
+
+def test_declared_reads_respect_pytest_opt_out(tmp_path):
+    root = _workspace(
+        tmp_path,
+        {
+            "tools/a": _reads("docs/input.md"),
+            "tools/b": PYTEST + _reads("docs/input.md") + 'skip = ["pytest"]\n',
+        },
+    )
+    assert cpb.select(root, ["docs/input.md"]) == []
+
+
+@pytest.mark.parametrize(
+    "reads",
+    [
+        '"docs/input.md"',
+        "[1]",
+        '[""]',
+        '["/docs/input.md"]',
+        '["../input.md"]',
+        '["docs/../input.md"]',
+        '["C:/input.md"]',
+        "['docs\\input.md']",
+    ],
+)
+def test_invalid_reads_fail_instead_of_silently_missing_tests(tmp_path, reads):
+    root = _workspace(tmp_path, {"tools/a": PYTEST + f"[tool.magpie.checks]\nreads = {reads}\n"})
+    with pytest.raises(ValueError, match=r"tools/a/pyproject.toml: tool.magpie.checks.reads"):
+        cpb.select(root, ["docs/input.md"])
+
+
+def test_single_star_does_not_match_nested_inputs(tmp_path):
+    root = _workspace(tmp_path, {"tools/a": PYTEST + _reads("docs/*.md")})
+    assert cpb.select(root, ["docs/input.md"]) == ["tools/a"]
+    assert cpb.select(root, ["docs/nested/input.md"]) == []
+
+
+def test_declared_reads_use_the_same_selection_for_paths_and_matrix(tmp_path, monkeypatch, capsys):
+    root = _workspace(tmp_path, {"tools/a": PYTEST + _reads("docs/input.md"), "tools/b": PYTEST})
+    for flags in (["--paths"], []):
+        monkeypatch.setattr("sys.stdin", io.StringIO("docs\\input.md\n"))
+        assert cpb.main(["--root", str(root), "--changed-file", "-", *flags]) == 0
+        output = capsys.readouterr().out
+        if flags:
+            assert output == "tools/a\n"
+        else:
+            assert json.loads(output) == [{"key": "a", "name": "a", "paths": "tools/a", "packages": "pkg-a"}]
+
+
+@pytest.mark.parametrize(
+    ("changed", "consumer"),
+    [
+        ("tools/gmail/operations.md", "tools/gmail/oauth-draft"),
+        ("tools/dev/blocks/pre-pr-adversarial-review.md", "tools/adversarial-review"),
+        ("organizations/ASF/organization.md", "tools/cve-tool"),
+        ("tools/agent-isolation/agents/magpie-gatherer.md", "tools/agent-isolation"),
+    ],
+)
+def test_real_markdown_inputs_select_their_consumers(changed, consumer):
+    assert consumer in cpb.select(REPO_ROOT, [changed])
+
+
 def test_only_members_with_pytest_and_no_opt_out_are_picked(tmp_path):
     root = _workspace(
         tmp_path,
@@ -77,6 +189,8 @@ def test_only_members_with_pytest_and_no_opt_out_are_picked(tmp_path):
         (["tools/a/pyproject.toml"], ["tools/a"]),
         (["tools/a/.claude-plugin/plugin.json"], []),
         (["uv.lock"], ["tools/a", "tools/b"]),
+        ([".github/workflows/ci.yml"], ["tools/a", "tools/b"]),
+        ([".github/workflows/tests.yml"], ["tools/a", "tools/b"]),
         (["tools/dev/ci-pytest-batches.py"], ["tools/a", "tools/b"]),
         ([], []),
     ],

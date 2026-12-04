@@ -24,7 +24,6 @@ argument-hint: "[issue-or-pr-number]"
 capability: capability:review
 surface_hash: sha256:bdf8343d503d01ef
 license: Apache-2.0
-measured_tokens: 3498
 ---
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->

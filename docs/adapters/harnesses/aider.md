@@ -50,8 +50,8 @@ Aider provides an open-source execution stack with:
 |---|---|
 | Skill discovery | Aider ingests canonical `.agents/skills/magpie-*/SKILL.md` workflows on demand via `/read-only` or `--read` (Progressive Disclosure). |
 | Repository instructions | Aider ingests repository instructions from `.aider.conf.yml` or `CONVENTIONS.md` (referencing `AGENTS.md` and adopter instructions from `<project-config>/`). |
-| Tool execution | Aider executes Magpie's language-agnostic `tools/*` CLI bridges via in-session `/run <cmd>` or subshell execution with operator confirmation. |
-| Model Context Protocol (MCP) | Aider does not include a Model Context Protocol (MCP) client; deterministic operations execute through local CLI scripts under `tools/`. |
+| Tool execution | Aider executes Magpie's `tools/*` CLI bridges via in-session `/run <cmd>` or subshell execution; authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
+| Model Context Protocol (MCP) | Aider does not include a Model Context Protocol (MCP) client; vetted operations execute through local CLI entry points under `tools/`. |
 | Human-in-the-loop (HITL) | Prescribed `--no-auto-commits` and `--no-dirty-commits` enforces strict proposal-then-confirm discipline before mutating git state. |
 | Credential & environment isolation | `agent-iso aider` launches the agent through the clean-environment wrapper (Layer 0 isolation, stripping ambient tokens while passing `SSH_AUTH_SOCK`). |
 
@@ -66,7 +66,7 @@ Start an interactive session within the adopted repository:
 
 ```bash
 # Launch Aider with filtered environment variables and disabled auto-commits
-source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
+source ~/.config/apache-magpie/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 agent-iso aider --model <model> --no-auto-commits --no-dirty-commits
 ```
 
@@ -138,10 +138,10 @@ To prevent Aider from reading private adopter tokens, test fixtures, or local ov
 
 ## Tool bridges and subshell execution
 
-Magpie skills execute deterministic operations via language-agnostic scripts under `tools/` (e.g. `tools/cve-tool-vulnogram/`, `tools/github/`, `tools/privacy-llm/`).
+Magpie skills use `vetted-op-read`, `vetted-op`, and `vetted-op-git` for their corresponding read, mutation, and publication effects.
 
 When a skill requires running a tool command:
-- The operator or model proposes the subshell command (e.g. `gh issue view <issue-number> --repo <tracker>`).
+- The operator or model proposes the matching vetted operation, following the [common contract](vetted-operations.md).
 - In an interactive session, execute the command directly via `/run <cmd>` or `!<cmd>`.
 - Actions execute in the local project environment following standard subshell semantics.
 
@@ -199,7 +199,7 @@ aider --model ollama_chat/<model> \
 To run Aider under Magpie's standard credential isolation policy:
 
 ```bash
-source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
+source ~/.config/apache-magpie/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 agent-iso aider --model <model> --no-auto-commits
 ```
 

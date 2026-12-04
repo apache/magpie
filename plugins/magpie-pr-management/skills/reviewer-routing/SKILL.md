@@ -22,7 +22,6 @@ argument-hint: "[pr:<N> | issue:<N>] [--repo owner/name]"
 capability: capability:triage
 surface_hash: sha256:159e840396b7a667
 license: Apache-2.0
-measured_tokens: 4142
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

@@ -45,7 +45,7 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 |---|---|
 | Skill discovery | Antigravity reads workspace skills from `.agents/skills/<name>/SKILL.md`, the canonical `universal` row in `skills/setup/agents.md`. A plugin install adds the framework's skills from the plugin's `skills/` directory. Each skill is also a slash command. |
 | Repository instructions | Antigravity loads `AGENTS.md` directly, walking up from the edited file to the workspace root. No harness-specific context file is needed. |
-| Tool bridges | Skills invoke the existing `tools/*` CLI adapters through `run_command`, subject to the permission rules and sandbox below. |
+| Tool bridges | Skills invoke the existing `tools/*` CLI adapters through `run_command`; authenticated forge, tracker, workflow, and publication actions follow the [vetted-operations contract](vetted-operations.md). |
 | Deterministic guard | A user-scope `PreToolUse` hook on `run_command` in `~/.gemini/config/hooks.json` runs `agent_guard/__init__.py --antigravity`. See [agent-guard](../../../tools/agent-guard/README.md#antigravity). |
 | Spec-loop | The `antigravity` profile runs `agy -p` headless; see [Spec-loop runner](#spec-loop-runner). |
 | Credential isolation | `agent-iso agy` launches the CLI through the generic clean-environment wrapper. Antigravity keeps its session token in the OS keyring, so no credential variable is passed through. |
@@ -65,6 +65,11 @@ Both methods expose the same skill sources.
 2. Type `/` to list the slash commands, or open `/plugin` and check that `magpie` is installed and enabled.
 3. Ask Antigravity to use Magpie's list-skills skill.
 4. Approve the skill's catalogue script if it has to run outside the sandbox.
+
+When a workflow needs a forge or tracker action, use `vetted-op-read`,
+`vetted-op`, or `vetted-op-git` according to its effect. A refusal is a
+catalogue or caller-policy gap to fix through review, not a reason to run raw
+`gh`, `curl`, or `git push`.
 
 ## Install
 
@@ -107,7 +112,7 @@ It writes only the user's `~/.gemini/` files; it never asks for, or writes, any 
 5. **Validate and launch.** Lint the merged files, then start a new session through the wrapper and complete [Verify](#verify).
 
 ```bash
-source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
+source ~/.config/apache-magpie/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 uv run --project "<framework>/tools/sandbox-lint" sandbox-lint \
   --antigravity ~/.gemini/antigravity-cli/settings.json \
   --antigravity-hooks ~/.gemini/config/hooks.json
@@ -186,7 +191,8 @@ It does so only when the launch is inside a git checkout whose resolved `project
 The check runs outside the sandbox, so it is taken only from the Magpie plugin that Antigravity installed, `~/.gemini/config/plugins/magpie/`, which the shipped profile's `write_file(~/.gemini/config)` deny protects and no other harness's sandbox can reach, whichever wrapper copy you source; the selector must sit at exactly that path, with no symlink in it or anywhere under its `setup_preflight/` package.
 Without that plugin, no ASF host is granted.
 The checkout root is the nearest directory above the launch directory holding a `.git`, found without running `git`, so no `git` on `PATH`, no `GIT_*` variable and no `core.worktree` setting is involved.
-For the check, `python3` is taken from `PATH` only when its real path is outside the checkout, the launch directory and every directory above it (home, its parents and system install locations such as `/usr` and `/opt/homebrew` aside), temporary directories and `~/.cache`, so an active virtualenv's interpreter is never run outside the sandbox; sourcing the wrapper runs no Python at all.
+The check needs Python 3.14, so it runs on the interpreter that `magpie-python`, the launcher the guard runs through, finds, rather than on the `python3` on `PATH`, which is often older (macOS ships 3.9); without the launcher, or with no Python 3.14 for it to find, no ASF host is granted.
+The launcher is taken from `PATH` only when its real path is outside the checkout, the launch directory and every directory above it (home, its parents and system install locations such as `/usr` and `/opt/homebrew` aside), temporary directories and `~/.cache`, it is given only the `PATH` directories outside those places, since uv runs each Python it meets on `PATH` while looking for one, and it refuses a Python in any of those places itself, so an active virtualenv's interpreter is never run outside the sandbox; sourcing the wrapper runs no Python at all.
 The check never runs code from the checkout being opened or from a cache an agent can write, and runs with a stripped environment and without site-packages, so an active virtualenv's startup code does not run either.
 Its answer counts only when it is exactly the reviewed host list; with no plugin, an error, or any other answer, the session starts without the hosts.
 A launch that does not start a session (`agy plugin …`, `agy mcp …`, `--version`, `--help`) is left alone.

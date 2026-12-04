@@ -20,16 +20,22 @@ Do not require or write Claude configuration.
 After completing the Antigravity branch, stop before the Claude-specific procedure below.
 
 When the selected runtime is Pi, follow
-[docs/adapters/harnesses/pi.md](../../../../docs/adapters/harnesses/pi.md#install): propose the one per-user package install, which brings the skills, the guard, the permission rules and the bash sandbox together; then guide the wrapper launch and verification.
+[docs/adapters/harnesses/pi.md](../../../../docs/adapters/harnesses/pi.md#install): propose the one per-user package install, which brings the skills, the guard, the permission rules and the bash sandbox together, and the per-user install of Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)), without which the guard blocks every bash call; then guide the wrapper launch and verification.
 The setup is per user: never install the package with `-l` and write nothing into the repository.
 Do not require or write Claude configuration.
 After completing the Pi branch, stop before the Claude-specific procedure below.
 
 When the selected runtime is Goose, follow
-[docs/adapters/harnesses/goose.md](../../../../docs/adapters/harnesses/goose.md#install): propose the per-user plugin install, which brings the skills and the guard hook, and the `npm ci` of the locked sandbox runtime into the plugin; then guide the `agent-iso goose` launch, which runs Goose in the sandbox in approve mode, and verification.
+[docs/adapters/harnesses/goose.md](../../../../docs/adapters/harnesses/goose.md#install): propose the per-user plugin install, which brings the skills and the guard hook, the `npm ci` of the locked sandbox runtime into the plugin, and the per-user install of Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)), without which the hook blocks every shell call; then guide the `agent-iso goose` launch, which runs Goose in the sandbox in approve mode, and verification.
 The setup is per user: install nothing into a project's `.agents/plugins/` and write nothing into the repository.
 Do not require or write Claude configuration.
 After completing the Goose branch, stop before the Claude-specific procedure below.
+
+When the selected runtime is Junie CLI, follow [docs/adapters/harnesses/junie.md](../../../../docs/adapters/harnesses/junie.md#installation), including its action-guard and isolation sections.
+Inspect the existing user-scope Junie files and propose exact hook and sandbox-policy merges for the operator to apply; never overwrite them or write user configuration without explicit approval.
+Stage a reviewed, versioned guard-module copy under `~/.local/share/apache-magpie/junie/agent-guard/`, set the sandbox `denyWrite` entry for its parent, and point the hook at that copy rather than a writable checkout.
+Verify the trusted `~/.local/bin/magpie-python` launcher and clean-environment wrapper; do not claim coverage for MCP servers or the standalone IDE plugin.
+After completing the Junie CLI branch, stop before the Claude-specific procedure below.
 
 When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](../../../../docs/adapters/harnesses/copilot.md#install): register the guard hook, detect and declare mail sources from the MCP servers already present, and ask nothing beyond the single apply confirmation (PRINCIPLES.md §1, *Avoiding prompt fatigue*). Do not require or write Claude configuration.
 After completing the Copilot branch, stop before the Claude-specific procedure below.

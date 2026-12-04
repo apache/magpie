@@ -19,7 +19,7 @@ Discovery is **installation-aware**: what a person can invoke depends on how
 Magpie was installed, so the script looks in every place an install can put a
 skill, rather than assuming its own location is the whole story.
 
-Three sources, unioned:
+Four sources, unioned:
 
 1. **Agent-target directories in the repository** — ``.agents/skills/`` (the
    canonical home) and the per-agent relays beside it. This is what a pinned
@@ -31,6 +31,10 @@ Three sources, unioned:
    installed plugin, its sibling plugins under the same marketplace cache. A
    marketplace install puts nothing in the repository, so a repository-only
    walk would report an empty or partial index.
+4. **An Antigravity plugin install** — when this script is running from the
+   copy of the repository that Antigravity installs at
+   ``~/.gemini/config/plugins/<plugin>/``, that copy's top-level ``skills/``.
+   Like a marketplace install it puts nothing in the repository.
 
 Two things this deliberately does *not* do, both of which were bugs:
 
@@ -175,14 +179,34 @@ def marketplace_context(script: Path) -> tuple[Path | None, str | None]:
     return None, None
 
 
+def antigravity_plugin_dir(script: Path) -> Path | None:
+    """Locate the Antigravity plugin install this script runs from.
+
+    Antigravity installs a plugin as a full copy of its repository at
+    ``~/.gemini/config/plugins/<plugin>/`` and reads the skills from the copy's
+    top-level ``skills/``. Returns that copy, or ``None`` when the script is not
+    running from one.
+    """
+    for ancestor in script.resolve().parents:
+        if ancestor.parent.parts[-3:] == (".gemini", "config", "plugins"):
+            return ancestor
+    return None
+
+
 def _rows_from_dir(
-    skills_dir: Path, source: str, *, plugin: str | None = None, prefix: str = ""
+    skills_dir: Path,
+    source: str,
+    *,
+    plugin: str | None = None,
+    prefix: str = "",
+    by_name: bool = False,
 ) -> list[dict[str, str]]:
     """Collect one row per ``<skills_dir>/*/SKILL.md``.
 
     ``prefix`` is prepended to the directory name for a tree that is not itself
     installed — the framework's flat ``skills/`` source, which a repository
-    install exposes as ``magpie-<directory>``.
+    install exposes as ``magpie-<directory>``. ``by_name`` names each skill after
+    its frontmatter ``name:`` instead of its directory.
     """
     rows: list[dict[str, str]] = []
     if not skills_dir.is_dir():
@@ -199,7 +223,11 @@ def _rows_from_dir(
         # directory it is installed under (`/magpie-list-skills`).
         # Both come from the directory: the frontmatter `name:` is the plugin
         # alias, which is not what a repository install is typed as.
-        invocation = f"/{plugin}:{dir_name}" if plugin else f"/{prefix}{dir_name}"
+        # An Antigravity plugin install is the exception: its `skills/` holds
+        # the flat directory names, and Antigravity names each skill after
+        # its alias, so `skills/pr-management-stats` is `/magpie:stats`.
+        skill = (meta.get("name") or dir_name) if by_name else dir_name
+        invocation = f"/{plugin}:{skill}" if plugin else f"/{prefix}{skill}"
         rows.append(
             {
                 "invocation": invocation,
@@ -212,7 +240,7 @@ def _rows_from_dir(
 
 
 def collect_rows(root: Path, script: Path) -> list[dict[str, str]]:
-    """Union the three discovery sources, de-duplicated by invocation.
+    """Union the four discovery sources, de-duplicated by invocation.
 
     Relays point at the canonical ``.agents/skills`` entry, so the same skill is
     reached through several directories; they collapse to one row because they
@@ -247,6 +275,17 @@ def collect_rows(root: Path, script: Path) -> list[dict[str, str]]:
                     plugin=plugin_dir.name,
                 )
             )
+
+    antigravity = antigravity_plugin_dir(script)
+    if antigravity is not None:
+        rows.extend(
+            _rows_from_dir(
+                antigravity / FRAMEWORK_SKILLS_DIR,
+                f"Antigravity plugin ({antigravity.name})",
+                plugin=antigravity.name,
+                by_name=True,
+            )
+        )
 
     seen: set[str] = set()
     unique: list[dict[str, str]] = []
@@ -314,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
             f"no skills found for {root}\n"
             "Looked in: "
             + ", ".join(AGENT_SKILL_DIRS)
-            + f", {FRAMEWORK_SKILLS_DIR}/, and any marketplace plugin cache this script runs from.\n"
+            + f", {FRAMEWORK_SKILLS_DIR}/, and any marketplace plugin cache or Antigravity plugin this script runs from.\n"
             "If Magpie is installed, run it from inside the repository that adopted it.",
             file=sys.stderr,
         )

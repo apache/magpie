@@ -265,15 +265,12 @@ trustworthy as it grows.
     unless the convention is `co-authored-by` (or `MAGPIE_ALLOW_COAUTHOR=1` / `MAGPIE_GUARD_OFF=1`),
     with the agent-guard `commit-trailer` message, and fails open on its own errors.
 - `tools/skill-token-count/` measures full local skill files with pinned
-  `tiktoken` / `cl100k_base` and stamps each count into that skill's own
-  frontmatter as a generated `measured_tokens:` line (#1394).
-  `--write` restamps the skills whose count changed, `--check` (the default,
-  run by prek and a dedicated path-filtered CI workflow) fails on a missing
-  or stale stamp, and `--table` prints the per-skill table to stdout.
-  The table in `docs/mode-economics.md` is no longer committed: the website
-  build renders it from the stamps.
-  `skill-and-tool-validator` rejects a `measured_tokens:` value that is not
-  a positive integer; whether the value is current is this tool's check.
+  `tiktoken` / `cl100k_base` deterministically on demand (#1394).
+  `--check` (the default, run by prek and a dedicated path-filtered CI
+  workflow) calculates every count without modifying files, and `--table`
+  prints the per-skill table to stdout. The table in `docs/mode-economics.md`
+  is no longer committed: the website build calculates it dynamically.
+  `skill-and-tool-validator` rejects the obsolete `measured_tokens:` field.
 - `tools/dev/generate-labeler-config.py` generates `.github/labeler.yml`
   from the `**Capability:**` line of every `tools/<name>/README.md`
   (`contract:*` / `substrate:*`), the `family:` / `capability:` frontmatter
@@ -298,8 +295,11 @@ trustworthy as it grows.
 - **Installation-aware discovery.** `list-skills` resolves the repository
   under inspection (git toplevel, or `--root`) and unions the agent-target
   directories an install writes into, the framework's own `skills/` when the
-  repository is the framework checkout, and the sibling plugins in the
-  marketplace cache when it is running from a plugin install. It must never
+  repository is the framework checkout, the sibling plugins in the
+  marketplace cache when it is running from a plugin install, and the copy's
+  own `skills/` when it is running from an Antigravity plugin install, each
+  named `/<plugin>:<name>` after its frontmatter `name:`, as Antigravity
+  offers it. It must never
   derive the skill set from its own location: under a per-family plugin
   install that is one family, not the install.
 - **Declared family, never inferred.** Grouping uses each skill's `family:`
@@ -523,7 +523,8 @@ trustworthy as it grows.
   `[tool.pytest.ini_options]` section and no `[tool.magpie.checks]` opt-out,
   the rule `run-workspace-check.sh` uses): on a pull request only members with
   a changed file other than Markdown or a `.claude-plugin/` manifest
-  (directly or through a symlinked source) plus every member depending on
+  (directly or through a symlinked source), or a test input declared in
+  `[tool.magpie.checks] reads`, plus every member depending on
   one, unless a shared build input (root `pyproject.toml`, `uv.lock`, the two
   selection scripts, `tests.yml`) changed; on any other event, every member
   (#1717).
@@ -534,11 +535,17 @@ trustworthy as it grows.
   path separators normalised (#1767); `--paths` feeds the local
   `workspace-pytest` hook, which runs the same members a pull request would,
   in parallel (`pytest -n auto`), except that its file filter leaves out the
-  root `pyproject.toml` and `uv.lock`, so a dev-version bump runs nothing
-  locally (#1764).
+  root `pyproject.toml`, `uv.lock`, `.github/workflows/ci.yml` and
+  `.github/workflows/tests.yml`, so dev-version bumps and edits to these
+  workflows do not run every member locally; CI still does (#1764).
+  `reads` lists repository-relative POSIX paths or glob patterns, matched
+  case-sensitively against changed names before the Markdown/manifest exclusions.
+  It covers inputs outside the member and deleted files without reading the
+  filesystem; `**` matches recursively.
+  The local hook passes those paths through to the same selector (#2420).
   The `ruff`, `ruff-format` and `ty` workspace hooks match Python and
   `pyproject.toml` anywhere under `tools/`, `plugins/` and `ai-tutors/`,
-  the scope `workspace-pytest` uses, so a pull request changing Python in a
+  so a pull request changing Python in a
   plugin or a member-root script no longer skips them;
   `tools/dev/tests/test_workspace_hook_filters.py` runs every member path from
   `git ls-files` through each hook's pattern (#2207).
@@ -640,17 +647,14 @@ trustworthy as it grows.
   Repository policy read from a trusted revision may enter through a case-level `trusted-context.md`, which the runner appends only to the system prompt.
 
 - **Token measurement provenance.** Counts cover the full UTF-8 file with
-  LF-normalized line endings, frontmatter and comments included, excluding the
-  `measured_tokens:` line itself so writing the stamp never changes the count.
-  The stamp sits immediately after `license:` and `surface_hash:` immediately
-  before it, so neither stamper reorders the other's line.
-  A per-skill stamp conflicts only when two PRs edit the same skill; the
-  earlier committed table, with its manifest hash and measurement date, made
-  almost any two skill PRs conflict and was retired (#1394).
+  LF-normalized line endings, frontmatter and comments included. They are
+  calculated on demand with the pinned tokenizer, so independent skill PRs do
+  not conflict on generated metadata. Legacy `measured_tokens:` lines are
+  ignored during migration and rejected by the validator.
   Vocabulary preparation is explicit and checksum-verified; missing or
   corrupt caches block measurement before a network request.
-  A `tiktoken` bump that changes tokenization fails `--check` on every skill
-  until the skills are restamped in the same PR.
+  A `tiktoken` bump that changes tokenization changes the generated table and
+  should be reviewed in the same PR.
   These file counts are distinct from estimated session costs and runtime
   percentiles.
 - **Runtime evidence is scoped.** An opt-in replay benchmark captures actual
@@ -674,7 +678,8 @@ trustworthy as it grows.
 
 1. `skill-and-tool-validate` enforces required frontmatter + link integrity.
 2. `list-skills` generates its index from live frontmatter, covering every
-   install method (snapshot, framework checkout, marketplace plugin) and
+   install method (snapshot, framework checkout, marketplace plugin,
+   Antigravity plugin) and
    grouping by declared `family:`.
 3. Each meta tool ships with its own tests.
 4. Frontmatter values for `mode`, `status`, `capability`,
@@ -703,8 +708,8 @@ trustworthy as it grows.
     without ever re-asking a verdict the grader gave.
 11. The validator fails a skill whose `name:` does not match the
     directory holding its `SKILL.md`.
-12. Every `SKILL.md` carries a current `measured_tokens:` stamp;
-    `skill-token-count --check` fails on a missing or stale one.
+12. Every `SKILL.md` has its token count calculated deterministically on demand
+    by `skill-token-count --check`.
 13. `check-claude-mods` fails a plugin whose hooks module does not pass
     `claude plugin validate --strict` or whose `claude plugin test` run
     fails or finds no tests, and CI runs it whole-repo on every pull

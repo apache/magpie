@@ -120,7 +120,7 @@ def setup(tmp_path: Path, isolated_home: Path, tmp_path_factory: pytest.TempPath
         script.chmod(0o755)
     write(
         home / ".bashrc",
-        "export PATH=$PATH\nsource ~/.claude/scripts/agent-iso.sh\nalias claude='claude-iso'\n",
+        "export PATH=$PATH\nsource ~/.config/apache-magpie/agent-iso.sh\nalias claude='claude-iso'\n",
     )
     write(home / isolated_verify.UV_CONFIG, f'cache-dir = "{home}/.local/share/uv-host/cache"\n')
     managed = tmp_path_factory.mktemp("managed")
@@ -318,7 +318,7 @@ def test_check_3_follows_a_symlink_into_a_sync_repo(setup) -> None:
 def test_check_4_reports_the_source_line_and_the_alias(setup) -> None:
     result = finding(verifier(setup), "4")
     assert result["status"] == "pass"
-    assert "~/.bashrc: source ~/.claude/scripts/agent-iso.sh" in result["evidence"]
+    assert "~/.bashrc: source ~/.config/apache-magpie/agent-iso.sh" in result["evidence"]
     assert any("alias claude='claude-iso' set" in line for line in result["evidence"])
 
 
@@ -401,8 +401,8 @@ def test_check_5_finds_the_checkout_the_shell_rc_sources_from(setup, tmp_path: P
 def test_check_5_a_copy_under_the_home_is_not_a_checkout(setup) -> None:
     root, home, _ = setup
     (root / isolated_verify.PINNED).unlink()
-    write(home / ".claude" / "agent-isolation" / "pinned-versions.toml", PIN)
-    write(home / ".bashrc", "source ~/.claude/agent-isolation/agent-iso.sh\n")
+    write(home / ".config" / "apache-magpie" / "pinned-versions.toml", PIN)
+    write(home / ".bashrc", "source ~/.config/apache-magpie/agent-iso.sh\n")
     assert verifier(setup).run()["facts"]["framework_checkout"] is None
 
 

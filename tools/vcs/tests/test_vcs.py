@@ -625,19 +625,40 @@ def test_cli_cat(git_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
 def test_fossil_parser_status(monkeypatch: pytest.MonkeyPatch) -> None:
     def mock_run(args: list[str], cwd: str | None = None, **kwargs: object) -> str:
         if "changes" in args:
-            return "EDITED     file1.txt\nADDED      file2.txt\nDELETED    file3.txt\n"
+            return (
+                "EDITED     file1.txt\n"
+                "ADDED      file2.txt\n"
+                "DELETED    file3.txt\n"
+                "MISSING    file4.txt\n"
+                "CONFLICT   file5.txt\n"
+                "RENAMED    old name.txt  ->  new name.txt\n"
+                "ADDED_BY_MERGE merged.txt\n"
+                "ADDED_BY_INTEGRATE integrated.txt\n"
+                "UPDATED_BY_MERGE updated.txt\n"
+                "UPDATED_BY_INTEGRATE updated integrated.txt\n"
+                "EXECUTABLE script.sh\n"
+            )
         if "extras" in args:
             return "untracked1.txt\nuntracked2.txt\n"
         return ""
 
     monkeypatch.setattr("magpie_vcs._run", mock_run)
     backend = FossilBackend(Path("/tmp/repo"))
-    status_out = backend.status()
-    assert "M file1.txt" in status_out
-    assert "A file2.txt" in status_out
-    assert "D file3.txt" in status_out
-    assert "? untracked1.txt" in status_out
-    assert "? untracked2.txt" in status_out
+    assert backend.status().splitlines() == [
+        "M file1.txt",
+        "A file2.txt",
+        "D file3.txt",
+        "D file4.txt",
+        "U file5.txt",
+        "R old name.txt  ->  new name.txt",
+        "A merged.txt",
+        "A integrated.txt",
+        "M updated.txt",
+        "M updated integrated.txt",
+        "M script.sh",
+        "? untracked1.txt",
+        "? untracked2.txt",
+    ]
 
 
 def test_fossil_parser_status_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -730,3 +751,35 @@ def test_fossil_log_rejects_unsupported_filters(tmp_path: Path) -> None:
         backend.log(since="2 weeks ago")
     with pytest.raises(VCSError, match="takes a single path"):
         backend.log(paths=["a.c", "b.c"])
+
+
+@fossil_required
+def test_fossil_status_missing(fossil_checkout: Path) -> None:
+    (fossil_checkout / "alpha.txt").unlink()
+    assert FossilBackend(fossil_checkout).status().splitlines() == ["D alpha.txt"]
+
+
+@fossil_required
+def test_fossil_status_renamed(fossil_checkout: Path) -> None:
+    subprocess.run(
+        ["fossil", "mv", "--hard", "alpha.txt", "renamed file.txt"],
+        cwd=fossil_checkout,
+        check=True,
+        capture_output=True,
+    )
+    assert FossilBackend(fossil_checkout).status().splitlines() == ["R alpha.txt  ->  renamed file.txt"]
+
+
+@fossil_required
+def test_fossil_status_conflict(fossil_checkout: Path) -> None:
+    def fossil(*args: str) -> None:
+        subprocess.run(["fossil", *args], cwd=fossil_checkout, check=True, capture_output=True)
+
+    (fossil_checkout / "alpha.txt").write_text("branch change\n")
+    fossil("commit", "--branch", "other", "-m", "branch edit")
+    fossil("update", "trunk")
+    (fossil_checkout / "alpha.txt").write_text("trunk change\n")
+    fossil("commit", "-m", "trunk edit")
+    fossil("merge", "other")
+    # Merge contributor hashes are not changed paths.
+    assert FossilBackend(fossil_checkout).status().splitlines() == ["U alpha.txt"]

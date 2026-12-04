@@ -54,7 +54,7 @@ machine and the other on shared cloud infrastructure.
 - `~/.copilot/mcp-config.json` - MCP servers for the CLI; the Coding
   Agent configures its own in repository Copilot settings.
 - `tools/agent-isolation/agent-iso.sh` - the clean-environment launcher,
-  sourced from its user-scope copy `~/.claude/agent-isolation/agent-iso.sh`,
+  sourced from its user-scope copy `~/.config/apache-magpie/agent-iso.sh`,
   never from a framework checkout or cache (#2387).
 - `.github/hooks/magpie.json` - the `preToolUse` guard hook, which starts
   the engine as `PYTHONPATH=tools/agent-guard/src magpie-python -m
@@ -101,6 +101,9 @@ machine and the other on shared cloud infrastructure.
   `git push`. Branch protection and keeping the permissive flags off are
   what actually hold. Stripping local environment variables also does
   nothing to the cloud inference boundary above.
+- **The sourced launcher is the default command.** Sourcing
+  `agent-iso.sh` defines `copilot-iso` and aliases `copilot` to it, so
+  interactive sessions use the clean launcher without a second command.
 - **Copilot CLI as a reviewer.** The adversarial-review tool runs
   `copilot -p` with the brief directory added and the `shell` and `write`
   tools denied, pinned by `tools/adversarial-review/tests/test_backends.py`,
@@ -139,6 +142,8 @@ machine and the other on shared cloud infrastructure.
    `<project-config>/privacy-llm.md`.
 6. The Layer 0 isolation caveat is stated in the adapter guide rather
    than left for the operator to infer.
+7. Sourcing the launcher makes `copilot` run through the clean environment
+   wrapper, while the explicit `agent-iso copilot` form remains available.
 
 ## Validation
 
