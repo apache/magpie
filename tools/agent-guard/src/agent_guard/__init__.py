@@ -4431,6 +4431,53 @@ def check_main(argv: list[str]) -> int:
     return ALLOW_EXIT
 
 
+#: Characters ``cmd.exe`` acts on when it reads a batch file's command line,
+#: which it does by its own rules rather than the ones ``shlex.join`` quoted for.
+_BATCH_SPECIAL = frozenset('"%!^&|<>()\r\n')
+_BATCH_SUFFIXES = (".bat", ".cmd")
+
+
+def _windows_program(argv0: str, search_path: str) -> str | None:
+    """The file ``--exec`` runs for ``argv0`` on Windows, or ``None``.
+
+    As ``CreateProcess`` would, a name without an extension gets ``.exe``. An
+    explicit path is taken as given; a bare name is looked up in the absolute
+    entries of ``search_path`` only, never in the working directory, so a file
+    in the opened project cannot stand in for the program that was checked.
+    """
+    name = argv0 if os.path.splitext(argv0)[1] else argv0 + ".exe"
+    if os.path.dirname(argv0):
+        found = os.path.abspath(name)
+        return found if os.path.isfile(found) else None
+    for directory in search_path.split(os.pathsep):
+        if directory and os.path.isabs(directory):
+            candidate = os.path.join(directory, name)
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def _run_on_windows(argv: list[str]) -> int:
+    """Run an allowed command on Windows: resolved as above, no batch reparse."""
+    program = _windows_program(argv[0], os.environ.get("PATH", ""))
+    if program is None:
+        sys.stderr.write(
+            f"agent-guard --exec: {argv[0]}: not found on PATH (the working directory is not searched; "
+            "pass a path to run a program from it)\n"
+        )
+        return 1
+    if program.lower().endswith(_BATCH_SUFFIXES) and any(
+        _BATCH_SPECIAL.intersection(arg) for arg in argv[1:]
+    ):
+        sys.stderr.write(
+            f"agent-guard --exec: refusing to run batch file {program}: cmd.exe would read its arguments "
+            'again, and one contains a character it acts on (" % ! ^ & | < > ( ) or a line break)\n'
+        )
+        return 1
+    # `executable` picks the file; the command line keeps the name the guard saw.
+    return subprocess.run(argv, executable=program, check=False).returncode
+
+
 def exec_main(argv: list[str]) -> int:
     """Harness-neutral check-then-exec entry point (``--exec``).
 
@@ -4440,7 +4487,10 @@ def exec_main(argv: list[str]) -> int:
     ``DENY_EXIT`` (deny). On allow the process image is replaced via
     :func:`os.execvp` (or executed via :func:`subprocess.run` on Windows, so
     arguments with spaces are quoted properly), so the command's own exit code
-    and output are indistinguishable from a direct invocation.
+    and output are indistinguishable from a direct invocation. On Windows a
+    bare name is resolved through ``PATH`` alone, never the working directory,
+    and a ``.bat`` / ``.cmd`` target is refused when an argument carries a
+    character ``cmd.exe`` would act on (see :func:`_run_on_windows`).
 
     Any harness or shell integration that can substitute this as the executor
     for ``git`` and ``gh`` commands enforces guard rules without a
@@ -4501,7 +4551,7 @@ def exec_main(argv: list[str]) -> int:
     # and control falls through to the explicit return below.
     try:
         if os.name == "nt":
-            return subprocess.run(argv, check=False).returncode
+            return _run_on_windows(argv)
         os.execvp(argv[0], argv)
     except OSError as exc:
         sys.stderr.write(f"agent-guard --exec: {exc}\n")

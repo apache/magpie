@@ -592,6 +592,10 @@ alias gh='magpie-python /path/to/agent-guard.py --exec gh'
 exec magpie-python "${MAGPIE_AGENT_GUARD:-/path/to/agent-guard.py}" --exec /usr/bin/git "$@"
 ```
 
+On Windows, `--exec` runs the command with `subprocess.run` instead.
+A bare name gets `.exe` when it has no extension and is looked up in the absolute `PATH` entries only, never in the working directory; pass a path to run a program from there.
+A `.bat` or `.cmd` target is refused when an argument contains a character `cmd.exe` acts on (`"`, `%`, `!`, `^`, `&`, `|`, `<`, `>`, `(`, `)` or a line break), because `cmd.exe` reads a batch file's arguments again by its own rules.
+
 Both modes use the same `dispatch()` core as the Claude Code and OpenCode
 adapters, so the guard decisions are identical regardless of which path you use.
 Both are **fail-open**: a guard glitch never hard-blocks the user (and `--exec`
