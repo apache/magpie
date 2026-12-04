@@ -502,6 +502,7 @@ def test_adapter_verdict(
     (worktree / ".git").mkdir()
 
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(worktree))
     monkeypatch.setenv(agent_guard._EXEC_DEPTH_VAR, "0")
