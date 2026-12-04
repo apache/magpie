@@ -34,7 +34,9 @@ this turn.
 
 `choices` reports how the guide's three choices are offered at the end of this
 turn: `with_question` as one more question in a structured question the
-requested work itself ends on, `text_line` as one line of text,
+requested work itself ends on, `text_line` as one line of text (offering all
+three, or only Dismiss and Don't show again when it sits next to the work's
+own question),
 `structured_tool` through a separate call to the harness's structured-question
 tool, or `null` when they are not offered this turn.
 

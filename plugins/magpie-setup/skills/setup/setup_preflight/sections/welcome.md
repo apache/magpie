@@ -17,10 +17,15 @@ and `facts.reason` says why (`first-run`, `again`, or `upgraded` after a dismiss
    unless the user has already picked one:
    **Continue** (show again next time) · **Dismiss** (hide until the next Magpie upgrade) · **Don't show again**.
    Ask them in that turn only, even when the requested work runs over more turns; never carry them to a later turn.
-   - If the turn ends on a structured question from the requested work, add the choices to that same call as one more question.
-   - If the turn ends waiting for a typed answer to the requested work (a confirmation, a draft to approve),
-     offer them in one line of text after that question, never through a separate structured-question call,
-     so the work's own question stays the one the user answers.
+   - If the turn ends on a structured question from the requested work and that call has room for one more question,
+     add the choices to it as one more question.
+   - If the turn ends on the work's own question with no room for the choices in it —
+     a typed answer it waits for (a confirmation, a draft to approve),
+     or a structured question already holding as many questions as the tool takes (four for `AskUserQuestion`) —
+     put one line of text just before that question, never a separate structured-question call,
+     so the work's question stays the last thing the user answers.
+     Start the line with *Welcome guide:* and offer only **Dismiss** and **Don't show again** in it,
+     since no answer already means Continue and a bare *continue* could read as an answer to the work.
    - Otherwise, when the harness has a structured-question tool that lets the user pick from options
      (for example `AskUserQuestion`), ask with it, single-select, one option per choice, **Continue** first;
      without one, offer them in one line of text.

@@ -1098,12 +1098,15 @@ committed version with drift detection.
     by hand: `seen` shows again up to three recorded showings, `dismiss`
     until the framework version changes, `never` until
     `welcome enable` (the `setup-welcome-guide` skill). The guide never
-    blocks the requested work: `seen` is recorded at once, and the three
-    choices are offered at the end of the turn that showed the guide,
-    unless already picked: folded into that turn's own structured
-    question, as one line of text after a pending typed question, else
-    through the harness's structured-question tool where it has one, else
-    in one line of text. It is skipped where there is no personal layer,
+    blocks the requested work: `seen` is recorded at once, and the
+    choices are offered once, at the end of the turn that showed the
+    guide, unless the user already picked one. When that turn ends on a
+    structured question with room for one more, they are added to it.
+    When it ends on a typed question, or on a structured question that is
+    already full, a labelled line offering Dismiss and Don't show again
+    goes just before that question. Otherwise they go through the
+    harness's structured-question tool where it has one, else in one line
+    of text. It is skipped where there is no personal layer,
     and a layer holding only that record does not count as configured.
     Checker verification during `config` and `update` uses `--no-welcome`;
     unreadable optional guides do not suppress actual setup findings, and
