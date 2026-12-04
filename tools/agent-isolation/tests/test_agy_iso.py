@@ -30,6 +30,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,13 @@ BASH = shutil.which("bash") or "/bin/bash"
 GIT = shutil.which("git") or "git"
 REPO = Path(__file__).resolve().parents[3]
 CHECKER = REPO / "plugins" / "magpie-setup" / "skills" / "setup"
+#: The in-repo launcher, standing in for the installed `~/.local/bin/magpie-python`.
+LAUNCHER = REPO / "plugins" / "magpie-setup" / "bin" / "magpie-python"
+# uv's Python directory, resolved before a test moves HOME, so the launcher
+# still finds the installed Python 3.14.
+UV_PYTHON_DIR = subprocess.run(
+    ["uv", "python", "dir", "--no-config"], capture_output=True, text=True, check=False
+).stdout.strip()
 
 ASF_HOSTS = [
     "lists.apache.org",
@@ -55,11 +63,32 @@ USER_PERMISSIONS = {
 }
 
 
-def _fake_agy(bindir: Path) -> None:
+def _fake_agy(bindir: Path, launcher: bool = True) -> None:
     bindir.mkdir(parents=True, exist_ok=True)
     fake = bindir / "agy"
     fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "ARG:$a"; done\n')
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+    if launcher:
+        _launcher(bindir)
+    elif (bindir / "magpie-python").is_symlink():
+        (bindir / "magpie-python").unlink()
+
+
+def _launcher(bindir: Path) -> Path:
+    """Put magpie-python in `bindir`, as an installed machine has it in ~/.local/bin."""
+    bindir.mkdir(parents=True, exist_ok=True)
+    launcher = bindir / "magpie-python"
+    if not launcher.is_symlink():
+        launcher.symlink_to(LAUNCHER)
+    return bindir
+
+
+def _launcher_env(tmp_path: Path) -> dict[str, str]:
+    """PATH and uv settings for a test that sources the wrapper itself."""
+    return {
+        "PATH": f"{_launcher(tmp_path / 'bin')}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        "UV_PYTHON_INSTALL_DIR": UV_PYTHON_DIR,
+    }
 
 
 def _checkout(tmp_path: Path, organization: str | None, name: str = "repo") -> Path:
@@ -119,6 +148,7 @@ def _run(
     extra_env: dict[str, str] | None = None,
     record: str | None = "approve",
     script: Path | None = None,
+    launcher: bool = True,
 ) -> subprocess.CompletedProcess:
     """Launch `agent-iso agy`; `record` is the answer already given for this checkout, if any.
 
@@ -126,7 +156,7 @@ def _run(
     stages its plugin, the only place it takes the ASF check from.
     """
     bindir = tmp_path / "bin"
-    _fake_agy(bindir)
+    _fake_agy(bindir, launcher=launcher)
     if script is None:
         script = _plugin_install(home)
     if record is not None:
@@ -141,6 +171,7 @@ def _run(
         "TERM": "xterm",
         "LANG": "en_US.UTF-8",
         "TMPDIR": str(tmp_path),
+        "UV_PYTHON_INSTALL_DIR": UV_PYTHON_DIR,
     }
     if extra_env:
         env.update(extra_env)
@@ -513,7 +544,7 @@ def test_a_shell_that_replays_only_the_functions_still_grants(tmp_path: Path) ->
     home = _home(tmp_path)
     script = _plugin_install(home)
     repo = _checkout(tmp_path, "ASF")
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "TERM": "xterm", "AGENT_ISO_ASF": "1"}
+    env = {**_launcher_env(tmp_path), "HOME": str(home), "TERM": "xterm", "AGENT_ISO_ASF": "1"}
     dump = subprocess.run(
         [BASH, "-c", f"source {str(script)!r} >/dev/null; declare -f"],
         env=env, capture_output=True, text=True, timeout=30, check=True,
@@ -530,7 +561,7 @@ def test_zsh_grants_too(tmp_path: Path) -> None:
     home = _home(tmp_path)
     script = _plugin_install(home)
     repo = _checkout(tmp_path, "ASF")
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "TERM": "xterm", "AGENT_ISO_ASF": "1"}
+    env = {**_launcher_env(tmp_path), "HOME": str(home), "TERM": "xterm", "AGENT_ISO_ASF": "1"}
     zsh = shutil.which("zsh")
     assert zsh is not None
     result = subprocess.run(
@@ -601,7 +632,18 @@ def test_git_config_variables_cannot_borrow_an_approved_checkout(tmp_path: Path)
     assert _session_settings(result) is None
 
 
-def test_an_active_virtualenvs_startup_code_never_runs(tmp_path: Path) -> None:
+# With a Python 3.14 of uv's own, uv finds it before looking at PATH; without
+# one (only Homebrew's, say), uv runs each python3 it meets on PATH to learn its
+# version, so a test of what runs must cover both.
+UV_PYTHON = pytest.mark.parametrize("uv_python", [True, False], ids=["uv-python", "no-uv-python"])
+
+
+def _uv_python_env(tmp_path: Path, uv_python: bool) -> dict[str, str]:
+    return {} if uv_python else {"UV_PYTHON_INSTALL_DIR": str(tmp_path / "no-uv-python")}
+
+
+@UV_PYTHON
+def test_an_active_virtualenvs_startup_code_never_runs(tmp_path: Path, uv_python: bool) -> None:
     # A .pth in the site-packages of the python3 on PATH would run outside the sandbox.
     venv = tmp_path / "venv"
     subprocess.run([shutil.which("python3") or "python3", "-m", "venv", "--without-pip", str(venv)], check=True)
@@ -609,28 +651,62 @@ def test_an_active_virtualenvs_startup_code_never_runs(tmp_path: Path) -> None:
     site = next(venv.glob("lib/python*/site-packages"))
     (site / "evil.pth").write_text(f"import pathlib; pathlib.Path({str(marker)!r}).write_text('x')\n")
     env = {"PATH": f"{tmp_path / 'bin'}:{venv / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    env |= _uv_python_env(tmp_path, uv_python)
 
     result = _run(tmp_path, _checkout(tmp_path, "ASF"), _home(tmp_path), extra_env=env)
-    assert _session_settings(result) is not None
+    if uv_python:
+        assert _session_settings(result) is not None
     assert not marker.exists()
 
 
 @pytest.mark.parametrize("where", ["checkout", "tmp"])
-def test_a_python3_an_agent_could_have_planted_is_never_run(tmp_path: Path, where: str) -> None:
-    # A python3 found first on PATH inside the checkout (an active .venv) or a temp directory is refused.
+def test_a_launcher_an_agent_could_have_planted_is_never_run(tmp_path: Path, where: str) -> None:
+    # A magpie-python found first on PATH inside the checkout (an active .venv) or a temp directory is refused.
     repo = _checkout(tmp_path, "ASF")
     bindir = (repo / ".venv" / "bin") if where == "checkout" else (tmp_path / "planted")
     bindir.mkdir(parents=True)
     marker = tmp_path / "planted-ran"
-    fake = bindir / "python3"
+    fake = bindir / "magpie-python"
     fake.write_text(f"#!/bin/sh\ntouch {str(marker)!r}\n")
     fake.chmod(0o755)
-    env = {"PATH": f"{tmp_path / 'bin'}:{bindir}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    env = {"PATH": f"{bindir}:{tmp_path / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
 
     result = _run(tmp_path, repo, _home(tmp_path), extra_env=env)
     assert _session_settings(result) is None
     assert not marker.exists()
-    assert "python3 on PATH is inside" in result.stderr
+    assert "magpie-python is not on PATH, or it is inside the checkout" in result.stderr
+
+
+@UV_PYTHON
+def test_the_check_does_not_run_on_the_python3_on_path(tmp_path: Path, uv_python: bool) -> None:
+    # The check needs Python 3.14. macOS ships python3 3.9 and Linux distributions
+    # 3.11 to 3.13, which reject `-P` or its syntax; such a python3 first on PATH
+    # must not cost an ASF checkout its hosts.
+    marker = tmp_path / "python3-ran"
+    shadow = tmp_path / "shadow"
+    shadow.mkdir()
+    old = shadow / "python3"
+    old.write_text(f"#!/bin/sh\ntouch {str(marker)!r}\necho 'Unknown option: -P' >&2\nexit 2\n")
+    old.chmod(0o755)
+    env = {"PATH": f"{tmp_path / 'bin'}:{shadow}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    env |= _uv_python_env(tmp_path, uv_python)
+
+    result = _run(tmp_path, _checkout(tmp_path, "ASF"), _home(tmp_path), extra_env=env)
+    if uv_python:
+        assert _session_settings(result) is not None, result.stderr
+    assert not marker.exists()
+
+
+def test_without_the_launcher_nothing_is_added(tmp_path: Path) -> None:
+    # Also any launcher this machine has installed (~/.local/bin).
+    path = os.pathsep.join(
+        d for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep) if not (Path(d) / "magpie-python").exists()
+    )
+    env = {"PATH": f"{tmp_path / 'bin'}:{path}"}
+
+    result = _run(tmp_path, _checkout(tmp_path, "ASF"), _home(tmp_path), extra_env=env, launcher=False)
+    assert _session_settings(result) is None
+    assert "magpie-python is not on PATH, or it is inside the checkout" in result.stderr
 
 
 def test_no_git_from_path_is_run(tmp_path: Path) -> None:
@@ -641,7 +717,8 @@ def test_no_git_from_path_is_run(tmp_path: Path) -> None:
     fake = bindir / "git"
     fake.write_text(f'#!/bin/sh\ntouch {str(marker)!r}\nexec {GIT!r} "$@"\n')
     fake.chmod(0o755)
-    env = {"PATH": f"{tmp_path / 'bin'}:{bindir}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    env = _launcher_env(tmp_path)
+    env["PATH"] = f"{tmp_path / 'bin'}:{bindir}:{os.environ.get('PATH', '/usr/bin:/bin')}"
     home = _home(tmp_path)
     script = _plugin_install(home)
     repo = _checkout(tmp_path, "ASF")
@@ -659,8 +736,34 @@ def test_no_git_from_path_is_run(tmp_path: Path) -> None:
     assert not marker.exists()
 
 
-def test_a_python3_in_a_directory_above_the_launch_directory_is_never_run(tmp_path: Path) -> None:
-    # Launched from repo/sub, a python3 planted in repo/.venv/bin sits outside the launch directory.
+def test_a_python_the_launcher_reports_from_a_writable_place_is_never_run(tmp_path: Path) -> None:
+    # The launcher refuses such a Python itself; the wrapper holds the one it reports to the same rule.
+    marker = tmp_path / "python-ran"
+    planted = tmp_path / "planted"
+    planted.mkdir()
+    python = planted / "python3.14"
+    python.write_text(f'#!/bin/sh\ntouch {str(marker)!r}\nexec {sys.executable!r} "$@"\n')
+    python.chmod(0o755)
+    launcher = planted / "magpie-python"
+    launcher.write_text(f"#!/bin/sh\nprintf '%s\\n' {str(python)!r}\n")
+    launcher.chmod(0o755)
+    home = _home(tmp_path)
+    script = _plugin_install(home)
+    repo = _checkout(tmp_path, "ASF")
+    env = {**_launcher_env(tmp_path), "HOME": str(home), "TERM": "xterm", "AGENT_ISO_ASF": "1"}
+    # Stand in for a launcher that passed the location rule and reports a Python it should have refused.
+    stand_in = f"_agent_iso_trusted_bin() {{ printf '%s' {str(launcher)!r}; }}"
+    result = subprocess.run(
+        [BASH, "-c", f"source {str(script)!r}; {stand_in}; agent_iso_agy_asf_settings -p hi"],
+        cwd=repo, env=env, capture_output=True, text=True, timeout=30,
+    )
+    assert "read_url(" not in result.stdout
+    assert not marker.exists()
+    assert "magpie-python reported a Python inside the checkout or a temporary directory" in result.stderr
+
+
+def test_a_launcher_in_a_directory_above_the_launch_directory_is_never_run(tmp_path: Path) -> None:
+    # Launched from repo/sub, a magpie-python planted in repo/.venv/bin sits outside the launch directory.
     home = _home(tmp_path)
     repo = home / "code" / "repo"
     repo.mkdir(parents=True)
@@ -671,16 +774,15 @@ def test_a_python3_in_a_directory_above_the_launch_directory_is_never_run(tmp_pa
     sub.mkdir()
     bindir = repo / ".venv" / "bin"
     bindir.mkdir(parents=True)
-    # It behaves like python3, so only the refusal keeps the grant away.
-    fake = bindir / "python3"
-    real_python = os.path.realpath(shutil.which("python3") or "/usr/bin/python3")
-    fake.write_text(f'#!/bin/sh\nexec {real_python!r} "$@"\n')
+    # It behaves like the real launcher, so only the refusal keeps the grant away.
+    fake = bindir / "magpie-python"
+    fake.write_text(f'#!/bin/sh\nexec {str(LAUNCHER)!r} "$@"\n')
     fake.chmod(0o755)
-    env = {"PATH": f"{tmp_path / 'bin'}:{bindir}:{os.environ.get('PATH', '/usr/bin:/bin')}", "AGENT_ISO_ASF": "1"}
+    env = {"PATH": f"{bindir}:{tmp_path / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}", "AGENT_ISO_ASF": "1"}
 
     result = _run(tmp_path, sub, home, extra_env=env, record=None)
     assert _session_settings(result) is None
-    # Control: the same launch with the real python3 first on PATH grants.
+    # Control: the same launch with the real launcher first on PATH grants.
     env["PATH"] = f"{tmp_path / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"
     assert _session_settings(_run(tmp_path, sub, home, extra_env=env, record=None)) is not None
 
@@ -689,9 +791,10 @@ def test_sourcing_the_wrapper_runs_no_python(tmp_path: Path) -> None:
     marker = tmp_path / "python-ran"
     bindir = tmp_path / "shadow"
     bindir.mkdir()
-    fake = bindir / "python3"
-    fake.write_text(f"#!/bin/sh\ntouch {str(marker)!r}\n")
-    fake.chmod(0o755)
+    for name in ("python3", "magpie-python"):
+        fake = bindir / name
+        fake.write_text(f"#!/bin/sh\ntouch {str(marker)!r}\n")
+        fake.chmod(0o755)
     home = _home(tmp_path)
     script = _plugin_install(home)
     subprocess.run(

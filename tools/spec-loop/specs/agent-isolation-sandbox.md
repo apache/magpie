@@ -634,15 +634,20 @@ The reference model is four layers, layered:
    It replaces `CLAUDE_ISO_ALLOW` when set, including an empty value; the legacy name remains supported otherwise.
    Unlisted variables stay stripped and values are never printed by the wrapper.
    Every harness page has the operator source the user-scope copy,
-   `~/.claude/agent-isolation/agent-iso.sh`, copied once from a checkout
+   `~/.config/apache-magpie/agent-iso.sh`, copied once from a checkout
    checked against upstream, never a framework checkout, snapshot or
    cache: the shell rc runs it outside every sandbox, and those trees are
    agent-writable (#2387).
-   `Edit(~/.claude/agent-isolation/**)` is in the user-scope deny list, the
+   `Edit(~/.config/apache-magpie/**)` is in the user-scope deny list, the
    framework's `.claude/settings.json` and sandbox-lint's baseline.
    When sourced, the wrapper defines and aliases the supported harness
-   commands (`claude`, `opencode`, `kiro`, `junie`, `codex`, `cursor-agent`,
-   `agy`, `pi`, `goose`, `aider` and `copilot`) to their `*-iso` entry points.
+   commands (`claude`, `opencode`, `grok`, `kiro`, `junie`, `codex`,
+   `cursor-agent`, `agy`, `pi`, `goose`, `aider` and `copilot`) to their
+   `*-iso` entry points
+   by default. `AGENT_ISO_EXCLUDE` and the per-harness
+   `AGENT_ISO_DISABLE_<HARNESS>` variables, set before sourcing, can
+   suppress selected normal-command aliases without removing explicit
+   `*-iso` entry points or the generic `agent-iso <harness>` launcher.
    The sourced-mode flag that makes those entry points launch a child rather
    than `exec` is a `local` inside each sourced entry point,
    not a global: Claude Code's Bash tool replays a snapshot of functions
@@ -809,10 +814,14 @@ The reference model is four layers, layered:
    selector from agy's own installed Magpie plugin
    (`~/.gemini/config/plugins/magpie/`, its real path inside that directory),
    whichever wrapper copy is sourced, with a stripped environment
-   and no site-packages, a `python3` whose real path is outside the checkout,
-   the launch directory and the directories above it (home, its parents and
-   system install locations aside), temporary directories and `~/.cache`
-   (never one from the checkout or an agent-writable cache), finds the
+   and no site-packages, on the Python 3.14 that `magpie-python` finds rather
+   than the often older `python3` on `PATH`, taking the launcher only when its
+   real path is outside the checkout, the launch directory and the directories
+   above it (home, its parents and system install locations aside), temporary
+   directories and `~/.cache` (never one from the checkout or an
+   agent-writable cache; the launcher itself refuses such a Python) and handing
+   it only the `PATH` directories outside them, since uv runs each Python it
+   meets on `PATH` while looking for one, finds the
    checkout root by the nearest `.git` without running `git`, accepts only
    the reviewed host list, fails
    closed on an unreadable user profile or a rule it cannot anchor, and passes

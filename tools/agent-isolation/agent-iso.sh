@@ -53,6 +53,10 @@
 #   AGENT_ISO_ALLOW=GH_TOKEN claude-iso       # token already set in the shell
 #   AGENT_ISO_ALLOW=AWS_PROFILE AWS_PROFILE=read-only claude-iso
 #
+#   # Keep selected normal commands unwrapped; explicit *-iso commands remain available.
+#   AGENT_ISO_EXCLUDE=claude,codex
+#   AGENT_ISO_DISABLE_CLAUDE=1
+#
 # Current-repo auto-allow:
 #   Whenever the wrapper is invoked from inside a git working
 #   tree, claude-iso automatically grants the session's sandbox
@@ -92,9 +96,10 @@
 #     Magpie plugin, ~/.gemini/config/plugins/magpie/, which the shipped
 #     profile denies agents writing (write_file(~/.gemini/config)) and no
 #     other harness's sandbox can reach: the check runs outside the sandbox,
-#     so it is only ever taken from there, with a stripped environment and no
-#     site-packages, its answer counting only when it is exactly the reviewed
-#     host list below;
+#     so it is only ever taken from there and run on the Python 3.14 that
+#     magpie-python finds on the PATH directories no sandbox can write, with a
+#     stripped environment and no site-packages, its answer counting only when
+#     it is exactly the reviewed host list below;
 #   - the user approved this checkout (agent_iso_agy_asf_approved).
 # AGENT_ISO_ASF=0 turns it off. Anything unexpected means no grant.
 # The reviewed host list, as a function rather than a variable: a shell that
@@ -121,42 +126,83 @@ _agent_iso_realdir() {
 }
 
 _agent_iso_trusted_bin() {
-  local found real dir here
+  local found real
   if [[ -n "${ZSH_VERSION-}" ]]; then
     found="$(whence -p "$1" 2>/dev/null)" || return 1
     # shellcheck disable=SC2296
     real="${found:A}"
-    here="${PWD:A}"
   else
     found="$(type -P "$1" 2>/dev/null)" || return 1
     real="$(command -p realpath -- "$found" 2>/dev/null)" || return 1
-    here="$(builtin pwd -P)"
   fi
   [[ -n "$real" ]] || return 1
-  # Any directory above the launch directory may be a checkout, up to the
-  # root, apart from home itself, its parents, and system install locations.
-  local home up
+  _agent_iso_trusted_path "$real" "$2" || return 1
+  printf '%s' "$real"
+}
+
+# Whether the resolved path `$1` lies outside every place a sandboxed agent can
+# write, as _agent_iso_trusted_bin requires of a command; `$2` is the checkout.
+_agent_iso_trusted_path() {
+  ! _agent_iso_under_any "$1" "$(_agent_iso_writable_dirs "$2")"
+}
+
+# The resolved directories a sandboxed agent may write, one per line: the
+# checkout `$1`, the launch directory, temporary directories, ~/.cache, and any
+# directory above the launch directory up to the root, which may be a checkout,
+# apart from home itself, its parents, and system install locations.
+_agent_iso_writable_dirs() {
+  local dir here home up
+  if [[ -n "${ZSH_VERSION-}" ]]; then
+    here="${PWD:A}"
+  else
+    here="$(builtin pwd -P)"
+  fi
   home="$(_agent_iso_realdir "${HOME%/}")"
   up="$here"
   while [[ -n "$up" && "$up" != "/" ]]; do
     case "$up" in
       "$home"|/usr|/usr/local|/opt|/opt/homebrew|/opt/local|/nix|/nix/store|/bin|/sbin|/Library|/System|/Applications) ;;
-      *)
-        if [[ "$home" != "$up"/* ]]; then
-          [[ "$real" == "$up"/* ]] && return 1
-        fi
-        ;;
+      *) [[ "$home" == "$up"/* ]] || printf '%s\n' "$up" ;;
     esac
     up="${up%/*}"
   done
-  for dir in "$2" "$here" "$PWD" "${TMPDIR:-/tmp}" /tmp /private/tmp /var/tmp /private/var/tmp /var/folders /private/var/folders "${HOME%/}/.cache" "${XDG_CACHE_HOME-}"; do
+  for dir in "$1" "$here" "$PWD" "${TMPDIR:-/tmp}" /tmp /private/tmp /var/tmp /private/var/tmp /var/folders /private/var/folders "${HOME%/}/.cache" "${XDG_CACHE_HOME-}"; do
     [[ -n "$dir" ]] || continue
     dir="$(_agent_iso_realdir "${dir%/}")"
     dir="${dir%/}"
-    [[ -n "$dir" ]] || continue
-    [[ "$real" == "$dir" || "$real" == "$dir"/* ]] && return 1
+    [[ -n "$dir" ]] && printf '%s\n' "$dir"
   done
-  printf '%s' "$real"
+}
+
+# Whether the path `$1` is one of the newline-separated directories `$2` or
+# lies under one.
+_agent_iso_under_any() {
+  local rest="$2" dir
+  while [[ -n "$rest" ]]; do
+    dir="${rest%%$'\n'*}"
+    rest="${rest#"$dir"}"
+    rest="${rest#$'\n'}"
+    [[ -n "$dir" ]] || continue
+    [[ "$1" == "$dir" || "$1" == "$dir"/* ]] && return 0
+  done
+  return 1
+}
+
+# PATH without its relative or repeated entries and the directories
+# _agent_iso_trusted_path refuses (`$1` is the checkout). uv, looking for a
+# Python, runs each python3 it meets on PATH to learn its version,
+# site-packages and all, so an interpreter in such a directory, an active
+# virtualenv's for one, would run outside the sandbox.
+_agent_iso_trusted_path_dirs() {
+  local writable rest="$PATH:" entry out=""
+  writable="$(_agent_iso_writable_dirs "$1")"
+  while [[ -n "$rest" ]]; do
+    entry="${rest%%:*}"
+    rest="${rest#*:}"
+    [[ "$entry" == /* && ":$out:" != *":$entry:"* ]] || continue
+    _agent_iso_under_any "$(_agent_iso_realdir "${entry%/}")" "$writable" || out="${out:+$out:}$entry"
+  done
+  printf '%s' "$out"
 }
 
 # Approval is once per checkout, as Claude Code's setup proposes the same grant
@@ -253,10 +299,39 @@ agent_iso_agy_asf_settings() {
     [[ -z "$up" ]] && up="/"
   done
   [[ -n "$root" && "$root" != *$'\n'* && "$PWD" != *$'\n'* ]] || return 0
-  if ! py="$(_agent_iso_trusted_bin python3 "$root")"; then
-    echo "agy-iso: the python3 on PATH is inside the checkout or a temporary directory; starting without ASF hosts." >&2
+  # The check is framework code and needs Python 3.14, while the python3 on
+  # PATH is often older (macOS ships 3.9), so the interpreter comes from
+  # magpie-python, the launcher the guard hook uses, which finds a 3.14 that no
+  # sandbox can write. It sees only the PATH directories no sandbox can write,
+  # since uv runs the Pythons it meets there, and where uv keeps its own
+  # Pythons, when that is not the default; the check itself then runs as before.
+  local launcher
+  if ! launcher="$(_agent_iso_trusted_bin magpie-python "$root")"; then
+    echo "agy-iso: magpie-python is not on PATH, or it is inside the checkout or a temporary directory, so the ASF network check cannot run; starting without ASF hosts." >&2
     return 0
   fi
+  local -a uvenv=(PATH="$(_agent_iso_trusted_path_dirs "$root")" HOME="$HOME")
+  [[ -n "${UV_PYTHON_INSTALL_DIR-}" ]] && uvenv+=(UV_PYTHON_INSTALL_DIR="$UV_PYTHON_INSTALL_DIR")
+  [[ -n "${XDG_DATA_HOME-}" ]] && uvenv+=(XDG_DATA_HOME="$XDG_DATA_HOME")
+  py="$(command -p env -i "${uvenv[@]}" "$launcher" -I -S -c 'import sys; print(sys.executable)' 2>/dev/null)"
+  if [[ "$py" != /* || "$py" == *$'\n'* || ! -x "$py" ]]; then
+    echo "agy-iso: magpie-python could not start Python 3.14 for the ASF network check (run magpie-python --version to see why); starting without ASF hosts." >&2
+    return 0
+  fi
+  # The launcher refuses a Python a sandbox can write; the one it reports is
+  # held to the same rule here too, and run by its resolved path.
+  local real_py
+  if [[ -n "${ZSH_VERSION-}" ]]; then
+    # shellcheck disable=SC2296
+    real_py="${py:A}"
+  else
+    real_py="$(command -p realpath -- "$py" 2>/dev/null)"
+  fi
+  if [[ "$real_py" != /* ]] || ! _agent_iso_trusted_path "$real_py" "$root"; then
+    echo "agy-iso: magpie-python reported a Python inside the checkout or a temporary directory; starting without ASF hosts." >&2
+    return 0
+  fi
+  py="$real_py"
   local selected
   if ! selected="$(command -p env -i PATH="$PATH" HOME="$HOME" PYTHONPATH="$checker" "$py" -P -S -m setup_preflight.organization_network --project-root "$root" 2>/dev/null)"; then
     echo "agy-iso: the ASF network check failed; starting without ASF hosts." >&2
@@ -717,8 +792,31 @@ PY
 # still honours AGENT_ISO_AGENT for callers that set it.
 claude_iso_main() { agent_iso_run "${AGENT_ISO_AGENT:-claude}" "$@"; }
 
+agent_iso_excluded() {
+  local agent="$1"
+  case ",${AGENT_ISO_EXCLUDE-}," in
+    *,"$agent",*) return 0 ;;
+  esac
+  case "$agent" in
+    claude) [[ "${AGENT_ISO_DISABLE_CLAUDE-}" == "1" ]] ;;
+    opencode) [[ "${AGENT_ISO_DISABLE_OPENCODE-}" == "1" ]] ;;
+    grok) [[ "${AGENT_ISO_DISABLE_GROK-}" == "1" ]] ;;
+    kiro) [[ "${AGENT_ISO_DISABLE_KIRO-}" == "1" ]] ;;
+    junie) [[ "${AGENT_ISO_DISABLE_JUNIE-}" == "1" ]] ;;
+    codex) [[ "${AGENT_ISO_DISABLE_CODEX-}" == "1" ]] ;;
+    cursor-agent) [[ "${AGENT_ISO_DISABLE_CURSOR_AGENT-}" == "1" ]] ;;
+    agy) [[ "${AGENT_ISO_DISABLE_AGY-}" == "1" ]] ;;
+    pi) [[ "${AGENT_ISO_DISABLE_PI-}" == "1" ]] ;;
+    goose) [[ "${AGENT_ISO_DISABLE_GOOSE-}" == "1" ]] ;;
+    aider) [[ "${AGENT_ISO_DISABLE_AIDER-}" == "1" ]] ;;
+    copilot) [[ "${AGENT_ISO_DISABLE_COPILOT-}" == "1" ]] ;;
+    *) return 1 ;;
+  esac
+}
+
 # When sourced, expose one launcher per supported harness as a shell function
-# and alias each normal CLI name to its isolated entry point. When
+# and alias each normal CLI name to its isolated entry point unless that
+# harness is excluded. When
 # executed directly, pick the agent from the invoked name (a symlink such as
 # `opencode-iso` selects OpenCode) or from AGENT_ISO_AGENT, defaulting to
 # `claude` so existing `bash agent-iso.sh …` invocations are unchanged.
@@ -726,7 +824,7 @@ claude_iso_main() { agent_iso_run "${AGENT_ISO_AGENT:-claude}" "$@"; }
 # Generic entry point:
 #   agent-iso() / `bash agent-iso.sh agent-iso <cli> [args]` takes the
 #   harness CLI name as its first positional argument and works for ANY
-#   agentic harness — Codex, Cursor, Antigravity (`agy`), Aider, or any future CLI.
+#   agentic harness — Codex, Cursor, Antigravity (`agy`), Grok, Aider, or any future CLI.
 #   The credential-strip and clean-env launch are harness-agnostic; only the
 #   `--settings` sandbox allowRead injection is skipped (it is Claude-specific
 #   and already guarded by `if [[ "$agent" == "claude" ]]`).
@@ -745,6 +843,7 @@ if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
   # command.
   claude-iso()   { local _AGENT_ISO_SOURCED=1; agent_iso_run claude "$@"; }
   opencode-iso() { local _AGENT_ISO_SOURCED=1; agent_iso_run opencode "$@"; }
+  grok-iso()     { local _AGENT_ISO_SOURCED=1; agent_iso_run grok "$@"; }
   kiro-iso()     { local _AGENT_ISO_SOURCED=1; agent_iso_run kiro "$@"; }
   junie-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run junie "$@"; }
   codex-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run codex "$@"; }
@@ -754,17 +853,18 @@ if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
   goose-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run goose "$@"; }
   aider-iso()    { local _AGENT_ISO_SOURCED=1; agent_iso_run aider "$@"; }
   copilot-iso()  { local _AGENT_ISO_SOURCED=1; agent_iso_run copilot "$@"; }
-  alias claude=claude-iso
-  alias opencode=opencode-iso
-  alias kiro=kiro-iso
-  alias junie=junie-iso
-  alias codex=codex-iso
-  alias cursor-agent=cursor-agent-iso
-  alias agy=agy-iso
-  alias pi=pi-iso
-  alias goose=goose-iso
-  alias aider=aider-iso
-  alias copilot=copilot-iso
+  agent_iso_excluded claude || alias claude=claude-iso
+  agent_iso_excluded opencode || alias opencode=opencode-iso
+  agent_iso_excluded grok || alias grok=grok-iso
+  agent_iso_excluded kiro || alias kiro=kiro-iso
+  agent_iso_excluded junie || alias junie=junie-iso
+  agent_iso_excluded codex || alias codex=codex-iso
+  agent_iso_excluded cursor-agent || alias cursor-agent=cursor-agent-iso
+  agent_iso_excluded agy || alias agy=agy-iso
+  agent_iso_excluded pi || alias pi=pi-iso
+  agent_iso_excluded goose || alias goose=goose-iso
+  agent_iso_excluded aider || alias aider=aider-iso
+  agent_iso_excluded copilot || alias copilot=copilot-iso
   # Harness-agnostic entry point: agent-iso <cli> [cli-args]
   # Guard the no-CLI case so it matches the direct-exec path (usage + exit 1)
   # instead of falling through to agent_iso_run with an empty agent name.
@@ -783,6 +883,7 @@ else
   _aig_basename="$(basename "${0}")"
   case "$_aig_basename" in
     opencode-iso*) agent_iso_run opencode "$@" ;;
+    grok-iso*)     agent_iso_run grok "$@" ;;
     kiro-iso*)     agent_iso_run kiro "$@" ;;
     junie-iso*)    agent_iso_run junie "$@" ;;
     # Symlink named exactly `agent-iso` (no .sh extension) → first positional

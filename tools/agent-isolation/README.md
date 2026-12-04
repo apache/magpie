@@ -34,7 +34,7 @@ plain shell scripts plus a TOML manifest of pinned upstream
 versions.
 
 The clean-environment launcher [`agent-iso.sh`](agent-iso.sh) provides
-harness-agnostic env isolation. When sourced, it exposes eleven named
+harness-agnostic env isolation. When sourced, it exposes twelve named
 aliases, all sharing the same `env -i` credential-strip core:
 
 - **`claude-iso`** — launches Claude Code; additionally injects a one-shot
@@ -42,6 +42,8 @@ aliases, all sharing the same `env -i` credential-strip core:
 - **`opencode-iso`** — launches OpenCode with the same clean env; no settings
   grant and no OS-level filesystem isolation from Magpie (that requires a
   sandbox the adopter runs around the whole agent).
+- **`grok-iso`** — launches Grok Build with the same clean env; its
+  filesystem isolation comes from the adopter's OS-level sandbox.
 - **`kiro-iso`** — launches Kiro CLI (the `kiro` name normalises to its
   `kiro-cli` binary) with the same clean env; like OpenCode, it gets no
   `--settings` grant and no OS-level filesystem isolation from Magpie.
@@ -62,7 +64,7 @@ aliases, all sharing the same `env -i` credential-strip core:
 - **`aider-iso`** — launches Aider; `aider` is aliased to it.
 - **`copilot-iso`** — launches GitHub Copilot CLI; `copilot` is aliased to it.
 - **`agent-iso <cli>`** — launches *any* agentic CLI (`codex`, `cursor-agent`,
-  `agy`, `aider`, …) with the same credential strip. The `--settings`
+  `agy`, `grok`, `aider`, …) with the same credential strip. The `--settings`
   injection is skipped for non-Claude CLIs, which get no filesystem isolation
   from Magpie unless the adopter runs a sandbox around the whole agent. Junie
   and Goose are the wrapper exceptions: Junie also validates the restricted
@@ -113,7 +115,7 @@ per runtime — see [`docs/adapters/add-a-harness.md`](../../docs/adapters/add-a
 | File | Purpose |
 |---|---|
 | [`pinned-versions.toml`](pinned-versions.toml) | Machine-readable manifest of pinned upstream versions for the sandbox primitives `bubblewrap` and `socat`. Each entry carries a `released` date that satisfies the framework's 7-day cooldown convention. `claude-code` is deliberately **not** pinned — the agent harness installs at `@latest` so it always carries the newest permission-rule / sandbox / prompt-injection fixes. |
-| [`pi/`](pi/) | Magpie's secure setup for **Pi**, as one user-scope extension loaded by the repository's root `package.json` (`pi install git:github.com/apache/magpie`). [`magpie.ts`](pi/magpie.ts) sends every bash call to agent-guard (`--pi`), applies the permission rules, refuses native reads and writes of credential paths and agent configuration, and runs bash in [`@anthropic-ai/sandbox-runtime`](https://github.com/anthropics/sandbox-runtime) (bash is refused if the sandbox cannot start). [`policy.ts`](pi/policy.ts) derives those decisions from the Claude Code baseline in [`tools/sandbox-lint/expected.json`](../sandbox-lint/expected.json) and reads no project configuration; [`policy.test.ts`](pi/policy.test.ts) runs under `node --test`, wrapped by `tests/test_pi_policy.py`. See [`docs/adapters/harnesses/pi.md`](../../docs/adapters/harnesses/pi.md). |
+| [`pi/`](pi/) | Magpie's secure setup for **Pi**, as one user-scope extension loaded by the repository's root `package.json` (`pi install git:github.com/apache/magpie`). [`magpie.ts`](pi/magpie.ts) sends every bash call to agent-guard (`--pi`, through `magpie-python`, as [`guard.ts`](pi/guard.ts) does for Goose too; a missing launcher blocks), applies the permission rules, refuses native reads and writes of credential paths and agent configuration, and runs bash in [`@anthropic-ai/sandbox-runtime`](https://github.com/anthropics/sandbox-runtime) (bash is refused if the sandbox cannot start). [`policy.ts`](pi/policy.ts) derives those decisions from the Claude Code baseline in [`tools/sandbox-lint/expected.json`](../sandbox-lint/expected.json) and reads no project configuration; [`policy.test.ts`](pi/policy.test.ts) and [`guard.test.ts`](pi/guard.test.ts) run under `node --test`, wrapped by `tests/test_pi_policy.py`. See [`docs/adapters/harnesses/pi.md`](../../docs/adapters/harnesses/pi.md). |
 | [`goose/`](goose/) | Magpie's secure setup for **Goose**, shipped in the Magpie Goose plugin (`goose plugin install https://github.com/apache/magpie`; the root [`.goose-plugin/plugin.json`](../../.goose-plugin/plugin.json) names the skill directories and [`hooks/hooks.json`](../../hooks/hooks.json) registers the hook). [`hook.ts`](goose/hook.ts) is the PreToolUse hook: it sends shell commands to agent-guard (`--goose`), applies the baseline's deny rules through [`pi/policy.ts`](pi/policy.ts), refuses file tools on credential paths and Goose's own configuration, and outside approve mode blocks what would need confirmation. [`launch.ts`](goose/launch.ts) runs the whole Goose process in [`@anthropic-ai/sandbox-runtime`](https://github.com/anthropics/sandbox-runtime) with `GOOSE_MODE=approve`, using the settings [`settings.ts`](goose/settings.ts) derives from the baseline plus Goose's state directories and the model provider's host; `agent-iso goose` calls it from the installed plugin and refuses to start Goose without it. [`goose.test.ts`](goose/goose.test.ts) runs under `node --test`, wrapped by `tests/test_pi_policy.py`. See [`docs/adapters/harnesses/goose.md`](../../docs/adapters/harnesses/goose.md). |
 | [`check-tool-updates.sh`](check-tool-updates.sh) | Reads the manifest and reports upstream releases that are newer than the pin AND have themselves aged past the 7-day cooldown. Side-effect-free — no installs, no edits, no PRs. |
 | [`agent-iso.sh`](agent-iso.sh) | Clean-environment launcher that strips credential-shaped environment variables. Junie additionally requires an explicit restricted global network policy and is launched with `--sandbox`; see the [Junie adapter](../../docs/adapters/harnesses/junie.md). |
@@ -153,6 +155,7 @@ claude-iso
 agent-iso codex [codex-args]
 agent-iso cursor-agent [cursor-agent-args]
 agent-iso agy [agy-args]
+agent-iso grok [grok-args]
 agent-iso pi [pi-args]
 # Junie: requires a restricted ~/.junie/sandbox.json and forces --sandbox:
 junie-iso [junie-args]

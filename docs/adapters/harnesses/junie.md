@@ -38,6 +38,7 @@ Tracking issue: [#321](https://github.com/apache/magpie/issues/321).
 | Instructions | `AGENTS.md` in the project root, `.junie/rules/*.md`, `~/.junie/AGENTS.md` | `AGENTS.md` is read as is |
 | MCP | `.junie/mcp/mcp.json` (project) with the usual `mcpServers` shape | Adopter-owned; Magpie writes none |
 | Action guard | `PreToolUse` hook in `~/.junie/config.json` (Early Access) | `agent-guard --junie`; shell and selected native file paths |
+| Forge and tracker actions | Vetted operations are the default for reads, mutations, and publication | [`vetted-operations.md`](vetted-operations.md) |
 | Sandbox | `junie --sandbox` (sandbox-runtime, macOS and Linux) | `agent-iso junie` requires an explicit network allowlist and forces sandbox mode |
 | Approvals | `/brave` levels and `~/.junie/allowlist.json` | Not managed by Magpie |
 
@@ -50,6 +51,7 @@ For the user-scope guard and sandbox setup, use the `setup-isolated-setup-instal
 ## Action guard
 
 Junie's hooks are Early Access and use a `PreToolUse` event with `hook_event_name`, `tool_name`, and `tool_input`.
+For forge, tracker, workflow, and publication actions, use the [vetted-operations contract](vetted-operations.md); do not replace a refused operation with an unrestricted shell command.
 Junie honours exit code 2 and a top-level `decision`, and ignores Claude's `hookSpecificOutput`.
 Hooks must therefore pass `--junie` explicitly.
 

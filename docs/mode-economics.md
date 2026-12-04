@@ -92,7 +92,7 @@ and `--per-skill` prints the per-skill figure that the [`optimize-skill`](../plu
 
 ### Measured skill-file tokens
 
-Restamp with `uv run --project tools/skill-token-count skill-token-count --write`.
+Calculate with `uv run --project tools/skill-token-count skill-token-count --table`.
 The [measurement tool](../tools/skill-token-count/README.md) documents the scope
 and normalization. Where the per-skill figures live and how to print them is at
 the end of this section.
@@ -135,21 +135,18 @@ stay silent on `ok`, follow the rules a finding carries, and never run
 `/magpie-setup:setup adopt` unattended. What is left in neither is the
 arithmetic, which is now tested rather than graded.
 
-Each skill's count lives in its own `SKILL.md`, as a generated
-`measured_tokens:` frontmatter line, the same way `surface_hash:` does. It is
-measured with [`tools/skill-token-count`](../tools/skill-token-count/README.md)
-(pinned `tiktoken`, `cl100k_base`): the full UTF-8 file, frontmatter and
-comments included, excluding the `measured_tokens:` line itself. The
-[website](https://magpie.apache.org/docs/mode-economics/) renders the
-per-skill table from those stamps at build time; to print it locally:
+Each skill's count is calculated on demand with
+[`tools/skill-token-count`](../tools/skill-token-count/README.md) (pinned
+`tiktoken`, `cl100k_base`): the full UTF-8 file, frontmatter and comments
+included. The [website](https://magpie.apache.org/docs/mode-economics/)
+renders the per-skill table at build time; to print it locally:
 
 ```bash
 uv run --project tools/skill-token-count skill-token-count --table
 ```
 
-The table is not committed here. A single generated table covering every skill
-made any two skill PRs conflict on its shared lines; a per-skill stamp only
-conflicts when two PRs edit the same skill.
+The table is not committed here. Keeping counts out of skill frontmatter means
+independent skill PRs do not conflict on generated metadata.
 
 <!-- SKILL TOKEN TABLE — the website build replaces this marker with the output of `skill-token-count --table`. -->
 
@@ -364,7 +361,7 @@ per machine and project after each Magpie version change:
 | Skill | Typical invocation | Planning estimate | Primary cost driver | Replay p50 tokens |
 |---|---|---|---|---|
 | `committer-onboarding` | One post-vote onboarding walkthrough | 10K–30K | Mostly procedural; podling vs TLP path length | Not measured |
-| `setup-upgrade` | One post-upgrade check, plan and approved apply | 20K–50K | Skill body is 7,224 tokens (`measured_tokens`). Gather reads only the catalogue sections `setup_preflight.upgrade gather` calls for: about 9K tokens on a marketplace or self-adopted install, 19K on a snapshot, plus 23K when the isolated setup changed or is due a check (all whole catalogues, about 58K, before). The rest is one Bash call per applied item. Estimated. | Not measured |
+| `setup-upgrade` | One post-upgrade check, plan and approved apply | 20K–50K | Skill body is 7,224 tokens. Gather reads only the catalogue sections `setup_preflight.upgrade gather` calls for: about 9K tokens on a marketplace or self-adopted install, 19K on a snapshot, plus 23K when the isolated setup changed or is due a check (all whole catalogues, about 58K, before). The rest is one Bash call per applied item. Estimated. | Not measured |
 
 ---
 

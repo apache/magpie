@@ -22,7 +22,6 @@ when_to_use: |
 capability: capability:stats
 surface_hash: sha256:44c7826660a3ae71
 license: Apache-2.0
-measured_tokens: 3931
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

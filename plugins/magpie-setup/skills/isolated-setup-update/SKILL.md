@@ -18,7 +18,6 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:30516ee122f1b6d3
 license: Apache-2.0
-measured_tokens: 5026
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -119,7 +118,7 @@ Drift severity:
   Recommend `npm install -g --no-save @anthropic-ai/claude-code@latest` whenever a newer build exists, and treat a runtime below the manifest's `min_version` floor as a hard problem to fix, not a deferrable bump (see `setup-isolated-setup-verify` check 5).
 - **Distinguish framework changes from local drift.**
   "The framework's `tools/agent-isolation/agent-iso.sh` has new comments" is a *framework update* (resolved by `git pull`).
-  "The user's `~/.claude/agent-isolation/agent-iso.sh` no longer matches the framework's copy" is *local drift* (resolved by re-`cp` or, for sync-repo users, by syncing the framework changes into `~/.claude-config/scripts/`).
+  "The user's `~/.config/apache-magpie/agent-iso.sh` no longer matches the framework's copy" is *local drift* (resolved by re-`cp` or, for sync-repo users, by syncing the framework changes into the configured Magpie scripts directory).
   Report each separately.
 - **Re-verify after surfacing the drift.**
   Run the same denial checks `setup-isolated-setup-verify` runs (one Bash invocation per command, not chained), so a deny that turned into an allow shows up in the update report.
@@ -129,6 +128,22 @@ Drift severity:
 
 The canonical step list is in [docs/setup/secure-agent-setup.md → Keeping the setup updated → Via a Claude Code prompt](../../../../docs/setup/secure-agent-setup.md#via-a-claude-code-prompt-2).
 Walk each:
+
+0. **Neutral wrapper migration and bypass defaults.**
+   Propose copying `tools/agent-isolation/agent-iso.sh` to
+   `~/.config/apache-magpie/agent-iso.sh` and update the rc source line.
+   If `~/.claude/agent-isolation/agent-iso.sh` matches the new copy,
+   propose removing it; otherwise report the conflict. If identical:
+
+   ```bash
+   if cmp -s ~/.claude/agent-isolation/agent-iso.sh \
+       ~/.config/apache-magpie/agent-iso.sh; then
+     rm ~/.claude/agent-isolation/agent-iso.sh
+   fi
+   ```
+
+   Run only after confirmation.
+   Re-check native sandbox/bypass settings and surface drift.
 
 1. **Framework checkout.**
    `cd` into the user's `magpie` clone, `git fetch origin main`, and report what changed under `tools/agent-isolation/`, `.claude/settings.json`, and `docs/setup/secure-agent-setup.md` since the local checkout.

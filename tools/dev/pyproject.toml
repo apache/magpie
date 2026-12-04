@@ -48,7 +48,7 @@ dependencies = [
   # Pinned exactly, unlike the rest: ty is pre-1.0 (0.0.x) and a release can
   # add a rule or change what one reports, so an unpinned bump would fail
   # unrelated pull requests. Raise it deliberately, with the fixes it needs.
-  "ty==0.0.109",
+  "ty==0.0.112",
 ]
 
 # Built as a metadata-only wheel: this project ships no importable module (the

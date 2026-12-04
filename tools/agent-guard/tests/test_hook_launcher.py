@@ -55,6 +55,8 @@ def test_hook_starts_the_guard_through_the_launcher(path: str, key: str) -> None
 def test_hook_without_the_launcher_blocks_and_prints_the_install_commands(
     path: str, key: str, tmp_path: Path
 ) -> None:
+    if os.name == "nt" or not Path("/bin/sh").exists():
+        pytest.skip("hook commands require POSIX /bin/sh")
     env = {
         "PATH": "/usr/bin:/bin",
         "HOME": str(tmp_path),
@@ -81,6 +83,8 @@ def test_hook_without_the_launcher_blocks_and_prints_the_install_commands(
 
 def test_plugin_hook_names_the_launcher_copy_inside_the_plugin(tmp_path: Path) -> None:
     """The marketplace plugin ships its own launcher copy, the install source the message names."""
+    if os.name == "nt" or not Path("/bin/sh").exists():
+        pytest.skip("hook commands require POSIX /bin/sh")
     plugin = REPO_ROOT / "plugins" / "magpie-agent-guard"
     copy = plugin / "bin" / "magpie-python"
     assert (

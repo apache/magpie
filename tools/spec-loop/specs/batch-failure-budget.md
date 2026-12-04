@@ -186,7 +186,7 @@ exclusion, has not.
    breaker; three such items in a row do not stop the sweep as an outage.
 7. `tools/pr-management` carries the budget and the classifier in code
    with pytest coverage; `skill-and-tool-validate` passes; every touched
-   `SKILL.md` has its `measured_tokens` restamped and its eval suite
+   `SKILL.md` has its dynamic token count checked and its eval suite
    extended.
 8. The exclusion is never present in a skill whose budget is absent.
 

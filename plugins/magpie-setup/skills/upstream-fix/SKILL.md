@@ -19,7 +19,6 @@ argument-hint: "[quirk description]"
 capability: capability:platform
 surface_hash: sha256:1170879305343034
 license: Apache-2.0
-measured_tokens: 5128
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

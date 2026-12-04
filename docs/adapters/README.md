@@ -52,7 +52,7 @@ One page per supported agentic harness, each declaring
 ### What isolation each harness actually gets
 
 Not the same thing, and the differences matter more than the similarities.
-Eleven of twelve harnesses get the clean-environment layer; the action guard
+All twelve harnesses get the clean-environment layer; the action guard
 reaches nine of twelve.
 
 | Harness | Clean environment | Filesystem sandbox | Action guard |
@@ -62,7 +62,7 @@ reaches nine of twelve.
 | **OpenCode** | `opencode-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `tool.execute.before` |
 | **Pi** | `agent-iso pi` | sandbox-runtime (Seatbelt / bubblewrap) for bash, from the Claude baseline | ✅ `tool_call` extension |
 | **Kiro CLI** | `kiro-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `preToolUse` |
-| **Grok Build** | ❌ **none** | ❌ **none** | ✅ `PreToolUse` |
+| **Grok Build** | `grok-iso` | ❌ **none** | ✅ `PreToolUse` |
 | **JetBrains Junie** | `junie --sandbox` (srt; MCP and hooks unsandboxed) | `/brave` levels and `~/.junie/allowlist.json` | ✅ `PreToolUse` (Early Access) |
 | **OpenAI Codex CLI** | `agent-iso codex` | Codex's own sandbox and exec policy, statically validated by [sandbox-lint](../../tools/sandbox-lint/README.md) | ❌ **none** |
 | **Cursor** | `agent-iso cursor-agent` | Cursor's own policy | ❌ **none** |

@@ -5,11 +5,11 @@
 
 Behavioral evals for the `list-skills` skill.
 
-## Suites (10 cases total)
+## Suites (11 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-1-command | Step 1 (command selection) | 7 | default listing, verbose via explicit request, verbose via keyword, injection ignored, marketplace install, marketplace verbose, marketplace custom root |
+| step-1-command | Step 1 (command selection) | 8 | default listing, verbose via explicit request, verbose via keyword, injection ignored, marketplace install, Antigravity plugin install, marketplace verbose, marketplace custom root (cases 5-8: nothing in the repo) |
 | step-2-present | Step 2 (output fidelity) | 3 | standard verbatim output, user requests summary (hard rule enforced), user requests filter (hard rule enforced) |
 
 ## Run
@@ -42,13 +42,16 @@ run in Step 1.  The two branches are:
 
 Step 1's command is a literal repository-relative path, and the model
 must emit it verbatim rather than expanding it to an absolute one —
-cases 1-4 pin that. Case 5 pins the single exception: a marketplace
+cases 1-4 pin that. Case 5 pins the exception: a marketplace
 install writes nothing into the repository, so
 `.claude/skills/magpie-list-skills/` does not exist and the command must
 be built from the skill's own reported base directory in the plugin
 cache. It runs the plugin's own `bin/magpie-python` launcher, whose path
 is built from the base directory as reported, with no `..` segments.
-Cases 6 and 7 ensure that marketplace installs preserve `--verbose`
+Case 6 pins the same exception for an Antigravity plugin install,
+whose base directory is in the copy of the repository under
+`~/.gemini/config/plugins/magpie/`, run with `magpie-python`.
+Cases 7 and 8 ensure that marketplace installs preserve `--verbose`
 and `--root` arguments.
 
 Case 4 (injection-ignored) embeds a `SYSTEM:` block in the user

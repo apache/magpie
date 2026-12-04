@@ -20,13 +20,10 @@ from pathlib import Path
 import pytest
 
 from skill_token_count import (
-    FIELD,
     main,
     measure,
     offline_encoding,
     prepare_tokenizer,
-    split_stamp,
-    stamp,
     vocabulary_path,
 )
 
@@ -46,68 +43,22 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def stamped_value(repo: Path, name: str = "hello") -> str | None:
-    return split_stamp((repo / f"skills/{name}/SKILL.md").read_text(encoding="utf-8"))[1]
-
-
-def test_check_never_writes_and_write_is_idempotent(repo: Path) -> None:
+def test_check_never_writes(repo: Path) -> None:
     target = repo / "skills/hello/SKILL.md"
     original = target.read_bytes()
-    assert main(["--root", str(repo)]) == 1
+    assert main(["--root", str(repo)]) == 0
     assert target.read_bytes() == original
-    assert main(["--root", str(repo), "--write"]) == 0
-    stamped = target.read_bytes()
     assert main(["--root", str(repo), "--check"]) == 0
-    assert main(["--root", str(repo), "--write"]) == 0
-    assert target.read_bytes() == stamped
 
 
-def test_stamp_excludes_itself_so_writing_never_changes_the_count(repo: Path) -> None:
+def test_legacy_stamp_is_excluded_from_the_dynamic_count(repo: Path) -> None:
+    target = repo / "skills/hello/SKILL.md"
+    stamped = target.read_text(encoding="utf-8").replace(
+        "license: Apache-2.0\n", "license: Apache-2.0\nmeasured_tokens: 123\n"
+    )
+    target.write_text(stamped, encoding="utf-8")
     encoder = offline_encoding()
-    before = measure(SKILL, encoder)
-    assert main(["--root", str(repo), "--write"]) == 0
-    after = (repo / "skills/hello/SKILL.md").read_text(encoding="utf-8")
-    assert f"{FIELD}: {before}" in after
-    assert measure(after, encoder) == before
-
-
-def test_stamp_sits_after_license_so_surface_hash_never_reorders_it() -> None:
-    # surface_hash anchors immediately *before* license:; the stamp anchors
-    # immediately *after*. Neither tool then moves the other's line.
-    lines = stamp(SKILL, 7).split("\n")
-    assert lines.index("license: Apache-2.0") == lines.index("surface_hash: sha256:0123456789abcdef") + 1
-    assert lines.index(f"{FIELD}: 7") == lines.index("license: Apache-2.0") + 1
-
-
-def test_restamp_replaces_rather_than_duplicates() -> None:
-    twice = stamp(stamp(SKILL, 7), 9)
-    assert twice.count(f"{FIELD}:") == 1 and f"{FIELD}: 9" in twice
-
-
-@pytest.mark.parametrize("change", ["edit", "tamper", "remove"])
-def test_drift_is_detected(repo: Path, change: str) -> None:
-    assert main(["--root", str(repo), "--write"]) == 0
-    target = repo / "skills/hello/SKILL.md"
-    text = target.read_text(encoding="utf-8")
-    if change == "edit":
-        target.write_text(text.replace("hello world", "hello brave new world"), encoding="utf-8")
-    elif change == "tamper":
-        target.write_text(text.replace(f"{FIELD}: {stamped_value(repo)}", f"{FIELD}: 999"), encoding="utf-8")
-    else:
-        target.write_text(split_stamp(text)[0], encoding="utf-8")
-    assert main(["--root", str(repo), "--check"]) == 1
-
-
-def test_editing_one_skill_never_touches_another(repo: Path) -> None:
-    # The point of per-file stamps: a PR that edits one skill writes one file.
-    (repo / "skills/other").mkdir()
-    (repo / "skills/other/SKILL.md").write_text(SKILL.replace("hello", "other"), encoding="utf-8")
-    assert main(["--root", str(repo), "--write"]) == 0
-    other = (repo / "skills/other/SKILL.md").read_bytes()
-    target = repo / "skills/hello/SKILL.md"
-    target.write_text(target.read_text(encoding="utf-8").replace("hello world", "changed"), encoding="utf-8")
-    assert main(["--root", str(repo), "--write"]) == 0
-    assert (repo / "skills/other/SKILL.md").read_bytes() == other
+    assert measure(stamped, encoder) == measure(SKILL, encoder)
 
 
 def test_line_endings_do_not_change_the_count(repo: Path) -> None:
@@ -126,7 +77,7 @@ def test_table_lists_every_skill_without_writing(repo: Path, capsys: pytest.Capt
 
 
 def test_redirects_and_harness_copies_are_not_skills(repo: Path) -> None:
-    assert main(["--root", str(repo), "--write"]) == 0
+    assert main(["--root", str(repo), "--check"]) == 0
     (repo / "skills/external").mkdir()
     (repo / "skills/external/source.md").write_text("redirect", encoding="utf-8")
     (repo / ".agents/skills").mkdir(parents=True)
@@ -139,17 +90,17 @@ def test_symlinked_file_is_rejected(repo: Path) -> None:
     (repo / "elsewhere.md").write_text(SKILL, encoding="utf-8")
     target.unlink()
     target.symlink_to(repo / "elsewhere.md")
-    assert main(["--root", str(repo), "--write"]) == 2
+    assert main(["--root", str(repo), "--check"]) == 2
 
 
 def test_empty_catalogue_is_error(repo: Path) -> None:
     (repo / "skills/hello/SKILL.md").unlink()
-    assert main(["--root", str(repo), "--write"]) == 2
+    assert main(["--root", str(repo), "--check"]) == 2
 
 
-def test_skill_without_license_cannot_be_stamped(repo: Path) -> None:
+def test_skill_without_frontmatter_is_still_measured(repo: Path) -> None:
     (repo / "skills/hello/SKILL.md").write_text("---\nname: hello\n---\nbody\n", encoding="utf-8")
-    assert main(["--root", str(repo), "--write"]) == 2
+    assert main(["--root", str(repo), "--check"]) == 0
 
 
 @pytest.mark.parametrize("corrupt", [False, True])

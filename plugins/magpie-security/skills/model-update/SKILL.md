@@ -23,7 +23,6 @@ capability:
   - capability:authoring
 surface_hash: sha256:5f058bd378b65f45
 license: Apache-2.0
-measured_tokens: 5729
 ---
 
 # Security model update

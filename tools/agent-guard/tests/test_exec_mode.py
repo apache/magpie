@@ -132,7 +132,7 @@ def _run_exec(*args: str) -> subprocess.CompletedProcess[str]:
 
 def test_exec_allowed_runs_command() -> None:
     """--exec should exec the command on allow; its output and exit code survive."""
-    proc = _run_exec("echo", "guard-passed")
+    proc = _run_exec(sys.executable, "-c", "print('guard-passed')")
     assert proc.returncode == 0
     assert "guard-passed" in proc.stdout
 
@@ -209,9 +209,9 @@ def test_exec_depth_counter_increments_for_child() -> None:
 
 
 def test_cli_routes_exec_flag() -> None:
-    """cli() should route --exec to exec_main (allowed → runs echo)."""
+    """cli() should route --exec to exec_main (allowed → runs python)."""
     proc = subprocess.run(
-        [sys.executable, "-m", "agent_guard", "--exec", "echo", "cli-exec-ok"],
+        [sys.executable, "-m", "agent_guard", "--exec", sys.executable, "-c", "print('cli-exec-ok')"],
         capture_output=True,
         text=True,
     )

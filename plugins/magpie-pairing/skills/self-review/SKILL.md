@@ -20,7 +20,6 @@ argument-hint: "[base:<ref>] [staged] [path:<glob>]"
 capability: capability:review
 surface_hash: sha256:ea0a2e29bb2aa0e0
 license: Apache-2.0
-measured_tokens: 4490
 ---
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
