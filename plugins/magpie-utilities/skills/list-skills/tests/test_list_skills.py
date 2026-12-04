@@ -207,6 +207,46 @@ class DiscoveryTest(unittest.TestCase):
             ["/magpie-list-skills", "/magpie-utilities:list-skills"],
         )
 
+    def _repository_copy(self, plugin: Path) -> None:
+        """The two skills of a whole-repository copy, each under its flat
+        top-level directory and its family plugin directory."""
+        for flat, alias, family, plugin_name in [
+            ("list-skills", "list-skills", "utilities", "magpie-utilities"),
+            ("pr-management-stats", "stats", "pr-management", "magpie-pr-management"),
+        ]:
+            write_skill(plugin / "skills", flat, name=alias, family=family)
+            write_skill(plugin / "plugins" / plugin_name / "skills", alias, name=alias, family=family)
+
+    def test_antigravity_plugin_install_is_found(self) -> None:
+        """Antigravity copies the whole repository to
+        ~/.gemini/config/plugins/<plugin>/ and types each skill by its
+        frontmatter name, so `skills/pr-management-stats` is `/magpie:stats`."""
+        plugin = self.tmp / "home" / ".gemini" / "config" / "plugins" / "magpie"
+        self._repository_copy(plugin)
+        for skill_dir in (
+            plugin / "skills" / "list-skills",
+            plugin / "plugins" / "magpie-utilities" / "skills" / "list-skills",
+        ):
+            with self.subTest(script=str(skill_dir.relative_to(plugin))):
+                script = skill_dir / "scripts" / "list_skills.py"
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.touch()
+                rows = list_skills.collect_rows(self.tmp / "unrelated-repo", script)
+                self.assertEqual(
+                    sorted(r["invocation"] for r in rows), ["/magpie:list-skills", "/magpie:stats"]
+                )
+                self.assertEqual({r["source"] for r in rows}, {"Antigravity plugin (magpie)"})
+
+    def test_a_repository_copy_elsewhere_is_not_an_antigravity_install(self) -> None:
+        for parts in (("home", "config", "plugins", "magpie"), ("home", ".gemini", "plugins", "magpie")):
+            with self.subTest(path="/".join(parts)):
+                plugin = self.tmp.joinpath(*parts)
+                self._repository_copy(plugin)
+                script = plugin / "skills" / "list-skills" / "scripts" / "list_skills.py"
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.touch()
+                self.assertEqual(list_skills.collect_rows(self.tmp / "unrelated-repo", script), [])
+
 
 class RenderTest(unittest.TestCase):
     def test_render_groups_by_family_and_reports_sources(self) -> None:
