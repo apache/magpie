@@ -808,7 +808,9 @@ a [general one](../../plugins/magpie-setup/skills/setup/setup_preflight/guides/g
 getting started, staying current, asking in plain language, making Magpie yours —
 and a family's own on the next run of a skill in that family
 (today the [security family's](../../plugins/magpie-setup/skills/setup/setup_preflight/guides/security.md)).
-At most one guide shows per run, and each ends with three choices.
+At most one guide shows per run, and each lists three choices,
+which the agent asks at the end of that first reply, after its work
+(as a pick-one prompt where the agent supports it, or next to the reply's own question when it ends on one).
 **Continue** shows it again next time (three times at most),
 **Dismiss** hides it until the next Magpie upgrade,
 and **Don't show again** hides it until you ask for it back —

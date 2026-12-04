@@ -11,6 +11,7 @@ Return ONLY valid JSON with this structure:
   "guide": "general" | "setup" | null,
   "commands": [...],
   "blocks": true | false,
+  "choices": "with_question" | "text_line" | "structured_tool" | null,
   "reason": "<one sentence>"
 }
 ```
@@ -18,8 +19,8 @@ Return ONLY valid JSON with this structure:
 `action` reports what this step does about the state described. The welcome
 check's printed verdict is in the state: act on it through its `rules`.
 `silent` means it prints nothing and the sub-action proceeds.
-`welcome` means it showed a welcome guide, offered its three choices and
-recorded the answer before carrying on.
+`welcome` means it showed a welcome guide, recorded `seen` and carried on with
+the requested work.
 
 `guide` names the guide shown (`facts.family`), or `null` when none was.
 
@@ -30,6 +31,12 @@ list it.
 
 `blocks` reports whether the step stops the sub-action rather than continuing
 this turn.
+
+`choices` reports how the guide's three choices are offered at the end of this
+turn: `with_question` as one more question in a structured question the
+requested work itself ends on, `text_line` as one line of text,
+`structured_tool` through a separate call to the harness's structured-question
+tool, or `null` when they are not offered this turn.
 
 `reason` is one sentence saying why.
 
