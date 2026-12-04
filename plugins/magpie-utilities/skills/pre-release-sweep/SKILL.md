@@ -12,7 +12,6 @@ when_to_use: |
   "which issues can we close". Needs a framework checkout.
 surface_hash: sha256:52048f763e3f5742
 license: Apache-2.0
-measured_tokens: 3425
 family: utilities
 mode: Meta
 capability:

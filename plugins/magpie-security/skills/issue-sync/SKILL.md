@@ -22,7 +22,6 @@ argument-hint: "[issue-number]"
 capability: capability:intake
 surface_hash: sha256:e326ace7d773245f
 license: Apache-2.0
-measured_tokens: 6428
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):

@@ -265,15 +265,12 @@ trustworthy as it grows.
     unless the convention is `co-authored-by` (or `MAGPIE_ALLOW_COAUTHOR=1` / `MAGPIE_GUARD_OFF=1`),
     with the agent-guard `commit-trailer` message, and fails open on its own errors.
 - `tools/skill-token-count/` measures full local skill files with pinned
-  `tiktoken` / `cl100k_base` and stamps each count into that skill's own
-  frontmatter as a generated `measured_tokens:` line (#1394).
-  `--write` restamps the skills whose count changed, `--check` (the default,
-  run by prek and a dedicated path-filtered CI workflow) fails on a missing
-  or stale stamp, and `--table` prints the per-skill table to stdout.
-  The table in `docs/mode-economics.md` is no longer committed: the website
-  build renders it from the stamps.
-  `skill-and-tool-validator` rejects a `measured_tokens:` value that is not
-  a positive integer; whether the value is current is this tool's check.
+  `tiktoken` / `cl100k_base` deterministically on demand (#1394).
+  `--check` (the default, run by prek and a dedicated path-filtered CI
+  workflow) calculates every count without modifying files, and `--table`
+  prints the per-skill table to stdout. The table in `docs/mode-economics.md`
+  is no longer committed: the website build calculates it dynamically.
+  `skill-and-tool-validator` rejects the obsolete `measured_tokens:` field.
 - `tools/dev/generate-labeler-config.py` generates `.github/labeler.yml`
   from the `**Capability:**` line of every `tools/<name>/README.md`
   (`contract:*` / `substrate:*`), the `family:` / `capability:` frontmatter
@@ -643,17 +640,14 @@ trustworthy as it grows.
   Repository policy read from a trusted revision may enter through a case-level `trusted-context.md`, which the runner appends only to the system prompt.
 
 - **Token measurement provenance.** Counts cover the full UTF-8 file with
-  LF-normalized line endings, frontmatter and comments included, excluding the
-  `measured_tokens:` line itself so writing the stamp never changes the count.
-  The stamp sits immediately after `license:` and `surface_hash:` immediately
-  before it, so neither stamper reorders the other's line.
-  A per-skill stamp conflicts only when two PRs edit the same skill; the
-  earlier committed table, with its manifest hash and measurement date, made
-  almost any two skill PRs conflict and was retired (#1394).
+  LF-normalized line endings, frontmatter and comments included. They are
+  calculated on demand with the pinned tokenizer, so independent skill PRs do
+  not conflict on generated metadata. Legacy `measured_tokens:` lines are
+  ignored during migration and rejected by the validator.
   Vocabulary preparation is explicit and checksum-verified; missing or
   corrupt caches block measurement before a network request.
-  A `tiktoken` bump that changes tokenization fails `--check` on every skill
-  until the skills are restamped in the same PR.
+  A `tiktoken` bump that changes tokenization changes the generated table and
+  should be reviewed in the same PR.
   These file counts are distinct from estimated session costs and runtime
   percentiles.
 - **Runtime evidence is scoped.** An opt-in replay benchmark captures actual
@@ -706,8 +700,8 @@ trustworthy as it grows.
     without ever re-asking a verdict the grader gave.
 11. The validator fails a skill whose `name:` does not match the
     directory holding its `SKILL.md`.
-12. Every `SKILL.md` carries a current `measured_tokens:` stamp;
-    `skill-token-count --check` fails on a missing or stale one.
+12. Every `SKILL.md` has its token count calculated deterministically on demand
+    by `skill-token-count --check`.
 13. `check-claude-mods` fails a plugin whose hooks module does not pass
     `claude plugin validate --strict` or whose `claude plugin test` run
     fails or finds no tests, and CI runs it whole-repo on every pull

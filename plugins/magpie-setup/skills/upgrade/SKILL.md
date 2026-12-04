@@ -15,7 +15,6 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:8cb0726a79e3fd17
 license: Apache-2.0
-measured_tokens: 6506
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):

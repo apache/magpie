@@ -26,7 +26,6 @@ capability:
   - capability:triage
 surface_hash: sha256:fc0108bae9d7b687
 license: Apache-2.0
-measured_tokens: 5566
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

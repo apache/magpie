@@ -9,7 +9,6 @@
   - [Prerequisites](#prerequisites)
   - [Usage](#usage)
   - [Measurement and provenance](#measurement-and-provenance)
-    - [Why a per-skill stamp, not a committed table](#why-a-per-skill-stamp-not-a-committed-table)
   - [Hook](#hook)
   - [Scope](#scope)
   - [Runtime replay benchmark](#runtime-replay-benchmark)
@@ -24,10 +23,9 @@
 
 **Harness:** agnostic
 
-Measures full local skill files with pinned `tiktoken` and stamps each count
-into that skill's own frontmatter as `measured_tokens:`. The per-skill table in
-[mode economics](../../docs/mode-economics.md) is rendered from those stamps by
-the website build (or locally with `--table`); it is not committed.
+Measures full local skill files with pinned `tiktoken`. The per-skill table in
+[mode economics](../../docs/mode-economics.md) is rendered dynamically by the
+website build (or locally with `--table`); it is not committed.
 Implements the deterministic measurement check discussed in
 [issue 327](https://github.com/apache/magpie/issues/327).
 
@@ -57,46 +55,34 @@ between worktrees. `TIKTOKEN_CACHE_DIR` can select a pre-provisioned cache
 (including one copied to an offline machine); an empty value is rejected.
 The vocabulary SHA-256 is checked before measurement.
 
-Then stamp, check, or print:
+Then calculate or print:
 
 ```bash
-uv run --project tools/skill-token-count skill-token-count --write
 uv run --project tools/skill-token-count skill-token-count --check
 uv run --project tools/skill-token-count skill-token-count --table
 uv run --directory tools/skill-token-count pytest
 ```
 
-`--check` is the default and never writes. Exit status is 0 when every stamp
-is current, 1 for a missing or stale stamp, and 2 for invalid input.
-`--write` rewrites only the `measured_tokens:` line of the skills whose count
-changed; nothing is staged. `--table` prints the per-skill markdown table to
-stdout and writes nothing. `--root PATH` supports a different checkout or an
-extracted source archive.
+`--check` is the default, never writes, and calculates every count to verify
+that the tokenizer cache and skill catalogue are usable. Exit status is 0 on
+success and 2 for invalid input. `--table` prints the per-skill markdown table
+to stdout and writes nothing. `--root PATH` supports a different checkout or
+an extracted source archive.
 
 ## Measurement and provenance
 
 Each regular `skills/*/SKILL.md` is read as UTF-8, with LF-normalized line
-endings, including frontmatter and comments, and **excluding the
-`measured_tokens:` line itself** — so writing the stamp never changes the
-count it records. `encode_ordinary` counts literal special-token spellings as
-text. Referenced documents, tool output, model responses, and external
-`source.md` redirects are not included. Harness symlinks outside `skills/`
-are not counted again. Symlinked skill files are errors.
+endings, including frontmatter and comments. `encode_ordinary` counts literal
+special-token spellings as text. Referenced documents, tool output, model
+responses, and external `source.md` redirects are not included. Harness
+symlinks outside `skills/` are not counted again. Symlinked skill files are
+errors.
 
-The stamp sits immediately **after** `license:`; `surface_hash:` sits
-immediately **before** it. Anchoring on opposite sides keeps the two
-stampers from reordering each other's line, so each is idempotent whichever
-runs last.
-
-### Why a per-skill stamp, not a committed table
-
-The counts used to live in one generated table in `docs/mode-economics.md`,
-with a measurement date and a manifest hash that changed on every
-regeneration. Every PR that touched any skill rewrote those shared lines,
-and alphabetically adjacent rows collided too, so almost any two skill PRs
-conflicted. A stamp in the skill's own file changes only when that skill
-changes, so two PRs conflict on it only when they edit the same skill —
-which they would anyway.
+Counts are intentionally calculated on demand rather than stored in
+frontmatter. This avoids merge conflicts when independent PRs edit different
+skills, while preserving deterministic results through the pinned tokenizer
+and verified vocabulary cache. Legacy `measured_tokens:` lines are ignored by
+the calculator and rejected by the validator so they can be removed safely.
 
 This tool works without Git history, including shallow CI and source
 archives. No runtime percentiles or provider billing measurements are
@@ -106,9 +92,9 @@ inferred.
 
 The prek hook checks after skill fixers and runs on skill, generator, or
 lockfile changes. A dedicated path-filtered CI workflow prepares the
-vocabulary and checks every stamp. The general CI all-files run excludes this
-hook to avoid running token measurements on unrelated PRs. It deliberately
-checks rather than mutates; restamp with `--write` and rerun prek after drift.
+vocabulary and calculates every count. The general CI all-files run excludes
+this hook to avoid running token measurements on unrelated PRs. It is
+read-only by design.
 
 ## Scope
 

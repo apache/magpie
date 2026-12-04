@@ -21,7 +21,6 @@ argument-hint: "[base:<ref>] [path:<glob>]"
 capability: capability:review
 surface_hash: sha256:4219bd5fdce4e81d
 license: Apache-2.0
-measured_tokens: 3362
 ---
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
