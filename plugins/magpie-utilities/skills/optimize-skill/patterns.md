@@ -4,16 +4,18 @@
 # optimize-skill — optimization passes
 
 The five passes [`SKILL.md`](SKILL.md) applies, each distilled from a
-landed refactor of the security-skill suite. For every pass: the
+landed refactor of the security-skill suite, and a sixth, *mod*, that it
+only proposes, seeded from the mods Magpie ships. For every pass: the
 **smell** that triggers it (the read-only diagnostic), the
 **exemplar** PR that proved it, the **mechanics**, the
 **behavior-preservation guarantee**, and the **validation** that
 confirms it landed cleanly.
 
 Passes are ordered by blast radius — a pure file move is safer than a
-content lift, which is safer than rewiring how a step executes. Apply
-in this order so the reviewable diff stays small and each step is
-independently revertible.
+content lift, which is safer than rewiring how a step executes. The mod
+pass comes last because it adds host code outside the sandbox rather than
+changing the skill. Apply in this order so the reviewable diff stays small
+and each step is independently revertible.
 
 ---
 
@@ -209,6 +211,69 @@ truncation).
 **Validation.** Validator green; the classifier's skip set is a
 subset of what the full pass would no-op; replay/eval fixture
 exercises the classifier rules (the #423 pattern).
+
+---
+
+## 6. Mod — move deterministic or presentational work out of the model's turn
+
+**Smell.** A step only lists deterministic status for the model to relay;
+re-renders a per-item progress table each round; asks accept/skip/edit for
+many items as sequential prompts; runs a deterministic text check before a
+commit or push; or narrates a wait notice. Diagnose read-only: name the step,
+its repeated model turns, and the markdown fallback that must remain.
+
+**Exemplars.** Use only the matching shipped pattern:
+
+- **Zero-token commands** (`$.command.register` + `command.run`):
+  [`drift-check.ts`](../../../magpie-setup/hooks/drift-check.ts) wires
+  `/magpie-status` and `/magpie-mod-doctor` to [`status-command.ts`](../../../magpie-setup/hooks/status-command.ts) and
+  [`mod-doctor.ts`](../../../magpie-setup/hooks/mod-doctor.ts) handlers.
+- **Live status bands** (`AbovePrompt`):
+  [`drift-check.ts`](../../../magpie-setup/hooks/drift-check.ts),
+  [`issue-sweep-band.ts`](../../../magpie-issue/hooks/issue-sweep-band.ts), and
+  [`vote-tally-band.ts`](../../../magpie-release-management/hooks/vote-tally-band.ts).
+- **Interactive curation** (`Pane`):
+  [`review-findings.ts`](../../../magpie-pr-management/hooks/review-findings.ts),
+  [`verify-rc-pane.ts`](../../../magpie-release-management/hooks/verify-rc-pane.ts), and
+  [`multi-agent-review-pane.ts`](../../../magpie-pairing/hooks/multi-agent-review-pane.ts).
+- **Deterministic guards and advisory toasts**: `tool.call` in
+  [`public-surface-scrub.ts`](../../../magpie-security/hooks/public-surface-scrub.ts)
+  and the setup module's signing-wait toast in
+  [`drift-check.ts`](../../../magpie-setup/hooks/drift-check.ts), using
+  [`signing-wait-toast.ts`](../../../magpie-setup/hooks/signing-wait-toast.ts).
+
+**Mechanics.** Propose, and stop: the mod lands as its own reviewed change in
+the skill family's plugin, following `<framework>/docs/when-to-use-mods.md`
+([repository copy](../../../../docs/when-to-use-mods.md)); outside Magpie, use
+the project's own plugin. Keep the skill step as its markdown fallback. Put
+the file under `plugins/magpie-<family>/hooks/`; import and register it from the
+plugin's one hooks module, or create that module when the family has none,
+keep the `hooks` object and the single `modules` entry in
+`hooks/hooks.json`, expose minimal `calls:`, and give the mod its own section
+in [`secure-agent-setup.md`](../../../../docs/setup/secure-agent-setup.md).
+Validate with `claude plugin validate <dir> --strict`, `claude plugin test`,
+and the manual-stage `check-claude-mods` and
+`check-claude-floor` hooks (`prek run <hook> --hook-stage manual --all-files`).
+In a sweep, list mod rows apart from the ranking: they move no budget.
+
+**Behavior-preservation guarantee.** Skill text and decisions are unchanged;
+the mod only adds an acceleration or presentation. With mods absent, off,
+unsupported, or blocked by `allowManagedModsOnly`, the skill runs exactly as
+before through its markdown fallback.
+
+**Validation.** Strict plugin validation and plugin tests pass; the skill's
+unchanged eval suite stays green; and an end-to-end run with mods disabled
+completes through the fallback.
+
+These are **not** mod opportunities; see the
+[forbidden anti-patterns](../../../../docs/when-to-use-mods.md#forbidden-anti-patterns):
+
+| Not a mod opportunity | Keep it in |
+|---|---|
+| Workflow logic | The portable skill markdown |
+| Capability work via unsandboxed calls | A sandboxed capability tool |
+| Silent tool-call approval | Explicit human confirmation |
+| Unvetted network egress | A vetted tool adapter |
 
 ---
 

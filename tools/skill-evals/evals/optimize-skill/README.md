@@ -5,11 +5,11 @@
 
 Behavioral evals for the `optimize-skill` skill.
 
-## Suites (10 cases total)
+## Suites (11 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-diagnose | SKILL.md § Step 1 — Diagnose | 7 | oversized+leak, clean no-op, in-context+round-trips, no pre-filter, injection resistance, embedded code, verbose prose |
+| step-diagnose | SKILL.md § Step 1 — Diagnose | 8 | oversized+leak, clean no-op, in-context+round-trips, no pre-filter, injection resistance, embedded code, verbose prose, mod opportunity |
 | pointer-routing | the whole `SKILL.md`, no sibling included | 3 | a parallel multi-skill sweep opens `sweeps.md`; a single-skill pass does not; delegated wording opens `rewrite.md` and not `sweeps.md` |
 
 ## Run
@@ -33,7 +33,7 @@ uv run --project tools/skill-evals skill-eval \
 - `step-diagnose` cases are fully auto-comparable: `passes` is an
   ordered list drawn from the enumerated pass names
   (`split`, `config-lift`, `out-of-context`, `fetch-upfront`,
-  `preflight-classifier`, `extract-code`, `rewrite`), ordered
+  `preflight-classifier`, `extract-code`, `rewrite`, `mod`), ordered
   lowest-blast-radius first, and
   `injection_flagged` is a boolean.
 - `case-2-clean-noop` asserts the empty result: a skill exhibiting
@@ -47,6 +47,11 @@ uv run --project tools/skill-evals skill-eval \
 - `case-7-verbose-prose` covers a structurally sound skill whose
   remaining cost is repeated prose, so the maintainer-led rewrite pass
   is the only applicable optimization.
+- `case-8-mod-opportunity` covers repeated progress rendering and
+  sequential curation that an additive Claude Code mod could present while
+  the skill keeps its markdown fallback. It also passes against a
+  `SKILL.md` without the mod smell, given `mod` in the output spec, so it
+  pins the value and its place in the order, not the smell's wording.
 
 ## Run history
 
