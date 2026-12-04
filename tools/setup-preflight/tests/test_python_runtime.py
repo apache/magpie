@@ -382,7 +382,7 @@ def test_a_uv_in_a_sandbox_writable_directory_is_refused(tmp_path: Path) -> None
 
 
 def _unwritable_cache(tmp_path: Path) -> Path:
-    """A uv cache directory uv cannot initialise, as under Grok Build's sandbox."""
+    """A uv cache directory uv cannot initialise, as under a sandbox that keeps it read-only."""
     cache = tmp_path / "uv-cache"
     cache.mkdir()
     cache.chmod(0o555)
@@ -392,19 +392,24 @@ def _unwritable_cache(tmp_path: Path) -> Path:
 @pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes a read-only directory")
 def test_an_unwritable_uv_cache_still_finds_the_installed_python(tmp_path: Path) -> None:
-    # Grok Build runs hooks inside its sandbox, where ~/.cache/uv is read-only;
-    # uv then fails before it looks, unless the launcher passes --no-cache.
-    env = {**os.environ, "HOME": REAL_HOME, "UV_CACHE_DIR": str(_unwritable_cache(tmp_path))}
-    done = subprocess.run(
-        ["sh", str(LAUNCHER), "-c", "print('ok')"],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if done.returncode == 2 and "not installed" in done.stderr:
+    # A sandbox can leave ~/.cache/uv read-only; uv then fails before it
+    # looks, unless the launcher passes --no-cache.
+    def launch(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["sh", str(LAUNCHER), "-c", "print('ok')"],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    # Whether a Python 3.14 is installed is decided with uv's cache left as it
+    # is, so a launcher that calls it "not installed" only under the read-only
+    # cache fails here instead of skipping.
+    if launch({**os.environ, "HOME": REAL_HOME}).returncode != 0:
         pytest.skip("no Python 3.14 installed outside a venv here")
+    done = launch({**os.environ, "HOME": REAL_HOME, "UV_CACHE_DIR": str(_unwritable_cache(tmp_path))})
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "ok"
 

@@ -31,7 +31,7 @@
 #
 # It runs an installed Python 3.14 and nothing else, chosen so that nothing
 # the agent's sandbox can write decides what runs (hooks run it on every tool
-# call, outside the sandbox on most harnesses; Grok Build runs them inside it):
+# call, outside the sandbox on some harnesses and inside it on others):
 #   - it asks uv for the installed interpreters (`uv python list
 #     --only-installed`), which only looks: no download, no virtualenv,
 #     `--no-config`, so no uv.toml / [tool.uv] from the working directory,
@@ -168,10 +168,12 @@ first=$("$uv" python find --no-config --no-cache --color never --system "$requir
 
 skipped=
 # uv's own failure is kept to name it below: "not installed" would send the
-# user to reinstall a Python that is there.
+# user to reinstall a Python that is there. Only on that failure is uv run
+# again for its error, so a warning on a successful run never reaches the
+# list parsed below.
 uv_error=
-listed=$("$uv" python list --only-installed --no-config --no-cache --color never "$required" 2>&1) || {
-  uv_error=$listed
+listed=$("$uv" python list --only-installed --no-config --no-cache --color never "$required" 2>/dev/null) || {
+  uv_error=$("$uv" python list --only-installed --no-config --no-cache --color never "$required" 2>&1 >/dev/null)
   listed=
 }
 # One "<key>  <path>[ -> <link target>]" line per interpreter, best first.
