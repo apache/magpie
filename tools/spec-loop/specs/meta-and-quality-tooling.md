@@ -346,6 +346,10 @@ trustworthy as it grows.
   prompt on every run — byte-identical; placeholder-bearing command
   templates are instructions, not programs, and stay inline (#1335,
   #1338).
+  The mod pass (#2622) flags deterministic or presentational work a Claude
+  Code mod could take out of the model's turn, then only proposes an
+  additive mod per `docs/when-to-use-mods.md`; the skill keeps working
+  end-to-end without it.
   The target's eval suite runs before the first pass and after the last;
   a case that flips on an unchanged tree is reported as such to the
   maintainer rather than read as a verdict, and a skill with no suite
