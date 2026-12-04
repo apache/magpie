@@ -42,7 +42,7 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 | Skill discovery | The plugin's skills load as `magpie:<skill>`. A pinned-snapshot repository's `.agents/skills/` links work too. |
 | Repository instructions | Goose loads `.goosehints` and the files named in `CONTEXT_FILE_NAMES`; point it at `AGENTS.md` (see [Repository instructions](#repository-instructions)). |
 | Tool bridges | Skills invoke the existing `tools/*` CLI adapters through Goose's `shell` tool; authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
-| Deterministic guard | The plugin's [`hooks/hooks.json`](../../../hooks/hooks.json) runs [`goose/hook.ts`](../../../tools/agent-isolation/goose/hook.ts) before every `shell`, `write`, `edit`, `tree`, `analyze`, `load` and `read_image` call; it sends shell commands to `agent_guard/__init__.py --goose`. |
+| Deterministic guard | The plugin's [`hooks/hooks.json`](../../../hooks/hooks.json) runs [`goose/hook.ts`](../../../tools/agent-isolation/goose/hook.ts) before every `shell`, `write`, `edit`, `tree`, `analyze`, `load` and `read_image` call; it sends shell commands to `magpie-python -m agent_guard --goose`, and blocks them when the launcher is missing. |
 | Permission rules | The hook applies the Claude Code baseline's deny rules ([`expected.json`](../../../tools/sandbox-lint/expected.json), through the same [`policy.ts`](../../../tools/agent-isolation/pi/policy.ts) as the Pi extension). Goose's approve mode supplies the prompt for everything else. |
 | Filesystem and network | `agent-iso goose` runs the whole Goose process in sandbox-runtime with the baseline's `denyRead` / `allowRead` / `allowWrite` and domain allowlist, plus Goose's own state directories and the model provider's API host. |
 | Credential isolation | The sandbox strips the baseline's credential variables except the provider's own key; `agent-iso` strips the inherited environment first. |
@@ -50,16 +50,19 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 
 ## Install
 
-Use Goose **1.56.0 or later**, Node.js **22.18 or later** (the hook and launcher are TypeScript run by Node's type stripping), and Python 3.14 via `uv` (for the guard).
+Use Goose **1.56.0 or later**, Node.js **22.18 or later** (the hook and launcher are TypeScript run by Node's type stripping), Python 3.14 via `uv`, and the [`magpie-python`](../../../plugins/magpie-setup/bin/magpie-python) launcher in `~/.local/bin` (for the guard).
 On Linux the sandbox also needs `bubblewrap`, `socat` and `ripgrep`; use the framework's [sandbox primitive versions](../../../tools/agent-isolation/pinned-versions.toml).
 
 ```bash
 goose plugin install https://github.com/apache/magpie
 npm ci --omit=dev --legacy-peer-deps --ignore-scripts --prefix ~/.agents/plugins/magpie
+uv python install 3.14
+install -m 0755 ~/.agents/plugins/magpie/plugins/magpie-setup/bin/magpie-python ~/.local/bin/magpie-python
 ```
 
 The first command installs the skills and the hook for every repository.
 The second installs the sandbox runtime from the committed [`package-lock.json`](../../../package-lock.json): exact versions and integrity hashes, no install scripts, and no peer packages.
+The last two install the guard's Python and launcher once per user ([installing `magpie-python`](../../../plugins/magpie-setup/skills/upgrade/launcher.md)); until they run, the hook blocks every shell call and prints them.
 `goose plugin update magpie` re-stages the plugin without its `node_modules`, so repeat the `npm ci` after every update; the launcher refuses to start until you do.
 
 Then start every session through the clean-environment wrapper, passing the provider's key explicitly:
@@ -165,6 +168,7 @@ Then launch through `agent-iso goose session` (the banner must say `sandboxed (s
 | `goose-iso: needs node and the Magpie Goose plugin` | Install Node 22.18+ and the plugin. |
 | `sandbox runtime missing` | Run the `npm ci` from [Install](#install); `goose plugin update` removes it. |
 | Model requests fail inside the sandbox | Set `GOOSE_PROVIDER`, pass the provider's key and host, or add the host to `MAGPIE_GOOSE_DOMAINS`. |
+| Every shell call blocked: "the Magpie launcher (magpie-python) is not installed" | Run the two commands the message prints in your own terminal, then retry. |
 | Every tool call is blocked with "hook failed" | The hook fails closed: check `node --version` (22.18+) and that the plugin's files are present. |
 | A command fails only inside the sandbox | Network and most of the home directory are unavailable there. Report what it needs; do not widen the baseline without the operator's decision. |
 

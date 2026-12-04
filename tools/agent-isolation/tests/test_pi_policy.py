@@ -15,8 +15,9 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Run the Pi extension's policy tests (``pi/policy.test.ts``) and the Goose hook's
-tests (``goose/goose.test.ts``) under Node.
+"""Run the Pi extension's policy tests (``pi/policy.test.ts``), the guard launcher
+tests shared by Pi and Goose (``pi/guard.test.ts``) and the Goose hook's tests
+(``goose/goose.test.ts``) under Node.
 
 The policy module is TypeScript that imports nothing from Pi, so Node's type
 stripping runs it directly. Node 22.18+ strips types by default; 22.6+ needs
@@ -31,6 +32,7 @@ from pathlib import Path
 import pytest
 
 TEST = Path(__file__).resolve().parents[1] / "pi" / "policy.test.ts"
+GUARD_TEST = Path(__file__).resolve().parents[1] / "pi" / "guard.test.ts"
 GOOSE_TEST = Path(__file__).resolve().parents[1] / "goose" / "goose.test.ts"
 
 
@@ -53,7 +55,9 @@ def _node_args() -> list[str]:
     return pytest.skip(f"node {version.strip()} cannot strip TypeScript types")
 
 
-@pytest.mark.parametrize("suite", [TEST, GOOSE_TEST], ids=["pi-policy", "goose-hook"])
+@pytest.mark.parametrize(
+    "suite", [TEST, GUARD_TEST, GOOSE_TEST], ids=["pi-policy", "guard-launcher", "goose-hook"]
+)
 def test_node_suite_passes(suite: Path) -> None:
     result = subprocess.run(
         [*_node_args(), "--test", str(suite)],
