@@ -229,7 +229,7 @@ class DiscoveryTest(unittest.TestCase):
         ):
             with self.subTest(script=str(skill_dir.relative_to(plugin))):
                 script = skill_dir / "scripts" / "list_skills.py"
-                script.parent.mkdir(exist_ok=True)
+                script.parent.mkdir(parents=True, exist_ok=True)
                 script.touch()
                 rows = list_skills.collect_rows(self.tmp / "unrelated-repo", script)
                 self.assertEqual(
@@ -243,7 +243,7 @@ class DiscoveryTest(unittest.TestCase):
                 plugin = self.tmp.joinpath(*parts)
                 self._repository_copy(plugin)
                 script = plugin / "skills" / "list-skills" / "scripts" / "list_skills.py"
-                script.parent.mkdir()
+                script.parent.mkdir(parents=True, exist_ok=True)
                 script.touch()
                 self.assertEqual(list_skills.collect_rows(self.tmp / "unrelated-repo", script), [])
 
