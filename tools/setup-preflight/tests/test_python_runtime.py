@@ -376,3 +376,53 @@ def test_a_uv_in_a_sandbox_writable_directory_is_refused(tmp_path: Path) -> None
     assert done.returncode == 2
     assert "planted" not in done.stdout
     assert "sandbox can write" in done.stderr
+
+
+# --- a sandbox that cannot write uv's cache --------------------------------------
+
+
+def _unwritable_cache(tmp_path: Path) -> Path:
+    """A uv cache directory uv cannot initialise, as under Grok Build's sandbox."""
+    cache = tmp_path / "uv-cache"
+    cache.mkdir()
+    cache.chmod(0o555)
+    return cache
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes a read-only directory")
+def test_an_unwritable_uv_cache_still_finds_the_installed_python(tmp_path: Path) -> None:
+    # Grok Build runs hooks inside its sandbox, where ~/.cache/uv is read-only;
+    # uv then fails before it looks, unless the launcher passes --no-cache.
+    env = {**os.environ, "HOME": REAL_HOME, "UV_CACHE_DIR": str(_unwritable_cache(tmp_path))}
+    done = subprocess.run(
+        ["sh", str(LAUNCHER), "-c", "print('ok')"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode == 2 and "not installed" in done.stderr:
+        pytest.skip("no Python 3.14 installed outside a venv here")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "ok"
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+def test_a_failing_uv_is_named_not_reported_as_a_missing_python() -> None:
+    # The real uv, made to fail by an invalid setting: a stub uv would sit in a
+    # temporary directory, which the launcher rightly refuses before running it.
+    env = {**os.environ, "HOME": REAL_HOME, "UV_PYTHON_PREFERENCE": "not-a-preference"}
+    done = subprocess.run(
+        ["sh", str(LAUNCHER), "-c", "pass"],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 2  # still blocks an agent hook
+    assert "could not list the installed Pythons" in done.stderr
+    assert "not-a-preference" in done.stderr
+    assert "not installed" not in done.stderr
