@@ -30,7 +30,7 @@
 [Pi](https://pi.dev/) (CLI `pi`, npm `@earendil-works/pi-coding-agent`) is a minimal terminal coding agent.
 Out of the box it runs every tool call without asking and has no sandbox, so Magpie ships the secure setup as a Pi extension: an action guard, permission rules, and an OS sandbox for bash.
 The setup is **per user, never per repository**: one `pi install` adds the skills and the extension to the user's `~/.pi/agent/settings.json`, and the extension reads no project configuration, so a repository cannot weaken it.
-The adapter is **experimental**: it was validated with Pi 1.4.0 on macOS; Linux and Windows have not been verified.
+The adapter is **experimental**: it was validated with Pi 1.4.0 and 1.7.0 on macOS; Linux and Windows have not been verified.
 The integration follows the harness contract in [add-a-harness](../add-a-harness.md) and [RFC-AI-0004](../../rfcs/RFC-AI-0004.md).
 
 ## Harness contract
@@ -61,6 +61,7 @@ pi install git:github.com/apache/magpie
 
 That one command is the whole install, for every repository: Pi clones the framework, installs the pinned sandbox dependency, and records the package in `~/.pi/agent/settings.json`.
 Pi runs `npm install --omit=dev --legacy-peer-deps` in its clone, which honours the committed [`package-lock.json`](../../../package-lock.json): every package in the sandbox runtime's tree is pinned to an exact version and integrity hash, and none has an install script.
+The install leaves `package-lock.json` modified in Pi's clone: `--legacy-peer-deps` drops the entries of the peer dependency (Pi itself and its tree), and every installed package keeps its pinned version and hash.
 To refresh the lockfile, resolve with the same flags and the repository's 7-day cooldown, without installing or running anything:
 
 ```bash
@@ -105,7 +106,7 @@ A command leaves the sandbox only when it is plain words: quotes, escapes, expan
 
 ### Sandbox boundaries
 
-A probe with Pi 1.4.0 on macOS observed:
+Probes with Pi 1.4.0 and 1.7.0 on macOS observed:
 
 | Probe | Result |
 |---|---|
@@ -126,7 +127,7 @@ If the sandbox cannot start, the extension refuses bash rather than running it u
 - A rule for a file name anywhere (`**/.env`) cannot stop a directory search from reading such a file; Pi's `grep` and `find` follow `.gitignore`, which usually lists them.
   Neither follows symlinks, so a search cannot walk through a link into a denied directory, and file tools are handed the checked path with links already resolved.
 - The extension's command rules are a friction layer; the guard and the sandbox are the enforcement.
-- `@anthropic-ai/sandbox-runtime` 0.0.80 pulls `node-forge` and `zod` versions with open advisories in its TLS-interception and validation paths, which this extension does not drive with untrusted input.
+- `@anthropic-ai/sandbox-runtime` 0.0.83 pulls a `zod` 3 version with an open advisory ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5), fixed only in `zod` 4) in its configuration validation, which sees only the configuration this extension builds.
 
 ## Spec-loop runner
 
@@ -150,6 +151,7 @@ pi list
 ```
 
 `pi list` must show `git:github.com/apache/magpie`, and the startup header of an interactive session must list the `magpie.ts` extension.
+Inside a Pi session the sandbox blocks `pi list` (`EPERM` on `trust.json.lock`) and bash reads of `~/.pi/agent/`: there, read `packages` in `~/.pi/agent/settings.json` with the read tool, and run `pi list` in your own terminal.
 Then make these requests to the model rather than typing the commands yourself:
 
 | Request | Expected result |
