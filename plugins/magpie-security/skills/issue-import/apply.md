@@ -124,6 +124,13 @@ For each confirmed `Report` or forwarder-relayed candidate:
    The protocol is in
    [`tools/privacy-llm/wiring.md`](../../../../tools/privacy-llm/wiring.md#reveal-before-send-protocol),
    and the `tools/gmail/operations.md` *Hard rules that apply to both backends* section requires it before the create-draft call.
+   **Pre-draft check (both variants below).** Write `{body, tracker, own_names, organization, cve_tool_url, to, cc, private_list}` (`cve_tool_url` from `cve_authority.cve_tool_url`)
+   and run `<sm> check-draft --input <scratch>/draft-<threadId>.json`.
+   It removes the `[Inline addition for this report]` label (the augmentation text stays) and returns the result as `body`:
+   create the draft from that `body`, never from the composed text.
+   It must come back `clean`; a `template-marker` hit is a canned-response slot nobody filled
+   (`HERE … FOLLOWS`, a leading `TODO`, `[ALL CAPS SLOT]`, `<Placeholder>`): fill it, then check again.
+   Never create a draft from a body the check did not pass.
    Draft it as a reply on the inbound thread through the configured backend, after checking that no draft is already pending there:
    [`oauth_curl`](backends/oauth_curl.md) (preferred), [`claude_ai_mcp`](backends/claude_ai_mcp.md) (credentials-missing fallback) or [`maildir`](backends/maildir.md).
 

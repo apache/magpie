@@ -341,7 +341,7 @@ def test_step5d_case_1_draft_created(capsys, tmp_path):
     assert out["backend"] == "oauth_curl" and out["anchor"] == {"thread_id": "18f3a2b9c1d4e507"}
     reply = "Dear Alice,\n\nThank you for your report. Per our Security Model this is working as intended.\n"
     _, out = run(capsys, tmp_path, "check-draft", {"body": reply, "tracker": TRACKER})
-    assert out == {"clean": True, "hits": []}
+    assert out == {"clean": True, "hits": [], "body": reply}
 
 
 def test_step5d_bccs_the_private_list_and_never_addresses_it(capsys, tmp_path):
@@ -360,7 +360,7 @@ def test_step5d_bccs_the_private_list_and_never_addresses_it(capsys, tmp_path):
     _, out = run(capsys, tmp_path, "check-draft", {**body, "to": [private]})
     assert out["hits"] == [{"kind": "private-list-recipient", "line": None, "text": private}]
     _, out = run(capsys, tmp_path, "check-draft", {**body, "to": ["alice@example.com"]})
-    assert out == {"clean": True, "hits": []}
+    assert out == {"clean": True, "hits": [], "body": body["body"]}
 
 
 def test_step5d_case_2_existing_draft_found(capsys, tmp_path):

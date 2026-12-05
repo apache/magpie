@@ -345,7 +345,7 @@ Its `bare_refs` must be empty; a cross-referenced issue the proposal mentioned i
 ## Guardrails
 
 Before presenting the proposal, write every passage it would write — body patches, the status comment, the rollup entry, issue bodies, draft emails — as `surfaces` (`{kind, text}`, with the observed state as `observed`; a draft email also carries its `to` and `cc`) and run `<sm> check` with the project's `organization` (`ASF` or the adopter's own value), `cve_tool_url` (`cve_authority.cve_tool_url`) and `private_list`.
-It reports a reporter CVSS score outside the observed state, another ASF project's name or a cross-project phrase, a bare CVE ID on a markdown surface (or the CVE-tool URL in a reporter email), a bare `#NNN`, and the private list in an email's To or Cc (it rides in Bcc only), one per passage and guardrail.
+It reports a reporter CVSS score outside the observed state, another ASF project's name or a cross-project phrase, a bare CVE ID on a markdown surface (or the CVE-tool URL in a reporter email), a bare `#NNN`, the private list in an email's To or Cc (it rides in Bcc only), and a template marker left in an email (`[Inline addition for this report]`, `HERE … FOLLOWS`, a leading `TODO`, `[ALL CAPS SLOT]`, `<Placeholder>`), one per passage and guardrail.
 Fix every hit and check again; it is the floor, not the whole review, so still read the surfaces against the rules below.
 
 - **Never send email.** Only create drafts.

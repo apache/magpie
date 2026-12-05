@@ -33,7 +33,11 @@ guardrail, in passage order, content guardrails before formatting ones:
 - *Linking tracker issues* — a bare `#NNN`;
 - *Private list in Bcc only* — an `email` surface whose `to` or `cc`
   names the project's `private_list` (top-level key): reporters are
-  never given that address, so it may only ride in Bcc.
+  never given that address, so it may only ride in Bcc;
+- *No template marker in a reporter email* — an `email` surface still
+  carrying a template slot: the `[Inline addition for this report]` label,
+  a `HERE ... FOLLOWS` slot, a leading `TODO`, an `[ALL CAPS SLOT]` or a
+  `<Placeholder>` (`shared.drafting.template_markers`).
 
 The model still reads the surfaces for what a pattern cannot see; this is
 the floor, not the whole check.
@@ -56,6 +60,7 @@ OTHER_ASF = "Never name or describe other ASF projects' vulnerabilities"
 LINK_CVE = "Linking CVEs"
 LINK_TRACKER = "Linking tracker issues"
 PRIVATE_BCC = "Private list in Bcc only"
+TEMPLATE = "No template marker in a reporter email"
 MARKDOWN = ("body_patch", "status_comment", "rollup", "issue_body")
 _CVSS = re.compile(
     r"\bCVSS\b|\bAV:[NALP](?:/[A-Za-z]{1,3}:[A-Za-z])+|\b\d{1,2}\.\d[ \t]?\(?(?:low|medium|high|critical)\b",
@@ -140,6 +145,10 @@ def check(data: Mapping[str, Any]) -> dict[str, Any]:
             )
             violations.extend(
                 {"surface": kind, "guardrail": PRIVATE_BCC, "evidence": f"To/Cc: {a}"} for a in named
+            )
+            violations.extend(
+                {"surface": kind, "guardrail": TEMPLATE, "evidence": f"line {h['line']}: {h['text']}"}
+                for h in drafting.template_markers(str(surface.get("text") or ""))
             )
         for sentence in _sentences(str(surface.get("text") or "")):
             found: list[str] = []

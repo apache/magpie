@@ -386,7 +386,8 @@ and each [pre-filtered](candidate-listing.md#step-1-pre-filter--classes-decidabl
 - **Never auto-close** an imported issue, even an `automated-scanner` or `spam` one:
   a rejected candidate never became a tracker, and an imported one is closed later by the triager, not by this skill.
 - **Never paraphrase a canned response** in a negative-response draft: use the canned body verbatim,
-  with placeholders filled, and mark any addition as a separate `> **[Inline addition for this report]** …` block
+  with placeholders filled, and mark any addition as a separate `> **[Inline addition for this report]** …` block in the proposal;
+  `<sm> check-draft` strips that label and must come back `clean` before any draft is created
   (see [`negative-drafts.md`](negative-drafts.md#canned-response-discipline-for-negative-response-drafts)). Wording changes belong in a commit to `canned-responses.md`.
 - **Record every reject-without-tracker disposition on the `rejections-ledger` issue**, which ones and which never: [`apply-non-import.md`](apply-non-import.md), item 4.
 - **Never present a draft that contradicts the report**: the Step 5 coherence check is mandatory before any negative-response draft is shown.

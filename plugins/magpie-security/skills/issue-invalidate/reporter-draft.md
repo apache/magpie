@@ -19,7 +19,8 @@ For `security@`-imported trackers, locate the Gmail `threadId`:
 
 `<sm> draft-plan` decides this substep from the Step 2 `import_path`, the channel (`via_forwarder`, `ghsa`), `security_cc`, `security_bcc` and `private_list`, the recipients, the root subject and anchors, the backend inputs and `existing_drafts`:
 it prints `action` (`skip`, `ask`, `surface_existing`, `blocked`, `create`), the Step 5e `notification_case`, and for `create` the `to`, `cc`, `subject`, `backend` and thread `anchor`.
-Before drafting, run `<sm> check-draft` on the composed body (`{body, tracker, disposition, canonical_cve, own_names, organization, cve_tool_url, to, cc, private_list}`; `cve_tool_url` from `cve_authority.cve_tool_url`): it must come back `clean`, which includes no private list in To or Cc.
+Before drafting, run `<sm> check-draft` on the composed body (`{body, tracker, disposition, canonical_cve, own_names, organization, cve_tool_url, to, cc, private_list}`; `cve_tool_url` from `cve_authority.cve_tool_url`): it must come back `clean`, which includes no private list in To or Cc and no template marker left in the body.
+It removes the `[Inline addition for this report]` label (the augmentation stays) and returns the result as `body`: draft that `body`, never the composed text.
 
 Skip this entire substep when the import path detected in Step 2
 is *PR-imported*. Two additional skip cases — both **must be
@@ -108,6 +109,8 @@ the **recipient** and the **body shape**.
      [`security-issue-import` Step 5](../issue-import/SKILL.md)
      — the user must be able to delete the augmentation
      cleanly without leaving a grammatical orphan.
+     The label is for the proposal only: `<sm> check-draft`
+     removes it, and the placeholder must be gone, before the draft is created.
    - **No mention of `<tracker>`.** The tracker repo is private and the reporter has no access;
      cite the public Security Model and any public CVEs instead.
    - **Canonical CVE-ID for `duplicate` dispositions.** When

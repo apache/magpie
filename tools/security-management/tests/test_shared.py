@@ -20,7 +20,7 @@ import subprocess
 
 import pytest
 
-from security_management.shared import cve_tool, keyword, refs, rollup, titles
+from security_management.shared import cve_tool, drafting, keyword, refs, rollup, titles
 
 
 def test_bare_refs_are_found_outside_code_and_links() -> None:
@@ -227,3 +227,81 @@ def test_length_check_counts_characters_at_the_boundaries(chars: int, shorten: b
     assert len(title.encode("utf-8")) == chars + 1  # bytes differ; characters count
     out = titles.length_check(title)
     assert (out["title_chars"], out["shorten"], out["over_limit"]) == (chars, shorten, over)
+
+
+@pytest.mark.parametrize(
+    ("text", "marker"),
+    [
+        ("> **[Inline addition for this report]**", "[Inline addition for this report]"),
+        ("Thanks.\n[inline addition] The fix covers it.", "[inline addition]"),
+        ("HERE DETAILED EXPLANATION FOLLOWS", "HERE DETAILED EXPLANATION FOLLOWS"),
+        ("TODO: short confirmation that the report has been received.", "TODO"),
+        ("Dear [REPORTER NAME],", "[REPORTER NAME]"),
+        ("It is tracked as <CVE-ID>.", "<CVE-ID>"),
+        ("The <Project Name> team thanks you.", "<Project Name>"),
+        ("Hello <name>,", "<name>"),
+        ("Please see <security-list> for updates.", "<security-list>"),
+    ],
+)
+def test_template_markers_flags_an_unfilled_slot(text: str, marker: str) -> None:
+    assert [h["text"] for h in drafting.template_markers(text)] == [marker]
+    assert {h["kind"] for h in drafting.template_markers(text)} == {"template-marker"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "See [the Security Model](https://example.org/security) for details.",
+        "Reported by Alice Example <alice@example.com>.",
+        "The archive is at <https://lists.example.org/thread/abc>.",
+        "The payload `<script>` and <img src=x> are escaped.",
+        "A Map<String> or List<Integer> is not affected.",
+        "Subject: [SECURITY] report, tagged [VOTE].",
+        "We have nothing left TODO here.",
+        "> TODO: reporter's own note quoted back, and their <Foo Bar> placeholder.",
+    ],
+)
+def test_template_markers_leaves_ordinary_text_alone(text: str) -> None:
+    assert drafting.template_markers(text) == []
+
+
+def test_template_markers_reports_the_line() -> None:
+    text = "Dear Alice,\n\n> **[Inline addition for this report]** Note this.\n"
+    assert drafting.template_markers(text) == [
+        {"kind": "template-marker", "line": 3, "text": "[Inline addition for this report]"}
+    ]
+
+
+def test_scan_includes_template_markers() -> None:
+    hits = drafting.scan("Dear [REPORTER NAME],\n", "example-s/example-s", organization="independent")
+    assert hits == [{"kind": "template-marker", "line": 1, "text": "[REPORTER NAME]"}]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # A label alone on its line goes with the line; the block below it is unquoted.
+        (
+            "Thank you.\n\n> **[Inline addition for this report]**\n> The fix covers it.\n> Both paths.\n\nRegards",
+            "Thank you.\n\nThe fix covers it.\nBoth paths.\n\nRegards",
+        ),
+        # A label with the augmentation on the same line keeps the text.
+        (
+            "Thank you.\n> **[Inline addition for this report]** The fix covers it.\nRegards",
+            "Thank you.\nThe fix covers it.\nRegards",
+        ),
+        # Unquoted and unbolded forms.
+        ("[Inline addition for this report]: The fix covers it.", "The fix covers it."),
+        # A later quoted block that is not the augmentation stays quoted.
+        (
+            "> **[Inline addition for this report]** A.\n\n> On Monday you wrote:\n> hi",
+            "A.\n\n> On Monday you wrote:\n> hi",
+        ),
+        # Nothing to strip.
+        ("> On Monday you wrote:\n> hi", "> On Monday you wrote:\n> hi"),
+    ],
+)
+def test_strip_inline_labels(text: str, expected: str) -> None:
+    out = drafting.strip_inline_labels(text)
+    assert out == expected
+    assert not [h for h in drafting.template_markers(out) if "nline addition" in h["text"]]
