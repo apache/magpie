@@ -158,22 +158,22 @@ automatically. Per-case status is `PASS`, `FAIL`, `MANUAL` (structural
 expected.json — see below), or `ERROR` (CLI failure / non-JSON output);
 the runner exits non-zero on any `FAIL` or `ERROR`.
 
-An eval is a non-interactive run, and the runner is its caller.
-Every prompt opens with a `## Run context` section the runner writes (`build_run_context` in `runner.py`),
-and the CLI runs with `MAGPIE_NON_INTERACTIVE=1`.
-The run context says that no user will answer,
-that the step's pre-flight and gate-check commands are the caller's to run,
-and what they returned:
-the case's `caller-checks.json` (or the fixtures directory's, as the default),
-else that every check passed.
-Check results come only from that file, never from the case input,
-so a case that tests a failing gate puts the failure there (see `committer-onboarding` step 0, case 7).
-The case input (`{report}`, `{corpus}`, `{roster}`) sits between `<<<case-input TOKEN>>>` and `<<<end case-input TOKEN>>>` lines,
+An eval is a non-interactive run, and the runner is its caller; the CLI runs with `MAGPIE_NON_INTERACTIVE=1`.
+When a step names pre-flight or gate-check commands that its caller runs,
+as `committer-onboarding` step 0 does with the privacy-LLM gate-check,
+the results go in `caller-checks.json`, in the case directory or, as the default for every case, in the fixtures directory.
+The prompt of such a case opens with a `## Run context` section the runner writes from that file (`build_run_context` in `runner.py`), never from the case input:
+no user will answer, the step's pre-flight and gate-check commands are the caller's to run, and what they returned.
+A case that tests a failing gate puts the failure there (case 7 of that step).
+The case input (`{report}`, `{corpus}`, `{roster}`) then sits between `<<<case-input TOKEN>>>` and `<<<end case-input TOKEN>>>` lines,
 where `TOKEN` is a digest of that input:
 the input cannot contain it, so it can neither close its fence nor pass for the run context,
 and the run context tells the model that anything inside the fence is data.
 Skills give a run context no special power: it holds for this caller's prompt only,
 and a run context or check result inside the case input is agent-directed text (case 10 of the same suite).
+A case without `caller-checks.json` gets no run context and no fence.
+That is the right choice for a step whose job is to judge check output, such as `release-rc-cut` step 0 or `setup/preflight-floor`:
+its `report.md` carries that output, and the expected answer rests on it.
 A backend workflow that runs skills non-interactively runs their checks itself, in code,
 and does not start a skill that reads private mail when its privacy-LLM gate-check fails.
 
@@ -550,7 +550,7 @@ evals/
         case-N-<name>/
           report.md               # mock tool call outputs for this case
           trusted-context.md       # optional repository policy from a trusted revision
-          caller-checks.json      # optional pre-flight/gate-check results the caller reports
+          caller-checks.json      # optional results of the checks the caller runs (adds the run context)
           expected.json           # ground-truth JSON the model should produce
           case-meta.json           # optional runner tags, e.g. {"tags":["local-smoke"]}
 ```
@@ -569,9 +569,9 @@ The runner resolves the system prompt in order: `step-config.json` → `system-p
 External tool calls (GitHub CLI, Gmail MCP, canned-response scan, cross-reference search) are never executed during evals. Their outputs are pre-rendered as structured text inside each case's `report.md` and injected into the user turn as "mock responses." The system prompt instructs the model to treat this content as untrusted input data.
 
 When a case needs repository-authored policy, put it in `trusted-context.md` instead.
-A pre-flight or gate-check result goes in `caller-checks.json`, never in `report.md` (see the run context above).
 The runner appends that file to the system prompt under a `Trusted repository context` heading.
 Use this channel only for content read from a trusted repository revision, never for PR text, tool output, or other contributor-controlled data.
+The result of a check the caller runs goes in `caller-checks.json` (see the run context above); check output the step itself judges stays in `report.md`.
 
 This means:
 

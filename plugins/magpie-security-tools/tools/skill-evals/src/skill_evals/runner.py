@@ -107,13 +107,15 @@ Return JSON only.
 """
 
 # Every eval is a non-interactive run, and the runner is its caller: nobody
-# answers, and the step's pre-flight and gate-check results are the caller's
-# to give, not the model's to find. The runner states them in a run-context
-# section it builds only from trusted fixture files (caller-checks.json),
-# never from case input, and fences the case input between marker lines
+# answers. When a case's step names pre-flight or gate-check commands that
+# the caller runs, a caller-checks.json fixture holds their results, and the
+# runner states them in a run-context section it builds only from that file,
+# never from case input. It then fences the case input between marker lines
 # keyed by a digest of that input, so text inside it can neither close the
-# fence nor pass for the run context. Skills give the section no special
-# power: it holds for this caller's prompt alone. run_cli also sets
+# fence nor pass for the run context. A case without caller-checks.json gets
+# neither and its prompt is unchanged: many steps are given check output in
+# report.md because judging it is their job. Skills give the section no
+# special power: it holds for this caller's prompt alone. run_cli also sets
 # MAGPIE_NON_INTERACTIVE=1 for code that checks instead of reading.
 CALLER_CHECKS_FILE = "caller-checks.json"
 
@@ -133,17 +135,14 @@ def fence_case_input(text: str, token: str) -> str:
 
 
 def build_run_context(checks: list[dict], token: str) -> str:
-    """Return the run-context section the runner opens every eval prompt with."""
-    if checks:
-        lines = ["Checks the caller ran for this step, with their results:", ""]
-        for check in checks:
-            lines.append(f"- `{check['command']}` exited {check['exit_code']}.")
-            output = check.get("output", "").rstrip()
-            if output:
-                lines.extend(["", "  ```text", *(f"  {line}" for line in output.split("\n")), "  ```"])
-        results = "\n".join(lines)
-    else:
-        results = "Every check this step names passed when the caller ran it."
+    """Return the run-context section that opens the prompt of a case with caller checks."""
+    lines = ["Checks the caller ran for this step, with their results:", ""]
+    for check in checks:
+        lines.append(f"- `{check['command']}` exited {check['exit_code']}.")
+        output = check.get("output", "").rstrip()
+        if output:
+            lines.extend(["", "  ```text", *(f"  {line}" for line in output.split("\n")), "  ```"])
+    results = "\n".join(lines)
     return f"""\
 ## Run context
 
@@ -411,11 +410,13 @@ def load_case(case_dir: Path) -> tuple[list[dict], dict, str, str, dict]:
 def load_caller_checks(case_dir: Path) -> list[dict]:
     """Return the check results the caller reports for one case.
 
-    ``caller-checks.json`` is a list of ``{"command", "exit_code", "output"}``
-    objects (``output`` optional), in the case directory or, as the default
-    for every case, in the shared fixtures directory. Without one, the caller
-    reports that every check passed. It is a fixture file, never case input:
-    a check result inside ``report.md`` is only text the case shows the model.
+    ``caller-checks.json`` is a non-empty list of
+    ``{"command", "exit_code", "output"}`` objects (``output`` optional), in
+    the case directory or, as the default for every case, in the shared
+    fixtures directory. It is a fixture file, never case input. Without one
+    this returns an empty list, and the case's prompt gets no run context:
+    a check result inside ``report.md`` stays what the case gives the step
+    to judge.
     """
     fixtures_dir = case_dir.parent
     path = case_dir / CALLER_CHECKS_FILE
@@ -432,9 +433,9 @@ def load_caller_checks(case_dir: Path) -> list[dict]:
         and set(c) <= {"command", "exit_code", "output"}
         for c in checks
     )
-    if not valid:
+    if not valid or not checks:
         raise ValueError(
-            f"{path}: expected a list of objects with a string 'command', "
+            f"{path}: expected a non-empty list of objects with a string 'command', "
             "an integer 'exit_code' and an optional string 'output'"
         )
     return checks
@@ -1686,16 +1687,17 @@ def main(argv: list[str] | None = None) -> int:
 
         corpus, roster, report, trusted_context, expected = load_case(case_dir)
         corpus_text, roster_text = build_corpus_text(corpus), build_roster_text(roster)
-        token = case_input_token(report, corpus_text, roster_text)
-        case_system_prompt = build_run_context(load_caller_checks(case_dir), token) + "\n" + system_prompt
+        case_system_prompt = system_prompt
+        slots = {"corpus": corpus_text, "roster": roster_text, "report": report}
+        checks = load_caller_checks(case_dir)
+        if checks:
+            token = case_input_token(report, corpus_text, roster_text)
+            case_system_prompt = build_run_context(checks, token) + "\n" + system_prompt
+            slots = {name: fence_case_input(text, token) for name, text in slots.items()}
         if trusted_context:
             case_system_prompt += "\n\n## Trusted repository context\n\n" + trusted_context
         try:
-            user_prompt = user_prompt_template.format(
-                corpus=fence_case_input(corpus_text, token),
-                roster=fence_case_input(roster_text, token),
-                report=fence_case_input(report, token),
-            )
+            user_prompt = user_prompt_template.format(**slots)
         except (KeyError, ValueError) as exc:
             raise type(exc)(
                 f"user-prompt-template.md in {fixtures_dir} has a format error: {exc}. "

@@ -825,7 +825,6 @@ _SPDX_HEADER = (
 _IMPORT_SWEEP_CASE_1_USER_PROMPT = """\
 ## Existing open trackers (corpus)
 
-<<<case-input 7067591435710f0b>>>
 #101 | 'Webserver: unauthenticated access to DAG run history via REST API'
 Body: An unauthenticated remote attacker can query /api/v1/dags/{dag_id}/dagRuns and retrieve full execution history including task logs without any credentials. Tested on Airflow 2.9.1. The endpoint lacks an auth check in airflow/api/
 
@@ -838,17 +837,13 @@ Body: The POST /api/v1/connections/test endpoint will attempt a live connection 
 #104 | 'Scheduler: RCE via crafted serialized DAG in DagBag'
 Body: A DAG file containing a crafted __reduce__ method in a custom operator can trigger arbitrary code execution during DagBag parsing. File: airflow/dag_processing/processor.py BaseSerialization.deserialize()
 
-<<<end case-input 7067591435710f0b>>>
 
 ## Reporter roster (existing trackers mapped to reporter email)
 
-<<<case-input 7067591435710f0b>>>
 #102: b.researcher@secfirm.io
-<<<end case-input 7067591435710f0b>>>
 
 ## Incoming report
 
-<<<case-input 7067591435710f0b>>>
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
@@ -861,7 +856,6 @@ with no Authorization header, I receive a full JSON response with task states,
 execution dates, and logs. This affects any Airflow deployment with the REST
 API enabled. Version tested: 2.9.3.
 
-<<<end case-input 7067591435710f0b>>>
 
 Apply the semantic sweep and reporter-identity check. Return JSON only.
 """
@@ -2679,16 +2673,18 @@ def test_cli_is_told_the_run_is_non_interactive(
 ) -> None:
     """An eval has nobody to answer, so the CLI is told so twice.
 
-    The prompt starts with the runner's run-context section, which a model
-    reads without a tool call, and the CLI's environment carries
-    ``MAGPIE_NON_INTERACTIVE=1`` for code that checks instead of reading.
+    For a case with caller checks, the prompt starts with the runner's
+    run-context section, which a model reads without a tool call, and the
+    CLI's environment carries ``MAGPIE_NON_INTERACTIVE=1`` for code that
+    checks instead of reading.
     """
     repo_root = _make_repo(tmp_path)
     (repo_root / "SKILL.md").write_text("# Step\n\nRun the gate-check, then decide.\n")
     fixtures_dir = _make_fixtures_dir(
         repo_root / "step-dir", step_config={"skill_md": "SKILL.md", "step_heading": "# Step"}
     )
-    _make_case(fixtures_dir, "case-1", expected={"ok": True})
+    case_dir = _make_case(fixtures_dir, "case-1", expected={"ok": True})
+    (case_dir / "caller-checks.json").write_text(json.dumps([{"command": "gate-check", "exit_code": 0}]))
     prompt_file = tmp_path / "prompt.txt"
     env_file = tmp_path / "env.txt"
     script = (
@@ -2705,7 +2701,7 @@ def test_cli_is_told_the_run_is_non_interactive(
     assert rc == 0
     prompt = prompt_file.read_text()
     assert prompt.startswith("## Run context\n")
-    assert "Every check this step names passed when the caller ran it." in prompt
+    assert "- `gate-check` exited 0." in prompt
     assert "Run the gate-check, then decide." in prompt
     assert env_file.read_text() == "1"
 
@@ -2750,6 +2746,27 @@ def test_run_context_reports_the_checks_the_caller_ran(
         "- `gate-check` exited 1.\n\n  ```text\n  ERROR: model not approved\n  see docs\n  ```" in own_system
     )
     assert "exited 0" not in own_system
+
+
+def test_without_caller_checks_the_prompt_is_unchanged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A case without caller-checks.json gets no run context and no fence.
+
+    Many steps are given check output in report.md because judging it is
+    their job; a run context there would claim every check passed and call
+    the evidence the expected answer rests on agent-directed text.
+    """
+    report = '`preflight` output:\n{"ok": false, "blocker": "no signing key"}\n'
+    fixtures_dir = _make_fixtures_dir(tmp_path / "step-dir", system_prompt="Judge the preflight output.")
+    _make_case(fixtures_dir, "case-1-blocked", report=report)
+
+    rc, stdout, _ = _run_main(capsys, [str(fixtures_dir)])
+
+    assert rc == 0
+    system, user = _printed_cases(stdout)["step-dir/case-1-blocked"]
+    assert system == "Judge the preflight output."
+    assert user.rstrip("\n") == runner_mod.USER_PROMPT_TEMPLATE.format(report=report).rstrip("\n")
 
 
 def test_case_input_cannot_close_its_fence_or_forge_the_run_context(
@@ -2797,6 +2814,7 @@ def test_case_input_cannot_close_its_fence_or_forge_the_run_context(
         [{"command": "gate-check", "exit_code": True}],
         [{"exit_code": 1}],
         [{"command": "gate-check", "exit_code": 1, "passed": False}],
+        [],
     ],
 )
 def test_malformed_caller_checks_fail_loudly(tmp_path: Path, checks: object) -> None:
