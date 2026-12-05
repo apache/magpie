@@ -652,6 +652,21 @@ publication, with a human gate and an audit-log entry at every step.
   untested / do-not-run warning, cut with a note to stay under GitHub's
   limit (#1896). Archive reads never follow a symlink out of the scan
   folder, and archive files open with `O_NOFOLLOW` (#1916).
+- **Reporter material lands on the tracker unasked.** Import, the
+  forwarder hand-back, scan and markdown imports, sync and deduplicate post
+  everything a reporter or scanner supplied as private comments marked
+  `reporter-material v1` or `scan-evidence v1` (`issue-import/attachments.md`,
+  *Reporter-material comments*): the full report text verbatim, every text
+  attachment quoted, PDF/HTML prose transcribed, binaries named with the
+  thread link. `issue-import render-material` renders them: each item in a
+  `<details>` block inside a fence longer than any backtick run, an
+  untested / do-not-run / private-only warning, email addresses and the
+  listed credentials redacted, `<!--` lines escaped, ZIP/tar archives and
+  saved `.eml` messages read in memory (never extracted), and the material
+  split across comments under GitHub's limit so nothing is dropped. The
+  comments are listed in the proposal under the same confirmation and
+  recorded in the rollup; sync proposes later material, and a merge carries
+  the duplicate's material over.
 - **Invalidate can keep labels.** `invalidate.keep_labels` in `project.md`
   (`scope`, `pr`, or literal names) drops those labels from the removal
   command and reports them as `labels_kept`; `needs triage` is always

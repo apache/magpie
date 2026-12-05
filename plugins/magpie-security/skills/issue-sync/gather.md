@@ -173,7 +173,8 @@ Process for finding the real reporter and the original thread:
 4. **Read the full thread** with `mcp__claude_ai_Gmail__gmail_read_thread <threadId>` and extract:
 
    - the reporter's **preferred credit**, if already stated (name, affiliation, handle, or a request not to be credited) — see step 6;
-   - any technical context or PoC beyond what made it into the GitHub issue;
+   - any technical context or PoC beyond what made it into the GitHub issue, and every reporter message or attachment not yet in a `reporter-material` comment on the tracker
+     (a PoC, a suggested fix, a patch, a log; Step 2b's *Reporter material* row proposes posting it);
    - **every status update the security team has already sent the reporter** — this decides whether a new one is needed (Step 2b);
    - the latest message, *who* sent it, and whether the ball is in our court.
 
