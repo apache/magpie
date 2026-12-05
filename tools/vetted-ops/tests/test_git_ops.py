@@ -776,7 +776,9 @@ def test_missing_worktree_root_is_refused(tmp_path: Path) -> None:
 
 
 def test_clean_env_drops_git_variables() -> None:
-    env = git_ops.clean_env({"PATH": "/bin", "GIT_SSH_COMMAND": "evil", "GIT_DIR": "/x"})
+    env = git_ops.clean_env(
+        {"PATH": "/bin", "GIT_SSH_COMMAND": "evil", "GIT_DIR": "/x", "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/y"}
+    )
     assert env == {"PATH": "/bin", "HOME": str(account_home()), "GIT_TERMINAL_PROMPT": "0"}
 
 
@@ -1768,6 +1770,55 @@ def test_a_repository_with_grafts_is_refused(git: Git, policy: LocalPolicy, repo
         _push(git, policy, repo, "topic", "fork", "topic", "new")
 
 
+def test_a_repository_borrowing_objects_through_alternates_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    _git(other, "init", "-q")
+    (repo / ".git" / "objects" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "objects" / "info" / "alternates").write_text(f"{other / '.git' / 'objects'}\n")
+    _git(repo, "branch", "topic")
+    with pytest.raises(GitRefused, match="alternates"):
+        _push(git, policy, repo, "topic", "fork", "topic", "new")
+    assert not _git(Path(policy.push_url("me/project")), "for-each-ref")
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "refs/heads",
+        "refs/heads/topic",
+        "objects/pack",
+        "logs/refs/heads/topic",
+    ],
+)
+def test_a_symbolic_link_in_the_git_directory_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path, link: str
+) -> None:
+    """Git writes objects, refs and reflogs through such a link, to wherever it points."""
+    _git(repo, "branch", "topic")
+    path = repo / ".git" / link
+    target = tmp_path / "elsewhere"
+    shutil.move(path, target)
+    path.symlink_to(target)
+    with pytest.raises(GitRefused, match="symbolic link"):
+        _push(git, policy, repo, "topic", "fork", "topic", "new")
+
+
+def test_a_symbolic_link_in_a_linked_worktrees_git_directory_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    path = policy.worktree_roots[0] / "wt"
+    _git(repo, "worktree", "add", "-q", "-b", "topic", str(path))
+    logs = repo / ".git" / "worktrees" / "wt" / "logs"
+    target = tmp_path / "elsewhere"
+    shutil.move(logs, target)
+    logs.symlink_to(target)
+    with pytest.raises(GitRefused, match="symbolic link"):
+        _push(git, policy, path, "topic", "fork", "topic", "new")
+
+
 def test_push_pr_head_refuses_more_than_a_fixup(git: Git, policy: LocalPolicy, repo: Path) -> None:
     fake, head, _ = _contributor_pr(policy, repo)
     git.gh_runner = fake
@@ -1904,6 +1955,15 @@ def test_switch_takes_an_older_branch_that_left_harness_files_alone(
         (".apache-magpie-overrides/tools/vetted-ops/config.toml", True),
         ("nested/.apache-magpie-overrides/tools/vetted-ops/config.toml", True),
         (".claude-plugin/marketplace.json", True),
+        (".vscode/tasks.json", True),
+        (".vscode/mcp.json", True),
+        (".vscode", True),
+        ("sub/.vscode/tasks.json", True),
+        (".idea/runConfigurations/Run.xml", True),
+        (".cursor/mcp.json", True),
+        (".cursor/rules/x.mdc", True),
+        (".vscode/extensions.json", False),
+        (".idea/codeStyles/Project.xml", False),
         (".github/workflows/ci.yml", False),
         ("docs/claude.md", False),
         (".claudette/x", False),
@@ -2285,6 +2345,31 @@ def test_rebase_refuses_a_base_upstream_does_not_have(git: Git, policy: LocalPol
     _git(repo, "checkout", "-q", "topic")
     with pytest.raises(GitRefused, match="is not on acme/project main"):
         _rebase(git, policy, repo, local, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def _forge_upstream_parent(repo: Path, onto: str, parent: str) -> None:
+    """Store the upstream commit ``onto`` again, as a child of ``parent``, under its own name."""
+    tree = _git(repo, "rev-parse", f"{onto}^{{tree}}")
+    forged = f"tree {tree}\nparent {parent}\nauthor t <t@example.org> 0 +0000\ncommitter t <t@example.org> 0 +0000\n\nx\n"
+    _forge_loose_object(repo, onto, "commit", forged.encode())
+
+
+@pytest.mark.parametrize("operation", ["rebase", "merge"])
+def test_an_onto_upstream_reaches_only_through_a_forged_commit_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, operation: str
+) -> None:
+    """A forged upstream commit naming the agent's own commit as its parent would put it on upstream."""
+    tip, onto = _diverged(repo)
+    _git(repo, "checkout", "-q", "-b", "local-only", "main")
+    local = _commit(repo, "local")
+    _git(repo, "checkout", "-q", "topic")
+    _forge_upstream_parent(repo, onto, local)
+    with pytest.raises(GitRefused, match="tampered with"):
+        if operation == "rebase":
+            _rebase(git, policy, repo, local, tip)
+        else:
+            _merge(git, policy, repo, local, tip)
     assert _git(repo, "rev-parse", "HEAD") == tip
 
 
