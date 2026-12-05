@@ -643,7 +643,16 @@ def test_antigravity_is_refused_on_a_subdirectory_of_a_work_tree(
     assert ("refusing to run antigravity" in err) is (expected == 2)
 
 
-@pytest.mark.parametrize(("exit_code", "message"), [(1, "boom"), (128, "fatal: unsafe repository")])
+@pytest.mark.parametrize(
+    ("exit_code", "message"),
+    [
+        (1, "boom"),
+        (128, "fatal: unsafe repository"),
+        (128, "fatal: detected dubious ownership in repository at '/tmp/not a git repository/review'"),
+        (128, "fatal: not a git repository: /src/.git/worktrees/gone"),
+        (1, "fatal: not a git repository (or any of the parent directories): .git"),
+    ],
+)
 def test_a_git_failure_is_not_read_as_no_work_tree(stub_bin, tmp_path, capsys, exit_code, message):
     """Only git's own "not a git repository" means there is no work tree; other failures refuse."""
     bin_dir, make = stub_bin

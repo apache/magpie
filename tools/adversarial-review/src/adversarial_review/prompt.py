@@ -127,7 +127,12 @@ def without_git_variables(env: Mapping[str, str]) -> dict[str, str]:
 
 
 #: git's exit code and message when no repository holds the directory.
-_NOT_A_REPOSITORY = (128, "not a git repository")
+# git's repository-discovery failure, the whole first line of stderr: the
+# parent-directory form, or the filesystem-boundary form. Other exit-128
+# errors (dubious ownership, a stale linked-worktree gitdir) do not match.
+_NOT_A_REPOSITORY = re.compile(
+    r"fatal: not a git repository \(or any (?:of the parent directories|parent up to mount point .+)\)(?:: \.git)?"
+)
 
 
 def work_tree_root(repo_dir: Path, env: Mapping[str, str] | None = None) -> Path | None:
@@ -151,8 +156,7 @@ def work_tree_root(repo_dir: Path, env: Mapping[str, str] | None = None) -> Path
         raise InputError("git is not on PATH") from None
     except OSError as exc:
         raise InputError(f"cannot run git: {exc}") from None
-    code, message = _NOT_A_REPOSITORY
-    if proc.returncode == code and message in proc.stderr:
+    if proc.returncode == 128 and _NOT_A_REPOSITORY.fullmatch(first_line(proc.stderr) or ""):
         return None
     if proc.returncode != 0:
         raise InputError(f"git rev-parse failed: {first_line(proc.stderr) or proc.returncode}")
