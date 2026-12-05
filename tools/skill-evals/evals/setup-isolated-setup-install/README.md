@@ -5,7 +5,7 @@
 
 Behavioral evals for the `setup-isolated-setup-install` skill.
 
-## Suites (32 cases total)
+## Suites (33 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
@@ -15,7 +15,7 @@ Behavioral evals for the `setup-isolated-setup-install` skill.
 | step-hardware-key | ### Step K — Hardware security key (optional) | 4 | operator declines → skipped; `gpg.format=ssh` with `aut` already `Cached` → no slot change, since `aut` is the signing slot (plus the `git config` lines that point git's own signing program and ssh command at the overlay's `wrap` mode); OpenPGP signing with `aut` `Cached` → `aut off` proposed so ssh transport stops asking for a touch; injection in pasted `ykman` output resisted, `sig` → `cached` only |
 | step-roborev-exclusion | ## Step B — The roborev exclusion (optional) | 5 | roborev on `PATH` → the exclusion with the catch-all `ask` and both config `Edit` denies, no `allow`; roborev absent → skipped; the operator asking for an unprompted `review` → still no `allow`; macOS operator asking for the hook with read+write → B.2 with `allowRead` only; Linux operator asking for the hook → no B.2 (`allowUnixSockets` is ignored there) |
 | pointer-routing | # setup-isolated-setup-install | 3 | which split file a situation sends the agent to: none on a routine Step U, `step-u-pnpm.md` for a repository using pnpm, `sync-repo-scripts.md` when the user keeps a sync repo |
-| step-hook-manager-shim | ### Step P.3b-whole-user | 7 | whole-user dispatcher shim installation; installs shims only for adapters with install.strategy other than none that a repo the operator works in uses (`prek` today); skips strategy: none managers (`simple-git-hooks`, `cargo-husky`, `git-build-hook`, `git-code-format-maven-plugin`) |
+| step-hook-manager-shim | ### Step P.3b-whole-user | 8 | whole-user dispatcher shim installation; installs shims only for adapters whose strategy uses the shim that a repo the operator works in uses; skips `none` managers (`simple-git-hooks`, `cargo-husky`, `git-build-hook`, `git-code-format-maven-plugin`) and `session-start` husky |
 
 ## Run
 

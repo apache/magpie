@@ -1555,9 +1555,10 @@ dispatcher, and run CaptainHook's install through the shim once:
 ```bash
 # restore the dispatcher symlinks, then install into the repo's own hooks
 cd ~/.claude/git-hooks
-for h in post-checkout pre-commit prepare-commit-msg commit-msg \
-         post-commit pre-push post-merge post-rewrite \
-         pre-rebase pre-merge-commit; do
+for h in applypatch-msg pre-applypatch post-applypatch pre-commit \
+         pre-merge-commit prepare-commit-msg commit-msg post-commit \
+         pre-rebase post-checkout post-merge pre-push pre-auto-gc \
+         post-rewrite; do
   ln -sf git-hook-dispatcher.sh "$h"
 done
 ~/.claude/bin/captainhook install

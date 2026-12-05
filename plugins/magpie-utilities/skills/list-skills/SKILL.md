@@ -158,8 +158,8 @@ each entry came from:
   stdlib-only, as `skills/pyproject.toml` requires of every
   helper script in this tree, and declares that contract in
   [PEP 723](https://peps.python.org/pep-0723/) inline metadata.
-  `uv run --script` and a bare `python3` therefore behave
-  identically.
+  It runs with `magpie-python`, whose `uv`-backed launcher finds
+  an installed Python 3.14, and needs no packages.
 
 ---
 
@@ -191,17 +191,26 @@ magpie-python .claude/skills/magpie-list-skills/scripts/list_skills.py --root /p
 **Marketplace installs are the one exception.** They write nothing
 into the repository, so that path does not exist — the skill lives
 in the plugin cache. Build the command from the base directory
-reported for this skill instead:
+reported for this skill instead, written exactly as reported. The
+plugin directory is that base directory without its trailing
+`/skills/list-skills`; do not write it with `..`:
 
 ```bash
-python3 <the base directory reported for this skill>/scripts/list_skills.py
+sh <the plugin directory>/bin/magpie-python <the base directory reported for this skill>/scripts/list_skills.py
 ```
+
+A bare `python3` can be older than the 3.14 the script needs, and
+`magpie-python` may not be on PATH in a marketplace install. The
+plugin ships its own launcher copy, as the `/magpie-skills` mod uses.
+Append `--verbose` or `--root` to it as in the commands above.
 
 An Antigravity plugin install is the same case: the skill lives in
 the copy of the repository Antigravity keeps under
-`~/.gemini/config/plugins/`. Build the command the same way, with
-`magpie-python`, which the Antigravity guard hook already needs on
-`PATH`:
+`~/.gemini/config/plugins/`. Build the command from the reported
+base directory the same way, but run it with `magpie-python` from
+`PATH` (the Antigravity guard hook already needs it there), not
+`sh <the plugin directory>/bin/magpie-python`, and append `--verbose`
+or `--root` in the same way:
 
 ```bash
 magpie-python <the base directory reported for this skill>/scripts/list_skills.py

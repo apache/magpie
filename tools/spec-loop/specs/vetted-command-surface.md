@@ -701,6 +701,21 @@ leaving the working tree on the new commit and HEAD and the index on the old.
 File restores, `--abort` / `--continue` of a rebase or merge under way and other `git` commands are not asked about;
 the deny-only adapters let it through, and `MAGPIE_ALLOW_SANDBOXED_GIT=1` skips it.
 
+## Every harness
+
+`docs/adapters/harnesses/vetted-operations.md` makes vetted-ops the default
+route for forge, tracker, workflow and publication actions in every harness,
+interactive, headless, CI or server-side (#2650): reads go through
+`vetted-op-read`, confirmed tracker or workflow writes through `vetted-op`,
+publication and branch repair through `vetted-op-git`, and batch tracker
+writes through `vetted-op-tracker-batch` (or its unprompted variant only
+where the skill permits it). A raw `gh`, `curl` or `git push` never replaces a
+catalogue operation. A refusal (no fixed-shape operation, or a missing caller
+grant) stops the harness, which reports the operation, parameters, caller and
+reason; the fix is the smallest reviewed catalogue or caller-policy entry.
+Native harness approval is an additional layer, not a replacement. The
+harness pages link to it, except Kiro and OpenCode.
+
 ## Codex native integration
 
 The Codex marketplace advertises the self-contained vetted-ops substrate plugin.
