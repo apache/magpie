@@ -107,6 +107,7 @@ SAMPLE = {
     "title": "Path traversal in upload",
     "labels": '["needs triage"]',
     "query": "upload traversal",
+    "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
     "attachment": "CVE-2026-1.json",
     "action": "Sync",
     "field": "Affected versions",

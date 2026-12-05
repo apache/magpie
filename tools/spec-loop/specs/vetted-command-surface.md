@@ -408,6 +408,22 @@ per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
    from an adopter repo), so the search never needs a raw `gh search`.
    `test_caller_grants.py` checks every `--caller` call in the repository's
    Markdown against that example.
+   Three GitHub-only tracker scans replace the raw `gh` filters a bulk
+   sync-import-triage run still prompted for: `issue-body-contains <ids>` (the
+   trackers, open and closed, whose body holds any of several literal ids,
+   without the bodies), `issue-comments-contain <number> <ids>` (the comments of
+   one tracker issue holding any of them: the rejections-ledger check) and
+   `issue-triage-replies <label>` (each open labelled tracker's latest
+   triage-proposal comment and every comment after it, one GraphQL read of the
+   tracker). `ids` is one comma-separated parameter of up to 50 identifiers
+   under a strict pattern (a GHSA id, or 8-200 of `[A-Za-z0-9._@+=-]` with a
+   digit), matched as literal substrings by `gh`'s `--jq`, so `issue-search`'s
+   refusal of `OR` stands. `repo-file-text` is `repo-file` decoded.
+   `security-issue-import` gains those two id scans, `issue-list-label` (the
+   ledger lookup) and the upstream reads `repo-code-search`, `cr-path-commits`,
+   `repo-file` and `repo-file-text`; `security-issue-triage` gains
+   `issue-triage-replies` and `cr-path-commits`, the existing path-history read
+   rather than a duplicate.
 
    *Repo health, release management, contributor growth and mentoring have
    landed*, completing the pass over the families that touch the forge. They

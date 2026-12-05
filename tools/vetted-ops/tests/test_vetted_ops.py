@@ -127,6 +127,7 @@ def test_every_op_declares_validators_for_all_its_params() -> None:
         "cursor",
         "board_field",
         "name",
+        "ids",
     }
     for op in ops.OPS.values():
         for param in op.params:
@@ -156,6 +157,7 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
         "title": "A tracker title",
         "labels": '["needs triage"]',
         "query": "path traversal",
+        "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
         "attachment": "cve.json",
         "label": "needs triage",
         "milestone": "1.2.3",
@@ -873,6 +875,7 @@ def test_no_read_operation_sends_fields_without_an_explicit_get(policy: config.C
         "product": "Apache Foo",
         "board_field": "area",
         "query": "pr-liveness",
+        "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
         "body": "unused",
     }
     body = policy.workspace / "shape.md"
@@ -1473,6 +1476,7 @@ def test_tracker_and_upstream_operations_never_cross(policy: config.Config) -> N
         "title": "A tracker title",
         "labels": '["needs triage"]',
         "query": "path traversal",
+        "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
         "attachment": "cve.json",
         "label": "needs triage",
         "milestone": "1.2.3",
@@ -1578,6 +1582,7 @@ def test_no_operation_interpolates_a_traversing_ref(policy: config.Config) -> No
         "title": "A tracker title",
         "labels": '["needs triage"]',
         "query": "path traversal",
+        "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
         "attachment": "cve.json",
         "body": "unused",
         "board_field": "area",
@@ -2036,6 +2041,7 @@ def test_every_tracker_operation_refuses_rather_than_retargeting(
             "title": "A tracker title",
             "labels": '["needs triage"]',
             "query": "path traversal",
+            "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
             "attachment": "cve.json",
             "board_field": "area",
         }

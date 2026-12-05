@@ -30,7 +30,12 @@ A refusal naming the caller is a missing grant to report, never a reason to borr
 1. **GHSA IDs**: grep the body for `GHSA-[a-z0-9-]{4,}` tokens. For
    each hit, `gh search issues "<GHSA-ID>" --repo <tracker>
    --state open --match body,title` plus the same with `--state
-   closed`. A GHSA ID is the strongest de-dup signal — a match means
+   closed`. Through vetted-ops, one read takes every GHSA ID of every
+   candidate together and matches the literal text of all bodies, open
+   and closed:
+   `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import issue-body-contains "<GHSA-ID>,<GHSA-ID>"`
+   (see [Step 2](existing-tracker-dedup.md) for its output).
+   A GHSA ID is the strongest de-dup signal — a match means
    the report is the same GitHub Security Advisory, just arriving via
    a different channel.
 2. **Code pointers**: grep the body for function names and file paths

@@ -18,6 +18,7 @@
     - [One resolution, also used by the guard](#one-resolution-also-used-by-the-guard)
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
     - [Searching the upstream repository](#searching-the-upstream-repository)
+    - [Scanning the tracker for identifiers and replies](#scanning-the-tracker-for-identifiers-and-replies)
     - [The Vulnogram CVE-tool operations](#the-vulnogram-cve-tool-operations)
     - [The project board](#the-project-board)
     - [The pr-management-triage reads](#the-pr-management-triage-reads)
@@ -358,8 +359,14 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "advisory-view", "advisory-comments",
                            # Step 2a: the duplicate search and its follow-up reads.
                            "issue-search", "issue-view",
-                           # Step 2c: an upstream PR that already fixes the report.
-                           "repo-pr-search"]
+                           # Step 2 / 2a: trackers whose body holds a candidate's thread or GHSA ids.
+                           "issue-body-contains",
+                           # Step 2c: an upstream PR that already fixes the report, and the
+                           # code it touches (paths, recent commits, the file itself).
+                           "repo-pr-search", "repo-code-search", "cr-path-commits",
+                           "repo-file", "repo-file-text",
+                           # Rejections ledger: find the ledger issue, and the threads it already records.
+                           "issue-list-label", "issue-comments-contain"]
 "security-issue-import-from-scan" = [
                            # Step B: the open-tracker list, the duplicate and precedent
                            # searches, and their follow-up reads.
@@ -399,6 +406,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 # issue-list-with-bodies works only with GitHub. The email importer must
 # stop on Jira/local-files when this deduplication step is unsupported;
 # never bypass the refusal or assume that unmatched reports are new.
+# issue-body-contains, issue-comments-contain and issue-triage-replies are
+# GitHub-only as well, and refuse by name on the other backends.
 #
 # Other security callers (sync, fix, CVE allocation, deduplication,
 # triage and invalidation) also require their own backend grants.
@@ -411,8 +420,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "security-issue-triage" = ["issue-view", "issue-comments",
                            # Step 1: the `needs triage` queue, and the CVE selector.
                            "issue-list-label", "issue-search",
+                           # Step 2 pre-flight: each queued tracker's latest proposal and its replies.
+                           "issue-triage-replies",
                            # Step 2: linked and independent upstream fixes.
-                           "repo-pr-search", "repo-code-search",
+                           "repo-pr-search", "repo-code-search", "cr-path-commits",
                            # Step 4: the tracker's labels and colours, to name an existing area or product label.
                            "label-list",
                            # Step 6: the confirmed triage-proposal comment.
@@ -816,6 +827,30 @@ words, and a group or operator could set a clause apart from it), no leading `-`
 and passed after `--`. They let a read-only gatherer check whether something was
 already fixed upstream without a raw `gh search` outside the dispatcher.
 Grant them per caller like any other operation.
+
+### Scanning the tracker for identifiers and replies
+
+```bash
+vetted-op-read --caller security-issue-import issue-body-contains "19d2f402867e957e,GHSA-xxxx-xxxx-xxxx"
+vetted-op-read --caller security-issue-import issue-comments-contain 42 "19d2f402867e957e"
+vetted-op-read --caller security-issue-triage --save replies.json issue-triage-replies "needs triage"
+vetted-op-read --caller security-issue-import repo-file-text docs/security.md main
+```
+
+| Operation | Kind | Parameters | Returns |
+|---|---|---|---|
+| `issue-body-contains` | read | `ids` | `{scanned, complete, matches}`: the tracker issues, open and closed (up to 1000), whose body holds any of the ids, each `{number, title, state, url, matched}`; never the bodies. `complete` is false when 1000 issues were read. |
+| `issue-comments-contain` | read | `number ids` | one JSON line per comment of one tracker issue holding any of the ids: `{id, url, author, created_at, body, matched}`, every page. |
+| `issue-triage-replies` | read | `label` (policy `labels`) | one JSON line per open tracker issue carrying the label, every page: its latest comment whose first non-blank line is `**Triage proposal**` and which has a line beginning `**Proposed disposition: ` (or `null`), and every comment after it, each `{author, author_association, created_at, url, body}`. Reads each issue's last 100 comments; `comments_total` above `comments_read` says some were not read. |
+| `repo-file-text` | read | `path ref` | one upstream file at a ref, decoded; `repo-file` returns it base64-encoded, as the contents API does. A directory, or a file too large for the contents API to encode, is refused. |
+
+`ids` is one comma-separated parameter of 1 to 50 literal identifiers: a GHSA id, or 8 to 200 characters of
+letters, digits and `._@+=-`, starting with a letter or digit and holding at least one digit
+(a mail thread id, an archive hash, a bare Message-ID, a CVE id), so a plain word is never one.
+The match is a literal substring test by `gh`'s own `--jq`, not a GitHub search, which can miss an id
+wrapped in backticks and, through `issue-search`, cannot `OR` several: the ids are embedded as a JSON array
+of strings, which the pattern leaves no character to break out of. The three tracker scans are GitHub-only
+and refuse by name on the other [tracker backends](#tracker-backends).
 
 ### The Vulnogram CVE-tool operations
 
