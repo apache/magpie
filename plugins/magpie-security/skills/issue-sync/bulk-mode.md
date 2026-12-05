@@ -150,6 +150,9 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    - Report an unanswered team question as `pending_team_question`, never as a proposed comment:
      the newest triage proposal, or question put to named team members, that none of them has answered since.
      The orchestrator decides in step 4b whether it becomes a nudge or a line in the state summary.
+     Carry over the `deadline` and `default` an earlier sync recorded for that question in the rollup.
+   - Report the disposition the team agreed as `disposition`, even while `needs triage` is still on:
+     the summary groups a tracker by its settled state, never as untriaged once a disposition, a fix PR or a post-triage label shows it was decided.
    - **Determine advisory-shipped state from the authoritative source, never the tracker body.**
      For any `cve allocated` tracker, search the public `<users-list>` archive for the CVE ID
      (PonyMail `search_list`, per [`tools/ponymail/`](../../../../tools/ponymail/); Gmail fallback)
@@ -225,7 +228,16 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
 4b. **Collapse the team nudges into one state summary.**
     A *team nudge* is the per-tracker reminder comment that [`signals-to-actions.md`](signals-to-actions.md) proposes (its *Unanswered team question* bullet) when a triage proposal or a question to named team members has gone unanswered.
     One nudge per tracker is right for a single sync; across a 90-tracker sweep it is notification noise that still does not show the overall picture.
-    So before presenting the merged proposal, write `{tracker, now, reports, preflight_trackers, nudge_summary_threshold, nudge_after_days, security_list, public_lists, project_name, people, user, issue_url_prefix, organization, own_names, cve_tool_url}` and run `<sm> nudge-summary` (its `stage` defaults to `preview`).
+    So before presenting the merged proposal, write `{tracker, now, reports, preflight_trackers, nudge_summary_threshold, nudge_after_days, security_list, public_lists, project_name, people, user, issue_url_prefix, organization, own_names, own_packages, cve_tool_url}` and run `<sm> nudge-summary` (its `stage` defaults to `preview`).
+    `own_packages` are the `packageName` values of [`scope-labels.md`](../../../../<project-config>/scope-labels.md):
+    an ASF project's name inside one of them (`<Name> provider` for `...-providers-<name>`) is the project's own package, not another project.
+    **Every open decision gets a deadline and a default.**
+    Ask the operator for the deadline (one date for the run is fine, e.g. before the next release cut),
+    propose a default for each question (the action taken if nobody objects: a disposition, a severity, a close),
+    and set both as `deadline` (ISO date-time, UTC) and `default` on its `pending_team_question`; the command refuses one without the other.
+    The summary opens with a *Decisions needed by `<deadline>`* block saying the default applies if nobody objects on the tracker by then;
+    record both in that tracker's rollup entry for this sync, so the next sync reads them back.
+    A later sync that finds a passed deadline and no objection since proposes the default as that tracker's action, under the normal confirmation.
     `preflight_trackers` are the Step 1b GraphQL nodes of the open `skip-noop` trackers, as fetched (number, state, title, labels, milestone; the command never reads their comment body),
     so steady-state trackers with no subagent report are still counted and grouped;
     `issue_url_prefix` is set only for a non-GitHub tracker backend.
@@ -271,6 +283,9 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    Run `<sm> nudge-summary` again with `stage: final` and `collapsed`, step 4b's list: the collapse step 4b decided stands even when the apply left fewer candidates,
    because those nudges were already withheld, and the final stage reads only applied values.
    **Create nothing while `draft.clean` is false**: fix the report line its `violations` name and run it again.
+   **The command renders every summary; never hand-write one.**
+   Any manual edit to the rendered body (an added highlight, a reworded line) is re-checked before drafting:
+   run `<sm> check` with the edited body as an `email` surface (and `organization`, `own_names`, `own_packages`, `cve_tool_url`) and draft only a `clean` result.
    Show the `to`, `subject` and `body` of its `draft` and confirm it like any other draft: write `{reply, items: [1]}` and run `<sm> parse-reply`
    (`1` / `all` drafts it, an edit regenerates and re-confirms, `none` drops it).
    Create it through the [drafting backend](apply-and-push.md#step-4--apply-confirmed-changes) as a **new thread**: `to` the `<security-list>` only, the subject as rendered (no `Re:`), and no `thread_id`, `in_reply_to` or `references`.
@@ -326,6 +341,9 @@ pending_team_question:   # null unless a triage proposal or a question to named 
   asked: [<login>, ...]
   since: <ISO8601 of the question>
   nudged: true | false   # a nudge for this question is already on the tracker
+  deadline: <ISO8601 UTC or null>   # decide-by date recorded in the rollup by an earlier sync
+  default: <one line or null>       # the action taken if nobody objects by the deadline
+disposition: <VALID | DEFENSE-IN-DEPTH | INFO-ONLY | INVALID | PROBABLE-DUP | FIX-ALREADY-PUBLIC, the one the team agreed, or null>
 reporter:
   name: <name or null>
   email: <email or null>

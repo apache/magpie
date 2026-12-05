@@ -404,3 +404,97 @@ def test_issue_url_must_be_the_trackers_own(capsys, tmp_path, issue_url, prefix,
     assert (issue_url in body.split()) is kept
     if not kept:
         assert f"https://github.com/{TRACKER}/issues/100" in body
+
+
+def decision(issue: int, deadline: str | None, default: str | None, **extra: Any) -> dict[str, Any]:
+    report = asked(issue, "2026-11-01", ["alice"], "Second sign-off on VALID?")
+    report["pending_team_question"].update(
+        {k: v for k, v in (("deadline", deadline), ("default", default)) if v is not None}
+    )
+    return {**report, **extra}
+
+
+def test_decisions_needed_by_their_deadline(capsys, tmp_path):
+    reports = [
+        *stale(4),
+        decision(120, "2026-12-08T12:00:00Z", "VALID, severity Low", title="Header injection in proxy"),
+        decision(121, "2026-12-08T12:00:00+00:00", "@alice keeps it open", title="Token leak in export"),
+        decision(122, "2026-11-25", "close as INVALID", title="Open redirect after login"),
+    ]
+    body = ok(capsys, tmp_path, base(reports))["draft"]["body"]
+    past = body.index("Decisions past their deadline of 2026-11-25 00:00 UTC\n")
+    needed = body.index("Decisions needed by 2026-12-08 12:00 UTC\n")
+    assert past < needed < body.index("1. Needs a decision: 7")
+    assert (
+        "Decisions needed by 2026-12-08 12:00 UTC\n"
+        "If nobody objects on the tracker by then, the default shown is applied.\n\n"
+        f"- Header injection in proxy\n  https://github.com/{TRACKER}/issues/120\n"
+        "  Question: Second sign-off on VALID?\n  Default: VALID, severity Low\n\n"
+        f"- Token leak in export\n  https://github.com/{TRACKER}/issues/121\n"
+        "  Question: Second sign-off on VALID?\n  Default: alice keeps it open\n"
+    ) in body
+    assert "Nobody objected on the tracker by the deadline, so this sync proposes the default shown." in body
+    assert "  Default: close as INVALID\n" in body
+    assert "Asked: alice; waiting 25 days; decide by 2026-12-08 12:00 UTC" in body
+    assert "Asked: alice; waiting 25 days\n" in body  # a question without a deadline
+    assert body.count("Default:") == 3
+
+
+@pytest.mark.parametrize(
+    ("deadline", "default", "why"),
+    [
+        ("next Monday", "VALID", "not an ISO date-time"),
+        ("2026-12-08T12:00:00Z", None, "both"),
+        (None, "VALID", "both"),
+    ],
+)
+def test_deadline_and_default_go_together(capsys, tmp_path, deadline, default, why):
+    code, out = run(capsys, tmp_path, "nudge-summary", base([*stale(5), decision(120, deadline, default)]))
+    assert code == 2 and "tracker 120" in out["refused"] and why in out["refused"]
+
+
+@pytest.mark.parametrize(
+    ("report", "group"),
+    [
+        ({"current_labels": ["needs triage"]}, "1. Needs a decision: 6"),
+        ({"current_labels": ["needs triage"], "disposition": "VALID"}, "2. Fix work needed (valid, no fix PR yet): 1"),
+        ({"current_labels": ["needs triage"], "fix_pr": {"state": "merged"}},
+         "3. In flight (fix PR open or merged, awaiting release): 1"),
+        ({"current_labels": ["needs triage", "cve allocated"]}, "2. Fix work needed (valid, no fix PR yet): 1"),
+        ({"current_labels": ["needs triage"], "proposed_label_remove": ["needs triage"],
+          "proposed_label_add": ["scope-a"]}, "2. Fix work needed (valid, no fix PR yet): 1"),
+        ({"current_labels": ["needs triage"], "disposition": "defense in depth"}, None),
+        ({"current_labels": ["needs triage"], "disposition": "INVALID"}, None),
+    ],
+)  # fmt: skip
+def test_settled_trackers_are_not_untriaged(capsys, tmp_path, report, group):
+    tracked = {"issue": 400, "title": "Some tracker", **report}
+    body = ok(capsys, tmp_path, base([*stale(5), tracked]))["draft"]["body"]
+    if group is None:
+        assert "/issues/400" not in body
+        assert "1 other open trackers need nothing from the team" in body
+    else:
+        assert group in body
+    assert ("Not triaged yet" in body) is (group == "1. Needs a decision: 6")
+
+
+def test_final_stage_reads_only_applied_labels_for_triage(capsys, tmp_path):
+    tracked = {"issue": 400, "title": "Some tracker", "current_labels": ["needs triage"],
+               "proposed_label_remove": ["needs triage"]}  # fmt: skip
+    body = ok(capsys, tmp_path, base([*stale(5), tracked], stage="final", collapsed=[100]))["draft"]["body"]
+    assert "Not triaged yet" in body
+
+
+def test_own_package_names_are_not_other_projects(capsys, tmp_path):
+    reports = [
+        *stale(4),
+        {**asked(120, "2026-11-01", ["alice"], "Does the Hive provider fix need a separate record?"),
+         "title": "Apache Hive provider: connection extras inject properties"},
+    ]  # fmt: skip
+    data = base(reports, organization="ASF")
+    flagged = ok(capsys, tmp_path, data)["draft"]
+    assert {v["guardrail"] for v in flagged["violations"]} == {
+        "Never name or describe other ASF projects' vulnerabilities"
+    }
+    owned = ok(capsys, tmp_path, {**data, "own_packages": ["example-providers-apache-hive"]})["draft"]
+    assert owned["clean"] is True, owned["violations"]

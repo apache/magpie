@@ -33,14 +33,18 @@ Below the threshold the candidates come back as `per_tracker_nudges`.
 **Final** (`stage: final`, Step 6, after the apply loop and the sweep). The
 collapse Step 4b decided stands: `collapsed` (its list) is required, the
 threshold is not recounted, and only applied state is read (`current_*`
-values; every `proposed_*` value is ignored).
+values; every `proposed_*` value is ignored). The preview reads a report's
+`proposed_label_add` / `proposed_label_remove` over its `current_labels`.
 
 The body has five groups, every open tracker in at most one of the first
 four, terminal state checked first (a closing disposition such as
 `invalid` / `duplicate` / `wontfix` / `not CVE worthy`, or an `announced`
 label, lists nowhere):
 
-1. *Needs a decision* — a pending team question, or `needs triage` with none;
+1. *Needs a decision* — a pending team question, or an untriaged tracker:
+   `needs triage` with no settled state (no agreed `disposition`, no fix PR
+   open or merged, no `pr created` / `pr merged` / `cve allocated` /
+   `fix released` label); an agreed closing disposition lists nowhere;
 2. *Fix work needed* — past triage, no fix PR (target release, cut date);
 3. *In flight* — fix PR open or merged, `fix released` not set and the
    release not shipped (release train, its date);
@@ -49,17 +53,26 @@ label, lists nowhere):
 5. *Upcoming deadlines* — disclosure-window ends and, for groups 2 and 3,
    release dates, within `deadline_horizon_days` (default 14) or overdue.
 
+A pending question may carry a `deadline` (ISO date-time, UTC when no
+offset is given) and a `default` (the action taken if nobody objects by
+then); both or neither, else the command refuses. Above the groups, a
+*Decisions needed by <deadline>* block per deadline lists each such question
+with its default and says the default is applied if nobody objects on the
+tracker by then; a deadline already passed is listed as such, its default
+proposed by this sync.
+
 Each tracker appears as its title over its full URL. A `issue_url` is used
 only when it is this tracker's own (`https://github.com/<tracker>/issues/<N>`,
 or `<issue_url_prefix><N>` / `<issue_url_prefix><KEY>-<N>` for a non-GitHub tracker); anything else gets
 the canonical URL. Titles and questions are scrubbed before rendering: CVE
 and GHSA IDs, bare `#NNN` / `owner/repo#NNN` references and every
-`do_not_ping` handle and name are removed, and an `@handle` loses its `@`.
+`do_not_ping` handle and name are removed, and an `@handle` loses its `@`
+(defaults likewise).
 People are named without `@`. A login in the operator's `do_not_ping`
 (`user`: the `security_issue_sync` block of the resolved personal `user.md`,
 `{"do_not_ping": [...]}`; never committed config) is never named, and
 nothing shows that anyone was left out. The Guardrails `check` runs over the
-body as an `email` surface, plus a residue check for `@`, CVE IDs and bare
+body as an `email` surface (with `own_names` and `own_packages`), plus a residue check for `@`, CVE IDs and bare
 references; `draft.clean` must be true before the draft is created.
 
 Given `draft` (`{id, url}`) after the draft was created, it also returns
@@ -68,7 +81,7 @@ the recap line.
 
 import re
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 from security_management.issue_sync import render
@@ -84,6 +97,12 @@ QUESTION_CHARS = 160
 _ADDRESS = re.compile(r"^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$")
 _OFF = frozenset({"off", "never", "false", "none"})
 CLOSING = frozenset({"invalid", "duplicate", "wontfix", "not cve worthy"})
+# Agreed dispositions that end in closing the tracker rather than fixing it.
+CLOSING_DISPOSITIONS = frozenset(
+    {"invalid", "defense-in-depth", "info-only", "duplicate", "probable-dup", "wontfix", "not-cve-worthy"}
+)
+# Labels a tracker carries only once the team has moved it past triage.
+SETTLED_LABELS = frozenset({"pr created", "pr merged", "cve allocated", "fix released"})
 ANNOUNCED = frozenset({"announced", "announced - emails sent"})
 _RECORD_ID = re.compile(r"\b(?:CVE-\d{4}-\d{4,7}|GHSA(?:-[0-9a-z]{4}){3})\b", re.IGNORECASE)
 _REF = re.compile(r"(?<![\w/])(?:[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+)?#\d{1,7}\b")
@@ -128,8 +147,48 @@ def _date(value: object) -> date | None:
         return None
 
 
-def _labels(report: Mapping[str, Any]) -> set[str]:
-    return {one_line(x).lower() for x in report.get("current_labels") or []}
+def _labels(report: Mapping[str, Any], final: bool = True) -> set[str]:
+    """The tracker's labels; in the preview, with its proposed label changes applied."""
+    labels = {one_line(x).lower() for x in report.get("current_labels") or []}
+    if not final:
+        labels -= {one_line(x).lower() for x in report.get("proposed_label_remove") or []}
+        labels |= {one_line(x).lower() for x in report.get("proposed_label_add") or []}
+    return labels
+
+
+def _disposition(report: Mapping[str, Any]) -> str:
+    """The disposition the team agreed, lower-cased with `_` / spaces as `-`; empty when none is recorded."""
+    text = re.sub(r"[\s_]+", "-", one_line(report.get("disposition")).lower())
+    return "" if text in {"", "none", "null", "unknown", "needs-triage"} else text
+
+
+def _pr_state(report: Mapping[str, Any]) -> str:
+    pr = report.get("fix_pr") or {}
+    return one_line(pr.get("state")).lower() if isinstance(pr, Mapping) else ""
+
+
+def _untriaged(report: Mapping[str, Any], labels: set[str]) -> bool:
+    """`needs triage` with nothing showing the team already settled it (a stale label is not a decision)."""
+    if "needs triage" not in labels:
+        return False
+    settled = _disposition(report) or _pr_state(report) in {"open", "merged"} or labels & SETTLED_LABELS
+    return not settled
+
+
+def _deadline(pending: Mapping[str, Any]) -> datetime | None:
+    """The question's `deadline` in UTC; a value without an offset is read as UTC. A bad value raises."""
+    text = one_line(pending.get("deadline"))
+    if not text:
+        return None
+    try:
+        when = _time(text)
+    except ValueError:
+        raise ValueError(f"deadline {text!r} is not an ISO date-time") from None
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when.astimezone(UTC)
+
+
+def _stamp(when: datetime) -> str:
+    return when.strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _do_not_ping(data: Mapping[str, Any]) -> list[str]:
@@ -220,17 +279,19 @@ def _when(day: date | None) -> str:
     return day.isoformat() if day else "date not set"
 
 
-def _group(report: Mapping[str, Any]) -> str | None:
-    labels = _labels(report)
+def _group(report: Mapping[str, Any], final: bool = True) -> str | None:
+    labels = _labels(report, final)
     if _closed(report) or labels & CLOSING or labels & ANNOUNCED or report.get("advisory_shipped") is True:
         return None
-    if _question(report) or "needs triage" in labels:
+    if _question(report):
+        return "decision"
+    if _disposition(report) in CLOSING_DISPOSITIONS:
+        return None
+    if _untriaged(report, labels):
         return "decision"
     if "fix released" in labels or report.get("release_shipped") is True:
         return "release_manager"
-    pr = report.get("fix_pr") or {}
-    state = one_line(pr.get("state")).lower() if isinstance(pr, Mapping) else ""
-    if state in {"open", "merged"} or labels & {"pr created", "pr merged"}:
+    if _pr_state(report) in {"open", "merged"} or labels & {"pr created", "pr merged"}:
         return "in_flight"
     return "fix_work"
 
@@ -270,11 +331,12 @@ def _reports(data: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 def _render(
     data: Mapping[str, Any],
     reports: list[Mapping[str, Any]],
-    today: date,
+    now: datetime,
     collapsed: list[int],
     horizon: int,
     final: bool,
 ) -> tuple[str, str]:
+    today = now.date()
     tracker = str(data["tracker"])
     prefix = one_line(data.get("issue_url_prefix"))
     names = _Names(data.get("people") or {}, _do_not_ping(data))
@@ -286,6 +348,7 @@ def _render(
         "fix_work": [],
     }
     deadlines: list[tuple[date, int, str]] = []
+    decide_by: dict[datetime, list[tuple[Mapping[str, Any], str, str]]] = {}
     unlisted = 0
     open_count = 0
 
@@ -300,7 +363,7 @@ def _render(
         if _closed(report):
             continue
         open_count += 1
-        group = _group(report)
+        group = _group(report, final)
         release, due = _release(report, final)
         if group == "decision":
             pending = _question(report)
@@ -309,10 +372,16 @@ def _render(
                 waited = (today - since).days if since else 0
                 question = names.scrub(one_line(pending.get("question")))[:QUESTION_CHARS]
                 asked = names.names(pending.get("asked") or [], "the security team")
+                due_at = _deadline(pending)
+                by = f"; decide by {_stamp(due_at)}" if due_at else ""
                 line = (
-                    f"  Question: {question or 'decision pending'}\n  Asked: {asked}; waiting {waited} days"
+                    f"  Question: {question or 'decision pending'}\n"
+                    f"  Asked: {asked}; waiting {waited} days{by}"
                 )
                 groups[group].append((report, line))
+                if due_at:
+                    default = names.scrub(one_line(pending.get("default")))[:QUESTION_CHARS]
+                    decide_by.setdefault(due_at, []).append((report, question or "decision pending", default))
             else:
                 groups[group].append((report, "  Not triaged yet; no proposal on the tracker"))
         elif group == "release_manager":
@@ -327,9 +396,8 @@ def _render(
             line = f"  Release manager: {rm}; waiting {held}" if rm else f"  Waiting {held}"
             groups[group].append((report, line))
         elif group == "in_flight":
-            pr = report.get("fix_pr") or {}
-            state = one_line(pr.get("state")).lower() if isinstance(pr, Mapping) else ""
-            labels = _labels(report)
+            state = _pr_state(report)
+            labels = _labels(report, final)
             if not state:
                 state = "merged" if "pr merged" in labels else "open" if "pr created" in labels else ""
             pr_state = {"open": "fix PR open", "merged": "fix PR merged"}.get(state, "fix PR in progress")
@@ -362,6 +430,21 @@ def _render(
         "Please answer on each tracker, so every decision stays with its own case.",
         "",
     ]
+    for due_at in sorted(decide_by):
+        if due_at <= now:
+            lines += [
+                f"Decisions past their deadline of {_stamp(due_at)}",
+                "Nobody objected on the tracker by the deadline, so this sync proposes the default shown.",
+                "",
+            ]
+        else:
+            lines += [
+                f"Decisions needed by {_stamp(due_at)}",
+                "If nobody objects on the tracker by then, the default shown is applied.",
+                "",
+            ]
+        for report, question, default in decide_by[due_at]:
+            lines += [*heading(report), f"  Question: {question}", f"  Default: {default}", ""]
     headings = (
         ("decision", "Needs a decision"),
         ("fix_work", "Fix work needed (valid, no fix PR yet)"),
@@ -416,8 +499,24 @@ def nudge_summary(data: Mapping[str, Any]) -> dict[str, Any]:
         return {"ok": False, "refused": str(exc)}
     if threshold is not None and threshold < 1:
         return {"ok": False, "refused": "nudge_summary_threshold must be at least 1, or `off`"}
-    today = _time(data["now"]).date()
+    now = _time(data["now"])
+    now = now.replace(tzinfo=UTC) if now.tzinfo is None else now.astimezone(UTC)
+    today = now.date()
     reports = _reports(data)
+    for report in reports:
+        pending = report.get("pending_team_question")
+        if not isinstance(pending, Mapping):
+            continue
+        try:
+            due_at = _deadline(pending)
+        except ValueError as exc:
+            return {"ok": False, "refused": f"tracker {report['issue']}: {exc}"}
+        if bool(due_at) != bool(one_line(pending.get("default"))):
+            return {
+                "ok": False,
+                "refused": f"tracker {report['issue']}: a pending decision needs both "
+                "`deadline` and `default`, or neither",
+            }
     candidates: list[int] = []
     for report in reports:
         pending = _question(report)
@@ -462,12 +561,13 @@ def nudge_summary(data: Mapping[str, Any]) -> dict[str, Any]:
             "ok": False,
             "refused": f"{address} is a public list; the summary goes only to the private security list",
         }
-    subject, body = _render(data, reports, today, collapsed, horizon, final)
+    subject, body = _render(data, reports, now, collapsed, horizon, final)
     checked = render.check(
         {
             "surfaces": [{"kind": "email", "text": body}],
             "organization": data.get("organization"),
             "own_names": data.get("own_names") or [],
+            "own_packages": data.get("own_packages") or [],
             "cve_tool_url": data.get("cve_tool_url"),
         }
     )
