@@ -2027,12 +2027,15 @@ class _VerifiedObjects:
 
         ``hint`` (commits git lists in between) is only read ahead in one batch;
         nothing in it is believed until a verified parent link reaches it.
+        ``ancestor`` itself is read and re-hashed too before the answer is yes,
+        so a caller that goes on to use its content uses what was verified.
         """
         self.read([of, *hint])
         seen = {of}
         frontier = [of]
         while frontier:
             if ancestor in seen:
+                self.get(ancestor, "commit")
                 return True
             if len(seen) > MAX_ANCESTRY:
                 raise GitRefused(f"{of} is more than {MAX_ANCESTRY} commits from {ancestor}; do this by hand")

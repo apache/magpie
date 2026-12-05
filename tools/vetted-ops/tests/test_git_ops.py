@@ -2373,6 +2373,30 @@ def test_an_onto_upstream_reaches_only_through_a_forged_commit_is_refused(
     assert _git(repo, "rev-parse", "HEAD") == tip
 
 
+@pytest.mark.parametrize("operation", ["rebase", "merge"])
+def test_an_onto_stored_with_other_content_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, operation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Upstream really reaches ``onto``, but the repository holds other content under its name.
+
+    Current git re-hashes the commit when `resolve_commit` peels it; that lookup
+    is stubbed out here, so the verified walk alone has to catch it.
+    """
+    monkeypatch.setattr(git_ops, "resolve_commit", lambda _git, _dir, commit, _name: commit)
+    tip, onto = _diverged(repo)
+    _upstream_moves_on(policy, repo, "topic")
+    parent = _git(repo, "rev-parse", f"{onto}^")
+    tree = _git(repo, "rev-parse", "topic^{tree}")
+    other = f"tree {tree}\nparent {parent}\nauthor t <t@example.org> 0 +0000\ncommitter t <t@example.org> 0 +0000\n\nx\n"
+    _forge_loose_object(repo, onto, "commit", other.encode())
+    with pytest.raises(GitRefused, match="tampered with"):
+        if operation == "rebase":
+            _rebase(git, policy, repo, onto, tip)
+        else:
+            _merge(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
 def test_rebase_refuses_main_hidden_behind_a_tag_of_the_same_name(
     git: Git, policy: LocalPolicy, repo: Path
 ) -> None:
