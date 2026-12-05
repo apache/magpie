@@ -4,7 +4,6 @@ import importlib.util
 import io
 import json
 import os
-import pwd
 import shlex
 import shutil
 import subprocess
@@ -81,6 +80,7 @@ def test_leaves_everything_else_alone(command: str) -> None:
 
 
 def test_home_comes_from_passwd_not_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    pwd = pytest.importorskip("pwd")
     monkeypatch.setenv("HOME", "/tmp/planted")
     expected = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".claude/magpie/vetted-ops")
     assert hook.stable_path() == expected
