@@ -743,6 +743,37 @@ def test_cli_dry_run_makes_no_writes(
 
 
 @pytest.mark.parametrize("entry", [cli.main, cli.main_read, cli.main_tracker])
+def test_a_procedure_dry_run_loads_the_policy_once_and_runs_that_config(
+    policy_path: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any, entry: Callable[[list[str]], int]
+) -> None:
+    # The approval and the run come from one read of the policy, so the file
+    # cannot change between the check and the operation.
+    fake = FakeGh(body=ISSUE_BODY)
+    monkeypatch.setattr(procedures, "subprocess_exec", fake)
+    loaded: list[config.Config] = []
+    dispatched: list[config.Config] = []
+    real_load, real_dispatch = cli.load, cli._dispatch
+
+    def counting_load(*a: Any, **k: Any) -> config.Config:
+        loaded.append(real_load(*a, **k))
+        return loaded[-1]
+
+    def recording_dispatch(
+        op: Any, command: Any, params: Any, body: Any, args: Any, cfg: config.Config
+    ) -> int:
+        dispatched.append(cfg)
+        return real_dispatch(op, command, params, body, args, cfg)
+
+    monkeypatch.setattr(cli, "load", counting_load)
+    monkeypatch.setattr(cli, "_dispatch", recording_dispatch)
+    argv = ["--caller", "security-issue-sync", "--dry-run", "body-field-get", "7", "Severity"]
+    assert discovered(entry, argv, policy_path) == cli.EXIT_OK
+    assert len(loaded) == 1
+    assert dispatched == loaded and dispatched[0] is loaded[0]
+    assert loaded[0].approved
+
+
+@pytest.mark.parametrize("entry", [cli.main, cli.main_read, cli.main_tracker])
 def test_a_procedure_dry_run_refuses_an_explicit_config_before_any_read(
     policy_path: Path,
     monkeypatch: pytest.MonkeyPatch,

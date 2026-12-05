@@ -172,6 +172,9 @@ class Config:
     policy_path: Path | None = None
     #: The directory discovery started from; names the approved copy (`approved_copy`).
     base: Path | None = None
+    #: Whether these very bytes are this checkout's approved copy: decided once,
+    #: in `load`, from the data that was parsed, never by reading the file again.
+    approved: bool = False
 
     def approved_copy(self) -> Path | None:
         """Where the user's approval command copies this policy to, slug filled in."""
@@ -483,6 +486,21 @@ def approval_status(cwd: Path | None = None) -> dict[str, object]:
     }
 
 
+def unapproved_policy_error(policy: Path, base: Path) -> ConfigError:
+    """The refusal for a policy that is not this checkout's approved copy, with the approval commands."""
+    by_hand = manual_approval_command(base)
+    return ConfigError(
+        f"the policy at {policy} is not an approved copy for this checkout in {approved_dir()}; "
+        "the vetted-ops entry points run outside the sandbox, so they act only on a policy you "
+        "approved yourself. "
+        + worktree_note(base)
+        + "In your own terminal, review and approve it with: "
+        + approval_command(base)
+        + (f" (or by hand: {by_hand})" if by_hand else "")
+        + "; repeat after every change to the policy"
+    )
+
+
 def load(
     path: Path | None = None,
     *,
@@ -519,18 +537,11 @@ def load(
     else:
         resolved, data = _discover(base)
 
-    if approved_only and not _approved(data, base):
-        by_hand = manual_approval_command(base)
-        raise ConfigError(
-            f"the policy at {resolved} is not an approved copy for this checkout in {approved_dir()}; "
-            "the vetted-ops entry points run outside the sandbox, so they act only on a policy you "
-            "approved yourself. "
-            + worktree_note(base)
-            + "In your own terminal, review and approve it with: "
-            + approval_command(base)
-            + (f" (or by hand: {by_hand})" if by_hand else "")
-            + "; repeat after every change to the policy"
-        )
+    # An explicit path is never an approved policy; a discovered one is when
+    # these bytes match the checkout's approved copy.
+    approved = path is None and _approved(data, base)
+    if approved_only and not approved:
+        raise unapproved_policy_error(resolved, base)
 
     if raw is None:
         try:
@@ -602,6 +613,7 @@ def load(
         policy_sha256=hashlib.sha256(data).hexdigest(),
         policy_path=Path(os.path.abspath(resolved)),
         base=base,
+        approved=approved,
     )
 
 

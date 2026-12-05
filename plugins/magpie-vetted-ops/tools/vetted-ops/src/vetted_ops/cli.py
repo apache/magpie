@@ -65,7 +65,7 @@ from pathlib import Path
 from . import batch as batch_mod
 from . import cve_tool, procedures, tracker_backends, transient, trust, wiki
 from . import ops as ops_mod
-from .config import Config, ConfigError, approval_status, describe, load
+from .config import Config, ConfigError, approval_status, describe, load, unapproved_policy_error
 from .safe_read import unlink_regular_file
 
 EXIT_OK = 0
@@ -470,18 +470,20 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         # to patch, whether a field changes, what the store holds), so it runs
         # a command like the operation itself and needs the same policy: the
         # discovered, approved one. A translated tracker call only prints.
+        # The approval is the one `load` decided for the bytes this config was
+        # parsed from; the policy file is never read a second time.
         if (
             args.dry_run
-            and not approved_only
             and op.backend in ("procedure", "wiki")
             and not isinstance(command, tracker_backends.BackendCall)
+            and not config.approved
         ):
             if args.config is not None:
                 raise ConfigError(
                     f"--config is not accepted for a dry run of {op.name!r}, which still runs its reads; "
                     "it acts only on the discovered, approved policy"
                 )
-            load(approved_only=True)
+            raise unapproved_policy_error(config.policy_path or Path("?"), config.base or Path.cwd())
         # A write's output is its confirmation and stays on screen; a procedure
         # already keeps its bodies out of the caller's context.
         if args.save is not None and (op.writes or op.backend in ("procedure", "wiki")):
