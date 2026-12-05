@@ -149,9 +149,15 @@ deterministic fix (e.g. "use a backtick `` `login` `` instead of `@login`").
 Every guard sees through the prefix wrappers that run their argument as the
 command: `env` (with `-i`, `-u NAME`, `-C DIR` and `NAME=value` assignments,
 which count as inline overrides), `command` (`-p`), `exec` (`-c`, `-l`,
-`-a NAME`), `nohup`, and `time` (the shell keyword's `-p` and the GNU / BSD
-`time` options). `env git commit …` is checked as `git commit …`;
+`-a NAME`), `nohup`, `time` (the shell keyword's `-p` and the GNU / BSD
+`time` options), `nice`, `timeout`, `xargs`, `stdbuf`, `setsid` and `builtin`
+(each with the options its GNU / BSD manual documents).
+`env git commit …` is checked as `git commit …`;
 `command -v git` is a lookup and is left alone.
+A `git -c alias.<name>=<value> <name> …` is checked as the command the alias
+expands to (an alias starting with `!` as the shell command it runs), unless
+`<name>` is a built-in git command, which no alias replaces; an alias whose
+value comes from `--config-env` is refused (`agent-guard[wrapper]`).
 A wrapper the guards cannot parse is refused (`agent-guard[wrapper]`). That
 includes `env -S` / `--split-string`: env splits that string with its own
 escapes (`\_`, `\c`, `${VAR}`), so the guards could not be sure they see the
@@ -182,7 +188,8 @@ backtick, a glob or brace character (`*`, `?`, `[`, `{`) or a
 backslash-newline is refused too, since an expansion can build the word
 (`g$()it`, `$CMD`, `/usr/bin/gi?`). Simplify the
 quoting, for example by passing a multi-line message with `-F <file>` /
-`--body-file <file>`. Any other unparsable line is allowed, as before.
+`--body-file <file>`. Any other unparsable line is allowed, as one command
+no guard matches (so it never counts as a sandbox-excluded command line).
 A command that does parse is refused (`agent-guard[expansion]`) for the same
 reason when its name is anything but literal: letters, digits and `_ . / + : @ % , -`,
 with an optional leading `~/` (`[` and `[[` aside). That covers `$CMD push`,
