@@ -52,14 +52,20 @@ def _to_filter_list(key: str, value: object) -> list[str]:
     raise ValueError(f"filters.{key} must be a list or an object")
 
 
-def merge_filters(raw: str | None, slug: str) -> str:
+def merge_filters(raw: str | None, slug: str, *, replace_label: bool = False) -> str:
     """Add the project label to a Docker ``filters`` query value.
 
     Accepts the list form ``{"label": ["k=v"]}`` and the legacy map form
     ``{"label": {"k=v": true}}``; always emits the list form, for every key,
-    because the daemon rejects a mix of the two as ``invalid filter``. Filters
-    use AND logic by the daemon, so a client-supplied label for another project
-    simply matches nothing.
+    because the daemon rejects a mix of the two as ``invalid filter``. List
+    filters use AND logic across label values, so a client-supplied label for
+    another project simply matches nothing.
+
+    ``replace_label`` drops the client's own ``label`` values and keeps only
+    the project label. Event streams need it: podman matches an event that
+    satisfies *any* value of one filter key, so a second label value there
+    widens the stream instead of narrowing it. Every case spelling of the
+    key is dropped, so ``LABEL`` cannot carry a value past the replacement.
     """
     filters: dict[str, object] = {}
     if raw:
@@ -71,6 +77,8 @@ def merge_filters(raw: str | None, slug: str) -> str:
             raise ValueError("filters must be a JSON object")
         filters = parsed
     normalised = {key: _to_filter_list(key, value) for key, value in filters.items()}
+    if replace_label:
+        normalised = {key: value for key, value in normalised.items() if key.casefold() != "label"}
     labels = normalised.setdefault("label", [])
     wanted = label_filter_value(slug)
     if wanted not in labels:

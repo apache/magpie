@@ -125,3 +125,33 @@ def test_exec_remove_is_routed_and_label_checked() -> None:
     r = route("POST", "/v5.2.0/libpod/exec/ex1/remove")
     assert (r.family, r.action, r.name) == (Family.EXEC, "exec_remove", "ex1")
     assert (Family.EXEC, "exec_remove") in ACT_BY_NAME
+
+
+# --- Collection keywords only match on their own method ---
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "family", "action", "name"),
+    [
+        ("DELETE", "/v1.45/containers/json", Family.CONTAINERS, "remove", "json"),
+        ("DELETE", "/v1.45/containers/create", Family.CONTAINERS, "remove", "create"),
+        ("DELETE", "/v1.45/volumes/prune", Family.VOLUMES, "remove", "prune"),
+        ("GET", "/v1.45/volumes/prune", Family.VOLUMES, "inspect", "prune"),
+        ("GET", "/v1.45/networks/create", Family.NETWORKS, "inspect", "create"),
+        ("DELETE", "/v1.45/images/get", Family.IMAGES, "remove", "get"),
+        ("DELETE", "/v5.2.0/libpod/pods/json", Family.PODS, "remove", "json"),
+        ("POST", "/v1.45/containers/json", Family.CONTAINERS, "unknown", "json"),
+        ("GET", "/v1.45/images/search", Family.IMAGES, "search", None),
+        ("POST", "/v1.45/images/load", Family.IMAGES, "load", None),
+        ("GET", "/v1.45/images/get", Family.IMAGES, "save", None),
+        ("POST", "/v1.45/networks/prune", Family.NETWORKS, "prune", None),
+    ],
+)
+def test_collection_keywords_match_on_method(
+    method: str, path: str, family: Family, action: str, name: str | None
+) -> None:
+    r = route(method, path)
+    assert (r.family, r.action, r.name) == (family, action, name)
+    segments = [s for s in path.split("/") if s]
+    span = name_span(method, path)
+    assert (None if span is None else "/".join(segments[span[0] : span[1]])) == name
