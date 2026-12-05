@@ -63,7 +63,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import batch as batch_mod
-from . import cve_tool, procedures, tracker_backends, transient, wiki
+from . import cve_tool, procedures, tracker_backends, transient, trust, wiki
 from . import ops as ops_mod
 from .config import Config, ConfigError, approval_status, describe, load
 from .safe_read import unlink_regular_file
@@ -645,12 +645,18 @@ def _dispatch(
             raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
         # No shell. The argv list is passed through verbatim, and any body travels
         # on stdin as bytes we already read — `gh` opens no file of ours.
-        if args.save is not None:
+        trust_tagged = not op.writes and op.name in trust.TRUST_TAGGED_OPS
+        if trust_tagged or args.save is not None:
             captured = subprocess.run(command, check=False, input=body, stdout=subprocess.PIPE)
             if captured.returncode != EXIT_OK:
                 print(f"vetted-op: {op.name} failed (gh exit {captured.returncode})", file=sys.stderr)
                 return EXIT_COMMAND
-            return _save(args.save, captured.stdout, config)
+            output = _annotate_gh_read(op.name, captured.stdout, config) if trust_tagged else captured.stdout
+            if args.save is not None:
+                return _save(args.save, output, config)
+            sys.stdout.buffer.write(output)
+            sys.stdout.buffer.flush()
+            return EXIT_OK
         if retry is not None:
             returncode, _, stderr = retry.exec(transient.passthrough_exec, command, body)
             sys.stderr.write(stderr.decode("utf-8", "replace"))
@@ -829,6 +835,18 @@ def _run_wiki(
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
             print(f"vetted-op: {op.name} failed: {exc}", file=sys.stderr)
             return EXIT_COMMAND
+
+
+def _annotate_gh_read(op_name: str, raw: bytes, config: Config) -> bytes:
+    """Attach deterministic ``magpie_trust`` metadata to authored GitHub read JSON."""
+    parsed = trust.parse_annotatable_json(raw)
+    if parsed is None:
+        return raw
+    repo = getattr(config, trust.TRUST_TAGGED_OPS[op_name], None)
+    collaborators, complete = trust.fetch_collaborators(
+        repo if isinstance(repo, str) else None,
+    )
+    return trust.annotate_parsed(parsed, collaborators, complete)
 
 
 def _save(name: str, data: bytes, config: Config) -> int:

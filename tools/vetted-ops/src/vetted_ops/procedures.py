@@ -66,6 +66,7 @@ from .rollup_format import (
     rebuild_with_appended_entry,
     replace_latest_entry,
 )
+from .trust import collaborators_argv, parse_collaborators
 
 
 class ProcedureRefused(RuntimeError):
@@ -297,11 +298,11 @@ def _trusted_authors(r: Runner) -> tuple[set[str], bool]:
     trusted = {r.read(list(_VIEWER_ARGV)).strip()}
     complete = True
     try:
-        out = r.read(["gh", "api", f"repos/{r.tracker}/collaborators", "--paginate", "--jq", ".[].login"])
+        out = r.read(collaborators_argv(r.tracker))
     except CommandFailed:
         complete = False
     else:
-        trusted |= {line.strip() for line in out.splitlines() if line.strip()}
+        trusted |= parse_collaborators(out)
     trusted.discard("")
     return trusted, complete
 

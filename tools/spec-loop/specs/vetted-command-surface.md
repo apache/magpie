@@ -744,6 +744,18 @@ consistency hook in diff-scoped PR CI as well as whole-tree runs.
 Packaged README links to shipped files stay local; links to framework files
 outside the installed package point to their public source.
 
+## Deterministic collaborator-trust tagging on reads
+
+Read-only `gh` operations that return authored GitHub JSON (`issue-view`,
+`issue-comments`, `pr-view`, `pr-view-with-body`, `pr-comments`, `pr-reviews`)
+are annotated in `vetted-op-read` with a `magpie_trust` object
+(`{"collaborator": bool, "roster_complete": bool}`) on single-object payloads,
+list elements, and nested `comments` entries (#2661). The collaborator roster is
+fetched from the policy's tracker or upstream repository through the same lookup
+helper that tracker procedures use; missing repositories or collaborator-API
+failures fail closed (`collaborator: false`, `roster_complete: false`), and
+empty or non-JSON outputs pass through unchanged.
+
 ## Non-goals
 
 - **Replacing the sandbox.** This operates at Layer 3 only. Layers 0–2 are
