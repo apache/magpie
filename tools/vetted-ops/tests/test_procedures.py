@@ -788,12 +788,12 @@ def test_cli_amend_mismatch_is_a_policy_refusal(
 
 
 def test_body_field_get_is_reachable_from_the_read_dispatcher(
-    policy_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    policy_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], discovered: Any
 ) -> None:
     fake = FakeGh(body=ISSUE_BODY)
     monkeypatch.setattr(procedures, "subprocess_exec", fake)
-    rc = cli.main_read(
-        ["--caller", "security-issue-triage", "--config", str(policy_path), "body-field-get", "7", "Severity"]
+    rc = discovered(
+        cli.main_read, ["--caller", "security-issue-triage", "body-field-get", "7", "Severity"], policy_path
     )
     assert rc == cli.EXIT_OK
     assert capsys.readouterr().out == "High\n"
@@ -801,13 +801,11 @@ def test_body_field_get_is_reachable_from_the_read_dispatcher(
 
 @pytest.mark.parametrize("op", ["rollup-append", "rollup-amend-latest", "rollup-fold", "body-field-set"])
 def test_the_read_dispatcher_refuses_every_procedure_write(
-    policy_path: Path, monkeypatch: pytest.MonkeyPatch, op: str
+    policy_path: Path, monkeypatch: pytest.MonkeyPatch, op: str, discovered: Any
 ) -> None:
     fake = FakeGh()
     monkeypatch.setattr(procedures, "subprocess_exec", fake)
-    rc = cli.main_read(
-        ["--caller", "security-issue-sync", "--config", str(policy_path), op, "7", "Sync", "x"]
-    )
+    rc = discovered(cli.main_read, ["--caller", "security-issue-sync", op, "7", "Sync", "x"], policy_path)
     assert rc == cli.EXIT_POLICY
     assert fake.calls == []
 

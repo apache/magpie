@@ -195,7 +195,7 @@ Do not re-grade a finding the tool mapped, recompute the verdict, or pick the po
 | `read-budget:<lines>` | hand-written changed lines read in full across the stack (default `4000`); demotions go in the coverage table |
 | `no-fetch` | no local refs: ledger from `gh pr diff` only; chain, seam, floor and residue checks reported as skipped |
 | `dry-run` | draft everything, post nothing, print the would-be comment |
-| `repo:<owner>/<name>` | override `<upstream>` (needs a vetted-ops policy for that repo) |
+| `repo:<owner>/<name>` | override `<upstream>` (reads pass that repo's checkout with `--policy-from`; listed in `operator-git.toml`, with an approved vetted-ops policy) |
 
 Exactly one of `pr:` or `stack:` is required; zero matches end the run with a one-line reason, never a wider search.
 Worked invocations: [`invocation.md`](invocation.md).

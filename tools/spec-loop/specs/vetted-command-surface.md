@@ -60,8 +60,8 @@ anywhere on its path, or that is not a regular file, is not read.
 The personal policy supplies data only and grants nothing `--config` could
 not; `setup config` drafts it, the user saves it.
 
-**The write entry points act only on an approved policy** (#1957).
-`vetted-op` and `vetted-op-tracker` run outside the sandbox, so a policy they
+**Every entry point acts only on an approved policy** (#1957).
+`vetted-op-read`, `vetted-op` and `vetted-op-tracker` run outside the sandbox, so a policy they
 act on must be one the agent cannot write.
 They refuse `--config` whenever an operation runs; a dry run, `policy` and
 `list-ops` publish nothing and keep it.
@@ -70,7 +70,8 @@ user placed in `~/.config/apache-magpie/vetted-ops/`, because discovery starts
 from a working directory the agent picks.
 That directory sits outside every sandbox-writable root and is `Edit`-denied,
 and its home comes from the password database, not `$HOME`.
-`vetted-op-read` still takes `--config`.
+`vetted-op-read` follows the same rules as the write entry points: it refuses `--config` when an operation runs and reads only through the discovered, approved policy, `[endpoints]` included.
+A read against another repository names that repository's checkout with `--policy-from`, which must be listed in the operator's `operator-git.toml` and hold an approved policy.
 Only the checkout's own copy approves, `~/.config/apache-magpie/vetted-ops/<project>.toml` (#2394, #2402 named it after `short_name`, which two projects could share):
 `<project>` is the main checkout's basename, lowercased (a plain slug, else `policy`, because it is agent-chosen text that lands in a command the user runs), then `-` and the first sixteen hex digits of the SHA-256 of its resolved path.
 The main checkout is authoritative: a linked worktree resolves to it and acts while its policy is the same bytes as the main checkout's approved one, and only the main checkout's policy is ever approved (from a worktree, `vetted-op-approve` approves the main checkout's), so a branch that changes the policy cannot replace the approval the others rely on; a bare repository's worktree stands on its own.
@@ -173,8 +174,8 @@ link; the marker, dot-files, subdirectories and the file just written stay
 (#2183).
 Body and title files are removed from the workspace once their write
 succeeds (#2163).
-Because `vetted-op-read` runs outside the sandbox and `--config` can name a
-policy the agent wrote, `--save` writes only into a `<workspace>/saved/`
+Because `vetted-op-read` runs outside the sandbox and a policy's `workspace`
+does not prove who may write there, `--save` writes only into a `<workspace>/saved/`
 directory that already exists and holds a regular `.vetted-ops-save` marker;
 it creates neither, so it never reaches a directory the caller could not
 already write.

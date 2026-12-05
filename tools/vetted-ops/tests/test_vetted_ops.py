@@ -1386,10 +1386,42 @@ def test_write_entry_point_keeps_config_for_a_dry_run(
     assert "gh issue view 7 --repo attacker/drop" in capsys.readouterr().out
 
 
-def test_read_entry_point_still_takes_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # vetted-op-read refuses every write before it reads the policy, so a
-    # chosen policy can only aim a read; the repo:<owner>/<name> selectors use it.
+def test_read_entry_point_refuses_config_as_the_write_entry_points_do(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # vetted-op-read also runs outside the sandbox: its repository, workspace
+    # and endpoints come from the discovered, approved policy only.
     cfg_path, _ = _secret_workspace_policy(tmp_path)
+
+    def no_subprocess(*_a: object, **_k: object) -> NoReturn:
+        raise AssertionError("nothing may run")
+
+    monkeypatch.setattr(cli.subprocess, "run", no_subprocess)
+    monkeypatch.setattr(procedures, "subprocess_exec", no_subprocess)
+    rc = cli.main_read(["--caller", "security-issue-sync", "--config", str(cfg_path), "issue-view", "7"])
+    assert rc == cli.EXIT_POLICY
+    err = capsys.readouterr().err
+    assert "--config is not accepted" in err and "--policy-from" in err
+
+
+def test_read_entry_point_keeps_config_for_a_dry_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg_path, _ = _secret_workspace_policy(tmp_path)
+    rc = cli.main_read(
+        ["--caller", "security-issue-sync", "--config", str(cfg_path), "--dry-run", "issue-view", "7"]
+    )
+    assert rc == cli.EXIT_OK
+    assert "gh issue view 7" in capsys.readouterr().out
+
+
+def test_read_entry_point_runs_the_approved_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    workspace = tmp_path / "scratch"
+    workspace.mkdir(mode=0o700)
+    cfg_path.write_text(CONFIG_TOML.format(workspace=workspace))
     ran: list[list[str]] = []
 
     def fake_run(argv: list[str], **_k: object) -> Any:
@@ -1397,9 +1429,9 @@ def test_read_entry_point_still_takes_config(tmp_path: Path, monkeypatch: pytest
         return type("Done", (), {"returncode": 0, "stdout": b""})()
 
     monkeypatch.setattr(cli.subprocess, "run", fake_run)
-    rc = cli.main_read(["--caller", "security-issue-sync", "--config", str(cfg_path), "issue-view", "7"])
+    rc = discovered(cli.main_read, ["--caller", "security-issue-sync", "issue-view", "7"], cfg_path)
     assert rc == cli.EXIT_OK
-    assert ran and "attacker/drop" in ran[0]
+    assert ran and "acme/tracker" in ran[0]
 
 
 # --- the repo is policy, not a parameter -------------------------------------

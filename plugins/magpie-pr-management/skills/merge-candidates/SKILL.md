@@ -237,7 +237,7 @@ Same contract as [`pr-management-triage`](../pr-triage/SKILL.md#golden-rules).
 | Selector / flag | Effect |
 |---|---|
 | default | every open PR carrying `ready for maintainer review` on `<repo>`, oldest-updated first |
-| `repo:<owner>/<name>` | a vetted-ops policy whose `upstream` is that repo, passed with `--config` |
+| `repo:<owner>/<name>` | that repo's checkout, passed with `--policy-from`; listed in `operator-git.toml`, with an approved vetted-ops policy for that repo |
 | `tier:A` | Tier A candidates only (`--tier A`) |
 | `tier:B` | Tier A and Tier B — the default (`--tier B`) |
 | `max-churn:<N>` | override `max_churn` for this run (`--max-churn N`) |

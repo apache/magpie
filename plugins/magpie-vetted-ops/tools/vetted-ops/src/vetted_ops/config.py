@@ -102,7 +102,7 @@ def cast_patterns(raw: object, key: str) -> list[str]:
 
 
 def approved_dir() -> Path:
-    """The directory of approved policies for the write entry points."""
+    """The directory of approved policies the entry points act on."""
     return account_home() / APPROVED_RELATIVE_DIR
 
 
@@ -452,7 +452,7 @@ def manual_approval_command(base: Path) -> str | None:
 
 
 def approval_status(cwd: Path | None = None) -> dict[str, object]:
-    """Whether the write entry points would act on the policy discovered from ``cwd``.
+    """Whether the entry points would act on the policy discovered from ``cwd``.
 
     The same discovery and the same byte-for-byte comparison `load` applies with
     ``approved_only``, without parsing the policy or acting on it. It reports
@@ -492,7 +492,7 @@ def load(
 ) -> Config:
     """Load and validate the policy.
 
-    ``approved_only`` is for the write entry points, which run outside the
+    ``approved_only`` is for the entry points running an operation, which run outside the
     sandbox: the policy found must be byte-for-byte the copy the user placed in
     `approved_dir` for this checkout (`approved_copy_name`; a linked worktree
     is held to its main checkout's). The working directory is the caller's choice,
@@ -523,7 +523,7 @@ def load(
         by_hand = manual_approval_command(base)
         raise ConfigError(
             f"the policy at {resolved} is not an approved copy for this checkout in {approved_dir()}; "
-            "the write entry points run outside the sandbox, so they act only on a policy you "
+            "the vetted-ops entry points run outside the sandbox, so they act only on a policy you "
             "approved yourself. "
             + worktree_note(base)
             + "In your own terminal, review and approve it with: "

@@ -190,8 +190,9 @@ For repos that aren't `<upstream>`, also check that the conventional
 gh label list --repo <repo> --search "area:" --limit 1
 ```
 
-(a bare `gh` command; the `repo:` override also needs a vetted-ops
-policy whose `upstream` is that repository, passed with `--config`).
+(a bare `gh` command; for vetted reads the `repo:` override passes that
+repository's checkout with `--policy-from`, which your `operator-git.toml`
+must list and whose vetted-ops policy must be approved).
 
 If no `area:` labels exist, warn:
 

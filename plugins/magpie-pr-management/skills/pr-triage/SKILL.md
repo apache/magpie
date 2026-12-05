@@ -379,7 +379,7 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-manageme
 | `review-for-me` | `gql-pr-triage-review-requested <viewer>` |
 
 Skip `team-members` when no `committers_team` is configured.
-`repo:<owner>/<name>` needs a vetted-ops policy whose `upstream` is that repo, passed with `--config`.
+`repo:<owner>/<name>` passes that repo's checkout with `--policy-from <checkout>`: your `operator-git.toml` must list it, and its vetted-ops policy (`upstream` = that repo) must be approved.
 
 **Step 2 — classify:**
 

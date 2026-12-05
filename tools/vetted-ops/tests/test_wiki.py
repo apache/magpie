@@ -29,6 +29,7 @@ import os
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -454,13 +455,15 @@ def policy_path(tmp_path: Path) -> Path:
 
 
 def test_the_read_entry_point_refuses_the_page_write(
-    policy_path: Path, capsys: pytest.CaptureFixture[str]
+    policy_path: Path, capsys: pytest.CaptureFixture[str], discovered: Any
 ) -> None:
     workspace = policy_path.parent / "scratch"
     (workspace / "t.txt").write_text("Scan A")
     (workspace / "b.md").write_text("x")
-    argv = ["--config", str(policy_path), "--caller", "security-issue-import-from-scan", "wiki-page-put"]
-    code = cli.main_read([*argv, "scan-a", str(workspace / "t.txt"), str(workspace / "b.md")])
+    argv = ["--caller", "security-issue-import-from-scan", "wiki-page-put"]
+    code = discovered(
+        cli.main_read, [*argv, "scan-a", str(workspace / "t.txt"), str(workspace / "b.md")], policy_path
+    )
     assert code == cli.EXIT_POLICY
     assert "read-only dispatcher" in capsys.readouterr().err
 
@@ -487,28 +490,31 @@ def test_the_read_entry_point_lists_pages(
     bare: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    discovered: Any,
 ) -> None:
     monkeypatch.setattr(wiki, "subprocess_exec", LocalWiki(bare))
     monkeypatch.setattr(wiki, "operator_git_table", lambda _upstream: None)
-    code = cli.main_read(
-        ["--config", str(policy_path), "--caller", "security-issue-import-from-scan", "wiki-page-list"]
+    code = discovered(
+        cli.main_read, ["--caller", "security-issue-import-from-scan", "wiki-page-list"], policy_path
     )
     assert code == cli.EXIT_OK
     assert json.loads(capsys.readouterr().out) == {"reports": []}
 
 
-def test_save_is_refused_for_a_page_read(policy_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    code = cli.main_read(
+def test_save_is_refused_for_a_page_read(
+    policy_path: Path, capsys: pytest.CaptureFixture[str], discovered: Any
+) -> None:
+    code = discovered(
+        cli.main_read,
         [
-            "--config",
-            str(policy_path),
             "--caller",
             "security-issue-import-from-scan",
             "--save",
             "x.md",
             "wiki-page-get",
             "scan-a",
-        ]
+        ],
+        policy_path,
     )
     assert code == cli.EXIT_POLICY
     assert "--save applies to read operations only" in capsys.readouterr().err

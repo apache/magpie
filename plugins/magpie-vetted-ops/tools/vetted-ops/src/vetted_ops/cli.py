@@ -364,18 +364,20 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
     if read_only and args.operation == SOURCE:
         return _source(args, prog)
 
-    # The write entry points run outside the sandbox, so a policy they act on
-    # must be one the agent cannot write. `--config` names any file, including
-    # one the agent just wrote with a wider workspace (say ~/.ssh, whose body
-    # would then be posted) or another repository, so it is refused wherever
-    # an operation would run. Discovery only takes the committed policy or an
-    # untampered personal one, both write-denied. A dry run, `policy` and
-    # `list-ops` publish nothing and keep it.
-    if not read_only and args.config is not None and args.operation not in ("policy",) and not args.dry_run:
+    # Every entry point runs outside the sandbox, so a policy it acts on must
+    # be one the agent cannot write. `--config` names any file, including one
+    # the agent just wrote with a wider workspace (say ~/.ssh, whose body would
+    # then be posted), other endpoints, or another repository, so it is refused
+    # wherever an operation would run, reads included. Discovery only takes the
+    # committed policy or an untampered personal one, both write-denied, and
+    # only when it is an approved copy. A dry run, `policy` and `list-ops`
+    # publish nothing and keep it.
+    if args.config is not None and args.operation not in ("policy",) and not args.dry_run:
         print(
             f"{prog}: refused: --config is not accepted when an operation runs; this entry point "
-            "writes outside the sandbox, so it only acts on the discovered, write-protected policy "
-            "(.apache-magpie-overrides/tools/vetted-ops/config.toml or the personal layer)",
+            "runs outside the sandbox, so it only acts on the discovered, approved policy "
+            "(.apache-magpie-overrides/tools/vetted-ops/config.toml or the personal layer); "
+            "use --policy-from DIR for another repository's checkout",
             file=sys.stderr,
         )
         return EXIT_POLICY
@@ -410,11 +412,9 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         return _batch_check(args, prog)
 
     try:
-        # The write entry points act only on a policy the user approved (see
+        # Every entry point acts only on a policy the user approved (see
         # `config.approved_dir`); dry runs and `policy` publish nothing.
-        approved_only = (
-            not read_only and not args.dry_run and args.operation != "policy"
-        ) or base is not None
+        approved_only = (not args.dry_run and args.operation != "policy") or base is not None
         if base is None:
             config = load(args.config, approved_only=approved_only)
         else:

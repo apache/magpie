@@ -585,19 +585,22 @@ is a read-only dashboard, so it gets no write operation at all, and a
 prompt-injection payload in a PR title cannot talk it into one.
 
 The policy *contents* are never supplied on the command line: no flag adds a
-repo, a caller, or an operation. What `--config` selects is *which policy file*
-applies, so a caller's reach is bounded by the policy files that already exist
-on disk and by who may write them — not by the absence of a flag. The `deny`
-rules and the file's location are what close that surface; see
-[Wiring it into settings](#wiring-it-into-settings), which points `--config` at
-a policy outside the sandbox-writable root on purpose.
+repo, a caller, or an operation. What `--config` selects, for a dry run,
+`policy` or `list-ops`, is *which policy file* applies, so a caller's reach is
+bounded by the policy files that already exist on disk and by who may write
+them — not by the absence of a flag. The `deny` rules and the file's location
+are what close that surface; see
+[Wiring it into settings](#wiring-it-into-settings).
 
-**Only `vetted-op-read` takes `--config` for an operation that runs.**
-`vetted-op` and `vetted-op-tracker` run outside the sandbox, so a policy they
+**No entry point takes `--config` for an operation that runs.**
+`vetted-op-read`, `vetted-op` and `vetted-op-tracker` run outside the sandbox, so a policy they
 act on must be one the agent cannot write. An agent-written policy could set
 `workspace` to a private directory such as `~/.ssh` (owned by you and mode 0700,
 so it passes the workspace check) and post a key from it as a comment on a
-repository it chose. So they refuse `--config`, and they act on the discovered
+repository it chose, or aim a read's `[endpoints]` at another host.
+To use another repository's policy, name its checkout with `--policy-from`:
+it must be a checkout your `operator-git.toml` lists, with an approved policy.
+So they refuse `--config`, and they act on the discovered
 policy — `.apache-magpie-overrides/tools/vetted-ops/config.toml`, else a
 personal-layer copy — **only when it is byte-for-byte this checkout's copy in
 `~/.config/apache-magpie/vetted-ops/`**. Discovery starts from the working
@@ -656,15 +659,6 @@ the workspace by its real path (on macOS, `/private/tmp/…` rather than `/tmp/�
 still accept `--config`: they publish nothing. `vetted-op-read approval-status`
 reports whether the discovered policy is approved (see
 [Is the policy approved?](#is-the-policy-approved)).
-
-When a repo holds more than one policy, bind the flag in the permission rule so
-the grant names the policy it was reasoned about:
-
-```jsonc
-"allow": [
-  "Bash(… vetted-op-read --config .apache-magpie-overrides/tools/vetted-ops/config.toml *)"
-]
-```
 
 `upstream` is required; **`tracker` is optional**. A project whose skills only
 touch public work has no tracker to name, and requiring one would fail every
@@ -749,10 +743,10 @@ uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
 # {"policy": "/work/repo/.apache-magpie-overrides/tools/vetted-ops/config.toml", "approved": false, "approved_dir": "/Users/me/.config/apache-magpie/vetted-ops", "approve_command": "cd /work/repo && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve", "note": null}
 ```
 
-`approval-status` tells a sandboxed session whether the write entry points would act on the policy it works with.
-After a policy change merges, the approved copy is stale until the user copies the policy again, and the first write is refused;
+`approval-status` tells a sandboxed session whether the entry points would act on the policy it works with.
+After a policy change merges, the approved copy is stale until the user copies the policy again, and the first read or write is refused;
 the sandbox cannot read `~/.config/apache-magpie/`, so without this subcommand a skill cannot see that coming.
-It discovers the policy from the working directory exactly as `vetted-op`, `vetted-op-tracker` and `vetted-op-git` do, and compares it byte for byte with the approved copies, as they do.
+It discovers the policy from the working directory exactly as `vetted-op-read`, `vetted-op`, `vetted-op-tracker` and `vetted-op-git` do, and compares it byte for byte with the approved copies, as they do.
 It prints one JSON object and nothing else: `policy` (the discovered path, or `null` when there is none), `approved` (`true` only when this checkout's approved copy matches), `approved_dir`, and `approve_command` (the `vetted-op-approve` line the user runs, with the `cd` to the main checkout, or `null` when there is no policy), and `note`: in a linked worktree whose policy differs from the main checkout's, `approve_command` is `null` and `note` says the change takes effect once it is in the main checkout and approved there; otherwise `null`.
 
 - It never prints a file's content, parses nothing and runs nothing, so it needs no approval itself.
@@ -787,9 +781,8 @@ kilobytes — which a deterministic tool then reads from the file.
 - `NAME` is one path component (`[A-Za-z0-9][A-Za-z0-9._-]*`, at most 100
   characters).
 - **`--save` never widens what the caller can write.** `vetted-op-read` runs
-  outside the sandbox and `--config` can name any policy file, including one
-  the agent wrote, so the policy's `workspace` proves nothing about who may
-  write there. `--save` therefore writes only into a `<workspace>/saved/`
+  outside the sandbox, and the policy's `workspace` names a directory without
+  proving who may write there. `--save` therefore writes only into a `<workspace>/saved/`
   directory that **already exists and holds a regular `.vetted-ops-save`
   file** — it creates neither. Whoever made them, you or a sandboxed agent
   inside its own writable roots, could already write there. Create them once:
@@ -1689,10 +1682,12 @@ caller list reach the same place.
 Be clear about the asymmetry: the catalogue is protected twice (deny rules plus
 the sandbox), the policy only once. The policy lives inside the adopter repo,
 which is sandbox-writable by design, so a Bash-level write (`sed -i`, a heredoc)
-is **not** covered by an `Edit`/`Write` deny. If that gap matters for reads, keep the
-policy outside the writable root and point `vetted-op-read --config` at it; the
-write entry points ignore `--config` and need a harness that merges the policy
-path's `Edit` deny into the sandbox's write-deny list, as Claude Code does. Vendoring the
+is **not** covered by an `Edit`/`Write` deny. Every entry point, reads included,
+acts only on a policy that is byte-for-byte your approved copy in
+`~/.config/apache-magpie/vetted-ops/`, outside every writable root, so such a
+write is refused until you approve the policy again; a harness that merges the
+policy path's `Edit` deny into the sandbox's write-deny list, as Claude Code
+does, keeps it from being written at all. Vendoring the
 dispatcher itself into a repo the agent edits reduces it to the same single
 layer.
 

@@ -180,7 +180,7 @@ Adopter overrides and the shared adopter configuration (area-label prefix, triag
 | `fast-closed` | closed PRs from the search index: fewer calls, capped at 1000 and lagging — the dashboard marks it |
 | `markdown` | write the Markdown fallback instead of HTML, and skip the publish |
 | `dry-run` | build, show the summary, skip the publish |
-| `repo:<owner>/<name>` | needs a vetted-ops policy whose `upstream` is that repo, passed with `--config` |
+| `repo:<owner>/<name>` | that repo's checkout, passed with `--policy-from`; listed in `operator-git.toml`, with an approved vetted-ops policy for that repo |
 
 No per-PR drill-in — this skill is aggregate-only.
 
