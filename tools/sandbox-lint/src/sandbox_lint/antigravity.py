@@ -140,6 +140,10 @@ def check_antigravity_settings(
             errors.append("settings.json: permissions.allow entries must be strings")
         elif rule in BROAD_ALLOWS or rule.startswith("unsandboxed("):
             errors.append(f"settings.json: permissions.allow must not grant {rule}")
+        elif rule.startswith("command(gh auth"):
+            # Command rules match as a literal prefix, so an allow for gh auth status
+            # also runs gh auth status --show-token, which prints the credential.
+            errors.append(f"settings.json: permissions.allow must not grant {rule}; gh auth commands ask")
     required_deny, required_ask = required_rules(baseline)
     errors += [f"settings.json: permissions.deny is missing {r}" for r in required_deny if r not in deny]
     errors += [f"settings.json: permissions.ask is missing {r}" for r in required_ask if r not in ask]

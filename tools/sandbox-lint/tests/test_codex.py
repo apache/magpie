@@ -23,7 +23,7 @@ from typing import Any
 import pytest
 
 from sandbox_lint import main
-from sandbox_lint.codex import check_codex_invariants
+from sandbox_lint.codex import _parse_rules, check_codex_invariants
 
 SAFE_CONFIG = {
     "sandbox_mode": "workspace-write",
@@ -352,3 +352,22 @@ def test_launcher_form_for_another_harness_is_not_the_codex_guard(tmp_path: Path
     config = _launched('PYTHONPATH="$root/tools/agent-guard/src" exec magpie-python -m agent_guard --grok')
     errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path)
     assert any("register a synchronous Bash PreToolUse agent-guard --codex hook" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ['["gh", "auth", "status"]', '["gh", "auth", ["status", "switch"]]'],
+)
+def test_gh_auth_status_allow_rule_is_flagged(pattern: str) -> None:
+    # A prefix rule matches every argument list, so allowing gh auth status
+    # also runs gh auth status --show-token, which prints the credential.
+    rules = SAFE_RULES + f'\nprefix_rule(pattern = {pattern}, decision = "allow")\n'
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert any("gh auth status must not be allowed" in error for error in errors)
+
+
+def test_repository_rules_prompt_for_gh_auth_status() -> None:
+    repo = Path(__file__).resolve().parents[3]
+    rules = _parse_rules((repo / ".codex" / "rules" / "magpie.rules").read_text())
+    decisions = {rule.decision for rule in rules if rule.has("gh", "auth", "status")}
+    assert decisions == {"prompt"}

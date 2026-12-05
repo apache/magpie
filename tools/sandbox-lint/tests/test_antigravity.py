@@ -129,6 +129,21 @@ def test_broad_allow_is_reported(rule: str) -> None:
     assert any(rule in e for e in check_antigravity_settings(settings, BASELINE))
 
 
+@pytest.mark.parametrize("rule", ["command(gh auth status)", "command(gh auth)"])
+def test_gh_auth_allow_is_reported(rule: str) -> None:
+    # Command rules match as a literal prefix: an allow for gh auth status
+    # also runs gh auth status --show-token without a prompt.
+    settings = copy.deepcopy(SETTINGS)
+    settings["permissions"]["allow"].append(rule)
+    assert any(f"must not grant {rule}" in e for e in check_antigravity_settings(settings, BASELINE))
+
+
+def test_shipped_profile_asks_for_gh_auth_status() -> None:
+    permissions = SETTINGS["permissions"]
+    assert not [rule for rule in permissions["allow"] if rule.startswith("command(gh auth")]
+    assert "command(gh auth status)" in permissions["ask"]
+
+
 def _guard(command: str, matcher: str = "run_command", **extra: object) -> dict:
     return {
         "magpie-agent-guard": {

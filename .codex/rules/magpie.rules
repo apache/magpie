@@ -40,8 +40,8 @@ prefix_rule(
 
 prefix_rule(
     pattern = ["gh", "auth", "status"],
-    decision = "allow",
-    justification = "Authentication status does not expose the credential.",
+    decision = "prompt",
+    justification = "A prefix rule also matches gh auth status --show-token, which prints the credential.",
 )
 
 prefix_rule(

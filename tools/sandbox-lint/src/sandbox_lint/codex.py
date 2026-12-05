@@ -225,6 +225,11 @@ def check_codex_invariants(
         errors.append("rules/magpie.rules: gh auth token must be forbidden")
     if not any(rule.has("gh", "auth", "refresh") for rule in forbidden_rules):
         errors.append("rules/magpie.rules: gh auth refresh must be forbidden")
+    if any(rule.has("gh", "auth", "status") for rule in allow_rules):
+        errors.append(
+            "rules/magpie.rules: gh auth status must not be allowed; "
+            "a prefix rule also matches --show-token, which prints the credential"
+        )
     if not any(rule.has("gh", "api") for rule in prompt_rules + forbidden_rules):
         errors.append("rules/magpie.rules: the gh api passthrough must prompt or be forbidden")
     if not any(rule.has("gh", "pr") for rule in allow_rules):
