@@ -45,6 +45,7 @@ already passes the level's ``KeySet`` through ``key_violation``.
 """
 
 import json
+import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -112,15 +113,27 @@ def _no_constant(name: str) -> Any:
     raise ValueError(f"{name} is not JSON")
 
 
+def _finite_float(text: str) -> float:
+    # A number too large for a float (1e999) parses as infinity, which dumps()
+    # then cannot write; refuse it here, with the other refusals.
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"number {text[:40]!r} is out of range")
+    return value
+
+
 def loads(raw: str | bytes) -> Any:
-    """``json.loads`` that refuses repeated keys and the ``NaN`` / ``Infinity`` constants.
+    """``json.loads`` that refuses repeated keys, the ``NaN`` / ``Infinity`` constants
+    and numbers too large for a float.
 
     Raises ``json.JSONDecodeError`` for every refusal, so callers keep a
     single ``except``.
     """
     text = raw.decode() if isinstance(raw, bytes) else raw
     try:
-        return json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=_no_constant)
+        return json.loads(
+            text, object_pairs_hook=_unique_pairs, parse_constant=_no_constant, parse_float=_finite_float
+        )
     except (DuplicateKeyError, ValueError) as exc:
         if isinstance(exc, json.JSONDecodeError):
             raise

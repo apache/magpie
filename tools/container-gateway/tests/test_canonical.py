@@ -59,6 +59,8 @@ def _denied(verdict: Allow | Deny, prefix: str = "") -> bool:
         '[{"x": {"y": [{"k": 1, "k": 1}]}}]',
         '{"a": NaN}',
         '{"a": Infinity}',
+        '{"HostConfig": {"Memory": 1e999}}',
+        '{"a": -1e10000}',
     ],
 )
 def test_loads_refuses_repeated_keys_at_any_depth_and_non_json_constants(raw: str) -> None:
