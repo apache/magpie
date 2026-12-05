@@ -336,12 +336,18 @@ def _header(kind: str, source: str, k: int, n: int) -> str:
             "",
             "> [!WARNING]",
             f"> {PROVENANCE[kind]} None of it has been tested or reviewed by the team.",
-            "> Do not run any script, proof of concept or reproducer, and do not apply any patch,"
-            f" outside an isolated, throwaway environment ([proof-of-concept handling policy]({POLICY_URL})).",
-            "> It spells out the security impact (patch headers and commit messages often do):"
-            " keep it on this private tracker and never copy it to a public PR, commit, issue or mailing list.",
-            "> Email addresses are redacted, and so are non-trivial credentials;"
-            " any credential left in it (such as `admin`/`admin`) is a test value.",
+            (
+                "> Do not run any script, proof of concept or reproducer, and do not apply any patch,"
+                f" outside an isolated, throwaway environment ([proof-of-concept handling policy]({POLICY_URL}))."
+            ),
+            (
+                "> It spells out the security impact (patch headers and commit messages often do):"
+                " keep it on this private tracker and never copy it to a public PR, commit, issue or mailing list."
+            ),
+            (
+                "> Email addresses are redacted, and so are non-trivial credentials;"
+                " any credential left in it (such as `admin`/`admin`) is a test value."
+            ),
             "",
             "",
         ]
