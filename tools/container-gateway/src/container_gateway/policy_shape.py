@@ -336,7 +336,9 @@ def resource_create_spelling_violation(body: dict[str, Any], libpod: bool) -> De
 # shapes' spellings out of both positions unconditionally (see the module
 # docstring in policy.py): a field in the "wrong" position is inert for
 # the daemon, which decodes into one struct or the other, and splitting
-# the tables would only add a way for the two halves to disagree.
+# the tables would only add a way for the two halves to disagree. The one
+# exception is a HostConfig member at the top of a compat body, which an
+# older dockerd does read: ``body_level_host_config_violation`` refuses it.
 
 # moby's container.Config plus the create request's own keys. Every one of
 # these is sent (at its Go zero value) by a plain ``docker run``.
@@ -620,6 +622,24 @@ DENIED_CREATE_FIELDS: dict[str, str] = {
     "cgroup": "cgroup-parent: joining another container's cgroup is refused",
     "volumedriver": "volume-driver: a custom volume driver is refused",
 }
+
+# HostConfig members spelled at the top level of a compat create body.
+# Older dockerd releases decode the body into a wrapper that embeds
+# HostConfig, and take these from the top level when ``HostConfig`` itself
+# is absent. The rules in policy.py read only ``HostConfig``, so a set value here is refused rather
+# than forwarded unread.
+COMPAT_BODY_LEVEL_HOSTCONFIG_FIELDS = frozenset(
+    {name.casefold() for name in COMPAT_HOSTCONFIG_ALLOWED} - {name.casefold() for name in COMPAT_TOP_ALLOWED}
+)
+
+
+def body_level_host_config_violation(body: dict[str, Any]) -> Deny | None:
+    """Refuse a compat create body that sets a HostConfig member at its top level."""
+    for key, value in body.items():
+        if isinstance(key, str) and key.casefold() in COMPAT_BODY_LEVEL_HOSTCONFIG_FIELDS and value:
+            return Deny(f"host-config: {key} belongs inside HostConfig and is refused at the top level")
+    return None
+
 
 CREATE_ALLOWED_FIELDS = frozenset(
     name.casefold()

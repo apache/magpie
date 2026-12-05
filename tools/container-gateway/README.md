@@ -114,10 +114,12 @@ The create-time rules below apply to containers and pods (the same fields under 
 |---|---|
 | `Privileged` | deny |
 | `CapAdd` | deny any; `CapDrop` allowed |
+| `Capabilities` | deny any non-null value |
+| HostConfig members at the top level of a compat body | deny when set; older dockerd releases read them there |
 | `Devices`, `DeviceRequests`, `DeviceCgroupRules` | deny |
 | `PidMode`, `IpcMode`, `UTSMode`, `UsernsMode`, `CgroupnsMode` | deny `host` and `container:<id>` unless `<id>` carries the label |
 | `NetworkMode` | deny `host`; `container:<id>` only with the label; named networks must carry the label |
-| `SecurityOpt` | deny `seccomp=unconfined`, `apparmor=unconfined`, `label=disable`, `no-new-privileges=false`, `systempaths=unconfined` |
+| `SecurityOpt` | deny `seccomp=unconfined`, `apparmor=unconfined`, `label=disable`, `label=type:spc_t` (and `unconfined_t`), `no-new-privileges=false`, `systempaths=unconfined` |
 | `Sysctls`, `CgroupParent`, `Runtime`, `Isolation` | deny |
 | `MaskedPaths`, `ReadonlyPaths` | deny when set to an empty list |
 | `Binds`, `Mounts[type=bind]`, libpod `mounts` | source must resolve (symlinks followed, on the host) under the project root or a `--extra-bind-root`; anything else denied. A **writable** bind is also denied when its source is, contains or sits under a write-protected path (below); the same bind read-only is allowed. `tmpfs` allowed |

@@ -554,7 +554,7 @@ def _decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
     if key in LIST_LIKE:
         raw_filters = _first(req.query, "filters")
         try:
-            merged = merge_filters(raw_filters, ctx.slug)
+            merged = merge_filters(raw_filters, ctx.slug, replace_label=key == (Family.SYSTEM, "events"))
             if key == (Family.IMAGES, "prune"):
                 f = _json.loads(merged)
                 f["dangling"] = ["true"]

@@ -696,12 +696,13 @@ def test_eight_interim_heads_are_still_relayed(tmp_path: Path) -> None:
     run(scenario())
 
 
-def test_empty_resource_name_is_403_without_a_backend_call(tmp_path: Path) -> None:
+def test_verb_without_a_name_is_403_without_a_backend_call(tmp_path: Path) -> None:
     async def scenario() -> None:
         backend, relay = stack(tmp_path)
+        # A lone `start` is the name of a container, and POST on a bare name is no endpoint.
         status, _, body = await call(relay, b"POST /v1.45/containers/start HTTP/1.1\r\nHost: x\r\n\r\n")
         assert status == 403
-        assert "label-check: empty resource name" in json.loads(body)["message"]
+        assert "unknown-endpoint" in json.loads(body)["message"]
         assert backend.seen == []
         # The doubled-slash spelling of the same thing never even routes.
         status, _, _ = await call(relay, b"GET /v1.45/containers//json HTTP/1.1\r\nHost: x\r\n\r\n")

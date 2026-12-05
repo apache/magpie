@@ -357,7 +357,12 @@ build, tag, remove, prune, load, save, search); volumes and networks
 services, tasks, nodes, plugins, secrets, configs, distribution, session,
 `system/dial-stdio`, and any path not in the allowed families. Unknown
 API versions are forwarded as-is after policy; unknown paths are denied,
-not forwarded.
+not forwarded. A single segment after a family (`json`, `create`,
+`prune`, `load`, `get`, `search`) is the collection endpoint only under
+its own method (`GET` for `json` / `get` / `search`, `POST` for the
+rest); under any other method it is the name of a resource and is
+label-checked like any other name (`DELETE /containers/json` removes the
+container called `json`).
 
 **Label rule.** The gateway derives the project slug from the resolved
 project root (the same `/`→`-` slug Claude Code uses for its scratch
@@ -369,7 +374,10 @@ tree) and:
 - injects `label=org.apache.magpie.project=<slug>` into the `filters`
   of every list, prune and events call, merging with filters the client
   sent and emitting every key in list form, because the daemon rejects a
-  mix of the list and object forms as `invalid filter` (#1991);
+  mix of the list and object forms as `invalid filter` (#1991); on events
+  the client's own `label` values (any case spelling of the key) are
+  replaced rather than merged, because podman matches an event against
+  any one value of a filter key;
 - for every by-name or by-id call, inspects the resource first through
   the backend, checks the label, and re-issues the call by ID, so a name
   that is re-bound between the check and the act cannot escape;
@@ -421,10 +429,12 @@ every route, as a backstop for a verb this policy has not enumerated.
 |---|---|
 | `Privileged` | deny |
 | `CapAdd` | deny any; `CapDrop` allowed |
+| `Capabilities` | deny any non-null value (it names the whole capability set) |
+| HostConfig members at the top level of a compat body | deny when set: older dockerd releases read them there when `HostConfig` is absent, and the rules here read only `HostConfig` |
 | `Devices`, `DeviceRequests`, `DeviceCgroupRules` | deny |
 | `PidMode`, `IpcMode`, `UTSMode`, `UsernsMode`, `CgroupnsMode` | allow-list of safe values (`private`, `pod`, `auto`, `keep-id`, `nomap`, `shareable`, or unset) plus `container:<id>` when `<id>` carries the label; every other value, including `host` and any value the allow-list does not recognise, is denied |
 | `NetworkMode` | allow-list of safe keywords (`default`, `bridge`, `none`, `private`, `slirp4netns`, `pasta`, `pod`, or unset) plus a named network that looks like a real network name and carries the label, checked by the relay; `host`, `container:<id>` without the label, and anything else are denied |
-| `SecurityOpt` | allow-list per key: `seccomp` only `""` / `default`; `apparmor` denies only `unconfined` (any other value, including a custom profile, is allowed); `label` denies only `disable`; `no-new-privileges` allows only `""` / `true` (any other value, including `false`, is denied); `systempaths` allows only `""` (any non-empty value is denied); an unrecognised key (including `unmask`, `proc-opts`) is denied outright |
+| `SecurityOpt` | allow-list per key: `seccomp` only `""` / `default`; `apparmor` denies only `unconfined` (any other value, including a custom profile, is allowed); `label` denies `disable` and the unconfined SELinux types `type:spc_t` / `type:unconfined_t` (libpod `selinux_opts` likewise); `no-new-privileges` allows only `""` / `true` (any other value, including `false`, is denied); `systempaths` allows only `""` (any non-empty value is denied); an unrecognised key (including `unmask`, `proc-opts`) is denied outright |
 | `Sysctls`, `CgroupParent`, `Runtime`, `Isolation` | deny |
 | `MaskedPaths`, `ReadonlyPaths` | deny when set to an empty list |
 | `Binds`, `Mounts[type=bind]`, libpod `mounts` | source must resolve (symlinks followed, on the host) under the project root or a `--extra-bind-root`; anything else denied. A writable bind covering a write-protected path (`.claude/` settings, hooks and skills, `.git`, the git directory's `hooks` / `config`) is denied; read-only is allowed. `tmpfs` allowed |

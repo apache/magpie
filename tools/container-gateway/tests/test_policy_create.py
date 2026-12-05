@@ -614,6 +614,7 @@ def _docker_run_body() -> dict[str, Any]:
             "ConsoleSize": [40, 158],
             "CapAdd": None,
             "CapDrop": None,
+            "Capabilities": None,
             "CgroupnsMode": "private",
             "Dns": [],
             "DnsOptions": [],
@@ -915,3 +916,59 @@ def test_log_driver_options_that_can_name_a_host_path_stay_refused(
     d = check_create(body, ctx, libpod=False)
     assert isinstance(d, Deny), body
     assert d.reason.startswith("log-configuration"), d.reason
+
+
+# --- Create rules: capability set, top-level HostConfig members, SELinux types ---
+
+
+@pytest.mark.parametrize(
+    ("body", "rule"),
+    [
+        (compat(Capabilities=["CAP_SYS_ADMIN"]), "capabilities"),
+        (compat(Capabilities=[]), "capabilities"),
+        (compat(SecurityOpt=["label=type:spc_t"]), "security-opt"),
+        (compat(SecurityOpt=["label:type:spc_t"]), "security-opt"),
+        (compat(SecurityOpt=["LABEL=TYPE:SPC_T"]), "security-opt"),
+        (compat(SecurityOpt=["label=type:unconfined_t"]), "security-opt"),
+        (libpod(security_opt=["label=type:spc_t"]), "security-opt"),
+        (libpod(selinux_opts=["type:spc_t"]), "security-opt"),
+    ],
+)
+def test_capability_set_and_unconfined_selinux_type_are_refused(
+    ctx: PolicyContext, body: dict[str, Any], rule: str
+) -> None:
+    d = check_create(body, ctx, libpod="HostConfig" not in body)
+    assert isinstance(d, Deny), body
+    assert d.reason.startswith(rule), d.reason
+
+
+def test_confined_selinux_label_options_pass(ctx: PolicyContext) -> None:
+    body = compat(SecurityOpt=["label=type:container_t", "label=level:s0:c1,c2"])
+    assert check_create(body, ctx, libpod=False) is None
+    assert check_create(libpod(selinux_opts=["level:s0:c1,c2"]), ctx, libpod=True) is None
+
+
+@pytest.mark.parametrize(
+    "top",
+    [
+        {"Privileged": True},
+        {"privileged": True},
+        {"Binds": ["/:/host"]},
+        {"CapAdd": ["SYS_ADMIN"]},
+        {"PidMode": "host"},
+        {"NetworkMode": "host"},
+        {"Capabilities": ["CAP_SYS_ADMIN"]},
+    ],
+)
+def test_host_config_members_at_the_top_of_a_compat_body_are_refused(
+    ctx: PolicyContext, top: dict[str, Any]
+) -> None:
+    for body in ({"Image": "alpine", **top}, {"Image": "alpine", "HostConfig": {}, **top}):
+        d = check_create(body, ctx, libpod=False)
+        assert isinstance(d, Deny), body
+        assert d.reason.startswith("host-config"), d.reason
+
+
+def test_unset_host_config_members_at_the_top_of_a_compat_body_pass(ctx: PolicyContext) -> None:
+    body = {"Image": "alpine", "Privileged": False, "Binds": None, "CapAdd": [], "HostConfig": {}}
+    assert check_create(body, ctx, libpod=False) is None
