@@ -1,0 +1,1 @@
+{"propose_mod": true, "mod_kind": "command", "fallback_kept": true, "rationale": "The status listing is deterministic local work that can run as a zero-token command. The Markdown status step remains the end-to-end fallback on harnesses without the mod."}
