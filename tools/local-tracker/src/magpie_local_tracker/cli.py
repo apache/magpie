@@ -90,6 +90,8 @@ def _tracker(args: argparse.Namespace) -> Tracker:
     except ValueError as exc:
         raise TrackerError(f"invalid tracker descriptor: {exc}", 5) from exc
     tracker = Tracker(root, desc)
+    # An SVN move or commit compares the working copy's repository root with this.
+    tracker.wc.svn_repos_root = getattr(args, "svn_repos_root", None) or ""
     # A custom field layout is read only through its confirmed parser: every
     # command stops here (exit 2) while that parser cannot be trusted.
     tracker.body_parser()
@@ -408,6 +410,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="magpie-local-tracker", description=__doc__)
     parser.add_argument("--root", help="tracker folder (or MAGPIE_LOCAL_TRACKER_ROOT)")
+    parser.add_argument(
+        "--svn-repos-root",
+        help="SVN trackers: the repository root URL the working copy must belong to; "
+        "close (folder-per-state) and publish refuse without it or on a mismatch",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add(name: str, func: object, help_text: str) -> argparse.ArgumentParser:

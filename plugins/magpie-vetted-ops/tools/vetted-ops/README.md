@@ -1222,6 +1222,7 @@ of its `gh` builder, and the skills keep calling the same operations:
 [tracker]
 platform = "local-files"                                  # github (default) | local-files | jira
 root     = "/abs/path/to/the/repo/security/reports"       # the tracker folder
+# svn_repos_root = "https://svn.example.org/repos/private" # required for an SVN working copy
 
 # platform = "jira"
 # jira_url            = "https://issues.example.org/jira"
@@ -1246,6 +1247,12 @@ The guarantees above carry over, because the translation lives in reviewed code
   writes one run code through the allowlisted read entry point; a `project` key
   is therefore refused. The argv is `uv run --project <that dir> <script>`
   followed by the target and the translated subcommand.
+- **An SVN tracker names its repository.** When the tracker folder is in an SVN
+  working copy, `svn_repos_root` is the repository root URL that working copy
+  must belong to (what `svn info --show-item repos-root-url` prints). It is
+  passed to the backend as `--svn-repos-root`, and `tracker-publish` and
+  `issue-close` on a folder-per-state tracker refuse (exit `3`) when the working
+  copy's root differs or the key is not set. Git trackers ignore it.
 - **The target is not addressable.** The tracker folder, or the Jira URL,
   project and security level, come from the policy, exactly as `[repos] tracker`
   does for `gh`.

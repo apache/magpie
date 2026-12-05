@@ -189,6 +189,9 @@ Every operation writes to the working copy only.
   Other staged or unstaged work in the repository is left alone, and a push is refused (exit `4`) when the branch also carries unpushed commits that touch anything outside the tracker folder: publishing never sends someone else's work.
   A commit that was made but not pushed is reported by `pending` and pushed by the next `publish --push`.
 - **SVN:** `svn add` for new files, `svn rm` for missing ones, then `svn commit -F <message> <root>` — which is already the push.
+  Before that, and before an `svn mv`, the working copy's repository root (`svn info --show-item repos-root-url`) must equal `--svn-repos-root`;
+  the step is refused (exit `4`) on a mismatch or when the option is missing.
+  Through vetted-ops the value comes from the policy's `[tracker] svn_repos_root`.
 
 Skills run `publish` only after the user confirmed the proposal at the end of the session,
 as the contract's [publishing section](https://github.com/apache/magpie/blob/main/tools/security-tracker/contract.md#publishing-local-changes) describes.
