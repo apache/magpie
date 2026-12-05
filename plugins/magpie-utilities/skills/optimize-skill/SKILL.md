@@ -13,7 +13,7 @@ when_to_use: >-
   "rewrite <skill> with me", or an audit flags more than 500 lines or
   hardcoded values. For a new skill, use write-skill.
 capability: capability:authoring
-surface_hash: sha256:be9968c266788028
+surface_hash: sha256:bea9b58317740396
 license: Apache-2.0
 ---
 
@@ -134,6 +134,8 @@ rewiring, or extracting content: five live in
 [`patterns.md`](patterns.md), with extract-code below.
 The seventh, [`rewrite.md`](rewrite.md), changes wording with the
 maintainer writing each paragraph and teaching the skill their style.
+An eighth, *mod* in [`patterns.md`](patterns.md), leaves the skill's text
+alone and proposes an additive Claude Code mod.
 
 The project's skill checks must be green before and after an approved pass
 (in the Magpie repository, the validator).
@@ -247,15 +249,22 @@ The smells, in the order their passes apply:
 7. **Verbose prose** — the structure is right and the body still reads
    twice as long as it needs to. → *rewrite*, see
    [`rewrite.md`](rewrite.md)
+8. **Deterministic or presentational turns** — a model turn spent on a
+   status listing, a progress table, item-by-item choices, a fixed text
+   check or a wait notice, which a Claude Code mod could do outside the
+   model's context while the step stays as the fallback. A program the
+   model runs is *extract-code*; skipping items is *preflight-classifier*.
+   → *mod*
 
-For a sweep, rank by cap overflow times distinct smells and stop there.
+For a sweep, rank by cap overflow times distinct smells other than *mod*,
+list mod rows apart, and stop there.
 Before running passes on several skills at once, or handing them to parallel agents, read [`sweeps.md`](sweeps.md).
 
 ## Step 2 — Propose
 
 Propose applicable passes from lowest to highest blast radius: file
 move, content lift, tool rewire, then rewrite because only it changes
-wording.
+wording, then mod last as a proposal only.
 For each pass, name the files, expected delta, and guarantee from
 [`patterns.md`](patterns.md).
 
@@ -310,6 +319,12 @@ unnecessary for the model to read**.
 **The rewrite pass** follows [`rewrite.md`](rewrite.md).
 The maintainer writes each paragraph; apply their earlier edits to later
 drafts.
+
+**The mod pass** [proposes and stops](patterns.md#6-mod--move-deterministic-or-presentational-work-out-of-the-models-turn).
+Never write the mod during optimization; land it as its own reviewed and
+tested change per [`when-to-use-mods.md`](../../../../docs/when-to-use-mods.md).
+It changes no skill text, so it moves neither budget and needs no eval
+run: Step 5 reports the proposal.
 
 **A moved heading takes every reference with it:**
 
@@ -395,7 +410,7 @@ If it was a sweep, restate what is still on the list.
 
 ## References
 
-- [`patterns.md`](patterns.md) — the behaviour-preserving passes.
+- [`patterns.md`](patterns.md) — the behaviour-preserving passes and additive mod proposal.
 - [`rewrite.md`](rewrite.md) — the paragraph-by-paragraph rewrite and
   the style-learning loop.
 - [`sweeps.md`](sweeps.md) — running passes on many skills, or with parallel agents.

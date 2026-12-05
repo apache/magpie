@@ -10,3 +10,5 @@ Placeholder linter: clean — no hardcoded project references.
 In-context reads: none — the skill reads a single thread it must reason over (genuine analysis, not a one-field touch).
 Per-item fetch loop: none — operates on one thread per invocation.
 Pre-flight filter: present — a warranted-intervention gate already runs first.
+Model turns: each step's turn is analysis of the thread; nothing is relayed or
+re-rendered.

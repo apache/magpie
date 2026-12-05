@@ -272,6 +272,13 @@ registered `--stable-path`, else the account's home from the password
 database), since Codex execpolicy cannot match `~`; any other root is one the
 agent could have built and stays refused.
 
+Under Claude Code, agent-guard's `vetted-ops-caller` rule (#2124) checks the honest case.
+It reads the hook's `transcript_path`, takes the skills invoked in the session, back to the last slash command that starts a skill, and refuses a `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted` or `vetted-op-git` launch whose `--caller` none of their files name.
+It allows when there is no transcript, under another harness, when no skill was invoked, when a running skill is unknown, and when no running skill names a caller; a known skill that names no caller adds nothing to the allowed set.
+Its override, `MAGPIE_ALLOW_ANY_CALLER=1`, is read from the hook's environment only, never inline.
+The agent chooses its own Skill calls, so the rule catches an accidental caller swap, not a deliberate one (see Scoping below).
+So a skill that hands off to another invokes it through the `Skill` tool rather than running its steps inline.
+
 **Project-board operations** (#2179, #2181).
 A GitHub-backed tracker's Projects V2 board is kept through five operations
 whose ids come from the policy (`board_project_id`, `board_status_field_id`,
@@ -693,6 +700,21 @@ the harness files the sandbox keeps read-only make the plain command fail half-w
 leaving the working tree on the new commit and HEAD and the index on the old.
 File restores, `--abort` / `--continue` of a rebase or merge under way and other `git` commands are not asked about;
 the deny-only adapters let it through, and `MAGPIE_ALLOW_SANDBOXED_GIT=1` skips it.
+
+## Every harness
+
+`docs/adapters/harnesses/vetted-operations.md` makes vetted-ops the default
+route for forge, tracker, workflow and publication actions in every harness,
+interactive, headless, CI or server-side (#2650): reads go through
+`vetted-op-read`, confirmed tracker or workflow writes through `vetted-op`,
+publication and branch repair through `vetted-op-git`, and batch tracker
+writes through `vetted-op-tracker-batch` (or its unprompted variant only
+where the skill permits it). A raw `gh`, `curl` or `git push` never replaces a
+catalogue operation. A refusal (no fixed-shape operation, or a missing caller
+grant) stops the harness, which reports the operation, parameters, caller and
+reason; the fix is the smallest reviewed catalogue or caller-policy entry.
+Native harness approval is an additional layer, not a replacement. The
+harness pages link to it, except Kiro and OpenCode.
 
 ## Codex native integration
 

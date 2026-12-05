@@ -56,8 +56,8 @@ SANDBOX_LINT = Path("tools/sandbox-lint/src/sandbox_lint/__init__.py")
 ADD_PROJECT_ROOT = Path("tools/agent-isolation/sandbox-add-project-root.sh")
 SETTINGS = (Path(".claude/settings.json"), Path("tools/sandbox-lint/expected.json"))
 
-#: Install strategies the shim implements. A new one lands with its shim branch.
-STRATEGIES = {"git-dir-flag", "hooks-path-env", "hide-global-config", "none"}
+#: Install strategies the integration implements. Shim strategies land with a shim branch.
+STRATEGIES = {"git-dir-flag", "hooks-path-env", "hide-global-config", "none", "session-start"}
 
 #: How the shim recognises a positional install action: `exact` (argv[0] is the
 #: action) or `prefix` (a non-option argument prefixes it, as a Symfony Console
@@ -118,10 +118,10 @@ def validate(registry: dict[str, Any]) -> list[str]:
             strategy = install.get("strategy")
             if strategy not in STRATEGIES:
                 errors.append(
-                    f"{where}.install.strategy: {strategy!r} is not one the shim implements "
+                    f"{where}.install.strategy: {strategy!r} is not one the integration implements "
                     f"({', '.join(sorted(STRATEGIES))})"
                 )
-            if strategy != "none":
+            if strategy not in ("none", "session-start"):
                 subcommand = install.get("subcommand")
                 if not isinstance(subcommand, str) or not _SUBCOMMAND.match(subcommand):
                     errors.append(f"{where}.install.subcommand: missing or not a word or --flag")
@@ -158,9 +158,9 @@ def validate(registry: dict[str, Any]) -> list[str]:
                 if "vendor_bin" in install and not isinstance(install["vendor_bin"], bool):
                     errors.append(f"{where}.install.vendor_bin: must be true or false")
             else:
-                for key in ("flag", "aliases", "match", "vendor_bin"):
+                for key in ("subcommand", "flag", "aliases", "match", "vendor_bin"):
                     if key in install:
-                        errors.append(f"{where}.install.{key}: strategy 'none' takes no {key}")
+                        errors.append(f"{where}.install.{key}: strategy {strategy!r} takes no {key}")
             if "runtime_env" in install and not isinstance(install["runtime_env"], bool):
                 errors.append(f"{where}.install.runtime_env: must be true or false")
             if install.get("runtime_env") and strategy != "hooks-path-env":
@@ -206,7 +206,7 @@ def render(registry: dict[str, Any]) -> dict[Path, str]:
     cases = []
     for name, adapter in sorted(adapters.items()):
         install = adapter["install"]
-        if install.get("strategy") == "none":
+        if install.get("strategy") in ("none", "session-start"):
             continue
         fields = [f"install_subcommand={install['subcommand']}", f"install_strategy={install['strategy']}"]
         if "aliases" in install:

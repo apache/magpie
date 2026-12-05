@@ -92,6 +92,7 @@ own directory and they take effect as soon as the framework is installed —
 nothing collects, copies, or syncs them.
 """
 
+import functools
 import importlib.util
 import json
 import os
@@ -186,7 +187,9 @@ _EXPANSION_RE = re.compile(r"[$`*?\[{(]|\\\n")
 # with an optional leading `~/`. Anything else may be expanded by the shell
 # (`$CMD`, `/usr/bin/gi?`, zsh's `=git` and `g(i)t` globs), so the guards
 # cannot see which command it resolves to.
-_LITERAL_HEAD_RE = re.compile(r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%,-]*")
+_LITERAL_HEAD_RE = re.compile(
+    r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%,\\-]*" if os.name == "nt" else r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%,-]*"
+)
 
 
 def _names_guarded(text: str) -> bool:
@@ -2579,9 +2582,10 @@ def guard_vetted_ops_spelling(seg: Segment, cwd: str | None = None, harness: str
     # Another absolute or `~` path is a harness's own installed plugin
     # directory (docs: tools/adversarial-review/README.md) and is left to that
     # harness's rules.
-    stable_elsewhere = "/.claude/magpie/" in base or base.startswith(VETTED_STABLE_BASE)
-    relative = not base.startswith(("/", "~"))
-    checkout = base.startswith("/") and not stable_elsewhere and _inside_checkout(base, cwd)
+    stable_elsewhere = "/.claude/magpie/" in base.replace("\\", "/") or base.startswith(VETTED_STABLE_BASE)
+    is_abs = base.startswith("/") or os.path.isabs(base)
+    relative = not base.startswith("~") and not is_abs
+    checkout = is_abs and not stable_elsewhere and _inside_checkout(base, cwd)
     if not (stable_elsewhere or relative or checkout or base.startswith("$")):
         return None
     if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
@@ -2594,6 +2598,250 @@ def guard_vetted_ops_spelling(seg: Segment, cwd: str | None = None, harness: str
         "sandbox, where gh cannot verify TLS, and a checkout path runs code the agent can "
         "edit, which must never be excluded from the sandbox. Re-run it with the `~` form. "
         "Override (developing the dispatcher itself): MAGPIE_ALLOW_VETTED_PATH=1."
+    )
+
+
+# --------------------------------------------------------------------------- #
+# vetted-ops-caller: --caller must be the running skill's own
+# --------------------------------------------------------------------------- #
+
+#: Lets a launch through under any caller. Read from the hook's own environment
+#: only, never from the command: an inline assignment is exactly the borrowing
+#: this rule is there to stop.
+CALLER_OVERRIDE_ENV = "MAGPIE_ALLOW_ANY_CALLER"
+#: Only this much of a transcript's tail is read; the skill that is running is
+#: near the end, and a long session can grow to many megabytes.
+_TRANSCRIPT_TAIL_BYTES = 32 * 1024 * 1024
+_CALLER_IN_DOCS = re.compile(r"--caller[ =]([A-Za-z0-9][A-Za-z0-9._-]*)")
+#: A slash command entry starts with its ``<command-name>`` tag. Claude Code
+#: writes ``<command-message>`` first, so that tag may come before it.
+_SLASH_COMMAND = re.compile(
+    r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>/?([^<\s]+)</command-name>"
+)
+
+
+def _caller_values(argv: list[str], entry: str) -> list[str]:
+    """Every ``--caller`` value after the dispatcher's entry point."""
+    rest = argv[argv.index(entry) + 1 :]
+    values: list[str] = []
+    for i, tok in enumerate(rest):
+        if tok == "--":
+            break
+        if tok == "--caller" and i + 1 < len(rest):
+            values.append(rest[i + 1])
+        elif tok.startswith("--caller="):
+            values.append(tok[len("--caller=") :])
+    return values
+
+
+def _skill_dirs() -> list[tuple[str, Path]]:
+    """``(plugin, skill_dir)`` for every skill this engine can see: the
+    framework tree it runs from, or the family plugins installed beside it."""
+    found: list[tuple[str, Path]] = []
+    if (root := framework_root()) is not None:
+        for d in sorted((root / "plugins").glob("*/skills/*")):
+            found.append((d.parent.parent.name, d))
+        for d in sorted((root / "skills").glob("*")):
+            found.append(("", d))
+        return [(plugin, d) for plugin, d in found if (d / "SKILL.md").is_file()]
+    # A marketplace install: the same cache layout installed_plugin_guard_dirs reads.
+    for plugin, chosen in _installed_family_plugins():
+        found.extend((plugin, d) for d in sorted(chosen.glob("skills/*")) if (d / "SKILL.md").is_file())
+    return found
+
+
+def _skill_names(plugin: str, skill_dir: Path) -> set[str]:
+    """The names a harness may invoke a skill by: its directory name and its
+    frontmatter ``name``, bare and prefixed with its plugin."""
+    names = {skill_dir.name}
+    try:
+        for line in (skill_dir / "SKILL.md").read_text(encoding="utf-8").splitlines()[1:40]:
+            if line.strip() == "---":
+                break
+            if line.startswith("name:"):
+                names.add(line[len("name:") :].strip().strip("\"'"))
+    except OSError, ValueError:
+        # An unreadable SKILL.md: the skill is still known by its directory name.
+        pass
+    if not plugin:
+        # A ``skills/`` link; snapshot and self-adoption installs expose it to
+        # the harness as ``.claude/skills/magpie-<link name>``.
+        names.add(f"magpie-{skill_dir.name}")
+    return names | {f"{plugin}:{n}" for n in names if plugin}
+
+
+@functools.cache
+def _skill_callers(skill: str) -> frozenset[str] | None:
+    """The ``--caller`` names written in the files of every skill called
+    ``skill``: ``None`` when no skill of that name is known, empty when it is
+    known but its files name no caller. Cached: the hook is one short-lived
+    process per command."""
+    callers: set[str] = set()
+    known = False
+    for plugin, skill_dir in _skill_dirs():
+        if skill not in _skill_names(plugin, skill_dir):
+            continue
+        known = True
+        for doc in skill_dir.rglob("*.md"):
+            try:
+                callers.update(_CALLER_IN_DOCS.findall(doc.read_text(encoding="utf-8")))
+            except OSError, ValueError:
+                continue
+    return frozenset(callers) if known else None
+
+
+def _transcript_lines(path: Path) -> list[str]:
+    """The transcript's lines, newest first, from its tail only."""
+    with path.open("rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        size = fh.tell()
+        fh.seek(max(0, size - _TRANSCRIPT_TAIL_BYTES))
+        data = fh.read()
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if size > _TRANSCRIPT_TAIL_BYTES:
+        lines = lines[1:]  # the first line is cut mid-record
+    return lines[::-1]
+
+
+def _skill_invocation(entry: dict[str, object]) -> str | None:
+    """The skill a Claude Code transcript entry invokes, or None.
+
+    A ``Skill`` tool call is an ``assistant`` entry; the same call is repeated in
+    bookkeeping entries of other types, which are not counted. A slash command
+    is a ``user`` entry whose content starts with ``<command-name>``, or with
+    ``<command-message>`` and then ``<command-name>`` as Claude Code writes it; built-in
+    commands (``/model``, ``/clear`` …) are recorded the same way, so a slash
+    command counts only when it names a known skill.
+    """
+    message = entry.get("message")
+    if not isinstance(message, dict):
+        return None
+    content = message.get("content")
+    if entry.get("type") == "assistant" and isinstance(content, list):
+        for item in reversed(content):
+            if isinstance(item, dict) and item.get("type") == "tool_use" and item.get("name") == "Skill":
+                skill = (
+                    (item.get("input") or {}).get("skill") if isinstance(item.get("input"), dict) else None
+                )
+                if isinstance(skill, str) and skill:
+                    return skill
+    if entry.get("type") == "user" and isinstance(content, str):
+        match = _SLASH_COMMAND.match(content)
+        # A known skill, or a plugin's namespaced command, starts a new run; a
+        # built-in command such as /compact does not.
+        if match and (_skill_callers(match.group(1)) is not None or ":" in match.group(1)):
+            return match.group(1)
+    return None
+
+
+def _is_user_turn(entry: dict[str, object]) -> bool:
+    """A prompt the user sent: a ``user`` entry that is neither a tool result
+    nor an injected (``isMeta``) message."""
+    if entry.get("type") != "user" or entry.get("isMeta"):
+        return False
+    message = entry.get("message")
+    if not isinstance(message, dict):
+        return False
+    content = message.get("content")
+    if isinstance(content, str):
+        return True
+    return isinstance(content, list) and not any(
+        isinstance(item, dict) and item.get("type") == "tool_result" for item in content
+    )
+
+
+def running_skills(transcript_path: str | None) -> list[str]:
+    """The skills that may be running, newest first, from a Claude Code
+    transcript: every skill invoked in the session, back to the last prompt
+    that is a slash command starting a skill. Empty when there is none or the
+    transcript cannot be read.
+
+    One skill can run another and carry on, also after the user answers in
+    between: ``security-issue-fix`` runs ``security-issue-sync``, the user
+    confirms its corrections, and issue-fix goes on writing. So the latest
+    invocation alone is not the running skill, and a run can span any number
+    of the user's prompts. The rule catches accidental caller swaps only, so
+    the wider set is a cheaper error than refusing a skill's own caller. A
+    prompt that is itself a slash command naming a skill starts that skill,
+    and nothing before it counts.
+
+    A subagent's own transcript (``<session>/subagents/agent-*.jsonl``) holds no
+    skill invocation of its own when the skill that started it is its parent's,
+    so that parent session's transcript is read next.
+    """
+    if not transcript_path:
+        return []
+    path = Path(transcript_path)
+    candidates = [path]
+    if path.parent.name == "subagents":
+        session_dir = path.parent.parent
+        candidates.append(session_dir.parent / f"{session_dir.name}.jsonl")
+    for candidate in candidates:
+        try:
+            lines = _transcript_lines(candidate)
+        except OSError:
+            continue
+        skills: list[str] = []
+        for line in lines:
+            if '"Skill"' not in line and "<command-name>" not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict):
+                continue
+            skill = _skill_invocation(entry)
+            if skill and skill not in skills:
+                skills.append(skill)
+            if skill and _is_user_turn(entry):
+                break  # a slash command started this skill; nothing before it counts
+        if skills:
+            return skills
+    return []
+
+
+def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | None:
+    """Refuse a ``vetted-op*`` launch whose ``--caller`` no running skill uses.
+
+    The policy grants operations per caller, but the caller is whatever the
+    agent writes. When the transcript shows which skills are running (see
+    ``running_skills``) and their files name the callers they use, any other
+    caller is refused. The agent chooses its own Skill calls, so this catches
+    an accidental caller swap, not a deliberate one. In every other case (no
+    transcript, a format this does not read, no skill invoked, a running skill
+    it does not know, or no running skill naming a caller) it allows, as
+    before. A known skill that names no caller adds nothing to the allowed set.
+    """
+    launch = _vetted_launch(seg.argv)
+    if launch is None or not launch[2].startswith("vetted-op") or not transcript_path:
+        return None
+    passed = _caller_values(seg.argv, launch[2])
+    if not passed:
+        return None  # the dispatcher itself refuses a launch with no caller
+    if _truthy(os.environ.get(GLOBAL_OFF_ENV)) or _truthy(os.environ.get(CALLER_OVERRIDE_ENV)):
+        return None
+    skills = running_skills(transcript_path)
+    if not skills:
+        return None
+    per_skill = [_skill_callers(skill) for skill in skills]
+    known = [callers for callers in per_skill if callers is not None]
+    if len(known) != len(per_skill):
+        return None  # a running skill this does not know
+    allowed = frozenset().union(*known)
+    if not allowed:
+        return None  # no running skill names a caller
+    wrong = [c for c in passed if c not in allowed]
+    if not wrong:
+        return None
+    running = ", ".join(f"`{skill}`" for skill in skills)
+    names = ", ".join(f"`{c}`" for c in sorted(allowed))
+    return (
+        f"agent-guard[vetted-ops-caller]: this turn runs {running}, whose callers are {names}, "
+        f"but this launch passes `--caller {wrong[0]}`. A skill uses only its own caller's grants: "
+        "if its caller is refused an operation, stop and tell the user, so they can grant it in "
+        "the policy's `[callers]` table, rather than borrowing another skill's caller. "
+        f"Override (set by whoever starts the agent, not inline): {CALLER_OVERRIDE_ENV}=1."
     )
 
 
@@ -3050,6 +3298,18 @@ def installed_plugin_guard_dirs() -> list[Path]:
     together; failing that, its most recently installed version. Empty when the
     engine is not running from such a cache.
     """
+    dirs: list[Path] = []
+    for plugin, chosen in _installed_family_plugins():
+        if plugin != ENGINE_PLUGIN:
+            dirs.extend(sorted(chosen.glob("skills/*/guards")))
+    return dirs
+
+
+def _installed_family_plugins() -> list[tuple[str, Path]]:
+    """``(plugin, version directory)`` for every plugin cached beside this
+    engine's own, ``<marketplace>/<plugin>/<version>/``: each one's copy at this
+    engine's version, else its most recently installed one. Empty when the
+    engine is not running from such a cache."""
     for plugin_root in Path(__file__).resolve().parents:
         if (plugin_root / ".claude-plugin").is_dir():
             break
@@ -3057,20 +3317,17 @@ def installed_plugin_guard_dirs() -> list[Path]:
         return []
     if plugin_root.parent.name != ENGINE_PLUGIN:
         return []
-    dirs: list[Path] = []
+    found: list[tuple[str, Path]] = []
     for plugin in sorted(plugin_root.parent.parent.iterdir()):
-        if plugin.name == ENGINE_PLUGIN or not plugin.is_dir():
+        if not plugin.is_dir():
             continue
         installed = [v for v in plugin.iterdir() if (v / ".claude-plugin").is_dir()]
         same = plugin / plugin_root.name
         if same in installed:
-            chosen = same
+            found.append((plugin.name, same))
         elif installed:
-            chosen = max(installed, key=lambda v: v.stat().st_mtime)
-        else:
-            continue
-        dirs.extend(sorted(chosen.glob("skills/*/guards")))
-    return dirs
+            found.append((plugin.name, max(installed, key=lambda v: v.stat().st_mtime)))
+    return found
 
 
 def guard_dirs() -> list[Path]:
@@ -3130,11 +3387,15 @@ def discover_guards() -> list[tuple[Callable[[GuardContext], str | None], set[st
 # --------------------------------------------------------------------------- #
 
 
-def dispatch(command: str, cwd: str | None = None, harness: str | None = None) -> str | None:
+def dispatch(
+    command: str, cwd: str | None = None, harness: str | None = None, transcript_path: str | None = None
+) -> str | None:
     """Return a deny reason for ``command``, or None to allow it.
 
     ``harness`` names the calling adapter only where a rule must differ by
     harness (the Codex stable-path rewrite, see guard_vetted_ops_spelling).
+    ``transcript_path`` is the Claude Code session transcript, when the hook
+    has one (see guard_vetted_ops_caller).
     """
     if not command:
         return None
@@ -3180,7 +3441,9 @@ def dispatch(command: str, cwd: str | None = None, harness: str | None = None) -
             # Checked here rather than as a guarded head: a vetted launch is the
             # only `uv` rule. `command_kinds` still tags the label operations a
             # contributed guard enforces, so those reach it like their `gh` form.
-            reason = guard_vetted_ops_spelling(seg, cwd, harness)
+            reason = guard_vetted_ops_spelling(seg, cwd, harness) or guard_vetted_ops_caller(
+                seg, transcript_path
+            )
             if reason:
                 return reason
         kinds = command_kinds(seg)
@@ -3613,7 +3876,13 @@ def _claude_event(event: object, harness: str | None = None) -> int:
         return ALLOW_EXIT
     command = str(tool_input.get("command", ""))
     cwd = event.get("cwd")
-    reason = dispatch(command, cwd if isinstance(cwd, str) else None, harness)
+    transcript = event.get("transcript_path") if harness is None else None
+    reason = dispatch(
+        command,
+        cwd if isinstance(cwd, str) else None,
+        harness,
+        transcript if isinstance(transcript, str) else None,
+    )
     if reason:
         _emit_deny(reason)
         return ALLOW_EXIT
@@ -4162,6 +4431,71 @@ def check_main(argv: list[str]) -> int:
     return ALLOW_EXIT
 
 
+#: Characters ``cmd.exe`` acts on when it reads a batch file's command line,
+#: which it does by its own rules rather than the ones ``shlex.join`` quoted for.
+_BATCH_SPECIAL = frozenset('"%!^&|<>()\r\n')
+_BATCH_SUFFIXES = (".bat", ".cmd")
+
+
+def _windows_program(argv0: str, search_path: str) -> str | None:
+    """The file ``--exec`` runs for ``argv0`` on Windows, or ``None``.
+
+    As ``CreateProcess`` would, a name without an extension gets ``.exe``. An
+    explicit path is taken as given; a bare name is looked up in the absolute
+    entries of ``search_path`` only, never in the working directory, so a file
+    in the opened project cannot stand in for the program that was checked.
+    """
+    name = argv0 if os.path.splitext(argv0)[1] else argv0 + ".exe"
+    if os.path.dirname(argv0):
+        found = os.path.abspath(name)
+        return found if os.path.isfile(found) else None
+    for directory in search_path.split(os.pathsep):
+        if directory and os.path.isabs(directory):
+            candidate = os.path.join(directory, name)
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def _windows_name_is_plain(argv0: str) -> bool:
+    """Whether Windows opens the file ``argv0`` names, and no other.
+
+    Windows drops trailing dots and spaces from a file name and reads
+    ``name:stream`` as a data stream, so ``x.cmd.`` or ``x.cmd::$DATA`` would
+    run ``x.cmd`` past an extension check.  A drive prefix sits before the
+    last component and is not affected.
+    """
+    base = os.path.basename(argv0.replace("\\", "/"))
+    return bool(base) and base == base.rstrip(". \t") and ":" not in base
+
+
+def _run_on_windows(argv: list[str]) -> int:
+    """Run an allowed command on Windows: resolved as above, no batch reparse."""
+    if not _windows_name_is_plain(argv[0]):
+        sys.stderr.write(
+            f"agent-guard --exec: refusing to run {argv[0]!r}: a program name ending in a dot or a space, "
+            "or holding ':' after the drive, is not run on Windows\n"
+        )
+        return 1
+    program = _windows_program(argv[0], os.environ.get("PATH", ""))
+    if program is None:
+        sys.stderr.write(
+            f"agent-guard --exec: {argv[0]}: not found on PATH (the working directory is not searched; "
+            "pass a path to run a program from it)\n"
+        )
+        return 1
+    if program.lower().endswith(_BATCH_SUFFIXES) and any(
+        _BATCH_SPECIAL.intersection(arg) for arg in argv[1:]
+    ):
+        sys.stderr.write(
+            f"agent-guard --exec: refusing to run batch file {program}: cmd.exe would read its arguments "
+            'again, and one contains a character it acts on (" % ! ^ & | < > ( ) or a line break)\n'
+        )
+        return 1
+    # `executable` picks the file; the command line keeps the name the guard saw.
+    return subprocess.run(argv, executable=program, check=False).returncode
+
+
 def exec_main(argv: list[str]) -> int:
     """Harness-neutral check-then-exec entry point (``--exec``).
 
@@ -4169,8 +4503,12 @@ def exec_main(argv: list[str]) -> int:
     ``--exec``), runs :func:`dispatch`, and either exec-replaces this process
     with the command (allow) or prints the deny reason to *stderr* and exits
     ``DENY_EXIT`` (deny). On allow the process image is replaced via
-    :func:`os.execvp`, so the command's own exit code and output are
-    indistinguishable from a direct invocation.
+    :func:`os.execvp` (or executed via :func:`subprocess.run` on Windows, so
+    arguments with spaces are quoted properly), so the command's own exit code
+    and output are indistinguishable from a direct invocation. On Windows a
+    bare name is resolved through ``PATH`` alone, never the working directory,
+    and a ``.bat`` / ``.cmd`` target is refused when an argument carries a
+    character ``cmd.exe`` would act on (see :func:`_run_on_windows`).
 
     Any harness or shell integration that can substitute this as the executor
     for ``git`` and ``gh`` commands enforces guard rules without a
@@ -4226,9 +4564,12 @@ def exec_main(argv: list[str]) -> int:
         )
         return 1
     os.environ[_EXEC_DEPTH_VAR] = str(depth + 1)
-    # execvp replaces the process image on success; on failure it raises OSError
+    # On Windows, subprocess.run quotes arguments properly; on POSIX, execvp
+    # replaces the process image on success; on failure either raises OSError
     # and control falls through to the explicit return below.
     try:
+        if os.name == "nt":
+            return _run_on_windows(argv)
         os.execvp(argv[0], argv)
     except OSError as exc:
         sys.stderr.write(f"agent-guard --exec: {exc}\n")

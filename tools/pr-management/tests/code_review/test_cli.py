@@ -163,6 +163,26 @@ def test_queue_asks_for_missing_reads(capsys: pytest.CaptureFixture[str], projec
     assert ops == {"team-members", "cr-viewer-commits"}
 
 
+@pytest.mark.parametrize(("commits", "asked"), [(10, 10), (302, 30)])
+def test_queue_caps_the_touching_mine_commit_reads(
+    capsys: pytest.CaptureFixture[str], project: Path, saved: Path, commits: int, asked: int
+) -> None:
+    # One cr-commit-files read per commit: 302 of them would blow the session's call budget.
+    pages = [[{"sha": f"{i:040x}"} for i in range(commits)]]
+    (saved / "viewer-commits.json").write_text(json.dumps(pages))
+    argv = ["--config-dir", str(project), "code-review", "queue", "--saved-dir", str(saved)]
+    out = _run(capsys, *argv, "--viewer", "alice", "--now", NOW.isoformat())
+    shas = [n["params"][0] for n in out["needs"] if n["op"] == "cr-commit-files"]
+    assert shas == [f"{i:040x}" for i in range(asked)]  # the newest, as the API lists them
+    capped = [a for a in out["announcements"] if "touching-mine reads" in a]
+    if commits <= 30:
+        assert capped == []
+    else:
+        (note,) = capped
+        assert "30 most recent commits in the last 30 days" in note
+        assert f"leaves out {commits - 30} older ones" in note
+
+
 @pytest.mark.parametrize(("saved_repo", "repo_override"), REVIEW_REPOS)
 @pytest.mark.parametrize("inline", ["on", "off"])
 def test_context_then_disposition_then_render(

@@ -35,13 +35,16 @@ local stamp (written by the install and update skills), or a project
 `.claude/settings*.json` that enables the sandbox.  Anyone else is never
 told about it.
 
-The fingerprint is computed from the framework source when this checkout
-has it — the framework's own tree, or a pinned snapshot under
-`.apache-magpie/` — and otherwise taken from the constant generated into
-`isolated_fingerprint.py`.  The constant is what a marketplace install
-sees: the copy of this package in the personal config layer (see
-`layers.py`) is refreshed by `/magpie-setup update`, which is exactly the
-moment the constant moves.
+The fingerprint is computed on demand from the framework source, never
+committed: a generated constant made every pair of pull requests touching
+these files conflict.  The source is this checkout when it has it (the
+framework's own tree, or a pinned snapshot under `.apache-magpie/`), else
+a full framework copy a harness keeps under the home directory
+(`INSTALLED_TREES`, then the harness plugin locations of `FRAMEWORK_ROOTS`).
+The lookup reads nothing from the environment, so the pre-flight and the
+`record-*` commands always agree on the tree.  With none there is no
+fingerprint: the change check stays silent and the timer below still
+applies.
 
 Run as a module it also records what happened, so nothing hand-writes a
 fingerprint into the stamp:
@@ -53,11 +56,11 @@ fingerprint into the stamp:
     python3 -m setup_preflight.isolated installed         # {"installed": true|false}
     python3 -m setup_preflight.isolated sandbox-active    # {"sandbox_active": true|false}
     python3 -m setup_preflight.isolated session-start     # the SessionStart hook's output
-    python3 -m setup_preflight.isolated write-constant    # framework repo only (prek)
 """
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -65,12 +68,12 @@ import re
 import secrets
 import stat
 import subprocess
-import sys
 from datetime import date
 from pathlib import Path
 
 from .gateway import managed_settings_files
 from .layers import (
+    FRAMEWORK_ROOTS,
     OVERRIDES_DIR,
     adopted,
     config_layers,
@@ -103,7 +106,22 @@ _COUNTED_MARKDOWN = ("tools/agent-isolation/agents/",)
 
 #: The directory whose presence marks a tree as carrying the framework source.
 _MARKER = "tools/agent-isolation"
+#: What an installed tree must also carry to count as the whole framework: a
+#: plugin's own copy can hold `tools/agent-isolation` alone, and a partial
+#: tree would give a partial fingerprint.
+_WHOLE_TREE = "plugins/magpie-setup/bin/magpie-python"
 SNAPSHOT_DIR = ".apache-magpie"
+#: Full framework copies a harness keeps, relative to the home directory:
+#: Claude Code's marketplace clone, Goose's plugin clone, and the copy
+#: `/magpie-setup` materialises under the cache.
+INSTALLED_TREES: tuple[Path, ...] = (
+    Path(".claude") / "plugins" / "marketplaces" / "apache-magpie",
+    Path(".agents") / "plugins" / "magpie",
+    Path(".cache") / "apache-magpie" / "framework",
+)
+#: How deep below a `FRAMEWORK_ROOTS` location a whole framework copy may sit
+#: (`<root>/<name>/<version>/`).
+_INSTALL_DEPTH = 2
 
 STAMP_NAME = "reconciled.json"
 BLOCK = "isolated_setup"
@@ -149,21 +167,55 @@ def compute(base: Path) -> str | None:
     return "sha256:" + digest.hexdigest()[:16]
 
 
-def shipped() -> str | None:
-    """The fingerprint generated into this package, if the constant exists."""
-    try:
-        from .isolated_fingerprint import FRAMEWORK_FINGERPRINT
-    except ImportError:
+def _whole_tree(base: Path) -> bool:
+    return (base / _MARKER).is_dir() and (base / _WHOLE_TREE).is_file()
+
+
+def _installed_tree(home: Path) -> Path | None:
+    """A full framework copy a harness keeps under `home`, or `None`.
+
+    The fixed copies come first; then the harness plugin locations, searched
+    a fixed depth down, newest copy first.  A plugin's own directory carries
+    only part of the framework, so `_whole_tree` passes it by.
+    """
+    for relative in INSTALLED_TREES:
+        if _whole_tree(home / relative):
+            return home / relative
+    found: list[Path] = []
+    for relative in FRAMEWORK_ROOTS:
+        level = [home / relative]
+        for _ in range(_INSTALL_DEPTH + 1):
+            found.extend(candidate for candidate in level if _whole_tree(candidate))
+            try:
+                level = [child for parent in level if parent.is_dir() for child in sorted(parent.iterdir())]
+            except OSError:
+                break
+    if not found:
         return None
-    return FRAMEWORK_FINGERPRINT
+    try:
+        return max(found, key=lambda tree: (tree / _MARKER).stat().st_mtime)
+    except OSError:
+        return None
 
 
-def current(root: Path) -> str | None:
-    """The framework's current fingerprint, as seen from this checkout."""
+def source_tree(root: Path, home: Path | None = None) -> Path | None:
+    """Where the framework source this fingerprint is computed from lives."""
     for base in (root, root / SNAPSHOT_DIR):
         if (base / _MARKER).is_dir():
-            return compute(base)
-    return shipped()
+            return base
+    return _installed_tree(Path.home() if home is None else home)
+
+
+def current(root: Path, home: Path | None = None) -> str | None:
+    """The framework's current fingerprint, or `None` with no source to read."""
+    tree = source_tree(root, home)
+    if tree is None:
+        return None
+    try:
+        return compute(tree)
+    except OSError:
+        # A sandboxed session may see the tree and be denied its files.
+        return None
 
 
 def _sandbox_settings(paths: list[Path]) -> list[bool]:
@@ -580,7 +632,6 @@ def _resolved(path: str, base: Path, home: Path) -> Path:
 
 
 _SECTION_RE = re.compile(r'^\s*\[\s*([A-Za-z0-9.-]+)\s*(?:"([^"]*)")?\s*\](.*)$')
-_HOOKS_PATH_RE = re.compile(r"^\s*hookspath\s*=\s*(.*?)\s*$", re.I)
 
 
 def _shown(value: str) -> str:
@@ -589,13 +640,14 @@ def _shown(value: str) -> str:
     return repr(cleaned)
 
 
-def _core_hooks_path_lines(text: str) -> tuple[list[int], list[str]] | None:
-    """Indices and values of `[core] hooksPath` lines, or None when the file is not plain enough.
+def _git_config_lines(text: str, wanted_section: str, wanted_key: str) -> tuple[list[int], list[str]] | None:
+    """Indices and values of one config key, or None when the file is not plain enough.
 
     Only a plain file is rewritten: an `include` directive, a continued or
     unparsable line means the value may come from elsewhere, so the caller only
     reports.
     """
+    key_re = re.compile(rf"^\s*{re.escape(wanted_key)}\s*=\s*(.*?)\s*$", re.I)
     indices: list[int] = []
     values: list[str] = []
     section = ""
@@ -619,8 +671,8 @@ def _core_hooks_path_lines(text: str) -> tuple[list[int], list[str]] | None:
             return None  # a header this parser does not understand
         if line.rstrip().endswith("\\"):
             return None
-        match = _HOOKS_PATH_RE.match(line)
-        if section == "core" and not line.lstrip().startswith("[") and match:
+        match = key_re.match(line)
+        if section == wanted_section.lower() and not line.lstrip().startswith("[") and match:
             value = match.group(1)
             if len(value) >= 2 and value[0] == value[-1] == '"':
                 value = value[1:-1]
@@ -629,8 +681,102 @@ def _core_hooks_path_lines(text: str) -> tuple[list[int], list[str]] | None:
     return indices, values
 
 
+def _husky_relocation_refusal(checkout: Path, home: Path, config: Path) -> str | None:
+    """Why husky's hooks path cannot safely be relocated, or ``None``."""
+    hooks_dir = home / ".claude" / "git-hooks"
+    dispatcher = Path(os.path.realpath(hooks_dir / "post-checkout"))
+    try:
+        dispatcher_text = dispatcher.read_text(encoding="utf-8")
+    except OSError, UnicodeDecodeError:
+        dispatcher_text = ""
+    if "magpie.localHooksPath" not in dispatcher_text:
+        return (
+            f"{config} sets core.hooksPath='.husky/_', but the installed dispatcher is too old; "
+            "update the isolated setup, then start a new session"
+        )
+    if not os.access(dispatcher, os.X_OK):
+        # Git skips a hook it cannot execute: moving husky's path away would
+        # silently stop the hooks that work today.
+        return (
+            f"{config} sets core.hooksPath='.husky/_', but the installed dispatcher is not executable; "
+            "update the isolated setup, then start a new session"
+        )
+    husky_wrappers = checkout / ".husky" / "_"
+    missing_message = (
+        f"{config} sets core.hooksPath='.husky/_', but {husky_wrappers} is missing; "
+        "run the repository's husky install, then start a new session"
+    )
+    refusal_message = (
+        f"{config} sets core.hooksPath='.husky/_', but {husky_wrappers} could not be safely "
+        "inspected (a symlink, an unreadable entry or a non-directory); fix it and start a new session"
+    )
+    close_failed = False
+
+    def close_fd(fd: int) -> None:
+        nonlocal close_failed
+        try:
+            os.close(fd)
+        except OSError:
+            close_failed = True
+
+    opened_fds: list[int] = []
+    outcome: str | None = None
+    missing: list[str] = []
+    try:
+        cfd = os.open(checkout, os.O_RDONLY | _DIRECTORY)
+    except OSError:
+        return refusal_message
+    opened_fds.append(cfd)
+    try:
+        try:
+            hfd = os.open(".husky", os.O_RDONLY | _DIRECTORY | _NOFOLLOW, dir_fd=cfd)
+        except OSError as exc:
+            outcome = missing_message if exc.errno == errno.ENOENT else refusal_message
+        else:
+            opened_fds.append(hfd)
+            try:
+                wfd = os.open("_", os.O_RDONLY | _DIRECTORY | _NOFOLLOW, dir_fd=hfd)
+            except OSError as exc:
+                outcome = missing_message if exc.errno == errno.ENOENT else refusal_message
+            else:
+                opened_fds.append(wfd)
+                try:
+                    with os.scandir(wfd) as entries:
+                        for entry in entries:
+                            if entry.name == "h" or "." in entry.name:
+                                continue
+                            # A dotless symlink could hide an arbitrary outside file. Refuse the
+                            # whole scan without disclosing its attacker-controlled entry name.
+                            if entry.is_symlink():
+                                outcome = refusal_message
+                                break
+                            if (
+                                entry.is_file(follow_symlinks=False)
+                                and Path(os.path.realpath(hooks_dir / entry.name)) != dispatcher
+                            ):
+                                missing.append(entry.name)
+                except OSError:
+                    outcome = refusal_message
+    finally:
+        for fd in reversed(opened_fds):
+            close_fd(fd)
+    if close_failed:
+        return refusal_message
+    if outcome is not None:
+        return outcome
+    missing.sort()
+    if missing:
+        names = ", ".join(_shown(name) for name in missing)
+        return (
+            f"{config} sets core.hooksPath='.husky/_', but the shared dispatcher needs a matching "
+            f"symlink for every husky wrapper; missing for hook(s) {names}; install those dispatcher "
+            "symlinks, then start a new session"
+        )
+    return None
+
+
 def _rewrite_repo_config(checkout: Path, home: Path, own_hooks: Path) -> list[str]:
-    """Drop `core.hooksPath` from `<checkout>/.git/config` when it names `own_hooks`.
+    """Rewrite a safe repository `core.hooksPath` that hides the dispatcher.
 
     The checkout is sandbox-writable and this runs outside the sandbox, so no
     git command touches it: `.git` and `config` are opened without following a
@@ -662,7 +808,7 @@ def _rewrite_repo_config(checkout: Path, home: Path, own_hooks: Path) -> list[st
                 return [
                     f"{config} could not be read as text; check that its core.hooksPath skips no hooks you need"
                 ]
-            parsed = _core_hooks_path_lines(text)
+            parsed = _git_config_lines(text, "core", "hooksPath")
             if parsed is None:
                 return [
                     f"{config} may set core.hooksPath (it uses includes); check it skips no hooks you need"
@@ -670,18 +816,37 @@ def _rewrite_repo_config(checkout: Path, home: Path, own_hooks: Path) -> list[st
             indices, values = parsed
             if not values:
                 return []
-            if len(values) == 1 and _resolved(values[0], checkout, home) == own_hooks:
+            own_hooks_value = len(values) == 1 and _resolved(values[0], checkout, home) == own_hooks
+            husky_value = len(values) == 1 and values[0] == ".husky/_"
+            if own_hooks_value or husky_value:
+                if husky_value and (refusal := _husky_relocation_refusal(checkout, home, config)):
+                    return [refusal]
                 lines = text.splitlines(keepends=True)
                 kept = "".join(line for number, line in enumerate(lines) if number != indices[0])
+                if husky_value:
+                    saved = _git_config_lines(kept, "magpie", "localHooksPath")
+                    if saved is None or saved[1][-1:] != [".husky/_"]:
+                        if kept and not kept.endswith("\n"):
+                            kept += "\n"
+                        kept += "[magpie]\n\tlocalHooksPath = .husky/_\n"
                 # The result must read back plain and without the key, or nothing is written.
-                if _core_hooks_path_lines(kept) != ([], []):
-                    return [f"{config} sets core.hooksPath={_shown(values[0])}; unset it by hand"]
+                saved = _git_config_lines(kept, "magpie", "localHooksPath")
+                if _git_config_lines(kept, "core", "hooksPath") != ([], []) or (
+                    husky_value and (saved is None or saved[1][-1:] != [".husky/_"])
+                ):
+                    action = "move" if husky_value else "unset"
+                    return [f"{config} sets core.hooksPath={_shown(values[0])}; {action} it by hand"]
                 tmp_name = f".config.{secrets.token_hex(8)}.tmp"
                 try:
                     tfd = os.open(
                         tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o600, dir_fd=gfd
                     )
                 except OSError:
+                    if husky_value:
+                        return [
+                            f"{config} could not be rewritten to relocate husky's hooks path; "
+                            "fix the cause and start a new session"
+                        ]
                     return [f"{config} sets core.hooksPath={_shown(values[0])}; unset it by hand"]
                 try:
                     with os.fdopen(tfd, "w", encoding="utf-8") as handle:
@@ -692,7 +857,17 @@ def _rewrite_repo_config(checkout: Path, home: Path, own_hooks: Path) -> list[st
                 except OSError:
                     with contextlib.suppress(OSError):
                         os.unlink(tmp_name, dir_fd=gfd)
+                    if husky_value:
+                        return [
+                            f"{config} could not be rewritten to relocate husky's hooks path; "
+                            "fix the cause and start a new session"
+                        ]
                     return [f"{config} sets core.hooksPath={_shown(values[0])}; unset it by hand"]
+                if husky_value:
+                    return [
+                        f"moved core.hooksPath='.husky/_' to magpie.localHooksPath in {config}; "
+                        "the dispatcher now runs .husky/_"
+                    ]
                 return [
                     f"removed core.hooksPath={_shown(values[0])} from {config}; the dispatcher chains to it anyway"
                 ]
@@ -714,9 +889,11 @@ def drop_redundant_hooks_path(root: Path, home: Path | None = None) -> list[str]
     that sets `core.hooksPath` to its own `.git/hooks` (some `prek install`
     runs do) skips the dispatcher, and with it the host-only prek home for
     hooks run outside the sandbox. The dispatcher chains to `.git/hooks`
-    anyway, so that value is redundant and is removed; any other value is only
-    reported. Main checkouts only: a linked worktree's config lives in a common
-    directory its sandbox-writable `.git` file names.
+    anyway, so that value is redundant and is removed. The exact husky v9 value
+    `.husky/_` is moved to `magpie.localHooksPath` after its dispatcher chain is
+    verified; any other value is only reported. Main checkouts only: a linked
+    worktree's config lives in a common directory its sandbox-writable `.git`
+    file names.
     """
     home = home if home is not None else Path.home()
     hooks_dir = home / ".claude" / "git-hooks"
@@ -731,8 +908,8 @@ def drop_redundant_hooks_path(root: Path, home: Path | None = None) -> list[str]
 
 #: Shown when the session start removed or found a repository-level hooks path.
 HOOKS_PATH_HEADER = (
-    "Apache Magpie: a repository-level core.hooksPath bypasses the whole-user git-hook dispatcher, "
-    "so hooks run outside the sandbox would use prek environments the sandbox can write (apache/magpie#1792)."
+    "Apache Magpie: a repository-level core.hooksPath bypasses the whole-user git-hook dispatcher and its "
+    "host-only hook-manager homes (apache/magpie#1792, apache/magpie#1823)."
 )
 
 
@@ -863,37 +1040,6 @@ def record(root: Path, event: str, today: date | None = None) -> dict[str, objec
     return block
 
 
-# --- the generated constant ---------------------------------------------------------
-
-CONSTANT_PATH = Path(__file__).with_name("isolated_fingerprint.py")
-_CONSTANT_TEMPLATE = '''\
-# Licensed to the Apache Software Foundation (ASF) under one
-# or more contributor license agreements.  See the NOTICE file
-# distributed with this work for additional information
-# regarding copyright ownership.  The ASF licenses this file
-# to you under the Apache License, Version 2.0 (the
-# "License"); you may not use this file except in compliance
-# with the License.  You may obtain a copy of the License at
-#
-#   http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing,
-# software distributed under the License is distributed on an
-# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-# KIND, either express or implied.  See the License for the
-# specific language governing permissions and limitations
-# under the License.
-
-"""Generated by `python -m setup_preflight.isolated write-constant`. Do not edit.
-
-The isolated-setup fingerprint of the framework this package shipped with,
-for installs that do not carry the framework source (see `isolated.py`).
-"""
-
-FRAMEWORK_FINGERPRINT = "{value}"
-'''
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="setup_preflight.isolated", description=__doc__.split("\n")[0])
     parser.add_argument(
@@ -906,8 +1052,6 @@ def main(argv: list[str] | None = None) -> int:
             "session-start",
             "record-update",
             "record-reminder",
-            "write-constant",
-            "check-constant",
         ],
     )
     parser.add_argument("--project-root", default=".", type=Path)
@@ -935,22 +1079,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.action in ("record-update", "record-reminder"):
         block = record(root, args.action.removeprefix("record-"))
         print(json.dumps({BLOCK: block}, indent=2, sort_keys=True))
-        return 0
-
-    value = compute(root)
-    if value is None:
-        print(f"{args.action}: no isolated-setup sources under {root}", file=sys.stderr)
-        return 2
-    wanted = _CONSTANT_TEMPLATE.format(value=value)
-    have = CONSTANT_PATH.read_text(encoding="utf-8") if CONSTANT_PATH.exists() else ""
-    if have == wanted:
-        return 0
-    if args.action == "check-constant":
-        print(f"{CONSTANT_PATH.name} is stale; run write-constant", file=sys.stderr)
-        return 1
-    CONSTANT_PATH.write_text(wanted, encoding="utf-8")
-    print(f"{CONSTANT_PATH.name}: {value}")
-    return 1  # a fixer that changed a file fails the hook, as prek expects
+    return 0
 
 
 if __name__ == "__main__":  # pragma: no cover
