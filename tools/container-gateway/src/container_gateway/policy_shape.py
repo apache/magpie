@@ -34,7 +34,6 @@ file's target size.
 
 from typing import Any
 
-from .canonical import CATALOG_ANCHOR as CATALOG_ANCHOR
 from .canonical import OPEN, Deny, KeySet, key_violation
 
 # The top level of each create shape and compat's ``HostConfig`` take

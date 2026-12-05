@@ -43,10 +43,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .canonical import CATALOG_ANCHOR
 from .labels import with_label
 from .layers import git_common_dir
 from .policy_shape import (
-    CATALOG_ANCHOR,
     CREATE_ALLOWED_FIELDS,
     EXEC_ALLOWED_FIELDS,
     EXEC_KNOWN_KEYS,
