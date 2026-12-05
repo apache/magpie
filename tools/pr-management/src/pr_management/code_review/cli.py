@@ -122,6 +122,14 @@ def _file(saved: Path, name: str) -> Path | None:
     return path if path.is_file() else None
 
 
+def _no_codeowners_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--no-codeowners",
+        action="store_true",
+        help="cr-codeowners-github, -root and -docs all returned 404: the repository has no CODEOWNERS",
+    )
+
+
 PERMISSIONS = ("admin", "maintain", "write", "triage", "read")
 
 
@@ -152,15 +160,17 @@ def _codeowners(saved: Path) -> tuple[list[codeowners.Rule], str | None]:
     return [], None
 
 
-def _codeowners_needs(saved: Path) -> list[dict[str, Any]]:
-    if any(_file(saved, f"{op}.json") for op in CODEOWNERS_OPS):
+def _codeowners_needs(saved: Path, absent: bool) -> list[dict[str, Any]]:
+    # A read that 404s saves nothing, so only the caller can say all three missed.
+    if absent or any(_file(saved, f"{op}.json") for op in CODEOWNERS_OPS):
         return []
     return [
         _need(
             CODEOWNERS_OPS[0],
             [],
             f"{CODEOWNERS_OPS[0]}.json",
-            "the ownership file (a 404 is fine: then try cr-codeowners-root, then cr-codeowners-docs)",
+            "the ownership file (a 404 is fine: then try cr-codeowners-root, then cr-codeowners-docs; "
+            "when all three 404, run the command again with --no-codeowners)",
         )
     ]
 
@@ -234,7 +244,12 @@ def _queue(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         }
     prs = data.load_open(sweep)
     rules, source = _codeowners(saved)
-    needs = _codeowners_needs(saved) if "codeowner" in sel.signals and sel.mode != "single-pr" else []
+    codeowners_needs = (
+        _codeowners_needs(saved, args.no_codeowners)
+        if "codeowner" in sel.signals and sel.mode != "single-pr"
+        else []
+    )
+    needs = list(codeowners_needs)
     org = (cfg.upstream_repo or "").split("/")[0] or None
     teams, team_needs = _viewer_teams(saved, rules, args.viewer, org)
     needs += team_needs
@@ -259,7 +274,8 @@ def _queue(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
             }
         )
     announcements = []
-    if "codeowner" in sel.signals and not rules and not needs:
+    # Only the CODEOWNERS reads decide this; an unrelated read still pending does not.
+    if "codeowner" in sel.signals and not rules and not codeowners_needs:
         announcements.append(
             "No CODEOWNERS in the repository: the codeowner signal contributes nothing this session."
         )
@@ -597,7 +613,7 @@ def _reviewers(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
     saved: Path = args.saved_dir
     pr = data.load_pr(saved / f"cr-pr-{args.pr}.json")
     rules, _ = _codeowners(saved)
-    needs = _codeowners_needs(saved)
+    needs = _codeowners_needs(saved, args.no_codeowners)
     detail = sorted(
         pr.file_details, key=lambda f: -(int(f.get("additions") or 0) + int(f.get("deletions") or 0))
     )
@@ -878,6 +894,7 @@ def add_parsers(sub: Any) -> None:
     que.add_argument("--saved-dir", type=Path, required=True)
     que.add_argument("--viewer", required=True)
     que.add_argument("--now", default=None)
+    _no_codeowners_arg(que)
     que.add_argument("selector", nargs="*")
 
     ctx = commands.add_parser("context", help="Steps 1-4: headline, sources, slop, scans for one PR")
@@ -925,6 +942,7 @@ def add_parsers(sub: Any) -> None:
         "--prior-reviews", action="store_true", help="also ask for reviewers of prior merged PRs"
     )
     rev.add_argument("--now", default=None)
+    _no_codeowners_arg(rev)
 
     ren = commands.add_parser("render", help="Steps 7a-7b: the body, the inline threads, the post command")
     ren.add_argument("--saved-dir", type=Path, required=True)
