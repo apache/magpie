@@ -1432,9 +1432,9 @@ What makes running git unsandboxed acceptable here:
   repository with `.git/info/grafts` (it rewrites the history git reports)
   or `.git/objects/info/alternates` (git would read objects from another
   store, and a push could send them) is refused, and so is one with a
-  symbolic link anywhere under the `objects`, `refs` or `logs` directory of
-  its git directory: git follows such a link when it writes objects, refs
-  or reflogs. The check runs with the configuration check, so a link
+  symbolic link anywhere under the `objects`, `refs`, `logs` or `reftable`
+  directory of its git directory: git follows such a link when it writes
+  objects, refs or reflogs. The check runs with the configuration check, so a link
   created between that check and the git command is not caught, as for
   grafts.
 - **Pinned on every call**, so a key added between that check and the command

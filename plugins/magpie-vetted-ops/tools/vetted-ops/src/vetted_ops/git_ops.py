@@ -1106,10 +1106,11 @@ def check_repository_config(git: Git, worktree: Worktree) -> None:
 
 
 #: Directories of a git directory that git writes into by name, following a
-#: symbolic link it finds there: loose objects and packs, loose refs, and the
-#: reflogs it appends to. A link in them would make git, running here outside
-#: the sandbox, write files wherever the link points.
-LINK_FREE_DIRS = ("objects", "refs", "logs")
+#: symbolic link it finds there: loose objects and packs, loose refs, the
+#: reflogs it appends to, and the reftable files of a repository whose
+#: `extensions.refStorage` is `reftable`. A link in them would make git,
+#: running here outside the sandbox, write files wherever the link points.
+LINK_FREE_DIRS = ("objects", "refs", "logs", "reftable")
 
 
 def _refuse_links_in_git_dir(git_dir: Path) -> None:

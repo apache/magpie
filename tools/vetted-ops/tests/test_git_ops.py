@@ -1819,6 +1819,50 @@ def test_a_symbolic_link_in_a_linked_worktrees_git_directory_is_refused(
         _push(git, policy, path, "topic", "fork", "topic", "new")
 
 
+def _reftable_checkout(tmp_path: Path) -> tuple[Path, LocalPolicy]:
+    """A checkout whose refs are stored as reftables, with a linked worktree `wt` on `topic`."""
+    root = Path(os.path.realpath(tmp_path))
+    checkout = root / "reftable-checkout"
+    checkout.mkdir()
+    try:
+        _git(checkout, "init", "-q", "--ref-format=reftable", "-b", "main")
+    except subprocess.CalledProcessError:
+        pytest.skip("this git cannot create a reftable repository")
+    _commit(checkout, "one")
+    (root / "reftable-worktrees").mkdir()
+    _git(checkout, "worktree", "add", "-q", "-b", "topic", str(root / "reftable-worktrees" / "wt"))
+    policy = LocalPolicy(
+        checkouts=(checkout,),
+        upstream_repo="acme/project",
+        fork_repo="me/project",
+        worktree_roots=(root / "reftable-worktrees",),
+        remotes=root / "remotes",
+    )
+    return checkout, policy
+
+
+@pytest.mark.parametrize("linked", [None, ".git/reftable", ".git/worktrees/wt/reftable"])
+def test_a_reftable_repository_is_checked_for_a_linked_reftable_directory(
+    git: Git, tmp_path: Path, linked: str | None
+) -> None:
+    """A plain reftable repository is accepted; a link in place of either reftable directory is not."""
+    checkout, policy = _reftable_checkout(tmp_path)
+    assert (checkout / ".git" / "reftable").is_dir()
+    assert (checkout / ".git" / "worktrees" / "wt" / "reftable").is_dir()
+    if linked is not None:
+        path = checkout / linked
+        target = tmp_path / "elsewhere"
+        shutil.move(path, target)
+        path.symlink_to(target)
+    for where in (checkout, policy.worktree_roots[0] / "wt"):
+        worktree = git_ops.resolve_worktree(git, str(where), policy)
+        if linked is None:
+            git_ops.check_repository_config(git, worktree)
+        elif linked.startswith(".git/reftable") or where != checkout:
+            with pytest.raises(GitRefused, match="symbolic link"):
+                git_ops.check_repository_config(git, worktree)
+
+
 def test_push_pr_head_refuses_more_than_a_fixup(git: Git, policy: LocalPolicy, repo: Path) -> None:
     fake, head, _ = _contributor_pr(policy, repo)
     git.gh_runner = fake
