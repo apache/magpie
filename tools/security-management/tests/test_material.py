@@ -260,3 +260,55 @@ def test_material_over_the_quote_cap_is_named(monkeypatch):
     )
     assert [n["why"] for n in out["not_quoted"]] == ["over the material limit"]
     assert "12345678" in out["bodies"][0]
+
+
+def test_tar_members_stop_at_the_cap_without_listing_them_all(tmp_path, capsys, monkeypatch):
+    import io
+    import tarfile
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as archive:
+        for k in range(5):
+            data = f"member {k}\n".encode()
+            info = tarfile.TarInfo(f"poc/m{k}.txt")
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    path = tmp_path / "poc.tar.gz"
+    path.write_bytes(buf.getvalue())
+
+    def no_full_listing(self):
+        raise AssertionError("getmembers() reads every header before the cap applies")
+
+    monkeypatch.setattr(material, "MAX_MEMBERS", 2)
+    monkeypatch.setattr(tarfile.TarFile, "getmembers", no_full_listing)
+    code, out = run(tmp_path, capsys, report(items=[{"title": "poc.tar.gz", "path": str(path)}]))
+    assert code == 0
+    body = bodies(out)[0]
+    assert "poc.tar.gz → poc/m0.txt" in body and "poc.tar.gz → poc/m1.txt" in body
+    assert "m2.txt" not in body
+
+
+def test_names_are_redacted_like_the_quoted_text(tmp_path, capsys):
+    import io
+    import zipfile
+
+    token = "ghp_abcdefghijklmnop0123"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as archive:
+        archive.writestr(f"poc/{token}-session.txt", "print('owned')\n")
+        archive.writestr("poc/jane.doe@corp.example shot.png", b"\x89PNG\x00\x00")
+    path = tmp_path / "poc.zip"
+    path.write_bytes(buf.getvalue())
+    data = report(
+        source="Report from bob@example.org (mail thread)",
+        items=[{"title": "poc.zip", "path": str(path)}],
+        redact=[token],
+    )
+    _, out = run(tmp_path, capsys, data)
+    body = bodies(out)[0]
+    assert token not in body and "corp.example" not in body and "example.org" not in body
+    assert "poc.zip → poc/[credential redacted]-session.txt" in body
+    assert [n["title"] for n in out["not_quoted"]] == ["poc.zip → poc/[email redacted] shot.png"]
+    assert "Report from [email redacted] (mail thread)" in body
+    assert out["redacted"] == {"emails": 2, "credentials": 1}
+    assert out["unmatched_redactions"] == 0

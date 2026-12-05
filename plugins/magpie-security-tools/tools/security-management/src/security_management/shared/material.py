@@ -207,7 +207,11 @@ def _archive_entries(title: str, name: str, data: bytes, size: int) -> list[_Ent
                         members.append((info.filename, member.read(READ_CAP + 1), info.file_size, ""))
         else:
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as archive:
-                for info in archive.getmembers()[:MAX_MEMBERS]:
+                # Iterate, never `getmembers()`: that reads every header first, so a small
+                # compressed archive of empty members would be enumerated in full before the cap.
+                for count, info in enumerate(archive):
+                    if count >= MAX_MEMBERS:
+                        break
                     if not info.isreg():
                         continue
                     handle = archive.extractfile(info)
@@ -264,8 +268,8 @@ class _Counts:
         self.credentials = 0
         self.matched: set[str] = set()
 
-    def clean(self, text: str) -> tuple[str, list[int]]:
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    def scrub(self, text: str) -> str:
+        """The listed credentials and every email address replaced, and counted."""
         for secret in self.redact:
             hits = text.count(secret)
             if hits:
@@ -274,6 +278,10 @@ class _Counts:
                 text = text.replace(secret, CREDENTIAL_TOKEN)
         text, hits = EMAIL.subn(EMAIL_TOKEN, text)
         self.emails += hits
+        return text
+
+    def clean(self, text: str) -> tuple[str, list[int]]:
+        text = self.scrub(text.replace("\r\n", "\n").replace("\r", "\n"))
         lines = text.strip("\n").split("\n")
         escaped: list[int] = []
         for i, line in enumerate(lines):
@@ -413,7 +421,9 @@ def render(data: Mapping[str, Any], limit: int = COMMENT_LIMIT) -> dict[str, Any
     kind = str(data.get("kind") or "")
     if kind not in MARKERS:
         raise MaterialError(f"kind must be one of {', '.join(sorted(MARKERS))}")
-    source = _summary(str(data.get("source") or ""))
+    counts = _Counts(_str_list(data.get("redact"), "redact"))
+    # Names are redacted like the quoted text: a file or member name can carry an address or a token.
+    source = _summary(counts.scrub(str(data.get("source") or "")))
     if not source:
         raise MaterialError("source is required: one line naming where the material came from")
     thread_url = data.get("thread_url")
@@ -422,7 +432,6 @@ def render(data: Mapping[str, Any], limit: int = COMMENT_LIMIT) -> dict[str, Any
     items = data.get("items")
     if not isinstance(items, list) or not items:
         raise MaterialError("items must be a non-empty list")
-    counts = _Counts(_str_list(data.get("redact"), "redact"))
 
     header_room = len(_header(kind, source, 99, 99))
     room = limit - header_room
@@ -431,6 +440,7 @@ def render(data: Mapping[str, Any], limit: int = COMMENT_LIMIT) -> dict[str, Any
     escaped_lines: dict[str, list[int]] = {}
     quoted = 0
     for entry in _entries(items):
+        entry.title = counts.scrub(entry.title)
         if entry.text is not None and quoted + len(entry.text) > MAX_QUOTED:
             entry.text, entry.why = None, "over the material limit"
         if entry.text is None:
