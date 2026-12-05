@@ -120,15 +120,43 @@ def _run(tool: str, repo_dir: Path, args: list[str], env: Mapping[str, str] | No
     return proc.stdout
 
 
-def work_tree_root(repo_dir: Path, env: Mapping[str, str] | None = None) -> Path:
-    """The top of the git work tree that holds repo_dir; InputError when there is none.
+def without_git_variables(env: Mapping[str, str]) -> dict[str, str]:
+    """env without GIT_DIR, GIT_WORK_TREE, GIT_CEILING_DIRECTORIES and the other
+    GIT_* variables, so git finds the repository from its working directory alone."""
+    return {k: v for k, v in env.items() if not k.startswith("GIT_")}
 
-    GIT_DIR, GIT_WORK_TREE, GIT_CEILING_DIRECTORIES and the other GIT_* variables
-    are left out, so git looks only at repo_dir and its parents."""
+
+#: git's exit code and message when no repository holds the directory.
+_NOT_A_REPOSITORY = (128, "not a git repository")
+
+
+def work_tree_root(repo_dir: Path, env: Mapping[str, str] | None = None) -> Path | None:
+    """The top of the git work tree that holds repo_dir, or None when git reports
+    that no repository holds it. Any other git failure is an InputError.
+
+    The GIT_* variables are left out, so git looks only at repo_dir and its
+    parents, and git's messages are read in the C locale."""
     base = os.environ if env is None else env
-    clean = {k: v for k, v in base.items() if not k.startswith("GIT_")}
-    out = _run("git", repo_dir, ["-C", str(repo_dir), "rev-parse", "--show-toplevel"], clean)
-    return Path(out.strip()).resolve()
+    clean = {**without_git_variables(base), "LC_ALL": "C", "LANGUAGE": ""}
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--show-toplevel"],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            env=clean,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise InputError("git is not on PATH") from None
+    except OSError as exc:
+        raise InputError(f"cannot run git: {exc}") from None
+    code, message = _NOT_A_REPOSITORY
+    if proc.returncode == code and message in proc.stderr:
+        return None
+    if proc.returncode != 0:
+        raise InputError(f"git rev-parse failed: {first_line(proc.stderr) or proc.returncode}")
+    return Path(proc.stdout.strip()).resolve()
 
 
 def diff_for_branch(repo_dir: Path, base: str, env: Mapping[str, str] | None = None) -> str:

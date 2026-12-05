@@ -76,6 +76,8 @@ Reviewers can read files with their read-only tools, and that is the residual ri
 
 - `--repo-dir` must be a git work tree (a linked worktree included) or a directory under the temporary directory, such as a `git archive` export of the PR head.
   `run` refuses (exit 2) any other directory, the home directory or a directory above it, and a directory in a git work tree rooted at one of those: the reviewers run there and can read every file under it.
+  It also refuses when git fails for any reason other than reporting that no repository holds `--repo-dir`.
+- `run` removes every `GIT_*` variable (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES`, …) from the environment once, so every git call and every reviewer works on `--repo-dir` itself.
 - When `--repo-dir` is empty, the report carries a warning: reviewers given only the diff cannot read the code around it, so no findings there is not a clean review.
 - When `--repo-dir` is the project's private tracker, `run` refuses (exit 2). Pass `--allow-tracker-checkout` only when the tracker's own code is what is under review; the report then still says so in `warnings`.
 - `claude` and `copilot` confine file reads to their working directory (plus the brief's temporary directory for `copilot`).
@@ -101,6 +103,8 @@ Reviewers can read files with their read-only tools, and that is the residual ri
   It runs from the brief's own temporary directory, not the reviewed tree, so Goose loads none of the tree's project plugins, hooks or context files.
 - `antigravity` is `skipped` on a tree, or a tree inside a directory, that contains `.agents/hooks.json` or `.agents/mcp_config.json` (or the legacy `.agent/` spellings).
   Antigravity runs workspace hooks and starts workspace MCP servers by itself, so the change under review would choose code that runs on your machine.
+- With `antigravity` among the reviewers to run, `run` refuses (exit 2) a `--repo-dir` that is a subdirectory of a git work tree rather than its top: agy may take the whole work tree as its workspace.
+  Pass the work tree's top, export the subdirectory into a temporary directory, or leave `antigravity` out with `--reviewers`.
 
 ### Files and hosts each reviewer can reach
 

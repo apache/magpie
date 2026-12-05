@@ -552,3 +552,110 @@ def test_git_archive_export_is_accepted(git_repo, tmp_path, capsys):
         tar.extractall(export, filter="data")
     assert _run_on(export, tmp_path) == 0
     assert "no reviewers configured" in capsys.readouterr().out
+
+
+def _other_repo(tmp_path: Path) -> Path:
+    """A second repo on branch ``change``, one commit ahead of ``main``, touching other.py."""
+    import subprocess
+
+    other = tmp_path / "other"
+    other.mkdir()
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(other), *args], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@example.org")
+    git("config", "user.name", "T")
+    git("config", "commit.gpgsign", "false")
+    (other / "other.py").write_text("a = 1\n", encoding="utf-8")
+    git("add", "other.py")
+    git("commit", "-q", "-m", "base")
+    git("checkout", "-q", "-b", "change")
+    (other / "other.py").write_text("a = 2\n", encoding="utf-8")
+    git("commit", "-q", "-am", "change")
+    return other
+
+
+def test_git_variables_reach_neither_the_diff_nor_the_reviewers(stub_bin, git_repo, tmp_path, capsys):
+    """With GIT_DIR / GIT_WORK_TREE naming another repo, the diff still comes from --repo-dir."""
+    bin_dir, make = stub_bin
+    seen = tmp_path / "seen-env"
+    make(
+        "codex",
+        "import json, os, sys\na = sys.argv\n"
+        f"open({str(seen)!r}, 'w').write(','.join(sorted(k for k in os.environ if k.startswith('GIT_'))))\n"
+        "open(a[a.index('-o') + 1], 'w').write(json.dumps({'findings': []}))\n",
+    )
+    other = _other_repo(tmp_path)
+    code = main(
+        [
+            "run",
+            "--reviewers",
+            "codex",
+            "--project-root",
+            str(tmp_path),
+            "--repo-dir",
+            str(git_repo),
+            "--base",
+            "main",
+        ],
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "GIT_DIR": str(other / ".git"),
+            "GIT_WORK_TREE": str(other),
+        },
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert report["files"] == ["app.py"]
+    assert seen.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize(("reviewer", "expected"), [("antigravity", 2), ("codex", 0)])
+def test_antigravity_is_refused_on_a_subdirectory_of_a_work_tree(
+    stub_bin, git_repo, tmp_path, capsys, reviewer, expected
+):
+    bin_dir, make = stub_bin
+    make(
+        "codex",
+        "import json, sys\na = sys.argv\nopen(a[a.index('-o') + 1], 'w').write(json.dumps({'findings': []}))\n",
+    )
+    sub = git_repo / "sub"
+    sub.mkdir()
+    (sub / "x.py").write_text("x = 1\n", encoding="utf-8")
+    code = main(
+        [
+            "run",
+            "--reviewers",
+            reviewer,
+            "--project-root",
+            str(tmp_path),
+            "--repo-dir",
+            str(sub),
+            "--base",
+            "main",
+        ],
+        env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+    )
+    err = capsys.readouterr().err
+    assert code == expected, err
+    assert ("refusing to run antigravity" in err) is (expected == 2)
+
+
+@pytest.mark.parametrize(("exit_code", "message"), [(1, "boom"), (128, "fatal: unsafe repository")])
+def test_a_git_failure_is_not_read_as_no_work_tree(stub_bin, tmp_path, capsys, exit_code, message):
+    """Only git's own "not a git repository" means there is no work tree; other failures refuse."""
+    bin_dir, make = stub_bin
+    make("git", f"import sys\nsys.stderr.write({message!r} + '\\n')\nsys.exit({exit_code})\n")
+    export = tmp_path / "export"
+    export.mkdir()
+    (export / "app.py").write_text("x = 1\n", encoding="utf-8")
+    diff = tmp_path / "change.diff"
+    diff.write_text("diff --git a/x b/x\n+x\n", encoding="utf-8")
+    code = main(
+        ["run", "--target", f"diff:{diff}", "--project-root", str(tmp_path), "--repo-dir", str(export)],
+        env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+    )
+    assert code == 2
+    assert "cannot tell whether --repo-dir" in capsys.readouterr().err
