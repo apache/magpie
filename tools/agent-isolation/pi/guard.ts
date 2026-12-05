@@ -15,11 +15,11 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// How the Pi extension and the Goose hook run Magpie's agent-guard engine,
+// How the Pi extension, Goose hook, and OpenCode plugin run agent-guard,
 // the same way the shell adapters do (plugins/magpie-agent-guard/hooks/hooks.json,
 // .codex/config.toml, .github/hooks/magpie.json):
 //
-//   PYTHONPATH=<tools/agent-guard/src> magpie-python -m agent_guard --pi|--goose
+//   PYTHONPATH=<tools/agent-guard/src> magpie-python -m agent_guard --pi|--goose|--opencode
 //
 // with {"command", "cwd"} on stdin, and the same 30-second timeout. magpie-python
 // runs Python 3.14 or exits 2; when the interpreter it picked cannot be executed,
@@ -44,7 +44,7 @@ export const LAUNCHER_MISSING =
 
 /** The guard's deny reason for a command, or null to allow it. */
 export function runGuard(
-	harness: "pi" | "goose",
+	harness: "pi" | "goose" | "opencode",
 	command: string,
 	cwd: string,
 	timeoutMs: number = GUARD_TIMEOUT_MS,
