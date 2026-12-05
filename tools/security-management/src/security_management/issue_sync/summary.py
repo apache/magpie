@@ -61,6 +61,15 @@ with its default and says the default is applied if nobody objects on the
 tracker by then; a deadline already passed is listed as such, its default
 proposed by this sync.
 
+Given `fix_pr_reviews` (`[{pr, tracker, outcome, note}]`: the open fix PRs
+others authored that the bulk chain reviewed before the final render), a
+sixth group, *Fix PRs reviewed*, lists each under its tracker with the PR's
+URL, the review `outcome` (`approved`, `changes requested`, `commented` or
+`not reviewed`) and an optional one-line `note`, scrubbed like a question.
+Without the key the group is left out; an empty list renders *None.* A
+`pr` that is not a GitHub pull-request URL, a `tracker` that is not an
+issue number or an unknown `outcome` is refused.
+
 Each tracker appears as its title over its full URL. A `issue_url` is used
 only when it is this tracker's own (`https://github.com/<tracker>/issues/<N>`,
 or `<issue_url_prefix><N>` / `<issue_url_prefix><KEY>-<N>` for a non-GitHub tracker); anything else gets
@@ -112,6 +121,8 @@ _RESIDUE = (
     ("a CVE or GHSA ID", _RECORD_ID),
 )
 STAGES = ("preview", "final")
+REVIEW_OUTCOMES = ("approved", "changes requested", "commented", "not reviewed")
+_PR_URL = re.compile(r"^https://github\.com/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+/pull/\d{1,7}$")
 
 
 def _threshold(value: object) -> int | None:
@@ -328,6 +339,37 @@ def _reports(data: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return reports
 
 
+def _fix_pr_reviews(data: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+    """The reviewed fix PRs, validated and sorted; `None` without `fix_pr_reviews`; a bad entry raises."""
+    raw = data.get("fix_pr_reviews")
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ValueError("fix_pr_reviews must be a list of {pr, tracker, outcome}")
+    reviews: list[dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, Mapping):
+            raise ValueError("each fix_pr_reviews entry must be an object with pr, tracker and outcome")
+        pr = one_line(entry.get("pr"))
+        if not _PR_URL.match(pr):
+            raise ValueError(f"fix_pr_reviews pr {pr!r} is not a GitHub pull-request URL")
+        tracker = entry.get("tracker")
+        if isinstance(tracker, bool) or not str(tracker).strip().isdigit():
+            raise ValueError(f"fix_pr_reviews tracker {tracker!r} is not an issue number")
+        outcome = one_line(entry.get("outcome")).lower()
+        if outcome not in REVIEW_OUTCOMES:
+            raise ValueError(f"fix_pr_reviews outcome {outcome!r} is not one of {', '.join(REVIEW_OUTCOMES)}")
+        reviews.append(
+            {
+                "pr": pr,
+                "tracker": int(str(tracker).strip()),
+                "outcome": outcome,
+                "note": one_line(entry.get("note")),
+            }
+        )
+    return sorted(reviews, key=lambda r: (r["tracker"], r["pr"]))
+
+
 def _render(
     data: Mapping[str, Any],
     reports: list[Mapping[str, Any]],
@@ -335,6 +377,7 @@ def _render(
     collapsed: list[int],
     horizon: int,
     final: bool,
+    reviews: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str]:
     today = now.date()
     tracker = str(data["tracker"])
@@ -466,6 +509,15 @@ def _render(
         late = (today - due).days
         flag = f" (OVERDUE by {late} days)" if late > 0 else ""
         lines += [*heading(by_issue[issue], f"{due.isoformat()}: {what}{flag}: "), ""]
+    if reviews is not None:
+        lines += [f"6. Fix PRs reviewed in this run: {len(reviews)}", ""]
+        if not reviews:
+            lines += ["None.", ""]
+        for review in reviews:
+            report = by_issue.get(review["tracker"]) or {"issue": review["tracker"]}
+            note = names.scrub(review["note"])[:QUESTION_CHARS]
+            outcome = f"Review: {review['outcome']}" + (f"; {note}" if note else "")
+            lines += [*heading(report), f"  Fix PR: {review['pr']}", f"  {outcome}", ""]
     if unlisted:
         lines += [f"{unlisted} other open trackers need nothing from the team right now.", ""]
     lines.append("Drafted by the security-issue-sync skill and reviewed before sending.")
@@ -495,6 +547,7 @@ def nudge_summary(data: Mapping[str, Any]) -> dict[str, Any]:
         threshold = _threshold(data.get("nudge_summary_threshold"))
         after = _days_setting(data, "nudge_after_days", DEFAULT_AFTER_DAYS)
         horizon = _days_setting(data, "deadline_horizon_days", DEFAULT_HORIZON_DAYS)
+        reviews = _fix_pr_reviews(data)
     except ValueError as exc:
         return {"ok": False, "refused": str(exc)}
     if threshold is not None and threshold < 1:
@@ -561,7 +614,7 @@ def nudge_summary(data: Mapping[str, Any]) -> dict[str, Any]:
             "ok": False,
             "refused": f"{address} is a public list; the summary goes only to the private security list",
         }
-    subject, body = _render(data, reports, now, collapsed, horizon, final)
+    subject, body = _render(data, reports, now, collapsed, horizon, final, reviews)
     checked = render.check(
         {
             "surfaces": [{"kind": "email", "text": body}],

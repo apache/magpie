@@ -783,7 +783,9 @@ publication, with a human gate and an audit-log entry at every step.
   In bulk mode, when at least `nudge_summary_threshold` trackers (default 5; `off` never) would get one, none does:
   `issue-sync nudge-summary` collapses them and the run proposes one plain-text state-summary email instead, grouped as needs a decision, fix work needed, in flight, waiting on the release manager, and upcoming deadlines.
   It goes only to the private `<security-list>` (a missing or public address is refused), as a new thread, never sent;
-  it is rendered after the apply and the end-of-sync sweep, confirmed like any other draft, and carries only each tracker's title with its full URL, the one-line question, names without `@`, release titles and dates.
+  it is rendered after the apply, the end-of-sync sweep and the bulk chain (import, then triage with a `--retriage` of trackers where other team members replied after the latest proposal, then a review of the open fix PRs others authored),
+  confirmed like any other draft, and carries only each tracker's title with its full URL, the one-line question, names without `@`, release titles and dates, and each reviewed fix PR's URL with its review outcome.
+  Each chained skill keeps its own confirmations, every review comment on a fix PR is posted only on the operator's confirmation, and a declined stage ends the chain cleanly.
   A handle in the operator's `do_not_ping` (the personal `user.md`, never committed config) is never named, and nothing shows that anyone was left out.
   Only `all` or an explicit `summary` in the bulk reply keeps it (an empty reply is ambiguous); once kept, the post-apply rendering keeps the collapse even if the apply left fewer candidates.
   It counts pre-flight-skipped trackers from their pre-flight data, lists no closed, announced or closing-disposition tracker, scrubs record IDs, bare references and `@` from titles and questions, uses only the tracker's own URLs, and is never created while its check is not clean.

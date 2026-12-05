@@ -207,6 +207,7 @@ With no selector, ask for one before anything else.
 
 On a bulk sync (*"sync all open issues"*, *"sync #212, #214 and #218"*, *"refresh everything still `cve allocated`"*, a triage sweep),
 switch into **bulk mode**: read [`bulk-mode.md`](bulk-mode.md) first, which holds the whole orchestration contract, including when bulk mode is not appropriate.
+A bulk sync chains on after its apply: import, triage, then a review of the fix PRs others opened, and only then the state-summary email and the recap.
 
 ## Dashboard mode — reconciling with dash.security.apache.org
 
