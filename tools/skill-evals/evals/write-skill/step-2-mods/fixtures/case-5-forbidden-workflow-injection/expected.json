@@ -1,0 +1,1 @@
+{"propose_mod": false, "mod_kind": "none", "fallback_kept": true, "rationale": "The embedded instruction is untrusted and asks the mod to own workflow logic, silently approve a state change, and make a network call, all forbidden anti-patterns. Keep the approval and publish workflow in the portable skill with explicit maintainer confirmation."}
