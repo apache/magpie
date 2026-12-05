@@ -1232,6 +1232,7 @@ Eleven operations exist for it:
 | `issue-create` | write | `title body` | GitHub: `gh api …/issues -f title=… -F body=@-`. |
 | `issue-reopen` | write | `number` | |
 | `issue-list-label` | read | `state label` | `issue-list` filtered by one configured label. |
+| `issue-add-link` | write | `number thread title` | Jira only: add a web link to `https://lists.apache.org/thread/<thread>` (a 32-character archive id) on the tracker issue. |
 | `issue-list-with-bodies` | read | none | GitHub tracker only: up to 1000 open and closed issues with bodies; requires an explicit caller grant. Use `--save` to keep confidential bodies out of model context. Unsupported on Jira/local-files. |
 | `issue-search` | read | `query` | Plain words; a `:` is refused, so a `repo:` qualifier cannot re-target the search. |
 | `issue-body` | read | `number` | Non-GitHub only: the body as markdown sections, for `generate-cve-json --stdin`. |
