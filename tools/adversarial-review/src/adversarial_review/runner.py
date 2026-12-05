@@ -135,9 +135,12 @@ def run_one(name: str, ctx: RunContext, timeout_s: float, env: Mapping[str, str]
         return ReviewerResult(name, "unavailable", reason="not on PATH")
     start = time.monotonic()
     try:
-        proc = _execute(
-            [path, *inv.argv[1:]], inv.stdin, timeout_s, inv.cwd or ctx.repo_dir, {**env, **(inv.env or {})}
-        )
+        with contextlib.ExitStack() as stack:
+            cwd = inv.cwd or ctx.repo_dir
+            if inv.empty_cwd:
+                empty = tempfile.TemporaryDirectory(prefix=f"adversarial-review-{name}-")
+                cwd = Path(stack.enter_context(empty))
+            proc = _execute([path, *inv.argv[1:]], inv.stdin, timeout_s, cwd, {**env, **(inv.env or {})})
     except subprocess.TimeoutExpired:
         return ReviewerResult(
             name, "timeout", reason=f"no answer within {timeout_s:g}s", seconds=time.monotonic() - start

@@ -15,10 +15,14 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+import dataclasses
+import json
 import subprocess
 import threading
 import time
 from pathlib import Path
+
+import pytest
 
 from adversarial_review import runner
 from adversarial_review.backends import RunContext
@@ -75,7 +79,41 @@ def test_prompt_reaches_the_reviewer_on_stdin(stub_bin, tmp_path):
         "print(json.dumps({'is_error': False, 'result': json.dumps({'findings': [finding]})}))\n",
     )
     r = run_one("claude", ctx(tmp_path, "claude"), 30, {"PATH": str(bin_dir)})
-    assert r.status == "ok" and r.findings[0].claim == "got THE PROMPT"
+    assert r.status == "ok" and r.findings[0].claim.startswith("got THE PROMPT")
+
+
+# Each stub reports its working directory and what that directory held, in
+# the output shape its backend expects.
+_CWD_FINDING = (
+    "import json, os, sys\n"
+    "claim = json.dumps([os.getcwd(), sorted(os.listdir('.'))])\n"
+    "finding = {'severity': 'low', 'file': 'app.py', 'line': 1, 'claim': claim, 'evidence': ''}\n"
+    "answer = json.dumps({'findings': [finding]})\n"
+)
+_CWD_STUBS = {
+    "claude": ("claude", "print(json.dumps({'is_error': False, 'result': answer}))\n"),
+    "codex": ("codex", "open(sys.argv[sys.argv.index('-o') + 1], 'w').write(answer)\n"),
+    "pi": ("pi", "print(answer)\n"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_CWD_STUBS))
+def test_reviewer_runs_in_a_new_empty_directory_that_is_removed_after(stub_bin, tmp_path, name):
+    bin_dir, make = stub_bin
+    repo = tmp_path / "repo"
+    (repo / ".claude").mkdir(parents=True)
+    (repo / "CLAUDE.md").write_text("x\n", encoding="utf-8")
+    (repo / "AGENTS.md").write_text("x\n", encoding="utf-8")
+    executable, tail = _CWD_STUBS[name]
+    make(executable, _CWD_FINDING + tail)
+    context = dataclasses.replace(ctx(tmp_path, name), repo_dir=repo)
+    r = run_one(name, context, 30, {"PATH": str(bin_dir)})
+    assert r.status == "ok", r.reason
+    cwd, listing = json.loads(r.findings[0].claim)
+    assert listing == []
+    assert Path(cwd).resolve() != repo.resolve()
+    assert not Path(cwd).resolve().is_relative_to(repo.resolve())
+    assert not Path(cwd).exists()
 
 
 def test_missing_binary_is_unavailable(stub_bin, tmp_path):

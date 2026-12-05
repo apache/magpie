@@ -60,6 +60,9 @@ COPILOT_INSTRUCTION = (
 PI_INSTRUCTION = "Follow the review brief above exactly. Change no file."
 PI_READ_ONLY_TOOLS = "read,grep,find,ls"
 CLAUDE_DENIED_TOOLS = "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task"
+#: Appended to the prompt of a reviewer that runs from an empty directory, so
+#: it knows where the reviewed tree is.
+REPO_NOTE = "\n\nThe repository under review is at {repo}. Read its files there.\n"
 # Grok's read-only built-in tools. `--tools` removes everything else, including
 # the shell and the edit tools, but keeps the MCP meta-tools unless denied.
 GROK_ALLOWED_TOOLS = "read_file,grep,list_dir"
@@ -91,6 +94,9 @@ class Invocation:
     env: dict[str, str] | None = None
     # The reviewer's working directory, when it is not the reviewed tree.
     cwd: Path | None = None
+    # Run in a new empty directory, created for this run and removed after it,
+    # instead of cwd or the reviewed tree.
+    empty_cwd: bool = False
 
 
 @dataclass(frozen=True)
@@ -125,6 +131,9 @@ def _json_envelope(stdout: str, what: str) -> dict[str, Any]:
 
 
 def _codex(ctx: RunContext) -> Invocation:
+    # Codex reads AGENTS.md and project configuration from its working root,
+    # so it runs from a new empty directory, not the reviewed tree. Its
+    # read-only sandbox lets it read the tree there.
     argv = [
         "codex",
         "exec",
@@ -134,8 +143,6 @@ def _codex(ctx: RunContext) -> Invocation:
         "-c",
         "mcp_servers={}",
         "--skip-git-repo-check",
-        "-C",
-        str(ctx.repo_dir),
         "--output-schema",
         str(ctx.schema_path),
         "-o",
@@ -143,7 +150,7 @@ def _codex(ctx: RunContext) -> Invocation:
         *_model("-m", ctx),
         "-",
     ]
-    return Invocation(argv, stdin=ctx.prompt)
+    return Invocation(argv, stdin=ctx.prompt + REPO_NOTE.format(repo=ctx.repo_dir), empty_cwd=True)
 
 
 def _codex_extract(stdout: str, ctx: RunContext) -> str:
@@ -180,7 +187,9 @@ def _pi(ctx: RunContext) -> Invocation:
     # nothing else: no bash, no edit or write, no MCP or extension tools.
     # `--no-approve` ignores the reviewed tree's `.pi/` (settings, extensions,
     # packages), which would otherwise be code the change under review supplies.
-    # Pi prepends piped stdin to the first prompt.
+    # It also reads AGENTS.md and CLAUDE.md from its working directory, so it
+    # runs from a new empty directory and reads the tree at the path the
+    # prompt names. Pi prepends piped stdin to the first prompt.
     argv = [
         "pi",
         "-p",
@@ -191,7 +200,7 @@ def _pi(ctx: RunContext) -> Invocation:
         *_model("--model", ctx),
         PI_INSTRUCTION,
     ]
-    return Invocation(argv, stdin=ctx.prompt)
+    return Invocation(argv, stdin=ctx.prompt + REPO_NOTE.format(repo=ctx.repo_dir), empty_cwd=True)
 
 
 def _plain_extract(stdout: str, ctx: RunContext) -> str:
@@ -352,17 +361,25 @@ def _goose(ctx: RunContext) -> Invocation:
 
 
 def _claude(ctx: RunContext) -> Invocation:
+    # Claude Code reads project and local settings, CLAUDE.md and the `.claude/`
+    # directory from its working directory, so it runs from a new empty
+    # directory with user settings only, and reads the reviewed tree as an
+    # added directory.
     argv = [
         "claude",
         "-p",
         "--output-format",
         "json",
+        "--setting-sources",
+        "user",
         "--strict-mcp-config",
         "--disallowedTools",
         CLAUDE_DENIED_TOOLS,
+        "--add-dir",
+        str(ctx.repo_dir),
         *_model("--model", ctx),
     ]
-    return Invocation(argv, stdin=ctx.prompt)
+    return Invocation(argv, stdin=ctx.prompt + REPO_NOTE.format(repo=ctx.repo_dir), empty_cwd=True)
 
 
 def _claude_extract(stdout: str, ctx: RunContext) -> str:
