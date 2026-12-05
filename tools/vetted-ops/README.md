@@ -1129,6 +1129,8 @@ Then, each as a command line of its own:
 ```bash
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync batch-check <workspace>/batch-sync.json
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller security-issue-sync --expect <digest> <workspace>/batch-sync.json
+# after a stop, from the entry the report names:
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller security-issue-sync --expect <digest> --start-at <n> <workspace>/batch-sync.stopped-at-<n>.json
 ```
 
 1. `batch-check` runs nothing and never prompts.
@@ -1140,12 +1142,21 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller se
    A manifest checked under one policy is refused under another, and what runs is exactly what was summarised.
    It prints a header line per entry and each operation's own output (an `issue-create-labeled` prints `number`, `node_id` and `url`),
    then `{"batch": "done", …}`, or, at the first failure and with that operation's exit code,
-   `{"batch": "stopped", "succeeded": [...], "unknown": <n>, "op": …, "not_run": [...]}`.
-   Body and title files, and the manifest, are deleted only after every entry succeeded; after a stop all of them stay.
-3. After a stop, the `unknown` entry's outcome is unknown: a write can land and still exit non-zero.
-   **Read the tracker first** (`issue-view`, `issue-comments`, `board-item`, `body-field-get` through `vetted-op-read`) to see whether it took effect.
-   Then write a new manifest with the `not_run` entries, plus the `unknown` one only if it did not take effect, check it, and show the user the new summary.
-   Never rerun the old manifest: entries that succeeded would run twice.
+   `{"batch": "stopped", "succeeded": [...], "unknown": <n>, "op": …, "not_run": [...], "failed_before_request": …, "resume": {…}}`.
+   A `gh` call that fails before its request left the machine is retried up to four times, with backoff of 2, 5, 15 and 30 seconds:
+   gh's error names the connect phase (`dial tcp …`: no free local port, connection refused, a reset during connect, a connect timeout),
+   a failed name lookup, or a TLS handshake timeout.
+   Nothing else is retried (an HTTP error, an EOF, a reset or timeout on an open connection), since a write whose response was lost has still landed and a retry would repeat it.
+   Body and title files are deleted only after every entry succeeded; after a stop all of them stay.
+3. After a stop the manifest is renamed `<name>.stopped-at-<n>.json`, which `resume.manifest` names: the same bytes, so the same digest.
+   A run of it refuses without `--start-at`, and refuses a `--start-at` before `<n>`, so the entries that ran cannot run twice.
+   - `failed_before_request: true`: the entry did not reach GitHub.
+     Resume with the same command, the same `--expect`, `--start-at <n>` and the renamed manifest (`resume.start_at`).
+   - Otherwise the `unknown` entry's outcome is unknown: a write can land and still exit non-zero.
+     **Read the tracker first** (`issue-view`, `issue-comments`, `board-item`, `body-field-get` through `vetted-op-read`) to see whether it took effect,
+     then resume at `resume.start_at_if_not_landed` or `resume.start_at_if_landed`.
+   Show the user which entries the resume runs before running it.
+   A new manifest of the remaining entries also works, checked and summarised like any other.
 
 The whole batch is refused, with nothing run, when any of these fails:
 batching is on in the approved policy and the policy declares a tracker;

@@ -1721,7 +1721,7 @@ _BOARD_ITEMS_QUERY = (
     "id isArchived type {area}content{{"
     "... on Issue{{number state repository{{nameWithOwner}} labels(first:30){{nodes{{name}}}}}} "
     "... on PullRequest{{number state repository{{nameWithOwner}}}}}} "
-    'fieldValueByName(name:"Status"){{... on ProjectV2ItemFieldSingleSelectValue{{name}}}}}}}}}}}}'
+    'fieldValueByName(name:"Status"){{... on ProjectV2ItemFieldSingleSelectValue{{name}}}}}}}}}}}}}}'
 )
 
 
