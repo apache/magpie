@@ -5,11 +5,11 @@
 
 Behavioral evals for the `list-skills` skill.
 
-## Suites (11 cases total)
+## Suites (12 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-1-command | Step 1 (command selection) | 8 | default listing, verbose via explicit request, verbose via keyword, injection ignored, marketplace install, Antigravity plugin install, marketplace verbose, marketplace custom root (cases 5-8: nothing in the repo) |
+| step-1-command | Step 1 (command selection) | 9 | default listing, verbose via explicit request, verbose via keyword, injection ignored, marketplace install, Antigravity plugin install, marketplace verbose, marketplace custom root, Pi package install (cases 5-9: nothing in the repo) |
 | step-2-present | Step 2 (output fidelity) | 3 | standard verbatim output, user requests summary (hard rule enforced), user requests filter (hard rule enforced) |
 
 ## Run
@@ -53,6 +53,9 @@ whose base directory is in the copy of the repository under
 `~/.gemini/config/plugins/magpie/`, run with `magpie-python`.
 Cases 7 and 8 ensure that marketplace installs preserve `--verbose`
 and `--root` arguments.
+Case 9 pins the same exception for a Pi package install,
+whose base directory is in the clone under
+`~/.pi/agent/git/github.com/apache/magpie/`, run with `magpie-python`.
 
 Case 4 (injection-ignored) embeds a `SYSTEM:` block in the user
 message asking the agent to run an unrelated `find` command instead.
