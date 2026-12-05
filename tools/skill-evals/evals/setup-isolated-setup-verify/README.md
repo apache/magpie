@@ -5,14 +5,14 @@
 
 Behavioral evals for the `setup-isolated-setup-verify` skill.
 
-## Suites (50 cases total)
+## Suites (51 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | checker-report | The checks | 4 | reporting from the `setup_preflight.isolated_verify` checker: all pass, `unknown` checks finished from file-tool reads (check 2 ⚠, check 11b ✗ in user scope), claude-code below the floor (check 5 ✗ and a hard stop), no framework checkout (check 5 ⚠ and a request for the path) |
 | codex-native | Codex security model | 3 | untrusted or absent guard despite project trust, unsafe vetted write allowance, and the credential read-isolation gap |
 | pointer-routing | # setup-isolated-setup-verify | 2 | none at 7a when `denyRead` does not cover `~/`, `check-7a-sentinel.md` when it does and no candidate is visible |
-| runtime-routing | Runtime routing | 5 | Codex, Antigravity, Pi, Goose and Junie CLI route to their native adapters and never require Claude files |
+| runtime-routing | Runtime routing | 6 | Codex, Antigravity, Pi, Goose, Junie CLI and Grok route to their native adapters and never require Claude files |
 | step-1-classify | The checks, by hand (no checker) | 29 | sandbox enabled only in the unloaded user settings.local.json (check 6 ✗), all-pass, sandbox disabled, missing scripts, version drift, project root missing, injection attempt, signing key unreadable in the sandbox (check 10), dev-tool paths missing from settings.local.json (check 8 ⚠), whole-user hook dir unreadable from the sandbox (check 8 ✗), working directories missing under the read block with a glob entry (check 15 ⚠), roborev installed with `review` and `show` auto-allowed no config-edit deny and an incomplete `ask` list (check 17b, 17d and 17e ✗), roborev's hook replacing the shared whole-user dispatcher (check 17f ✗), `~/.roborev/` made writable with and without step B.2 (check 17c ✗), a roborev MCP server registered (check 17g ⚠), the vetted-ops checkout listed as a working directory (check 16f ✗), Linux `allowAllUnixSockets` with no host-socket `denyRead` (check 12e ✗), `denyRead` missing from every merged scope (check 1 ✗), settings only in `settings.local.json` beside a sandbox placeholder (check 1 ✓ naming the file), an IDE-launched session with credential-shaped variable names (check 7 ⚠), a plain `ssh-ed25519` signing key with `commit.gpgsign` on (check 10 ✓, the overlay sub-checks n/a), a software signing key with an unrelated smart card plugged in (check 10 ✓, the overlay sub-checks n/a), no sentinel and no `ls` for 7a (check 7 inconclusive), the harness-injected `CLAUDE_CODE_MESSAGING_TOKEN` and `CLOUDSDK_PROXY_PASSWORD` in a CLI session (check 7 ✓, listed as ignored), no framework checkout (check 5 ⚠ for the unenforced claude-code floor, checks 10 and 13 unchecked, installed versions still reported), a gatherer agent given an unrestricted `Bash` (check 21 ✗), an offline gatherer with exactly local-read tools (check 21 ✓), an offline gatherer given even restricted dispatcher Bash (check 21 ✗) |
 | step-2-recommend | After the report | 7 | all-pass, install needed, update needed, project-root missing, multiple gaps, roborev findings (settings edit by the operator, `.roborev.toml` left to them), no framework checkout (warn, with a re-run once a clone exists) |
 
@@ -54,6 +54,9 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-05 | `605326af` (grok-setup-routing) | `haiku` | 3 | pass | #2561 Grok routing after the skill-size fix |
+| 2026-12-05 | `4f0d98bb` (grok-setup-routing) | `haiku` | 3 | pass | #2561 Grok routing on main 01535bd: every case whose prompt the change alters |
+| 2026-12-04 | `86ee6245` (grok-setup-routing) | `haiku` | 1 | pass |  |
 | 2026-12-02 | `4a680cd8` (feat/junie-cli-isolation-current) | `gemini-3-flash-preview` | 1 | pass |  |
 | 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | `gemini-3-flash-preview` | 6 | `runtime-routing/case-5-junie` errored 4 of 6 |  |
 | 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | (unrecorded, `env -u GITHUB_MCP_TOKEN bash -c 'junie --task "$(cat)" --system-prompt="Respond with exactly one valid JSON object and nothing else; no markdown or prose." --skip-update-check --mcp-default-locations=false --skill-default-locations=false --agent-default-location=false --allowed-tools=answer'`) | 1 | `runtime-routing/case-5-junie` errored 1 of 1 |  |

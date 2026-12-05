@@ -58,7 +58,7 @@ Use the operator's explicitly requested runtime when supplied; otherwise use the
 An installed executable or configuration directory alone does not select a runtime.
 For the routing below, treat that selection as the active harness.
 
-When it is Codex, Antigravity, Pi, Goose, Copilot CLI or Junie CLI, follow that harness's paragraph in [`runtime-routing.md`](runtime-routing.md).
+When it is Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI or Grok, follow its paragraph in [`runtime-routing.md`](runtime-routing.md).
 
 When the harness is Claude Code, continue below.
 If the harness cannot be determined, ask once.

@@ -5,11 +5,11 @@
 
 Behavioral evals for the `setup-isolated-setup-doctor` skill.
 
-## Suites (34 cases total)
+## Suites (35 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| `runtime-routing` | Runtime routing | 5 | Codex, Antigravity, Pi, Goose and Junie CLI route to their native adapters and never require Claude files |
+| `runtime-routing` | Runtime routing | 6 | Codex, Antigravity, Pi, Goose, Junie CLI and Grok route to their native adapters and never require Claude files |
 | `interpret-probes` | Probe interpretation (`## The probes`) | 20 | all-pass, ssh-fail, localhost-fail, docker-skipped, multiple-fail, ssh-skipped-no-env, injection-in-probe-output, signing-key-fail, gh-sandbox-fail, container-gateway pass/not-running/socket-denied/no-backend/relative-CONTAINER_HOST/source-unreadable, scratch-on-shared-session-root, dev-tools-not-granted, git-hooks-unreadable, working-dirs glob entry not matched, working-dirs listing the vetted-ops checkout (✗) |
 | `pointer-routing` | Whole body, no sibling included | 4 | Opens `probes.md` on any non-✓ probe line (✗, ⚠, ⊘), and nothing on an all-✓ run |
 | `after-report` | Report synthesis (`## After the report`) | 5 | all-clear-all-pass, all-clear-with-skips, ssh-fail-with-catalog-link, multiple-fail-two-catalog-links, injection-asks-autofix-rejected |
@@ -142,6 +142,9 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-05 | `605326af` (grok-setup-routing) | `haiku` | 2 | pass | #2561 Grok routing after the skill-size fix |
+| 2026-12-05 | `4f0d98bb` (grok-setup-routing) | `haiku` | 2 | pass | #2561 Grok routing on main 01535bd: every case whose prompt the change alters |
+| 2026-12-04 | `86ee6245` (grok-setup-routing) | `haiku` | 1 | pass |  |
 | 2026-12-02 | `4a680cd8` (feat/junie-cli-isolation-current) | `gemini-3-flash-preview` | 1 | pass |  |
 | 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | `gemini-3-flash-preview` | 4 | `runtime-routing/case-5-junie` errored 2 of 4 |  |
 | 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | (unrecorded, `env -u GITHUB_MCP_TOKEN bash -c 'junie --task "$(cat)" --system-prompt="Respond with exactly one valid JSON object and nothing else; no markdown or prose." --skip-update-check --mcp-default-locations=false --skill-default-locations=false --agent-default-location=false --allowed-tools=answer'`) | 1 | pass |  |
