@@ -346,6 +346,38 @@ def cursor(value: str) -> str:
     return _check(_CURSOR, value, "connection cursor")
 
 
+#: One literal identifier a tracker scan looks for: a mail thread or message id,
+#: a CVE id (a GHSA id is matched by `_GHSA`). 8 to 200 characters of letters,
+#: digits and `._@+=-`, starting with a letter or digit, with at least one
+#: digit, so a plain word ("deserialization") is never one. No quote,
+#: backslash, comma or whitespace.
+_LITERAL_ID = re.compile(r"^(?=[^0-9]*[0-9])[A-Za-z0-9][A-Za-z0-9._@+=-]{7,199}$")
+
+#: How many identifiers one scan takes.
+_LITERAL_IDS_MAX = 50
+
+
+def literal_ids(value: str) -> str:
+    """
+    A comma-separated list of 1 to 50 literal identifiers, each matching
+    ``_LITERAL_ID``; returned de-duplicated, in the order given.
+
+    The tracker scans (`ops_tracker_scans`) embed the list in a `--jq` filter
+    as a JSON array of strings, and compare each issue body or comment against
+    it with a literal ``contains``: the pattern leaves no character that could
+    end the string or become an operator, and one parameter keeps the
+    operation's arity fixed.
+    """
+    parts = value.split(",")
+    if not 1 <= len(parts) <= _LITERAL_IDS_MAX:
+        raise ParamError(f"ids takes 1 to {_LITERAL_IDS_MAX} comma-separated identifiers, got {len(parts)}")
+    for part in parts:
+        # A GHSA id's segments may hold no digit at all, so it has its own shape.
+        if not _GHSA.fullmatch(part):
+            _check(_LITERAL_ID, part, "id (a GHSA id, or 8-200 of [A-Za-z0-9._@+=-] with a digit)")
+    return ",".join(dict.fromkeys(parts))
+
+
 def _label_text(value: str, what: str, forbidden: str) -> str:
     """One printable line of 1-80 characters, with no surrounding whitespace."""
     if not value or len(value) > 80:
@@ -1168,6 +1200,30 @@ _register(
             f"ref={ref}",
             "--jq",
             ".content",
+        ],
+    )
+)
+
+_register(
+    Op(
+        name="repo-file-text",
+        params=("path", "ref"),
+        summary="Fetch one upstream text file at a ref, decoded (repo-file returns it base64-encoded).",
+        build=lambda cfg, path, ref: [
+            "gh",
+            "api",
+            f"repos/{_upstream(cfg)}/contents/{path}",
+            "-X",
+            "GET",
+            "-f",
+            f"ref={ref}",
+            "--jq",
+            # A directory answers with a list, which has no `.content`: refuse
+            # it by name rather than print an empty string.
+            # The API wraps the base64 every 60 characters; strip the newlines
+            # first, as not every jq's @base64d skips them.
+            'if type == "object" and .encoding == "base64" then .content | gsub("\\n"; "") | @base64d '
+            'else error("repo-file-text: not a file the contents API returns base64-encoded") end',
         ],
     )
 )
@@ -2944,8 +3000,9 @@ GRAPHQL_QUERIES: dict[str, tuple[str, ...]] = {
 #: Documents whose single top-level connection is paginated with `--paginate --slurp`.
 PAGINATED_QUERIES: frozenset[str] = frozenset({"pr-triage-preflight"})
 
-#: Documents registered by their own builders below rather than through
-#: GRAPHQL_QUERIES, because they take no policy owner/repo variables.
+#: Documents registered by their own builders rather than through
+#: GRAPHQL_QUERIES, because they take no upstream owner/repo variables (a
+#: search string, or the tracker's owner/repo: `ops_tracker_scans`).
 SEARCH_DOCUMENTS: frozenset[str] = frozenset(
     {"pr-triage-search", "pr-stats-open", "pr-stats-closed-page", "pr-stats-closed-search"}
 )

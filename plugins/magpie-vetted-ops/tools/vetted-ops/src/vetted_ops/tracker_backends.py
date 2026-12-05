@@ -193,6 +193,9 @@ TRANSLATIONS: dict[str, Translate] = {
 NOT_ON_BACKEND: dict[str, str] = {
     "issue-create-labeled": "atomic GitHub labels and node_id are GitHub-specific; use issue-create",
     "issue-list-with-bodies": "the non-GitHub list contract does not return issue bodies; refuse instead of declaring unmatched reports untracked",
+    "issue-triage-replies": "a GitHub GraphQL read of the issues' comments; read issue-comments per issue instead",
+    "issue-body-contains": "the non-GitHub list contract does not return issue bodies; refuse instead of declaring an id untracked",
+    "issue-comments-contain": "a GitHub REST read filtered by gh's jq; read issue-comments and match locally instead",
     "milestone-list": "milestones are free values here; the policy's `milestones` list is the set",
     "milestone-create": "milestones are free values here and need no creating",
     "milestone-close": "milestones are free values here and are never closed",

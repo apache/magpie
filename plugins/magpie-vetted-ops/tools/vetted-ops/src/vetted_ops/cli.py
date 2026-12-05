@@ -157,6 +157,8 @@ def _validate_params(
             resolved[name] = ops_mod.title(raw)
         elif name == "query":
             resolved[name] = ops_mod.query(raw)
+        elif name == "ids":
+            resolved[name] = ops_mod.literal_ids(raw)
         elif name == "attachment":
             resolved[name] = ops_mod.attachment_name(raw)
         elif name == "ghsa":
