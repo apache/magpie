@@ -478,14 +478,12 @@ After narrowing, no item the project fixed routes to a closing disposition.
 
 The 2026-11 revision re-routed every fixed item above against the model as amended: none routes to a close.
 Narrowing C-K3 and C-I3 to named components sends a report against another component to `MODEL-GAP`, which escalates; it does not close.
-The 2026-12 revision re-routed every fixed item above against the model as amended: none routes to a close.
 
 ## 1.18 Open questions
 
 1. **Q12 — Required review on `main`.** Required approving review is lifted while the marketplace work iterates, which keeps P8 in the model and narrows C-D6. Restoring it resolves both. → §1.10, §1.11.
 2. **Q13 — C-K3 and C-I3 as framework-wide rules.** Both are scoped to named components today. The target is every adapter and every reader. → §1.11.
 3. **Q14 — Reviewer reads outside the given tree.** [`tools/adversarial-review`](../../tools/adversarial-review/README.md) documents that some reviewers can read beyond their working directory, which D14 does not cover. A report on this escalates until the project decides between confining them and disclaiming it. → §1.11, §1.12.
-4. **Q15 — Object sharing between local repositories.** Reading another local repository's objects through git alternates needs either read access to that repository's object store, which the sandbox denies, or an object ID to name in a vetted git operation that runs outside the sandbox; those operations never list objects, so the agent has no way to learn one. Proposed answer: `VALID-HARDENING` until a route to such access or such an ID is shown. → §1.12.
 
 **Answered 2026-11**, each checked against the code before it was answered:
 
@@ -1217,4 +1215,4 @@ audit (named example for `airflow-s`: ASF Security review).
 | 2026-09-08 | security-model skill family | Added skill family F (security-model authoring: `security-model-prepare`, `security-model-verify`, `security-model-update`) with seven STRIDE rows and mitigations M.30–M.36. The family inverts the usual data flow — private tracker in, public document out — so its rows concentrate on distillation leaks, suppression-rule tampering, and provenance repudiation. |
 | 2026-10-27 | Apache Magpie threat model | Restructured to the Alpha-Omega §1.1–§1.19 rubric and widened from the security skill family to the whole framework: trust boundaries B6–B9, adversaries P6–P8, 31 claimed properties, 17 disclaimers, dispositions and open questions. This model moved unchanged into Appendix B, except M.29, which is now shipped as `tools/sandbox-lint`. Draft, unratified. |
 | 2026-11-05 | Apache Magpie threat model | Maintainer answers to Q1–Q11, checked against the code: `strict` triage, claims narrowed to what ships, P8 kept in the model, new claims C-I7, C-D7, C-D8, C-E8 and C-E9, R-I6 recorded as a design requirement, closed symptom vocabulary, and scope brought up to date with the tools shipped since the 2026-10 restructure. |
-| 2026-12-05 | Apache Magpie threat model | C-E6 records the disposition for operator-approved commands; adds open question Q15. |
+| 2026-12-05 | Apache Magpie threat model | C-E6 records the disposition for operator-approved commands. |
