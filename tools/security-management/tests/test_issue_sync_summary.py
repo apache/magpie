@@ -498,3 +498,66 @@ def test_own_package_names_are_not_other_projects(capsys, tmp_path):
     }
     owned = ok(capsys, tmp_path, {**data, "own_packages": ["example-providers-apache-hive"]})["draft"]
     assert owned["clean"] is True, owned["violations"]
+
+
+# --- reviewed fix PRs (bulk chain) ---------------------------------------------
+
+UPSTREAM_PR = "https://github.com/example/example/pull/"
+
+
+def test_fix_pr_reviews_group_is_absent_without_the_key(capsys, tmp_path):
+    body = ok(capsys, tmp_path, base(stale(5)))["draft"]["body"]
+    assert "Fix PRs reviewed" not in body
+
+
+def test_fix_pr_reviews_empty_list_renders_none(capsys, tmp_path):
+    data = base(stale(5), stage="final", collapsed=[100, 101, 102, 103, 104], fix_pr_reviews=[])
+    body = ok(capsys, tmp_path, data)["draft"]["body"]
+    assert "6. Fix PRs reviewed in this run: 0\n\nNone.\n" in body
+
+
+def test_fix_pr_reviews_are_listed_under_their_tracker(capsys, tmp_path):
+    reviews = [
+        {"pr": UPSTREAM_PR + "702", "tracker": 104, "outcome": "approved"},
+        {
+            "pr": UPSTREAM_PR + "701",
+            "tracker": "101",
+            "outcome": "Changes requested",
+            "note": f"no tests yet, @alice please see {RECORD} and #42",
+        },
+        {"pr": UPSTREAM_PR + "703", "tracker": 999, "outcome": "not reviewed"},
+    ]
+    data = base(stale(5), stage="final", collapsed=[100, 101, 102, 103, 104], fix_pr_reviews=reviews)
+    draft = ok(capsys, tmp_path, data)["draft"]
+    body = draft["body"]
+    assert draft["clean"] is True, draft["violations"]
+    assert "6. Fix PRs reviewed in this run: 3" in body
+    section = body.split("6. Fix PRs reviewed in this run: 3", 1)[1]
+    assert section.index("/issues/101") < section.index("/issues/104") < section.index("/issues/999")
+    assert (
+        f"- Path traversal in the file reader (101)\n  https://github.com/{TRACKER}/issues/101\n"
+        f"  Fix PR: {UPSTREAM_PR}701\n  Review: changes requested; no tests yet, alice please see and\n"
+    ) in section
+    assert f"  Fix PR: {UPSTREAM_PR}702\n  Review: approved\n" in section
+    # A tracker with no report still gets its own URL.
+    assert f"- https://github.com/{TRACKER}/issues/999\n  Fix PR: {UPSTREAM_PR}703\n" in section
+    assert RECORD not in body and "@" not in section
+
+
+@pytest.mark.parametrize(
+    ("entry", "why"),
+    [
+        ({"pr": "https://evil.example/pull/1", "tracker": 100, "outcome": "approved"}, "pull-request URL"),
+        ({"pr": "example/example#1", "tracker": 100, "outcome": "approved"}, "pull-request URL"),
+        ({"pr": UPSTREAM_PR + "1", "tracker": "abc", "outcome": "approved"}, "issue number"),
+        ({"pr": UPSTREAM_PR + "1", "tracker": True, "outcome": "approved"}, "issue number"),
+        ({"pr": UPSTREAM_PR + "1", "tracker": 100, "outcome": "merged"}, "outcome"),
+        ("not an object", "object"),
+    ],
+)
+def test_bad_fix_pr_review_refused(capsys, tmp_path, entry, why):
+    data = base(stale(5), stage="final", collapsed=[100], fix_pr_reviews=[entry])
+    code, out = run(capsys, tmp_path, "nudge-summary", data)
+    assert code == 2 and why in out["refused"]
+    code, out = run(capsys, tmp_path, "nudge-summary", base(stale(5), fix_pr_reviews={"pr": "x"}))
+    assert code == 2 and "must be a list" in out["refused"]
