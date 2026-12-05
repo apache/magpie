@@ -461,17 +461,18 @@ def checked_workspace(workspace: Path) -> Path:
         raise ParamError(f"workspace {str(root)!r} is unusable: {exc}") from None
     if not stat_mod.S_ISDIR(root_st.st_mode):
         raise ParamError(f"workspace {str(root)!r} is not a directory")
-    if root_st.st_uid != os.getuid():
-        raise ParamError(
-            f"workspace {str(root)!r} is owned by uid {root_st.st_uid}, not by you "
-            f"(uid {os.getuid()}) — refusing to publish a body from it"
-        )
-    if root_st.st_mode & 0o022:
-        raise ParamError(
-            f"workspace {str(root)!r} is group- or world-writable (mode "
-            f"{root_st.st_mode & 0o777:04o}) — anyone who can write it can choose "
-            f"what gets posted; chmod 700 it"
-        )
+    if os.name != "nt":
+        if root_st.st_uid != os.getuid():
+            raise ParamError(
+                f"workspace {str(root)!r} is owned by uid {root_st.st_uid}, not by you "
+                f"(uid {os.getuid()}) — refusing to publish a body from it"
+            )
+        if root_st.st_mode & 0o022:
+            raise ParamError(
+                f"workspace {str(root)!r} is group- or world-writable (mode "
+                f"{root_st.st_mode & 0o777:04o}) — anyone who can write it can choose "
+                f"what gets posted; chmod 700 it"
+            )
     return root
 
 
