@@ -44,23 +44,10 @@ CHECKER = REPO / "plugins" / "magpie-setup" / "skills" / "setup"
 LAUNCHER = REPO / "plugins" / "magpie-setup" / "bin" / "magpie-python"
 
 
-def _temporary_directories() -> list[str]:
-    """The temporary directories agent-iso.sh never takes magpie-python from, resolved."""
-    home = os.environ.get("HOME", "").rstrip("/")
-    dirs = [os.environ.get("TMPDIR") or "/tmp", "/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"]
-    dirs += ["/var/folders", "/private/var/folders", f"{home}/.cache", os.environ.get("XDG_CACHE_HOME", "")]
-    return [os.path.realpath(d.rstrip("/") or "/") for d in dirs if d]
-
-
-#: Whether this checkout lies in a temporary directory, such as a worktree under /tmp.
-CHECKOUT_IN_TEMPORARY_DIRECTORY = any(
-    str(REPO) == d or str(REPO).startswith(d.rstrip("/") + "/") for d in _temporary_directories()
-)
 #: For a test that needs the wrapper to accept LAUNCHER, which lives in this checkout.
-NEEDS_TRUSTED_LAUNCHER = pytest.mark.skipif(
-    CHECKOUT_IN_TEMPORARY_DIRECTORY,
-    reason="the checkout lies in a temporary directory, and agent-iso.sh refuses a magpie-python there by design",
-)
+NEEDS_TRUSTED_LAUNCHER = pytest.mark.usefixtures("_trusted_launcher")
+
+
 # uv's Python directory, resolved before a test moves HOME, so the launcher
 # still finds the installed Python 3.14.
 UV_PYTHON_DIR = subprocess.run(
@@ -108,6 +95,38 @@ def _launcher_env(tmp_path: Path) -> dict[str, str]:
         "PATH": f"{_launcher(tmp_path / 'bin')}:{os.environ.get('PATH', '/usr/bin:/bin')}",
         "UV_PYTHON_INSTALL_DIR": UV_PYTHON_DIR,
     }
+
+
+def _require_trusted_launcher(tmp_path: Path) -> None:
+    """Skip the test when agent-iso.sh would refuse LAUNCHER for a launch from `tmp_path`.
+
+    The wrapper never takes magpie-python from the checkout, the launch directory
+    or above it, or a temporary directory, so in a checkout that lies in one of
+    those (a worktree under /tmp, say) it refuses this checkout's own launcher.
+    The wrapper's own check decides, with the HOME, TMPDIR, PATH and launch
+    directory the tests give it.
+    """
+    probe = tmp_path / "launcher-probe"
+    probe.mkdir(exist_ok=True)
+    env = {
+        "PATH": f"{_launcher(tmp_path / 'bin')}:/usr/bin:/bin",
+        "HOME": str(tmp_path / "home"),
+        "TMPDIR": str(tmp_path),
+    }
+    check = 'source "$1" && _agent_iso_trusted_bin magpie-python "$PWD"'
+    result = subprocess.run(
+        [BASH, "-c", check, "probe", str(SCRIPT)], cwd=probe, env=env, capture_output=True, text=True, timeout=30
+    )
+    if result.returncode != 0:
+        pytest.skip(
+            "the checkout lies in a temporary directory or above the launch directory, "
+            "where agent-iso.sh refuses its magpie-python by design"
+        )
+
+
+@pytest.fixture
+def _trusted_launcher(tmp_path: Path) -> None:
+    _require_trusted_launcher(tmp_path)
 
 
 def _checkout(tmp_path: Path, organization: str | None, name: str = "repo") -> Path:
@@ -669,10 +688,7 @@ def test_git_config_variables_cannot_borrow_an_approved_checkout(tmp_path: Path)
 # With a Python 3.14 of uv's own, uv finds it before looking at PATH; without
 # one (only Homebrew's, say), uv runs each python3 it meets on PATH to learn its
 # version, so a test of what runs must cover both.
-UV_PYTHON = pytest.mark.parametrize(
-    "uv_python",
-    [pytest.param(True, id="uv-python", marks=NEEDS_TRUSTED_LAUNCHER), pytest.param(False, id="no-uv-python")],
-)
+UV_PYTHON = pytest.mark.parametrize("uv_python", [True, False], ids=["uv-python", "no-uv-python"])
 
 
 def _uv_python_env(tmp_path: Path, uv_python: bool) -> dict[str, str]:
@@ -681,6 +697,8 @@ def _uv_python_env(tmp_path: Path, uv_python: bool) -> dict[str, str]:
 
 @UV_PYTHON
 def test_an_active_virtualenvs_startup_code_never_runs(tmp_path: Path, uv_python: bool) -> None:
+    if uv_python:
+        _require_trusted_launcher(tmp_path)
     # A .pth in the site-packages of the python3 on PATH would run outside the sandbox.
     venv = tmp_path / "venv"
     subprocess.run([shutil.which("python3") or "python3", "-m", "venv", "--without-pip", str(venv)], check=True)
@@ -716,6 +734,8 @@ def test_a_launcher_an_agent_could_have_planted_is_never_run(tmp_path: Path, whe
 
 @UV_PYTHON
 def test_the_check_does_not_run_on_the_python3_on_path(tmp_path: Path, uv_python: bool) -> None:
+    if uv_python:
+        _require_trusted_launcher(tmp_path)
     # The check needs Python 3.14. macOS ships python3 3.9 and Linux distributions
     # 3.11 to 3.13, which reject `-P` or its syntax; such a python3 first on PATH
     # must not cost an ASF checkout its hosts.
