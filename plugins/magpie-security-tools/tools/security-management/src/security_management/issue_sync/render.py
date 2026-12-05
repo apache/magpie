@@ -248,8 +248,8 @@ def model_update_offer(data: Mapping[str, Any]) -> dict[str, Any]:
         " to propose model entries from them. Nothing runs unless you ask;"
         " `no` skips it for this session, and `security_issue_sync.suggest_model_update: false`"
         " in your `user.md` turns the offer off.",
-        "- Decisions on trackers not yet announced wait for the published announcement"
-        " before they enter the public model" + (f": {', '.join(waiting)}." if waiting else "."),
+        "- VALID decisions enter the public model only after their announcement is published"
+        + (f"; still waiting: {', '.join(waiting)}." if waiting else "."),
     ]
     result.update({"offer": True, "waiting": waiting, "lines": lines})
     return result

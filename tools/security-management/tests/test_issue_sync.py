@@ -471,7 +471,10 @@ def test_recap_offers_model_update_after_recorded_decisions(capsys, tmp_path):
     assert "Nothing runs unless you ask" in text
     assert "suggest_model_update: false" in text
     assert f"INVALID: [{TRACKER}#301](https://github.com/{TRACKER}/issues/301)" in text
-    assert f"published announcement before they enter the public model: [{TRACKER}#302]" in text
+    assert (
+        f"VALID decisions enter the public model only after their announcement is published; still waiting: [{TRACKER}#302]"
+        in text
+    )
     assert out["model_update_offer"] == {
         "offer": True, "reason": None, "decisions": 3, "waiting": [f"[{TRACKER}#302](https://github.com/{TRACKER}/issues/302)"],
     }  # fmt: skip
@@ -515,6 +518,11 @@ def test_model_update_offer_for_bulk_recap(capsys, tmp_path):
     assert "DEFENSE-IN-DEPTH: [" in out["text"]
     assert "INFO-ONLY: [" in out["text"]
     assert out["waiting"] == [f"[{TRACKER}#412](https://github.com/{TRACKER}/issues/412)"]
+    assert (
+        "VALID decisions enter the public model only after their announcement is published; still waiting:"
+        in out["text"]
+    )
+    assert "Decisions on trackers not yet announced" not in out["text"]
     assert out["bare_refs"] == []
     quiet = ok(capsys, tmp_path, "model-update-offer", {"tracker": TRACKER, "decisions": []})
     assert (quiet["offer"], quiet["text"]) == (False, "")
