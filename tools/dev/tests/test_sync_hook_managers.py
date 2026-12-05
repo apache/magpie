@@ -242,6 +242,18 @@ def test_strategy_none_with_flag_is_refused(registry: dict[str, Any]) -> None:
     assert any("takes no flag" in e for e in errors), errors
 
 
+def test_husky_session_start_emits_no_shim_case(registry: dict[str, Any]) -> None:
+    assert registry["adapters"]["husky"]["install"] == {"strategy": "session-start"}
+    assert "    husky)" not in mod.render(registry)[mod.SHIM]
+
+
+def test_session_start_with_a_shim_only_key_is_refused(registry: dict[str, Any]) -> None:
+    broken = copy.deepcopy(registry)
+    broken["adapters"]["husky"]["install"]["subcommand"] = "install"
+    errors = mod.validate(broken)
+    assert any("strategy 'session-start' takes no subcommand" in e for e in errors), errors
+
+
 def test_hide_global_config_with_flag_is_refused(registry: dict[str, Any]) -> None:
     broken = copy.deepcopy(registry)
     broken["adapters"]["lefthook"]["install"]["flag"] = "--git-dir"

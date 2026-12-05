@@ -244,6 +244,9 @@ REQUIRED_PERMISSIONS_DENY = {
     # vetted operations then run outside the sandbox: the agent's own file
     # tools must not be able to write one.
     "Edit(~/.config/apache-magpie/local-tracker-parsers.json)",
+    # Husky sources init.sh before repository hooks; the default config home
+    # must not be writable by a sandboxed command.
+    "Edit(~/.config/husky/**)",
     "Read(~/.config/gcloud/**)",
     # The host-only uv config: it moves the cache uv uses outside the sandbox
     # (hooks, MCP servers, the excluded uvx / uv run commands) to a directory

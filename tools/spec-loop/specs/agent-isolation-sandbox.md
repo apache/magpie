@@ -508,6 +508,11 @@ See `docs/adapters/harnesses/junie.md`.
   repository's own hooks directory whatever the global `core.hooksPath`:
   `simple-git-hooks`, `cargo-husky`, `git-build-hook` and
   `git-code-format-maven-plugin` (#1838).
+  Husky uses the no-shim `session-start` strategy: the hook relocates only
+  `core.hooksPath=.husky/_` to `magpie.localHooksPath`, and the dispatcher
+  chains to the current worktree's `.husky/_/<hook>` wrapper (#1823).
+  Its descriptor-relative wrapper scan does not follow symlinks and refuses
+  relocation on any open, scan or close error without disclosing directory entries.
   overcommit's install action is a flag, so the shim finds it and its
   registry aliases (`-i`) anywhere in argv, not only first, including
   inside a bundle of short switches (`-fi`) and as any prefix of the
@@ -534,7 +539,9 @@ See `docs/adapters/harnesses/junie.md`.
   `-I -S` (#1769, #1791, #1794).
   It also removes the stale `~/.local/share/uv` write grant (#1788) and a
   repository-level `core.hooksPath` that would skip the whole-user
-  dispatcher (#1792).
+  dispatcher (#1792), except that husky's exact `.husky/_` value is safely
+  relocated for dispatcher chaining after its prerequisites are checked
+  (#1823).
   The full contract, including the isolation warning, is specified in
   [`adoption-and-setup.md`](adoption-and-setup.md).
 - `tools/egress-gateway/` — local HTTP(S) forward proxy for egress

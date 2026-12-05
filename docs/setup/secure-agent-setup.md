@@ -792,6 +792,7 @@ The full block below is the two merged, annotated.
       "Edit(.apache-magpie-overrides/tools/vetted-ops/**)",
       "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",  // any directory discovery could start from, not only this project
       "Edit(~/.config/apache-magpie/vetted-ops/**)",  // the approved policies the write dispatchers act on
+      "Edit(~/.config/husky/**)",                     // husky init.sh sourced before repository hooks
       "Edit(//**/.git/**/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.svn/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.apache-magpie-local/tools/vetted-ops/**)",
@@ -1192,7 +1193,7 @@ The old `~/.cache/uv/` stays as the sandbox's cache; the host never reads it aga
 
 **prek has the same problem.** The git hooks of a commit you make in a terminal run prek outside the sandbox, from hook environments under its home: `~/.cache/prek/` by default, which the `~/.cache/` grant makes sandbox-writable. Nothing excluded from the sandbox runs prek, so the settings `env` (which only Claude Code's own commands see, never your terminal) does the split: `"PREK_HOME": "~/.cache/prek-sandbox"` gives sandboxed prek a home of its own, and `Edit(~/.cache/prek/**)` keeps sandboxed commands out of the terminal's. prek expands the `~`. The first sandboxed `prek run` after the switch rebuilds its hook environments there once. When the project uses prek (a prek config at its root, or an installed git hook that runs prek), `sandbox-lint` fails a settings file whose `PREK_HOME` is missing or overlaps `~/.cache/prek`; with no project to inspect, it assumes prek is in use. The same split applies to every hook manager with a home in the [hook-manager registry](../../tools/hook-manager/registry.json); see the [contract](../../tools/hook-manager/README.md#home).
 
-The `env` also reaches a command Claude Code runs *outside* the sandbox (an approved bypass, often a signed commit). The whole-user [git-hook dispatcher](#whole-user-with-the-per-repo-dispatcher) covers that: a hook it runs with no `SANDBOX_RUNTIME` in the environment gets `PREK_HOME=~/.local/share/prek-host` and a host-only `XDG_CACHE_HOME` (for the pip, go, npm and uv caches the hooks use), whatever the env said. It only runs when git reaches it: a repository-level `core.hooksPath` (some `prek install` runs set one) overrides the global one and skips the dispatcher. magpie-setup's session-start hook removes one that points at the repository's own `.git/hooks` (redundant, since the dispatcher chains there anyway) and says so; any other value is reported, and `setup-isolated-setup-verify` flags it. With per-project scope there is no dispatcher, so do not bypass the sandbox for a commit there.
+The `env` also reaches a command Claude Code runs *outside* the sandbox (an approved bypass, often a signed commit). The whole-user [git-hook dispatcher](#whole-user-with-the-per-repo-dispatcher) covers that: a hook it runs with no `SANDBOX_RUNTIME` in the environment gets `PREK_HOME=~/.local/share/prek-host` and a host-only `XDG_CACHE_HOME` (for the pip, go, npm and uv caches the hooks use), whatever the env said. It only runs when git reaches it: a repository-level `core.hooksPath` (some `prek install` runs set one) overrides the global one and skips the dispatcher. magpie-setup's session-start hook removes one that points at the repository's own `.git/hooks` (redundant, since the dispatcher chains there anyway), relocates husky v9's exact `.husky/_` value after checking its dispatcher chain, and says so; any other value is reported, and `setup-isolated-setup-verify` flags it. With per-project scope there is no dispatcher, so do not bypass the sandbox for a commit there.
 
 **pnpm gets a home of its own too, one per project.** pnpm keeps the pnpm versions it downloads and runs (`PNPM_HOME/.tools`), its metadata cache and its package store outside the project: under `~/Library/` on macOS, which the sandbox refuses, so a sandboxed `pnpm install` fails, and the cache under `~/.cache/pnpm/` on Linux, which the `~/.cache/` grant would hand to sandboxed commands while a host pnpm reads it. `Edit(~/.cache/pnpm/**)` keeps sandboxed commands out of the host cache in every project.
 
@@ -1575,6 +1576,8 @@ original argv + inherited stdin, so a failing local `pre-commit` /
 `pre-push` still aborts the git operation. A repo with **no** local
 hook is a clean no-op.
 
+At session start, magpie-setup moves husky v9's exact repository value `core.hooksPath=.husky/_` to `magpie.localHooksPath` after verifying the installed dispatcher, wrapper directory and hook-name symlinks; the dispatcher then chains to that worktree's `.husky/_/<name>` wrapper.
+
 **The hook-manager PATH shim.** prek, overcommit and CaptainHook honour
 `core.hooksPath`, so a bare install under whole-user scope would write its
 hook into the *shared* dir, not the repo. The framework ships a transparent
@@ -1622,10 +1625,11 @@ dispatchers + hook-manager shim):
 | prek shim in `.git/hooks/` (installed via the shim) | dispatcher → prek runs that repo's `.pre-commit-config.yaml` |
 | overcommit hook in `.git/hooks/` (installed via the shim) | dispatcher → overcommit runs that repo's `.overcommit.yml`; its self-check sees the repo's hooks path |
 | CaptainHook hook in `.git/hooks/` (installed via the shim) | dispatcher → CaptainHook runs that repo's `captainhook.json`; the shared dir keeps its dispatcher symlinks |
+| husky v9 with saved `.husky/_` | dispatcher → that worktree's `.husky/_/<name>` wrapper → `.husky/<name>`; a non-zero hook aborts git except `post-checkout`, whose failure the dispatcher ignores as for other local hooks |
 | local hook installed by a manager requiring no install fix (`simple-git-hooks`, `cargo-husky`, `git-code-format-maven-plugin`, `git-build-hook`) | dispatcher → local hook runs natively (installs straight to `.git/hooks/` ignoring global `core.hooksPath`) |
 | hand-written `.git/hooks/<name>`, or one a manager without an adapter put there | dispatcher → that hook runs (heterogeneous tooling coexists) |
 | none | dispatcher no-op; git operation proceeds cleanly |
-| local hook exits non-zero | exit code propagates; git operation aborts |
+| local hook exits non-zero | exit code propagates and the git operation aborts, except `post-checkout`, whose failure the dispatcher ignores |
 | `post-checkout` | framework sandbox sync **and** repo-local `post-checkout` both run |
 
 Managers using the `none` install strategy (`tools/hook-manager/README.md`) require no binary PATH shim because their installers already target the repository-local `.git/hooks/` directory directly regardless of global `core.hooksPath`:
