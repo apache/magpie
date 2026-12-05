@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -1137,3 +1138,49 @@ def test_a_body_quoting_a_field_in_a_fence_never_gains_that_field() -> None:
     opened = sections.neutralize("### A\n\n```\ncode\n\n### B\n\nb\n", body=True)
     assert opened == "### A\n\n```\ncode\n```\n\n### B\n\nb\n"
     assert sections.get_field(opened, "B") == "b"
+
+
+# ---------------------------------------------------------------- input files
+
+
+def test_message_file_regular_file_is_read(tmp_path: Path) -> None:
+    from magpie_local_tracker.cli import _read_file
+
+    msg = write(tmp_path / "msg.txt", "tracker: import\n\nbody\n")
+    assert _read_file(str(msg)) == "tracker: import\n\nbody\n"
+
+
+def _publish_with_message_file(
+    fresh: Path, capsys: pytest.CaptureFixture[str], path: Path
+) -> tuple[int, str]:
+    code = main(["--root", str(fresh), "publish", "--message-file", str(path)])
+    return code, capsys.readouterr().err
+
+
+def test_message_file_symlink_is_refused(
+    fresh: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = write(tmp_path / "target.txt", "tracker: import\n")
+    link = tmp_path / "msg.txt"
+    link.symlink_to(target)
+    code, err = _publish_with_message_file(fresh, capsys, link)
+    assert code == 2 and "symbolic link" in err
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs on this platform")
+def test_message_file_fifo_is_refused(
+    fresh: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fifo = tmp_path / "msg.fifo"
+    os.mkfifo(fifo)
+    code, err = _publish_with_message_file(fresh, capsys, fifo)
+    assert code == 2 and "not a regular file" in err
+
+
+def test_message_file_directory_is_refused(
+    fresh: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "msgdir"
+    folder.mkdir()
+    code, err = _publish_with_message_file(fresh, capsys, folder)
+    assert code == 2 and "not a regular file" in err
