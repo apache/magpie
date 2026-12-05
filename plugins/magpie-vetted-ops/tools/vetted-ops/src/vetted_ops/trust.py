@@ -51,8 +51,9 @@ def parse_collaborators(output: str) -> set[str]:
     return {line.strip() for line in output.splitlines() if line.strip()}
 
 
-def _default_runner(argv: list[str]) -> tuple[int, str]:
-    completed = subprocess.run(argv, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+def default_runner(argv: list[str]) -> tuple[int, str]:
+    """Run a read-only ``gh`` helper command and return ``(returncode, stdout)``."""
+    completed = subprocess.run(argv, check=False, capture_output=True)
     return completed.returncode, completed.stdout.decode("utf-8", "replace")
 
 
@@ -68,7 +69,7 @@ def fetch_collaborators(
     """
     if not repo:
         return set(), False
-    exec_fn = runner or _default_runner
+    exec_fn = runner or default_runner
     try:
         code, stdout = exec_fn(collaborators_argv(repo))
     except OSError:

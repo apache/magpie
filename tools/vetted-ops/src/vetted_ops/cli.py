@@ -826,12 +826,6 @@ def _run_wiki(
             return EXIT_COMMAND
 
 
-def _gh_read_runner(argv: list[str]) -> tuple[int, str]:
-    """Run a read-only ``gh`` helper command via ``cli.subprocess.run``."""
-    completed = subprocess.run(argv, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    return completed.returncode, completed.stdout.decode("utf-8", "replace")
-
-
 def _annotate_gh_read(op_name: str, raw: bytes, config: Config) -> bytes:
     """Attach deterministic ``magpie_trust`` metadata to authored GitHub read JSON."""
     if not trust.is_annotatable_json(raw):
@@ -839,7 +833,6 @@ def _annotate_gh_read(op_name: str, raw: bytes, config: Config) -> bytes:
     repo = getattr(config, trust.TRUST_TAGGED_OPS[op_name], None)
     collaborators, complete = trust.fetch_collaborators(
         repo if isinstance(repo, str) else None,
-        runner=_gh_read_runner,
     )
     return trust.annotate_payload(raw, collaborators, complete)
 

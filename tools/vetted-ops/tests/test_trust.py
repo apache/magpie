@@ -31,15 +31,16 @@ from vetted_ops import cli, procedures, trust
 def _write_policy(root: Path, *, tracker: str | None = "example/sec-tracker") -> Path:
     workspace = (root / "ws").resolve()
     workspace.mkdir(exist_ok=True)
+    workspace.chmod(0o700)
     tracker_line = f'tracker = "{tracker}"\n' if tracker is not None else ""
     cfg = root / "config.toml"
     cfg.write_text(
-        "[repos]\n"
+        f'workspace = "{workspace.as_posix()}"\n\n'
+        + "[repos]\n"
         + tracker_line
-        + 'upstream = "example/upstream"\n'
-        + f'workspace = "{workspace.as_posix()}"\n\n'
-        + "[callers.tester]\n"
-        + "ops = [\n"
+        + 'upstream = "example/upstream"\n\n'
+        + "[callers]\n"
+        + "tester = [\n"
         + '  "issue-view",\n'
         + '  "issue-comments",\n'
         + '  "pr-view",\n'
@@ -161,6 +162,7 @@ class MainReadTrustTests(unittest.TestCase):
             argv = ["--caller", "tester", "--config", str(cfg), *(extra_args or []), op_name, "42"]
             with (
                 patch.object(cli.subprocess, "run", side_effect=fake_run),
+                patch.object(trust.subprocess, "run", side_effect=fake_run),
                 patch.object(sys, "stdout", fake_stdout),
             ):
                 rc = cli.main_read(argv)
