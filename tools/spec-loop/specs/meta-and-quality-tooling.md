@@ -299,7 +299,11 @@ trustworthy as it grows.
   marketplace cache when it is running from a plugin install, and the copy's
   own `skills/` when it is running from an Antigravity plugin install, each
   named `/<plugin>:<name>` after its frontmatter `name:`, as Antigravity
-  offers it. It must never
+  offers it. On a marketplace install the script runs through the plugin's
+  own launcher, `sh <plugin dir>/bin/magpie-python`, with the plugin
+  directory derived from the reported base directory and no `..` in the
+  path, never a bare `python3`, which on macOS is 3.9 and cannot parse it
+  (#2627). It must never
   derive the skill set from its own location: under a per-family plugin
   install that is one family, not the install.
 - **Declared family, never inferred.** Grouping uses each skill's `family:`
