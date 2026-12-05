@@ -63,7 +63,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import batch as batch_mod
-from . import cve_tool, procedures, tracker_backends, wiki
+from . import cve_tool, procedures, tracker_backends, trust, wiki
 from . import ops as ops_mod
 from .config import Config, ConfigError, approval_status, describe, load
 from .safe_read import unlink_regular_file
@@ -640,6 +640,17 @@ def _dispatch(
             raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
         # No shell. The argv list is passed through verbatim, and any body travels
         # on stdin as bytes we already read — `gh` opens no file of ours.
+        if not op.writes and op.name in trust.TRUST_TAGGED_OPS:
+            captured = subprocess.run(command, check=False, input=body, stdout=subprocess.PIPE)
+            if captured.returncode != EXIT_OK:
+                print(f"vetted-op: {op.name} failed (gh exit {captured.returncode})", file=sys.stderr)
+                return EXIT_COMMAND
+            output = _annotate_gh_read(op.name, captured.stdout, config)
+            if args.save is not None:
+                return _save(args.save, output, config)
+            sys.stdout.buffer.write(output)
+            sys.stdout.buffer.flush()
+            return EXIT_OK
         if args.save is not None:
             captured = subprocess.run(command, check=False, input=body, stdout=subprocess.PIPE)
             if captured.returncode != EXIT_OK:
@@ -813,6 +824,24 @@ def _run_wiki(
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
             print(f"vetted-op: {op.name} failed: {exc}", file=sys.stderr)
             return EXIT_COMMAND
+
+
+def _gh_read_runner(argv: list[str]) -> tuple[int, str]:
+    """Run a read-only ``gh`` helper command via ``cli.subprocess.run``."""
+    completed = subprocess.run(argv, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return completed.returncode, completed.stdout.decode("utf-8", "replace")
+
+
+def _annotate_gh_read(op_name: str, raw: bytes, config: Config) -> bytes:
+    """Attach deterministic ``magpie_trust`` metadata to authored GitHub read JSON."""
+    if not trust.is_annotatable_json(raw):
+        return raw
+    repo = getattr(config, trust.TRUST_TAGGED_OPS[op_name], None)
+    collaborators, complete = trust.fetch_collaborators(
+        repo if isinstance(repo, str) else None,
+        runner=_gh_read_runner,
+    )
+    return trust.annotate_payload(raw, collaborators, complete)
 
 
 def _save(name: str, data: bytes, config: Config) -> int:
