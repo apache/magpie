@@ -1784,6 +1784,68 @@ def test_a_repository_borrowing_objects_through_alternates_is_refused(
     assert not _git(Path(policy.push_url("me/project")), "for-each-ref")
 
 
+def _object_store_with_a_blob(tmp_path: Path) -> tuple[Path, str]:
+    """Another repository's object store, holding a blob this checkout does not have."""
+    other = Path(os.path.realpath(tmp_path)) / "other"
+    other.mkdir()
+    _git(other, "init", "-q")
+    (other / "secret.txt").write_text("not in this checkout")
+    blob = _git(other, "hash-object", "-w", "secret.txt")
+    return other / ".git" / "objects", blob
+
+
+def test_a_linked_worktree_borrowing_objects_through_the_common_alternates_is_refused(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, tmp_path: Path
+) -> None:
+    """A linked worktree has no object store of its own: the common directory's alternates apply to it."""
+    wt = _linked(git, wpolicy, repo)
+    objects, blob = _object_store_with_a_blob(tmp_path)
+    (repo / ".git" / "objects" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "objects" / "info" / "alternates").write_text(f"{objects}\n")
+    # Git does read the other store from the linked worktree.
+    _git(wt, "cat-file", "-e", blob)
+    worktree = git_ops.resolve_worktree(git, str(wt), wpolicy)
+    with pytest.raises(GitRefused, match="alternates"):
+        git_ops.check_repository_config(git, worktree)
+    (wt / "new.txt").write_text("new")
+    paths = _file(workspace, "p", "new.txt\n")
+    _checked(wt, paths)
+    with pytest.raises(GitRefused, match="alternates"):
+        _stage(git, wpolicy, wt, paths)
+    assert _git(wt, "diff", "--cached", "--name-only") == ""
+
+
+def test_alternates_in_a_linked_worktrees_own_git_directory_are_ignored_by_git(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, tmp_path: Path
+) -> None:
+    """Git looks up objects only in the common directory; a stray per-worktree alternates is never read."""
+    wt = _linked(git, wpolicy, repo)
+    objects, blob = _object_store_with_a_blob(tmp_path)
+    worktree = git_ops.resolve_worktree(git, str(wt), wpolicy)
+    assert worktree.git_dir != repo / ".git"
+    stray = worktree.git_dir / "objects" / "info" / "alternates"
+    stray.parent.mkdir(parents=True)
+    stray.write_text(f"{objects}\n")
+    # Git resolves the object directory, and its alternates file, to the common directory.
+    common = repo / ".git" / "objects"
+    assert Path(_git(wt, "rev-parse", "--path-format=absolute", "--git-path", "objects")) == common
+    alternates = _git(wt, "rev-parse", "--path-format=absolute", "--git-path", "objects/info/alternates")
+    assert Path(alternates) == common / "info" / "alternates"
+    # So the other store's blob is not visible from the linked worktree.
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(wt, "cat-file", "-e", blob)
+    # The check passes, and the operations proceed on the checkout's own objects.
+    git_ops.check_repository_config(git, worktree)
+    (wt / "new.txt").write_text("new")
+    paths = _file(workspace, "p", "new.txt\n")
+    _checked(wt, paths)
+    _stage(git, wpolicy, wt, paths)
+    _commit_op(git, wpolicy, wt, workspace)
+    assert _git(wt, "log", "-1", "--format=%s") == "msg"
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(wt, "cat-file", "-e", blob)
+
+
 @pytest.mark.parametrize(
     "link",
     [
