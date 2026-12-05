@@ -68,6 +68,11 @@ def test_loads_refuses_repeated_keys_at_any_depth_and_non_json_constants(raw: st
         loads(raw)
 
 
+def test_loads_refuses_bytes_that_are_not_utf8() -> None:
+    with pytest.raises(json.JSONDecodeError):
+        loads(b'{"Image": "\xff"}')
+
+
 def test_loads_keeps_distinct_keys_in_order() -> None:
     assert list(loads('{"b": 1, "a": {"c": 2}}')) == ["b", "a"]
 

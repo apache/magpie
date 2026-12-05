@@ -129,7 +129,10 @@ def loads(raw: str | bytes) -> Any:
     Raises ``json.JSONDecodeError`` for every refusal, so callers keep a
     single ``except``.
     """
-    text = raw.decode() if isinstance(raw, bytes) else raw
+    try:
+        text = raw.decode() if isinstance(raw, bytes) else raw
+    except UnicodeDecodeError as exc:
+        raise json.JSONDecodeError(f"body is not UTF-8: {exc.reason}", "", 0) from exc
     try:
         return json.loads(
             text, object_pairs_hook=_unique_pairs, parse_constant=_no_constant, parse_float=_finite_float
