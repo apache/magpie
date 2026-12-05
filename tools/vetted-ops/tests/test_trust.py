@@ -32,6 +32,10 @@ def _write_policy(root: Path, *, tracker: str | None = "example/sec-tracker") ->
     workspace = (root / "ws").resolve()
     workspace.mkdir(exist_ok=True)
     workspace.chmod(0o700)
+    saved_dir = workspace / "saved"
+    saved_dir.mkdir(exist_ok=True)
+    saved_dir.chmod(0o700)
+    (saved_dir / ".vetted-ops-save").touch()
     tracker_line = f'tracker = "{tracker}"\n' if tracker is not None else ""
     cfg = root / "config.toml"
     cfg.write_text(
@@ -119,6 +123,16 @@ class TrustUnitTests(unittest.TestCase):
         self.assertEqual(trust.annotate_payload(b"   \n", {"alice"}, True), b"   \n")
         self.assertEqual(trust.annotate_payload(b"plain text\n", {"alice"}, True), b"plain text\n")
         self.assertEqual(trust.annotate_payload(b"42\n", {"alice"}, True), b"42\n")
+
+    def test_annotate_paginated_concatenated_json_arrays(self) -> None:
+        page1 = json.dumps([{"id": 1, "user": {"login": "alice"}}])
+        page2 = json.dumps([{"id": 2, "user": {"login": "outsider"}}])
+        raw = f"{page1}{page2}\n".encode("utf-8")
+        self.assertTrue(trust.is_annotatable_json(raw))
+        out = json.loads(trust.annotate_payload(raw, {"alice"}, True).decode("utf-8"))
+        self.assertEqual(len(out), 2)
+        self.assertEqual(out[0]["magpie_trust"], {"collaborator": True, "roster_complete": True})
+        self.assertEqual(out[1]["magpie_trust"], {"collaborator": False, "roster_complete": True})
 
     def test_procedures_trusted_authors_uses_shared_collaborator_argv(self) -> None:
         seen: list[list[str]] = []

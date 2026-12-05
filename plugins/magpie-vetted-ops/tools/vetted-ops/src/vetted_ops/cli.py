@@ -645,23 +645,18 @@ def _dispatch(
             raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
         # No shell. The argv list is passed through verbatim, and any body travels
         # on stdin as bytes we already read — `gh` opens no file of ours.
-        if not op.writes and op.name in trust.TRUST_TAGGED_OPS:
+        trust_tagged = not op.writes and op.name in trust.TRUST_TAGGED_OPS
+        if trust_tagged or args.save is not None:
             captured = subprocess.run(command, check=False, input=body, stdout=subprocess.PIPE)
             if captured.returncode != EXIT_OK:
                 print(f"vetted-op: {op.name} failed (gh exit {captured.returncode})", file=sys.stderr)
                 return EXIT_COMMAND
-            output = _annotate_gh_read(op.name, captured.stdout, config)
+            output = _annotate_gh_read(op.name, captured.stdout, config) if trust_tagged else captured.stdout
             if args.save is not None:
                 return _save(args.save, output, config)
             sys.stdout.buffer.write(output)
             sys.stdout.buffer.flush()
             return EXIT_OK
-        if args.save is not None:
-            captured = subprocess.run(command, check=False, input=body, stdout=subprocess.PIPE)
-            if captured.returncode != EXIT_OK:
-                print(f"vetted-op: {op.name} failed (gh exit {captured.returncode})", file=sys.stderr)
-                return EXIT_COMMAND
-            return _save(args.save, captured.stdout, config)
         if retry is not None:
             returncode, _, stderr = retry.exec(transient.passthrough_exec, command, body)
             sys.stderr.write(stderr.decode("utf-8", "replace"))
@@ -844,13 +839,14 @@ def _run_wiki(
 
 def _annotate_gh_read(op_name: str, raw: bytes, config: Config) -> bytes:
     """Attach deterministic ``magpie_trust`` metadata to authored GitHub read JSON."""
-    if not trust.is_annotatable_json(raw):
+    parsed = trust.parse_annotatable_json(raw)
+    if parsed is None:
         return raw
     repo = getattr(config, trust.TRUST_TAGGED_OPS[op_name], None)
     collaborators, complete = trust.fetch_collaborators(
         repo if isinstance(repo, str) else None,
     )
-    return trust.annotate_payload(raw, collaborators, complete)
+    return trust.annotate_parsed(parsed, collaborators, complete)
 
 
 def _save(name: str, data: bytes, config: Config) -> int:

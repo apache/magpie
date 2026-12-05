@@ -107,15 +107,68 @@ def _annotate_item(obj: dict[str, object], lowered: set[str], roster_complete: b
     return out
 
 
+def parse_annotatable_json(raw: bytes) -> dict[str, object] | list[object] | None:
+    """Parse non-empty JSON object/array output (including ``gh api --paginate`` array streams).
+
+    ``gh api ... --paginate`` without ``--slurp`` emits concatenated JSON arrays
+    (``[...][...]``) across pages; these are decoded via ``raw_decode`` and merged
+    into a single list. Returns ``None`` for empty, non-JSON, or non-container input.
+    """
+    if not raw or not raw.strip():
+        return None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+    decoder = json.JSONDecoder()
+    values: list[object] = []
+    idx = 0
+    length = len(text)
+    while idx < length:
+        while idx < length and text[idx].isspace():
+            idx += 1
+        if idx >= length:
+            break
+        try:
+            value, next_idx = decoder.raw_decode(text, idx)
+        except json.JSONDecodeError:
+            return None
+        values.append(value)
+        idx = next_idx
+
+    if len(values) == 1:
+        single = values[0]
+        return single if isinstance(single, (dict, list)) else None
+    if len(values) > 1 and all(isinstance(page, list) for page in values):
+        merged: list[object] = []
+        for page in values:
+            assert isinstance(page, list)
+            merged.extend(page)
+        return merged
+    return None
+
+
 def is_annotatable_json(raw: bytes) -> bool:
     """Whether ``raw`` is non-empty JSON object/array output that can be annotated."""
-    if not raw or not raw.strip():
-        return False
-    try:
-        parsed = json.loads(raw.decode("utf-8"))
-    except UnicodeDecodeError, json.JSONDecodeError:
-        return False
-    return isinstance(parsed, (dict, list))
+    return parse_annotatable_json(raw) is not None
+
+
+def annotate_parsed(
+    parsed: dict[str, object] | list[object],
+    collaborators: set[str],
+    roster_complete: bool,
+) -> bytes:
+    """Annotate an already-parsed JSON object or array with ``magpie_trust`` metadata."""
+    lowered = {c.lower() for c in collaborators if c}
+    if isinstance(parsed, dict):
+        annotated: object = _annotate_item(parsed, lowered, roster_complete)
+    else:
+        annotated = [
+            _annotate_item(item, lowered, roster_complete) if isinstance(item, dict) else item
+            for item in parsed
+        ]
+    return (json.dumps(annotated) + "\n").encode("utf-8")
 
 
 def annotate_payload(raw: bytes, collaborators: set[str], roster_complete: bool) -> bytes:
@@ -123,21 +176,7 @@ def annotate_payload(raw: bytes, collaborators: set[str], roster_complete: bool)
 
     Empty, non-JSON, or non-container JSON payloads pass through unchanged.
     """
-    if not raw or not raw.strip():
+    parsed = parse_annotatable_json(raw)
+    if parsed is None:
         return raw
-    try:
-        parsed = json.loads(raw.decode("utf-8"))
-    except UnicodeDecodeError, json.JSONDecodeError:
-        return raw
-
-    lowered = {c.lower() for c in collaborators if c}
-    if isinstance(parsed, dict):
-        annotated: object = _annotate_item(parsed, lowered, roster_complete)
-    elif isinstance(parsed, list):
-        annotated = [
-            _annotate_item(item, lowered, roster_complete) if isinstance(item, dict) else item
-            for item in parsed
-        ]
-    else:
-        return raw
-    return (json.dumps(annotated) + "\n").encode("utf-8")
+    return annotate_parsed(parsed, collaborators, roster_complete)
