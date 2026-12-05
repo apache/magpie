@@ -115,7 +115,7 @@ The create-time rules below apply to containers and pods (the same fields under 
 | `Privileged` | deny |
 | `CapAdd` | deny any; `CapDrop` allowed |
 | `Capabilities` | deny any non-null value |
-| HostConfig members at the top level of a compat body | deny when set; older dockerd releases read them there |
+| HostConfig members at the top level of a compat body | deny any value but `null`, `false`, `0` or `""`; older dockerd releases read them there |
 | `Devices`, `DeviceRequests`, `DeviceCgroupRules` | deny |
 | `PidMode`, `IpcMode`, `UTSMode`, `UsernsMode`, `CgroupnsMode` | deny `host` and `container:<id>` unless `<id>` carries the label |
 | `NetworkMode` | deny `host`; `container:<id>` only with the label; named networks must carry the label |

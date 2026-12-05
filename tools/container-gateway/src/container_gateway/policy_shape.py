@@ -77,6 +77,7 @@ COMPAT_HOSTCONFIG_KEYS = frozenset(
         "Privileged",
         "CapAdd",
         "CapDrop",
+        "Capabilities",
         "Devices",
         "DeviceRequests",
         "DeviceCgroupRules",
@@ -633,10 +634,24 @@ COMPAT_BODY_LEVEL_HOSTCONFIG_FIELDS = frozenset(
 )
 
 
+def _is_zero_scalar(value: Any) -> bool:
+    """``null``, ``false``, ``0`` or ``""``: a value that leaves a HostConfig member at its default."""
+    return value is None or (not isinstance(value, (list, dict)) and not value)
+
+
 def body_level_host_config_violation(body: dict[str, Any]) -> Deny | None:
-    """Refuse a compat create body that sets a HostConfig member at its top level."""
+    """Refuse a compat create body that sets a HostConfig member at its top level.
+
+    Only a zero scalar passes. An empty list or object is refused too,
+    because for some members it is a setting rather than the default:
+    ``MaskedPaths: []`` unmasks every path the daemon masks by default.
+    """
     for key, value in body.items():
-        if isinstance(key, str) and key.casefold() in COMPAT_BODY_LEVEL_HOSTCONFIG_FIELDS and value:
+        if (
+            isinstance(key, str)
+            and key.casefold() in COMPAT_BODY_LEVEL_HOSTCONFIG_FIELDS
+            and not _is_zero_scalar(value)
+        ):
             return Deny(f"host-config: {key} belongs inside HostConfig and is refused at the top level")
     return None
 

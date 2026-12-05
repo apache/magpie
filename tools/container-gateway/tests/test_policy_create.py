@@ -958,6 +958,10 @@ def test_confined_selinux_label_options_pass(ctx: PolicyContext) -> None:
         {"PidMode": "host"},
         {"NetworkMode": "host"},
         {"Capabilities": ["CAP_SYS_ADMIN"]},
+        {"MaskedPaths": []},
+        {"ReadonlyPaths": []},
+        {"maskedpaths": []},
+        {"Capabilities": []},
     ],
 )
 def test_host_config_members_at_the_top_of_a_compat_body_are_refused(
@@ -970,5 +974,19 @@ def test_host_config_members_at_the_top_of_a_compat_body_are_refused(
 
 
 def test_unset_host_config_members_at_the_top_of_a_compat_body_pass(ctx: PolicyContext) -> None:
-    body = {"Image": "alpine", "Privileged": False, "Binds": None, "CapAdd": [], "HostConfig": {}}
+    body = {
+        "Image": "alpine",
+        "Privileged": False,
+        "Binds": None,
+        "ShmSize": 0,
+        "Runtime": "",
+        "HostConfig": {},
+    }
     assert check_create(body, ctx, libpod=False) is None
+
+
+@pytest.mark.parametrize("key", ["capabilities", "CAPABILITIES", "CapAbilities"])
+def test_a_case_variant_of_capabilities_is_refused(ctx: PolicyContext, key: str) -> None:
+    d = check_create(compat(**{key: ["CAP_SYS_ADMIN"]}), ctx, libpod=False)
+    assert isinstance(d, Deny)
+    assert d.reason.startswith("ambiguous-field"), d.reason

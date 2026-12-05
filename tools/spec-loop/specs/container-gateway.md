@@ -429,8 +429,8 @@ every route, as a backstop for a verb this policy has not enumerated.
 |---|---|
 | `Privileged` | deny |
 | `CapAdd` | deny any; `CapDrop` allowed |
-| `Capabilities` | deny any non-null value (it names the whole capability set) |
-| HostConfig members at the top level of a compat body | deny when set: older dockerd releases read them there when `HostConfig` is absent, and the rules here read only `HostConfig` |
+| `Capabilities` | deny any non-null value (it names the whole capability set); a case variant of the key is refused as ambiguous |
+| HostConfig members at the top level of a compat body | deny any value but `null`, `false`, `0` or `""` (an empty list is a setting for `MaskedPaths` / `ReadonlyPaths`): older dockerd releases read them there when `HostConfig` is absent, and the rules here read only `HostConfig` |
 | `Devices`, `DeviceRequests`, `DeviceCgroupRules` | deny |
 | `PidMode`, `IpcMode`, `UTSMode`, `UsernsMode`, `CgroupnsMode` | allow-list of safe values (`private`, `pod`, `auto`, `keep-id`, `nomap`, `shareable`, or unset) plus `container:<id>` when `<id>` carries the label; every other value, including `host` and any value the allow-list does not recognise, is denied |
 | `NetworkMode` | allow-list of safe keywords (`default`, `bridge`, `none`, `private`, `slirp4netns`, `pasta`, `pod`, or unset) plus a named network that looks like a real network name and carries the label, checked by the relay; `host`, `container:<id>` without the label, and anything else are denied |
