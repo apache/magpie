@@ -271,7 +271,7 @@ def _queue(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         announcements.append(
             f"touching-mine reads the files of your {MAX_TOUCHING_MINE_COMMITS} most recent commits "
             f"in the last {sel.since_days} days and leaves out {left_out} older ones; "
-            "a shorter since: window covers it fully."
+            "a shorter since: window leaves out fewer."
         )
     return {
         "selector": sel.as_dict(),
