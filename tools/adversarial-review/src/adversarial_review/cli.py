@@ -50,6 +50,7 @@ from .prompt import (
     read_diff_file,
     render_prompt,
     tracker_warning,
+    work_tree_root,
 )
 from .runner import ReviewerResult, run_all, terminate_all
 
@@ -74,7 +75,11 @@ def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     run.add_argument(
         "--project-root", default=".", help="repository root whose Magpie config layers are read"
     )
-    run.add_argument("--repo-dir", default=".", help="the git checkout that holds the change")
+    run.add_argument(
+        "--repo-dir",
+        default=".",
+        help="the git work tree that holds the change, or an export of it under the temporary directory",
+    )
     run.add_argument("--target", default="branch", help="branch | pr:<N> | diff:<path>")
     run.add_argument("--base", default="origin/main", help="base ref for --target branch")
     run.add_argument(
@@ -102,8 +107,53 @@ def _parse_reviewers(value: str) -> list[str]:
     return names
 
 
+def _temp_roots() -> list[Path]:
+    return [Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()]
+
+
 def _input_roots(repo_dir: Path) -> list[Path]:
-    return [repo_dir.resolve(), Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()]
+    return [repo_dir.resolve(), *_temp_roots()]
+
+
+def _home_dirs(env: Mapping[str, str]) -> list[Path]:
+    homes = [Path(env["HOME"]).resolve()] if env.get("HOME") else []
+    with contextlib.suppress(RuntimeError, KeyError):
+        homes.append(Path.home().resolve())
+    return homes
+
+
+def _check_repo_dir(repo_dir: Path, env: Mapping[str, str]) -> None:
+    """The reviewers run in --repo-dir and can read any file under it, so it must be
+    the git work tree that holds the change or a temporary export of it, and never
+    the home directory or a directory above it."""
+    homes = _home_dirs(env)
+
+    def holds_home(path: Path) -> bool:
+        return any(home == path or home.is_relative_to(path) for home in homes)
+
+    if not repo_dir.is_dir():
+        raise InputError(f"--repo-dir {repo_dir} is not a directory")
+    if holds_home(repo_dir):
+        raise InputError(
+            f"--repo-dir {repo_dir} is the home directory or a directory above it, and the reviewers "
+            "can read every file under --repo-dir; pass the git checkout that holds the change, "
+            "or a temporary export of it"
+        )
+    if any(repo_dir != root and repo_dir.is_relative_to(root) for root in _temp_roots()):
+        return
+    try:
+        top = work_tree_root(repo_dir, env)
+    except InputError as exc:
+        raise InputError(
+            f"--repo-dir {repo_dir} is neither a git work tree nor a directory under the temporary "
+            f"directory ({exc}); pass the git checkout that holds the change, or export it "
+            "(for example with git archive) into a new temporary directory"
+        ) from None
+    if holds_home(top):
+        raise InputError(
+            f"--repo-dir {repo_dir} is in the git work tree {top}, which is the home directory or a "
+            "directory above it; pass the git checkout that holds the change, or a temporary export of it"
+        )
 
 
 def _checked_input(path: str, what: str, repo_dir: Path) -> Path:
@@ -228,6 +278,7 @@ def cmd_run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         repo_dir = Path(args.repo_dir).resolve()
         if args.timeout_minutes is not None and args.timeout_minutes <= 0:
             raise InputError("--timeout-minutes must be greater than 0")
+        _check_repo_dir(repo_dir, env)
         inp = _load_input(args, repo_dir, env)
     except ValueError as exc:  # ConfigError and InputError are ValueErrors too
         return _usage(str(exc))

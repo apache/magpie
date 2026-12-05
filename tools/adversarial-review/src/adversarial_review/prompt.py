@@ -119,6 +119,11 @@ def _run(tool: str, repo_dir: Path, args: list[str], env: Mapping[str, str] | No
     return proc.stdout
 
 
+def work_tree_root(repo_dir: Path, env: Mapping[str, str] | None = None) -> Path:
+    """The top of the git work tree that holds repo_dir; InputError when there is none."""
+    return Path(_run("git", repo_dir, ["rev-parse", "--show-toplevel"], env).strip()).resolve()
+
+
 def diff_for_branch(repo_dir: Path, base: str, env: Mapping[str, str] | None = None) -> str:
     return _run("git", repo_dir, ["diff", "--no-color", "--no-ext-diff", f"{base}...HEAD"], env)
 

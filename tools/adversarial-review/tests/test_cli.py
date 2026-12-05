@@ -384,3 +384,86 @@ def test_allow_tracker_checkout_runs_and_still_warns(stub_bin, git_repo, tmp_pat
     )
     report = json.loads(capsys.readouterr().out)
     assert code == 0 and any("acme/tracker" in w for w in report["warnings"])
+
+
+def _run_on(repo_dir: Path, tmp_path: Path, home: Path | None = None) -> int:
+    """`run` over a one-line diff file with no reviewers configured."""
+    diff = tmp_path / "change.diff"
+    diff.write_text("diff --git a/x b/x\n+x\n", encoding="utf-8")
+    env = {"PATH": os.environ["PATH"], **({"HOME": str(home)} if home else {})}
+    return main(
+        ["run", "--target", f"diff:{diff}", "--project-root", str(tmp_path), "--repo-dir", str(repo_dir)],
+        env=env,
+    )
+
+
+def _outside_temp(monkeypatch) -> None:
+    """Check --repo-dir as if it were outside the temporary directory; input files stay accepted there."""
+    from adversarial_review import cli
+
+    roots = cli._temp_roots()
+    monkeypatch.setattr(cli, "_input_roots", lambda repo_dir: [repo_dir.resolve(), *roots])
+    monkeypatch.setattr(cli, "_temp_roots", lambda: [])
+
+
+@pytest.mark.parametrize("which", ["home", "parent"])
+def test_repo_dir_at_or_above_home_is_refused(tmp_path, capsys, which):
+    home = tmp_path / "users" / "me"
+    (home / "notes").mkdir(parents=True)
+    repo_dir = home if which == "home" else home.parent
+    assert _run_on(repo_dir, tmp_path, home) == 2
+    assert "home directory or a directory above it" in capsys.readouterr().err
+
+
+def test_repo_dir_that_is_neither_a_work_tree_nor_temporary_is_refused(tmp_path, capsys, monkeypatch):
+    _outside_temp(monkeypatch)
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "app.py").write_text("x = 1\n", encoding="utf-8")
+    assert _run_on(plain, tmp_path) == 2
+    assert "neither a git work tree nor a directory under the temporary directory" in capsys.readouterr().err
+
+
+def test_repo_dir_in_a_work_tree_rooted_at_home_is_refused(git_repo, tmp_path, capsys, monkeypatch):
+    _outside_temp(monkeypatch)
+    sub = git_repo / "sub"
+    sub.mkdir()
+    assert _run_on(sub, tmp_path, home=git_repo) == 2
+    assert f"is in the git work tree {git_repo.resolve()}" in capsys.readouterr().err
+
+
+def test_missing_repo_dir_is_refused(tmp_path, capsys):
+    assert _run_on(tmp_path / "absent", tmp_path) == 2
+    assert "is not a directory" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("outside_temp", [False, True])
+def test_linked_worktree_is_accepted(git_repo, tmp_path, capsys, monkeypatch, outside_temp):
+    import subprocess
+
+    if outside_temp:
+        _outside_temp(monkeypatch)
+    worktree = tmp_path / "linked"
+    subprocess.run(
+        ["git", "-C", str(git_repo), "worktree", "add", "-q", str(worktree), "main"],
+        check=True,
+        capture_output=True,
+    )
+    assert _run_on(worktree, tmp_path) == 0
+    assert "no reviewers configured" in capsys.readouterr().out
+
+
+def test_git_archive_export_is_accepted(git_repo, tmp_path, capsys):
+    import subprocess
+    import tarfile
+
+    archive = tmp_path / "head.tar"
+    subprocess.run(
+        ["git", "-C", str(git_repo), "archive", "--format=tar", "-o", str(archive), "change"], check=True
+    )
+    export = tmp_path / "export"
+    export.mkdir()
+    with tarfile.open(archive) as tar:
+        tar.extractall(export, filter="data")
+    assert _run_on(export, tmp_path) == 0
+    assert "no reviewers configured" in capsys.readouterr().out

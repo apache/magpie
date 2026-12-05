@@ -10,6 +10,7 @@
   - [Usage](#usage)
   - [Output](#output)
   - [What a reviewer sees](#what-a-reviewer-sees)
+    - [Files and hosts each reviewer can reach](#files-and-hosts-each-reviewer-can-reach)
   - [Backends](#backends)
   - [Sandbox](#sandbox)
 
@@ -73,6 +74,8 @@ Findings are reviewer output and therefore untrusted: a finding that reads like 
 The diff, the files it touches, and the PR title and body as they will be posted — nothing else, by construction: no option or parameter accepts any other context.
 Reviewers can read files with their read-only tools, and that is the residual risk: the prompt is bounded, what a reviewer chooses to read is not.
 
+- `--repo-dir` must be a git work tree (a linked worktree included) or a directory under the temporary directory, such as a `git archive` export of the PR head.
+  `run` refuses (exit 2) any other directory, the home directory or a directory above it, and a directory in a git work tree rooted at one of those: the reviewers run there and can read every file under it.
 - When `--repo-dir` is empty, the report carries a warning: reviewers given only the diff cannot read the code around it, so no findings there is not a clean review.
 - When `--repo-dir` is the project's private tracker, `run` refuses (exit 2). Pass `--allow-tracker-checkout` only when the tracker's own code is what is under review; the report then still says so in `warnings`.
 - `claude` and `copilot` confine file reads to their working directory (plus the brief's temporary directory for `copilot`).
@@ -98,6 +101,18 @@ Reviewers can read files with their read-only tools, and that is the residual ri
   It runs from the brief's own temporary directory, not the reviewed tree, so Goose loads none of the tree's project plugins, hooks or context files.
 - `antigravity` is `skipped` on a tree, or a tree inside a directory, that contains `.agents/hooks.json` or `.agents/mcp_config.json` (or the legacy `.agent/` spellings).
   Antigravity runs workspace hooks and starts workspace MCP servers by itself, so the change under review would choose code that runs on your machine.
+
+### Files and hosts each reviewer can reach
+
+Each of these four reviewers runs with `--repo-dir` as its working directory.
+"Not restricted by this tool" means the command line this tool builds sets no limit there; the CLI's own settings may.
+
+| Reviewer | Files | Hosts |
+|---|---|---|
+| `pi` | Its `read`, `grep`, `find` and `ls` tools, starting in `--repo-dir`; the prompt arrives on stdin. Paths outside `--repo-dir`: not restricted by this tool. | The model provider configured under `~/.pi/agent`. The session has no shell, web, MCP or extension tool, so the model has no tool that makes a request. The CLI's own connections: not restricted by this tool. |
+| `codex` | `-C <repo-dir>` under `-s read-only`, which blocks writes, not reads: any file your user can read. | The model provider configured under `~/.codex`. The read-only sandbox blocks network access for the commands it runs, and `-c mcp_servers={}` starts no MCP server. The CLI's own connections: not restricted by this tool. |
+| `grok` | `read_file`, `grep` and `list_dir`, which are not confined to `--repo-dir`: any file your user can read. It also reads the brief from its temporary directory. | The model provider configured under `~/.grok`. `--disable-web-search`, `--deny WebFetch` and `--deny MCPTool` leave the model no tool that makes a request; its MCP servers stay connected. The CLI's own connections: not restricted by this tool. |
+| `antigravity` | Its workspace, which is `--repo-dir` or an enclosing git work tree, while `allowNonWorkspaceAccess` stays `false` in `~/.gemini/antigravity-cli/settings.json`; with it `true`, not restricted by this tool. | The model provider behind the sign-in cached under `~/.gemini/antigravity-cli`. Headless plan mode denies web fetches and MCP calls unless your `permissions.allow` pre-approves them; under `proceed-in-sandbox` its commands run in the terminal sandbox, which reaches no network. Its MCP servers stay connected. The CLI's own connections: not restricted by this tool. |
 
 ## Backends
 
