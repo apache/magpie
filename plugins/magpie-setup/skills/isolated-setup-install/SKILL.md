@@ -60,7 +60,7 @@ An installed executable or configuration directory alone does not select a runti
 For the routing below, treat that selection as the active harness.
 
 Determine the active harness from the session metadata and executable.
-When it is Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI or Grok, follow that harness's paragraph in [`runtime-routing.md`](runtime-routing.md).
+When it is Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI or Grok, follow its paragraph in [`runtime-routing.md`](runtime-routing.md).
 
 When the harness is Claude Code, continue below. If the harness cannot be
 determined from the session or executable, stop and report that; never guess and never prompt.
