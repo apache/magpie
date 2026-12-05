@@ -424,12 +424,47 @@ def test_repo_dir_that_is_neither_a_work_tree_nor_temporary_is_refused(tmp_path,
     assert "neither a git work tree nor a directory under the temporary directory" in capsys.readouterr().err
 
 
-def test_repo_dir_in_a_work_tree_rooted_at_home_is_refused(git_repo, tmp_path, capsys, monkeypatch):
-    _outside_temp(monkeypatch)
+@pytest.mark.parametrize("outside_temp", [False, True])
+def test_repo_dir_in_a_work_tree_rooted_at_home_is_refused(
+    git_repo, tmp_path, capsys, monkeypatch, outside_temp
+):
+    if outside_temp:
+        _outside_temp(monkeypatch)
     sub = git_repo / "sub"
     sub.mkdir()
     assert _run_on(sub, tmp_path, home=git_repo) == 2
     assert f"is in the git work tree {git_repo.resolve()}" in capsys.readouterr().err
+
+
+def test_temp_dir_inside_a_work_tree_rooted_at_home_is_refused(tmp_path, capsys, monkeypatch):
+    """A temporary directory under a home that is itself a work tree (TMPDIR=$HOME/tmp)."""
+    import subprocess
+
+    from adversarial_review import cli
+
+    home = tmp_path / "home"
+    export = home / "tmp" / "export"
+    export.mkdir(parents=True)
+    (export / "app.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(home)], check=True)
+    monkeypatch.setattr(cli, "_temp_roots", lambda: [(home / "tmp").resolve()])
+    assert _run_on(export, tmp_path, home=home) == 2
+    assert f"is in the git work tree {home.resolve()}" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="no password database")
+def test_account_home_is_refused_when_home_points_elsewhere(tmp_path, capsys, monkeypatch):
+    import pwd
+    import types
+
+    account = tmp_path / "account"
+    (account / "notes").mkdir(parents=True)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.setenv("HOME", str(elsewhere))
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: types.SimpleNamespace(pw_dir=str(account)))
+    assert _run_on(account, tmp_path, home=elsewhere) == 2
+    assert "home directory or a directory above it" in capsys.readouterr().err
 
 
 def test_missing_repo_dir_is_refused(tmp_path, capsys):

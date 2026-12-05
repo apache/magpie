@@ -116,9 +116,16 @@ def _input_roots(repo_dir: Path) -> list[Path]:
 
 
 def _home_dirs(env: Mapping[str, str]) -> list[Path]:
+    """HOME as given, HOME of this process, and the account's home from the
+    password database, which does not move when HOME is set elsewhere."""
     homes = [Path(env["HOME"]).resolve()] if env.get("HOME") else []
     with contextlib.suppress(RuntimeError, KeyError):
         homes.append(Path.home().resolve())
+    if sys.platform != "win32":
+        import pwd
+
+        with contextlib.suppress(KeyError):
+            homes.append(Path(pwd.getpwuid(os.getuid()).pw_dir).resolve())
     return homes
 
 
@@ -139,11 +146,13 @@ def _check_repo_dir(repo_dir: Path, env: Mapping[str, str]) -> None:
             "can read every file under --repo-dir; pass the git checkout that holds the change, "
             "or a temporary export of it"
         )
-    if any(repo_dir != root and repo_dir.is_relative_to(root) for root in _temp_roots()):
-        return
+    temporary = any(repo_dir != root and repo_dir.is_relative_to(root) for root in _temp_roots())
     try:
         top = work_tree_root(repo_dir, env)
     except InputError as exc:
+        if temporary:
+            # An export under the temporary directory has no work tree around it.
+            return
         raise InputError(
             f"--repo-dir {repo_dir} is neither a git work tree nor a directory under the temporary "
             f"directory ({exc}); pass the git checkout that holds the change, or export it "
