@@ -475,7 +475,11 @@ The adapter prints one JSON decision on stdout and exits `0`:
 - a guard hit → `permissionDecision: "deny"` with the reason;
 - one simple read-only command (`gh pr view`, `gh issue list`, `gh search`,
   `git status/diff/log`, GET-only `gh api`, `vetted-op-read`) →
-  `"allow"`, so reads never prompt;
+  `"allow"`, so reads never prompt.
+  `vetted-op-read` matches only in its two exact launch forms,
+  `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <name> <operation> …`
+  and `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <name> <operation> …`,
+  optionally with `--save <file>` or `--dry-run` before the operation and no option after it;
 - anything else, including any compound command or write → no output, and
   Copilot's normal permission flow decides.
 

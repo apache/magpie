@@ -4075,6 +4075,44 @@ _COPILOT_GIT_READ = {
     "merge-base", "cat-file", "rev-list", "shortlog", "ls-remote",
 }  # fmt: skip
 _COPILOT_GIT_FLAG_DENY = {"--output", "--ext-diff", "--textconv", "--exec-path"}
+# The two launch shapes of the read-only dispatcher the allowlist accepts, word
+# for word, before ``--caller <name>``.
+_COPILOT_VETTED_READ_PREFIXES = (
+    ["uvx", "--from", "~/.claude/magpie/vetted-ops", "vetted-op-read"],
+    ["uv", "run", "--project", "~/.claude/magpie/vetted-ops", "vetted-op-read"],
+)
+_COPILOT_VETTED_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+_COPILOT_VETTED_SAVE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _copilot_vetted_read(argv: list[str]) -> bool:
+    """True when *argv* is exactly ``<prefix> --caller <name> [--save <file>]
+    [--dry-run] <operation> [<param>…]`` for one of
+    :data:`_COPILOT_VETTED_READ_PREFIXES`, with no option after the operation.
+    Any other option of the dispatcher (``--config``, ``--policy-from``), a
+    ``--caller=`` spelling or a word added to the prefix is not matched."""
+    for prefix in _COPILOT_VETTED_READ_PREFIXES:
+        if argv[: len(prefix)] != prefix:
+            continue
+        rest = argv[len(prefix) :]
+        if rest[:1] != ["--caller"] or len(rest) < 3 or not _COPILOT_VETTED_NAME.fullmatch(rest[1]):
+            return False
+        rest = rest[2:]
+        seen: set[str] = set()
+        while rest and rest[0].startswith("-") and rest[0] not in seen:
+            seen.add(rest[0])
+            if rest[0] == "--dry-run":
+                rest = rest[1:]
+            elif rest[0] == "--save" and len(rest) > 1 and _COPILOT_VETTED_SAVE.fullmatch(rest[1]):
+                rest = rest[2:]
+            else:
+                return False
+        return (
+            bool(rest)
+            and bool(_COPILOT_VETTED_NAME.fullmatch(rest[0]))
+            and not any(a.startswith("-") for a in rest[1:])
+        )
+    return False
 
 
 def copilot_read_only(command: str) -> bool:
@@ -4105,7 +4143,7 @@ def copilot_read_only(command: str) -> bool:
         if any(a.split("=")[0] in _COPILOT_GIT_FLAG_DENY for a in argv):
             return False
         return argv[1] in _COPILOT_GIT_READ
-    return "vetted-op-read" in argv[:6] and argv[0] in {"uv", "uvx"}
+    return _copilot_vetted_read(argv)
 
 
 def _copilot_command(event: dict[str, object]) -> tuple[str, str | None] | None:
