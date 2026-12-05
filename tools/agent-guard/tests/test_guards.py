@@ -1407,6 +1407,25 @@ def test_vetted_ops_spelling_denies(command):
     assert "~/.claude/magpie/" in reason
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        # the bare spelling only inside a later quoted argument
+        'uv run --project "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view '
+        '"x --project ~/.claude/magpie/vetted-ops "',
+        "uv run --project '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view "
+        "'x --project ~/.claude/magpie/vetted-ops '",
+        'uvx --from "~/.claude/magpie/vetted-ops" vetted-op-read --caller x pr-view '
+        '"y --from ~/.claude/magpie/vetted-ops"',
+        "uv run --project \\~/.claude/magpie/vetted-ops vetted-op-read --caller x pr-view "
+        '"--project ~/.claude/magpie/vetted-ops"',
+    ],
+)
+def test_vetted_ops_spelling_reads_only_the_launch_words(command):
+    reason = agent_guard.dispatch(command)
+    assert reason and "agent-guard[vetted-ops-spelling]" in reason
+
+
 def test_vetted_ops_spelling_names_the_fix():
     reason = agent_guard.dispatch("uv run --project /Users/alice/.claude/magpie/vetted-ops vetted-op-read x")
     assert "`uv run --project ~/.claude/magpie/vetted-ops vetted-op-read …`" in reason

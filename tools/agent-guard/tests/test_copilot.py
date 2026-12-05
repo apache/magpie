@@ -21,6 +21,7 @@ import io
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -116,6 +117,19 @@ _VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
         f"{_VETTED_READ} --caller pr-triage pr-view 12 *",
         f"{_VETTED_READ} --caller pr-triage pr-view 12 [-]-config=policy.toml",
         f"{_VETTED_READ} --caller pr-triage --save x?.json pr-view 12",
+        # a quoted or escaped launch path, which the shell does not expand,
+        # also with the bare spelling inside a later argument
+        'uv run --project "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view '
+        '"x --project ~/.claude/magpie/vetted-ops "',
+        "uv run --project '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view "
+        "'x --project ~/.claude/magpie/vetted-ops '",
+        "uv run --project \\~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        'uvx --from "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view 12',
+        "uvx --from '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view 12",
+        'uvx --from ~"/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view 12',
+        '"uvx" --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12',
+        # a --save name longer than the dispatcher accepts
+        f"{_VETTED_READ} --caller pr-triage --save {'a' * 101} pr-view 12",
         # a different launch path or program
         "uvx --from tools/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
         "uvx --from /home/me/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
@@ -128,6 +142,19 @@ _VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
 )
 def test_vetted_read_matches_only_the_exact_launch_forms(command: str) -> None:
     assert not agent_guard.copilot_read_only(command)
+
+
+def test_vetted_read_accepts_a_quoted_parameter_and_the_longest_save_name() -> None:
+    assert agent_guard.copilot_read_only(f'{_VETTED_READ} --caller pr-triage pr-search "is:open label:x"')
+    assert agent_guard.copilot_read_only(f"{_VETTED_READ} --caller pr-triage --save {'a' * 100} pr-view 12")
+
+
+def test_vetted_read_save_name_matches_the_dispatcher() -> None:
+    ops = Path(__file__).resolve().parents[2] / "vetted-ops" / "src" / "vetted_ops" / "ops.py"
+    if not ops.is_file():
+        pytest.skip("vetted-ops is not beside agent-guard in this tree")
+    (line,) = [x for x in ops.read_text(encoding="utf-8").splitlines() if x.startswith("_SAVE_NAME = ")]
+    assert line == f'_SAVE_NAME = re.compile(r"{agent_guard._COPILOT_VETTED_SAVE.pattern}")'
 
 
 @pytest.mark.parametrize(

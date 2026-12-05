@@ -2526,17 +2526,51 @@ def guard_chained_exclusion(segments: list[Segment]) -> str | None:
     return None
 
 
+def _unquoted_word_starts(command: str) -> list[int]:
+    """Offsets in ``command`` where a shell word starts outside any quote or escape."""
+    starts: list[int] = []
+    quote = ""
+    escaped = False
+    boundary = True  # the previous character ends a word
+    for i, ch in enumerate(command):
+        if escaped:
+            escaped, boundary = False, False
+            continue
+        if quote:
+            if ch == quote:
+                quote = ""
+            elif ch == "\\" and quote == '"':
+                escaped = True
+            continue
+        if ch.isspace() or ch in ";&|()":
+            boundary = True
+            continue
+        if boundary:
+            starts.append(i)
+        boundary = False
+        if ch == "\\":
+            escaped = True
+        elif ch in "'\"":
+            quote = ch
+    return starts
+
+
 def _bare_base(command: str, option: str, base: str) -> bool:
-    """True when ``command`` carries ``<option> <base>`` exactly as written, unquoted.
+    """True when the first ``option`` word of ``command`` is followed by ``base``
+    exactly as written, unquoted.
 
     Tokenising drops quotes, but a quote or backslash anywhere in a `~` prefix
     (`"~/…"`, `~"/…"`, `\\~/…`) stops the shell from expanding it, so the raw
-    line must show the bare spelling.
+    line must show the bare spelling. Only whole words outside quotes count:
+    the same text inside a quoted argument is not the option.
     """
     # Space-separated only: `--project=~/…` is not an assignment, so the shell
     # leaves that `~` alone too (and the exclusion is written with a space).
-    pattern = rf"{re.escape(option)}\s+{re.escape(base)}/?(?=[\s;&|)]|$)"
-    return re.search(pattern, command) is not None
+    pattern = re.compile(rf"{re.escape(option)}\s+{re.escape(base)}/?(?=[\s;&|)]|$)")
+    for start in _unquoted_word_starts(command):
+        if re.match(rf"{re.escape(option)}(?=\s)", command[start:]):
+            return pattern.match(command, start) is not None
+    return False
 
 
 def guard_vetted_ops_spelling(seg: Segment, cwd: str | None = None, harness: str | None = None) -> str | None:
@@ -4082,19 +4116,30 @@ _COPILOT_VETTED_READ_PREFIXES = (
     ["uvx", "--from", "~/.claude/magpie/vetted-ops", "vetted-op-read"],
     ["uv", "run", "--project", "~/.claude/magpie/vetted-ops", "vetted-op-read"],
 )
+# The launch words as the command line spells them: unquoted, so the shell
+# expands the `~` the way the sandbox exclusion names it.
+_COPILOT_VETTED_READ_RAW = tuple(
+    re.compile(r"\s*" + r"\s+".join(re.escape(word) for word in prefix) + r"\s")
+    for prefix in _COPILOT_VETTED_READ_PREFIXES
+)
 _COPILOT_VETTED_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
-_COPILOT_VETTED_SAVE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# The dispatcher's own ``--save`` name rule (vetted_ops.ops._SAVE_NAME).
+_COPILOT_VETTED_SAVE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 
 
-def _copilot_vetted_read(argv: list[str]) -> bool:
+def _copilot_vetted_read(command: str, argv: list[str]) -> bool:
     """True when *argv* is exactly ``<prefix> --caller <name> [--save <file>]
     [--dry-run] <operation> [<param>…]`` for one of
-    :data:`_COPILOT_VETTED_READ_PREFIXES`, with no option after the operation.
+    :data:`_COPILOT_VETTED_READ_PREFIXES`, with no option after the operation,
+    and *command* spells the prefix with unquoted words.
     Any other option of the dispatcher (``--config``, ``--policy-from``), a
-    ``--caller=`` spelling or a word added to the prefix is not matched."""
-    for prefix in _COPILOT_VETTED_READ_PREFIXES:
+    ``--caller=`` spelling, a quoted prefix word or a word added to the prefix
+    is not matched."""
+    for prefix, raw in zip(_COPILOT_VETTED_READ_PREFIXES, _COPILOT_VETTED_READ_RAW, strict=True):
         if argv[: len(prefix)] != prefix:
             continue
+        if not raw.match(command):
+            return False
         rest = argv[len(prefix) :]
         if rest[:1] != ["--caller"] or len(rest) < 3 or not _COPILOT_VETTED_NAME.fullmatch(rest[1]):
             return False
@@ -4144,7 +4189,7 @@ def copilot_read_only(command: str) -> bool:
         if any(a.split("=")[0] in _COPILOT_GIT_FLAG_DENY for a in argv):
             return False
         return argv[1] in _COPILOT_GIT_READ
-    return _copilot_vetted_read(argv)
+    return _copilot_vetted_read(command, argv)
 
 
 def _copilot_command(event: dict[str, object]) -> tuple[str, str | None] | None:
