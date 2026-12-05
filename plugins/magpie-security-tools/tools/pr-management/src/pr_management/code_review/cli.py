@@ -182,38 +182,44 @@ def _viewer_teams(
     return teams, needs
 
 
+# One cr-commit-files read per commit: an uncapped 30-day window on a busy
+# committer runs to hundreds of reads, past the session's ~100-call budget.
+MAX_TOUCHING_MINE_COMMITS = 30
+
+
 def _active_set(
     saved: Path, prs: list[data.PR], viewer: str, sel: selectors.Selector, base: str, now: dt.datetime
-) -> tuple[set[str], list[dict[str, Any]]]:
+) -> tuple[set[str], list[dict[str, Any]], int]:
+    """The viewer's active files, the reads still needed, and how many commits the cap left out."""
     active = {f for pr in prs if pr.author.lower() == viewer.lower() for f in pr.files}
     if "touching-mine" not in sel.signals:
-        return active, []
+        return active, [], 0
     commits = data.load_json(_file(saved, "viewer-commits.json"))
     since = (now - dt.timedelta(days=sel.since_days)).date().isoformat()
     if commits is None:
-        return active, [
-            _need(
-                "cr-viewer-commits",
-                [viewer, since, base],
-                "viewer-commits.json",
-                "touching-mine: the viewer's commits on the base branch",
-            )
-        ]
-    needs = []
-    pages = commits if isinstance(commits, list) and commits and isinstance(commits[0], list) else [commits]
-    for page in pages:
-        for commit in page or []:
-            sha = str((commit or {}).get("sha") or "")
-            if not sha:
-                continue
-            files = data.load_json(_file(saved, f"commit-files-{sha[:12]}.json"))
-            if files is None:
-                needs.append(
-                    _need("cr-commit-files", [sha], f"commit-files-{sha[:12]}.json", "touching-mine")
+        return (
+            active,
+            [
+                _need(
+                    "cr-viewer-commits",
+                    [viewer, since, base],
+                    "viewer-commits.json",
+                    "touching-mine: the viewer's commits on the base branch",
                 )
-            else:
-                active.update(files.get("files") or [])
-    return active, needs
+            ],
+            0,
+        )
+    pages = commits if isinstance(commits, list) and commits and isinstance(commits[0], list) else [commits]
+    # The commits API lists newest first, so the cap keeps the most recent ones.
+    shas = [sha for page in pages for c in page or [] if (sha := str((c or {}).get("sha") or ""))]
+    needs = []
+    for sha in shas[:MAX_TOUCHING_MINE_COMMITS]:
+        files = data.load_json(_file(saved, f"commit-files-{sha[:12]}.json"))
+        if files is None:
+            needs.append(_need("cr-commit-files", [sha], f"commit-files-{sha[:12]}.json", "touching-mine"))
+        else:
+            active.update(files.get("files") or [])
+    return active, needs, max(0, len(shas) - MAX_TOUCHING_MINE_COMMITS)
 
 
 def _queue(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
@@ -232,7 +238,7 @@ def _queue(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
     org = (cfg.upstream_repo or "").split("/")[0] or None
     teams, team_needs = _viewer_teams(saved, rules, args.viewer, org)
     needs += team_needs
-    active, active_needs = _active_set(saved, prs, args.viewer, sel, cfg.default_branch, now)
+    active, active_needs, left_out = _active_set(saved, prs, args.viewer, sel, cfg.default_branch, now)
     needs += active_needs
     entries = selectors.queue(prs, sel, cfg, args.viewer, active, rules, teams, now)
     rows = []
@@ -260,6 +266,12 @@ def _queue(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
     if "touching-mine" in sel.signals and not active and not active_needs:
         announcements.append(
             "The touching-mine active set is empty: that signal contributes nothing this session."
+        )
+    if left_out:
+        announcements.append(
+            f"touching-mine reads the files of your {MAX_TOUCHING_MINE_COMMITS} most recent commits "
+            f"in the last {sel.since_days} days and leaves out {left_out} older ones; "
+            "a shorter since: window covers it fully."
         )
     return {
         "selector": sel.as_dict(),
