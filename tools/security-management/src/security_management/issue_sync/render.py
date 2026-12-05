@@ -171,6 +171,97 @@ def check(data: Mapping[str, Any]) -> dict[str, Any]:
     return {"ok": True, "clean": not violations, "violations": violations}
 
 
+DISPOSITIONS = {
+    "valid": "VALID",
+    "defense-in-depth": "DEFENSE-IN-DEPTH",
+    "invalid": "INVALID",
+    "info-only": "INFO-ONLY",
+    "duplicate": "duplicate",
+}
+# Only a VALID decision is followed by a published announcement.
+ANNOUNCED_LATER = frozenset({"VALID"})
+
+
+def _disposition(value: object) -> str | None:
+    return DISPOSITIONS.get(re.sub(r"[\s_]+", "-", one_line(value).lower()))
+
+
+def _silenced(user: object) -> bool:
+    """`suggest_model_update: false` in the `security_issue_sync` block of the resolved `user.md`."""
+    if not isinstance(user, Mapping):
+        return False
+    value = user.get("suggest_model_update")
+    nested = user.get("security_issue_sync")
+    if value is None and isinstance(nested, Mapping):
+        value = nested.get("suggest_model_update")
+    return value is False or one_line(value).lower() in {"false", "no", "off"}
+
+
+def model_update_offer(data: Mapping[str, Any]) -> dict[str, Any]:
+    """The closing offer of `security-model-update` when the run recorded a disposition.
+
+    `decisions` lists what the run applied or recorded, `{issue, disposition,
+    announced, issue_url}`; a disposition outside VALID, DEFENSE-IN-DEPTH,
+    INVALID, INFO-ONLY and duplicate is ignored. The offer is withheld when the
+    user declined it earlier in the session (`declined`) or turned it off
+    (`user`: the `security_issue_sync` block of the resolved `user.md`,
+    `suggest_model_update: false`). A VALID decision whose tracker is not
+    `announced` is listed as waiting for the published announcement.
+    """
+    tracker = str(data["tracker"])
+    platform = str(data.get("platform") or "github")
+    recorded: list[tuple[str, str, Mapping[str, Any]]] = []
+    for item in data.get("decisions") or []:
+        if not isinstance(item, Mapping) or item.get("issue") in (None, ""):
+            continue
+        disposition = _disposition(item.get("disposition"))
+        if disposition:
+            link = refs.tracker_link(tracker, item["issue"], item.get("issue_url"), platform)
+            recorded.append((disposition, link, item))
+    result: dict[str, Any] = {
+        "offer": False,
+        "reason": None,
+        "decisions": len(recorded),
+        "waiting": [],
+        "lines": [],
+    }
+    if not recorded:
+        result["reason"] = "no decision recorded"
+        return result
+    if data.get("declined") is True:
+        result["reason"] = "declined this session"
+        return result
+    if _silenced(data.get("user")):
+        result["reason"] = "turned off in user.md"
+        return result
+    groups: dict[str, list[str]] = {}
+    for disposition, link, _ in recorded:
+        groups.setdefault(disposition, []).append(link)
+    listed = "; ".join(f"{name}: {', '.join(links)}" for name, links in groups.items())
+    waiting = [
+        link for disposition, link, item in recorded
+        if disposition in ANNOUNCED_LATER and item.get("announced") is not True
+    ]  # fmt: skip
+    lines = [
+        f"- Decisions recorded: {listed}.",
+        "- Offer: run `security-model-update` over the decisions made since the model's last revision date,"
+        " to propose model entries from them. Nothing runs unless you ask;"
+        " `no` skips it for this session, and `security_issue_sync.suggest_model_update: false`"
+        " in your `user.md` turns the offer off.",
+        "- Decisions on trackers not yet announced wait for the published announcement"
+        " before they enter the public model" + (f": {', '.join(waiting)}." if waiting else "."),
+    ]
+    result.update({"offer": True, "waiting": waiting, "lines": lines})
+    return result
+
+
+def offer(data: Mapping[str, Any]) -> dict[str, Any]:
+    """`model-update-offer`: the offer alone, for the bulk-mode recap."""
+    result = model_update_offer(data)
+    text = "\n".join(result["lines"])
+    return {"ok": True, **result, "text": text + "\n" if text else "", "bare_refs": refs.bare_refs(text)}
+
+
 def recap(data: Mapping[str, Any]) -> dict[str, Any]:
     tracker = str(data["tracker"])
     issue = data["issue"]
@@ -217,5 +308,12 @@ def recap(data: Mapping[str, Any]) -> dict[str, Any]:
             f"- Draft {code(draft.get('id') or 'pending')} waiting in Gmail{where}: review and send it."
         )
     lines += ["", f"**Next:** {one_line(data.get('next_step'))}"]
+    model = model_update_offer(data)
+    if model["offer"]:
+        lines += ["", "**Model update:**", *model["lines"]]
     text = refs.linkify("\n".join(lines), tracker) + "\n"
-    return {"text": text, "bare_refs": refs.bare_refs(text)}
+    return {
+        "text": text,
+        "bare_refs": refs.bare_refs(text),
+        "model_update_offer": {k: model[k] for k in ("offer", "reason", "decisions", "waiting")},
+    }

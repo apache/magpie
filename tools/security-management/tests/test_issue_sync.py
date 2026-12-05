@@ -456,6 +456,70 @@ def test_case_2_no_cve_yet(capsys, tmp_path):
     assert out["bare_refs"] == []
 
 
+def test_recap_offers_model_update_after_recorded_decisions(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "render-recap",
+        {"tracker": TRACKER, "issue": 301, "applied": ["label `invalid` added"], "next_step": "nothing left.",
+         "decisions": [{"issue": 301, "disposition": "invalid"},
+                       {"issue": 302, "disposition": "VALID", "announced": False},
+                       {"issue": 303, "disposition": "valid", "announced": True}]},
+    )  # fmt: skip
+    text = out["text"]
+    assert "**Model update:**" in text
+    assert "`security-model-update`" in text
+    assert "since the model's last revision date" in text
+    assert "Nothing runs unless you ask" in text
+    assert "suggest_model_update: false" in text
+    assert f"INVALID: [{TRACKER}#301](https://github.com/{TRACKER}/issues/301)" in text
+    assert f"published announcement before they enter the public model: [{TRACKER}#302]" in text
+    assert out["model_update_offer"] == {
+        "offer": True, "reason": None, "decisions": 3, "waiting": [f"[{TRACKER}#302](https://github.com/{TRACKER}/issues/302)"],
+    }  # fmt: skip
+    assert out["bare_refs"] == []
+
+
+@pytest.mark.parametrize(
+    ("case", "extra", "reason"),
+    [
+        (
+            "no decision",
+            {"decisions": [{"issue": 301, "disposition": "needs triage"}]},
+            "no decision recorded",
+        ),
+        ("declined", {"declined": True}, "declined this session"),
+        ("user.md block", {"user": {"suggest_model_update": False}}, "turned off in user.md"),
+        (
+            "whole user.md",
+            {"user": {"security_issue_sync": {"suggest_model_update": False}}},
+            "turned off in user.md",
+        ),
+    ],
+)
+def test_recap_withholds_model_update_offer(capsys, tmp_path, case, extra, reason):
+    data = {"tracker": TRACKER, "issue": 301, "next_step": "nothing left.",
+            "decisions": [{"issue": 301, "disposition": "duplicate"}], **extra}  # fmt: skip
+    out = ok(capsys, tmp_path, "render-recap", data)
+    assert "Model update" not in out["text"]
+    assert out["model_update_offer"]["offer"] is False
+    assert out["model_update_offer"]["reason"] == reason
+
+
+def test_model_update_offer_for_bulk_recap(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "model-update-offer",
+        {"tracker": TRACKER,
+         "decisions": [{"issue": 410, "disposition": "DEFENSE_IN_DEPTH"}, {"issue": 411, "disposition": "info only"},
+                       {"issue": 412, "disposition": "VALID"}]},
+    )  # fmt: skip
+    assert out["offer"] is True
+    assert "DEFENSE-IN-DEPTH: [" in out["text"]
+    assert "INFO-ONLY: [" in out["text"]
+    assert out["waiting"] == [f"[{TRACKER}#412](https://github.com/{TRACKER}/issues/412)"]
+    assert out["bare_refs"] == []
+    quiet = ok(capsys, tmp_path, "model-update-offer", {"tracker": TRACKER, "decisions": []})
+    assert (quiet["offer"], quiet["text"]) == (False, "")
+
+
 # --- Guardrails --------------------------------------------------------------
 
 
