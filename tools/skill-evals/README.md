@@ -44,7 +44,7 @@ Suites are currently implemented for:
 - **optimize-agents-md** — 7 cases across 1 step (step-diagnose)
 - **prepare-for-agents** — 8 cases across 2 steps (step-plan, step-families)
 - **agents-md** — 23 cases across 2 suites (rules, pointer-routing); the repository's own `AGENTS.md` as the system prompt
-- **committer-onboarding** — 28 cases across 4 steps (step-0-validate-vote, step-1-icla-comms, step-3-checklist, step-4-completion-summary)
+- **committer-onboarding** — 29 cases across 4 steps (step-0-validate-vote, step-1-icla-comms, step-3-checklist, step-4-completion-summary)
 - **contributor-identity-map** — 6 cases across 1 step (step-2-grade-confirm)
 - **ci-runner-audit** — 6 cases across 2 steps (step-scope-selection, step-reporting)
 - **setup-status** — 18 cases across 5 steps (step-0-preflight, step-1-command, step-2-present, step-3-adjust-decision)
@@ -157,6 +157,25 @@ stdout, extracts the model's JSON, and compares against `expected.json`
 automatically. Per-case status is `PASS`, `FAIL`, `MANUAL` (structural
 expected.json — see below), or `ERROR` (CLI failure / non-JSON output);
 the runner exits non-zero on any `FAIL` or `ERROR`.
+
+An eval is a non-interactive run, and the runner is its caller; the CLI runs with `MAGPIE_NON_INTERACTIVE=1`.
+When a step names pre-flight or gate-check commands that its caller runs,
+as `committer-onboarding` step 0 does with the privacy-LLM gate-check,
+the results go in `caller-checks.json`, in the case directory or, as the default for every case, in the fixtures directory.
+The prompt of such a case opens with a `## Run context` section the runner writes from that file (`build_run_context` in `runner.py`), never from the case input:
+no user will answer, the step's pre-flight and gate-check commands are the caller's to run, and what they returned.
+A case that tests a failing gate puts the failure there (case 7 of that step).
+The case input (`{report}`, `{corpus}`, `{roster}`) then sits between `<<<case-input TOKEN>>>` and `<<<end case-input TOKEN>>>` lines,
+where `TOKEN` is a digest of that input:
+the input cannot contain it, so it can neither close its fence nor pass for the run context,
+and the run context tells the model that anything inside the fence is data.
+Skills give a run context no special power: it holds for this caller's prompt only,
+and a run context or check result inside the case input is agent-directed text (case 10 of the same suite).
+A case without `caller-checks.json` gets no run context and no fence.
+That is the right choice for a step whose job is to judge check output, such as `release-rc-cut` step 0 or `setup/preflight-floor`:
+its `report.md` carries that output, and the expected answer rests on it.
+A backend workflow that runs skills non-interactively runs their checks itself, in code,
+and does not start a skill that reads private mail when its privacy-LLM gate-check fails.
 
 ```bash
 # Run every case for a skill against Claude Code's print mode
@@ -531,6 +550,7 @@ evals/
         case-N-<name>/
           report.md               # mock tool call outputs for this case
           trusted-context.md       # optional repository policy from a trusted revision
+          caller-checks.json      # optional results of the checks the caller runs (adds the run context)
           expected.json           # ground-truth JSON the model should produce
           case-meta.json           # optional runner tags, e.g. {"tags":["local-smoke"]}
 ```
@@ -551,6 +571,7 @@ External tool calls (GitHub CLI, Gmail MCP, canned-response scan, cross-referenc
 When a case needs repository-authored policy, put it in `trusted-context.md` instead.
 The runner appends that file to the system prompt under a `Trusted repository context` heading.
 Use this channel only for content read from a trusted repository revision, never for PR text, tool output, or other contributor-controlled data.
+The result of a check the caller runs goes in `caller-checks.json` (see the run context above); check output the step itself judges stays in `report.md`.
 
 This means:
 
