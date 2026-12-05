@@ -26,8 +26,8 @@ access the eventual post returns `HTTP 403: Resource not accessible
 by integration` and nothing else. Read the login and the permission:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review viewer
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review --save permission.txt upstream-permission <viewer>
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review [--policy-from <checkout>] viewer
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review [--policy-from <checkout>] --save permission.txt upstream-permission <viewer>
 ```
 
 `admin` or `write` is sufficient (the field carries the legacy values
@@ -116,7 +116,7 @@ command but never fires it.
 Save the open-PR sweep and build the queue:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review --save cr-open.json gql-cr-open
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review [--policy-from <checkout>] --save cr-open.json gql-cr-open
 uv run --project <framework>/tools/pr-management pr-management code-review queue --saved-dir <workspace>/saved --viewer <viewer> <selector…>
 ```
 

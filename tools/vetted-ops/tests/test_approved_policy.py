@@ -48,7 +48,7 @@ upstream = "acme/product"
 labels = ["needs triage"]
 
 [callers]
-"security-issue-sync" = ["issue-view", "issue-add-label", "issue-comment"]
+"security-issue-sync" = ["issue-view", "issue-add-label", "issue-comment", "body-field-get"]
 """
 
 
@@ -80,6 +80,8 @@ def _nothing_runs(monkeypatch: pytest.MonkeyPatch) -> None:
         (cli.main, ["issue-add-label", "7", "needs triage"]),
         (cli.main_tracker, ["body-field-get", "7", "Severity"]),
         (cli.main_read, ["issue-view", "7"]),
+        # A procedure dry run still runs its reads.
+        (cli.main_read, ["--dry-run", "body-field-get", "7", "Severity"]),
     ],
 )
 def test_an_unapproved_policy_is_refused_on_every_entry_point(
@@ -687,7 +689,9 @@ def test_approve_shows_the_diff_and_declines_on_no(
     terminal("n")
     assert approve.main([]) == approve.EXIT_DECLINED
     out = capsys.readouterr().out
-    assert '-"security-issue-sync" = ["issue-view", "issue-add-label", "issue-close"]' in out
+    assert (
+        '-"security-issue-sync" = ["issue-view", "issue-add-label", "issue-close", "body-field-get"]' in out
+    )
     assert target.read_bytes() == old
 
 

@@ -65,6 +65,7 @@ not; `setup config` drafts it, the user saves it.
 act on must be one the agent cannot write.
 They refuse `--config` whenever an operation runs; a dry run, `policy` and
 `list-ops` publish nothing and keep it.
+A procedure or wiki dry run still runs its reads, so it refuses `--config` and needs the approved policy too.
 They act on the discovered policy only when it is byte-for-byte a `.toml` the
 user placed in `~/.config/apache-magpie/vetted-ops/`, because discovery starts
 from a working directory the agent picks.

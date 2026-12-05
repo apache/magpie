@@ -190,13 +190,14 @@ No per-PR drill-in — this skill is aggregate-only.
 
 ### Step 0 — Pre-flight
 
-Read the viewer login: `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stats viewer`. A failure is a **stop** (no `gh` auth).
+Read the viewer login: `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stats [--policy-from <checkout>] viewer`. A failure is a **stop** (no `gh` auth).
+With `repo:<owner>/<name>` set, every `vetted-op-read` and `vetted-op` call of this skill, in this file and the files it links, takes `--policy-from <checkout>` (that repository's checkout) right after `--caller`.
 
 ### Step 1 — Save the reads
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stats --save stats-open.json gql-pr-stats-open
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stats --save team-members.txt team-members <committers-team-slug>
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stats [--policy-from <checkout>] --save stats-open.json gql-pr-stats-open
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stats [--policy-from <checkout>] --save team-members.txt team-members <committers-team-slug>
 ```
 
 Skip `team-members` when no `committers_team` is configured.

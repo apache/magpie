@@ -466,6 +466,22 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
             )
         params, body = _validate_params(op, list(args.params), config)
         command = build_argv(op, params, config)
+        # A procedure or wiki dry run still runs its reads (which rollup comment
+        # to patch, whether a field changes, what the store holds), so it runs
+        # a command like the operation itself and needs the same policy: the
+        # discovered, approved one. A translated tracker call only prints.
+        if (
+            args.dry_run
+            and not approved_only
+            and op.backend in ("procedure", "wiki")
+            and not isinstance(command, tracker_backends.BackendCall)
+        ):
+            if args.config is not None:
+                raise ConfigError(
+                    f"--config is not accepted for a dry run of {op.name!r}, which still runs its reads; "
+                    "it acts only on the discovered, approved policy"
+                )
+            load(approved_only=True)
         # A write's output is its confirmation and stays on screen; a procedure
         # already keeps its bodies out of the caller's context.
         if args.save is not None and (op.writes or op.backend in ("procedure", "wiki")):

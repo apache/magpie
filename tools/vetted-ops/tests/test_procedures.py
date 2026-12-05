@@ -18,6 +18,7 @@
 """The ``procedure`` backend: rollup and body-field writes on the tracker."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -729,16 +730,33 @@ def test_cli_append_runs_through_the_write_dispatcher(
 
 
 def test_cli_dry_run_makes_no_writes(
-    policy_path: Path, policy: config.Config, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, policy: config.Config, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     fake = FakeGh(body=ISSUE_BODY)
     monkeypatch.setattr(procedures, "subprocess_exec", fake)
     value = policy.workspace / "value.md"
     value.write_text("Low\n")
-    argv = ["--caller", "security-issue-sync", "--config", str(policy_path), "--dry-run"]
-    rc = cli.main([*argv, "body-field-set", "7", "Severity", str(value)])
+    argv = ["--caller", "security-issue-sync", "--dry-run"]
+    rc = discovered(cli.main, [*argv, "body-field-set", "7", "Severity", str(value)], policy_path)
     assert rc == cli.EXIT_OK
     assert fake.writes == []
+
+
+@pytest.mark.parametrize("entry", [cli.main, cli.main_read, cli.main_tracker])
+def test_a_procedure_dry_run_refuses_an_explicit_config_before_any_read(
+    policy_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    entry: Callable[[list[str]], int],
+) -> None:
+    # A procedure dry run still runs its reads, so it takes the approved policy only.
+    fake = FakeGh(body=ISSUE_BODY)
+    monkeypatch.setattr(procedures, "subprocess_exec", fake)
+    argv = ["--caller", "security-issue-sync", "--config", str(policy_path), "--dry-run"]
+    rc = entry([*argv, "body-field-get", "7", "Severity"])
+    assert rc == cli.EXIT_POLICY
+    assert fake.calls == []
+    assert "--config is not accepted" in capsys.readouterr().err
 
 
 def test_cli_rejects_a_bad_action_before_any_gh_call(

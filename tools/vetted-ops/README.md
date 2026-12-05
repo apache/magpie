@@ -656,7 +656,9 @@ swapped for a link to a private directory such as `~/.ssh` (yours, mode 0700)
 would otherwise pass the workspace checks and turn its files into bodies. Name
 the workspace by its real path (on macOS, `/private/tmp/…` rather than `/tmp/…`).
 `--dry-run`, `policy` and `list-ops` need neither approval nor discovery, and
-still accept `--config`: they publish nothing. `vetted-op-read approval-status`
+still accept `--config`: they publish nothing.
+The exception is a dry run of a procedure or wiki operation, which still runs its reads:
+it refuses `--config` and needs the approved policy, as the operation itself does. `vetted-op-read approval-status`
 reports whether the discovered policy is approved (see
 [Is the policy approved?](#is-the-policy-approved)).
 

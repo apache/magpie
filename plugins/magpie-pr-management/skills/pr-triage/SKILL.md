@@ -357,17 +357,18 @@ and a maintainer can allow one handle for one note with
 ## Steps
 
 **Step 0 — pre-flight:** run the checks in [`prerequisites.md`](prerequisites.md); an auth / collaborator-access failure stops the run, the label and session-cache checks degrade gracefully.
-Read the viewer login with `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage viewer`.
+Read the viewer login with `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage [--policy-from <checkout>] viewer`.
+With `repo:<owner>/<name>` set, every `vetted-op-read` and `vetted-op` call of this skill, in this file and the files it links, takes `--policy-from <checkout>` (that repository's checkout) right after `--caller`.
 
 **Step 0.7 — backport check:** only when `backport_branches` is configured — the spec is in [`backport-check.md`](backport-check.md). The classifier sets backport-branch PRs aside for it.
 
 **Step 1 — fetch:** save the sweep for the selector, then the once-per-session reads:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save triage-pages.json <sweep operation> [<parameter>]
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save action-required.json runs-action-required
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save main-failures.json gql-main-recent-failures
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save team-members.txt team-members <committers-team-slug>
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage [--policy-from <checkout>] --save triage-pages.json <sweep operation> [<parameter>]
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage [--policy-from <checkout>] --save action-required.json runs-action-required
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage [--policy-from <checkout>] --save main-failures.json gql-main-recent-failures
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage [--policy-from <checkout>] --save team-members.txt team-members <committers-team-slug>
 ```
 
 | Selector | Sweep operation |

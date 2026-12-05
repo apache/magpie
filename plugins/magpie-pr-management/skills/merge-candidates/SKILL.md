@@ -249,12 +249,13 @@ Same contract as [`pr-management-triage`](../pr-triage/SKILL.md#golden-rules).
 ## Steps
 
 **Step 0 — pre-flight:** the checks in [`pr-management-triage/prerequisites.md`](../pr-triage/prerequisites.md) — `gh` authenticated, collaborator access, and the ready label present (if it is missing, **stop**: the label defines the whole candidate set).
+With `repo:<owner>/<name>` set, every `vetted-op-read` and `vetted-op` call of this skill, in this file and the files it links, takes `--policy-from <checkout>` (that repository's checkout) right after `--caller`.
 
 **Step 1 — save the reads:**
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates --save express-ready.json gql-pr-express-ready "ready for maintainer review"
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates --save action-required.json runs-action-required
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates [--policy-from <checkout>] --save express-ready.json gql-pr-express-ready "ready for maintainer review"
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates [--policy-from <checkout>] --save action-required.json runs-action-required
 ```
 
 For `pr:<N>`, save `gql-pr-express-one <N>` as `express-one-<N>.json` instead of the sweep.

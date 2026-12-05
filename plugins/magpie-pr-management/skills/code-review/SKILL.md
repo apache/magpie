@@ -310,13 +310,14 @@ widen it silently.
 Run the checks in [`prerequisites.md`](prerequisites.md): `gh` authentication and the
 viewer's permission (a hard stop), the adversarial-reviewer resolution (announce it once),
 and the selector resolution.
+With `repo:<owner>/<name>` set, every `vetted-op-read` and `vetted-op` call of this skill, in this file and the files it links, takes `--policy-from <checkout>` (that repository's checkout) right after `--caller`.
 
 ---
 
 ## Step 1 — Resolve the selector and fetch the working list
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review --save cr-open.json gql-cr-open
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review [--policy-from <checkout>] --save cr-open.json gql-cr-open
 uv run --project <framework>/tools/pr-management pr-management code-review queue --saved-dir <workspace>/saved --viewer <viewer> <selector…>
 ```
 

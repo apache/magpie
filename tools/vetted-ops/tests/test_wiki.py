@@ -485,6 +485,25 @@ def test_the_tracker_entry_point_admits_the_page_write_only(
     assert "not a tracker procedure" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("entry", [cli.main_read, cli.main])
+def test_a_wiki_dry_run_refuses_an_explicit_config_before_any_git_call(
+    policy_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    entry: Callable[[list[str]], int],
+) -> None:
+    # A wiki dry run still clones and reads the store, so it takes the approved policy only.
+    def no_exec(*_a: object, **_k: object) -> object:
+        raise AssertionError("nothing may run")
+
+    monkeypatch.setattr(wiki, "subprocess_exec", no_exec)
+    monkeypatch.setattr(wiki, "operator_git_table", lambda _upstream: None)
+    argv = ["--config", str(policy_path), "--caller", "security-issue-import-from-scan", "--dry-run"]
+    code = entry([*argv, "wiki-page-list"])
+    assert code == cli.EXIT_POLICY
+    assert "--config is not accepted" in capsys.readouterr().err
+
+
 def test_the_read_entry_point_lists_pages(
     policy_path: Path,
     bare: Path,
