@@ -108,6 +108,13 @@ Every container and pod is labelled with the project slug, and every list / act 
 A create body may carry only the fields the gateway has learned — the ones it reasons about, plus the inert ones a real `docker run` / `podman run` sends — and any other key, at the top level or under `HostConfig`, comes back as `unknown-field`.
 The fields that turn a container into host access on their own (`rootfs`, `overlay_volumes`, `env_host`, `log_configuration`, `secret_env` / `secrets`, `cni_networks`, compat `Links` / `Cgroup` / `ContainerIDFile` / `VolumeDriver`) are refused with a reason of their own, and only when they carry a value: both CLIs send the zero value of every field on every create.
 
+**Every rule reads keys in one canonical form.**
+Both daemons decode JSON keys case-insensitively, the last of two colliding keys winning, and podman matches query parameter names case-insensitively too.
+So before any rule runs, a JSON body or JSON-valued query parameter that repeats a key exactly is refused, and so is an object that spells one key two ways, or spells a field the gateway reads other than canonically.
+The levels the gateway models completely (the create top level and `HostConfig`, `LogConfig`, `NetworkingConfig`, a build's `nsoptions` entries, the exec and update bodies) also refuse keys they do not have; the rest (mount and port-binding entries, label and network maps) are checked for spelling only and passed through.
+A query parameter spelled two ways is refused, and `container`, `filters`, `labels`, `buildargs` and `httpproxy` must arrive spelled exactly so, once.
+What is forwarded is the parsed request re-serialised, never the client's original bytes.
+
 The create-time rules below apply to containers and pods (the same fields under `HostConfig` in compat and at top level in libpod):
 
 | Field | Rule |

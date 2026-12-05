@@ -20,6 +20,8 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
+from .canonical import loads
+
 LABEL_KEY = "org.apache.magpie.project"
 
 
@@ -70,7 +72,7 @@ def merge_filters(raw: str | None, slug: str, *, replace_label: bool = False) ->
     filters: dict[str, object] = {}
     if raw:
         try:
-            parsed = json.loads(raw)
+            parsed = loads(raw)
         except json.JSONDecodeError as exc:
             raise ValueError(f"filters is not valid JSON: {exc}") from exc
         if not isinstance(parsed, dict):

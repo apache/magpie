@@ -50,6 +50,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from .canonical import dumps, loads
 from .decisions import Allow, Request, decide
 from .http import Head, HttpError, error_response, parse_request_line, pipe, pump, read_body, read_head
 from .labels import LABEL_KEY, has_label
@@ -336,7 +337,7 @@ class Relay:
             raw_body = await read_body(reader, head, self.json_limit)
         if buffered and raw_body and _content_type(head) == "application/json":
             try:
-                req.body = json.loads(raw_body)
+                req.body = loads(raw_body)
             except json.JSONDecodeError as exc:
                 raise HttpError(f"invalid JSON body: {exc}") from exc
 
@@ -433,7 +434,8 @@ class Relay:
         # second interim head that nobody is waiting for.
         out_head.remove("Expect")
         if buffered:
-            body = json.dumps(req.body).encode() if req.body is not None else raw_body
+            # The parsed body, re-serialised: never the client's own bytes.
+            body = dumps(req.body).encode() if req.body is not None else raw_body
             out_head.remove("Transfer-Encoding")
             out_head.set("Content-Length", str(len(body)))
             backend_writer.write(out_head.encode() + body)

@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
+from .canonical import KeySet, key_violation, loads, query_violation
 from .labels import LABEL_KEY, merge_filters, with_label
 from .policy import (
     NETWORK_MODE_KEYWORDS,
@@ -258,6 +259,20 @@ _BUILD_NETWORKMODE_KEYWORDS = frozenset(k for k in NETWORK_MODE_KEYWORDS if k !=
 # host-joined namespace, and any namespace joined by path, is refused.
 _NSOPTION_HOST_ALLOWED = frozenset({"user"})
 
+# buildah's `NamespaceOption`, which has exactly these three members.
+_NSOPTION_KEYS = KeySet(frozenset({"Name", "Host", "Path"}), closed=True)
+
+# An exporter entry of a build `output` / `outputs` JSON value. Both case
+# spellings of its two members are accepted (buildkit's struct and the
+# docker CLI's JSON tags differ); any other member is an attribute.
+_BUILD_OUTPUT_ENTRY_KEYS = KeySet(frozenset({"Type", "type", "Attrs", "attrs"}))
+
+# Query parameters some rule reads as one exact-case value. dockerd reads a
+# parameter by its exact name and takes the first value; podman matches the
+# name case-insensitively and takes the last value. Each of these must
+# therefore arrive spelled exactly so, once (see `canonical.query_violation`).
+_SINGLE_VALUE_QUERY_PARAMS = ("buildargs", "container", "filters", "httpproxy", "labels")
+
 # Exporter types that always write to a host path, regardless of what other
 # attributes accompany them -- buildkit's `local` and `tar` exporters. `image`
 # and `registry` (and anything else not in this set) stay inside the daemon
@@ -310,7 +325,7 @@ def _is_empty_value(value: str) -> bool:
 def _nsoptions_deny(raw: str) -> Deny | None:
     """Refuse a libpod build that joins a host (or path-named) namespace."""
     try:
-        parsed = _json.loads(raw)
+        parsed = loads(raw)
     except _json.JSONDecodeError as exc:
         return Deny(f"malformed: build nsoptions is not valid JSON: {exc}")
     if not isinstance(parsed, list):
@@ -318,6 +333,9 @@ def _nsoptions_deny(raw: str) -> Deny | None:
     for entry in parsed:
         if not isinstance(entry, dict):
             return Deny("malformed: build nsoptions entries must be objects")
+        spelling = key_violation(entry, _NSOPTION_KEYS, "nsoptions")
+        if spelling is not None:
+            return spelling
         name = str(entry.get("Name", "")).casefold()
         if entry.get("Host") and name not in _NSOPTION_HOST_ALLOWED:
             return Deny(f"denied-build-parameter: the host {name or 'unnamed'} namespace is refused")
@@ -352,13 +370,16 @@ def _build_output_deny(value: str) -> Deny | None:
     stripped = value.strip()
     if stripped.startswith(("[", "{")):
         try:
-            parsed = _json.loads(stripped)
+            parsed = loads(stripped)
         except _json.JSONDecodeError:
             return refused
         entries = parsed if isinstance(parsed, list) else [parsed]
         for entry in entries:
             if not isinstance(entry, dict):
                 return refused
+            spelling = key_violation(entry, _BUILD_OUTPUT_ENTRY_KEYS, "output")
+            if spelling is not None:
+                return spelling
             entry_type = str(entry.get("Type") or entry.get("type") or "").strip().casefold()
             attr_keys = {str(k).strip().casefold() for k in entry} - {"type", "attrs"}
             attrs = entry.get("Attrs")
@@ -444,7 +465,7 @@ def _label_build(req: Request, ctx: PolicyContext, *, libpod: bool) -> Deny | No
     """
     raw_labels = _first(req.query, "labels")
     try:
-        labels = _json.loads(raw_labels) if raw_labels else ([] if libpod else {})
+        labels = loads(raw_labels) if raw_labels else ([] if libpod else {})
     except _json.JSONDecodeError as exc:
         return Deny(f"malformed: build labels is not valid JSON: {exc}")
     if isinstance(labels, list):
@@ -470,7 +491,7 @@ def _inject_build_proxy(query: dict[str, list[str]], ctx: PolicyContext) -> Deny
         return None
     raw = _first(query, "buildargs")
     try:
-        args = _json.loads(raw) if raw else {}
+        args = loads(raw) if raw else {}
     except _json.JSONDecodeError as exc:
         return Deny(f"malformed: build buildargs is not valid JSON: {exc}")
     if not isinstance(args, dict):
@@ -506,6 +527,9 @@ def _decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
     for name in req.query:
         if name.casefold() in _DENIED_QUERY_PARAMS:
             return Deny(f"denied-query: {name} is not available through the gateway")
+    query_denied = query_violation(req.query, _SINGLE_VALUE_QUERY_PARAMS)
+    if query_denied is not None:
+        return query_denied
     if key in ((Family.CONTAINERS, "create"), (Family.PODS, "create")):
         denied = check_create(req.body, ctx, libpod=r.libpod)
         if denied:

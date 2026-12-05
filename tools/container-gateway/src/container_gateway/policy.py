@@ -768,7 +768,7 @@ def _endpoint_maps(body: dict[str, Any]) -> list[dict[str, Any]]:
 
     Three positions carry one: libpod ``Networks`` (podman's own spelling
     since the new network stack), libpod ``networks`` (the older spelling,
-    still accepted -- see ``policy_shape.LIBPOD_TOP_KEYS``), and compat
+    still accepted -- see ``policy_shape.LIBPOD_TOP_ALLOWED``), and compat
     ``NetworkingConfig.EndpointsConfig``. All three are read regardless of
     which URL flavour the request came in on, like every other rule here.
     """
