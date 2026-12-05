@@ -97,36 +97,129 @@ def _launcher_env(tmp_path: Path) -> dict[str, str]:
     }
 
 
-def _require_trusted_launcher(tmp_path: Path) -> None:
-    """Skip the test when agent-iso.sh would refuse LAUNCHER for a launch from `tmp_path`.
+#: The probe's own exit status and output for a launcher agent-iso.sh refuses.
+_PROBE_REFUSED = 1
+_PROBE_SCRIPT = """
+source "$1" || exit 90
+declare -F _agent_iso_trusted_bin >/dev/null || exit 91
+_agent_iso_trusted_bin magpie-python "$PWD"
+rc=$?
+[[ $rc -eq 0 ]] && exit 0
+[[ $rc -eq 1 ]] && { echo REFUSED; exit 1; }
+exit 92
+"""
 
-    The wrapper never takes magpie-python from the checkout, the launch directory
-    or above it, or a temporary directory, so in a checkout that lies in one of
-    those (a worktree under /tmp, say) it refuses this checkout's own launcher.
-    The wrapper's own check decides, with the HOME, TMPDIR, PATH and launch
-    directory the tests give it.
-    """
-    probe = tmp_path / "launcher-probe"
-    probe.mkdir(exist_ok=True)
+
+def _launcher_probe(tmp_path: Path, script: Path = SCRIPT) -> tuple[subprocess.CompletedProcess, dict[str, str], Path]:
+    """Ask agent-iso.sh whether it takes LAUNCHER, with the HOME, TMPDIR and PATH the tests give it."""
+    launch = tmp_path / "launcher-probe"
+    launch.mkdir(exist_ok=True)
     env = {
         "PATH": f"{_launcher(tmp_path / 'bin')}:/usr/bin:/bin",
         "HOME": str(tmp_path / "home"),
         "TMPDIR": str(tmp_path),
     }
-    check = 'source "$1" && _agent_iso_trusted_bin magpie-python "$PWD"'
     result = subprocess.run(
-        [BASH, "-c", check, "probe", str(SCRIPT)], cwd=probe, env=env, capture_output=True, text=True, timeout=30
+        [BASH, "-c", _PROBE_SCRIPT, "probe", str(script)],
+        cwd=launch,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
-    if result.returncode != 0:
-        pytest.skip(
-            "the checkout lies in a temporary directory or above the launch directory, "
-            "where agent-iso.sh refuses its magpie-python by design"
-        )
+    return result, env, launch
+
+
+def _under_any(path: str, dirs: list[str]) -> bool:
+    return any(path == d or path.startswith(d.rstrip("/") + "/") for d in dirs)
+
+
+def _temporary_places(env: dict[str, str], launch: Path) -> list[str]:
+    """Temporary directories, ~/.cache, and the launch directory with the directories above it up to HOME's parents."""
+    home = os.path.realpath(env["HOME"])
+    dirs = [env.get("TMPDIR") or "/tmp", "/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"]
+    dirs += ["/var/folders", "/private/var/folders", f"{home}/.cache"]
+    up = os.path.realpath(launch)
+    while up != "/" and not _under_any(home, [up]):
+        dirs.append(up)
+        up = os.path.dirname(up)
+    return [os.path.realpath(d) for d in dirs]
+
+
+def _launcher_decision(
+    probe: subprocess.CompletedProcess, launcher: Path, places: list[str], ci: bool
+) -> str | None:
+    """The reason to skip a test that needs LAUNCHER accepted, or None to run it.
+
+    A skip needs both a clean refusal from agent-iso.sh and a launcher whose real
+    path lies in one of `places`; anything else fails, showing the probe's output.
+    """
+    if probe.returncode == 0:
+        return None
+    detail = f"exit {probe.returncode}, stdout {probe.stdout!r}, stderr {probe.stderr!r}"
+    if probe.returncode != _PROBE_REFUSED or probe.stdout.strip() != "REFUSED":
+        pytest.fail(f"the agent-iso.sh launcher check did not complete: {detail}")
+    if ci:
+        pytest.fail(f"agent-iso.sh refuses this checkout's magpie-python under CI: {detail}")
+    real = os.path.realpath(launcher)
+    if not _under_any(real, places):
+        pytest.fail(f"agent-iso.sh refuses this checkout's magpie-python at {real}, outside any temporary directory: {detail}")
+    return (
+        "the checkout lies in a temporary directory or above the launch directory, "
+        "where agent-iso.sh refuses its magpie-python by design"
+    )
+
+
+def _require_trusted_launcher(tmp_path: Path) -> None:
+    """Skip the test when agent-iso.sh refuses LAUNCHER because the checkout lies in a temporary place.
+
+    The wrapper never takes magpie-python from the checkout, the launch directory
+    or above it, or a temporary directory, so in a checkout that lies in one of
+    those (a worktree under /tmp, say) it refuses this checkout's own launcher.
+    """
+    probe, env, launch = _launcher_probe(tmp_path)
+    reason = _launcher_decision(probe, LAUNCHER, _temporary_places(env, launch), ci=bool(os.environ.get("CI")))
+    if reason is not None:
+        pytest.skip(reason)
 
 
 @pytest.fixture
 def _trusted_launcher(tmp_path: Path) -> None:
     _require_trusted_launcher(tmp_path)
+
+
+def _refused() -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess([], _PROBE_REFUSED, stdout="REFUSED\n", stderr="")
+
+
+def test_the_launcher_check_runs_a_case_the_wrapper_accepts() -> None:
+    accepted = subprocess.CompletedProcess([], 0, stdout="/opt/magpie-python\n", stderr="")
+    assert _launcher_decision(accepted, Path("/opt/magpie-python"), ["/tmp"], ci=False) is None
+
+
+def test_the_launcher_check_skips_a_refused_launcher_in_a_temporary_directory(tmp_path: Path) -> None:
+    launcher = tmp_path / "checkout" / "magpie-python"
+    assert _launcher_decision(_refused(), launcher, [os.path.realpath(tmp_path)], ci=False) is not None
+
+
+def test_the_launcher_check_fails_a_refused_launcher_elsewhere(tmp_path: Path) -> None:
+    with pytest.raises(pytest.fail.Exception, match="outside any temporary directory"):
+        _launcher_decision(_refused(), Path("/opt/magpie/magpie-python"), [os.path.realpath(tmp_path)], ci=False)
+
+
+def test_the_launcher_check_never_skips_under_ci(tmp_path: Path) -> None:
+    launcher = tmp_path / "checkout" / "magpie-python"
+    with pytest.raises(pytest.fail.Exception, match="under CI"):
+        _launcher_decision(_refused(), launcher, [os.path.realpath(tmp_path)], ci=True)
+
+
+def test_the_launcher_check_fails_when_the_wrapper_cannot_be_sourced(tmp_path: Path) -> None:
+    broken = tmp_path / "agent-iso.sh"
+    broken.write_text("_agent_iso_trusted_bin() {\n")
+    probe, env, launch = _launcher_probe(tmp_path, script=broken)
+    assert probe.returncode != 0
+    with pytest.raises(pytest.fail.Exception, match="did not complete"):
+        _launcher_decision(probe, tmp_path / "magpie-python", _temporary_places(env, launch), ci=False)
 
 
 def _checkout(tmp_path: Path, organization: str | None, name: str = "repo") -> Path:
