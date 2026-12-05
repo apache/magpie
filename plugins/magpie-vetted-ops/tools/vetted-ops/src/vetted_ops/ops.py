@@ -1223,7 +1223,7 @@ _register(
             # The API wraps the base64 every 60 characters; strip the newlines
             # first, as not every jq's @base64d skips them.
             'if type == "object" and .encoding == "base64" then .content | gsub("\\n"; "") | @base64d '
-            'else error("repo-file-text: not a file the contents API returns base64-encoded") end',
+            + 'else error("repo-file-text: not a file the contents API returns base64-encoded") end',
         ],
     )
 )
