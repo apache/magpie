@@ -613,13 +613,15 @@ def load_grading_schema(fixtures_dir: Path) -> set[str]:
 
     Reads ``fixtures_dir/grading-schema.json`` when present. The file may
     set ``prose_fields`` to a string list extending the default set.
+    Like every other fixture, it must resolve inside ``fixtures_dir``:
+    a symlink pointing elsewhere raises ValueError.
 
     Falls back to :data:`DEFAULT_PROSE_FIELDS` when no schema file exists.
     """
     path = fixtures_dir / "grading-schema.json"
     if not path.exists():
         return set(DEFAULT_PROSE_FIELDS)
-    data = json.loads(path.read_text())
+    data = json.loads(read_contained(path, fixtures_dir))
     fields = data.get("prose_fields")
     if fields is None:
         return set(DEFAULT_PROSE_FIELDS)
@@ -969,12 +971,13 @@ def load_assertions(fixtures_dir: Path) -> dict[str, dict]:
     structural cases, preserving the prior behaviour.
 
     Raises ValueError if the file is malformed or names an unknown predicate
-    type, so a typo fails loudly rather than silently skipping a check.
+    type, so a typo fails loudly rather than silently skipping a check, and
+    if it resolves outside ``fixtures_dir`` (a symlink pointing elsewhere).
     """
     path = fixtures_dir / "assertions.json"
     if not path.exists():
         return {}
-    data = json.loads(path.read_text())
+    data = json.loads(read_contained(path, fixtures_dir))
     if not isinstance(data, dict):
         raise ValueError(f"{path} must be a JSON object mapping assertion keys to specs")
     for key, spec in data.items():
