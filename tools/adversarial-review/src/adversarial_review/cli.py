@@ -129,17 +129,24 @@ def _home_dirs(env: Mapping[str, str]) -> list[Path]:
     return homes
 
 
-def _check_repo_dir(repo_dir: Path, env: Mapping[str, str]) -> None:
+def _check_repo_dir(given: Path, env: Mapping[str, str]) -> Path:
     """The reviewers run in --repo-dir and can read any file under it, so it must be
     the git work tree that holds the change or a temporary export of it, and never
-    the home directory or a directory above it."""
+    the home directory or a directory above it.
+
+    Returns the real path that was checked; every later step uses it, never the
+    name as given, so changing what that name points to afterwards has no effect."""
     homes = _home_dirs(env)
 
     def holds_home(path: Path) -> bool:
         return any(home == path or home.is_relative_to(path) for home in homes)
 
+    try:
+        repo_dir = given.resolve(strict=True)
+    except OSError:
+        raise InputError(f"--repo-dir {given} is not a directory") from None
     if not repo_dir.is_dir():
-        raise InputError(f"--repo-dir {repo_dir} is not a directory")
+        raise InputError(f"--repo-dir {given} is not a directory")
     if holds_home(repo_dir):
         raise InputError(
             f"--repo-dir {repo_dir} is the home directory or a directory above it, and the reviewers "
@@ -152,17 +159,20 @@ def _check_repo_dir(repo_dir: Path, env: Mapping[str, str]) -> None:
     except InputError as exc:
         if temporary:
             # An export under the temporary directory has no work tree around it.
-            return
+            return repo_dir
         raise InputError(
             f"--repo-dir {repo_dir} is neither a git work tree nor a directory under the temporary "
             f"directory ({exc}); pass the git checkout that holds the change, or export it "
             "(for example with git archive) into a new temporary directory"
         ) from None
+    if not repo_dir.is_relative_to(top):
+        raise InputError(f"git reported the work tree {top}, which does not hold --repo-dir {repo_dir}")
     if holds_home(top):
         raise InputError(
             f"--repo-dir {repo_dir} is in the git work tree {top}, which is the home directory or a "
             "directory above it; pass the git checkout that holds the change, or a temporary export of it"
         )
+    return repo_dir
 
 
 def _checked_input(path: str, what: str, repo_dir: Path) -> Path:
@@ -284,10 +294,9 @@ def cmd_run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         cfg = config.resolve(Path(args.project_root))
         me = resolve_self(args.self_name, env)
         requested = _parse_reviewers(args.reviewers) if args.reviewers else list(cfg.reviewers)
-        repo_dir = Path(args.repo_dir).resolve()
         if args.timeout_minutes is not None and args.timeout_minutes <= 0:
             raise InputError("--timeout-minutes must be greater than 0")
-        _check_repo_dir(repo_dir, env)
+        repo_dir = _check_repo_dir(Path(args.repo_dir), env)
         inp = _load_input(args, repo_dir, env)
     except ValueError as exc:  # ConfigError and InputError are ValueErrors too
         return _usage(str(exc))

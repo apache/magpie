@@ -386,11 +386,13 @@ def test_allow_tracker_checkout_runs_and_still_warns(stub_bin, git_repo, tmp_pat
     assert code == 0 and any("acme/tracker" in w for w in report["warnings"])
 
 
-def _run_on(repo_dir: Path, tmp_path: Path, home: Path | None = None) -> int:
+def _run_on(
+    repo_dir: Path, tmp_path: Path, home: Path | None = None, extra: dict[str, str] | None = None
+) -> int:
     """`run` over a one-line diff file with no reviewers configured."""
     diff = tmp_path / "change.diff"
     diff.write_text("diff --git a/x b/x\n+x\n", encoding="utf-8")
-    env = {"PATH": os.environ["PATH"], **({"HOME": str(home)} if home else {})}
+    env = {"PATH": os.environ["PATH"], **({"HOME": str(home)} if home else {}), **(extra or {})}
     return main(
         ["run", "--target", f"diff:{diff}", "--project-root", str(tmp_path), "--repo-dir", str(repo_dir)],
         env=env,
@@ -450,6 +452,54 @@ def test_temp_dir_inside_a_work_tree_rooted_at_home_is_refused(tmp_path, capsys,
     monkeypatch.setattr(cli, "_temp_roots", lambda: [(home / "tmp").resolve()])
     assert _run_on(export, tmp_path, home=home) == 2
     assert f"is in the git work tree {home.resolve()}" in capsys.readouterr().err
+
+
+def test_git_variables_do_not_choose_the_work_tree(git_repo, tmp_path, capsys):
+    """GIT_DIR / GIT_WORK_TREE naming another repository do not change which work tree is checked."""
+    import subprocess
+
+    home = tmp_path / "home"
+    sub = home / "sub"
+    sub.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(home)], check=True)
+    extra = {
+        "GIT_DIR": str(git_repo / ".git"),
+        "GIT_WORK_TREE": str(git_repo),
+        "GIT_CEILING_DIRECTORIES": str(home),
+    }
+    assert _run_on(sub, tmp_path, home=home, extra=extra) == 2
+    assert f"is in the git work tree {home.resolve()}" in capsys.readouterr().err
+
+
+def test_reviewers_run_in_the_checked_real_path(stub_bin, git_repo, tmp_path, capsys):
+    """A --repo-dir given through a symlink is checked and used as its real path."""
+    bin_dir, make = stub_bin
+    seen = tmp_path / "seen"
+    make(
+        "codex",
+        "import json, os, sys\na = sys.argv\n"
+        f"open({str(seen)!r}, 'w').write(os.getcwd() + '\\n' + a[a.index('-C') + 1])\n"
+        "open(a[a.index('-o') + 1], 'w').write(json.dumps({'findings': []}))\n",
+    )
+    link = tmp_path / "link"
+    link.symlink_to(git_repo, target_is_directory=True)
+    code = main(
+        [
+            "run",
+            "--reviewers",
+            "codex",
+            "--project-root",
+            str(tmp_path),
+            "--repo-dir",
+            str(link),
+            "--base",
+            "main",
+        ],
+        env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+    )
+    assert code == 0, capsys.readouterr().err
+    real = str(git_repo.resolve())
+    assert seen.read_text(encoding="utf-8").splitlines() == [real, real]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="no password database")
