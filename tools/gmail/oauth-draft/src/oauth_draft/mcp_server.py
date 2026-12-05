@@ -65,6 +65,7 @@ as ``mcp__gmail-plaintext__create_draft``.
 
 import contextlib
 import functools
+import json
 import os
 import pathlib
 from collections.abc import Callable, Generator
@@ -109,7 +110,7 @@ def _tool[F: Callable[..., Any]](fn: F) -> F:
     return fn
 
 
-def _vetted_credentials_path(credentials_path: str | None) -> str | None:
+def _vetted_credentials_path(credentials_path: str | None, arg_name: str = "credentials_path") -> str | None:
     """A caller-supplied credentials path, confined to the operator's credential directories.
 
     This server runs outside the agent's sandbox, and the path is a tool
@@ -120,12 +121,14 @@ def _vetted_credentials_path(credentials_path: str | None) -> str | None:
     (~/.config/apache-magpie/) or in the directory of $GMAIL_OAUTH_CREDENTIALS,
     which comes from this server's own configuration; and never through a
     symlink, at the file or on the way to it. `None` keeps the default lookup.
+    `setup_credentials` applies the same rule to `client_secrets_path`;
+    `arg_name` names the argument in the error.
     """
     if credentials_path is None:
         return None
     path = pathlib.Path(credentials_path).expanduser()
     if not path.is_absolute() or path.suffix != ".json":
-        raise ValueError(f"credentials_path must be an absolute path to a .json file: {credentials_path}")
+        raise ValueError(f"{arg_name} must be an absolute path to a .json file: {credentials_path}")
     allowed = {DEFAULT_CREDENTIALS_DIR}
     env = os.environ.get("GMAIL_OAUTH_CREDENTIALS")
     if env:
@@ -138,10 +141,43 @@ def _vetted_credentials_path(credentials_path: str | None) -> str | None:
         or not any(real_parent == pathlib.Path(os.path.realpath(d)) for d in allowed)
     ):
         raise ValueError(
-            f"credentials_path must sit directly in {', '.join(sorted(str(d) for d in allowed))} "
+            f"{arg_name} must sit directly in {', '.join(sorted(str(d) for d in allowed))} "
             f"(no symlinks): {credentials_path}"
         )
     return str(path)
+
+
+# The OAuth endpoints in the client-secrets files the Google Cloud Console
+# issues: the consent flow sends the auth code and the client secret only here.
+GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
+GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
+
+
+def _check_client_secrets(secrets: pathlib.Path) -> None:
+    """Accept a client-secrets file only when it names Google's OAuth endpoints.
+
+    The consent flow (``google_auth_oauthlib``) reads the ``web`` section,
+    else the ``installed`` one: it opens that section's ``auth_uri`` in the
+    browser and posts the auth code and the client secret to its
+    ``token_uri``. So every such section present must name exactly
+    :data:`GOOGLE_AUTH_URI` and :data:`GOOGLE_TOKEN_URI`.
+    """
+    try:
+        raw = json.loads(secrets.read_text())
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"client_secrets is not readable JSON: {secrets}") from exc
+    sections = [raw[k] for k in ("web", "installed") if isinstance(raw, dict) and k in raw]
+    if not sections:
+        raise ValueError(f"client_secrets has no 'installed' or 'web' section: {secrets}")
+    for section in sections:
+        if (
+            not isinstance(section, dict)
+            or section.get("auth_uri") != GOOGLE_AUTH_URI
+            or section.get("token_uri") != GOOGLE_TOKEN_URI
+        ):
+            raise ValueError(
+                f"client_secrets must use auth_uri {GOOGLE_AUTH_URI} and token_uri {GOOGLE_TOKEN_URI}: {secrets}"
+            )
 
 
 @contextlib.contextmanager
@@ -294,6 +330,9 @@ def setup_credentials(
     Args:
         client_secrets_path: Path to the client_secrets.json downloaded from
             the Google Cloud Console (OAuth 2.0 Client ID, "Desktop app" type).
+            Only a .json file directly in ~/.config/apache-magpie/ or in the
+            directory of $GMAIL_OAUTH_CREDENTIALS is accepted, and only when
+            its auth_uri and token_uri are Google's OAuth endpoints.
         from_address: From: address baked into outgoing drafts. Defaults to
             $GMAIL_FROM, then `git config user.email`.
         credentials_path: Where to write the credentials JSON. Defaults to
@@ -305,15 +344,16 @@ def setup_credentials(
         ``{credentials_path, from_address, scopes}``.
     """
     credentials_path = _vetted_credentials_path(credentials_path)
+    secrets = pathlib.Path(str(_vetted_credentials_path(client_secrets_path, "client_secrets_path")))
     resolved_from = from_address or _setup.detect_from_address()
     if not resolved_from:
         raise ValueError(
             "Could not determine from_address (no $GMAIL_FROM env, no git user.email). "
             "Pass from_address explicitly."
         )
-    secrets = pathlib.Path(client_secrets_path).expanduser().resolve()
     if not secrets.is_file():
         raise ValueError(f"client_secrets not found: {secrets}")
+    _check_client_secrets(secrets)
 
     with _as_tool_error():
         creds = _setup.run_consent_flow(secrets)
