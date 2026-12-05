@@ -62,6 +62,7 @@ insert a `> **[Inline addition for this report]** <augmentation text>` block at 
 leaving the surrounding canned text untouched.
 The reviewer must see at a glance which sentences are canned,
 and be able to delete the augmentation without leaving a grammatical orphan.
+The label is for the proposal only: `<sm> check-draft` removes it before the draft is created, and refuses a body that still carries any template marker.
 
 **Coherence check before presenting the draft.** Re-read the proposed reply as the reporter would, with the report beside it.
 Verify:

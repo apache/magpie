@@ -33,8 +33,11 @@ section fits.
 reference (the reporter cannot open it), the CVE-tool URL, a bare `#NNN`, a
 re-opening phrase, a CVSS score, a missing canonical CVE for a duplicate,
 the AGENTS.md list of other ASF project names, and (given `to`, `cc` and
-`private_list`) the private list in To or Cc. Writing the body (the
-canned spine and its augmentation) stays the agent's job.
+`private_list`) the private list in To or Cc, and any template marker left
+in it. It first removes the `[Inline addition for this report]` label that
+marks the augmentation for the reviewer, and returns that `body`: the text
+to draft. Writing the body (the canned spine and its augmentation) stays the
+agent's job.
 """
 
 import re
@@ -136,7 +139,7 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def check(data: Mapping[str, Any]) -> dict[str, Any]:
-    text = str(data.get("body") or "")
+    text = drafting.strip_inline_labels(str(data.get("body") or ""))
     tracker = str(data["tracker"])
     hits = drafting.scan(
         text,
@@ -151,4 +154,4 @@ def check(data: Mapping[str, Any]) -> dict[str, Any]:
         canonical = one_line(data.get("canonical_cve"))
         if not canonical or canonical not in _CVE.findall(text):
             hits.append({"kind": "missing-canonical-cve", "line": None, "text": canonical or "<CVE-ID>"})
-    return {"clean": not hits, "hits": hits}
+    return {"clean": not hits, "hits": hits, "body": text}

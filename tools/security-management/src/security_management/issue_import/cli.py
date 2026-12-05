@@ -30,6 +30,7 @@ from security_management.cli import emit, read_json, read_object, refuse
 from security_management.issue_import import (
     ack,
     dedup,
+    draft,
     governance,
     prefilter,
     recap,
@@ -109,6 +110,11 @@ def add_parsers(sub: Any) -> None:
     command("render-ledger", "Step 7 non-import 4: the rejection v1 record", ("--input", "JSON"))
     command("render-fix-public-reply", "Step 5: the fix-already-public reply", ("--input", "JSON"))
     command("ack-decision", "Step 7.4: receipt draft or not, and what to record", ("--input", "JSON"))
+    command(
+        "check-draft",
+        "Step 7: strip the inline-addition label, then grep a reply body for template markers and leaks",
+        ("--input", "JSON: body, tracker, own_names, organization, cve_tool_url, to, cc, private_list"),
+    )
     command("render-recap", "Step 8: the recap", ("--state", "JSON: what Step 7 recorded"))
     command("parse-reply", "Step 6: the confirmation reply as an action plan", ("--input", "JSON"))
 
@@ -218,6 +224,9 @@ def dispatch(args: argparse.Namespace) -> int:
         return 0
     if command == "ack-decision":
         emit(ack.decide(data))
+        return 0
+    if command == "check-draft":
+        emit(draft.check(data))
         return 0
     if command == "parse-reply":
         forms = data.get("allowed_forms") or grammar.FORMS
