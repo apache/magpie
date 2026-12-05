@@ -485,7 +485,7 @@ The 2026-12 revision re-routed every fixed item above against the model as amend
 1. **Q12 — Required review on `main`.** Required approving review is lifted while the marketplace work iterates, which keeps P8 in the model and narrows C-D6. Restoring it resolves both. → §1.10, §1.11.
 2. **Q13 — C-K3 and C-I3 as framework-wide rules.** Both are scoped to named components today. The target is every adapter and every reader. → §1.11.
 3. **Q14 — Reviewer reads outside the given tree.** [`tools/adversarial-review`](../../tools/adversarial-review/README.md) documents that some reviewers can read beyond their working directory, which D14 does not cover. A report on this escalates until the project decides between confining them and disclaiming it. → §1.11, §1.12.
-4. **Q15 — Object sharing between local repositories.** Reading another local repository's objects through git alternates needs read access to that repository's object store, which the sandbox denies outside the opened checkout. Proposed answer: `VALID-HARDENING` until a route to such access is shown. → §1.12.
+4. **Q15 — Object sharing between local repositories.** Reading another local repository's objects through git alternates needs either read access to that repository's object store, which the sandbox denies, or an object ID to name in a vetted git operation that runs outside the sandbox; those operations never list objects, so the agent has no way to learn one. Proposed answer: `VALID-HARDENING` until a route to such access or such an ID is shown. → §1.12.
 
 **Answered 2026-11**, each checked against the code before it was answered:
 
