@@ -72,6 +72,9 @@ def test_read_only_commands_are_allowed(command: str) -> None:
         "git branch -D x",
         "curl https://example.com",
         "gh pr view 1 > out.txt",
+        "git diff ??output=out.txt",
+        "git log -- *",
+        "gh pr view [1]",
     ],
 )
 def test_other_commands_are_not_allowed(command: str) -> None:
@@ -108,6 +111,11 @@ _VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
         f"{_VETTED_READ} --caller pr-triage pr-view 12 && git push",
         f"{_VETTED_READ} --caller pr-triage pr-view 12 > out.json",
         f"{_VETTED_READ} --caller pr-triage pr-view $(id)",
+        # a glob character, which the shell could expand into another word
+        f"{_VETTED_READ} --caller pr-triage pr-view 12 ??config=policy.toml",
+        f"{_VETTED_READ} --caller pr-triage pr-view 12 *",
+        f"{_VETTED_READ} --caller pr-triage pr-view 12 [-]-config=policy.toml",
+        f"{_VETTED_READ} --caller pr-triage --save x?.json pr-view 12",
         # a different launch path or program
         "uvx --from tools/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
         "uvx --from /home/me/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",

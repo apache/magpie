@@ -4058,8 +4058,9 @@ def antigravity_main() -> int:
 # Read-only commands the Copilot adapter answers ``allow`` for, so they never
 # prompt (PRINCIPLES.md §1, "Avoiding prompt fatigue"). Matching is on parsed
 # argv of a single simple command only: any shell metacharacter, redirection,
-# substitution or chaining falls back to Copilot's normal prompt.
-_COPILOT_SHELL_META = re.compile(r"[;&|<>`$()\n\r\\{}]")
+# substitution, chaining or glob character (`*`, `?`, `[`) falls back to
+# Copilot's normal prompt, so every word runs exactly as it was matched.
+_COPILOT_SHELL_META = re.compile(r"[;&|<>`$()\n\r\\{}*?\[]")
 _COPILOT_GH_READ = {
     ("pr", "view"), ("pr", "list"), ("pr", "diff"), ("pr", "checks"),
     ("issue", "view"), ("issue", "list"),

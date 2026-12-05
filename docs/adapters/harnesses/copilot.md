@@ -266,8 +266,8 @@ make that unforgeable.
 - Command hooks are fail-closed on a crash and fail-open on a timeout, so a
   verified denial after install is part of [Verify](#verify).
 - `allow` is emitted only for a single simple command: any shell metacharacter,
-  redirection, substitution, `-c` config override or write-shaped `gh api` flag
-  falls back to the prompt.
+  redirection, substitution, glob character (`*`, `?`, `[`), `-c` config override
+  or write-shaped `gh api` flag falls back to the prompt.
 - `copilot` remains Layer 0 only (no push gate at the wrapper).
 
 ## Upgrade Magpie
