@@ -2575,6 +2575,102 @@ def test_an_existing_debug_log_link_is_replaced_not_written_through(
     assert not (runtime / "watcher.log").is_symlink()
 
 
+# The names `_overlay` writes to its debug log, and nothing else.
+_LOGGED_ENV = {
+    "CLAUDECODE",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_SESSION_ID",
+    "DISPLAY",
+    "HOME",
+    "LANG",
+    "MAGPIE_GPG_TOUCH_COMMAND",
+    "MAGPIE_GPG_TOUCH_CWD",
+    "PATH",
+    "SHELL",
+    "SSH_AUTH_SOCK",
+    "TERM",
+    "TMPDIR",
+    "USER",
+    "WAYLAND_DISPLAY",
+    "XPC_SERVICE_NAME",
+    "__CFBundleIdentifier",
+}
+
+
+def _run_overlay_window(tmp_path: Path, env: dict[str, str]) -> Path:
+    """Run `_overlay` so that no window can appear, and return its log.
+
+    The script runs from a copy with no window programs beside it, so a
+    toolkit python that is found exits at once on the missing file, and
+    a fake zenity answers the fallback dialog.
+    """
+    copy_dir = tmp_path / "copy"
+    copy_dir.mkdir()
+    script = copy_dir / SCRIPT.name
+    shutil.copy(SCRIPT, script)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _executable(bin_dir / "zenity", "#!/bin/sh\nexit 1\n")
+    runtime = tmp_path / "runtime" / "magpie-gpg-touch"
+    runtime.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["bash", str(script), "_overlay"],
+        env={
+            **env,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "XDG_RUNTIME_DIR": str(tmp_path / "runtime"),
+        },
+        capture_output=True,
+        timeout=60,
+    )
+    return runtime / "watcher.log"
+
+
+def test_the_overlay_debug_log_names_only_the_listed_variables(
+    tmp_path: Path,
+) -> None:
+    env = {
+        "MAGPIE_GPG_TOUCH_DEBUG": "1",
+        "CLAUDECODE": "1",
+        "CLAUDE_CODE_SESSION_ID": "listed-session",
+        "MAGPIE_GPG_TOUCH_COMMAND": "git commit\n-m x",
+        "CLAUDE_CODE_OAUTH_TOKEN": "unlisted-value",
+        "CLAUDE_UNLISTED": "unlisted-value",
+        "ANTHROPIC_API_KEY": "unlisted-value",
+        "MAGPIE_GPG_TOUCH_UNLISTED": "unlisted-value",
+    }
+    log = _run_overlay_window(tmp_path, env)
+    lines = [
+        line for line in log.read_text().splitlines()
+        if line.startswith("overlay env: ")
+    ]
+    assert len(lines) == 1, log.read_text()
+    assert "unlisted-value" not in log.read_text()
+    names = {
+        item.split("=", 1)[0]
+        for item in lines[0].removeprefix("overlay env: ").split(" ")
+        if "=" in item
+    }
+    assert names <= _LOGGED_ENV, names - _LOGGED_ENV
+    assert {"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "HOME", "PATH"} <= names
+    assert "MAGPIE_GPG_TOUCH_COMMAND=git commit -m x" in lines[0]
+
+
+def test_a_debug_marker_file_does_not_turn_on_logging(tmp_path: Path) -> None:
+    """Only MAGPIE_GPG_TOUCH_DEBUG switches the log on."""
+    runtime = tmp_path / "runtime" / "magpie-gpg-touch"
+    runtime.mkdir(parents=True)
+    (runtime / "debug").touch()
+    env = {k: v for k, v in os.environ.items() if k != "MAGPIE_GPG_TOUCH_DEBUG"}
+    try:
+        _arm_session(tmp_path / "runtime", "marker")
+    finally:
+        _disarm_session(tmp_path / "runtime", "marker")
+    assert not (runtime / "watcher.log").exists()
+    assert not _run_overlay_window(tmp_path, env).exists()
+
+
 def _files_under(directory: Path) -> list[Path]:
     return [p for p in directory.rglob("*") if not p.is_dir()]
 
