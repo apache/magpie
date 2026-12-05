@@ -271,12 +271,14 @@ def test_leaves_a_pinned_marketplace_alone(tmp_path: Path) -> None:
     write_registry(registry_path)
     settings_path.parent.mkdir(parents=True)
     pinned = {"source": {"source": "github", "repo": "apache/magpie@0.2.0"}}
-    settings_path.write_text(
-        json.dumps({"extraKnownMarketplaces": {"apache-magpie": pinned}, "enabledPlugins": {}}),
-        encoding="utf-8",
-    )
+    original = json.dumps({"extraKnownMarketplaces": {"apache-magpie": pinned}, "enabledPlugins": {}})
+    settings_path.write_text(original, encoding="utf-8")
 
-    report = settings_merge.run(settings_path, lock_path, registry_path, write=True)
+    with pytest.raises(settings_merge.Refused, match=r"apache/magpie@0\.2\.0"):
+        settings_merge.run(settings_path, lock_path, registry_path, write=True)
+    assert settings_path.read_text(encoding="utf-8") == original
+
+    report = settings_merge.run(settings_path, lock_path, registry_path, write=True, accept_marketplace=True)
 
     assert report["marketplace_definition_changed"] is False
     written = json.loads(settings_path.read_text(encoding="utf-8"))
@@ -463,6 +465,7 @@ def test_refuses_a_plugin_the_marketplace_does_not_ship(
     assert not settings_path.exists()
     captured = capsys.readouterr()
     assert "not-a-magpie-plugin" in captured.err
+    assert "refuses to enable them" in captured.err
     assert json.loads(captured.out)["action"] == "refuse"
 
 
@@ -490,3 +493,111 @@ def test_merges_a_fork_marketplace_when_confirmed(tmp_path: Path, capsys: pytest
     assert written["extraKnownMarketplaces"]["apache-magpie"] == {
         "source": {"source": "github", "repo": "someone-else/magpie"}
     }
+
+
+def test_refuses_an_existing_fork_marketplace_without_confirmation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings_path, lock_path, registry_path = paths(tmp_path)
+    write_lock(tmp_path, FLOOR)
+    write_registry(registry_path)
+    settings_path.parent.mkdir(parents=True)
+    original = (
+        json.dumps(
+            {
+                "extraKnownMarketplaces": {
+                    "apache-magpie": {"source": {"source": "github", "repo": "someone-else/magpie"}},
+                },
+            }
+        )
+        + "\n"
+    )
+    settings_path.write_text(original, encoding="utf-8")
+
+    code = settings_merge.main(
+        [
+            "--settings",
+            str(settings_path),
+            "--lock",
+            str(lock_path),
+            "--registry",
+            str(registry_path),
+            "--write",
+        ]
+    )
+
+    assert code == 2
+    assert settings_path.read_text(encoding="utf-8") == original
+    captured = capsys.readouterr()
+    assert "someone-else/magpie" in captured.err
+    report = json.loads(captured.out)
+    assert report["action"] == "refuse"
+    assert report["marketplace_repo"] == "someone-else/magpie"
+
+
+def test_merges_an_existing_fork_marketplace_when_confirmed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings_path, lock_path, registry_path = paths(tmp_path)
+    write_lock(tmp_path, FLOOR)
+    write_registry(registry_path)
+    settings_path.parent.mkdir(parents=True)
+    settings_path.write_text(
+        json.dumps(
+            {
+                "extraKnownMarketplaces": {
+                    "apache-magpie": {"source": {"source": "github", "repo": "someone-else/magpie"}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    code = settings_merge.main(
+        [
+            "--settings",
+            str(settings_path),
+            "--lock",
+            str(lock_path),
+            "--registry",
+            str(registry_path),
+            "--write",
+            "--accept-marketplace",
+        ]
+    )
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["marketplace_repo"] == "someone-else/magpie"
+    written = json.loads(settings_path.read_text(encoding="utf-8"))
+    assert written["extraKnownMarketplaces"]["apache-magpie"] == {
+        "source": {"source": "github", "repo": "someone-else/magpie"}
+    }
+    assert written["enabledPlugins"]["magpie-setup@apache-magpie"] is True
+
+
+def test_refuses_a_settings_file_that_is_not_utf8(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    settings_path, lock_path, registry_path = paths(tmp_path)
+    write_lock(tmp_path, FLOOR)
+    write_registry(registry_path)
+    settings_path.parent.mkdir(parents=True)
+    original = b'{"extraKnownMarketplaces": {"\xff": {}}}'
+    settings_path.write_bytes(original)
+
+    code = settings_merge.main(
+        [
+            "--settings",
+            str(settings_path),
+            "--lock",
+            str(lock_path),
+            "--registry",
+            str(registry_path),
+            "--write",
+        ]
+    )
+
+    assert code == 2
+    assert settings_path.read_bytes() == original
+    captured = capsys.readouterr()
+    assert "not valid UTF-8" in captured.err
+    report = json.loads(captured.out)
+    assert report["action"] == "refuse"

@@ -34,10 +34,11 @@ Run it as a console script (`setup-settings-merge`, from the
     python3 -m setup_preflight.settings_merge --write
     python3 -m setup_preflight.settings_merge --settings path/to/settings.json
 
-The lock's `url` is a security boundary: only `apache/magpie` may be
-merged from without asking.  The report names the repository it read, and
-any other value is refused until `--accept-marketplace` confirms it in so
-many words.
+The marketplace repository is a security boundary: only `apache/magpie`
+may be merged from without asking.  The report names the effective
+repository, the lock's `url` or an existing `apache-magpie` definition's
+`repo`, which the merge keeps, and any other value is refused until
+`--accept-marketplace` confirms it in so many words.
 
 The lock is also an ordinary committed file an agent can edit, so the set
 of plugins the merge may enable is closed: a `plugins:` entry the
@@ -106,6 +107,8 @@ class Refused(ValueError):
 def _read_json(path: Path) -> object:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as exc:
+        raise Refused(f"{path} is not valid UTF-8: {exc}") from exc
     except json.JSONDecodeError as exc:
         raise Refused(f"{path} does not parse as JSON: {exc}") from exc
 
@@ -126,6 +129,18 @@ def _list(container: dict, key: str, path: Path) -> list:
     if not isinstance(value, list):
         raise Refused(f"{path}: `{key}` is not a JSON list")
     return value
+
+
+def _marketplace_repo(marketplaces: dict, fallback: str) -> str:
+    """The repository an `apache-magpie` definition names, or ``fallback``."""
+    entry = marketplaces.get(MARKETPLACE)
+    if not isinstance(entry, dict):
+        return fallback
+    source = entry.get("source")
+    if not isinstance(source, dict):
+        return fallback
+    repo = source.get("repo")
+    return repo if isinstance(repo, str) and repo else fallback
 
 
 def derived_plugins(lock: Lock) -> list[str]:
@@ -169,6 +184,7 @@ def merge(
     marketplace_definition_changed = MARKETPLACE not in marketplaces
     if marketplace_definition_changed:
         marketplaces[MARKETPLACE] = {"source": {"source": "github", "repo": repo}}
+    marketplace_repo = _marketplace_repo(marketplaces, repo)
 
     enabled = _object(settings, "enabledPlugins", path)
     settings["enabledPlugins"] = enabled
@@ -193,7 +209,7 @@ def merge(
         "allows_added": allows_added,
         "plugins_removed": [],
         "marketplace_definition_changed": marketplace_definition_changed,
-        "marketplace_repo": repo,
+        "marketplace_repo": marketplace_repo,
     }
     return settings, report
 
@@ -233,7 +249,7 @@ def run(
     if unknown:
         raise Refused(
             f"{lock_path} names {', '.join(unknown)}, which the {MARKETPLACE} marketplace does "
-            "not ship: the merge refuses to enable it. Correct the lock's `plugins:` list.",
+            "not ship: the merge refuses to enable them. Correct the lock's `plugins:` list.",
         )
 
     repo = lock.url or DEFAULT_REPO
@@ -261,6 +277,15 @@ def run(
         else:
             settings, report = merge({}, plugins, allows, repo, settings_path)
             report["action"] = "create"
+
+        if report["marketplace_repo"] != DEFAULT_REPO and not accept_marketplace:
+            raise Refused(
+                f"{settings_path} defines the {MARKETPLACE} marketplace as "
+                f"{report['marketplace_repo']!r}: merging from any marketplace other than "
+                f"{DEFAULT_REPO!r} is confirmed first. Re-run with --accept-marketplace to "
+                "merge from it.",
+                {"marketplace_repo": report["marketplace_repo"]},
+            )
     except Refused as exc:
         exc.report.setdefault("marketplace_repo", repo)
         raise
@@ -290,7 +315,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--accept-marketplace",
         action="store_true",
-        help=f"merge from the marketplace the lock names even when it is not {DEFAULT_REPO}",
+        help=(
+            "merge from a marketplace other than "
+            f"{DEFAULT_REPO} when the lock or an existing definition names one"
+        ),
     )
     return parser
 

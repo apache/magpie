@@ -193,7 +193,8 @@ acceptance:
     the marketplace and plugin keys and adds `permissions.allow` only when
     derived MCP tools exist, preserves an existing file's mode and
     non-ASCII values, writes nothing when the merge adds nothing, reports
-    the lock's marketplace as `marketplace_repo` and refuses any value
+    the effective marketplace as `marketplace_repo` (the lock's `url` or
+    an existing `apache-magpie` definition's `repo`) and refuses any value
     other than `apache/magpie` until `--accept-marketplace` confirms it,
     refuses a `plugins:` entry the `apache/magpie` marketplace does not
     ship rather than enabling it (the lock is a committed file anyone can

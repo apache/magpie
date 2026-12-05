@@ -238,9 +238,11 @@ registry, it is missing or stale: stop and refresh it through
 [`config.md` Step 2a](config.md#step-2a--install-the-pre-flight-checker)
 or the checker refresh in [`update.md`](update.md#refresh-the-pre-flight-checker)
 before continuing. A marketplace sandbox uses the user-run refresh commands
-documented there. The report names the repository the lock's `url` reads
-(`marketplace_repo`) beside `plugins_added` and `allows_added`, and writes
-nothing until `--write` is passed. A `marketplace_repo` other than
+documented there. The report names the effective marketplace repository
+(`marketplace_repo`), the lock's `url` or the `repo` of an existing
+`apache-magpie` definition it keeps, beside `plugins_added` and
+`allows_added`, and writes nothing until `--write` is passed. A
+`marketplace_repo` other than
 `apache/magpie` is a security boundary
 ([`locks.md`](locks.md#url-is-a-security-boundary)): the merge refuses it
 until the maintainer confirms it with `--accept-marketplace`.
@@ -318,11 +320,13 @@ whatever they put there.
   or a tool pulled from the registry, perhaps because it turned out to
   write); the maintainers confirm it in review. An allow for a server the
   registry does not list was added by hand: leave it.
-- **Take the marketplace repository from the lock's `url`, and refuse
-  anything else until it is confirmed.** The report names it as
-  `marketplace_repo`, so the maintainer sees a fork or a tag before
-  `--write`; [`locks.md`](locks.md#url-is-a-security-boundary) is why the
-  merge refuses a value other than `apache/magpie` until
+- **Take a new marketplace definition's repository from the lock's
+  `url`, and refuse anything but `apache/magpie` until it is confirmed.**
+  The report names the effective repository as `marketplace_repo`,
+  including the `repo` of an existing `apache-magpie` definition it
+  keeps, so the maintainer sees a fork or a tag before `--write`;
+  [`locks.md`](locks.md#url-is-a-security-boundary) is why the merge
+  refuses a value other than `apache/magpie` until
   `--accept-marketplace` confirms it.
 - **When the sandbox owns the write, the maintainer makes it.** A session
   under the secure setup cannot write `.claude/settings.json`, so the
