@@ -77,5 +77,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-05 | `3c2425fe` (noninteractive-preflight) | `haiku` | 1 | pass | #2633 review round 2: run context only with caller-checks.json |
 | 2026-11-30 | `5e3105a7` (fix/skill-evals-missing-field-fails) | `opus[1m]` | 2 | pass |  |
 | 2026-11-09 | `3fd660b0` (onboarding-asf-invite-template) | `opus[1m]` | 1 | pass |  |
