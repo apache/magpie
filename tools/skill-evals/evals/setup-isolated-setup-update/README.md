@@ -60,6 +60,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-05 | `4f0d98bb` (grok-setup-routing) | `haiku` | 2 | pass | #2561 Grok routing on main 01535bd: every case whose prompt the change alters |
 | 2026-12-04 | `86ee6245` (grok-setup-routing) | `haiku` | 1 | pass |  |
 | 2026-12-02 | `4a680cd8` (feat/junie-cli-isolation-current) | `gemini-3-flash-preview` | 1 | pass |  |
 | 2026-12-02 | `6c464f6e` (feat/junie-cli-isolation) | `gemini-3-flash-preview` | 3 | `runtime-routing/case-5-junie` errored 1 of 3 |  |

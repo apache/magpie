@@ -61,6 +61,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-05 | `4f0d98bb` (grok-setup-routing) | `haiku` | 5 | `pointer-routing/case-3-sync-repo` failed 4 of 4 | #2561 Grok routing on main 01535bd: every case whose prompt the change alters; #2561 Grok routing: case-3-sync-repo repeat |
 | 2026-12-04 | `8d06fac7` (grok-setup-routing) | `haiku` | 1 | pass | re-run after adding the magpie-python launcher step to the Grok install paragraph |
 | 2026-12-04 | `86ee6245` (grok-setup-routing) | `haiku` | 1 | pass |  |
 | 2026-12-02 | `4a680cd8` (feat/junie-cli-isolation-current) | `gemini-3-flash-preview` | 1 | pass |  |
