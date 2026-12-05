@@ -23,27 +23,33 @@
 // throwing — OpenCode aborts a tool call whose `tool.execute.before` handler
 // throws, and surfaces the message to the model, mirroring a Claude deny.
 //
-// The guard *decisions* are not reimplemented here. This plugin is a thin
-// adapter that forwards the command to the very same Python engine the Claude
-// hook uses (`agent-guard.py --opencode`), so both harnesses enforce an
-// identical rule set from one source of truth. Exit code 2 = deny (reason on
-// stdout); anything else = allow (fail-open, exactly like the Claude path, so a
-// guard glitch never wedges the session).
+// Each command goes through the launcher helper shared with Pi and Goose
+// (tools/agent-isolation/pi/guard.ts): `PYTHONPATH=<framework>/tools/agent-guard/src
+// magpie-python -m agent_guard --opencode`. A missing or failed launcher
+// blocks; an error inside the engine fails open (docs/security/threat-model.md
+// C-E5 and D4).
 //
-// Wiring: drop this file in `.opencode/plugin/` (project) or
-// `~/.config/opencode/plugin/` (global). Point it at the engine with
-// `MAGPIE_AGENT_GUARD=/abs/path/to/agent-guard.py`; it otherwise defaults to
-// the adopter tree's `.claude/hooks/agent-guard.py`, so a repo already set up
-// for Claude Code needs no extra copy of the script.
+// Wiring: symlink this file from the framework checkout into `.opencode/plugin/`
+// (project) or `~/.config/opencode/plugin/` (global). The helper is found from
+// the file's real path, so a copy cannot load it and blocks every bash call.
 
-import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { realpathSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** @type {import("@opencode-ai/plugin").Plugin} */
 export const AgentGuardPlugin = async ({ worktree }) => {
-  const engine =
-    process.env.MAGPIE_AGENT_GUARD ||
-    join(worktree ?? process.cwd(), ".claude", "hooks", "agent-guard.py");
+  let runGuard;
+  let helperError;
+  try {
+    const realPath = realpathSync(fileURLToPath(import.meta.url));
+    const url = new URL(
+      "../../agent-isolation/pi/guard.ts",
+      pathToFileURL(realPath),
+    );
+    ({ runGuard } = await import(url.href));
+  } catch (error) {
+    helperError = error instanceof Error ? error.message || error.name : String(error);
+  }
 
   return {
     "tool.execute.before": async (input, output) => {
@@ -51,19 +57,14 @@ export const AgentGuardPlugin = async ({ worktree }) => {
       const command = output?.args?.command;
       if (!command) return;
 
-      const result = spawnSync("python3", [engine, "--opencode"], {
-        input: JSON.stringify({ command, cwd: worktree }),
-        encoding: "utf8",
-      });
-
-      // 2 = deny (reason printed to stdout). Any other status — success, a
-      // missing engine, a Python error — is treated as allow so the guard can
-      // never hard-block the user on its own failure.
-      if (result.status === 2) {
+      if (helperError !== undefined) {
         throw new Error(
-          result.stdout.trim() || "agent-guard denied this command",
+          `agent-guard: blocked, the OpenCode plugin could not load its guard helper (${helperError}); symlink tools/agent-guard/opencode/plugin.js from the framework checkout instead of copying it`,
         );
       }
+
+      const reason = runGuard("opencode", command, worktree ?? process.cwd());
+      if (reason) throw new Error(reason);
     },
   };
 };

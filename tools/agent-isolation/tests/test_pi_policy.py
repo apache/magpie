@@ -16,7 +16,7 @@
 # under the License.
 
 """Run the Pi extension's policy tests (``pi/policy.test.ts``), the guard launcher
-tests shared by Pi and Goose (``pi/guard.test.ts``) and the Goose hook's tests
+tests shared by Pi, Goose and OpenCode (``pi/guard.test.ts``) and the Goose hook's tests
 (``goose/goose.test.ts``) under Node.
 
 The policy module is TypeScript that imports nothing from Pi, so Node's type
