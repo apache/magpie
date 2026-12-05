@@ -9,9 +9,11 @@ backend's own setup commands.
 
 import argparse
 import datetime as _dt
+import errno
 import getpass
 import json
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -31,12 +33,34 @@ def _emit(payload: object) -> None:
 
 
 def _read_file(path: str) -> str:
+    """Read an input file named on the command line (``-`` is stdin).
+
+    The path is opened once, without following a final symbolic link, and the
+    open descriptor must be a regular file; what is read is what was checked.
+    O_NONBLOCK keeps a FIFO from blocking the open; it is refused right after.
+    """
     if path == "-":
         return sys.stdin.read()
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        return Path(path).read_text(encoding="utf-8")
+        if not hasattr(os, "O_NOFOLLOW") and Path(path).is_symlink():
+            raise TrackerError(f"cannot read {path}: it is a symbolic link", 2)
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise TrackerError(f"cannot read {path}: it is a symbolic link", 2) from exc
+        raise TrackerError(f"cannot read {path}: {exc}", 2) from exc
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise TrackerError(f"cannot read {path}: not a regular file", 2)
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1  # closed with fh from here on
+            return fh.read()
     except OSError as exc:
         raise TrackerError(f"cannot read {path}: {exc}", 2) from exc
+    finally:
+        if fd != -1:
+            os.close(fd)
 
 
 def _default_user() -> str:
