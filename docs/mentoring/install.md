@@ -13,7 +13,7 @@
 
 # Install & first runs
 
-Install just this family — one plugin, 4 skills. Newcomer-facing mentoring — welcome, explain, and curate first issues.
+Install just this family — one plugin, 5 skills. Newcomer-facing mentoring — welcome, explain, discover study PRs, and curate first issues.
 
 Once you have [added the marketplace](../setup/marketplace-install.md):
 
@@ -63,7 +63,7 @@ says which file is missing.
 |---|---|---|
 | [`good-first-issue-config.md`](../../plugins/magpie-setup/templates/good-first-issue-config.md) | What counts as a good first issue here: labels, size limits, and the areas safe to hand to a newcomer. | `good-first-issue-author`, `good-first-issue-sweep` |
 | [`issue-tracker-config.md`](../../plugins/magpie-setup/templates/issue-tracker-config.md) | Tracker URL, project key, auth model, default query templates. | `good-first-issue-author`, `good-first-issue-sweep` |
-| [`project.md`](../../plugins/magpie-setup/templates/project.md) | Project manifest. Identity, repositories, mailing lists, tools enabled, CVE tooling, GitHub project-board + issue-template field declarations. The single file every skill reads to resolve project-scoped references. | `good-first-issue-author`, `good-first-issue-sweep`, `newcomer-issue-explainer`, `welcome` |
+| [`project.md`](../../plugins/magpie-setup/templates/project.md) | Project manifest. Identity, repositories, mailing lists, tools enabled, CVE tooling, GitHub project-board + issue-template field declarations. The single file every skill reads to resolve project-scoped references. | `good-first-issue-author`, `good-first-issue-sweep`, `newcomer-issue-explainer`, `newcomer-pr-discovery`, `welcome` |
 
 **Optional.** Each has a documented fallback; absent, the skill still runs.
 
@@ -102,3 +102,13 @@ below sends, merges, or posts anything without you confirming it.*
 ```
 
 ![A newcomer-issue-explainer run: the issue passes the suitability check, then what it asks, where to start, what done looks like, and a comment drafted in a teaching register](../../assets/quickstart/families/mentoring/newcomer-issue-explainer.svg)
+
+**Discover pull requests worth studying.**
+
+```text
+/magpie-mentoring:newcomer-pr-discovery --area cli --experience first-time
+```
+
+Returns a ranked, annotated list of merged or open PRs with learning value,
+relevant code areas, supporting code links, and explicit notes when available
+evidence is limited.
