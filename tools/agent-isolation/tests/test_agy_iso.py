@@ -162,6 +162,8 @@ def _launcher_decision(
     if ci:
         pytest.fail(f"agent-iso.sh refuses this checkout's magpie-python under CI: {detail}")
     real = os.path.realpath(launcher)
+    if not (os.path.isfile(real) and os.access(real, os.X_OK)):
+        pytest.fail(f"this checkout's magpie-python at {real} is missing or not executable: {detail}")
     if not _under_any(real, places):
         pytest.fail(f"agent-iso.sh refuses this checkout's magpie-python at {real}, outside any temporary directory: {detail}")
     return (
@@ -192,25 +194,46 @@ def _refused() -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess([], _PROBE_REFUSED, stdout="REFUSED\n", stderr="")
 
 
+def _executable(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n")
+    path.chmod(0o755)
+    return path
+
+
 def test_the_launcher_check_runs_a_case_the_wrapper_accepts() -> None:
     accepted = subprocess.CompletedProcess([], 0, stdout="/opt/magpie-python\n", stderr="")
     assert _launcher_decision(accepted, Path("/opt/magpie-python"), ["/tmp"], ci=False) is None
 
 
 def test_the_launcher_check_skips_a_refused_launcher_in_a_temporary_directory(tmp_path: Path) -> None:
-    launcher = tmp_path / "checkout" / "magpie-python"
+    launcher = _executable(tmp_path / "checkout" / "magpie-python")
     assert _launcher_decision(_refused(), launcher, [os.path.realpath(tmp_path)], ci=False) is not None
 
 
 def test_the_launcher_check_fails_a_refused_launcher_elsewhere(tmp_path: Path) -> None:
+    launcher = _executable(tmp_path / "elsewhere" / "magpie-python")
     with pytest.raises(pytest.fail.Exception, match="outside any temporary directory"):
-        _launcher_decision(_refused(), Path("/opt/magpie/magpie-python"), [os.path.realpath(tmp_path)], ci=False)
+        _launcher_decision(_refused(), launcher, [os.path.realpath(tmp_path / "temporary")], ci=False)
 
 
 def test_the_launcher_check_never_skips_under_ci(tmp_path: Path) -> None:
-    launcher = tmp_path / "checkout" / "magpie-python"
+    launcher = _executable(tmp_path / "checkout" / "magpie-python")
     with pytest.raises(pytest.fail.Exception, match="under CI"):
         _launcher_decision(_refused(), launcher, [os.path.realpath(tmp_path)], ci=True)
+
+
+@pytest.mark.parametrize("state", ["dangling", "not-executable"])
+def test_the_launcher_check_fails_a_launcher_that_cannot_run(tmp_path: Path, state: str) -> None:
+    launcher = tmp_path / "checkout" / "magpie-python"
+    launcher.parent.mkdir()
+    if state == "dangling":
+        launcher.symlink_to(tmp_path / "checkout" / "missing")
+    else:
+        launcher.write_text("#!/bin/sh\n")
+        launcher.chmod(0o644)
+    with pytest.raises(pytest.fail.Exception, match="missing or not executable"):
+        _launcher_decision(_refused(), launcher, [os.path.realpath(tmp_path)], ci=False)
 
 
 def test_the_launcher_check_fails_when_the_wrapper_cannot_be_sourced(tmp_path: Path) -> None:
