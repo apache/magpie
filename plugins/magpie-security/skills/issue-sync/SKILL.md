@@ -292,7 +292,8 @@ Keep it tight.
 
 For each signal surfaced in Step 1d (mined comments / mail), emit a numbered proposal item,
 translated through the *"when X is observed, propose Y"* table in [`signals-to-actions.md`](signals-to-actions.md)
-(label flips, milestone moves, body-field updates, status comments, draft emails, board moves, CVE-record regen + push, RM hand-off).
+(label flips, milestone moves, body-field updates, status comments, draft emails, board moves, CVE-record regen + push, RM hand-off,
+and the reporter's not-yet-posted PoC, suggested fix, patches and attachments as [reporter-material comments](../issue-import/attachments.md#reporter-material-comments)).
 
 One row carries policy rather than convention, so it is restated here.
 When Step 1c marks the reporter thread **stale** — the team's latest

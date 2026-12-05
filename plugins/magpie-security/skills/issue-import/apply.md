@@ -80,6 +80,13 @@ For each confirmed `Report` or forwarder-relayed candidate:
    For non-GitHub trackers, continue using the existing
    `issue-create` operation through the configured backend.
 
+   **Post the reporter's material** on the new tracker right after it is created, part of this confirmed import (nothing extra to ask):
+   render it with `render-material` and post each comment with
+   `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import issue-comment <N> <workspace>/material-<threadId>-<k>.md`,
+   per [`attachments.md` → Reporter-material comments](attachments.md#reporter-material-comments).
+   The full report text goes in even when the description already holds the root body: the comment is byte-exact and carries the reporter's later messages and attachments too.
+   A post that fails does not undo the import: say so in the recap and the rollup, and leave the rendered files in `<workspace>` for a retry.
+
 3. **Set the project-board `Status` to `Needs triage`.**
    The *Auto-add to project* workflow may already have added the issue
    (see [`tools/github/project-board.md`](../../../../tools/github/project-board.md#auto-add-workflow-filter);
@@ -175,7 +182,8 @@ For each confirmed `Report` or forwarder-relayed candidate:
    [`tools/github/status-rollup.md`](../../../../tools/github/status-rollup.md).
    Render the entry with `<sm> render-rollup --input <scratch>/rollup-<threadId>.json`
    (`tracker`, `thread_id`, `date`, `classification`, `reporter`, `provenance`, `extracted_fields`,
-   `receipt` — item 4's `rollup_receipt`, or `{"draft_id": …}` — and `malformed_indicator` when item 1 refused the body and the user repaired it by hand).
+   `receipt` — item 4's `rollup_receipt`, or `{"draft_id": …}` — `malformed_indicator` when item 1 refused the body and the user repaired it by hand,
+   and in `notes` one line for the material: *"Reporter material: K comment(s) (`reporter-material v1`), N items quoted, M named, X email addresses and Y credentials redacted"*, or why none was posted).
    It starts every line at column 0, links every `<tracker>` reference, and refuses an action label holding `<`, `>` or `·`;
    on a refusal, pass the reporter's display name without its address.
    Write its `text` to `<workspace>/import-<threadId>-rollup.md` with the Write tool and append it, with its `label_shell` as the action label;

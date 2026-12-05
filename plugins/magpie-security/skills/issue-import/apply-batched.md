@@ -20,7 +20,7 @@ A batch cannot use a number an earlier entry of the same batch creates, so each 
 2. Read `board-item <N>` for each new tracker (reads never prompt).
    Only when some have no board item: a batch of `board-add-item <node_id>` entries, whose output lines give the new item ids.
 3. Draft the receipts (item 4): Gmail drafts, never part of a batch.
-4. **The rest.** One manifest with, per tracker, `board-set-status <item_id> "Needs triage"` and the item 5 `rollup-append`.
+4. **The rest.** One manifest with, per tracker, `board-set-status <item_id> "Needs triage"`, an `issue-comment` per [reporter-material comment](attachments.md#reporter-material-comments) and the item 5 `rollup-append`.
 
 Every manifest is checked, shown and confirmed before it runs: two or three prompts for the whole import.
 A `batch-check` or create that exits `5` names labels the policy does not list: follow [unlisted-value-ask.md](unlisted-value-ask.md).

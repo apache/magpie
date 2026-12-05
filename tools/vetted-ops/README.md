@@ -371,7 +371,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Step D/F, with `report_store.backend: github-wiki`: the
                            # report page on the tracker's wiki.
                            "wiki-page-put", "wiki-page-get", "wiki-page-list"]
-"security-issue-import-from-md" = ["issue-create-labeled", "rollup-append"]
+"security-issue-import-from-md" = ["issue-create-labeled", "rollup-append",
+                                   # Step 5d: a finding's companion files, on its new tracker.
+                                   "issue-comment"]
 "security-issue-import-from-pr" = ["pr-view-with-body", "issue-create-labeled", "rollup-append"]
 
 # Non-GitHub tracker additions, per import caller.
@@ -417,7 +419,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "issue-comment"]
 "security-issue-deduplicate" = ["rollup-append", "rollup-fold",
                                 # item 6: regenerate the kept tracker's JSON block.
-                                "issue-view", "collaborators", "issue-edit-body"]
+                                "issue-view", "collaborators", "issue-edit-body",
+                                # The dropped tracker's reporter material, carried over.
+                                "issue-comments", "issue-comment"]
 "dependency-vulnerability-audit"      = ["osv-query-package", "osv-query-commit", "osv-query-batch"]
 "pr-management-triage"  = ["pr-list", "pr-view", "pr-checks", "gql-pr-liveness",
                            "gql-pr-triage-open", "gql-pr-triage-label", "gql-pr-triage-author",

@@ -57,6 +57,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from security_management.shared.material import SCAN_MARKER
+
 FORMAT = "anthropic-oss-scanner"
 INDEX_FILE = "index.json"
 SEVERITIES = ("critical", "high", "medium", "low")
@@ -548,8 +550,9 @@ def _read_text(path: Path) -> str | None:
 # GitHub refuses a comment over 65,536 characters; keep headroom for its own counting.
 COMMENT_LIMIT = 65_000
 # The skill-comment marker (tools/github/status-rollup.md), so sync's pre-flight
-# reads the evidence comment as skill-authored rather than as human activity.
-PATCH_COMMENT_MARKER = "<!-- apache-magpie: scan-evidence v1 -->"
+# reads the evidence comment as skill-authored rather than as human activity;
+# `render-material` writes the same one for a scanner's material from any source.
+PATCH_COMMENT_MARKER = SCAN_MARKER
 # A block cut to less than this is listed as omitted instead.
 _MIN_BLOCK = 400
 _REPRO_HEADING = re.compile(r"reproduc|proof[ -]of[ -]concept|\bpoc\b|steps to", re.I)
