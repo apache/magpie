@@ -7,6 +7,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -148,7 +149,8 @@ def test_rendered_stable_path_is_what_the_hook_writes(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     root = tmp_path / "home" / ".claude/magpie/vetted-ops"
-    argv = shlex.split(render_hook(root).split("command = ", 1)[1].splitlines()[0].strip('"'))[2:]
+    command = tomllib.loads(render_hook(root))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    argv = shlex.split(command)[2:]
     assert argv == ["--stable-path", str(root)]
     monkeypatch.setattr(
         "sys.stdin",
@@ -164,12 +166,15 @@ def test_rendered_stable_path_is_what_the_hook_writes(
     )
     assert hook.main(argv) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["hookSpecificOutput"]["updatedInput"] == {"command": f"uvx --from {root} vetted-op-read x"}
+    assert out["hookSpecificOutput"]["updatedInput"] == {
+        "command": f"uvx --from {shlex.quote(str(root))} vetted-op-read x"
+    }
 
 
 def test_render_hook_names_the_absolute_script(tmp_path: Path) -> None:
     text = render_hook(tmp_path / "stable path")
-    assert str(tmp_path / "stable path" / "hooks" / "codex-expand-stable-path.py") in text
+    command = tomllib.loads(text)["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert str(tmp_path / "stable path" / "hooks" / "codex-expand-stable-path.py") in command
     assert '"^Bash$"' in text
     assert "~" not in text.replace("# ", "")
 
