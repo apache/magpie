@@ -60,6 +60,9 @@ COPILOT_INSTRUCTION = (
 PI_INSTRUCTION = "Follow the review brief above exactly. Change no file."
 PI_READ_ONLY_TOOLS = "read,grep,find,ls"
 CLAUDE_DENIED_TOOLS = "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task"
+#: Set, it makes Claude Code load CLAUDE.md and `.claude/rules` from --add-dir
+#: directories, so it is removed from the claude reviewer's environment.
+CLAUDE_ADD_DIR_MEMORY_ENV = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"
 #: Appended to the prompt of a reviewer that runs from an empty directory, so
 #: it knows where the reviewed tree is.
 REPO_NOTE = "\n\nThe repository under review is at {repo}. Read its files there.\n"
@@ -97,6 +100,8 @@ class Invocation:
     # Run in a new empty directory, created for this run and removed after it,
     # instead of cwd or the reviewed tree.
     empty_cwd: bool = False
+    # Variables removed from the reviewer's environment.
+    unset_env: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -379,7 +384,12 @@ def _claude(ctx: RunContext) -> Invocation:
         str(ctx.repo_dir),
         *_model("--model", ctx),
     ]
-    return Invocation(argv, stdin=ctx.prompt + REPO_NOTE.format(repo=ctx.repo_dir), empty_cwd=True)
+    return Invocation(
+        argv,
+        stdin=ctx.prompt + REPO_NOTE.format(repo=ctx.repo_dir),
+        empty_cwd=True,
+        unset_env=(CLAUDE_ADD_DIR_MEMORY_ENV,),
+    )
 
 
 def _claude_extract(stdout: str, ctx: RunContext) -> str:

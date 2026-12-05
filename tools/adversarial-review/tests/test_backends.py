@@ -475,3 +475,8 @@ def test_grok_is_read_only_by_allowlist_not_by_mode():
     assert {"--no-subagents", "--disable-web-search"} <= set(argv)
     denied = {argv[i + 1] for i, arg in enumerate(argv) if arg == "--deny"}
     assert {"Bash", "Edit", "Write", "WebFetch"} <= denied
+
+
+def test_claude_drops_the_variable_that_loads_memory_from_added_directories():
+    inv = BACKENDS["claude"].build(CTX)
+    assert "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD" in inv.unset_env

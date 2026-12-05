@@ -18,6 +18,7 @@
 import dataclasses
 import json
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -348,3 +349,66 @@ def test_paths_are_normalised_against_the_repo(stub_bin, tmp_path):
     )
     r = run_one("copilot", ctx(tmp_path, "copilot"), 30, {"PATH": str(bin_dir)})
     assert r.findings[0].file == "app.py"
+
+
+def test_claude_runs_without_the_added_directory_memory_variable(stub_bin, tmp_path):
+    bin_dir, make = stub_bin
+    make(
+        "claude",
+        "import json, os\n"
+        "claim = os.environ.get('CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', 'unset')\n"
+        "finding = {'severity': 'low', 'file': 'app.py', 'line': 1, 'claim': claim, 'evidence': ''}\n"
+        "print(json.dumps({'is_error': False, 'result': json.dumps({'findings': [finding]})}))\n",
+    )
+    env = {"PATH": str(bin_dir), "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
+    r = run_one("claude", ctx(tmp_path, "claude"), 30, env)
+    assert r.status == "ok" and r.findings[0].claim == "unset"
+
+
+def _cwd_stub(make, name):
+    executable, tail = _CWD_STUBS[name]
+    make(executable, _CWD_FINDING + tail)
+
+
+def test_empty_directory_falls_back_when_the_temporary_directory_is_inside_the_tree(
+    stub_bin, tmp_path, monkeypatch
+):
+    bin_dir, make = stub_bin
+    _cwd_stub(make, "pi")
+    repo = tmp_path / "repo"
+    inner_tmp = repo / "tmp"
+    inner_tmp.mkdir(parents=True)
+    (repo / "AGENTS.md").write_text("x\n", encoding="utf-8")
+    fallback = tmp_path / "fallback"
+    fallback.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(inner_tmp))
+    monkeypatch.setattr(runner, "FALLBACK_TMP", fallback)
+    context = dataclasses.replace(ctx(tmp_path, "pi"), repo_dir=repo)
+    r = run_one("pi", context, 30, {"PATH": str(bin_dir)})
+    assert r.status == "ok", r.reason
+    cwd, listing = json.loads(r.findings[0].claim)
+    assert listing == []
+    assert Path(cwd).resolve().parent == fallback.resolve()
+    assert list(inner_tmp.iterdir()) == []
+
+
+def test_reviewer_is_skipped_when_no_empty_directory_lies_outside_the_tree(stub_bin, tmp_path, monkeypatch):
+    bin_dir, make = stub_bin
+    _cwd_stub(make, "pi")
+    repo = tmp_path / "repo"
+    inner_tmp = repo / "tmp"
+    inner_tmp.mkdir(parents=True)
+    monkeypatch.setattr(tempfile, "tempdir", str(inner_tmp))
+    monkeypatch.setattr(runner, "FALLBACK_TMP", repo)
+    context = dataclasses.replace(ctx(tmp_path, "pi"), repo_dir=repo)
+    r = run_one("pi", context, 30, {"PATH": str(bin_dir)})
+    assert r.status == "skipped" and "empty working directory" in (r.reason or "")
+    assert list(inner_tmp.iterdir()) == []
+
+
+def test_a_relative_path_entry_still_finds_the_reviewer(stub_bin, tmp_path, monkeypatch):
+    bin_dir, make = stub_bin
+    _cwd_stub(make, "pi")
+    monkeypatch.chdir(tmp_path)
+    r = run_one("pi", ctx(tmp_path, "pi"), 30, {"PATH": "./" + bin_dir.name})
+    assert r.status == "ok", r.reason

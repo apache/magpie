@@ -60,6 +60,10 @@ _AUTH_ERRORS = re.compile(
     re.I,
 )
 
+#: Where the empty working directory goes when the temporary directory lies
+#: inside the reviewed tree.
+FALLBACK_TMP = Path("/tmp")
+
 _live_groups: set[int] = set()
 _live_lock = threading.Lock()
 
@@ -124,6 +128,24 @@ def _execute(
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
+def _empty_dir(stack: contextlib.ExitStack, name: str, repo_dir: Path) -> Path | None:
+    """A new empty directory outside repo_dir, removed when the stack closes;
+    None when neither the temporary directory nor FALLBACK_TMP is outside it."""
+    tree = repo_dir.resolve()
+    for parent in (None, FALLBACK_TMP):
+        try:
+            made = tempfile.TemporaryDirectory(prefix=f"adversarial-review-{name}-", dir=parent)
+        except OSError:
+            continue
+        path = Path(made.name).resolve()
+        if path.is_relative_to(tree):
+            made.cleanup()
+            continue
+        stack.enter_context(made)
+        return path
+    return None
+
+
 def run_one(name: str, ctx: RunContext, timeout_s: float, env: Mapping[str, str]) -> ReviewerResult:
     backend = BACKENDS[name]
     refusal = backend.refuse(ctx) if backend.refuse else None
@@ -133,14 +155,27 @@ def run_one(name: str, ctx: RunContext, timeout_s: float, env: Mapping[str, str]
     path = shutil.which(inv.argv[0], path=env.get("PATH", ""))
     if path is None:
         return ReviewerResult(name, "unavailable", reason="not on PATH")
+    # A relative PATH entry would resolve against the reviewer's working
+    # directory, which may differ from this process's.
+    path = os.path.abspath(path)
+    run_env = {**env, **(inv.env or {})}
+    for var in inv.unset_env:
+        run_env.pop(var, None)
     start = time.monotonic()
     try:
         with contextlib.ExitStack() as stack:
             cwd = inv.cwd or ctx.repo_dir
             if inv.empty_cwd:
-                empty = tempfile.TemporaryDirectory(prefix=f"adversarial-review-{name}-")
-                cwd = Path(stack.enter_context(empty))
-            proc = _execute([path, *inv.argv[1:]], inv.stdin, timeout_s, cwd, {**env, **(inv.env or {})})
+                empty = _empty_dir(stack, name, ctx.repo_dir)
+                if empty is None:
+                    return ReviewerResult(
+                        name,
+                        "skipped",
+                        reason=f"could not make an empty working directory outside {ctx.repo_dir} "
+                        f"in the temporary directory or {FALLBACK_TMP}",
+                    )
+                cwd = empty
+            proc = _execute([path, *inv.argv[1:]], inv.stdin, timeout_s, cwd, run_env)
     except subprocess.TimeoutExpired:
         return ReviewerResult(
             name, "timeout", reason=f"no answer within {timeout_s:g}s", seconds=time.monotonic() - start
