@@ -787,3 +787,17 @@ def test_a_prefix_with_no_room_blocks_as_a_products_problem(capsys, tmp_path):
     )
     assert out["gate_failed"] == "title_length"
     assert "products problem" in out["reason"] and "at most" not in out["reason"]
+
+
+def test_check_flags_a_template_marker_in_an_email_only(capsys, tmp_path):
+    marker = "> **[Inline addition for this report]** The fix covers it."
+    surfaces = [
+        {"kind": "email", "text": f"Thank you for the report.\n{marker}"},
+        {"kind": "status_comment", "text": "Waiting on <Reporter Name> to confirm."},
+    ]
+    out = ok(capsys, tmp_path, "check", {"surfaces": surfaces, "organization": "independent"})
+    assert [(v["surface"], v["guardrail"], v["evidence"]) for v in out["violations"]] == [
+        ("email", "No template marker in a reporter email", "line 2: [Inline addition for this report]"),
+    ]
+    out = ok(capsys, tmp_path, "check", {"surfaces": surfaces[1:], "organization": "independent"})
+    assert out["clean"] is True

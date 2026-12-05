@@ -63,7 +63,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import batch as batch_mod
-from . import cve_tool, procedures, tracker_backends, trust, wiki
+from . import cve_tool, procedures, tracker_backends, transient, trust, wiki
 from . import ops as ops_mod
 from .config import Config, ConfigError, approval_status, describe, load
 from .safe_read import unlink_regular_file
@@ -601,10 +601,15 @@ def _dispatch(
     if isinstance(command, tracker_backends.BackendCall):
         return _run_backend(command, body, dry_run=args.dry_run, save=args.save, config=config)
 
+    # A batch hands each entry a `transient.Retry`: its gh calls are retried when
+    # they fail before a request left this machine, and never otherwise.
+    retry: transient.Retry | None = getattr(args, "retry", None)
+
     if op.backend == "procedure":
         if not isinstance(command, procedures.Plan):
             raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed procedure plan")
-        return _run_procedure(op, command, body, dry_run=args.dry_run)
+        exec_fn = retry.wrap(procedures.subprocess_exec) if retry is not None and not args.dry_run else None
+        return _run_procedure(op, command, body, dry_run=args.dry_run, exec_fn=exec_fn)
 
     if op.backend == "wiki":
         if not isinstance(command, wiki.WikiPlan):
@@ -657,9 +662,13 @@ def _dispatch(
                 print(f"vetted-op: {op.name} failed (gh exit {captured.returncode})", file=sys.stderr)
                 return EXIT_COMMAND
             return _save(args.save, captured.stdout, config)
-        completed = subprocess.run(command, check=False, input=body)
-        if completed.returncode != EXIT_OK:
-            print(f"vetted-op: {op.name} failed (gh exit {completed.returncode})", file=sys.stderr)
+        if retry is not None:
+            returncode, _, stderr = retry.exec(transient.passthrough_exec, command, body)
+            sys.stderr.write(stderr.decode("utf-8", "replace"))
+        else:
+            returncode = subprocess.run(command, check=False, input=body).returncode
+        if returncode != EXIT_OK:
+            print(f"vetted-op: {op.name} failed (gh exit {returncode})", file=sys.stderr)
             return EXIT_COMMAND
         return EXIT_OK
     elif op.backend == "http-read":
@@ -757,7 +766,14 @@ def _run_backend(
     return EXIT_COMMAND
 
 
-def _run_procedure(op: ops_mod.Op, plan: procedures.Plan, body: bytes | None, *, dry_run: bool) -> int:
+def _run_procedure(
+    op: ops_mod.Op,
+    plan: procedures.Plan,
+    body: bytes | None,
+    *,
+    dry_run: bool,
+    exec_fn: procedures.ExecFn | None = None,
+) -> int:
     """
     Execute a procedure plan through the tracker-only runner.
 
@@ -766,7 +782,7 @@ def _run_procedure(op: ops_mod.Op, plan: procedures.Plan, body: bytes | None, *,
     instead of run. Bodies are reported by size, never echoed, so a dry run does
     not bring the rollup or the issue body into the caller's context either.
     """
-    runner = procedures.Runner(plan.tracker, allow_writes=op.writes, dry_run=dry_run)
+    runner = procedures.Runner(plan.tracker, allow_writes=op.writes, dry_run=dry_run, exec_fn=exec_fn)
     if dry_run:
         print(f"dry-run: {plan.describe()}")
     try:

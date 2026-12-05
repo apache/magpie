@@ -19,6 +19,8 @@ media / cross-thread-followup / fix-already-public):
      (`<sm> render-fix-public-reply`), with the PRs from the Step 2c match (or from the `NN:reject-with-public-fix <PR-URL>` override).
      **No tracker is created**; no finder credit is recorded.
      The Gmail thread carries the entire audit trail.
+   - Every reply, canned or not, goes through the [pre-draft check](apply.md#step-7--apply-confirmed-imports) (`<sm> check-draft`) first:
+     draft the `body` it returns, and only when it is `clean`.
 2. If it is a cross-thread follow-up, optionally post a comment on the
    existing `<tracker>` issue cross-linking the new Gmail
    thread ID so the next sync picks it up.

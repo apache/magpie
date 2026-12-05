@@ -476,9 +476,14 @@ The digest binds the destination and what runs: the approved policy's hash, trac
 the manifest, every body and title it names, and every entry's built command, so a manifest checked under one policy is refused under another.
 `vetted-op-tracker-batch --caller <skill> --expect <digest> <manifest>` checks the manifest again,
 refuses a digest that does not match, and runs the entries in order, stopping at the first failure.
-Its report lists the entries that `succeeded`, the failing one as `unknown` (a write can land and still exit non-zero) and the rest as `not_run`;
-the caller reads the tracker before proposing the unknown entry again.
-Body and title files are consumed only after every entry succeeded; the manifest is removed after any run, so it is never rerun blindly.
+A `gh` call that fails before its request was sent (gh's error names the connect phase, a name lookup, or a TLS handshake timeout) is retried up to four times with backoff;
+any other failure, where the request may have landed, is never retried.
+Its report lists the entries that `succeeded`, the failing one as `unknown` (a write can land and still exit non-zero), with `failed_before_request: true` when its first call never reached GitHub, and the rest as `not_run`;
+the caller reads the tracker before proposing an unknown entry again.
+Body and title files are consumed only after every entry succeeded.
+After a stop the manifest is renamed `<name>.stopped-at-<N>.json` (same bytes, same digest) and the report's `resume` names it;
+`--start-at <M>` resumes it from entry `M`, refused unless `M >= N`, and a run of it without `--start-at` is refused, so it is never rerun blindly.
+`--expect` still has to match the whole manifest's digest. After a full run the manifest is removed.
 `vetted-op-tracker-batch-unprompted` takes the same arguments and refuses, before it reads the manifest, any policy not set to `none`.
 Every check runs before the first write, and one failure refuses the whole batch:
 batching on, the schema, every operation in the closed `BATCHABLE` list of private-tracker writes
@@ -700,6 +705,21 @@ the harness files the sandbox keeps read-only make the plain command fail half-w
 leaving the working tree on the new commit and HEAD and the index on the old.
 File restores, `--abort` / `--continue` of a rebase or merge under way and other `git` commands are not asked about;
 the deny-only adapters let it through, and `MAGPIE_ALLOW_SANDBOXED_GIT=1` skips it.
+
+## Every harness
+
+`docs/adapters/harnesses/vetted-operations.md` makes vetted-ops the default
+route for forge, tracker, workflow and publication actions in every harness,
+interactive, headless, CI or server-side (#2650): reads go through
+`vetted-op-read`, confirmed tracker or workflow writes through `vetted-op`,
+publication and branch repair through `vetted-op-git`, and batch tracker
+writes through `vetted-op-tracker-batch` (or its unprompted variant only
+where the skill permits it). A raw `gh`, `curl` or `git push` never replaces a
+catalogue operation. A refusal (no fixed-shape operation, or a missing caller
+grant) stops the harness, which reports the operation, parameters, caller and
+reason; the fix is the smallest reviewed catalogue or caller-policy entry.
+Native harness approval is an additional layer, not a replacement. The
+harness pages link to it, except Kiro and OpenCode.
 
 ## Codex native integration
 

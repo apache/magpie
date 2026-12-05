@@ -21,9 +21,10 @@ Batches of private-tracker writes: one checked manifest, one confirmation.
 ``vetted-op-read --caller <name> batch-check <manifest.json>``
     checks a manifest against the approved policy and prints its summary and
     digest; runs nothing (allowlisted, like every read).
-``vetted-op-tracker-batch --caller <name> --expect <digest> <manifest.json>``
-    checks the same manifest again and runs every entry in order, stopping at
-    the first failure. Kept on ``ask``; runs a policy set to ``batch`` or ``none``.
+``vetted-op-tracker-batch --caller <name> --expect <digest> [--start-at N] <manifest.json>``
+    checks the same manifest again and runs every entry in order (from entry
+    ``N`` on, to resume a stopped batch), stopping at the first failure. Kept on
+    ``ask``; runs a policy set to ``batch`` or ``none``.
 ``vetted-op-tracker-batch-unprompted …`` (same arguments)
     the same, but refuses unless the selected policy sets ``none``. It is the
     only batch entry point an adopter may ``allow``: whichever approved policy
@@ -63,10 +64,19 @@ not match, so the confirmation the user gives for ``--expect <digest>`` is a
 confirmation of exactly what ``batch-check`` summarised, against the same
 destination, not of a path whose content (or whose policy) can change.
 
-A failed entry's outcome is unknown (the write may have landed before the error
-was reported); the entries after it did not run. Body and title files are kept
-until every entry has succeeded, so a recovery manifest still validates; the
-manifest itself is removed after any run, so it cannot be blindly rerun.
+Each ``gh`` call of an entry that fails before its request left this machine
+(a connect-time error: no local port, connection refused, a failed name lookup,
+a TLS handshake timeout) is retried a bounded number of times with backoff;
+nothing else is retried, since a write whose response was lost has still landed
+(see `transient`). A failed entry's outcome is otherwise unknown (the write may
+have landed before the error was reported); the entries after it did not run.
+Body and title files are kept until every entry has succeeded, so a resumed or
+recovery manifest still validates. After a stop the manifest is renamed to
+``<name>.stopped-at-<N>.json``, where ``N`` is the failed entry: the same bytes,
+so the same digest, but a run of it refuses unless ``--start-at`` is ``N`` or
+later, so it cannot be blindly rerun from the start. ``--start-at`` only skips
+entries of the approved manifest; ``--expect`` still has to match the digest of
+the whole of it. After a full run the manifest is removed.
 
 Where the prompt comes from is the harness, not this module: one command is one
 permission prompt under an ``ask`` rule, and no prompt under an ``allow`` rule.
@@ -81,6 +91,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -88,10 +99,10 @@ from pathlib import Path
 from typing import TextIO
 
 from . import ops as ops_mod
-from . import procedures, tracker_backends
+from . import procedures, tracker_backends, transient
 from .config import Config, ConfigError, load
 from .git_ops import check_policy_from_upstream, load_source, policy_from_checkout
-from .safe_read import unlink_regular_file
+from .safe_read import rename_regular_file, unlink_regular_file
 
 EXIT_OK = 0
 EXIT_POLICY = 3
@@ -172,6 +183,9 @@ BOARD_OPS = frozenset(
 )
 
 _BOARD_PUBLIC_QUERY = "query($id:ID!){node(id:$id){... on ProjectV2{public}}}"
+
+#: A manifest a run stopped in: ``<base>.stopped-at-<N>.json``, N the failed entry.
+_STOPPED = re.compile(r"^(?P<base>.+?)(?:\.stopped-at-(?P<at>[1-9][0-9]{0,2}))?\.json$")
 
 
 class BatchRefused(RuntimeError):
@@ -381,7 +395,8 @@ def confirm_private(config: Config, batch: Batch, exec_fn: procedures.ExecFn | N
     """
     if config.tracker_backend is not None:
         return f"{config.tracker_backend.platform} tracker (private by contract)"
-    run = exec_fn or procedures.subprocess_exec
+    # Reads only, so a connect-time failure is retried like a batch entry's.
+    run = exec_fn or transient.Retry().wrap(procedures.subprocess_exec)
     tracker = config.tracker_repo
     code, out, _ = run(["gh", "api", f"repos/{tracker}", "--jq", ".private"], None)
     if code != 0 or out.strip() != b"true":
@@ -430,54 +445,158 @@ def summary(batch: Batch, caller: str, where: str) -> str:
     return "\n".join(lines)
 
 
-def run(batch: Batch, config: Config, single: SingleCall, out: TextIO | None = None) -> int:
-    """Run the entries in order; stop at the first that fails and report what ran.
+def stopped_at(manifest: Path) -> int | None:
+    """The entry a previous run of this manifest stopped at (from its name), or None for a fresh one."""
+    match = _STOPPED.match(manifest.name)
+    return int(match["at"]) if match and match["at"] else None
 
-    A failing entry's outcome is **unknown**: a write can land and still exit
-    non-zero (a timeout, a dropped connection, a procedure whose write went
-    through before a later read failed). The report says so, and the caller
-    reads the tracker before proposing that entry again. Body and title files
-    are consumed only once every entry succeeded, so after a stop each one is
-    still there for the recovery manifest.
+
+def check_start(batch: Batch, start_at: int | None) -> int:
+    """The entry to start from: refuse a stopped manifest run from the start, or past either end."""
+    stopped = stopped_at(batch.manifest)
+    floor = stopped or 1
+    if start_at is None:
+        # Even at entry 1: its outcome may be unknown, so the resume is always explicit.
+        if stopped is not None:
+            raise BatchRefused(
+                f"a run of this manifest stopped at entry {floor}, so it is not run from the start again; "
+                f"resume with --start-at {floor} (or later, once the tracker shows that entry took effect)"
+            )
+        return 1
+    if not floor <= start_at <= len(batch.entries):
+        raise BatchRefused(
+            f"--start-at must be between {floor} and {len(batch.entries)} for this manifest, got {start_at}"
+            + (f" (it stopped at entry {floor}; entries before it already ran)" if stopped else "")
+        )
+    return start_at
+
+
+def run(
+    batch: Batch,
+    config: Config,
+    single: SingleCall,
+    out: TextIO | None = None,
+    *,
+    start_at: int = 1,
+    retry: Callable[[], transient.Retry] = transient.Retry,
+) -> int:
+    """Run the entries in order from ``start_at``; stop at the first that fails and report what ran.
+
+    Each entry gets a fresh `transient.Retry`, so its ``gh`` calls are retried
+    when they fail before a request was sent, and never otherwise. When an
+    entry still fails, its outcome is **unknown** unless its first call never
+    reached GitHub: a write can land and still exit non-zero (a timeout, a
+    dropped connection, a procedure whose write went through before a later
+    read failed). The report says which, and how to resume; the caller reads
+    the tracker before resuming at an entry whose outcome is unknown. Body and
+    title files are consumed only once every entry succeeded, so after a stop
+    each one is still there for the resumed run.
     """
     stream = out or sys.stdout
     total = len(batch.entries)
-    ns = argparse.Namespace(dry_run=False, save=None)
-    for entry in batch.entries:
+    resumed = stopped_at(batch.manifest) is not None
+    todo = batch.entries[start_at - 1 :]
+    if start_at > 1:
+        print(f"resuming at entry {start_at}: entries 1-{start_at - 1} are skipped", file=stream, flush=True)
+    for entry in todo:
         print(f"[{entry.index}/{total}] {_shown(entry)}", file=stream, flush=True)
+        attempts = retry()
+        ns = argparse.Namespace(dry_run=False, save=None, retry=attempts)
         try:
             code = single.dispatch(entry.op, entry.command, entry.params, entry.body, ns, config)
+            not_sent = attempts.not_sent
         except ops_mod.ParamError as exc:
+            # Refused before anything ran.
             print(f"vetted-op: refused: {exc}", file=sys.stderr)
-            code = EXIT_POLICY
+            code, not_sent = EXIT_POLICY, True
         if code != EXIT_OK:
-            report = {
-                "batch": "stopped",
-                "digest": batch.short,
-                "succeeded": [e.index for e in batch.entries[: entry.index - 1]],
-                "unknown": entry.index,
-                "op": entry.op.name,
-                "not_run": [e.index for e in batch.entries[entry.index :]],
-                "total": total,
-            }
-            print(json.dumps(report), file=stream, flush=True)
-            print(
-                f"vetted-op: entry {entry.index} ({entry.op.name}) failed and its outcome is unknown; "
-                "read the tracker to see whether it took effect before proposing it again",
-                file=sys.stderr,
-            )
-            # Every body and title file stays for the recovery manifest. The
-            # manifest itself goes: rerunning it would repeat the entries that
-            # succeeded (a second set of trackers, say), and the report above
-            # already names every entry by its index.
-            _remove_manifest(batch, config)
+            _stopped(batch, config, entry, start_at=start_at, not_sent=not_sent, stream=stream)
             return code
     # Every entry succeeded: only now are its files, and the manifest, spent.
-    for entry in batch.entries:
+    # The entries a resume skipped ran in the stopped run (or, for the entry it
+    # stopped at, were found to have taken effect), so theirs are spent too.
+    for entry in batch.entries if resumed else todo:
         single.consume(entry.op, entry.raw, config)
     _remove_manifest(batch, config)
-    print(json.dumps({"batch": "done", "digest": batch.short, "ran": total, "total": total}), file=stream)
+    done: dict[str, object] = {"batch": "done", "digest": batch.short, "ran": len(todo), "total": total}
+    if start_at > 1:
+        done["skipped"] = list(range(1, start_at))
+    print(json.dumps(done), file=stream)
     return EXIT_OK
+
+
+def _stopped(
+    batch: Batch, config: Config, entry: Entry, *, start_at: int, not_sent: bool, stream: TextIO
+) -> None:
+    """Report a stop and keep the manifest under its stopped name, so it can be resumed but not rerun."""
+    total = len(batch.entries)
+    i = entry.index
+    # The manifest keeps its bytes (and so its digest) under a name that
+    # records where it stopped; if it cannot be renamed it goes, as before
+    # resuming existed: rerunning it would repeat the entries that succeeded.
+    kept = _rename_stopped(batch, config, i)
+    resume: dict[str, object] | None = None
+    if kept is not None:
+        if not_sent:
+            resume = {"manifest": str(kept), "start_at": i}
+        else:
+            resume = {
+                "manifest": str(kept),
+                "start_at_if_not_landed": i,
+                "start_at_if_landed": i + 1 if i < total else None,
+            }
+    report: dict[str, object] = {
+        "batch": "stopped",
+        "digest": batch.short,
+        "succeeded": [e.index for e in batch.entries[start_at - 1 : i - 1]],
+        "unknown": i,
+        "op": entry.op.name,
+        "not_run": [e.index for e in batch.entries[i:]],
+        "total": total,
+        "failed_before_request": not_sent,
+        "resume": resume,
+    }
+    if start_at > 1:
+        report["skipped"] = list(range(1, start_at))
+    print(json.dumps(report), file=stream, flush=True)
+    if not_sent:
+        print(
+            f"vetted-op: entry {i} ({entry.op.name}) failed before reaching GitHub, so it did not take effect",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            f"vetted-op: entry {i} ({entry.op.name}) failed and its outcome is unknown; "
+            "read the tracker to see whether it took effect before proposing it again",
+            file=sys.stderr,
+        )
+    if resume is not None:
+        how = (
+            f"--start-at {i}"
+            if not_sent
+            else f"--start-at {i} if it did not take effect"
+            + (f", or --start-at {i + 1} if it did" if i < total else "")
+        )
+        print(
+            f"vetted-op: to resume, run the same batch command with {how} on {kept} "
+            "(the same --expect digest: the manifest is unchanged)",
+            file=sys.stderr,
+        )
+
+
+def _rename_stopped(batch: Batch, config: Config, at: int) -> Path | None:
+    match = _STOPPED.match(batch.manifest.name)
+    base = match["base"] if match else batch.manifest.stem
+    new_name = f"{base}.stopped-at-{at}.json"
+    kept: Path | None = None
+    if new_name == batch.manifest.name:
+        kept = batch.manifest
+    else:
+        with contextlib.suppress(OSError, ops_mod.ParamError):
+            kept = rename_regular_file(batch.manifest, new_name, ops_mod.checked_workspace(config.workspace))
+    if kept is None:
+        _remove_manifest(batch, config)
+    return kept
 
 
 def _remove_manifest(batch: Batch, config: Config) -> None:
@@ -557,13 +676,22 @@ def main(argv: Sequence[str] | None, *, single: SingleCall, unprompted: bool = F
         help="discover the approved policy from this checkout, listed in your operator-git.toml, "
         "instead of the working directory",
     )
+    parser.add_argument(
+        "--start-at",
+        metavar="N",
+        type=int,
+        default=None,
+        help="resume a stopped batch at entry N (the one its stop report names); "
+        "the digest is still that of the whole manifest",
+    )
     parser.add_argument("manifest", help="the manifest, a .json file in the workspace")
     args = parser.parse_args(raw)
     try:
         single.reject_repeated_caller(raw)
         # argparse keeps the last of a repeated option; like `vetted-op`, refuse it.
-        if sum(1 for a in raw if a == "--policy-from" or a.startswith("--policy-from=")) > 1:
-            raise BatchRefused("--policy-from given more than once")
+        for option in ("--policy-from", "--start-at"):
+            if sum(1 for a in raw if a == option or a.startswith(f"{option}=")) > 1:
+                raise BatchRefused(f"{option} given more than once")
         config = load_policy(args.policy_from)
         # Ahead of everything else: this entry point may run with no prompt at
         # all, so whichever approved policy the caller selected (by --policy-from
@@ -582,6 +710,9 @@ def main(argv: Sequence[str] | None, *, single: SingleCall, unprompted: bool = F
                 f"(digest {batch.short}, "
                 f"expected {args.expect}); run batch-check again and show the user the new summary"
             )
+        # Only entries of the approved manifest, and never again the ones a
+        # stopped run already got through.
+        start_at = check_start(batch, args.start_at)
         where = confirm_private(config, batch)
     except BatchUnlisted as exc:
         return exc.report(args.caller, single)
@@ -589,7 +720,7 @@ def main(argv: Sequence[str] | None, *, single: SingleCall, unprompted: bool = F
         print(f"vetted-op: refused: {exc}", file=sys.stderr)
         return EXIT_POLICY
     print(summary(batch, args.caller, where), flush=True)
-    return run(batch, config, single)
+    return run(batch, config, single, start_at=start_at)
 
 
 __all__ = [
@@ -599,6 +730,7 @@ __all__ = [
     "BatchUnlisted",
     "SingleCall",
     "check",
+    "check_start",
     "confirm_private",
     "main",
     "run",

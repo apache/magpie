@@ -126,6 +126,11 @@ same directory; the behaviour is unchanged.
   repository in every generated command and link to the PR.
   Before writing, each renderer matches the number and canonical URL of
   any saved PR it uses to that target (#2493).
+  Generated output links PRs and issues on the configured `upstream_repo`,
+  never on the repository a fork checkout's `gh` reports:
+  `config.upstream_pr_url` builds the PR URL and `config.upstream_github_url`
+  rewrites a `github.com` pull or issue URL to the upstream repository, used by
+  triage, stack-review, stale-sweep, quick-merge and code-review (#2636).
   The tool README asks for one vetted-ops `workspace` per target repository,
   because the saved patch, permission and liveness files do not name their
   source repository, and the rendering flow supports only `github.com` PR URLs.

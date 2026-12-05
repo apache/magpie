@@ -404,3 +404,160 @@ def test_issue_url_must_be_the_trackers_own(capsys, tmp_path, issue_url, prefix,
     assert (issue_url in body.split()) is kept
     if not kept:
         assert f"https://github.com/{TRACKER}/issues/100" in body
+
+
+def decision(issue: int, deadline: str | None, default: str | None, **extra: Any) -> dict[str, Any]:
+    report = asked(issue, "2026-11-01", ["alice"], "Second sign-off on VALID?")
+    report["pending_team_question"].update(
+        {k: v for k, v in (("deadline", deadline), ("default", default)) if v is not None}
+    )
+    return {**report, **extra}
+
+
+def test_decisions_needed_by_their_deadline(capsys, tmp_path):
+    reports = [
+        *stale(4),
+        decision(120, "2026-12-08T12:00:00Z", "VALID, severity Low", title="Header injection in proxy"),
+        decision(121, "2026-12-08T12:00:00+00:00", "@alice keeps it open", title="Token leak in export"),
+        decision(122, "2026-11-25", "close as INVALID", title="Open redirect after login"),
+    ]
+    body = ok(capsys, tmp_path, base(reports))["draft"]["body"]
+    past = body.index("Decisions past their deadline of 2026-11-25 00:00 UTC\n")
+    needed = body.index("Decisions needed by 2026-12-08 12:00 UTC\n")
+    assert past < needed < body.index("1. Needs a decision: 7")
+    assert (
+        "Decisions needed by 2026-12-08 12:00 UTC\n"
+        "If nobody objects on the tracker by then, the default shown is applied.\n\n"
+        f"- Header injection in proxy\n  https://github.com/{TRACKER}/issues/120\n"
+        "  Question: Second sign-off on VALID?\n  Default: VALID, severity Low\n\n"
+        f"- Token leak in export\n  https://github.com/{TRACKER}/issues/121\n"
+        "  Question: Second sign-off on VALID?\n  Default: alice keeps it open\n"
+    ) in body
+    assert "Nobody objected on the tracker by the deadline, so this sync proposes the default shown." in body
+    assert "  Default: close as INVALID\n" in body
+    assert "Asked: alice; waiting 25 days; decide by 2026-12-08 12:00 UTC" in body
+    assert "Asked: alice; waiting 25 days\n" in body  # a question without a deadline
+    assert body.count("Default:") == 3
+
+
+@pytest.mark.parametrize(
+    ("deadline", "default", "why"),
+    [
+        ("next Monday", "VALID", "not an ISO date-time"),
+        ("2026-12-08T12:00:00Z", None, "both"),
+        (None, "VALID", "both"),
+    ],
+)
+def test_deadline_and_default_go_together(capsys, tmp_path, deadline, default, why):
+    code, out = run(capsys, tmp_path, "nudge-summary", base([*stale(5), decision(120, deadline, default)]))
+    assert code == 2 and "tracker 120" in out["refused"] and why in out["refused"]
+
+
+@pytest.mark.parametrize(
+    ("report", "group"),
+    [
+        ({"current_labels": ["needs triage"]}, "1. Needs a decision: 6"),
+        ({"current_labels": ["needs triage"], "disposition": "VALID"}, "2. Fix work needed (valid, no fix PR yet): 1"),
+        ({"current_labels": ["needs triage"], "fix_pr": {"state": "merged"}},
+         "3. In flight (fix PR open or merged, awaiting release): 1"),
+        ({"current_labels": ["needs triage", "cve allocated"]}, "2. Fix work needed (valid, no fix PR yet): 1"),
+        ({"current_labels": ["needs triage"], "proposed_label_remove": ["needs triage"],
+          "proposed_label_add": ["scope-a"]}, "2. Fix work needed (valid, no fix PR yet): 1"),
+        ({"current_labels": ["needs triage"], "disposition": "defense in depth"}, None),
+        ({"current_labels": ["needs triage"], "disposition": "INVALID"}, None),
+    ],
+)  # fmt: skip
+def test_settled_trackers_are_not_untriaged(capsys, tmp_path, report, group):
+    tracked = {"issue": 400, "title": "Some tracker", **report}
+    body = ok(capsys, tmp_path, base([*stale(5), tracked]))["draft"]["body"]
+    if group is None:
+        assert "/issues/400" not in body
+        assert "1 other open trackers need nothing from the team" in body
+    else:
+        assert group in body
+    assert ("Not triaged yet" in body) is (group == "1. Needs a decision: 6")
+
+
+def test_final_stage_reads_only_applied_labels_for_triage(capsys, tmp_path):
+    tracked = {"issue": 400, "title": "Some tracker", "current_labels": ["needs triage"],
+               "proposed_label_remove": ["needs triage"]}  # fmt: skip
+    body = ok(capsys, tmp_path, base([*stale(5), tracked], stage="final", collapsed=[100]))["draft"]["body"]
+    assert "Not triaged yet" in body
+
+
+def test_own_package_names_are_not_other_projects(capsys, tmp_path):
+    reports = [
+        *stale(4),
+        {**asked(120, "2026-11-01", ["alice"], "Does the Hive provider fix need a separate record?"),
+         "title": "Apache Hive provider: connection extras inject properties"},
+    ]  # fmt: skip
+    data = base(reports, organization="ASF")
+    flagged = ok(capsys, tmp_path, data)["draft"]
+    assert {v["guardrail"] for v in flagged["violations"]} == {
+        "Never name or describe other ASF projects' vulnerabilities"
+    }
+    owned = ok(capsys, tmp_path, {**data, "own_packages": ["example-providers-apache-hive"]})["draft"]
+    assert owned["clean"] is True, owned["violations"]
+
+
+# --- reviewed fix PRs (bulk chain) ---------------------------------------------
+
+UPSTREAM_PR = "https://github.com/example/example/pull/"
+
+
+def test_fix_pr_reviews_group_is_absent_without_the_key(capsys, tmp_path):
+    body = ok(capsys, tmp_path, base(stale(5)))["draft"]["body"]
+    assert "Fix PRs reviewed" not in body
+
+
+def test_fix_pr_reviews_empty_list_renders_none(capsys, tmp_path):
+    data = base(stale(5), stage="final", collapsed=[100, 101, 102, 103, 104], fix_pr_reviews=[])
+    body = ok(capsys, tmp_path, data)["draft"]["body"]
+    assert "6. Fix PRs reviewed in this run: 0\n\nNone.\n" in body
+
+
+def test_fix_pr_reviews_are_listed_under_their_tracker(capsys, tmp_path):
+    reviews = [
+        {"pr": UPSTREAM_PR + "702", "tracker": 104, "outcome": "approved"},
+        {
+            "pr": UPSTREAM_PR + "701",
+            "tracker": "101",
+            "outcome": "Changes requested",
+            "note": f"no tests yet, @alice please see {RECORD} and #42",
+        },
+        {"pr": UPSTREAM_PR + "703", "tracker": 999, "outcome": "not reviewed"},
+    ]
+    data = base(stale(5), stage="final", collapsed=[100, 101, 102, 103, 104], fix_pr_reviews=reviews)
+    draft = ok(capsys, tmp_path, data)["draft"]
+    body = draft["body"]
+    assert draft["clean"] is True, draft["violations"]
+    assert "6. Fix PRs reviewed in this run: 3" in body
+    section = body.split("6. Fix PRs reviewed in this run: 3", 1)[1]
+    assert section.index("/issues/101") < section.index("/issues/104") < section.index("/issues/999")
+    assert (
+        f"- Path traversal in the file reader (101)\n  https://github.com/{TRACKER}/issues/101\n"
+        f"  Fix PR: {UPSTREAM_PR}701\n  Review: changes requested; no tests yet, alice please see and\n"
+    ) in section
+    assert f"  Fix PR: {UPSTREAM_PR}702\n  Review: approved\n" in section
+    # A tracker with no report still gets its own URL.
+    assert f"- https://github.com/{TRACKER}/issues/999\n  Fix PR: {UPSTREAM_PR}703\n" in section
+    assert RECORD not in body and "@" not in section
+
+
+@pytest.mark.parametrize(
+    ("entry", "why"),
+    [
+        ({"pr": "https://evil.example/pull/1", "tracker": 100, "outcome": "approved"}, "pull-request URL"),
+        ({"pr": "example/example#1", "tracker": 100, "outcome": "approved"}, "pull-request URL"),
+        ({"pr": UPSTREAM_PR + "1", "tracker": "abc", "outcome": "approved"}, "issue number"),
+        ({"pr": UPSTREAM_PR + "1", "tracker": True, "outcome": "approved"}, "issue number"),
+        ({"pr": UPSTREAM_PR + "1", "tracker": 100, "outcome": "merged"}, "outcome"),
+        ("not an object", "object"),
+    ],
+)
+def test_bad_fix_pr_review_refused(capsys, tmp_path, entry, why):
+    data = base(stale(5), stage="final", collapsed=[100], fix_pr_reviews=[entry])
+    code, out = run(capsys, tmp_path, "nudge-summary", data)
+    assert code == 2 and why in out["refused"]
+    code, out = run(capsys, tmp_path, "nudge-summary", base(stale(5), fix_pr_reviews={"pr": "x"}))
+    assert code == 2 and "must be a list" in out["refused"]

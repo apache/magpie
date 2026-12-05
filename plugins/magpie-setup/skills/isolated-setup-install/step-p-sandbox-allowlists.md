@@ -112,6 +112,10 @@ acknowledge it explicitly; no silent proceed:
 > `git config --global --unset core.hooksPath` restores per-repo
 > hook lookup, and (dispatcher flavour) removing
 > `~/.claude/bin` from PATH restores the stock `prek`.
+> In a repo that uses husky (dispatcher flavour), husky stays off
+> after that reversal until the next `npm install`; restore it with
+> `git config core.hooksPath .husky/_` (or re-run the husky install)
+> and `git config --unset magpie.localHooksPath`.
 
 Confirm the operator wants to proceed with whole-user scope after
 reading the disclosure. If they hesitate or pick per-project,
@@ -271,6 +275,8 @@ standalone `git-global-post-checkout.sh`. Still run step 2 (set
    per-repo `.git/hooks/*` are now inert across the entire host.
    The operator must migrate any per-repo hooks they want to keep.
    `git config --global --unset core.hooksPath` is the reversal.
+   After removing the dispatcher, husky stays off until the next `npm install` because git uses `.git/hooks` and nothing reads `magpie.localHooksPath`.
+   Restore husky with `git config core.hooksPath .husky/_` (or re-run the husky install) and `git config --unset magpie.localHooksPath`.
 
 4. **Let the sandbox read the shared hook dir.** Propose adding
    `~/.claude/git-hooks/` to `sandbox.filesystem.allowRead` in the
@@ -313,9 +319,10 @@ for the full rationale + the validated behaviour matrix.
 
    ```bash
    cd ~/.claude/git-hooks
-   for h in post-checkout pre-commit prepare-commit-msg commit-msg \
-            post-commit pre-push post-merge post-rewrite \
-            pre-rebase pre-merge-commit; do
+   for h in applypatch-msg pre-applypatch post-applypatch pre-commit \
+            pre-merge-commit prepare-commit-msg commit-msg post-commit \
+            pre-rebase post-checkout post-merge pre-push pre-auto-gc \
+            post-rewrite; do
      ln -sf git-hook-dispatcher.sh "$h"
    done
    ```
@@ -333,12 +340,13 @@ for the full rationale + the validated behaviour matrix.
    into `~/.claude/bin/<tool>` (or symlink from
    `~/.claude-config/bin/<tool>`), mode `0755`, once for each adapter in the
    [hook-manager registry](../../../../tools/hook-manager/registry.json)
-   with an install strategy other than `none`
+   with a strategy that uses the shim (neither `none` nor `session-start`)
    that a repository the operator works in uses — `~/.claude/bin/prek`,
    `~/.claude/bin/overcommit`, `~/.claude/bin/lefthook` and
    `~/.claude/bin/captainhook` today.
-   A manager whose install strategy is `none` needs no install fix
-   and gets no shim.
+   A manager whose strategy is `none` or `session-start` gets no shim.
+   Husky needs no shim because session start relocates its exact `.husky/_`
+   path; relocation requires a dispatcher symlink for each hook husky wraps.
    A repository uses a manager when one of its config files is at the root
    (or tracked below it, for prek's nested projects) or one of its installed
    hooks runs it ([Detection](../../../../tools/hook-manager/README.md#detection));

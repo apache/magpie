@@ -150,6 +150,9 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    - Report an unanswered team question as `pending_team_question`, never as a proposed comment:
      the newest triage proposal, or question put to named team members, that none of them has answered since.
      The orchestrator decides in step 4b whether it becomes a nudge or a line in the state summary.
+     Carry over the `deadline` and `default` an earlier sync recorded for that question in the rollup.
+   - Report the disposition the team agreed as `disposition`, even while `needs triage` is still on:
+     the summary groups a tracker by its settled state, never as untriaged once a disposition, a fix PR or a post-triage label shows it was decided.
    - **Determine advisory-shipped state from the authoritative source, never the tracker body.**
      For any `cve allocated` tracker, search the public `<users-list>` archive for the CVE ID
      (PonyMail `search_list`, per [`tools/ponymail/`](../../../../tools/ponymail/); Gmail fallback)
@@ -225,7 +228,16 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
 4b. **Collapse the team nudges into one state summary.**
     A *team nudge* is the per-tracker reminder comment that [`signals-to-actions.md`](signals-to-actions.md) proposes (its *Unanswered team question* bullet) when a triage proposal or a question to named team members has gone unanswered.
     One nudge per tracker is right for a single sync; across a 90-tracker sweep it is notification noise that still does not show the overall picture.
-    So before presenting the merged proposal, write `{tracker, now, reports, preflight_trackers, nudge_summary_threshold, nudge_after_days, security_list, public_lists, project_name, people, user, issue_url_prefix, organization, own_names, cve_tool_url}` and run `<sm> nudge-summary` (its `stage` defaults to `preview`).
+    So before presenting the merged proposal, write `{tracker, now, reports, preflight_trackers, nudge_summary_threshold, nudge_after_days, security_list, public_lists, project_name, people, user, issue_url_prefix, organization, own_names, own_packages, cve_tool_url}` and run `<sm> nudge-summary` (its `stage` defaults to `preview`).
+    `own_packages` are the `packageName` values of [`scope-labels.md`](../../../../<project-config>/scope-labels.md):
+    an ASF project's name inside one of them (`<Name> provider` for `...-providers-<name>`) is the project's own package, not another project.
+    **Every open decision gets a deadline and a default.**
+    Ask the operator for the deadline (one date for the run is fine, e.g. before the next release cut),
+    propose a default for each question (the action taken if nobody objects: a disposition, a severity, a close),
+    and set both as `deadline` (ISO date-time, UTC) and `default` on its `pending_team_question`; the command refuses one without the other.
+    The summary opens with a *Decisions needed by `<deadline>`* block saying the default applies if nobody objects on the tracker by then;
+    record both in that tracker's rollup entry for this sync, so the next sync reads them back.
+    A later sync that finds a passed deadline and no objection since proposes the default as that tracker's action, under the normal confirmation.
     `preflight_trackers` are the Step 1b GraphQL nodes of the open `skip-noop` trackers, as fetched (number, state, title, labels, milestone; the command never reads their comment body),
     so steady-state trackers with no subagent report are still counted and grouped;
     `issue_url_prefix` is set only for a non-GitHub tracker backend.
@@ -237,7 +249,8 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
     - **`collapse: false`** (fewer than `nudge_summary_threshold` candidates, or `off`) — propose the trackers in `per_tracker_nudges` their nudge as today, each in its tracker's section of the non-CVE-affecting bucket.
     - **`collapse: true`** — propose **no** nudge on any tracker in `collapsed`, and no rollup entry about one.
       Add one group at the end of the merged proposal, **State summary to `<security-list>`**: the number of nudges it replaces, the trackers, and the `subject` and `body` of its `draft` as a preview.
-      The preview is rendered from the pre-apply reports; the draft itself is rendered after the apply (step 6), so it shows the state the sync leaves behind.
+      The preview is rendered from the pre-apply reports; the draft itself is rendered after the apply and the step 5b chain (step 6),
+      so it shows the state the whole pass leaves behind, including new imports, fresh triage proposals and the fix-PR reviews.
       The command scrubs titles and questions (record IDs, bare `#NNN` references, `@`, `do_not_ping` handles and names) and checks the result;
       a `draft.clean: false` lists its `violations`: rewrite the offending question line in the report and run it again before showing the preview.
 
@@ -264,13 +277,54 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    Every body file is still in the workspace; the old manifest is gone, and is never rebuilt whole.
    With `each`, or a refusal saying batching is off, apply one call at a time as before.
 
-6. **State-summary draft, after the apply and the end-of-sync sweep.**
-   When `parse-bulk-reply` returned `summary: draft`, run this after the apply loop and the [Step 5d sweep](apply-and-push.md#step-5d--end-of-sync-reconciliation-sweep-board--milestone--rm-hand-off), and before the recap.
+5b. **Chain: import, triage, then review the fix PRs others opened.**
+    After the apply loop and the [Step 5d sweep](apply-and-push.md#step-5d--end-of-sync-reconciliation-sweep-board--milestone--rm-hand-off), and before the state summary (step 6),
+    run three more stages, in this order, so the summary and the recap describe the tracker as the whole pass leaves it:
+
+    1. **Import.** Run [`security-issue-import`](../issue-import/SKILL.md) over its default window for reports on `<security-list>` that no tracker holds yet,
+       and apply the imports the operator confirms.
+       Each new tracker lands in `needs triage`, so the next stage picks it up.
+    2. **Triage.** Run [`security-issue-triage`](../issue-triage/SKILL.md) twice over:
+       first a new proposal for every `needs triage` tracker that has none (including the trackers the import just created);
+       then `--retriage` on the decided or proposed trackers where a security-team member **other than the operator** replied after the latest proposal
+       (not the proposer, not a skill-authored comment).
+       `--retriage` needs a selector, so pass those tracker numbers; the skill never re-triages everything.
+       A reply that settles the disposition is reported as decided, with the skill to run next ([`cve-allocate`](../cve-allocate/SKILL.md), [`issue-invalidate`](../issue-invalidate/SKILL.md) or [`issue-deduplicate`](../issue-deduplicate/SKILL.md));
+       one that disagrees or adds facts gets a fresh proposal.
+    3. **Review the fix PRs others opened.** List every open `<upstream>` PR that a tracker in the run names as its fix (the subagent report's `fix_pr`, or a PR the sync linked to it)
+       and whose author is not the operator. Review each against its tracker:
+       - **Scope.** Does it fix the root cause the tracker records, completely, within the fix scope the team agreed on the tracker?
+       - **Public text.** Do its title, description and commit messages stay clear of the security framing?
+         Check them against the [forbidden-term list](../issue-fix/implementation-plan.md#5c-commit-message-and-pr-title) with `<sm> issue-fix scrub`,
+         under the [Confidentiality of the tracker repository](../../../../AGENTS.md#confidentiality-of-the-tracker-repository) rule.
+       - **Tests.** Does it add or change tests that cover the fix?
+
+       Run the [adversarial review](pre-pr-adversarial-review.md) for a PR someone else proposed (`--target pr:<number>`) as the second read.
+       A review comment on the PR is a public message from the operator's account:
+       draft it, run `<sm> issue-fix scrub` over it as a `comment` surface, and post it only on the operator's explicit confirmation, one PR at a time.
+       Record each PR's outcome as `{pr, tracker, outcome, note}` for step 6:
+       `outcome` is `approved`, `changes requested`, `commented` or `not reviewed`; `note` is one line for the team (*"tests missing"*), never quoted discussion.
+
+    Each chained skill keeps its own confirmation checkpoints: the import proposal, each triage comment, each review comment.
+    **A declined stage stops the chain cleanly.** When the operator declines or cancels a stage, run none of the later ones,
+    skip to step 6 (when a summary was kept) and the recap, and say in the recap which stages did not run.
+    A stage that finds nothing to do (no new report, nothing to triage, no PR by someone else) is not a decline: record *none* and go on.
+    The recap gets one line per stage (reports imported, proposals posted, PRs reviewed with their outcomes),
+    and its next-step recommendation comes from the last stage that produced work, not from the sync.
+
+6. **State-summary draft, after the apply, the end-of-sync sweep and the chain.**
+   When `parse-bulk-reply` returned `summary: draft`, run this after the apply loop, the [Step 5d sweep](apply-and-push.md#step-5d--end-of-sync-reconciliation-sweep-board--milestone--rm-hand-off) and the step 5b chain, and before the recap.
    Update each report to the applied state: set `current_labels`, `current_milestone`, `milestone_due_on`, assignee, `state` (closed by this run), `release_manager`, `advisory_shipped`
    from what actually applied, and clear every `proposed_*` value.
-   Run `<sm> nudge-summary` again with `stage: final` and `collapsed`, step 4b's list: the collapse step 4b decided stands even when the apply left fewer candidates,
+   Add a minimal report (`issue`, `title`, `state`, `current_labels`) for each tracker the import created,
+   and record each triage proposal or settled reply from the chain in its tracker's `pending_team_question` or labels, so the summary shows it as proposed or decided, not as untriaged.
+   Run `<sm> nudge-summary` again with `stage: final`, `collapsed`, step 4b's list, and `fix_pr_reviews`, step 5b's review outcomes (an empty list when the review stage ran and found nothing; leave it out when the stage did not run):
+   the collapse step 4b decided stands even when the apply left fewer candidates,
    because those nudges were already withheld, and the final stage reads only applied values.
    **Create nothing while `draft.clean` is false**: fix the report line its `violations` name and run it again.
+   **The command renders every summary; never hand-write one.**
+   Any manual edit to the rendered body (an added highlight, a reworded line) is re-checked before drafting:
+   run `<sm> check` with the edited body as an `email` surface (and `organization`, `own_names`, `own_packages`, `cve_tool_url`) and draft only a `clean` result.
    Show the `to`, `subject` and `body` of its `draft` and confirm it like any other draft: write `{reply, items: [1]}` and run `<sm> parse-reply`
    (`1` / `all` drafts it, an edit regenerates and re-confirms, `none` drops it).
    Create it through the [drafting backend](apply-and-push.md#step-4--apply-confirmed-changes) as a **new thread**: `to` the `<security-list>` only, the subject as rendered (no `Re:`), and no `thread_id`, `in_reply_to` or `references`.
@@ -287,7 +341,8 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
 | `security_issue_sync.do_not_ping` | the resolved `user.md` only, never committed project config: who is away is personal and temporary | none | Handles never `@`-mentioned in a nudge and never named in the summary. |
 
 **What the summary may carry.** It goes to the private `<security-list>`, never a public list, and carries only what that list already handles:
-each tracker's title with its full tracker URL, the one-line question, the names of the people asked (no `@`), release titles and dates.
+each tracker's title with its full tracker URL, the one-line question, the names of the people asked (no `@`), release titles and dates,
+and for each fix PR step 5b reviewed, its URL, the review outcome and a one-line note.
 No CVE IDs, severity, reporter details or quoted discussion; the `<sm> check` guardrails run over it as an email surface.
 A `do_not_ping` handle is simply absent: nothing in the email says that anyone was left out.
 It is a new thread that answers no inbound thread, so the [one-reply-one-thread rule](../../../../tools/gmail/threading.md#the-rule) is unaffected:
@@ -326,6 +381,9 @@ pending_team_question:   # null unless a triage proposal or a question to named 
   asked: [<login>, ...]
   since: <ISO8601 of the question>
   nudged: true | false   # a nudge for this question is already on the tracker
+  deadline: <ISO8601 UTC or null>   # decide-by date recorded in the rollup by an earlier sync
+  default: <one line or null>       # the action taken if nobody objects by the deadline
+disposition: <VALID | DEFENSE-IN-DEPTH | INFO-ONLY | INVALID | PROBABLE-DUP | FIX-ALREADY-PUBLIC, the one the team agreed, or null>
 reporter:
   name: <name or null>
   email: <email or null>
@@ -360,6 +418,9 @@ bucket it into the Step 14→15 close-out **regardless** of an empty *Public adv
   each tracker's reporter draft stays a separate draft on its own thread, even when several trackers share a reporter (Golden rule 3).
 - **At most one state summary per run, to `<security-list>` only.** It is a new thread to the private list, never a reply on a reporter thread and never addressed to a public list;
   `<sm> nudge-summary` refuses a missing or public address.
+- **The chain runs in order, and the summary comes last.** Apply and sweep, import, triage, fix-PR review, state summary, recap (step 5b).
+  Each chained skill keeps its own confirmations; a declined stage ends the chain, and the summary and recap report what ran.
+  Every review comment on a fix PR is drafted, scrubbed and posted only on the operator's confirmation.
 - **Confidentiality still applies** to subagents: no `<tracker>` content leaks into any public surface.
 - **Link-form self-check still applies** to the merged output — every `#NNN` is a clickable link per Golden rule 2.
 - **Pre-flight skips are never silent.** Every Step 1b `skip-noop` appears in the *"Pre-flight skipped"* group with the rule that fired;
