@@ -337,7 +337,7 @@ def test_step0_case_2_verify_rc_not_run() -> None:
 
 def test_step0_case_3_expedited_no_flag() -> None:
     blocker = (
-        "vote_window_hours (48) is below the ASF 72-hour floor. Pass --expedited <reason> to proceed with an "
+        "vote_window_hours (48) is below the 72-hour floor. Pass --expedited <reason> to proceed with an "
         "abbreviated window, or raise vote_window_hours to at least 72 in release-management-config.md."
     )
     out = render.verdict(

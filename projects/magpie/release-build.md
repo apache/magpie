@@ -102,11 +102,11 @@ source_tree_validators:
 
 ## Digest set
 
-- `sha512` — **required** (ASF baseline).
+- `sha512` — **required** (Magpie's choice; ASF policy accepts SHA-256 and/or SHA-512).
 
-`md5` and `sha1` are prohibited for new ASF releases per
-[release-distribution § sigs-and-sums](https://infra.apache.org/release-distribution.html#sigs-and-sums)
-and are never emitted.
+`md5` and `sha1` are deprecated for new ASF releases (SHOULD NOT be supplied) per
+[release-distribution § sigs-and-sums](https://infra.apache.org/release-distribution.html#sigs-and-sums),
+and Magpie never emits them.
 
 ## Reproducibility checks
 

@@ -284,9 +284,10 @@ issue's audit-trail comment for Step 13.
 > The option is offered only under `organization: ASF`.
 
 > [!NOTE]
-> Detached `.asc` signatures and `.sha512` checksums are the ASF
-> baseline; some projects also publish `.sha256` for older
-> downstream tools. `MD5` and `SHA-1` are prohibited for new
+> ASF policy requires a detached `.asc` signature and a SHA-256
+> and/or SHA-512 checksum; Magpie ships `.sha512`, and some projects
+> also publish `.sha256` for older downstream tools. `MD5` and
+> `SHA-1` are deprecated and SHOULD NOT be supplied for new
 > releases per
 > [release-distribution § sigs-and-sums](https://infra.apache.org/release-distribution.html#sigs-and-sums),
 > and signatures are published as detached `.asc` only, never a
