@@ -91,6 +91,8 @@ class TrackerBackend:
     project: str
     #: local-files: absolute path of the tracker folder.
     root: str = ""
+    #: local-files on SVN: the repository root URL the working copy must belong to.
+    svn_repos_root: str = ""
     #: jira: pinned target.
     jira_url: str = ""
     jira_project: str = ""
@@ -104,7 +106,10 @@ class TrackerBackend:
         _, script = BACKEND_SCRIPTS[self.platform]
         argv = ["uv", "run", "--quiet", "--project", self.project, script]
         if self.platform == "local-files":
-            return [*argv, "--root", self.root]
+            argv += ["--root", self.root]
+            if self.svn_repos_root:
+                argv.append(f"--svn-repos-root={self.svn_repos_root}")
+            return argv
         argv += [
             "--url",
             self.jira_url,
