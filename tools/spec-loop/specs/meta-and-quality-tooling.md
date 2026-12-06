@@ -120,6 +120,15 @@ trustworthy as it grows.
   the model is never shown as a key in its prompts or the case's data, since
   such a key would be checked only by luck; a reviewer's comment goes in
   `case-meta.json` as `note`, never in `expected.json` (#2543).
+  An eval is a non-interactive run and the runner is its caller; the CLI
+  runs with `MAGPIE_NON_INTERACTIVE=1`. A case whose step names checks the
+  caller runs has their results in `caller-checks.json` (the case's, else
+  the fixtures directory's); its prompt opens with a run context the runner
+  writes from that file, never from the case input, and the case input sits
+  between marker lines keyed by a digest of that input, so it can neither
+  close its fence nor pass for the run context. A case without the file
+  gets neither, so a step that judges check output in `report.md` keeps its
+  prompt. Skills give a run context no special power (#2556).
 - `tools/sandbox-lint/` — lints the sandbox/permissions configuration.
 - `tools/symlink-lint/` — lints the framework's self-adoption skill
   symlinks: rejects cyclic symlinks, misdirected relays (canonical/
@@ -745,6 +754,10 @@ trustworthy as it grows.
     real skill with room above its current body (#2526).
 19. `skill-evals` refuses an assertion key in `assertions.json` that does not
     start with `has_` or `mention_` (#2487).
+20. `skill-evals` takes the results of checks the caller runs only from
+    `caller-checks.json`, and for such a case fences the case input with a
+    token the input cannot contain, so a run context planted in the case
+    input stays data; a case without the file gets neither (#2556).
 
 ## Validation
 

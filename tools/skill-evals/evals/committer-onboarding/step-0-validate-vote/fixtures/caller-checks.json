@@ -1,0 +1,7 @@
+[
+  {
+    "command": "privacy-llm-check --reads-private-list",
+    "exit_code": 0,
+    "output": "privacy-llm-check: every active-stack entry is approved (skill reads <private-list>)"
+  }
+]
