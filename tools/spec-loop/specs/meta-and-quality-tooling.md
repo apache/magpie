@@ -202,7 +202,9 @@ trustworthy as it grows.
   "N-skill family" counts (#1940; see
   [`spec-gap-staleness.md`](spec-gap-staleness.md)).
 - Skills: `write-skill` (author/update a skill; its Step 7 runs
-  `optimize-skill` on every new skill before it ships, unconditionally),
+  `optimize-skill` on every new skill before it ships, unconditionally;
+  Step 2 proposes an additive mod for deterministic or presentational work
+  per `docs/when-to-use-mods.md`, and Step 6 runs the mod checks (#2622)),
   `optimize-skill` (restructure an existing skill or sweep a set: split
   oversized `SKILL.md`, lift project-specific values into placeholders,
   harden prompt-injection defences, extract embedded code, and — in a

@@ -1,0 +1,1 @@
+{"propose_mod": true, "mod_kind": "toast", "fallback_kept": true, "rationale": "The hardware-key touch reminder is a presentational wait notice that fits an advisory toast. The portable skill still performs signing, waits, and tells the maintainer what to do without the mod."}
