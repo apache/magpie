@@ -231,6 +231,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-06 | `d56c6611` (fix/issue-import-security-list-name) | `opus[1m]` | 3 | `step-2b-prior-rejection/case-2-prior-pushback-resolved` failed 1 of 2 |  |
 | 2026-11-29 | `f21ef33a` (worktree-agent-a7fc26b6e55f0f743) | `opus[1m]` | 2 | `step-2b-prior-rejection/case-4-closed-invalid-tracker` failed 1 of 2 |  |
 | 2026-11-29 | `8f108597` (fix/import-apply-pointer-case) | `opus[1m]` | 6 | pass |  |
 | 2026-11-28 | `b5730e7a` (feat/issue-import-versions) | `opus[1m]` | 2 | pass |  |
