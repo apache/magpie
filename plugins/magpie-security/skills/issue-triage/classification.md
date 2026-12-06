@@ -182,6 +182,12 @@ team's reply on a flagged-uncertain tracker is what produces
 the next iteration; **never** post a high-confidence-toned
 proposal when the input state is ambiguous.
 
+An `UNCERTAIN` tracker is never a fast-track candidate. Under
+`--fast-track`, the eligibility gate in
+[`fast-track.md`](fast-track.md#eligibility-step-3) runs after
+the class is chosen; a tracker that fails any item of it gets
+an ordinary proposal.
+
 ### Severity guesses
 
 Per the

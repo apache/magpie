@@ -74,3 +74,12 @@ Every line starts at column 0 and every cross-tracker reference is a link; `bare
 There is no six-line visible cap: the entire entry is already collapsed inside `<details>`, so write what the auditor needs. Do not pad.
 
 ---
+
+## Step 5 — Carry the duplicate's material over
+
+Part of Step 5's confirmation: present it as the next free item number, *"carry the reporter material of the dropped tracker over"*, and apply it after step 1.
+Read the dropped tracker's comments (`uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-deduplicate issue-comments <drop>`) for `reporter-material` and `scan-evidence` marker comments by a collaborator,
+and re-post each on the kept tracker with its marker as the first line and *"Carried over from <dropped tracker link> by the merge."* above its own heading, with
+`uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-deduplicate issue-comment <keep> <workspace>/<file>`.
+When the dropped tracker has none (imported before these comments existed), render its reporter's full report and attachments with `render-material` instead, per [reporter-material comments](../issue-import/attachments.md#reporter-material-comments).
+Name the carried comments in the `Merge (kept)` rollup entry (its `analysis` line).

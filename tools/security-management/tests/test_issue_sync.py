@@ -573,3 +573,23 @@ def test_an_unset_organization_still_flags_asf_names(capsys, tmp_path):
     assert [v["guardrail"] for v in out["violations"]] == [
         "Never name or describe other ASF projects' vulnerabilities"
     ]
+
+
+@pytest.mark.parametrize(
+    ("text", "flagged"),
+    [
+        ("Upgrade example-providers-apache-hive to 2.1.0.", False),
+        ("The Hive provider release carries the fix.", False),
+        ("The Apache Hive providers release carries the fix.", False),
+        ("The same bug exists in Apache Hive itself.", True),
+        ("The Hive hook passes extras through.", True),
+        ("The Kafka provider release carries the fix.", True),
+    ],
+)
+def test_own_packages_are_not_other_asf_projects(capsys, tmp_path, text, flagged):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-hive"],
+         "surfaces": [{"kind": "email", "text": text}]},
+    )  # fmt: skip
+    assert (out["violations"] != []) is flagged

@@ -40,6 +40,7 @@ def req(method: str, path: str, query: dict[str, list[str]] | None = None) -> Re
     [
         ("GET", "/v1.45/images/json"),
         ("POST", "/v1.45/images/create"),
+        ("POST", "/v6.2.1/libpod/images/pull"),
         ("GET", "/v1.45/images/alpine:3/json"),
         ("GET", "/v1.45/images/alpine:3/history"),
         ("GET", "/v1.45/images/alpine:3/get"),
@@ -50,6 +51,40 @@ def req(method: str, path: str, query: dict[str, list[str]] | None = None) -> Re
 def test_reads_and_pull_need_no_label(ctx: PolicyContext, method: str, path: str) -> None:
     a = decide(req(method, path), ctx)
     assert isinstance(a, Allow) and a.label_check is None
+
+
+def test_libpod_pull_with_its_query_is_allowed(ctx: PolicyContext) -> None:
+    """What ``podman run`` / ``podman pull`` send through a remote connection."""
+    q = {"reference": ["docker.io/library/alpine:3"], "policy": ["missing"], "quiet": ["false"]}
+    a = decide(req("POST", "/v6.2.1/libpod/images/pull", q), ctx)
+    assert isinstance(a, Allow) and a.label_check is None
+
+
+@pytest.mark.parametrize("value", ["false", "False", "0"])
+def test_libpod_pull_without_tls_verification_is_refused(ctx: PolicyContext, value: str) -> None:
+    q = {"reference": ["registry.example:5000/x"], "tlsVerify": [value]}
+    d = decide(req("POST", "/v6.2.1/libpod/images/pull", q), ctx)
+    assert isinstance(d, Deny)
+    assert "tlsVerify" in d.reason
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        {"tlsverify": ["false"]},  # podman reads the name in any case
+        {"TLSVERIFY": ["false"]},
+        {"tlsVerify": ["true", "false"]},  # podman takes the last value
+    ],
+)
+def test_libpod_pull_tls_verify_must_be_spelled_once(ctx: PolicyContext, query: dict[str, list[str]]) -> None:
+    q = {"reference": ["registry.example:5000/x"], **query}
+    d = decide(req("POST", "/v6.2.1/libpod/images/pull", q), ctx)
+    assert isinstance(d, Deny)
+
+
+def test_libpod_pull_with_tls_verification_is_allowed(ctx: PolicyContext) -> None:
+    q = {"reference": ["docker.io/library/alpine:3"], "tlsVerify": ["true"]}
+    assert isinstance(decide(req("POST", "/v6.2.1/libpod/images/pull", q), ctx), Allow)
 
 
 def test_remove_and_tag_need_label(ctx: PolicyContext) -> None:

@@ -202,7 +202,9 @@ trustworthy as it grows.
   "N-skill family" counts (#1940; see
   [`spec-gap-staleness.md`](spec-gap-staleness.md)).
 - Skills: `write-skill` (author/update a skill; its Step 7 runs
-  `optimize-skill` on every new skill before it ships, unconditionally),
+  `optimize-skill` on every new skill before it ships, unconditionally;
+  Step 2 proposes an additive mod for deterministic or presentational work
+  per `docs/when-to-use-mods.md`, and Step 6 runs the mod checks (#2622)),
   `optimize-skill` (restructure an existing skill or sweep a set: split
   oversized `SKILL.md`, lift project-specific values into placeholders,
   harden prompt-injection defences, extract embedded code, and — in a
@@ -299,7 +301,9 @@ trustworthy as it grows.
   marketplace cache when it is running from a plugin install, and the copy's
   own `skills/` when it is running from an Antigravity plugin install, each
   named `/<plugin>:<name>` after its frontmatter `name:`, as Antigravity
-  offers it. On a marketplace install the script runs through the plugin's
+  offers it, and the clone's own `skills/` when it is running from a Pi
+  package install (the clone beside Pi's `settings.json`, under its `git/`
+  directory), each named `/skill:<name>` the same way. On a marketplace install the script runs through the plugin's
   own launcher, `sh <plugin dir>/bin/magpie-python`, with the plugin
   directory derived from the reported base directory and no `..` in the
   path, never a bare `python3`, which on macOS is 3.9 and cannot parse it
@@ -683,7 +687,7 @@ trustworthy as it grows.
 1. `skill-and-tool-validate` enforces required frontmatter + link integrity.
 2. `list-skills` generates its index from live frontmatter, covering every
    install method (snapshot, framework checkout, marketplace plugin,
-   Antigravity plugin) and
+   Antigravity plugin, Pi package) and
    grouping by declared `family:`.
 3. Each meta tool ships with its own tests.
 4. Frontmatter values for `mode`, `status`, `capability`,

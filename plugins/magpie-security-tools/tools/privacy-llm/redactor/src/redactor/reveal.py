@@ -45,8 +45,13 @@ from redactor.mapping import (
 # to look identifier-shaped (the framework's prose contains
 # things like ``HTTP-200`` that would match a generic
 # ``[A-Z]+-[0-9a-f]+`` pattern).
+# The word boundaries are ASCII-only: the redactor swaps a value
+# wherever it appears, so an identifier can sit right next to a
+# non-ASCII letter (``N-a3f9d2さん``), and that letter must not
+# hide the identifier from the reveal.
 _IDENTIFIER_PATTERN = re.compile(
-    r"\b(" + "|".join(sorted(TYPE_CODES, key=len, reverse=True)) + r")-([0-9a-f]{6,})\b"
+    r"\b(" + "|".join(sorted(TYPE_CODES, key=len, reverse=True)) + r")-([0-9a-f]{6,})\b",
+    re.ASCII,
 )
 
 

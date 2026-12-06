@@ -21,6 +21,7 @@ import io
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -45,7 +46,10 @@ def _run(
         "gh api repos/apache/magpie/pulls/1",
         "git status",
         "git log --oneline -5",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read x",
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage --save pr.json pr-view 12",
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage --dry-run list-ops",
     ],
 )
 def test_read_only_commands_are_allowed(command: str) -> None:
@@ -69,10 +73,92 @@ def test_read_only_commands_are_allowed(command: str) -> None:
         "git branch -D x",
         "curl https://example.com",
         "gh pr view 1 > out.txt",
+        "git diff ??output=out.txt",
+        "git log -- *",
+        "gh pr view [1]",
     ],
 )
 def test_other_commands_are_not_allowed(command: str) -> None:
     assert not agent_guard.copilot_read_only(command)
+
+
+_VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # the old check looked only for the program name among the first words
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read x",
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read",
+        f"{_VETTED_READ} --caller",
+        f"{_VETTED_READ} --caller pr-triage",
+        f"{_VETTED_READ} pr-view 12",
+        f"{_VETTED_READ} --caller=pr-triage pr-view 12",
+        # an extra word before, inside or after the launch prefix
+        f"uvx --with other {_VETTED_READ[4:]} --caller pr-triage pr-view 12",
+        "uvx --from ~/.claude/magpie/vetted-ops --refresh vetted-op-read --caller pr-triage pr-view 12",
+        "uv run --with other --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        "uv run --project ~/.claude/magpie/vetted-ops other vetted-op-read --caller pr-triage pr-view 12",
+        f"{_VETTED_READ} vetted-op-read --caller pr-triage pr-view 12",
+        f"{_VETTED_READ} --caller pr-triage pr-view 12 --config policy.toml",
+        f"{_VETTED_READ} --caller pr-triage --config policy.toml pr-view 12",
+        f"{_VETTED_READ} --caller pr-triage --policy-from /work pr-view 12",
+        f"{_VETTED_READ} --caller pr-triage --save ../x pr-view 12",
+        f"{_VETTED_READ} --caller pr-triage --save a.json --save b.json pr-view 12",
+        f"{_VETTED_READ} --caller pr-triage --dry-run",
+        # chaining, redirection, substitution
+        f"{_VETTED_READ} --caller pr-triage pr-view 12; git push",
+        f"{_VETTED_READ} --caller pr-triage pr-view 12 && git push",
+        f"{_VETTED_READ} --caller pr-triage pr-view 12 > out.json",
+        f"{_VETTED_READ} --caller pr-triage pr-view $(id)",
+        # a glob character, which the shell could expand into another word
+        f"{_VETTED_READ} --caller pr-triage pr-view 12 ??config=policy.toml",
+        f"{_VETTED_READ} --caller pr-triage pr-view 12 *",
+        f"{_VETTED_READ} --caller pr-triage pr-view 12 [-]-config=policy.toml",
+        f"{_VETTED_READ} --caller pr-triage --save x?.json pr-view 12",
+        # a quoted or escaped launch path, which the shell does not expand,
+        # also with the bare spelling inside a later argument
+        (
+            'uv run --project "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view '
+            '"x --project ~/.claude/magpie/vetted-ops "'
+        ),
+        (
+            "uv run --project '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view "
+            "'x --project ~/.claude/magpie/vetted-ops '"
+        ),
+        "uv run --project \\~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        'uvx --from "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view 12',
+        "uvx --from '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view 12",
+        'uvx --from ~"/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view 12',
+        '"uvx" --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12',
+        # a --save name longer than the dispatcher accepts
+        f"{_VETTED_READ} --caller pr-triage --save {'a' * 101} pr-view 12",
+        # a different launch path or program
+        "uvx --from tools/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        "uvx --from /home/me/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        "uv run --project tools/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller pr-triage pr-view 12",
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller pr-triage git-push-branch",
+        "/usr/bin/uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        "pipx run --spec ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+    ],
+)
+def test_vetted_read_matches_only_the_exact_launch_forms(command: str) -> None:
+    assert not agent_guard.copilot_read_only(command)
+
+
+def test_vetted_read_accepts_a_quoted_parameter_and_the_longest_save_name() -> None:
+    assert agent_guard.copilot_read_only(f'{_VETTED_READ} --caller pr-triage pr-search "is:open label:x"')
+    assert agent_guard.copilot_read_only(f"{_VETTED_READ} --caller pr-triage --save {'a' * 100} pr-view 12")
+
+
+def test_vetted_read_save_name_matches_the_dispatcher() -> None:
+    ops = Path(__file__).resolve().parents[2] / "vetted-ops" / "src" / "vetted_ops" / "ops.py"
+    if not ops.is_file():
+        pytest.skip("vetted-ops is not beside agent-guard in this tree")
+    (line,) = [x for x in ops.read_text(encoding="utf-8").splitlines() if x.startswith("_SAVE_NAME = ")]
+    assert line == f'_SAVE_NAME = re.compile(r"{agent_guard._COPILOT_VETTED_SAVE.pattern}")'
 
 
 @pytest.mark.parametrize(

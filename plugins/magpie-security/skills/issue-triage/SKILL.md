@@ -21,7 +21,7 @@ when_to_use: |
   queue", or after an import. Once the team has decided, go straight
   to cve-allocate, invalidate or deduplicate.
 capability: capability:triage
-surface_hash: sha256:4fb1fcfc79d7f275
+surface_hash: sha256:714662da1ed3c2d5
 license: Apache-2.0
 ---
 
@@ -176,7 +176,8 @@ A bare `#NNN` is **never** acceptable; `<sm> render-proposal` and `render-recap`
 
 **Golden rule 6 — never auto-escalate from a comment to a
 mutation.** A reply like *"agreed, ship the CVE"* does not authorise calling `security-cve-allocate`:
-the user invokes the next skill. This skill's job ends at "comment posted".
+the user invokes the next skill. This skill's job ends at "comment posted",
+except for a fast-track the user confirmed under `--fast-track` ([`fast-track.md`](fast-track.md)).
 
 **Golden rule 7 — fetch all candidates up front, then classify,
 then present once.** Steps 1–4 run uninterrupted; the only human checkpoint is Step 5's batched confirmation (the Step 1 echo is not a prompt).
@@ -230,7 +231,7 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 
 ## Inputs
 
-Bare `triage` needs nothing more. When the invocation names issue numbers, a range, a `scope:` label, a CVE ID, `--retriage` or `--no-preflight`, read [`inputs.md`](inputs.md) for what each resolves to.
+Bare `triage` needs nothing more. When the invocation names issue numbers, a range, a `scope:` label, a CVE ID, `--retriage`, `--no-preflight` or `--fast-track`, read [`inputs.md`](inputs.md) for what each resolves to.
 
 ---
 
@@ -299,6 +300,7 @@ The output is `(class, severity-guess, rationale, action-items, model_citations,
 A proposal without a Security Model citation matching the trust-boundary class (Step 2.5) is malformed: re-run Step 2.5.
 
 Class-by-class decision criteria, confidence and edge cases, and severity guesses: [`classification.md`](classification.md).
+With `--fast-track`, also mark the eligible fast-track candidates ([`fast-track.md`](fast-track.md)).
 
 ---
 
@@ -322,9 +324,9 @@ Present every proposal as a numbered item, grouped by class, under the informati
 An explicitly-numbered tracker in `preflight`'s `explicit_notes` is proposed as usual, noting it already carries an unanswered proposal from `<date>`.
 Accept `all` (post every proposal as drafted) or `1,3,5` (only those items);
 `NN:edit <freeform>` (*"swap the @-mention to @other-person"*) and `NN:downgrade <CLASS>` / `NN:upgrade <CLASS>` (another of the six classes), each re-drafted and re-confirmed;
-`NN:skip` (no comment); `force-triage <N>` (run Steps 2–4 for a pre-flight-skipped tracker and re-present it next turn); `none` / `cancel` (bail entirely).
+`NN:skip` (no comment); `NN:fast-track` / `NN:propose` for fast-track candidates; `force-triage <N>` (run Steps 2–4 for a pre-flight-skipped tracker and re-present it next turn); `none` / `cancel` (bail entirely).
 
-Parse the reply with `<sm> parse-reply` (`{reply, items, skipped_trackers}`): post `post_now`, re-draft and re-present `redraft_items`, run Steps 2–4 for `force_triage`.
+Parse the reply with `<sm> parse-reply` (`{reply, items, skipped_trackers, fast_track_items}`): post `post_now` (and `fast_track_now`, per [`fast-track.md`](fast-track.md)), re-draft and re-present `redraft_items`, run Steps 2–4 for `force_triage`.
 Never assume confirmation: on `ambiguous` nothing posts; ask again about its `ambiguous_tokens` and `ambiguous_items`.
 
 ---

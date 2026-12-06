@@ -34,6 +34,9 @@ The parent skill is responsible for:
 - folding the `match` block into its proposal so the user sees *"matched as relay via adapter `<name>` — preamble: `<snippet>`"*;
 - showing `credit.name` and `credit.raw_string` to the user as the **proposed** *Reporter credited as* value, and writing it to the tracker only after the user explicitly confirms that value (a default *"go"* on the import leaves the field `_No response_`);
 - assembling the Gmail draft from `routing.to_recipients`, `routing.addressing_block`, and the appropriate canned-response body, using `routing.question_mode` to decide whether to fold the credit-preference question in;
+- posting the relayed report as [reporter-material comments](../issue-import/attachments.md#reporter-material-comments), as for a direct report:
+  the original reporter's full text as the relay carries it (not only the forwarder's summary or preamble), the relay's attachments, and the reporter's text from the external reference when the parent can read it (a GHSA description through `advisory-view`);
+  `source` names the reporter and the forwarder (*"Report from `<credit.name>` relayed by `<adapter_name>`"*), and everything this sub-skill extracted stays as private there as here;
 - surfacing every `warning` inline in the proposal — the user decides whether a warning blocks confirmation;
 - recording the matched adapter name in the tracker's status-rollup entry per [`tools/github/status-rollup.md`](../../../../tools/github/status-rollup.md), so a future sync pass knows the tracker is in via-forwarder mode without re-detecting.
 

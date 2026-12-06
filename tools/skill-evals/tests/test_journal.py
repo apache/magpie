@@ -652,7 +652,7 @@ def test_runner_journals_a_cli_run_under_the_evals_tree(
     assert rec["cost"]["grader_calls"] == 0
     assert rec["model"] is None  # no --model in the CLI string, none given
     assert rec["model_source"] is None
-    assert rec["path"] == f"{EVALS_REL}/demo-skill"
+    assert rec["path"] == f"{EVALS_REL.as_posix()}/demo-skill"
     # No git in the fake repo: the snapshot degrades, never fails the run.
     assert rec["ref"] == "unknown"
 

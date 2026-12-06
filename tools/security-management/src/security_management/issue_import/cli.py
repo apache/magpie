@@ -24,12 +24,14 @@ duplicates, canned-response choice and injection flagging.
 """
 
 import argparse
+from pathlib import Path
 from typing import Any
 
 from security_management.cli import emit, read_json, read_object, refuse
 from security_management.issue_import import (
     ack,
     dedup,
+    draft,
     governance,
     prefilter,
     recap,
@@ -37,7 +39,7 @@ from security_management.issue_import import (
     replies,
     versions,
 )
-from security_management.shared import body, grammar, keyword, refs, reuse, rollup, titles
+from security_management.shared import body, grammar, keyword, material, refs, reuse, rollup, titles
 
 FAMILY = "issue-import"
 
@@ -109,7 +111,18 @@ def add_parsers(sub: Any) -> None:
     command("render-ledger", "Step 7 non-import 4: the rejection v1 record", ("--input", "JSON"))
     command("render-fix-public-reply", "Step 5: the fix-already-public reply", ("--input", "JSON"))
     command("ack-decision", "Step 7.4: receipt draft or not, and what to record", ("--input", "JSON"))
+    command(
+        "check-draft",
+        "Step 7: strip the inline-addition label, then grep a reply body for template markers and leaks",
+        ("--input", "JSON: body, tracker, own_names, organization, cve_tool_url, to, cc, private_list"),
+    )
     command("render-recap", "Step 8: the recap", ("--state", "JSON: what Step 7 recorded"))
+    command(
+        "render-material",
+        "Step 7: the tracker comments quoting the reporter's (or a scanner's) full report and attachments",
+        ("--input", "JSON: kind, source, thread_url, items[{title, text|path|binary, lang}], redact[], name"),
+        ("--out-dir", "write one <name>-<k>.md per comment here"),
+    )
     command("parse-reply", "Step 6: the confirmation reply as an action plan", ("--input", "JSON"))
 
 
@@ -189,6 +202,12 @@ def dispatch(args: argparse.Namespace) -> int:
     if command == "render-recap":
         emit(recap.render(read_object(args.state)))
         return 0
+    if command == "render-material":
+        try:
+            emit(material.write(read_object(args.input), Path(args.out_dir)))
+        except material.MaterialError as exc:
+            return refuse(str(exc))
+        return 0
 
     data = read_object(args.input)
     if command == "title":
@@ -218,6 +237,9 @@ def dispatch(args: argparse.Namespace) -> int:
         return 0
     if command == "ack-decision":
         emit(ack.decide(data))
+        return 0
+    if command == "check-draft":
+        emit(draft.check(data))
         return 0
     if command == "parse-reply":
         forms = data.get("allowed_forms") or grammar.FORMS

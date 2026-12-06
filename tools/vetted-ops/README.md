@@ -18,6 +18,7 @@
     - [One resolution, also used by the guard](#one-resolution-also-used-by-the-guard)
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
     - [Searching the upstream repository](#searching-the-upstream-repository)
+    - [Scanning the tracker for identifiers and replies](#scanning-the-tracker-for-identifiers-and-replies)
     - [The Vulnogram CVE-tool operations](#the-vulnogram-cve-tool-operations)
     - [The project board](#the-project-board)
     - [The pr-management-triage reads](#the-pr-management-triage-reads)
@@ -125,6 +126,7 @@ Being precise, because a security tool that overstates itself is worse than none
   another repository.
 - **A parameter can never become a URL path traversal.**
 For HTTP operations, URLs are built from closed templates and injected parameters are strictly validated to refuse `..` and shell characters.
+A repository path (`path`, as in `repo-file`) is `/`-separated names: a name may start with a dot (`.github/CODEOWNERS`), and an empty, `.` or `..` segment is refused.
 - **HTTP operations are read-only by construction.**
 The backend `"http-read"` implies `writes=False`, enforced by the dispatcher.
 - **No `curl` or `wget` is involved.**
@@ -358,8 +360,14 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "advisory-view", "advisory-comments",
                            # Step 2a: the duplicate search and its follow-up reads.
                            "issue-search", "issue-view",
-                           # Step 2c: an upstream PR that already fixes the report.
-                           "repo-pr-search"]
+                           # Step 2 / 2a: trackers whose body holds a candidate's thread or GHSA ids.
+                           "issue-body-contains",
+                           # Step 2c: an upstream PR that already fixes the report, and the
+                           # code it touches (paths, recent commits, the file itself).
+                           "repo-pr-search", "repo-code-search", "cr-path-commits",
+                           "repo-file", "repo-file-text",
+                           # Rejections ledger: find the ledger issue, and the threads it already records.
+                           "issue-list-label", "issue-comments-contain"]
 "security-issue-import-from-scan" = [
                            # Step B: the open-tracker list, the duplicate and precedent
                            # searches, and their follow-up reads.
@@ -371,7 +379,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Step D/F, with `report_store.backend: github-wiki`: the
                            # report page on the tracker's wiki.
                            "wiki-page-put", "wiki-page-get", "wiki-page-list"]
-"security-issue-import-from-md" = ["issue-create-labeled", "rollup-append"]
+"security-issue-import-from-md" = ["issue-create-labeled", "rollup-append",
+                                   # Step 5d: a finding's companion files, on its new tracker.
+                                   "issue-comment"]
 "security-issue-import-from-pr" = ["pr-view-with-body", "issue-create-labeled", "rollup-append"]
 
 # Non-GitHub tracker additions, per import caller.
@@ -397,6 +407,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 # issue-list-with-bodies works only with GitHub. The email importer must
 # stop on Jira/local-files when this deduplication step is unsupported;
 # never bypass the refusal or assume that unmatched reports are new.
+# issue-body-contains, issue-comments-contain and issue-triage-replies are
+# GitHub-only as well, and refuse by name on the other backends.
 #
 # Other security callers (sync, fix, CVE allocation, deduplication,
 # triage and invalidation) also require their own backend grants.
@@ -409,15 +421,19 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "security-issue-triage" = ["issue-view", "issue-comments",
                            # Step 1: the `needs triage` queue, and the CVE selector.
                            "issue-list-label", "issue-search",
+                           # Step 2 pre-flight: each queued tracker's latest proposal and its replies.
+                           "issue-triage-replies",
                            # Step 2: linked and independent upstream fixes.
-                           "repo-pr-search", "repo-code-search",
+                           "repo-pr-search", "repo-code-search", "cr-path-commits",
                            # Step 4: the tracker's labels and colours, to name an existing area or product label.
                            "label-list",
                            # Step 6: the confirmed triage-proposal comment.
                            "issue-comment"]
 "security-issue-deduplicate" = ["rollup-append", "rollup-fold",
                                 # item 6: regenerate the kept tracker's JSON block.
-                                "issue-view", "collaborators", "issue-edit-body"]
+                                "issue-view", "collaborators", "issue-edit-body",
+                                # The dropped tracker's reporter material, carried over.
+                                "issue-comments", "issue-comment"]
 "dependency-vulnerability-audit"      = ["osv-query-package", "osv-query-commit", "osv-query-batch"]
 "pr-management-triage"  = ["pr-list", "pr-view", "pr-checks", "gql-pr-liveness",
                            "gql-pr-triage-open", "gql-pr-triage-label", "gql-pr-triage-author",
@@ -813,6 +829,30 @@ and passed after `--`. They let a read-only gatherer check whether something was
 already fixed upstream without a raw `gh search` outside the dispatcher.
 Grant them per caller like any other operation.
 
+### Scanning the tracker for identifiers and replies
+
+```bash
+vetted-op-read --caller security-issue-import issue-body-contains "19d2f402867e957e,GHSA-xxxx-xxxx-xxxx"
+vetted-op-read --caller security-issue-import issue-comments-contain 42 "19d2f402867e957e"
+vetted-op-read --caller security-issue-triage --save replies.json issue-triage-replies "needs triage"
+vetted-op-read --caller security-issue-import repo-file-text docs/security.md main
+```
+
+| Operation | Kind | Parameters | Returns |
+|---|---|---|---|
+| `issue-body-contains` | read | `ids` | `{scanned, complete, matches}`: the tracker issues, open and closed (up to 1000), whose body holds any of the ids, each `{number, title, state, url, matched}`; never the bodies. `complete` is false when 1000 issues were read. |
+| `issue-comments-contain` | read | `number ids` | one JSON line per comment of one tracker issue holding any of the ids: `{id, url, author, created_at, body, matched}`, every page. |
+| `issue-triage-replies` | read | `label` (policy `labels`) | one JSON line per open tracker issue carrying the label, every page: its latest comment whose first non-blank line is `**Triage proposal**` and which has a line beginning `**Proposed disposition: ` (or `null`), and every comment after it, each `{author, author_association, created_at, url, body}`. Reads each issue's last 100 comments; `comments_total` above `comments_read` says some were not read. |
+| `repo-file-text` | read | `path ref` | one upstream file at a ref, decoded; `repo-file` returns it base64-encoded, as the contents API does. Both refuse a directory (list it with `repo-tree`) or a file too large for the contents API to encode. |
+
+`ids` is one comma-separated parameter of 1 to 50 literal identifiers: a GHSA id, or 8 to 200 characters of
+letters, digits and `._@+=-`, starting with a letter or digit and holding at least one digit
+(a mail thread id, an archive hash, a bare Message-ID, a CVE id), so a plain word is never one.
+The match is a literal substring test by `gh`'s own `--jq`, not a GitHub search, which can miss an id
+wrapped in backticks and, through `issue-search`, cannot `OR` several: the ids are embedded as a JSON array
+of strings, which the pattern leaves no character to break out of. The three tracker scans are GitHub-only
+and refuse by name on the other [tracker backends](#tracker-backends).
+
 ### The Vulnogram CVE-tool operations
 
 The ASF CVE tool's client, `vulnogram-api-*`, reads an OAuth session from
@@ -1129,6 +1169,8 @@ Then, each as a command line of its own:
 ```bash
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync batch-check <workspace>/batch-sync.json
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller security-issue-sync --expect <digest> <workspace>/batch-sync.json
+# after a stop, from the entry the report names:
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller security-issue-sync --expect <digest> --start-at <n> <workspace>/batch-sync.stopped-at-<n>.json
 ```
 
 1. `batch-check` runs nothing and never prompts.
@@ -1140,12 +1182,21 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller se
    A manifest checked under one policy is refused under another, and what runs is exactly what was summarised.
    It prints a header line per entry and each operation's own output (an `issue-create-labeled` prints `number`, `node_id` and `url`),
    then `{"batch": "done", …}`, or, at the first failure and with that operation's exit code,
-   `{"batch": "stopped", "succeeded": [...], "unknown": <n>, "op": …, "not_run": [...]}`.
-   Body and title files, and the manifest, are deleted only after every entry succeeded; after a stop all of them stay.
-3. After a stop, the `unknown` entry's outcome is unknown: a write can land and still exit non-zero.
-   **Read the tracker first** (`issue-view`, `issue-comments`, `board-item`, `body-field-get` through `vetted-op-read`) to see whether it took effect.
-   Then write a new manifest with the `not_run` entries, plus the `unknown` one only if it did not take effect, check it, and show the user the new summary.
-   Never rerun the old manifest: entries that succeeded would run twice.
+   `{"batch": "stopped", "succeeded": [...], "unknown": <n>, "op": …, "not_run": [...], "failed_before_request": …, "resume": {…}}`.
+   A `gh` call that fails before its request left the machine is retried up to four times, with backoff of 2, 5, 15 and 30 seconds:
+   gh's error names the connect phase (`dial tcp …`: no free local port, connection refused, a reset during connect, a connect timeout),
+   a failed name lookup, or a TLS handshake timeout.
+   Nothing else is retried (an HTTP error, an EOF, a reset or timeout on an open connection), since a write whose response was lost has still landed and a retry would repeat it.
+   Body and title files are deleted only after every entry succeeded; after a stop all of them stay.
+3. After a stop the manifest is renamed `<name>.stopped-at-<n>.json`, which `resume.manifest` names: the same bytes, so the same digest.
+   A run of it refuses without `--start-at`, and refuses a `--start-at` before `<n>`, so the entries that ran cannot run twice.
+   - `failed_before_request: true`: the entry did not reach GitHub.
+     Resume with the same command, the same `--expect`, `--start-at <n>` and the renamed manifest (`resume.start_at`).
+   - Otherwise the `unknown` entry's outcome is unknown: a write can land and still exit non-zero.
+     **Read the tracker first** (`issue-view`, `issue-comments`, `board-item`, `body-field-get` through `vetted-op-read`) to see whether it took effect,
+     then resume at `resume.start_at_if_not_landed` or `resume.start_at_if_landed`.
+   Show the user which entries the resume runs before running it.
+   A new manifest of the remaining entries also works, checked and summarised like any other.
 
 The whole batch is refused, with nothing run, when any of these fails:
 batching is on in the approved policy and the policy declares a tracker;
@@ -1172,6 +1223,7 @@ of its `gh` builder, and the skills keep calling the same operations:
 [tracker]
 platform = "local-files"                                  # github (default) | local-files | jira
 root     = "/abs/path/to/the/repo/security/reports"       # the tracker folder
+# svn_repos_root = "https://svn.example.org/repos/private" # required for an SVN working copy
 
 # platform = "jira"
 # jira_url            = "https://issues.example.org/jira"
@@ -1196,6 +1248,12 @@ The guarantees above carry over, because the translation lives in reviewed code
   writes one run code through the allowlisted read entry point; a `project` key
   is therefore refused. The argv is `uv run --project <that dir> <script>`
   followed by the target and the translated subcommand.
+- **An SVN tracker names its repository.** When the tracker folder is in an SVN
+  working copy, `svn_repos_root` is the repository root URL that working copy
+  must belong to (what `svn info --show-item repos-root-url` prints). It is
+  passed to the backend as `--svn-repos-root`, and `tracker-publish` and
+  `issue-close` on a folder-per-state tracker refuse (exit `3`) when the working
+  copy's root differs or the key is not set. Git trackers ignore it.
 - **The target is not addressable.** The tracker folder, or the Jira URL,
   project and security level, come from the policy, exactly as `[repos] tracker`
   does for `gh`.
@@ -1270,10 +1328,10 @@ command, and every step is still confirmed by the user:
 | `git-delete-fork-branch` | `checkout branch expected` | Deletes `branch` on the policy's `fork` (never upstream, never a protected branch) once its pull request has merged: the forge (`gh api repos/<upstream>/pulls?head=<fork owner>:<branch>&state=closed`) must report a merged pull request against the upstream repository whose head is that branch at exactly `expected`. A squash or rebase merge leaves the branch out of the base's history, so the forge's answer is the check. The deletion is leased on `expected`, so a branch pushed to since the merge is kept. |
 | `git-push-pr-head` | `worktree branch number head_repo head_branch expected` | The maintainer-fixup push: fast-forwards `head_branch` of `head_repo`, the head of upstream pull request `number`, from `expected` (its full SHA) to local `branch`'s commit. The caller names the destination so the confirmation shows it, and the forge (`gh api repos/<upstream>/pulls/<number>`) must report that same head. Refused unless the pull request is open against the upstream repository, its head is still `expected`, `branch` adds at most 10 commits on top of `expected` and none of them is a merge, except one of the upstream `pr_base` (fetched by the operation; see `git-merge-upstream`), whose upstream commits do not count towards the 10 (so no other local history goes along, and nothing of the contributor's is rewritten), and the head branch is not protected; a head in a contributor's fork also needs the author to allow edits from maintainers, and one on the upstream repository an `upstream_push` glob. Leased on `expected`, `--no-verify`; run the pre-push checks in the sandbox first. |
 | `git-worktree-sync` | `worktree commit` | Moves a clean linked worktree's branch to `commit` with `git reset --keep`, and prints the commit it was on. |
-| `git-rebase` | `worktree onto expected` | Rebases the clean topic branch checked out in `worktree` (never a protected one) onto `onto`, a full SHA on the upstream `pr_base`: the operation fetches `pr_base` itself, from the policy's URL, and checks `onto` against the commit that fetch returned, never against a remote-tracking ref a sandboxed fetch could also write. `expected` is the branch's current full SHA, so a branch that moved after the user approved the call is refused, and one that moves while the rebase starts is put back where it was. A branch with merge commits over `onto` is refused, since a rebase would flatten them. Signing follows the user's global git configuration, and when that signs commits, every commit replayed must already carry the user's good signature (`%G?` is `G`, verified here, outside the sandbox): one made through `git-commit` or signed by the user, never one the agent committed unsigned in the sandbox. A user who does not sign gets no signature from the rebase and no such check. No recorded resolution (`rerere`), stash, editor or hook takes part. On a conflict it aborts, leaves the branch where it was, and names the conflicting paths: start a fresh branch on `onto`, replay the commits one by one with `git-cherry-pick`, and make the one that conflicts again in the sandbox and commit it with `git-commit`. |
+| `git-rebase` | `worktree onto expected` | Rebases the clean topic branch checked out in `worktree` (never a protected one) onto `onto`, a full SHA on the upstream `pr_base`: the operation fetches `pr_base` itself, from the policy's URL, and checks `onto` against the commit that fetch returned, never against a remote-tracking ref a sandboxed fetch could also write, and reaches it from that commit through parent links re-hashed against their names, as `git-switch` does, `onto`'s own commit object included, so a forged object or history in the agent-writable `.git` does not count. `expected` is the branch's current full SHA, so a branch that moved after the user approved the call is refused, and one that moves while the rebase starts is put back where it was. A branch with merge commits over `onto` is refused, since a rebase would flatten them. Signing follows the user's global git configuration, and when that signs commits, every commit replayed must already carry the user's good signature (`%G?` is `G`, verified here, outside the sandbox): one made through `git-commit` or signed by the user, never one the agent committed unsigned in the sandbox. A user who does not sign gets no signature from the rebase and no such check. No recorded resolution (`rerere`), stash, editor or hook takes part. On a conflict it aborts, leaves the branch where it was, and names the conflicting paths: start a fresh branch on `onto`, replay the commits one by one with `git-cherry-pick`, and make the one that conflicts again in the sandbox and commit it with `git-commit`. |
 | `git-cherry-pick` | `worktree commit expected` | Replays one plain (non-merge) `commit` onto the clean topic branch checked out in `worktree` (never a protected one), at `expected`: the way to finish a rebase that conflicted, one commit at a time. Signing follows the user's global git configuration, and when that signs commits, `commit` must already carry the user's good signature, so an unsigned commit the agent made in the sandbox is never signed. No recorded resolution, editor or hook takes part. On a conflict it aborts and names the conflicting paths; a pick that landed on a branch or tip that moved after the checks is taken back off. |
 | `git-merge-upstream` | `worktree onto expected pr` | Merges `onto`, a full SHA on the upstream `pr_base` (fetched by the operation, as for `git-rebase`), into the clean topic branch checked out in `worktree` (never a protected one), at `expected`: for a branch whose history must stay as it is, such as a contributor's pull request. The merge commit has a fixed message (`Merge <upstream> <pr_base> into <branch>`) and is signed per the user's configuration. When that signs commits, the commits the merge vouches for must already carry the user's good signature: with `pr` set to `none` (the user's own branch), every commit not on upstream; with `pr` a pull request number, only the commits on top of that pull request's head, which the forge must report as open against the upstream repository and the branch must build on. The contributor's own commits are theirs, already published, and never carry the user's signature. No recorded resolution, stash, editor, merge log or hook takes part. On a conflict it aborts and names the conflicting paths; a merge that landed on a branch or tip that moved after the checks is taken back off. A contributor's branch then goes back with `git-push-pr-head`. |
-| `git-switch` | `worktree branch` | Switches a clean working tree (the main checkout or a linked worktree) to an existing local `branch`, with no hook. In the sandbox a switch fails half-way: the harness keeps `.claude/` settings, hooks and skills, the other harnesses' skill directories, `.mcp.json`, plugin manifests and the vetted-ops policy read-only (plus the policy's `harness_paths`), so git updates everything else and leaves those as local changes. Out here it can write them, so `branch` must not have changed any of them in its own commits: its version of every such file must be upstream's from where it left `pr_base`. Any branch that left them alone switches, however old. The upstream commit is asked of the policy's upstream URL during the call, never read from a local ref, the fork point must be reached from it through re-hashed parent links, and both trees are walked through objects re-hashed against their names (non-canonical tree modes refused), so neither a moved ref nor a forged object or history in the agent-writable `.git` counts. A branch checked out in another worktree is refused. Paths match at any depth, as a case-insensitive file system sees them (`.Claude/` is `.claude/`), and an entry that replaces a parent directory (a `.github` symlink) counts too. It checks out the commit it checked, detached, requires the index's harness entries to be the verified ones, hashes every harness file it wrote and puts back the verified content of any that differs, and attaches `branch` only if the branch still points there. |
+| `git-switch` | `worktree branch` | Switches a clean working tree (the main checkout or a linked worktree) to an existing local `branch`, with no hook. In the sandbox a switch fails half-way: the harness keeps `.claude/` settings, hooks and skills, the other harnesses' skill directories, `.mcp.json`, plugin manifests and the vetted-ops policy read-only (plus the policy's `harness_paths`), so git updates everything else and leaves those as local changes. Editor task, run and MCP configurations (`.vscode/tasks.json`, `.vscode/mcp.json`, `.idea/runConfigurations`, `.cursor/`) count as such files too, since what they name runs outside the sandbox. Out here it can write them, so `branch` must not have changed any of them in its own commits: its version of every such file must be upstream's from where it left `pr_base`. Any branch that left them alone switches, however old. The upstream commit is asked of the policy's upstream URL during the call, never read from a local ref, the fork point must be reached from it through re-hashed parent links, and both trees are walked through objects re-hashed against their names (non-canonical tree modes refused), so neither a moved ref nor a forged object or history in the agent-writable `.git` counts. A branch checked out in another worktree is refused. Paths match at any depth, as a case-insensitive file system sees them (`.Claude/` is `.claude/`), and an entry that replaces a parent directory (a `.github` symlink) counts too. It checks out the commit it checked, detached, requires the index's harness entries to be the verified ones, hashes every harness file it wrote and puts back the verified content of any that differs, and attaches `branch` only if the branch still points there. |
 | `git-switch-create` | `worktree branch` | Creates a new topic `branch` (never a protected or an existing one) at upstream's `pr_base` as the policy's upstream URL reports it during the call, never a local ref, and switches the clean working tree to it with every check of `git-switch`; its harness files are upstream's, so nothing of the branch's own is there to refuse. A branch it could not switch to is deleted again. The way to start a change, or a fresh branch to finish a conflicting rebase on, in the main checkout. |
 | `git-worktree-add` | `checkout path branch start` | Creates a linked worktree at `path`, directly inside a `worktree_roots` directory, on a new `branch` at `start`. |
 | `git-worktree-remove` | `worktree` | Removes a linked worktree that has no changes (never `--force`). |
@@ -1354,7 +1412,8 @@ pr_base = "main"
 # The forge pushes and pull requests go to. Default: github.com.
 host = "github.com"
 # Files that steer the agent outside the sandbox, added to git-switch's built-in
-# list (.claude, .agents, .codex, .gemini, .github/skills, .mcp.json, .claude-plugin,
+# list (.claude, .agents, .codex, .gemini, .cursor, .github/skills, .mcp.json,
+# .vscode/mcp.json, .vscode/tasks.json, .idea/runConfigurations, .claude-plugin,
 # the vetted-ops policy layers): git-switch writes only upstream's version of them.
 harness_paths = ["tools/agent-settings.template.json"]
 # Never-publish terms git-pr-create lets through: only "CVE id" and "CVE", and only in the
@@ -1427,6 +1486,15 @@ What makes running git unsandboxed acceptable here:
   wrapper or touch overlay configured there keeps working. The check covers
   every working tree the operation runs git in, and runs again right before
   the command that acts.
+- **No borrowed history or objects, no links in the git directory.** A
+  repository with `.git/info/grafts` (it rewrites the history git reports)
+  or `.git/objects/info/alternates` (git would read objects from another
+  store, and a push could send them) is refused, and so is one with a
+  symbolic link anywhere under the `objects`, `refs`, `logs` or `reftable`
+  directory of its git directory: git follows such a link when it writes
+  objects, refs or reflogs. The check runs with the configuration check, so a link
+  created between that check and the git command is not caught, as for
+  grafts.
 - **Pinned on every call**, so a key added between that check and the command
   cannot take effect: no file-system monitor, no automatic gc or maintenance,
   only `https` and `ssh` transports, `core.sshCommand` set to the user's global
