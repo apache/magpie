@@ -79,10 +79,88 @@ LIBPOD_IMAGE_VOLUME_KEYS = frozenset({"Source", "Destination", "ReadWrite", "sub
 # SpecGenerator shape, not a spelling choice made here.
 LIBPOD_VOLUME_KEYS = frozenset({"Name", "Dest", "Options"})
 
-# The (much smaller) volume/network create body shape: every key the gateway
-# reads or rewrites there, by shape.
-VOLUME_NETWORK_COMPAT_KEYS = frozenset({"Name", "Labels", "Driver", "DriverOpts"})
-VOLUME_NETWORK_LIBPOD_KEYS = frozenset({"name", "labels", "driver", "options"})
+# The volume and network create bodies, closed: every member of each
+# daemon's struct, so an unknown key is refused rather than forwarded.
+#
+# moby's ``volume.CreateOptions``.
+VOLUME_COMPAT_KEYS = KeySet(
+    frozenset({"Name", "Driver", "DriverOpts", "Labels", "ClusterVolumeSpec"}), closed=True
+)
+# podman's ``entities.VolumeCreateOptions`` has no JSON tags, so remote
+# podman sends the Go field names (podman 6.2.1: ``Name``, ``Driver``,
+# ``Label``, ``Labels``, ``Options``, ``IgnoreIfExists``, ``UID``, ``GID``).
+# The lowercase spellings of the four fields the gateway has always read are
+# accepted too; a body that carries both spellings of one is still refused.
+VOLUME_LIBPOD_KEYS = KeySet(
+    frozenset(
+        {
+            "Name",
+            "name",
+            "Driver",
+            "driver",
+            "Label",
+            "Labels",
+            "labels",
+            "Options",
+            "options",
+            "IgnoreIfExists",
+            "UID",
+            "GID",
+        }
+    ),
+    closed=True,
+)
+# moby's ``network.CreateRequest``.
+NETWORK_COMPAT_KEYS = KeySet(
+    frozenset(
+        {
+            "Name",
+            "CheckDuplicate",
+            "Driver",
+            "Scope",
+            "EnableIPv4",
+            "EnableIPv6",
+            "IPAM",
+            "Internal",
+            "Attachable",
+            "Ingress",
+            "ConfigOnly",
+            "ConfigFrom",
+            "Options",
+            "Labels",
+        }
+    ),
+    closed=True,
+)
+# moby's ``network.IPAM`` and its ``IPAMConfig`` entries.
+NETWORK_IPAM_KEYS = KeySet(frozenset({"Driver", "Config", "Options"}), closed=True)
+NETWORK_IPAM_CONFIG_KEYS = KeySet(
+    frozenset({"Subnet", "IPRange", "Gateway", "AuxiliaryAddresses"}), closed=True
+)
+# podman's ``types.Network``, which remote ``podman network create`` sends
+# whole (``id`` and ``created`` included), and its ``subnets`` entries.
+NETWORK_LIBPOD_KEYS = KeySet(
+    frozenset(
+        {
+            "name",
+            "id",
+            "driver",
+            "network_interface",
+            "created",
+            "subnets",
+            "routes",
+            "ipv6_enabled",
+            "internal",
+            "dns_enabled",
+            "network_dns_servers",
+            "options",
+            "ipam_options",
+            "labels",
+        }
+    ),
+    closed=True,
+)
+NETWORK_LIBPOD_SUBNET_KEYS = KeySet(frozenset({"subnet", "gateway", "lease_range"}), closed=True)
 
 
 def _spelling_violation_in(obj: dict[str, Any], known: frozenset[str] | KeySet) -> Deny | None:
@@ -200,20 +278,45 @@ def canonical_spelling_violation(body: dict[str, Any], libpod: bool) -> Deny | N
     return None
 
 
-def resource_create_spelling_violation(body: dict[str, Any], libpod: bool) -> Deny | None:
-    """Ambiguous-spelling check for a volume/network create body.
+def resource_create_spelling_violation(
+    body: dict[str, Any], libpod: bool, *, network: bool = False
+) -> Deny | None:
+    """Key check for a volume/network create body.
 
-    Mirrors ``canonical_spelling_violation`` for containers/pods, but for the
-    much smaller volume/network create shape (``Name``/``Labels``/``Driver``/
-    ``DriverOpts`` compat, ``name``/``labels``/``driver``/``options`` libpod).
-    Without this, a second spelling of the label field (``labels`` *and*
-    ``Labels`` both present, or ``LABELS``) would let a client's value
-    collide with the gateway's injected project label under the daemon's
-    case-insensitive JSON decode — the same escape
-    ``canonical_spelling_violation`` already closes for container/pod create.
+    Mirrors ``canonical_spelling_violation`` for containers/pods: without
+    it, a second spelling of the label field (``labels`` *and* ``Labels``
+    both present, or ``LABELS``) would let a client's value collide with
+    the gateway's injected project label under the daemon's
+    case-insensitive JSON decode. Both bodies are closed, so a key neither
+    daemon's struct has is refused too, and so are the nested IPAM and
+    subnet objects of a network create.
     """
-    known = VOLUME_NETWORK_LIBPOD_KEYS if libpod else VOLUME_NETWORK_COMPAT_KEYS
-    return _spelling_violation_in(body, known)
+    if network:
+        violation = key_violation(body, NETWORK_LIBPOD_KEYS if libpod else NETWORK_COMPAT_KEYS)
+        if violation is not None:
+            return violation
+        if libpod:
+            for subnet in _dict_entries(body.get("subnets")):
+                violation = key_violation(subnet, NETWORK_LIBPOD_SUBNET_KEYS, "subnets")
+                if violation is not None:
+                    return violation
+            return None
+        ipam = body.get("IPAM")
+        if isinstance(ipam, dict):
+            violation = key_violation(ipam, NETWORK_IPAM_KEYS, "IPAM")
+            if violation is not None:
+                return violation
+            for config in _dict_entries(ipam.get("Config")):
+                violation = key_violation(config, NETWORK_IPAM_CONFIG_KEYS, "IPAM.Config")
+                if violation is not None:
+                    return violation
+        return None
+    return key_violation(body, VOLUME_LIBPOD_KEYS if libpod else VOLUME_COMPAT_KEYS)
+
+
+def _dict_entries(value: Any) -> list[dict[str, Any]]:
+    """The object entries of a list value; a non-list or non-object entry is the value check's to refuse."""
+    return [entry for entry in value if isinstance(entry, dict)] if isinstance(value, list) else []
 
 
 # --- The create-body allow-list ----------------------------------------

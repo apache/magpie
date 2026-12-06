@@ -37,7 +37,8 @@ policy:
 1. **Containers only.** The agent reaches the daemon exclusively through the
    API surface the gateway forwards, and every request shape that would turn
    a container into host access is stripped or refused. The create body, the
-   exec body, the update body and the build query are **allow-lists**: a
+   exec body, the update body, the volume and network create bodies, and the
+   build, pull, import and load queries are **allow-lists**: a
    field or parameter the gateway has not learned is refused, rather than
    forwarded because no rule happened to name it. A bind mount stays inside
    the project root (or an operator-named extra root), and a **writable**
