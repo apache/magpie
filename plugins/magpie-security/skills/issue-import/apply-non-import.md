@@ -21,6 +21,9 @@ media / cross-thread-followup / fix-already-public):
      The Gmail thread carries the entire audit trail.
    - Every reply, canned or not, goes through the [pre-draft check](apply.md#step-7--apply-confirmed-imports) (`<sm> check-draft`) first:
      draft the `body` it returns, and only when it is `clean`.
+   - Address it like the Step 7 receipt: `Re: <root subject>` on the inbound thread, `ccRecipients` with `security_cc`,
+     and `bccRecipients` is `security_bcc` (the private list, when the project has no dedicated security list);
+     never put the private list in To or Cc. A backend that takes no Bcc (`maildir`) gets the draft without it, and the proposal names it for the human to add.
 2. If it is a cross-thread follow-up, optionally post a comment on the
    existing `<tracker>` issue cross-linking the new Gmail
    thread ID so the next sync picks it up.
