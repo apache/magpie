@@ -1001,3 +1001,19 @@ it never installs the plugin into a project's `.agents/plugins/` and writes noth
 Verification checks the plugin, its hook and sandbox runtime, and exercises the guard, rules and sandbox live;
 update reports the plugin ref and leaves `goose plugin update magpie` and the `npm ci` to the user;
 uninstall removes `~/.agents/plugins/magpie/`, which removes the secure setup with the skills.
+
+## Grok setup lifecycle
+
+The four `setup-isolated-setup-*` skills route Grok requests to `docs/adapters/harnesses/grok.md`
+and stop before the Claude-specific procedure.
+The install route proposes either the `magpie-agent-guard` marketplace plugin or, for a source or snapshot install,
+the single project hook from `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, never both,
+plus the per-user Python 3.14 and `magpie-python` launcher the guard runs through;
+it never grants or resets Grok trust and writes no Claude configuration.
+Verification checks with `grok inspect --json` that exactly one Magpie action-guard hook is active,
+then probes one permitted command and one guard denial live, and reports static and live checks separately;
+the guard inspects shell commands only and does not sandbox native file tools, MCP tools or the rest of the process.
+Update reports drift and the refresh without applying them;
+doctor tells guard denials apart from a hook that failed closed, Grok permission rules, an untrusted project hook,
+and provider or login problems.
+The hook itself is specified under **Grok action guard** in `adoption-and-setup.md`.

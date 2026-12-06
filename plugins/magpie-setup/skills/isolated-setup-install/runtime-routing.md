@@ -39,3 +39,9 @@ After completing the Junie CLI branch, stop before the Claude-specific procedure
 
 When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](../../../../docs/adapters/harnesses/copilot.md#install): register the guard hook, detect and declare mail sources from the MCP servers already present, and ask nothing beyond the single apply confirmation (PRINCIPLES.md §1, *Avoiding prompt fatigue*). Do not require or write Claude configuration.
 After completing the Copilot branch, stop before the Claude-specific procedure below.
+
+When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](../../../../docs/adapters/harnesses/grok.md#installation), including its trust and security boundary section: propose the `magpie-agent-guard` marketplace plugin, or for a source or snapshot install the single project hook from `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, never both, so the guard does not run twice.
+Also propose the per-user install of Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)), without which the guard blocks every shell command.
+Never grant or reset Grok trust on the operator's behalf, and do not require or write Claude configuration.
+Then guide two live probes through the active Grok session: one command Magpie permits, such as `git status`, and one known guard denial, such as `git commit --no-verify --dry-run`, which the guard refuses with an `agent-guard[no-verify]` reason.
+After completing the Grok branch, stop before the Claude-specific procedure below.
