@@ -286,9 +286,14 @@ def set_field(body: str, heading: str, value: str, level: int) -> tuple[str, boo
         return fields.replace_field(body, name, stripped + "\n" if stripped else ""), False
     section = ["### " + heading, "", *value_lines]
     before = _shape(body)
+    # The new field goes before the `<details>` blocks that end the body, so
+    # they stay after the last field and out of every field's value.
+    cut = fields.trailing_details_start(body)
+    head, trailer = lines[:cut], lines[cut:]
     # Closing a fence the body leaves open keeps renderers from showing the new
     # field as code, unless that would move another field heading into a block.
-    for candidate in (_join(lines, section, []), "\n".join([*lines, "", *section]).strip("\n") + "\n"):
+    plain = "\n".join([*head, "", *section, "", *trailer]).strip("\n") + "\n"
+    for candidate in (_join(head, section, trailer), plain):
         if _shape(candidate)[:-1] == before and get_field(candidate, heading) == value.strip("\n"):
             return candidate, True
     raise fields.AmbiguousFieldError(

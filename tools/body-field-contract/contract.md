@@ -71,6 +71,14 @@ A *closed block* is a code block whose opener and closer are both present. Block
 - **BF-SEL-2.** Two or more sections named *N* outside closed blocks are a *duplicate*: reading or writing *N* MUST fail, whatever the copies hold.
 - **BF-SEL-3.** A field's value is its section's lines after the boundary, with at most one leading blank line and at most one trailing blank line (when the section has more than one line) removed. Other blank lines are kept.
 - **BF-SEL-4.** The list of a body's fields is the names of the sections outside closed blocks, in document order, repeats included.
+- **BF-SEL-5.** Top-level `<details>` blocks that end the body belong to no field.
+  They are the longest run at the end of the last section made only of blank lines and `<details>` blocks, where the first block comes after a blank line,
+  each block starts with a line beginning, at column 0 and outside fences, with `<details` (followed by a space, `>` or the end of the line)
+  and ends on the line where its `<details` and `</details>` tags (counted outside fences, case-insensitively) balance, with nothing but spaces or tabs after its last `</details>`.
+  The tags are counted over the whole section: a block starts only where no other `<details>` is open, and the run ends with every tag balanced, no `</details>` left over; otherwise there is no such run.
+  A `</details>` that closes no open `<details>`, taken in order anywhere in the section outside fences, also means there is no such run.
+  The last field's value (BF-SEL-3) is the section's lines before that run and the blank lines leading into it; a `<details>` block anywhere else is part of its field's value.
+  A writer that adds a field at the end of the body puts it before the run, so the blocks still end the body.
 
 ## Ambiguity: decisions, never guesses
 
@@ -95,11 +103,12 @@ Every implementation provides these four operations; a writer of untrusted text 
 ### replace
 
 - Input: a body, a field name and a new value. Output: the new body.
-- **BF-REP-1.** Everything outside the field's value is preserved byte for byte, the heading line included. The value is written in the line-ending convention of the field's heading line; a run of trailing line endings is reduced to one, and a value with content always ends in one. The blank-line spacer after the heading and before the next field is kept when the old value had it. An empty value leaves one spacer line, or none for the last field. Replacing a value with itself returns the body unchanged.
+- **BF-REP-1.** Everything outside the field's value is preserved byte for byte, the heading line included. The value is written in the line-ending convention of the field's heading line; a run of trailing line endings is reduced to one, and a value with content always ends in one. The blank-line spacer after the heading and before the next field is kept when the old value had it. An empty value leaves one spacer line, or none for the last field. When the field is the last one and the body ends with `<details>` blocks (BF-SEL-5), they follow the new value byte for byte, with the blank lines before them (one when the old value was empty). Replacing a value with itself returns the body unchanged.
 - **BF-REP-2.** Fails as [extract](#extract) does for the field.
 - **BF-REP-3.** Fails `ambiguous` when the new value holds a field boundary (BF-BOUND-1) on any line, split by BF-LINE-1 — inside a fence or not.
 - **BF-REP-4.** Fails `ambiguous` when the old or the new value holds a heading-shaped line outside fences (behind any indentation, `>` or list marker).
 - **BF-REP-5. Whole-body preservation.** Fails `ambiguous` unless the rewritten body has the same sections, each boundary inside or outside closed blocks as before, every other section byte-identical, and no `container-heading` or `macro-ambiguous` decision. A value that opens a fence or a macro reaching past its field is refused this way.
+- **BF-REP-6.** For the last field, fails `ambiguous` unless the rewritten body reads back (BF-SEL-3, BF-SEL-5) as the new value followed by the same trailing `<details>` blocks as before: a value ending in its own trailing `<details>` block, or one leaving a fence open over the kept blocks, is refused.
 
 ### normalise
 
