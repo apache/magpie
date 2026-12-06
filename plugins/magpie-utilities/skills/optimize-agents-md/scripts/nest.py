@@ -269,8 +269,10 @@ def apply(file: Path, heading: str, directory: str, pointer: bool, dry_run: bool
         replacement = [
             lines[section.start],
             "\n",
-            f"When working under `{directory.rstrip('/')}/`, read "
-            f"[`{rel_nested}`]({rel_nested}#{slug(heading)}).\n",
+            (
+                f"When working under `{directory.rstrip('/')}/`, read "
+                f"[`{rel_nested}`]({rel_nested}#{slug(heading)}).\n"
+            ),
             "\n",
         ]
     new_root = lines[: section.start] + replacement + lines[section.end :]

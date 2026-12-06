@@ -176,8 +176,10 @@ def rollup_entry(data: Mapping[str, Any]) -> dict[str, Any]:
     config = one_line(data.get("project_config") or ".apache-magpie-overrides").strip("/")
     canned_url = f"https://github.com/{tracker}/blob/{branch}/{config}/canned-responses.md#{_anchor(canned)}"
     lines = [
-        f"**Closed as `{reason}` on {one_line(data['date'])}** (decided in "
-        f"[comment](#issuecomment-{comment_id(data['decision_comment'])})).",
+        (
+            f"**Closed as `{reason}` on {one_line(data['date'])}** (decided in "
+            f"[comment](#issuecomment-{comment_id(data['decision_comment'])}))."
+        ),
         "",
         "**Reasoning** (verbatim from the team's discussion, capped at ~5 quotes):",
         "",
@@ -230,8 +232,10 @@ def recap(data: Mapping[str, Any]) -> dict[str, Any]:
         draft = item.get("draft") or {}
         lines += [
             f"**Closed as {reason}:** {refs.tracker_link(tracker, number)} — new state `closed - not planned`.",
-            f"- Labels: added {', '.join(code(x) for x in added)}; "
-            f"removed {', '.join(code(x) for x in item.get('labels_removed') or []) or 'none'}.",
+            (
+                f"- Labels: added {', '.join(code(x) for x in added)}; "
+                f"removed {', '.join(code(x) for x in item.get('labels_removed') or []) or 'none'}."
+            ),
             f"- Rollup entry: [permalink]({one_line(item['rollup_url'])})",
             f"- Closing comment: [permalink]({one_line(item['close_url'])})",
             "- Project board: "
@@ -252,8 +256,10 @@ def recap(data: Mapping[str, Any]) -> dict[str, Any]:
     if failed:
         lines += [
             "",
-            f"**Stopped at** {refs.tracker_link(tracker, failed['number'])}, sub-step {one_line(failed.get('substep'))}: "
-            f"{one_line(failed.get('error'))}.",
+            (
+                f"**Stopped at** {refs.tracker_link(tracker, failed['number'])}, sub-step {one_line(failed.get('substep'))}: "
+                f"{one_line(failed.get('error'))}."
+            ),
         ]
         remaining = [int(n) for n in data.get("remaining") or []]
         if remaining:

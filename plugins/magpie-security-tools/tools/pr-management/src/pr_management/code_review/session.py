@@ -99,8 +99,10 @@ def summary(path: Path, *, untouched: int = 0, now: dt.datetime) -> dict[str, An
     covered = sorted(int(k) for k, v in prs.items() if v.get("adversarial"))
     uncovered = sorted(int(k) for k, v in prs.items() if v.get("adversarial") is False)
     lines = [
-        f"Reviewed: {reviewed}  (APPROVE {counts['APPROVE']}, REQUEST_CHANGES {counts['REQUEST_CHANGES']}, "
-        f"COMMENT {counts['COMMENT']}, FIXUP {counts['FIXUP']})",
+        (
+            f"Reviewed: {reviewed}  (APPROVE {counts['APPROVE']}, REQUEST_CHANGES {counts['REQUEST_CHANGES']}, "
+            f"COMMENT {counts['COMMENT']}, FIXUP {counts['FIXUP']})"
+        ),
         f"Skipped: {len(skipped)}"
         + (
             ""
