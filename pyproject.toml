@@ -171,6 +171,7 @@ members = [
   "tools/fossil",
   "tools/sourcehut",
   "tools/gitlab",
+  "tools/gerrit",
   "tools/typed-decision",
   "tools/local-tracker",
   "tools/skill-lock",

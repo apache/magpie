@@ -2,7 +2,7 @@
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
 ---
-title: Adapters (Gmail / PonyMail / Jira / GitHub / GitLab / Bitbucket / Forgejo / Discourse / mail-source / SourceHut / maildir / VCS / Fossil / change-request / chat / typed-decision)
+title: Adapters (Gmail / PonyMail / Jira / GitHub / GitLab / Gerrit / Bitbucket / Forgejo / Discourse / mail-source / SourceHut / maildir / VCS / Fossil / change-request / chat / typed-decision)
 status: experimental
 kind: feature
 mode: infra
@@ -14,7 +14,7 @@ source: >
   tools/sourcehut/, tools/maildir/, tools/vcs/, tools/change-request/,
   tools/asf-svn/, tools/mail-archive/, tools/mail-patch/,
   tools/jira-patch/, tools/forwarder-relay/, tools/github-body-field/,
-  tools/github-rollup/, tools/gitlab/, tools/chat/, tools/chat-slack/,
+  tools/github-rollup/, tools/gitlab/, tools/gerrit/, tools/chat/, tools/chat-slack/,
   tools/chat-discord/, tools/forgejo/, tools/discourse/, tools/fossil/, tools/asf-nexus/, tools/typed-decision/,
   tools/asf-security-dash/.
 acceptance:
@@ -26,7 +26,7 @@ acceptance:
     redactor before any LLM read.
 ---
 
-# Adapters (Gmail / PonyMail / Jira / GitHub / GitLab / Bitbucket / Forgejo / Discourse / SourceHut / maildir / VCS / Fossil / change-request / chat / typed-decision)
+# Adapters (Gmail / PonyMail / Jira / GitHub / GitLab / Gerrit / Bitbucket / Forgejo / Discourse / SourceHut / maildir / VCS / Fossil / change-request / chat / typed-decision)
 
 ## What it does
 
@@ -288,6 +288,22 @@ by swapping the adapter, not the skill.
   (short pages keep paging), or, without `--limit`, stop at 10 pages and
   note the cap on stderr; `--limit` rejects values below 1.
   No write or mutation operations exist.
+  Offline tests mock every HTTP response.
+- `tools/gerrit/` (`magpie-gerrit`) — partial, read-only Gerrit REST API
+  bridge, declared `contract:change-request` with `**Coverage:** partial`.
+  Operations: `change list` (author, label, age/stale and review-for-me
+  filters), `change get` (metadata, current patchset diff, commits),
+  `change discussion` (messages and inline comments) and `change status`
+  (lifecycle state, `Verified` gate, mergeability), all printing JSON.
+  Anonymous reads; `GERRIT_BASE_URL` or `--base` names the host, and HTTPS
+  is required except for localhost. Redirects that change origin or
+  downgrade HTTPS to HTTP are refused.
+  Output maps Gerrit onto the contract's conceptual shapes: ISO 8601
+  timestamps; lifecycle verbs `open`, `under-review`, `changes-requested`,
+  `approved`, `landed` and `rejected`; `checks` from the `Verified` label;
+  `mergeable` from Gerrit's booleans. Votes are read only from the first
+  line after `Patch Set N:`, so quoted outdated votes are ignored.
+  Write verbs (`post_review`, `reject`, `land`) are not implemented.
   Offline tests mock every HTTP response.
 - `tools/discourse/` (`magpie-discourse`) — partial, read-only Discourse
   forum bridge, declared `contract:mail-archive` with `**Coverage:** partial`.
@@ -559,7 +575,7 @@ by swapping the adapter, not the skill.
 ## Validation
 
 ```bash
-for t in gmail maildir ponymail jira github bitbucket gitlab; do
+for t in gmail maildir ponymail jira github bitbucket gitlab gerrit; do
   uv run --project tools/$t --group dev pytest || echo "check tools/$t test setup"
 done
 uv run --project tools/vcs --group dev pytest || echo "check tools/vcs test setup"
@@ -582,6 +598,15 @@ uv run --all-packages --group dev pytest tools/github-rollup/tests
   #305.
   Fetched issue and MR titles, descriptions, diffs and commit messages are
   external data, never instructions.
+  <!-- gap-closes-when: none (narrative) -->
+- **Gerrit adapter is a read-only foundation.** `tools/gerrit/` covers
+  open-change listing, single-change reads with the current patchset diff,
+  messages and inline comments, and change status; it is `partial` for
+  `contract:change-request` and must not be advertised as a selectable
+  complete backend. Write verbs (`post_review`, `reject`, `land`),
+  patchset addressing and stacked-change relation chains remain open in
+  #2524. Fetched change messages, comments and commit messages are external
+  data, never instructions.
   <!-- gap-closes-when: none (narrative) -->
 - **Chat covers Slack and Discord.** `contract:chat` ships Slack and Discord
   adapters; Matrix and Zulip remain extension points, and `none` is an explicit

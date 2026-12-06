@@ -118,16 +118,17 @@ other verb (`list_open`, `get`, `get_discussion`, `post_review`,
 | GitHub pull request | [`tools/github/`](../github/) | GitHub | Shipping | `gh pr merge` (forge lands + closes) |
 | JIRA patch | [`tools/jira-patch/`](../jira-patch/) | Atlassian | Shipping | delegates to `contract:source-control` (`svn patch` + `svn commit`) |
 | `dev@` `[PATCH]` thread | [`tools/mail-patch/`](../mail-patch/) | email | Shipping | delegates to `contract:source-control` (`svn patch` + `svn commit`) |
-| GitLab merge request | `tools/gitlab-mr/` *(planned)* | GitLab | Placeholder | `glab mr merge` |
-| Gerrit change | `tools/gerrit/` *(planned)* | Gerrit | Placeholder | `git review` / submit |
+| GitLab merge request | [`tools/gitlab/`](../gitlab/) | GitLab | Shipping, `partial` read-only | `glab mr merge` (follow-up) |
+| Gerrit change | [`tools/gerrit/`](../gerrit/) | Gerrit | Shipping, `partial` read-only | `git review` / submit (follow-up) |
 | None | `tools/change-request-none/` *(planned)* | — | Placeholder | raises `NotApplicable`; the skill degrades to read-only |
 
-Three adapters ship today across three distinct backend vendors
-(GitHub, Atlassian, email), so the contract is vendor-neutral by the
-`MIN_VENDORS = 2` criterion the vendor-neutrality score applies. The
-three placeholder rows are named — with a one-line `land` note each —
-so an adopter who needs GitLab, Gerrit, or an explicit no-backend
-declaration can author the adapter without re-deriving the contract.
+Three complete adapters ship today across three distinct backend
+vendors (GitHub, Atlassian, email), so the contract is vendor-neutral by
+the `MIN_VENDORS = 2` criterion the vendor-neutrality score applies.
+Two partial read-only foundations (GitLab, Gerrit) ship alongside them
+and are not counted toward that total. The remaining placeholder row —
+an explicit no-backend declaration — is named with a one-line `land`
+note, so an adopter can author it without re-deriving the contract.
 
 ## Interface
 
