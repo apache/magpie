@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 name: magpie-gatherer
-description: Read-only state gatherer for Apache Magpie skills that fan out across many trackers, issues or PRs (pr-management-stack-review layer readers). Use magpie-gatherer-offline for saved-read-only dispatches such as pr-management-code-review prefetch. Dispatched by a Magpie skill's orchestrator to assess ONE item and return a structured report. Never mutates anything. Do not use for non-Magpie work, and do not use when the orchestrator wants an item applied rather than assessed.
+description: Read-only state gatherer for Apache Magpie skills that fan out across many trackers, issues or PRs (pr-management-stack-review layer readers, security-issue-sync and security-issue-triage bulk mode). Use magpie-gatherer-offline for saved-read-only dispatches such as pr-management-code-review prefetch. Dispatched by a Magpie skill's orchestrator to assess ONE item and return a structured report. Never mutates anything. Do not use for non-Magpie work, and do not use when the orchestrator wants an item applied rather than assessed.
 tools: Read, Grep, Glob, Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)
 color: cyan
 hooks:
