@@ -762,7 +762,7 @@ def test_limits_default_to_4g_and_4096(tmp_path: Path) -> None:
 @pytest.fixture
 def roomy_host(monkeypatch: pytest.MonkeyPatch) -> None:
     """A host with memory to spare, so a test does not depend on the machine running it."""
-    import container_gateway.__main__ as cli
+    from container_gateway import __main__ as cli
 
     monkeypatch.setattr(cli, "host_memory_bytes", lambda: 64 * 1024**3)
 
