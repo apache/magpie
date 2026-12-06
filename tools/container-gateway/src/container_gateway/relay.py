@@ -61,6 +61,10 @@ from .routes import route as route_of
 
 log = logging.getLogger("container-gateway")
 
+#: The version the relay's own libpod calls name: the first libpod v4 API,
+#: which every Podman since 4.0 serves.
+LIBPOD_API_VERSION = "v4.0.0"
+
 # Actions whose request body is JSON the policy must see. Everything else
 # (build contexts, archives, image loads) streams through after URL checks.
 _BUFFERED_ACTIONS = frozenset(
@@ -171,6 +175,11 @@ class Relay:
         which is what makes a timeout here fail closed the same way a
         connection refusal does.
         """
+        if target.startswith("/libpod/"):
+            # Podman serves libpod endpoints only under a version prefix and
+            # answers an unversioned /libpod/... with a 404, which the label
+            # check would read as "not this project's".
+            target = f"/{LIBPOD_API_VERSION}{target}"
         try:
             reader, writer = await self._connect()
         except OSError as exc:
