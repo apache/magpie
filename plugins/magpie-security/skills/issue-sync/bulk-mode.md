@@ -163,6 +163,20 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
      populated, they confirm shipment; empty is **never** proof the advisory did not ship.
      A `fix released` tracker with an empty *Public advisory URL* whose CVE is live on cve.org is a **Step 14→15 close-out**, not a parked tracker;
      report it via `advisory_shipped` / `advisory_url` (below) so it is not left stranded on its milestone.
+   - **Make every vetted read under this skill's own caller, from the tracker checkout.**
+     Pass `--caller security-issue-sync`, exactly as [`gather.md`](gather.md) writes it, never a caller named for the subagent:
+     agent-guard reads the running skill from the parent session and refuses a caller this skill's files do not name,
+     and `vetted-op-read` refuses every write whatever the caller, so a separate read-only caller would only add a grant to every policy.
+     Leave the working directory at the tracker checkout, where the dispatcher finds the tracker's policy, and pass no `--policy-from`:
+     that option is for the orchestrator to reach another repository's policy (the advisory-records site),
+     and it needs the operator's `operator-git.toml` under `~/.config/apache-magpie`, which a sandboxed command cannot read.
+     A read refused by the policy or the guard goes in `blockers` with the operation and the refusal; never retry it under another caller, with `--policy-from`, or outside the sandbox.
+   - **Keep GitHub searches to a budget.** All the subagents start at once,
+     and GitHub's search API allows about 30 calls a minute per account, so a few dozen subagents searching together hit its rate limit.
+     Make at most two search calls per tracker (`repo-pr-search`, `issue-search` or `gh search`), and none when the tracker already names its fix PR.
+     Read the tracker's own cross-references first: the 1a closing-PR references, PR URLs in the body, and PRs or commits named in the rollup and comments.
+     To check whether a fix is on `<upstream>`'s default branch, read the file with `repo-file` where the policy grants it, rather than searching.
+     A rate-limited search is not retried: put `search rate-limited` in `blockers`, with what the cross-references showed, so the orchestrator can re-run that tracker later.
    - Return a **compact structured report** in the shape below — not a freeform narrative.
 
 3. **Bucket trackers by CVE-record impact.** Each proposed change falls into one of two buckets:

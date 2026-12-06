@@ -808,6 +808,11 @@ publication, with a human gate and an audit-log entry at every step.
   The recap reports how many nudges the draft replaced.
   The threshold and `nudge_after_days` live in the `security-issue-sync.md` override file
   ([design](../../../docs/designs/2026-11-26-issue-sync-bulk-summary-email.md)).
+- **Bulk sync subagents read under the skill's own caller, on a search budget.**
+  Each `security-issue-sync` bulk subagent makes its vetted reads with `--caller security-issue-sync` from the tracker checkout, without `--policy-from`:
+  agent-guard refuses a caller the running skill's files do not name, and `--policy-from` needs the operator file the sandbox cannot read.
+  It makes at most two GitHub search calls, none when the tracker already names its fix PR, prefers the tracker's own cross-references and `repo-file` on the default branch,
+  and reports a rate-limited search as a blocker instead of retrying.
 - **Small always-on footprint (#1447).**
   Each security skill's `description` and `when_to_use`, which load in
   every session, state only its purpose, main trigger phrases and where
