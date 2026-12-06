@@ -183,9 +183,12 @@ def query_violation(query: dict[str, list[str]], read: Iterable[str]) -> Deny | 
     """Refuse query names the two daemons would read differently.
 
     Two spellings of one name (``container`` and ``Container``) are
-    refused on every route, unless they carry the same values: then a
-    daemon that reads either one reads the same thing (remote podman's
-    attach sends ``detachKeys`` and ``detachkeys`` alike). A name in
+    refused on every route, unless each carries one value, the same one:
+    then dockerd (exact name, first value) and podman (any spelling, last
+    value) read the same thing (remote podman's attach sends
+    ``detachKeys`` and ``detachkeys`` so). A list of several values is
+    read first-value by one daemon and last-value by the other, so it
+    never counts as the same. A name in
     ``read`` -- one the gateway reads as a single value -- must be spelled
     exactly so and appear once, whatever the values.
     """
@@ -194,7 +197,8 @@ def query_violation(query: dict[str, list[str]], read: Iterable[str]) -> Deny | 
     for name in query:
         by_casefold.setdefault(name.casefold(), []).append(name)
     for folded, spellings in by_casefold.items():
-        same = all(query[s] == query[spellings[0]] for s in spellings)
+        first = query[spellings[0]]
+        same = len(first) == 1 and all(query[s] == first for s in spellings)
         if len(spellings) > 1 and (folded in read_folded or not same):
             a, b = sorted(spellings)[:2]
             return Deny(f"ambiguous-query: {a} and {b} name the same parameter")

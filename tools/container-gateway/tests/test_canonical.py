@@ -128,10 +128,14 @@ def test_spellings_with_the_same_values_are_not_ambiguous() -> None:
     [
         {"detachKeys": ["ctrl-p,ctrl-q"], "detachkeys": [""]},  # differing values stay ambiguous
         {"detachKeys": ["a"], "detachkeys": ["a", "b"]},
+        # dockerd reads the first value, podman the last: equal lists still differ
+        {"detachKeys": ["a", "b"], "detachkeys": ["a", "b"]},
         {"container": ["x"], "Container": ["x"]},  # a name the gateway reads keeps its one spelling
     ],
 )
-def test_spellings_with_different_values_or_of_a_read_name_stay_refused(query: dict[str, list[str]]) -> None:
+def test_spellings_with_different_or_several_values_or_of_a_read_name_stay_refused(
+    query: dict[str, list[str]],
+) -> None:
     d = query_violation(query, ("container",))
     assert d is not None and d.reason.startswith("ambiguous-query"), query
 
