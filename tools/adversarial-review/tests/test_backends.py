@@ -64,15 +64,13 @@ def test_codex_argv():
         "-c",
         "mcp_servers={}",
         "--skip-git-repo-check",
-        "-C",
-        "/repo",
         "--output-schema",
         "/t/findings.schema.json",
         "-o",
         "/t/codex-last-message.json",
         "-",
     ]
-    assert inv.stdin == "PROMPT"
+    assert inv.stdin is not None and inv.stdin.startswith("PROMPT")
 
 
 def test_copilot_argv():
@@ -140,7 +138,7 @@ def test_pi_argv():
         "Follow the review brief above exactly. Change no file.",
     ]
     # Pi prepends piped stdin to the first prompt.
-    assert inv.stdin == "PROMPT"
+    assert inv.stdin is not None and inv.stdin.startswith("PROMPT")
 
 
 def test_pi_tool_allowlist_has_no_shell_or_write_tool():
@@ -213,11 +211,41 @@ def test_claude_argv():
         "-p",
         "--output-format",
         "json",
+        "--setting-sources",
+        "user",
         "--strict-mcp-config",
         "--disallowedTools",
         "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task",
+        "--add-dir",
+        "/repo",
     ]
-    assert inv.stdin == "PROMPT"
+    assert inv.stdin is not None and inv.stdin.startswith("PROMPT")
+    assert "/repo" in inv.stdin.removeprefix("PROMPT")
+
+
+def test_claude_runs_from_an_empty_directory_with_user_settings_only():
+    # Claude Code reads project and local settings and CLAUDE.md from its
+    # working directory; the reviewed tree is only an added directory.
+    inv = BACKENDS["claude"].build(CTX)
+    assert inv.empty_cwd and inv.cwd is None
+    argv = inv.argv
+    assert argv[argv.index("--setting-sources") + 1] == "user"
+    assert argv[argv.index("--add-dir") + 1] == str(CTX.repo_dir)
+
+
+@pytest.mark.parametrize("name", ["claude", "codex", "pi"])
+def test_reviewers_that_read_their_working_directory_run_from_an_empty_one(name):
+    # These CLIs load instructions or configuration from their working
+    # directory, so they run from a new empty one and the prompt names the tree.
+    inv = BACKENDS[name].build(CTX)
+    assert inv.empty_cwd and inv.cwd is None
+    assert "-C" not in inv.argv
+    assert inv.stdin is not None and "The repository under review is at /repo." in inv.stdin
+
+
+def test_codex_is_not_given_the_reviewed_tree_as_its_working_root():
+    argv = BACKENDS["codex"].build(CTX).argv
+    assert "-C" not in argv and "--cd" not in argv and str(CTX.repo_dir) not in argv
 
 
 @pytest.mark.parametrize(
@@ -447,3 +475,8 @@ def test_grok_is_read_only_by_allowlist_not_by_mode():
     assert {"--no-subagents", "--disable-web-search"} <= set(argv)
     denied = {argv[i + 1] for i, arg in enumerate(argv) if arg == "--deny"}
     assert {"Bash", "Edit", "Write", "WebFetch"} <= denied
+
+
+def test_claude_drops_the_variable_that_loads_memory_from_added_directories():
+    inv = BACKENDS["claude"].build(CTX)
+    assert "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD" in inv.unset_env

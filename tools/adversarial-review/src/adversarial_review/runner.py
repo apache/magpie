@@ -60,6 +60,10 @@ _AUTH_ERRORS = re.compile(
     re.I,
 )
 
+#: Where the empty working directory goes when the temporary directory lies
+#: inside the reviewed tree.
+FALLBACK_TMP = Path("/tmp")
+
 _live_groups: set[int] = set()
 _live_lock = threading.Lock()
 
@@ -124,6 +128,50 @@ def _execute(
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
+def _enclosing_tree(repo_dir: Path) -> Path:
+    """The work tree that holds repo_dir: the nearest directory, repo_dir
+    itself or above it, with a `.git` entry; repo_dir when there is none.
+    A directory under that tree but outside repo_dir still sees the tree's
+    `AGENTS.md` / `CLAUDE.md` in its parent chain."""
+    tree = repo_dir.resolve()
+    for candidate in (tree, *tree.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return tree
+
+
+def _empty_dir(stack: contextlib.ExitStack, name: str, repo_dir: Path) -> Path | None:
+    """A new empty directory outside repo_dir and the work tree enclosing it,
+    removed when the stack closes; None when neither the temporary directory
+    nor FALLBACK_TMP is outside them."""
+    tree = _enclosing_tree(repo_dir)
+    for parent in (None, FALLBACK_TMP):
+        try:
+            made = tempfile.TemporaryDirectory(prefix=f"adversarial-review-{name}-", dir=parent)
+        except OSError:
+            continue
+        path = Path(made.name).resolve()
+        if path.is_relative_to(tree):
+            made.cleanup()
+            continue
+        stack.enter_context(made)
+        return path
+    return None
+
+
+def _absolute_path_entries(env: Mapping[str, str]) -> dict[str, str]:
+    """env with each relative PATH entry made absolute against this process's
+    directory, so the reviewer's own lookups (an `env node` shebang, a helper
+    it runs) find what they found before its working directory changed. An
+    empty entry means the current directory, as in POSIX."""
+    out = dict(env)
+    if "PATH" in out:
+        out["PATH"] = os.pathsep.join(
+            os.path.abspath(entry or os.curdir) for entry in out["PATH"].split(os.pathsep)
+        )
+    return out
+
+
 def run_one(name: str, ctx: RunContext, timeout_s: float, env: Mapping[str, str]) -> ReviewerResult:
     backend = BACKENDS[name]
     refusal = backend.refuse(ctx) if backend.refuse else None
@@ -133,11 +181,28 @@ def run_one(name: str, ctx: RunContext, timeout_s: float, env: Mapping[str, str]
     path = shutil.which(inv.argv[0], path=env.get("PATH", ""))
     if path is None:
         return ReviewerResult(name, "unavailable", reason="not on PATH")
+    # A relative PATH entry would resolve against the reviewer's working
+    # directory, which may differ from this process's.
+    path = os.path.abspath(path)
+    run_env = {**env, **(inv.env or {})}
+    for var in inv.unset_env:
+        run_env.pop(var, None)
     start = time.monotonic()
     try:
-        proc = _execute(
-            [path, *inv.argv[1:]], inv.stdin, timeout_s, inv.cwd or ctx.repo_dir, {**env, **(inv.env or {})}
-        )
+        with contextlib.ExitStack() as stack:
+            cwd = inv.cwd or ctx.repo_dir
+            if inv.empty_cwd:
+                empty = _empty_dir(stack, name, ctx.repo_dir)
+                if empty is None:
+                    return ReviewerResult(
+                        name,
+                        "skipped",
+                        reason=f"could not make an empty working directory outside {ctx.repo_dir} "
+                        f"in the temporary directory or {FALLBACK_TMP}",
+                    )
+                cwd = empty
+                run_env = _absolute_path_entries(run_env)
+            proc = _execute([path, *inv.argv[1:]], inv.stdin, timeout_s, cwd, run_env)
     except subprocess.TimeoutExpired:
         return ReviewerResult(
             name, "timeout", reason=f"no answer within {timeout_s:g}s", seconds=time.monotonic() - start
