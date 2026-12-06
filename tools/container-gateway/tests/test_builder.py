@@ -72,11 +72,22 @@ def test_create_body_is_fixed_and_grants_no_host_access() -> None:
     body = create_body(SLUG, None)
     host = body["HostConfig"]
     assert body["Image"] == BUILDKIT_IMAGE
-    assert set(host) == {"SecurityOpt", "Mounts", "RestartPolicy", "Memory", "MemorySwap", "PidsLimit"}
+    assert set(host) == {
+        "SecurityOpt",
+        "Mounts",
+        "RestartPolicy",
+        "Memory",
+        "MemorySwap",
+        "PidsLimit",
+        "MaskedPaths",
+        "ReadonlyPaths",
+    }
+    assert host["MaskedPaths"] == [] and host["ReadonlyPaths"] == []
     assert host["Memory"] == host["MemorySwap"] == 4 * 1024**3
     assert host["PidsLimit"] == 4096
     assert "NanoCpus" not in host
-    assert host["SecurityOpt"] == ["seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"]
+    # The Engine API refuses systempaths; the empty path lists carry it.
+    assert host["SecurityOpt"] == ["seccomp=unconfined", "apparmor=unconfined"]
     assert host["Mounts"] == [
         {"Type": "volume", "Source": volume_name(SLUG), "Target": "/home/user/.local/share/buildkit"}
     ]
@@ -103,8 +114,43 @@ def test_buildkitd_config_grants_no_insecure_entitlement() -> None:
 def test_the_client_create_policy_would_refuse_the_builder_options(tmp_path: Any) -> None:
     """The relaxed profiles stay the gateway's own: a client asking for them is refused."""
     ctx = PolicyContext("-p", tmp_path, (tmp_path,), None, "off")
-    body = create_body("-p", None)
-    assert check_create(body, ctx, libpod=False) is not None
+    for kind in ("docker", "podman"):
+        assert check_create(create_body("-p", None, backend_kind=kind), ctx, libpod=False) is not None
+
+
+@pytest.mark.parametrize(
+    ("host", "reason"),
+    [
+        ({"SecurityOpt": ["seccomp=unconfined"]}, "seccomp"),
+        ({"SecurityOpt": ["apparmor=unconfined"]}, "apparmor"),
+        ({"SecurityOpt": ["systempaths=unconfined"]}, "systempaths"),
+        ({"MaskedPaths": []}, "MaskedPaths"),
+        ({"ReadonlyPaths": []}, "ReadonlyPaths"),
+    ],
+)
+def test_each_builder_relaxation_is_refused_to_a_client(
+    tmp_path: Any, host: dict[str, Any], reason: str
+) -> None:
+    ctx = PolicyContext("-p", tmp_path, (tmp_path,), None, "off")
+    verdict = check_create({"Image": "alpine", "HostConfig": host}, ctx, libpod=False)
+    assert verdict is not None and reason in verdict.reason
+
+
+def test_a_podman_backend_also_gets_systempaths_in_security_opt() -> None:
+    host = create_body(SLUG, None, backend_kind="podman")["HostConfig"]
+    assert host["SecurityOpt"] == ["seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"]
+    assert host["MaskedPaths"] == [] and host["ReadonlyPaths"] == []
+
+
+def test_daemon_message_is_one_bounded_line() -> None:
+    assert builder.daemon_message({"message": 'invalid --security-opt 2: "systempaths=unconfined"'}) == (
+        'invalid --security-opt 2: "systempaths=unconfined"'
+    )
+    assert builder.daemon_message({"message": "a\nb\x1b[31mc\td"}) == "a b [31mc d"
+    long = builder.daemon_message({"message": "x" * 1000})
+    assert long == "x" * 300 + "..."
+    for body in (None, "text", {"message": 5}, {}, []):
+        assert builder.daemon_message(body) == ""
 
 
 def test_names_are_per_project_and_follow_buildx() -> None:
@@ -644,7 +690,7 @@ def test_create_body_carries_operator_limits() -> None:
 
 def test_create_body_unlimited_leaves_the_limits_unset() -> None:
     host = create_body(SLUG, None, memory=None, pids=None)["HostConfig"]
-    assert set(host) == {"SecurityOpt", "Mounts", "RestartPolicy"}
+    assert set(host) == {"SecurityOpt", "Mounts", "RestartPolicy", "MaskedPaths", "ReadonlyPaths"}
     only_pids = create_body(SLUG, None, memory=None, pids=300)["HostConfig"]
     assert "Memory" not in only_pids and "MemorySwap" not in only_pids and only_pids["PidsLimit"] == 300
 
@@ -731,3 +777,42 @@ def test_the_serve_parser_accepts_the_limit_flags(monkeypatch: pytest.MonkeyPatc
     )
     ns = seen["ns"]
     assert (ns.buildkit_memory, ns.buildkit_pids) == ("8g", "0")
+
+
+class FailingDaemon(FakeDaemon):
+    """A FakeDaemon that answers one route with an error status and body."""
+
+    def __init__(self, route: str, status: int, body: Any) -> None:
+        super().__init__()
+        self.fail = (route, status, body)
+
+    async def __call__(
+        self, method: str, target: str, payload: Any, timeout: float | None
+    ) -> tuple[int | None, Any]:
+        route, status, body = self.fail
+        if target.startswith(route) and method == "POST":
+            self.calls.append((method, target, payload))
+            return status, body
+        return await super().__call__(method, target, payload, timeout)
+
+
+@pytest.mark.parametrize(
+    ("route", "what"),
+    [
+        ("/containers/create", "could not create the builder"),
+        ("/volumes/create", "could not create volume"),
+        ("/images/create", "could not pull"),
+    ],
+)
+def test_a_daemon_error_message_reaches_the_reason_and_the_log(
+    route: str, what: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    message = 'invalid --security-opt 2: "systempaths=unconfined"\n' + "y" * 400
+    daemon = FailingDaemon(route, 500, {"message": message})
+    with caplog.at_level("WARNING", logger="container-gateway"):
+        reason = run(manager(daemon).ensure())
+    assert reason is not None and reason.startswith(f"{what}")
+    assert '(500): invalid --security-opt 2: "systempaths=unconfined" yyy' in reason
+    assert reason.endswith("...") and "\n" not in reason
+    assert len(reason.split("(500): ", 1)[1]) == 303  # 300 characters and the ellipsis
+    assert reason in caplog.text

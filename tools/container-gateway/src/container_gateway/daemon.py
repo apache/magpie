@@ -760,6 +760,7 @@ async def run(
                             cfg.egress_mode,
                             memory=cfg.buildkit_memory,
                             pids=cfg.buildkit_pids,
+                            backend_kind=backend.kind,
                         )
                         builders[backend.socket] = manager
                     relay.builder = manager

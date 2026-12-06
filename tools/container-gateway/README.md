@@ -194,11 +194,13 @@ The gateway, not the client, decides how the builder runs, from values fixed in 
 - `buildkitd` reads a configuration that the container's fixed entrypoint writes inside the container: it grants no insecure entitlement (`network.host`, `security.insecure`), and it accepts only the official Dockerfile frontend in a `# syntax=` line;
 - there is no host bind mount and no published port, and build state lives in a named volume, `buildx_buildkit_magpie-<id>_state`, carrying the project label;
 - the container is capped by default at 4 GiB of memory with no swap on top (`Memory` = `MemorySwap`) and 4096 processes, with no CPU limit (the operator can change them, below);
-- the container carries the seccomp, AppArmor and system-path profiles BuildKit documents for rootless `buildkitd`, which clients stay refused on every container they create.
+- the container carries the seccomp, AppArmor and system-path relaxations BuildKit documents for rootless `buildkitd` (two `SecurityOpt` values and empty `MaskedPaths` / `ReadonlyPaths`), which clients stay refused on every container they create.
 
 **The builder's relaxed profiles, and what they cost.**
 The builder runs with `seccomp=unconfined`, `apparmor=unconfined` and `systempaths=unconfined`, the set BuildKit's [`docs/rootless.md`](https://github.com/moby/buildkit/blob/master/docs/rootless.md) gives for rootless `buildkitd` without `--privileged`.
 `seccomp=unconfined` lets rootlesskit and runc call `unshare` and `mount`; `apparmor=unconfined` lets them mount filesystems, and matters only on hosts that use AppArmor; `systempaths=unconfined` lets each `RUN` step have its own `/proc`.
+The Engine API has no `SecurityOpt` for system paths (the daemon refuses `systempaths=unconfined`; the docker CLI rewrites it before calling the API), so the gateway sends what the CLI would: `SecurityOpt` `seccomp=unconfined` and `apparmor=unconfined`, plus `MaskedPaths: []` and `ReadonlyPaths: []`.
+Podman's compat API ignores those two lists but accepts `systempaths=unconfined` in `SecurityOpt`, so with a Podman backend the gateway adds that option too.
 What the builder keeps: it is never privileged, it has no added capability, no host bind, device or port, `buildkitd` runs as uid 1000 inside a user namespace, and no entitlement is granted.
 Each `RUN` step still gets BuildKit's default seccomp profile: `buildkitd`'s executor (`executor/oci/spec_linux.go`) applies it unless the `security.insecure` entitlement is granted, and the configuration grants none.
 The cost: if `buildkitd` itself is compromised, it can make those syscalls against the backend VM's or host's kernel, which the gateway's other containers cannot.
@@ -218,6 +220,7 @@ The limit applies to the builder container, so under a Podman machine or Docker 
 
 The builder starts on demand, the first time a client inspects or execs into it by name, which is the first thing buildx does.
 It is recreated rather than reused each time it starts, so its configuration is always the gateway's, and it is removed when the gateway exits.
+When the daemon refuses a step of the start (pull, volume, create, start), the client's error and the gateway's log carry the daemon's own message, cut to about 300 characters.
 A start that does not finish, because it was cancelled or the builder never became ready, removes the container it created, and the next request starts afresh.
 A removal the daemon does not confirm keeps the container's ID, and the next start and the gateway's exit retry it; until it succeeds no new builder is started.
 Only a confirmed answer replaces a running builder: a `404`, or an inspect saying it is not running.

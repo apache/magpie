@@ -127,6 +127,14 @@ ENTRYPOINT_SCRIPT = (
 #                             mounts (it matters only on AppArmor hosts);
 #   systempaths=unconfined -- each RUN step gets its own /proc, which the
 #                             masked /proc paths would prevent.
+# The Engine API has no SecurityOpt for systempaths: the docker CLI turns
+# `--security-opt systempaths=unconfined` into HostConfig.MaskedPaths = [] and
+# ReadonlyPaths = [] before it calls the API (cli/command/container/opts.go,
+# parseSystemPaths), and the daemon refuses the option itself ("invalid
+# --security-opt"). So the builder sends those two empty lists
+# (_UNMASKED_PATHS). Podman's compat create ignores both fields but passes
+# SecurityOpt to its own parser, which does accept systempaths=unconfined
+# (pkg/specgenutil), so a Podman backend gets that option as well.
 # What the builder keeps: never --privileged, no added capability, no host
 # bind, device or port, buildkitd as uid 1000 inside a user namespace, and
 # no entitlement granted (BUILDKITD_TOML). Each RUN step still runs under
@@ -140,7 +148,31 @@ ENTRYPOINT_SCRIPT = (
 # builder --privileged.) Rejected: --oci-worker-no-process-sandbox, which
 # lets RUN steps kill or ptrace buildkitd and still needs seccomp and
 # AppArmor relaxed.
-_BUILDER_SECURITY_OPT = ("seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined")
+_BUILDER_SECURITY_OPT = ("seccomp=unconfined", "apparmor=unconfined")
+_PODMAN_SYSTEMPATHS = "systempaths=unconfined"
+_UNMASKED_PATHS = ("MaskedPaths", "ReadonlyPaths")
+_DAEMON_MESSAGE_LIMIT = 300
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
+
+
+def daemon_message(body: Any) -> str:
+    """The ``message`` of a daemon error body, single-line and at most ~300 characters."""
+    message = body.get("message") if isinstance(body, dict) else None
+    if not isinstance(message, str):
+        return ""
+    text = _CONTROL.sub(" ", message).strip()
+    if len(text) > _DAEMON_MESSAGE_LIMIT:
+        text = text[:_DAEMON_MESSAGE_LIMIT].rstrip() + "..."
+    return text
+
+
+def _failed(what: str, status: int | None, body: Any = None) -> str:
+    """A start failure's reason, with the daemon's own message when it sent one; also logged."""
+    message = daemon_message(body)
+    reason = f"{what} ({status}): {message}" if message else f"{what} ({status})"
+    log.warning("BuildKit builder: %s", reason)
+    return reason
+
 
 #: Default resource limits for the builder container (no CPU limit). The
 #: operator may change them with --buildkit-memory / --buildkit-pids; a
@@ -323,17 +355,25 @@ def create_body(
     *,
     memory: int | None = BUILDER_MEMORY_BYTES,
     pids: int | None = BUILDER_PIDS_LIMIT,
+    backend_kind: str = "docker",
 ) -> dict[str, Any]:
     """The builder's create body: fixed here or set by the operator, nothing from a client.
 
     ``memory`` / ``pids`` of None leave that limit unset (unlimited).
+    ``backend_kind`` "podman" adds ``systempaths=unconfined``, which Podman's
+    compat API reads in place of the two empty path lists.
     """
     labels = {LABEL_KEY: slug, MANAGED_LABEL_KEY: MANAGED_LABEL_VALUE}
+    security_opt = list(_BUILDER_SECURITY_OPT)
+    if backend_kind == "podman":
+        security_opt.append(_PODMAN_SYSTEMPATHS)
     host: dict[str, Any] = {
-        "SecurityOpt": list(_BUILDER_SECURITY_OPT),
+        "SecurityOpt": security_opt,
         "Mounts": [{"Type": "volume", "Source": volume_name(slug), "Target": STATE_DIR}],
         "RestartPolicy": {"Name": "no"},
     }
+    for field in _UNMASKED_PATHS:
+        host[field] = []
     if memory is not None:
         host["Memory"] = memory
         host["MemorySwap"] = memory  # no swap on top of the memory limit
@@ -386,8 +426,10 @@ class BuilderManager:
         ready_poll: float = _READY_POLL,
         memory: int | None = BUILDER_MEMORY_BYTES,
         pids: int | None = BUILDER_PIDS_LIMIT,
+        backend_kind: str = "docker",
     ) -> None:
         self.call = call
+        self.backend_kind = backend_kind
         self.memory = memory
         self.pids = pids
         self.slug = slug
@@ -485,29 +527,31 @@ class BuilderManager:
             if not _gateway_made(info, self.slug):
                 return f"a container named {self.name} exists that the gateway did not create"
             # Never reused: recreated so its configuration is the one written here.
-            status, _ = await self.call("DELETE", f"/containers/{name}?force=true", None, None)
+            status, removed = await self.call("DELETE", f"/containers/{name}?force=true", None, None)
             if not _ok(status) and status != 404:
-                return f"could not remove the previous builder ({status})"
+                return _failed("could not remove the previous builder", status, removed)
         elif status != 404:
-            return f"could not inspect {self.name} ({status})"
+            return _failed(f"could not inspect {self.name}", status, info)
         why = await self._volume()
         if why is not None:
             return why
         why = await self._image()
         if why is not None:
             return why
-        body = create_body(self.slug, self.proxy_env, memory=self.memory, pids=self.pids)
+        body = create_body(
+            self.slug, self.proxy_env, memory=self.memory, pids=self.pids, backend_kind=self.backend_kind
+        )
         status, created = await self.call("POST", f"/containers/create?name={name}", body, None)
         ident = created.get("Id") if isinstance(created, dict) else None
         if not _ok(status) or not isinstance(ident, str) or not ident:
-            return f"could not create the builder ({status})"
+            return _failed("could not create the builder", status, created)
         # Recorded before anything else is awaited: a start cancelled from
         # here on still leaves shutdown the ID to remove.
         self.container_id = ident
-        status, _ = await self.call("POST", f"/containers/{quote(ident, safe='')}/start", None, None)
+        status, started = await self.call("POST", f"/containers/{quote(ident, safe='')}/start", None, None)
         if not _ok(status) and status != 304:
             await self._discard(ident)
-            return f"could not start the builder ({status})"
+            return _failed("could not start the builder", status, started)
         if not await self._ready(ident):
             log.warning("BuildKit builder %s did not answer within %.0fs", self.name, self.ready_timeout)
             await self._discard(ident)
@@ -536,24 +580,28 @@ class BuilderManager:
                 else f"volume {vol} exists but the gateway did not create it"
             )
         if status != 404:
-            return f"could not inspect volume {vol} ({status})"
+            return _failed(f"could not inspect volume {vol}", status, info)
         labels = {LABEL_KEY: self.slug, MANAGED_LABEL_KEY: MANAGED_LABEL_VALUE}
         status, created = await self.call("POST", "/volumes/create", {"Name": vol, "Labels": labels}, None)
         if _ok(status) and _gateway_made(created, self.slug):
             return None
-        return f"could not create volume {vol} ({status})"
+        return _failed(f"could not create volume {vol}", status, None if _ok(status) else created)
 
     async def _image(self) -> str | None:
         status, _ = await self.call("GET", f"/images/{BUILDKIT_IMAGE}/json", None, None)
         if _ok(status):
             return None
-        status, _ = await self.call(
+        status, pulled = await self.call(
             "POST", f"/images/create?fromImage={quote(BUILDKIT_IMAGE, safe='')}", None, _PULL_TIMEOUT
         )
         if not _ok(status):
-            return f"could not pull {BUILDKIT_IMAGE} ({status})"
-        status, _ = await self.call("GET", f"/images/{BUILDKIT_IMAGE}/json", None, None)
-        return None if _ok(status) else f"{BUILDKIT_IMAGE} is not available after the pull ({status})"
+            return _failed(f"could not pull {BUILDKIT_IMAGE}", status, pulled)
+        status, info = await self.call("GET", f"/images/{BUILDKIT_IMAGE}/json", None, None)
+        return (
+            None
+            if _ok(status)
+            else _failed(f"{BUILDKIT_IMAGE} is not available after the pull", status, info)
+        )
 
     async def _ready(self, ident: str) -> bool:
         """Poll ``buildctl debug workers`` (run by the gateway, detached) until it succeeds."""

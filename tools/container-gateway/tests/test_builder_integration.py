@@ -230,9 +230,10 @@ def test_the_builder_container_runs_with_the_fixed_settings(stack: Stack, tmp_pa
     assert done.returncode == 0, done.stderr
     [info] = json.loads(done.stdout)
     host = info["HostConfig"]
-    assert sorted(host.get("SecurityOpt") or []) == sorted(
-        ["seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"]
-    )
+    assert sorted(host.get("SecurityOpt") or []) == sorted(["seccomp=unconfined", "apparmor=unconfined"])
+    # systempaths=unconfined, as the Engine API takes it.
+    assert host.get("MaskedPaths") == []
+    assert host.get("ReadonlyPaths") == []
     assert host.get("Privileged") is False
     assert not host.get("CapAdd")
     assert host.get("Memory") == GIVEN_MEMORY

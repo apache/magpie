@@ -540,6 +540,15 @@ for rootless `buildkitd` without `--privileged`: `seccomp=unconfined`
 for the `unshare` and `mount` syscalls rootlesskit and runc make,
 `apparmor=unconfined` for the filesystem mounts (AppArmor hosts only),
 and `systempaths=unconfined` so each `RUN` step gets its own `/proc`.
+The Engine API has no `SecurityOpt` for system paths (the daemon
+refuses it; the docker CLI rewrites it client-side), so the create body
+carries `SecurityOpt` `seccomp=unconfined` and `apparmor=unconfined`
+plus `MaskedPaths: []` and `ReadonlyPaths: []`; with a Podman backend,
+whose compat API ignores those lists, `SecurityOpt` also carries
+`systempaths=unconfined`, which Podman's parser accepts. Clients stay
+refused all of these. A start step the daemon refuses reports the
+daemon's `message` (control characters removed, about 300 characters)
+in the 403 reason and the log.
 The builder is still never privileged, has no added capability, host
 bind, device or port, runs `buildkitd` as uid 1000 in a user
 namespace, and is granted no entitlement; each `RUN` step still gets
