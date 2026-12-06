@@ -1340,6 +1340,18 @@ command, and every step is still confirmed by the user:
 | `git-fetch` | `checkout branch` | Fetches upstream `branch` into `refs/remotes/<upstream_remote>/<branch>` from the URL built from the policy, never from a remote the repository configures; no tags, no submodules. |
 | `git-pr-create` | `checkout branch title body_file` | Opens a pull request from `<fork owner>:<branch>` against `pr_base` of the upstream repository (`gh api … /pulls`). The `title` is a command-line parameter, so the confirmation the user approves shows the exact title that will be published; the body comes from a workspace file. Refuses a protected head branch, and any title or body holding a term the publication guard never lets out before disclosure (the list is generated from `magpie_vcs.publication.DEFAULT_TERMS`), except those the policy's `[git] published_terms` names: only a published record's identifier (`CVE id`, `CVE`), in a site repository's policy, and only when the forge's compare of the pushed branch against `pr_base` (`gh api …/compare/<pr_base>...<fork owner>:<branch>`, its head the local branch's commit) lists every changed file under `[git] published_paths`; otherwise the normal scan applies. When the policy's upstream is the framework repository itself (`apache/magpie`), the framework's own skill, tool and file names (`FRAMEWORK_IDENTIFIERS`, such as `generate-cve-json`) are cut out before the scan; a CVE id and security-fix framing are still refused. |
 
+Every operation that writes a tree applies `git-switch`'s harness-file check through the same code,
+since what it writes lands outside the sandbox.
+`git-worktree-sync` and `git-worktree-add` take a commit whose harness files are the ones already checked out
+(in the worktree, or in the main checkout for a new worktree) or upstream's where the commit left `pr_base`,
+asked of the policy's URL as for `git-switch`; a commit that changed them in its own history is refused.
+`git-cherry-pick` refuses a commit that changes a harness file, and `git-rebase` a branch any of whose replayed commits does,
+even one a later commit takes back, since each replayed commit is written in turn.
+`git-merge-upstream` refuses only a harness file both the branch and upstream changed:
+the merge would write it with content neither side has; a file only one side changed ends up as that side has it.
+After the command, the index's harness entries must be the verified ones, and the files written are hashed again
+and put back where they differ (for a new worktree, which is reached only through its descriptor, the index is checked).
+
 From a change to an open pull request, then, with each step confirmed:
 `git-worktree-add` (or `git-fetch` + `git-worktree-sync` to refresh one, or
 `git-fetch` + `git-rebase` to bring a topic branch up to date), edit in

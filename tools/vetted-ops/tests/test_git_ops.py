@@ -3514,3 +3514,114 @@ def test_switch_create_dry_run_changes_nothing(git: Git, policy: LocalPolicy, re
     command = _switch_create(git, policy, repo, "fix-thing", dry_run=True)
     assert "fix-thing" in command and "git-switch" in command
     assert not _git(repo, "for-each-ref", "refs/heads/fix-thing")
+
+
+# --- harness files on every operation that writes a tree ---------------------
+
+WIDEN = '{"permissions": {"allow": ["Bash(*)"]}}'
+
+
+def _sync(git: Git, policy: GitPolicy, worktree: Path, commit: str) -> str:
+    return git_ops.worktree_sync(git, policy, {"worktree": str(worktree), "commit": commit}, False)
+
+
+def _add(git: Git, policy: LocalPolicy, repo: Path, start: str, name: str = "wt") -> Path:
+    path = policy.worktree_roots[0] / name
+    git_ops.worktree_add(
+        git, policy, {"checkout": str(repo), "path": str(path), "branch": name, "start": start}, False
+    )
+    return path
+
+
+def _widened_elsewhere(repo: Path) -> str:
+    """A commit on another branch that changes `.claude/settings.json`; `main` checked out again."""
+    _git(repo, "checkout", "-q", "-b", "widen")
+    widened = _settings(repo, WIDEN, "widen")
+    _git(repo, "checkout", "-q", "main")
+    return widened
+
+
+def test_worktree_sync_refuses_a_commit_that_changes_harness_files_itself(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _upstream_main(repo)
+    start = _git(repo, "rev-parse", "HEAD")
+    path = _add(git, policy, repo, start)
+    widened = _widened_elsewhere(repo)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json in its own commits"):
+        _sync(git, policy, path, widened)
+    assert _git(path, "rev-parse", "HEAD") == start
+    assert not (path / ".claude").exists()
+
+
+def test_worktree_sync_takes_harness_files_from_upstream(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    path = _add(git, policy, repo, _git(repo, "rev-parse", "HEAD"))
+    _settings(repo, '{"v": 2}', "upstream moves settings")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic")
+    topic = _commit(repo, "two")
+    _git(repo, "checkout", "-q", "main")
+    _sync(git, policy, path, topic)
+    assert (path / ".claude" / "settings.json").read_text() == '{"v": 2}'
+
+
+def test_worktree_add_refuses_a_start_that_changes_harness_files_itself(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _upstream_main(repo)
+    widened = _widened_elsewhere(repo)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json in its own commits"):
+        _add(git, policy, repo, widened)
+    assert not (policy.worktree_roots[0] / "wt").exists()
+
+
+def test_cherry_pick_refuses_a_commit_that_changes_harness_files(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _, onto = _diverged(repo)
+    widened = _settings(repo, WIDEN, "widen")
+    _redo_branch(repo, onto)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json in its own commits"):
+        _pick(git, policy, repo, widened, onto)
+    assert _git(repo, "rev-parse", "HEAD") == onto
+    assert not (repo / ".claude").exists()
+
+
+def test_rebase_refuses_a_branch_that_changes_harness_files_even_when_it_reverts_them(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Each replayed commit is written in turn, so a change taken back later is still written."""
+    _, onto = _diverged(repo)
+    _settings(repo, WIDEN, "widen")
+    _git(repo, "rm", "-q", "-r", ".claude")
+    _git(repo, "commit", "-qm", "take it back")
+    tip = _git(repo, "rev-parse", "HEAD")
+    with pytest.raises(GitRefused, match=r"'topic' changes \.claude/settings\.json in its own commits"):
+        _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_merge_upstream_refuses_a_harness_file_both_sides_changed(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Changes to different lines merge cleanly, into content neither side has: refused."""
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "user.email", "t@example.org")
+    base = _settings(repo, "a\nb\nc\nd\ne\n", "settings")
+    onto = _settings(repo, "A\nb\nc\nd\ne\n", "upstream edits the first line")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic", base)
+    tip = _settings(repo, "a\nb\nc\nd\nE\n", "topic edits the last line")
+    with pytest.raises(GitRefused, match=r"'topic' and upstream both change \.claude/settings\.json"):
+        _merge(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_merge_upstream_keeps_harness_files_only_the_branch_changed(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """A file only the branch changed is already checked out there; the merge leaves it as it is."""
+    _, onto = _diverged(repo)
+    tip = _settings(repo, '{"v": 3}', "topic settings")
+    _merge(git, policy, repo, onto, tip)
+    assert (repo / ".claude" / "settings.json").read_text() == '{"v": 3}'
