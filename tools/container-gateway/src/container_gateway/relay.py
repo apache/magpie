@@ -50,7 +50,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from .builder import BuilderManager, builder_action_deny, looks_like_builder
+from .builder import BuilderManager, builder_action_deny, is_reserved_name, looks_like_builder, volume_name
 from .canonical import dumps, loads
 from .decisions import Allow, Request, decide
 from .http import Head, HttpError, error_response, parse_request_line, pipe, pump, read_body, read_head
@@ -276,34 +276,81 @@ class Relay:
         known = self.builder.known_ids() if self.builder is not None else frozenset()
         if not looks_like_builder(info, known):
             return None
-        if route.family is Family.EXEC:
-            # The exec instance itself was created under the rule below
-            # (or by the gateway); starting, inspecting, resizing and
-            # removing it acts on nothing else.
-            return None
-        denied = builder_action_deny(route.action, allow.request.body)
-        if denied is not None:
-            return _denial(denied.reason)
-        if route.action == "exec" and (self.builder is None or not self.builder.dialable(_ident_of(info))):
+        if route.family is not Family.EXEC:
+            denied = builder_action_deny(route.action, allow.request.body)
+            if denied is not None:
+                return _denial(denied.reason)
+        # An exec into a builder -- creating one, or starting, inspecting,
+        # resizing or removing an existing one -- only while the builder is
+        # the one this gateway started and saw become ready. An exec created
+        # before a restart belongs to a container this process did not start.
+        if route.action in ("exec", *_EXEC_ACTIONS) and (
+            self.builder is None or not self.builder.dialable(_ident_of(info))
+        ):
             return _denial(
                 "managed-builder: this builder was not started and confirmed ready by the running gateway "
                 "(start it with --buildkit, not under --egress require)"
             )
         return None
 
-    def _volume_prune_denial(self, allow: Allow) -> bytes | None:
-        """Refuse a volume prune while this gateway's builder exists.
+    async def _network_attach_denial(self, allow: Allow) -> bytes | None:
+        """Refuse attaching a builder, any project's, to a network or detaching it from one.
 
-        A prune skips volumes in use, but the builder's state volume must
-        not depend on that alone: while the gateway holds a builder, prune
-        is refused outright.
+        ``POST /networks/<id>/connect`` / ``disconnect`` name the container
+        in the body; the label check covers only the network.
         """
         route = allow.route
-        if (route.family, route.action) != (Family.VOLUMES, "prune") or self.builder is None:
+        if route.family is not Family.NETWORKS or route.action not in ("connect", "disconnect"):
             return None
-        if not self.builder.known_ids():
+        body = allow.request.body
+        values = (
+            [v for k, v in body.items() if str(k).casefold() == "container"] if isinstance(body, dict) else []
+        )
+        if not values:
             return None
-        return _denial("managed-builder: volume prune is refused while the gateway's BuildKit builder exists")
+        refused = _denial(
+            "managed-builder: the gateway's BuildKit builder cannot be connected or disconnected"
+        )
+        for value in values:
+            if not isinstance(value, str) or not _IDENT_RE.fullmatch(value):
+                return _denial("malformed: network connect needs a container name or ID")
+            if is_reserved_name(value):
+                return refused
+            status, info = await self._request_json(
+                "GET", _inspect_target(Family.CONTAINERS, value, route.libpod)
+            )
+            if status == 404:
+                continue
+            if not _ok(status):
+                return _denial(f"label-check: container {value} could not be checked")
+            known = self.builder.known_ids() if self.builder is not None else frozenset()
+            if looks_like_builder(info, known):
+                return refused
+        return None
+
+    async def _volume_prune_denial(self, allow: Allow) -> bytes | None:
+        """Refuse a volume prune while a builder is held or starting, or its state volume exists.
+
+        A prune skips volumes in use, but a builder being started has its
+        state volume before its container: a prune in between would delete
+        it, and the container create would then make it again without the
+        gateway's labels. So prune is refused while the manager holds or is
+        starting a builder, and whenever this project's state volume
+        exists; remove other volumes one by one instead.
+        """
+        route = allow.route
+        if (route.family, route.action) != (Family.VOLUMES, "prune"):
+            return None
+        refused = _denial(
+            "managed-builder: volume prune is refused while the gateway's BuildKit builder or its "
+            "state volume exists; remove volumes by name instead"
+        )
+        if self.builder is not None and self.builder.holds_builder():
+            return refused
+        status, _ = await self._request_json(
+            "GET", _inspect_target(Family.VOLUMES, volume_name(self.ctx.slug), route.libpod)
+        )
+        return None if status == 404 else refused
 
     async def _resource_denial(self, allow: Allow) -> bytes | None:
         """403 payload for a named volume / network this project does not own.
@@ -482,10 +529,14 @@ class Relay:
                     )
                     return await _refuse(writer, _denial("label-check: cannot rewrite request target"))
                 req.path = rewritten
-        pruned = self._volume_prune_denial(allow)
+        pruned = await self._volume_prune_denial(allow)
         if pruned is not None:
             log.info("deny %s %s: managed builder volume", req.method, req.path)
             return await _refuse(writer, pruned)
+        attached = await self._network_attach_denial(allow)
+        if attached is not None:
+            log.info("deny %s %s: managed builder network attach", req.method, req.path)
+            return await _refuse(writer, attached)
         denial = await self._resource_denial(allow)
         if denial is not None:
             log.info("deny %s %s: label-check on a named resource", req.method, req.path)
@@ -585,6 +636,10 @@ class Relay:
             if eof_framed:
                 return False
         return (resp.get("connection") or "").lower() != "close"
+
+
+# Exec-instance actions (``/exec/<id>/...``), checked against the container the exec runs in.
+_EXEC_ACTIONS = ("exec_start", "exec_inspect", "exec_resize", "exec_remove")
 
 
 def _ident_of(info: Any) -> str | None:

@@ -309,6 +309,10 @@ class BuilderManager:
         # only container a client may dial into.
         self.container_id: str | None = None
         self.ready_id: str | None = None
+        # Builder containers whose removal the daemon has not confirmed
+        # (anything but a 2xx or a 404): retried by the next ensure() and
+        # by shutdown, and still recognised as builders meanwhile.
+        self.unremoved: set[str] = set()
         self._lock = asyncio.Lock()
 
     @property
@@ -317,7 +321,11 @@ class BuilderManager:
 
     def known_ids(self) -> frozenset[str]:
         """Every builder container this process created: recognised as a builder, ready or not."""
-        return frozenset(i for i in (self.container_id, self.ready_id) if i)
+        return frozenset(i for i in (self.container_id, self.ready_id, *self.unremoved) if i)
+
+    def holds_builder(self) -> bool:
+        """Whether a builder exists or is being started: from ensure()'s first step to its last."""
+        return self._lock.locked() or bool(self.known_ids())
 
     def dialable(self, ident: object) -> bool:
         """Whether a client may run ``buildctl dial-stdio`` in the container ``ident``.
@@ -347,7 +355,11 @@ class BuilderManager:
             self.ready_id = None
             stale, self.container_id = self.container_id, None
             if stale is not None:
-                await self._remove(stale)
+                self.unremoved.add(stale)
+            for ident in sorted(self.unremoved):
+                await self._remove(ident)
+            if self.unremoved:
+                return "a previous builder container could not be removed yet"
             return await self._start_fresh()
 
     async def _running(self, ident: str) -> bool:
@@ -396,10 +408,14 @@ class BuilderManager:
         return None
 
     async def _discard(self, ident: str) -> None:
-        """Remove a builder whose start did not complete, so the next ensure() starts afresh."""
-        await self._remove(ident)
+        """Remove a builder whose start did not complete, so the next ensure() starts afresh.
+
+        A removal the daemon does not confirm keeps the ID in ``unremoved``
+        for the next ensure() and for shutdown to retry.
+        """
         if self.container_id == ident:
             self.container_id = None
+        await self._remove(ident)
 
     async def _volume(self) -> str | None:
         vol = volume_name(self.slug)
@@ -455,8 +471,15 @@ class BuilderManager:
                 return False
             await asyncio.sleep(self.ready_poll)
 
-    async def _remove(self, ident: str) -> None:
-        await self.call("DELETE", f"/containers/{quote(ident, safe='')}?force=true", None, None)
+    async def _remove(self, ident: str) -> bool:
+        """Force-remove ``ident``; true once the daemon confirms it (a 2xx or a 404)."""
+        self.unremoved.add(ident)
+        status, _ = await self.call("DELETE", f"/containers/{quote(ident, safe='')}?force=true", None, None)
+        if _ok(status) or status == 404:
+            self.unremoved.discard(ident)
+            return True
+        log.warning("removing BuildKit builder container %s returned %s; will retry", ident[:12], status)
+        return False
 
     async def shutdown(self) -> None:
         """Remove the builder this gateway created, whatever state its start reached.
@@ -466,9 +489,10 @@ class BuilderManager:
         soon as the create is answered. The labelled state volume stays as
         build cache.
         """
-        idents = [i for i in dict.fromkeys((self.container_id, self.ready_id)) if i]
+        idents = sorted(self.known_ids())
+        self.unremoved.update(idents)
         self.container_id = self.ready_id = None
         for ident in idents:
             with contextlib.suppress(Exception):
-                await self._remove(ident)
-            log.info("BuildKit builder %s removed", self.name)
+                if await self._remove(ident):
+                    log.info("BuildKit builder %s removed", self.name)

@@ -74,9 +74,11 @@ acceptance:
     gateway exits. A client may only inspect it, read its logs, and exec
     exactly `buildctl dial-stdio` into it, and only into the container
     ID the running gateway created and saw become ready; every other
-    exec or action on it is refused with HTTP 403. Clients are refused
-    the builder names, a mount or remove of a builder's state volume,
-    a volume prune while the gateway holds a builder, and any
+    exec or action on it is refused with HTTP 403, as is starting or
+    inspecting an exec in any other builder and connecting any builder
+    to a network. Clients are refused the builder names, a mount or
+    remove of a builder's state volume, a volume prune while the gateway
+    holds or is starting a builder or the state volume exists, and any
     `org.apache.magpie.` label other than the project label.
 ---
 
@@ -541,7 +543,9 @@ answering, and removes the container when it exits. It records the
 container ID as soon as the create is answered, so a start that is
 cancelled is still removed at exit; a start that fails or never
 becomes ready removes the container at once, and the next request
-starts afresh. `--egress
+starts afresh. A removal the daemon does not confirm (anything but a
+2xx or a 404) keeps the ID: the next start and the gateway's exit retry
+it, and no new builder starts until it succeeds. `--egress
 require` refuses the builder, since build steps cannot be given the
 proxy; otherwise the builder daemon gets the proxy variables.
 
@@ -553,11 +557,19 @@ label, which a client image can carry) accepts only `inspect`,
 and that exec only into the container ID this gateway process created
 and confirmed ready: with no `--buildkit`, under `--egress require`,
 or into any other ID (a builder left by an earlier gateway, one whose
-start did not finish) it is refused. Exec into the project's other
-containers is unchanged. A client may not remove a
-`buildx_buildkit_magpie-*` volume (podman's `--force` would remove the
-builder with it), and volume prune is refused while the gateway holds a
-builder. Clients are
+start did not finish) it is refused. The same holds for the exec
+instance routes (`/exec/<id>/start`, `json`, `resize`, `remove`): when
+the exec's container is a builder, they pass only when that container
+is the ready one, so an exec created before a restart cannot be started
+after it. Exec into the project's other containers is unchanged.
+`POST /networks/<id>/connect` and `disconnect` are refused when the
+body's container resolves to a builder of any project (by ID, name or
+managed label). A client may not remove a `buildx_buildkit_magpie-*`
+volume (podman's `--force` would remove the builder with it), and
+volume prune is refused while the gateway holds or is starting a
+builder, from the first step of a start (the state volume exists
+before the container does) to its end, and whenever this project's
+state volume exists. Clients are
 refused a `buildx_buildkit_magpie-*` name on a container, pod or volume
 create (query or body, any case), a rename to one, a mount of such a
 volume, and any label key under `org.apache.magpie.` other than the

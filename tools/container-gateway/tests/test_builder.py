@@ -236,6 +236,7 @@ class FakeDaemon:
         self.volumes: dict[str, dict[str, Any]] = {}
         self.image = False
         self.ready_after = 1
+        self.delete_failures = 0  # DELETE /containers/... answers 500 this many times
 
     async def __call__(
         self, method: str, target: str, payload: Any | None, timeout: float | None
@@ -264,6 +265,9 @@ class FakeDaemon:
                     c["State"]["Running"] = True
             return 204, None
         if parts[0] == "containers" and method == "DELETE":
+            if self.delete_failures > 0:
+                self.delete_failures -= 1
+                return 500, None
             self.containers = {n: c for n, c in self.containers.items() if parts[1] not in (n, c["Id"])}
             return 204, None
         if parts[0] == "containers" and parts[-1] == "exec":
@@ -436,6 +440,75 @@ def test_a_readiness_timeout_removes_the_builder_and_the_next_ensure_recreates_i
     assert run(m.ensure()) is None
     creates = [t for _, t, _ in daemon.calls if t.startswith("/containers/create")]
     assert len(creates) == 2 and m.dialable("builder1")
+
+
+def _deletes(daemon: FakeDaemon, ident: str) -> int:
+    return daemon.calls.count(("DELETE", f"/containers/{ident}?force=true", None))
+
+
+def test_a_failed_removal_after_a_readiness_timeout_is_retried_by_the_next_ensure() -> None:
+    daemon = FakeDaemon()
+    daemon.ready_after = 10**9
+    daemon.delete_failures = 1
+    m = BuilderManager(daemon, SLUG, None, "off", ready_timeout=0.05, ready_poll=0.01)
+    assert run(m.ensure()) == "the builder did not become ready"
+    assert m.unremoved == {"builder1"} and "builder1" in m.known_ids()
+    daemon.ready_after = 1
+    assert run(m.ensure()) is None
+    assert _deletes(daemon, "builder1") == 2
+    assert m.unremoved == set() and m.dialable("builder1")
+
+
+def test_a_removal_the_daemon_keeps_failing_stops_the_next_start() -> None:
+    daemon = FakeDaemon()
+    daemon.ready_after = 10**9
+    daemon.delete_failures = 2
+    m = BuilderManager(daemon, SLUG, None, "off", ready_timeout=0.05, ready_poll=0.01)
+    run(m.ensure())
+    why = run(m.ensure())
+    assert why is not None and "could not be removed" in why
+    assert len([t for _, t, _ in daemon.calls if t.startswith("/containers/create")]) == 1
+
+
+def test_a_failed_removal_at_shutdown_keeps_the_id_for_a_retry() -> None:
+    daemon = FakeDaemon()
+    m = manager(daemon)
+    assert run(m.ensure()) is None
+    daemon.delete_failures = 1
+    run(m.shutdown())
+    assert m.unremoved == {"builder1"} and not m.dialable("builder1")
+    run(m.shutdown())
+    assert _deletes(daemon, "builder1") == 2 and m.unremoved == set()
+
+
+def test_holds_builder_from_the_start_of_ensure() -> None:
+    daemon = FakeDaemon()
+    m = manager(daemon)
+    pulled = asyncio.Event()
+    release = asyncio.Event()
+
+    async def scenario() -> list[bool]:
+        real = daemon.__call__
+
+        async def call(method: str, target: str, payload: Any, timeout: float | None) -> Any:
+            if target.startswith("/images/create"):
+                pulled.set()
+                await release.wait()
+            return await real(method, target, payload, timeout)
+
+        m.call = call
+        seen = [m.holds_builder()]
+        task = asyncio.create_task(m.ensure())
+        await pulled.wait()
+        seen.append(m.holds_builder())
+        release.set()
+        await task
+        seen.append(m.holds_builder())
+        await m.shutdown()
+        seen.append(m.holds_builder())
+        return seen
+
+    assert run(scenario()) == [False, True, True, False]
 
 
 def test_shutdown_without_a_builder_does_nothing() -> None:

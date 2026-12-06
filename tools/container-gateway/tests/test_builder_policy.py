@@ -23,6 +23,7 @@ that has no builder module at all.
 """
 
 import asyncio
+import contextlib
 import json
 from pathlib import Path
 from typing import Any
@@ -174,7 +175,8 @@ class StubBuilder:
 
 
 def stack(root: Path) -> tuple[FakeBackend, Relay]:
-    backend = FakeBackend()
+    backend = FakeBackend(libpod=True)
+    backend.add_network("mynet", {LABEL_KEY: "-p"})
     labels = {LABEL_KEY: "-p", MANAGED: "buildkitd"}
     backend.add_container("bk1", OURS, labels)
     backend.add_container("bk2", THEIRS, {LABEL_KEY: "-q", MANAGED: "buildkitd"})
@@ -377,9 +379,10 @@ def test_exec_into_an_ordinary_project_container_is_unchanged(tmp_path: Path) ->
 
 def test_the_builder_inspect_and_dial_exec_start_pass(tmp_path: Path) -> None:
     _backend, relay = stack(tmp_path)
+    relay.builder = started("bk1")
     inspect, _ = run(call(relay, f"GET /v1.45/containers/{OURS}/json HTTP/1.1\r\nHost: x\r\n\r\n".encode()))
-    started, _ = run(call(relay, post("/v1.45/exec/dial1/start", {"Detach": False, "Tty": False})))
-    assert inspect == 200 and started != 403
+    exec_started, _ = run(call(relay, post("/v1.45/exec/dial1/start", {"Detach": False, "Tty": False})))
+    assert inspect == 200 and exec_started != 403
 
 
 def test_inspecting_the_builder_by_name_starts_it_on_demand(tmp_path: Path) -> None:
@@ -399,3 +402,113 @@ def test_a_builder_that_cannot_start_is_a_403_with_the_reason(tmp_path: Path) ->
     status, body = run(call(relay, f"GET /v1.45/containers/{OURS}/json HTTP/1.1\r\nHost: x\r\n\r\n".encode()))
     assert status == 403 and b"no image" in body
     assert backend.seen == []
+
+
+# ---------------------------------------------------- round 3: execs, attach, prune
+@pytest.mark.parametrize("builder", [None, "egress-require", "other-id"])
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("POST", "/v1.45/exec/dial1/start", {"Detach": False, "Tty": False}),
+        ("POST", "/v1.45/exec/dial1/resize?h=10&w=10", None),
+        ("GET", "/v1.45/exec/dial1/json", None),
+    ],
+)
+def test_an_exec_left_on_a_builder_is_refused_after_a_restart(
+    tmp_path: Path, builder: str | None, method: str, path: str, payload: Any
+) -> None:
+    """An exec created before a restart: the gateway now runs without --buildkit, under
+    --egress require, or with a new builder of its own."""
+    backend, relay = stack(tmp_path)
+    relay.builder = {
+        None: None,
+        "egress-require": started("bk1", egress="require"),
+        "other-id": started("bk9"),
+    }[builder]
+    raw = f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode() if method == "GET" else post(path, payload)
+    status, body = run(call(relay, raw))
+    assert status == 403 and b"managed-builder" in body
+    verb = path.split("/")[-1].split("?")[0]
+    assert not [t for m, t, _ in backend.seen if t.startswith("/v1.45/exec/") and verb in t]
+
+
+def test_an_exec_on_an_ordinary_container_is_unchanged(tmp_path: Path) -> None:
+    backend, relay = stack(tmp_path)
+    backend.execs["app-ex"] = "app1"
+    status, _ = run(call(relay, post("/v1.45/exec/app-ex/start", {"Detach": False, "Tty": False})))
+    assert status != 403
+
+
+@pytest.mark.parametrize("verb", ["connect", "disconnect"])
+@pytest.mark.parametrize(
+    ("prefix", "key", "container"),
+    [
+        ("/v1.45", "Container", OURS),
+        ("/v1.45", "Container", "bk1"),
+        ("/v1.45", "Container", "bk2"),  # another project's builder, by ID
+        ("/v1.45", "Container", THEIRS),
+        ("/v1.45", "Container", "spoof"),  # only claims the label
+        ("/v4.0.0/libpod", "container", "bk1"),
+        ("/v4.0.0/libpod", "container", "spoof"),
+    ],
+)
+def test_attaching_a_builder_to_a_network_is_refused(
+    tmp_path: Path, verb: str, prefix: str, key: str, container: str
+) -> None:
+    backend, relay = stack(tmp_path)
+    status, body = run(call(relay, post(f"{prefix}/networks/mynet/{verb}", {key: container})))
+    assert status == 403 and b"managed-builder" in body
+    assert not [t for m, t, _ in backend.seen if m == "POST" and t.endswith(f"/{verb}")]
+
+
+@pytest.mark.parametrize("prefix", ["/v1.45", "/v4.0.0/libpod"])
+def test_attaching_an_ordinary_container_is_unchanged(tmp_path: Path, prefix: str) -> None:
+    backend, relay = stack(tmp_path)
+    key = "container" if "libpod" in prefix else "Container"
+    status, _ = run(call(relay, post(f"{prefix}/networks/mynet/connect", {key: "app"})))
+    assert status != 403
+    assert [t for m, t, _ in backend.seen if m == "POST" and t.endswith("/connect")]
+
+
+@pytest.mark.parametrize("path", ["/v1.45/volumes/prune", "/v4.0.0/libpod/volumes/prune"])
+def test_volume_prune_is_refused_while_the_state_volume_exists(tmp_path: Path, path: str) -> None:
+    from container_gateway.builder import volume_name
+
+    backend, relay = stack(tmp_path)
+    backend.add_volume(volume_name("-p"), {LABEL_KEY: "-p", MANAGED: "buildkitd"})
+    status, body = run(call(relay, post(path)))
+    assert status == 403 and b"managed-builder" in body
+    assert not [t for m, t, _ in backend.seen if m == "POST" and "prune" in t]
+
+
+@pytest.mark.parametrize("path", ["/v1.45/volumes/prune", "/v4.0.0/libpod/volumes/prune"])
+def test_volume_prune_is_refused_during_a_slow_builder_pull(tmp_path: Path, path: str) -> None:
+    """The state volume exists, the image is still pulling, no container ID yet."""
+    backend, relay = stack(tmp_path)
+    pulling = asyncio.Event()
+    volumes: dict[str, Any] = {}
+
+    async def slow(method: str, target: str, payload: Any, timeout: float | None) -> tuple[int | None, Any]:
+        if target.startswith("/volumes/create"):
+            volumes[payload["Name"]] = payload
+            return 201, {"Name": payload["Name"], "Labels": payload["Labels"]}
+        if target.startswith("/images/create"):
+            pulling.set()
+            await asyncio.Event().wait()
+        return 404, None
+
+    async def scenario() -> tuple[int, bytes]:
+        relay.builder = BuilderManager(slow, "-p", None, "off")
+        task = asyncio.create_task(relay.builder.ensure())
+        await pulling.wait()
+        assert relay.builder.container_id is None and volumes
+        try:
+            return await call(relay, post(path))
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    status, body = run(scenario())
+    assert status == 403 and b"managed-builder" in body
+    assert not [t for m, t, _ in backend.seen if m == "POST" and "prune" in t]
