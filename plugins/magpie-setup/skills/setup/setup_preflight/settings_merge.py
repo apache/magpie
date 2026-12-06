@@ -37,7 +37,8 @@ Run it as a console script (`setup-settings-merge`, from the
 The marketplace repository is a security boundary: only `apache/magpie`
 may be merged from without asking.  The report names the effective
 repository, the lock's `url` or an existing `apache-magpie` definition's
-`repo`, which the merge keeps, and any other value is refused until
+`repo`, which the merge keeps (a definition that is not a `github` source
+is reported verbatim as JSON), and any other value is refused until
 `--accept-marketplace` confirms it in so many words.
 
 The lock is also an ordinary committed file an agent can edit, so the set
@@ -132,15 +133,21 @@ def _list(container: dict, key: str, path: Path) -> list:
 
 
 def _marketplace_repo(marketplaces: dict, fallback: str) -> str:
-    """The repository an `apache-magpie` definition names, or ``fallback``."""
-    entry = marketplaces.get(MARKETPLACE)
-    if not isinstance(entry, dict):
+    """The source an `apache-magpie` definition names, or ``fallback`` without one.
+
+    A `github` source reports its `repo`. Any other shape (a `git` URL, a
+    local `directory`, a definition with no source) is reported verbatim as
+    JSON, so it never reads as `apache/magpie` and needs `--accept-marketplace`.
+    """
+    if MARKETPLACE not in marketplaces:
         return fallback
-    source = entry.get("source")
-    if not isinstance(source, dict):
-        return fallback
-    repo = source.get("repo")
-    return repo if isinstance(repo, str) and repo else fallback
+    entry = marketplaces[MARKETPLACE]
+    source = entry.get("source") if isinstance(entry, dict) else None
+    if isinstance(source, dict) and source.get("source") == "github":
+        repo = source.get("repo")
+        if isinstance(repo, str) and repo:
+            return repo
+    return json.dumps(entry, sort_keys=True, ensure_ascii=False)
 
 
 def derived_plugins(lock: Lock) -> list[str]:

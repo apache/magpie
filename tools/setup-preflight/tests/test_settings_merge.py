@@ -535,6 +535,38 @@ def test_refuses_an_existing_fork_marketplace_without_confirmation(
     assert report["marketplace_repo"] == "someone-else/magpie"
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"source": "git", "url": "https://example.org/magpie.git"},
+        {"source": "directory", "path": "/tmp/magpie"},
+    ],
+    ids=["git", "directory"],
+)
+def test_refuses_an_existing_non_github_marketplace_without_confirmation(
+    tmp_path: Path, source: dict
+) -> None:
+    settings_path, lock_path, registry_path = paths(tmp_path)
+    write_lock(tmp_path, FLOOR)
+    write_registry(registry_path)
+    settings_path.parent.mkdir(parents=True)
+    original = json.dumps({"extraKnownMarketplaces": {"apache-magpie": {"source": source}}})
+    settings_path.write_text(original, encoding="utf-8")
+
+    with pytest.raises(settings_merge.Refused) as refused:
+        settings_merge.run(settings_path, lock_path, registry_path, write=True)
+
+    assert settings_path.read_text(encoding="utf-8") == original
+    reported = refused.value.report["marketplace_repo"]
+    assert reported != "apache/magpie"
+    assert json.loads(reported) == {"source": source}
+
+    report = settings_merge.run(settings_path, lock_path, registry_path, write=True, accept_marketplace=True)
+    assert json.loads(report["marketplace_repo"]) == {"source": source}
+    written = json.loads(settings_path.read_text(encoding="utf-8"))
+    assert written["extraKnownMarketplaces"]["apache-magpie"] == {"source": source}
+
+
 def test_merges_an_existing_fork_marketplace_when_confirmed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
