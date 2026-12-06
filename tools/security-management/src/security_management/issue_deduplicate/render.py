@@ -92,8 +92,10 @@ def rollup_kept(data: Mapping[str, Any]) -> dict[str, Any]:
     lines = [
         f"**Merged {_ref(data, 'drop')} into this tracker.** {headline}",
         "",
-        f"- Body: {keep_credits[0]}'s original report preserved; {drop_credits[0]}'s report appended as "
-        '*"Second independent report"*.',
+        (
+            f"- Body: {keep_credits[0]}'s original report preserved; {drop_credits[0]}'s report appended as "
+            '*"Second independent report"*.'
+        ),
         f"- Credits: {credits}.",
         "- Mailing threads: both listed — "
         + "; ".join(
@@ -134,8 +136,10 @@ def rollup_dropped(data: Mapping[str, Any]) -> dict[str, Any]:
     lines = [
         f"**Closing as duplicate of {keep}.** {headline}",
         "",
-        f'Full content merged into {keep} as *"Second independent report"*; {drop_credit} credited alongside '
-        f"{keep_credit} there.",
+        (
+            f'Full content merged into {keep} as *"Second independent report"*; {drop_credit} credited alongside '
+            f"{keep_credit} there."
+        ),
         "",
         f"**Next:** all triage and advisory work continues on {keep}.",
     ]

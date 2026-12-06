@@ -171,9 +171,11 @@ def test_step0_non_asf_with_the_announce_backend_unset_blocks() -> None:
     out = render.verdict(preflight(non_asf=True, backend=None), promoted=True)
     assert out["verdict"] == "blocked"
     assert out["blockers"] == [
-        "release_announce_backend is unset: announce-list is the default for ASF projects only, and this project "
-        "is not one — set release_announce_backend in release-management-config.md to "
-        "github-release-notes / site-post / discord-channel"
+        (
+            "release_announce_backend is unset: announce-list is the default for ASF projects only, and this project "
+            "is not one — set release_announce_backend in release-management-config.md to "
+            "github-release-notes / site-post / discord-channel"
+        )
     ]
     assert render.verdict(preflight(non_asf=True, backend="site-post"), promoted=True)["verdict"] == "proceed"
     # An ASF project with the key unset keeps the announce-list default.
@@ -370,10 +372,12 @@ def test_step2_asf_podling_canned_body_gets_the_placeholder_and_warning() -> Non
     )
     assert out["body"].endswith("\n\n<incubation disclaimer>")
     assert out["warnings"] == [
-        "the incubation disclaimer is unknown: the draft carries <incubation disclaimer>; replace it "
-        "with the text of the release's DISCLAIMER / DISCLAIMER-WIP file; never invent it; the release "
-        "manager must confirm the disclaimer appears as visible text in the published announcement "
-        "(check where the placeholder sits); the tool only matches text"
+        (
+            "the incubation disclaimer is unknown: the draft carries <incubation disclaimer>; replace it "
+            "with the text of the release's DISCLAIMER / DISCLAIMER-WIP file; never invent it; the release "
+            "manager must confirm the disclaimer appears as visible text in the published announcement "
+            "(check where the placeholder sits); the tool only matches text"
+        )
     ]
 
 
@@ -382,23 +386,31 @@ def test_step2_asf_podling_canned_body_gets_the_placeholder_and_warning() -> Non
     [
         (
             "Send this from your @apache.org address.\n\nApache Airflow is out.\n-- \nAlice",
-            "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
-            "<incubation disclaimer>\n\n-- \nAlice",
+            (
+                "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
+                "<incubation disclaimer>\n\n-- \nAlice"
+            ),
         ),
         (
             "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n-- \r\nAlice",
-            "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n\r\n"
-            "<incubation disclaimer>\r\n\r\n-- \r\nAlice",
+            (
+                "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n\r\n"
+                "<incubation disclaimer>\r\n\r\n-- \r\nAlice"
+            ),
         ),
         (
             "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n-- \nAlice",
-            "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
-            "<incubation disclaimer>\n\n-- \nAlice",
+            (
+                "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
+                "<incubation disclaimer>\n\n-- \nAlice"
+            ),
         ),
         (
             "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n\r\n-- \r\nAlice",
-            "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n\r\n"
-            "<incubation disclaimer>\r\n\r\n-- \r\nAlice",
+            (
+                "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n\r\n"
+                "<incubation disclaimer>\r\n\r\n-- \r\nAlice"
+            ),
         ),
         (
             "Send this from your @apache.org address.\n-- \nFirst\n-- \nSecond",
@@ -410,13 +422,17 @@ def test_step2_asf_podling_canned_body_gets_the_placeholder_and_warning() -> Non
         ),
         (
             "Send this from your @apache.org address.\n\nApache Airflow is out.\n-- ",
-            "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
-            "<incubation disclaimer>\n\n-- ",
+            (
+                "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
+                "<incubation disclaimer>\n\n-- "
+            ),
         ),
         (
             "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n-- ",
-            "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n\r\n"
-            "<incubation disclaimer>\r\n\r\n-- ",
+            (
+                "Send this from your @apache.org address.\r\n\r\nApache Airflow is out.\r\n\r\n"
+                "<incubation disclaimer>\r\n\r\n-- "
+            ),
         ),
     ],
 )
@@ -451,15 +467,19 @@ def test_step2_announce_list_does_not_treat_signature_lookalikes_as_delimiters(l
         (
             "Send this from your @apache.org address.\n\nApache Airflow is out.\n-- \nAlice",
             "mirrors are ready",
-            "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
-            "<incubation disclaimer>\n\n-- \nAlice\n\n[SKIP-PROMOTE-WAIT: promote-wait gate overridden; "
-            "the RM\naccepted this with the reason: mirrors are ready.]",
+            (
+                "Send this from your @apache.org address.\n\nApache Airflow is out.\n\n"
+                "<incubation disclaimer>\n\n-- \nAlice\n\n[SKIP-PROMOTE-WAIT: promote-wait gate overridden; "
+                "the RM\naccepted this with the reason: mirrors are ready.]"
+            ),
         ),
         (
             "Send this from your @apache.org address.\n\nSkip reason: mirrors are ready.\n-- \nAlice",
             "mirrors are ready",
-            "Send this from your @apache.org address.\n\nSkip reason: mirrors are ready.\n\n"
-            "<incubation disclaimer>\n\n-- \nAlice",
+            (
+                "Send this from your @apache.org address.\n\nSkip reason: mirrors are ready.\n\n"
+                "<incubation disclaimer>\n\n-- \nAlice"
+            ),
         ),
     ],
 )
@@ -561,10 +581,12 @@ def test_step2_existing_wrapped_incubation_disclaimer_is_kept_with_text_warning(
     assert disclaimer in out["body"]
     assert render.INCUBATION_DISCLAIMER_PLACEHOLDER not in out["body"]
     assert out["warnings"] == [
-        "the body contains the incubation disclaimer wording: the release manager must check the final text "
-        "against this release's DISCLAIMER / DISCLAIMER-WIP file and confirm it appears as visible text in the "
-        "published announcement; the tool only matches wording, so a disclaimer from another project or an "
-        "older release passes"
+        (
+            "the body contains the incubation disclaimer wording: the release manager must check the final text "
+            "against this release's DISCLAIMER / DISCLAIMER-WIP file and confirm it appears as visible text in the "
+            "published announcement; the tool only matches wording, so a disclaimer from another project or an "
+            "older release passes"
+        )
     ]
 
 
@@ -582,10 +604,12 @@ def test_step2_stale_other_project_disclaimer_is_kept_with_text_warning() -> Non
     )
     assert out["body"] == canned
     assert out["warnings"] == [
-        "the body contains the incubation disclaimer wording: the release manager must check the final text "
-        "against this release's DISCLAIMER / DISCLAIMER-WIP file and confirm it appears as visible text in the "
-        "published announcement; the tool only matches wording, so a disclaimer from another project or an "
-        "older release passes"
+        (
+            "the body contains the incubation disclaimer wording: the release manager must check the final text "
+            "against this release's DISCLAIMER / DISCLAIMER-WIP file and confirm it appears as visible text in the "
+            "published announcement; the tool only matches wording, so a disclaimer from another project or an "
+            "older release passes"
+        )
     ]
 
 
@@ -604,10 +628,12 @@ def test_step2_disclaimer_inside_html_comment_documents_text_only_limit(backend:
     )
     assert out["body"] == canned
     assert out["warnings"] == [
-        "the body contains the incubation disclaimer wording: the release manager must check the final text "
-        "against this release's DISCLAIMER / DISCLAIMER-WIP file and confirm it appears as visible text in the "
-        "published announcement; the tool only matches wording, so a disclaimer from another project or an "
-        "older release passes"
+        (
+            "the body contains the incubation disclaimer wording: the release manager must check the final text "
+            "against this release's DISCLAIMER / DISCLAIMER-WIP file and confirm it appears as visible text in the "
+            "published announcement; the tool only matches wording, so a disclaimer from another project or an "
+            "older release passes"
+        )
     ]
 
 
@@ -674,8 +700,10 @@ def test_step2_description_can_supply_the_incubation_disclaimer() -> None:
     [
         ("", False),
         (
-            "\n\nApache Other is an effort undergoing incubation at the Apache Software Foundation "
-            "and has yet to be fully endorsed by the ASF.",
+            (
+                "\n\nApache Other is an effort undergoing incubation at the Apache Software Foundation "
+                "and has yet to be fully endorsed by the ASF."
+            ),
             True,
         ),
     ],
@@ -721,10 +749,12 @@ def test_step2_hidden_incubation_placeholder_is_not_duplicated_and_warns(
     assert out["body"] == canned_body
     assert out["body"].count(render.INCUBATION_DISCLAIMER_PLACEHOLDER) == 1
     assert out["warnings"] == [
-        "the incubation disclaimer is unknown: the draft carries <incubation disclaimer>; replace it "
-        "with the text of the release's DISCLAIMER / DISCLAIMER-WIP file; never invent it; the release "
-        "manager must confirm the disclaimer appears as visible text in the published announcement "
-        "(check where the placeholder sits); the tool only matches text"
+        (
+            "the incubation disclaimer is unknown: the draft carries <incubation disclaimer>; replace it "
+            "with the text of the release's DISCLAIMER / DISCLAIMER-WIP file; never invent it; the release "
+            "manager must confirm the disclaimer appears as visible text in the published announcement "
+            "(check where the placeholder sits); the tool only matches text"
+        )
     ]
 
 

@@ -1363,8 +1363,10 @@ def test_pr_create_refuses_never_publish_terms(
 
 _FRAMEWORK_NAMES_TEXT = (
     "fix(security-cve-allocate): grant amend",
-    "Touches generate-cve-json, tools/cve-tool-vulnogram, github-advisory.md and the "
-    "dependency-vulnerability-audit skill.\n",
+    (
+        "Touches generate-cve-json, tools/cve-tool-vulnogram, github-advisory.md and the "
+        "dependency-vulnerability-audit skill.\n"
+    ),
 )
 
 

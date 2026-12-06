@@ -100,9 +100,7 @@ def _parse_env(stdout: str) -> dict[str, str]:
 
 
 def _argv(stdout: str) -> list[str]:
-    return [
-        line[len("ARG:") :] for line in stdout.splitlines() if line.startswith("ARG:")
-    ]
+    return [line[len("ARG:") :] for line in stdout.splitlines() if line.startswith("ARG:")]
 
 
 def _junie_policy(project: Path, network: dict) -> dict:
@@ -140,9 +138,7 @@ def _junie_policy(project: Path, network: dict) -> dict:
         "DBUS_SESSION_BUS_ADDRESS",
     ],
 )
-def test_antigravity_keyring_environment_is_explicit(
-    tmp_path: Path, entry: str, allowed: str
-) -> None:
+def test_antigravity_keyring_environment_is_explicit(tmp_path: Path, entry: str, allowed: str) -> None:
     # Antigravity keeps its session token in the OS keyring; the only variable
     # its adapter passes through is the Linux keyring's bus address.
     values = {
@@ -152,9 +148,7 @@ def test_antigravity_keyring_environment_is_explicit(
         "AWS_SECRET_ACCESS_KEY": "synthetic-unrelated-secret",
     }
     launch = _run_direct if entry == "direct" else TestGenericIsoSourced()._run_sourced
-    result = launch(
-        tmp_path, cli_name="agy", extra_env={**values, "AGENT_ISO_ALLOW": allowed}
-    )
+    result = launch(tmp_path, cli_name="agy", extra_env={**values, "AGENT_ISO_ALLOW": allowed})
     assert result.returncode == 0, result.stderr
     actual = _parse_env(result.stdout)
     for name, value in values.items():
@@ -167,9 +161,7 @@ def test_antigravity_keyring_environment_is_explicit(
 
 
 @pytest.mark.parametrize("neutral", [None, "", "SYNTHETIC_RUNTIME_KEY"])
-def test_environment_allow_alias_precedence(
-    tmp_path: Path, neutral: str | None
-) -> None:
+def test_environment_allow_alias_precedence(tmp_path: Path, neutral: str | None) -> None:
     env = {
         "CLAUDE_ISO_ALLOW": "GH_TOKEN",
         "GH_TOKEN": "legacy-key",
@@ -225,9 +217,7 @@ class TestGenericIsoDirectExec:
         assert res.returncode == 0, res.stderr
         assert _argv(res.stdout) == ["--flag", "value", "positional"]
 
-    def test_junie_requires_restricted_policy_and_enables_sandbox(
-        self, tmp_path: Path
-    ) -> None:
+    def test_junie_requires_restricted_policy_and_enables_sandbox(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
@@ -260,9 +250,7 @@ class TestGenericIsoDirectExec:
         home = tmp_path / "home"
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
-        policy = _junie_policy(
-            tmp_path, {"unrestricted": False, "allowedDomains": ["api.example.test"]}
-        )
+        policy = _junie_policy(tmp_path, {"unrestricted": False, "allowedDomains": ["api.example.test"]})
         policy["filesystem"]["allowRead"] = [exception]
         sandbox.write_text(json.dumps(policy))
 
@@ -280,9 +268,7 @@ class TestGenericIsoDirectExec:
         home = tmp_path / "home"
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
-        policy = _junie_policy(
-            tmp_path, {"unrestricted": False, "allowedDomains": ["api.example.test"]}
-        )
+        policy = _junie_policy(tmp_path, {"unrestricted": False, "allowedDomains": ["api.example.test"]})
         policy["filesystem"]["allowRead"] = [str(tmp_path / "project")]
         sandbox.write_text(json.dumps(policy))
 
@@ -297,15 +283,11 @@ class TestGenericIsoDirectExec:
         assert _argv(res.stdout) == ["--sandbox", "--help"]
 
     @pytest.mark.parametrize("exceptions", [None, "~/.aws", ["~/.aws/*"]])
-    def test_junie_refuses_invalid_read_exceptions(
-        self, tmp_path: Path, exceptions: object
-    ) -> None:
+    def test_junie_refuses_invalid_read_exceptions(self, tmp_path: Path, exceptions: object) -> None:
         home = tmp_path / "home"
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
-        policy = _junie_policy(
-            tmp_path, {"unrestricted": False, "allowedDomains": ["api.example.test"]}
-        )
+        policy = _junie_policy(tmp_path, {"unrestricted": False, "allowedDomains": ["api.example.test"]})
         policy["filesystem"]["allowRead"] = exceptions
         sandbox.write_text(json.dumps(policy))
 
@@ -377,9 +359,7 @@ class TestGenericIsoDirectExec:
         assert _argv(res.stdout) == ["--sandbox", "--help"]
 
     @pytest.mark.parametrize("override", ["--no-sandbox", "--sandbox=false"])
-    def test_junie_refuses_sandbox_overrides(
-        self, tmp_path: Path, override: str
-    ) -> None:
+    def test_junie_refuses_sandbox_overrides(self, tmp_path: Path, override: str) -> None:
         home = tmp_path / "home"
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
@@ -412,9 +392,7 @@ class TestGenericIsoDirectExec:
             {"unrestricted": False, "allowedDomains": ["*.example.test"]},
         ],
     )
-    def test_junie_refuses_missing_or_unrestricted_policy(
-        self, tmp_path: Path, policy: dict | None
-    ) -> None:
+    def test_junie_refuses_missing_or_unrestricted_policy(self, tmp_path: Path, policy: dict | None) -> None:
         home = tmp_path / "home"
         if policy is not None:
             sandbox = home / ".junie" / "sandbox.json"
@@ -638,9 +616,7 @@ class TestGenericIsoSourced:
             "aider": "aider-iso",
             "copilot": "copilot-iso",
         }
-        alias_checks = "; ".join(
-            f"alias {name}" for name in aliases
-        )
+        alias_checks = "; ".join(f"alias {name}" for name in aliases)
         env = {
             "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
             "HOME": "/tmp/testhome",
@@ -674,12 +650,14 @@ class TestGenericIsoSourced:
                 "--noprofile",
                 "--norc",
                 "-ic",
-                f'source "{SCRIPT}"\n'
-                "printf 'claude=%s\\n' \"$(alias claude 2>/dev/null || true)\"\n"
-                "printf 'codex=%s\\n' \"$(alias codex 2>/dev/null || true)\"\n"
-                "printf 'grok=%s\\n' \"$(alias grok 2>/dev/null || true)\"\n"
-                "printf 'copilot=%s\\n' \"$(alias copilot 2>/dev/null || true)\"\n"
-                "type agent-iso\n",
+                (
+                    f'source "{SCRIPT}"\n'
+                    "printf 'claude=%s\\n' \"$(alias claude 2>/dev/null || true)\"\n"
+                    "printf 'codex=%s\\n' \"$(alias codex 2>/dev/null || true)\"\n"
+                    "printf 'grok=%s\\n' \"$(alias grok 2>/dev/null || true)\"\n"
+                    "printf 'copilot=%s\\n' \"$(alias copilot 2>/dev/null || true)\"\n"
+                    "type agent-iso\n"
+                ),
             ],
             check=False,
             env=env,
@@ -780,9 +758,7 @@ class TestGenericIsoSymlink:
         assert f"[{_FAKE_CLI}-iso] running in isolated env" in res.stderr
         assert _argv(res.stdout) == ["run", "hello"]
 
-    def test_symlink_named_agent_iso_no_cli_arg_exits_nonzero(
-        self, tmp_path: Path
-    ) -> None:
+    def test_symlink_named_agent_iso_no_cli_arg_exits_nonzero(self, tmp_path: Path) -> None:
         link = tmp_path / "agent-iso"
         link.symlink_to(SCRIPT)
         res = subprocess.run(
@@ -842,9 +818,7 @@ class TestSourcedDoesNotReplaceTheShell:
             text=True,
         )
         assert "AGENT RAN" in res.stdout, res.stderr
-        assert "AFTER_AGENT" in res.stdout, (
-            "sourced launcher exec'd and replaced the shell"
-        )
+        assert "AFTER_AGENT" in res.stdout, "sourced launcher exec'd and replaced the shell"
 
     def test_sourced_returns_the_agent_exit_status(self, tmp_path: Path) -> None:
         self._fake_cli_exiting(tmp_path, _FAKE_CLI, 3)
@@ -899,9 +873,7 @@ class TestSourcedDoesNotReplaceTheShell:
 
     @pytest.mark.parametrize("shell", ["bash", "zsh"])
     @pytest.mark.parametrize("entry", ["claude-iso", f"agent-iso {_FAKE_CLI}"])
-    def test_snapshot_replayed_launcher_survives(
-        self, tmp_path: Path, shell: str, entry: str
-    ) -> None:
+    def test_snapshot_replayed_launcher_survives(self, tmp_path: Path, shell: str, entry: str) -> None:
         # Claude Code's Bash tool does not source the rc file: it replays a
         # snapshot of the user's functions and aliases (`typeset -f`), which
         # carries no plain variables. The launcher must still run the agent as
@@ -944,9 +916,7 @@ class TestSourcedDoesNotReplaceTheShell:
         # Precondition: the replay really dropped the global, as a snapshot does.
         assert "FLAG=[unset]" in res.stdout, res.stdout
         assert "AGENT RAN" in res.stdout, res.stderr
-        assert "AFTER_AGENT" in res.stdout, (
-            f"{entry} exec'd and replaced the snapshot shell"
-        )
+        assert "AFTER_AGENT" in res.stdout, f"{entry} exec'd and replaced the snapshot shell"
 
     def test_direct_exec_still_execs(self, tmp_path: Path) -> None:
         # The direct-exec path exists only to become the agent, so it must

@@ -249,8 +249,10 @@ def test_step26_case_1_strong_rejection(capsys, tmp_path):
     _, out = run(capsys, tmp_path, "precedent-signal", data)
     assert out["disposition_signal"] == "lowers_to_invalid" and out["budget_exhausted"] is False
     assert out["citations"] == [
-        "Direct precedent: [example-s/example-s#187](https://github.com/example-s/example-s/issues/187) "
-        "(closed 2025-08-14 as INVALID, same shape: dagrun.py — authenticated DoS)."
+        (
+            "Direct precedent: [example-s/example-s#187](https://github.com/example-s/example-s/issues/187) "
+            "(closed 2025-08-14 as INVALID, same shape: dagrun.py — authenticated DoS)."
+        )
     ]
 
 

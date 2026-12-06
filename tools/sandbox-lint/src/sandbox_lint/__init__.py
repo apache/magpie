@@ -470,15 +470,19 @@ def _pnpm_home_errors(env: dict[str, Any], writable: tuple[str, ...]) -> list[st
     home = env.get("PNPM_HOME")
     if not isinstance(home, str) or not home:
         return [
-            f"env.PNPM_HOME: missing; set it to {PNPM_SANDBOX_HOME} (and grant writes to it) so "
-            "sandboxed pnpm has a home of its own instead of failing on the host's"
+            (
+                f"env.PNPM_HOME: missing; set it to {PNPM_SANDBOX_HOME} (and grant writes to it) so "
+                "sandboxed pnpm has a home of its own instead of failing on the host's"
+            )
         ]
     if _pnpm_home_name(home) is None:
         return [
-            f"env.PNPM_HOME: {home!r} must be exactly {PNPM_SANDBOX_HOME}, a directory of this project's "
-            "own named after it (lower-case letters, digits, '.', '_', '-'), spelled with ~/ and nothing "
-            "to normalise away: the project's git hooks run the packages in it outside the sandbox, and "
-            "the git-hook dispatcher recognises it only in that spelling"
+            (
+                f"env.PNPM_HOME: {home!r} must be exactly {PNPM_SANDBOX_HOME}, a directory of this project's "
+                "own named after it (lower-case letters, digits, '.', '_', '-'), spelled with ~/ and nothing "
+                "to normalise away: the project's git hooks run the packages in it outside the sandbox, and "
+                "the git-hook dispatcher recognises it only in that spelling"
+            )
         ]
     errors = []
     if not _is_writable(os.path.expanduser(home), writable):
@@ -704,8 +708,10 @@ def deep_diff(actual: Any, expected: Any, path: str = "$") -> list[str]:
     diffs: list[str] = []
     if type(actual) is not type(expected):
         return [
-            f"{path}: type mismatch "
-            f"(settings has {type(actual).__name__}, expected has {type(expected).__name__})"
+            (
+                f"{path}: type mismatch "
+                f"(settings has {type(actual).__name__}, expected has {type(expected).__name__})"
+            )
         ]
     if isinstance(actual, dict):
         assert isinstance(expected, dict)

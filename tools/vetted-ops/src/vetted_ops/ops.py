@@ -1124,8 +1124,10 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
-            "author,url,files,labels,milestone,reviewDecision,mergeable,mergeStateStatus",
+            (
+                "number,title,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
+                "author,url,files,labels,milestone,reviewDecision,mergeable,mergeStateStatus"
+            ),
         ],
     )
 )
@@ -1143,8 +1145,10 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,body,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
-            "author,url,files,labels,milestone",
+            (
+                "number,title,body,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
+                "author,url,files,labels,milestone"
+            ),
         ],
     )
 )
@@ -1844,9 +1848,11 @@ _register(
             "-F",
             f"content={content_id}",
             "-f",
-            "query=mutation($project:ID!,$content:ID!)"
-            "{addProjectV2ItemById(input:{projectId:$project,contentId:$content})"
-            "{item{id}}}",
+            (
+                "query=mutation($project:ID!,$content:ID!)"
+                "{addProjectV2ItemById(input:{projectId:$project,contentId:$content})"
+                "{item{id}}}"
+            ),
         ],
     )
 )
@@ -1866,9 +1872,11 @@ _register(
             "-F",
             f"item={item_id}",
             "-f",
-            "query=mutation($project:ID!,$item:ID!)"
-            "{archiveProjectV2Item(input:{projectId:$project,itemId:$item})"
-            "{item{id}}}",
+            (
+                "query=mutation($project:ID!,$item:ID!)"
+                "{archiveProjectV2Item(input:{projectId:$project,itemId:$item})"
+                "{item{id}}}"
+            ),
         ],
     )
 )
@@ -1911,9 +1919,11 @@ _register(
             "-F",
             f"option={cfg['board_columns'][column]}",
             "-f",
-            "query=mutation($project:ID!,$item:ID!,$field:ID!,$option:String!)"
-            "{updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,"
-            "fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}",
+            (
+                "query=mutation($project:ID!,$item:ID!,$field:ID!,$option:String!)"
+                "{updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,"
+                "fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}"
+            ),
         ],
     )
 )
@@ -1993,8 +2003,10 @@ _register(
             "--limit",
             "1000",
             "--json",
-            "number,title,state,isDraft,author,labels,milestone,updatedAt,"
-            "createdAt,reviewDecision,mergeable,headRefName,baseRefName",
+            (
+                "number,title,state,isDraft,author,labels,milestone,updatedAt,"
+                "createdAt,reviewDecision,mergeable,headRefName,baseRefName"
+            ),
         ],
     )
 )
@@ -2087,10 +2099,12 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,url,state,isDraft,body,author,createdAt,updatedAt,"
-            "baseRefName,headRefName,headRefOid,labels,milestone,files,commits,"
-            "additions,deletions,changedFiles,reviewDecision,reviewRequests,"
-            "reviews,comments,mergeable,mergeStateStatus,statusCheckRollup",
+            (
+                "number,title,url,state,isDraft,body,author,createdAt,updatedAt,"
+                "baseRefName,headRefName,headRefOid,labels,milestone,files,commits,"
+                "additions,deletions,changedFiles,reviewDecision,reviewRequests,"
+                "reviews,comments,mergeable,mergeStateStatus,statusCheckRollup"
+            ),
         ],
     )
 )
@@ -2134,8 +2148,10 @@ _register(
             "--limit",
             "100",
             "--json",
-            "number,title,state,isDraft,author,labels,updatedAt,createdAt,"
-            "reviewDecision,reviewRequests,baseRefName",
+            (
+                "number,title,state,isDraft,author,labels,updatedAt,createdAt,"
+                "reviewDecision,reviewRequests,baseRefName"
+            ),
         ],
     )
 )
@@ -2571,8 +2587,10 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,state,body,labels,milestone,assignees,author,url,"
-            "createdAt,updatedAt,closedAt,comments",
+            (
+                "number,title,state,body,labels,milestone,assignees,author,url,"
+                "createdAt,updatedAt,closedAt,comments"
+            ),
         ],
     )
 )
@@ -2802,8 +2820,10 @@ _register(
             "view",
             _upstream(cfg),
             "--json",
-            "name,owner,description,defaultBranchRef,licenseInfo,isArchived,"
-            "visibility,pushedAt,repositoryTopics",
+            (
+                "name,owner,description,defaultBranchRef,licenseInfo,isArchived,"
+                "visibility,pushedAt,repositoryTopics"
+            ),
         ],
     )
 )

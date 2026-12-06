@@ -4159,20 +4159,26 @@ def _vetted_git_op(seg: Segment, cwd: str | None) -> tuple[str, str] | None:
     if sub == "rebase":
         return (
             "git rebase",
-            "`git-rebase <worktree> <onto> <expected>` (`onto` a full SHA on upstream's `pr_base`, "
-            "`expected` the branch's current full SHA; finish a conflicting one with `git-cherry-pick`)",
+            (
+                "`git-rebase <worktree> <onto> <expected>` (`onto` a full SHA on upstream's `pr_base`, "
+                "`expected` the branch's current full SHA; finish a conflicting one with `git-cherry-pick`)"
+            ),
         )
     if sub == "merge":
         return (
             "git merge",
-            "`git-merge-upstream <worktree> <onto> <expected> <pr>` to merge upstream's `pr_base` "
-            "into a topic branch (`pr` a pull request number, or `none` for your own branch)",
+            (
+                "`git-merge-upstream <worktree> <onto> <expected> <pr>` to merge upstream's `pr_base` "
+                "into a topic branch (`pr` a pull request number, or `none` for your own branch)"
+            ),
         )
     if sub == "pull":
         return (
             "git pull",
-            "`git-fetch <checkout> <branch>` and then `git-rebase <worktree> <onto> <expected>` for a topic "
-            "branch, or `git-worktree-sync <worktree> <commit>` to move a clean worktree to the fetched commit",
+            (
+                "`git-fetch <checkout> <branch>` and then `git-rebase <worktree> <onto> <expected>` for a topic "
+                "branch, or `git-worktree-sync <worktree> <commit>` to move a clean worktree to the fetched commit"
+            ),
         )
     if sub == "switch":
         if any(t in _SWITCH_CREATE for t in rest):
