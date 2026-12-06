@@ -1886,7 +1886,7 @@ def _write_run_record(
         snapshot = run_journal.git_snapshot(root)
     model, model_source = run_journal.resolve_model(args.cli, args.journal_model, cwd=args.cli_cwd)
     try:
-        rel_path = str(args.path.resolve().relative_to(root.resolve()))
+        rel_path = args.path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         rel_path = str(args.path)
     record = {
