@@ -553,7 +553,9 @@ refuses it; the docker CLI rewrites it client-side), so the create body
 carries `SecurityOpt` `seccomp=unconfined` and `apparmor=unconfined`
 plus `MaskedPaths: []` and `ReadonlyPaths: []`; with a Podman backend,
 whose compat API ignores those lists, `SecurityOpt` also carries
-`systempaths=unconfined`, which Podman's parser accepts. Clients stay
+`systempaths=unconfined`, which Podman's parser accepts, and
+`label=disable`, since the Podman machine's SELinux policy refuses the
+nested `/proc` mount each `RUN` step makes. Clients stay
 refused all of these. A start step the daemon refuses reports the
 daemon's `message` (control characters removed, about 300 characters)
 in the 403 reason and the log.
@@ -635,8 +637,10 @@ body's container resolves to a builder of any project (by ID, name or
 managed label); otherwise the forwarded body names the container by the
 full ID the gateway inspected. A non-empty body on a buffered route
 (create, exec, update, rename, connect, disconnect, pull, commit, wait)
-that is not declared `application/json` is refused with a 400, since
-podman decodes it regardless and the policy would not have read it. A client may not remove a `buildx_buildkit_magpie-*`
+is read as JSON whatever its declared type, since podman decodes it
+regardless (remote `podman` declares none on a create); the checked body
+is forwarded as `application/json`, and one that is not JSON is refused
+with a 400. A client may not remove a `buildx_buildkit_magpie-*`
 volume (podman's `--force` would remove the builder with it), and
 volume prune is refused while the gateway holds or is starting a
 builder, from the first step of a start (the state volume exists

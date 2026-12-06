@@ -124,6 +124,7 @@ def test_the_client_create_policy_would_refuse_the_builder_options(tmp_path: Any
         ({"SecurityOpt": ["seccomp=unconfined"]}, "seccomp"),
         ({"SecurityOpt": ["apparmor=unconfined"]}, "apparmor"),
         ({"SecurityOpt": ["systempaths=unconfined"]}, "systempaths"),
+        ({"SecurityOpt": ["label=disable"]}, "label"),
         ({"MaskedPaths": []}, "MaskedPaths"),
         ({"ReadonlyPaths": []}, "ReadonlyPaths"),
     ],
@@ -136,9 +137,14 @@ def test_each_builder_relaxation_is_refused_to_a_client(
     assert verdict is not None and reason in verdict.reason
 
 
-def test_a_podman_backend_also_gets_systempaths_in_security_opt() -> None:
+def test_a_podman_backend_also_gets_systempaths_and_label_disable_in_security_opt() -> None:
     host = create_body(SLUG, None, backend_kind="podman")["HostConfig"]
-    assert host["SecurityOpt"] == ["seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"]
+    assert host["SecurityOpt"] == [
+        "seccomp=unconfined",
+        "apparmor=unconfined",
+        "systempaths=unconfined",
+        "label=disable",
+    ]
     assert host["MaskedPaths"] == [] and host["ReadonlyPaths"] == []
 
 

@@ -149,6 +149,11 @@ ENTRYPOINT_SCRIPT = (
 # (_UNMASKED_PATHS). Podman's compat create ignores both fields but passes
 # SecurityOpt to its own parser, which does accept systempaths=unconfined
 # (pkg/specgenutil), so a Podman backend gets that option as well.
+# A Podman machine also enforces SELinux, and the container_t policy refuses
+# the nested /proc mount every RUN step needs ("can't mount proc on /proc:
+# Permission denied", with the three options above in place), so a Podman
+# backend also gets label=disable: the builder runs unconfined by SELinux,
+# as a --privileged buildx builder would. Docker Desktop has no SELinux.
 # What the builder keeps: never --privileged, no added capability, no host
 # bind, device or port, buildkitd as uid 1000 inside a user namespace, and
 # no entitlement granted (BUILDKITD_TOML). Each RUN step still runs under
@@ -163,7 +168,7 @@ ENTRYPOINT_SCRIPT = (
 # lets RUN steps kill or ptrace buildkitd and still needs seccomp and
 # AppArmor relaxed.
 _BUILDER_SECURITY_OPT = ("seccomp=unconfined", "apparmor=unconfined")
-_PODMAN_SYSTEMPATHS = "systempaths=unconfined"
+_PODMAN_SECURITY_OPT = ("systempaths=unconfined", "label=disable")
 _UNMASKED_PATHS = ("MaskedPaths", "ReadonlyPaths")
 _DAEMON_MESSAGE_LIMIT = 300
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
@@ -386,12 +391,13 @@ def create_body(
     Podman then applies its containers.conf default (2048), below this
     module's own default (InitResourceLimits, pkg/specgen).
     ``backend_kind`` "podman" adds ``systempaths=unconfined``, which Podman's
-    compat API reads in place of the two empty path lists.
+    compat API reads in place of the two empty path lists, and
+    ``label=disable``, without which SELinux refuses each RUN step's /proc.
     """
     labels = {LABEL_KEY: slug, MANAGED_LABEL_KEY: MANAGED_LABEL_VALUE}
     security_opt = list(_BUILDER_SECURITY_OPT)
     if backend_kind == "podman":
-        security_opt.append(_PODMAN_SYSTEMPATHS)
+        security_opt.extend(_PODMAN_SECURITY_OPT)
     host: dict[str, Any] = {
         "SecurityOpt": security_opt,
         "Mounts": [{"Type": "volume", "Source": volume_name(slug), "Target": STATE_DIR}],
