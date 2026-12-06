@@ -104,6 +104,8 @@ It never writes the Linux `allowAllUnixSockets` widening, which is the operator'
 
 The policy is a pure function over the parsed request (method, normalised path, query, JSON body), applied identically to the compat and libpod path families.
 Every container and pod is labelled with the project slug, and every list / act call is filtered to that label.
+A list response (containers, pods, volumes, networks, and the containers and volumes of `system df`) is filtered to the label again by the gateway itself, since the daemons ignore the label filter on `system df`; a list response it cannot parse is a `502`.
+A resource a request names in its body is label-checked like one named in the path: the pod a libpod create joins (`pod`), the containers it depends on (`dependencyContainers`), a pod's `serviceContainerID`, and the container a network connect or disconnect names; each is forwarded by its full ID, and none of those containers may be a managed builder.
 
 **The create body, the exec body, the update body, the volume and network create bodies, and the build, pull, import and load queries are allow-lists.**
 A create body may carry only the fields the gateway has learned — the ones it reasons about, plus the inert ones a real `docker run` / `podman run` sends — and any other key, at the top level or under `HostConfig`, comes back as `unknown-field`.
@@ -245,7 +247,7 @@ A client may act on the builder only by `inspect`, `logs`, and an exec of exactl
 Every other exec and every other action (start, stop, remove, rename, update, attach, archive, export, commit) is refused; exec into the project's other containers is unchanged.
 The `dial-stdio` exec reaches only the container the running gateway created and saw become ready, by name or by ID, and so does starting, inspecting or resizing an exec in a builder.
 A builder left behind by an earlier gateway, one this gateway did not start, a gateway running without `--buildkit`, and `--egress require` all refuse both, so an exec created before a restart cannot be started after it.
-Connecting a builder, any project's, to a network or disconnecting it from one is refused too; any other container a connect or disconnect names is forwarded by the full ID the gateway inspected, so the daemon acts on the container that was checked.
+Connecting a builder, any project's, to a network or disconnecting it from one is refused too; any other container a connect or disconnect names must carry the project label and is forwarded by the full ID the gateway inspected, so the daemon acts on the container that was checked.
 The gateway trusts only the container it created itself.
 So that nothing a client creates can pass for it, clients are refused a builder name (`buildx_buildkit_magpie-*`, for any project) for a container, pod, pod infra container (libpod's `infra_name`) or volume, a rename to one, a mount of a builder's state volume, and any label under `org.apache.magpie.` other than the project label.
 A builder's state volume cannot be removed by a client, with or without `--force` (podman's forced remove would take the builder with it), and volume prune is refused while the gateway holds or is starting a builder and whenever the project's state volume exists; remove volumes by name instead.

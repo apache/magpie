@@ -72,7 +72,9 @@ __all__ = [
     "check_network_create",
     "check_update",
     "check_volume_create",
+    "named_containers",
     "named_networks",
+    "named_pods",
     "named_volumes",
     "resolve_bind_source",
     "resource_create_spelling_violation",
@@ -1206,6 +1208,38 @@ def named_volumes(body: dict[str, Any], libpod: bool) -> list[str]:
         for entry in body.get("volumes") or []:
             if isinstance(entry, dict) and entry.get("Name"):
                 names.append(str(entry["Name"]))
+    return names
+
+
+def named_pods(body: dict[str, Any]) -> list[Any]:
+    """The pod a libpod container create joins (``pod``): the relay label-checks it.
+
+    Joining a pod shares its namespaces -- network, and whatever else the
+    pod shares -- with every container already in it. Read whatever URL the
+    body came in on, like every other create rule; a non-string value is
+    returned as is, for the relay to refuse.
+    """
+    pod = body.get("pod")
+    return [pod] if pod else []
+
+
+def named_containers(body: dict[str, Any]) -> list[Any]:
+    """Containers a create body names: the relay label-checks each one.
+
+    libpod's ``dependencyContainers`` (``podman run --requires``) makes
+    podman start the named containers with this one, and a pod create's
+    ``serviceContainerID`` ties the pod to a container. A value of the
+    wrong shape is returned as is, for the relay to refuse.
+    """
+    names: list[Any] = []
+    dependencies = body.get("dependencyContainers")
+    if isinstance(dependencies, list):
+        names.extend(dependencies)
+    elif dependencies:
+        names.append(dependencies)
+    service = body.get("serviceContainerID")
+    if service:
+        names.append(service)
     return names
 
 
