@@ -37,7 +37,7 @@ Suites are currently implemented for:
 - **list-skills** — 12 cases across 2 steps (step-1-command, step-2-present)
 - **setup-isolated-setup-verify** — 51 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
 - **setup-isolated-setup-update** — 25 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
-- **setup-upgrade** — 38 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
+- **setup-upgrade** — 40 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
 - **setup-isolated-setup-doctor** — 35 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
 - **contributor-activity-sweep** — 13 cases across 3 steps (step-0-resolve-inputs, step-1-classify-reviews, step-2-render)
 - **optimize-skill** — 12 cases across 2 steps (step-diagnose, pointer-routing)

@@ -1749,17 +1749,20 @@ Goose, Antigravity, OpenCode and Kiro keep their writes inside the
 workspace with their own sandboxes, while Pi asks before a native write
 outside the working folder, and Cursor, Copilot and Aider rely on their
 per-write approval prompt, so never approve a write to that folder
-there. Copy it once, from a
-checkout whose `tools/agent-isolation/agent-iso.sh` you have checked
-against upstream (`git diff origin/main -- tools/agent-isolation/agent-iso.sh`
-shows nothing).
+there. Install it once, from the installed `magpie-security-tools` plugin
+(`~/.claude/magpie/security-tools/agent-isolation/agent-iso.sh`), or from a
+framework checkout through `verified-copy.sh`, which
+refuses a modified, untracked or ignored copy and one that differs from
+freshly fetched upstream `main`. An agent runs only the plugin's copy of that
+helper (`~/.claude/magpie/security-tools/agent-isolation/verified-copy.sh`),
+which the sandbox cannot write; the checkout's own
+`tools/agent-isolation/verified-copy.sh` is for you to run in your own terminal
+([where a copy is installed from](../../plugins/magpie-setup/skills/isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from)).
 
-Both take the script from a directory that holds the framework's `tools/agent-isolation/`:
+The per-repo install takes the script from a directory that holds the framework's `tools/agent-isolation/`:
 a framework checkout, a pinned snapshot (`<your-tracker>/.apache-magpie/`),
 or a harness plugin that stages the whole repository (Antigravity, Goose, Pi).
-The Claude Code and Codex marketplace plugins do not ship `tools/agent-isolation/`,
-so `~/.cache/apache-magpie/framework/current` has none;
-on such an install, clone the framework once and copy the script with the global install below.
+Never take it from `~/.cache/apache-magpie/framework/current`, which the sandbox can write.
 The [`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md) skill asks for that checkout too.
 
 **Per-repo install** — source the script directly from the
@@ -1785,8 +1788,11 @@ out on a given host.
 ```bash
 # one-time install (re-run to pick up an upstream wrapper change)
 mkdir -p ~/.config/apache-magpie
-cp /path/to/magpie/tools/agent-isolation/agent-iso.sh \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/agent-iso.sh \
     ~/.config/apache-magpie/agent-iso.sh
+# or, without the plugin, from the root of a framework checkout:
+#   tools/agent-isolation/verified-copy.sh . tools/agent-isolation/agent-iso.sh \
+#       ~/.config/apache-magpie/agent-iso.sh
 
 # ~/.bashrc or ~/.zshrc — guarded so it's a no-op until the file exists
 [ -f "$HOME/.config/apache-magpie/agent-iso.sh" ] \

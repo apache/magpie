@@ -477,6 +477,11 @@ def _security_tool_copies() -> dict[str, str]:
         "tools/agent-isolation/agents/magpie-gatherer.md",
         "tools/agent-isolation/agents/magpie-gatherer-offline.md",
         *USER_SCOPE_SCRIPTS,
+        # The helper that copies a user-scope file out of a framework checkout
+        # (isolated-setup-update/script-inventory.md). An agent runs only this
+        # shipped copy, which the sandbox cannot write: the checkout's own copy
+        # is code the agent can edit, so it cannot vouch for that checkout.
+        "tools/agent-isolation/verified-copy.sh",
         # audit-report's default schema, read framework-relative
         # (release_management/audit_report/record.py DEFAULT_SCHEMA).
         "plugins/magpie-release-management/skills/audit-report/audit-record-schema.md",
