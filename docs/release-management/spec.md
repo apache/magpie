@@ -353,9 +353,10 @@ is the logged override.
 
 The checksum commands emit `.sha512` (and `.sha256` where the
 adopter's `release-build.md` requests it) only; `MD5` and `SHA-1`
-are prohibited for new releases. Signatures are detached `.asc`
+are deprecated and SHOULD NOT be supplied for new releases, and
+Magpie never emits them. Signatures are detached `.asc`
 files (`gpg --detach-sign --armor`), never a binary `.sig`. Both
-prohibitions hold per
+rules follow
 [release-distribution § sigs-and-sums](https://infra.apache.org/release-distribution.html#sigs-and-sums).
 
 **State-change boundary.** The skill writes nothing to disk and
@@ -848,7 +849,7 @@ Required keys (cross-skill):
 | `keys_file_url` | URL of the project's signing-key trust anchor (`KEYS` on ASF; equivalent file on non-ASF). | `release-keys-sync`, `release-verify-rc` |
 | `keys_file_branch` | Branch of a GitHub-hosted `keys_file_url` when the branch name contains `/`; optional. | `release-keys-sync` |
 | `release_approver_roster_path` | Roster the `release-vote-tally` skill consults to classify binding vs non-binding. ASF default: `<project-config>/pmc-roster.md`. | `release-vote-tally` |
-| `vote_window_hours` / `approval_window_hours` | Approval window length. ASF floor per policy. | `release-vote-draft`, `release-vote-tally` |
+| `vote_window_hours` / `approval_window_hours` | Approval window length. 72-hour floor; ASF policy says votes SHOULD run at least that long. | `release-vote-draft`, `release-vote-tally` |
 | `vote_pass_rule_overrides` | Optional stricter rule (ASF baseline cannot be weakened; non-ASF backends define their own rule keys). | `release-vote-tally` |
 | `archive_retention_rule` | Retention rule for the archive sweep. | `release-archive-sweep` |
 | `audit_log_path` | Path under the adopter repo for audit records. | `release-audit-report` |

@@ -188,9 +188,9 @@ signature regime.
 `sha512` only (per docs/release-management/atr-release-runbook.md).
 
 Template guidance: list which digests the project publishes alongside each
-artefact. ASF baseline is `sha512`; many projects also publish
-`sha256` for older downstream tools. `md5` is no longer accepted
-per ASF infrastructure guidance.
+artefact. ASF policy accepts `sha256` and/or `sha512`; many projects
+publish both for older downstream tools. ASF infrastructure guidance
+deprecates `md5` (SHOULD NOT be supplied).
 
 Example shape:
 

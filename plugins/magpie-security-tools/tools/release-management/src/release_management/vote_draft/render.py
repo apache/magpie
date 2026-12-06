@@ -416,7 +416,7 @@ def step2(
     hours = draft.window_hours
     if hours < 72 and not expedited:
         raise RenderError(
-            f"vote_window_hours ({hours}) is below the ASF 72-hour floor and --expedited <reason> was not passed (Golden rule 3)"
+            f"vote_window_hours ({hours}) is below the 72-hour floor and --expedited <reason> was not passed (Golden rule 3)"
         )
     subject = draft.subject
     verify = verify_section(draft, record, atr_candidate_url=atr_candidate_url, planning_issue=planning_issue)

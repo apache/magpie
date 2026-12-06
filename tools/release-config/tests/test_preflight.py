@@ -315,7 +315,7 @@ def test_vote_draft_required_keys(project, preflight):
 
 
 def test_vote_draft_short_window_blocks(project, preflight):
-    blocked_on(preflight(project({"vote_window_hours": "48"}), "vote-draft", "1.1.0-rc1"), "below the ASF 72-hour floor")
+    blocked_on(preflight(project({"vote_window_hours": "48"}), "vote-draft", "1.1.0-rc1"), "below the 72-hour floor")
 
 
 def test_vote_draft_short_window_expedited(project, preflight):

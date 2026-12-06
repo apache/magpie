@@ -335,7 +335,7 @@ def check_vote_draft(cfg: Loaded, args: argparse.Namespace, result: Result) -> N
             result.warn(f"vote_window_hours ({window}) is below the 72-hour floor; proceeding under --expedited: {args.expedited}")
         else:
             result.block(
-                f"vote_window_hours ({window}) is below the ASF 72-hour floor. Pass --expedited <reason> to proceed with an "
+                f"vote_window_hours ({window}) is below the 72-hour floor. Pass --expedited <reason> to proceed with an "
                 "abbreviated window, or raise vote_window_hours to at least 72 in release-management-config.md."
             )
     result.values.update(
