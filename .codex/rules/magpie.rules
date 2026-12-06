@@ -22,8 +22,8 @@
 
 prefix_rule(
     pattern = ["git", "fetch"],
-    decision = "allow",
-    justification = "Refreshing remote refs is read-only.",
+    decision = "prompt",
+    justification = "A prefix rule also matches git fetch --upload-pack, which runs a command, and local-path remotes.",
 )
 
 prefix_rule(

@@ -156,6 +156,9 @@ therefore cannot silently use network access from the workspace sandbox. The
 exec-policy file allows narrowly scoped read-only commands, prompts known
 mutations, and forbids `gh auth token` and credential refresh operations.
 `gh auth status` prompts with any arguments: a prefix rule also matches `gh auth status --show-token`, which prints the credential.
+`git fetch` prompts too: a prefix rule cannot limit it to `git fetch <remote>`,
+so an allow would also run `git fetch --upload-pack=<command>`, which runs that command outside the sandbox,
+and fetches from local-path or `ext::` remotes.
 Commands not matched by an allow rule still follow the native on-request
 approval path.
 
@@ -276,9 +279,13 @@ codex execpolicy check --pretty \
 codex execpolicy check --pretty \
   --rules .codex/rules/magpie.rules \
   -- gh auth status
+
+codex execpolicy check --pretty \
+  --rules .codex/rules/magpie.rules \
+  -- git fetch origin --upload-pack=true
 ~~~
 
-The expected strictest decisions are `allow`, `prompt`, `forbidden`, and `prompt`,
+The expected strictest decisions are `allow`, `prompt`, `forbidden`, `prompt`, and `prompt`,
 respectively.
 
 Also verify:

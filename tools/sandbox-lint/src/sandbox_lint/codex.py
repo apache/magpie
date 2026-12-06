@@ -244,6 +244,11 @@ def check_codex_invariants(
         errors.append("rules/magpie.rules: GitHub issue mutations must prompt")
     if not any(rule.has("git", "push") for rule in prompt_rules):
         errors.append("rules/magpie.rules: git push must prompt")
+    if _runs_unprompted(rules, "git", "fetch"):
+        errors.append(
+            "rules/magpie.rules: git fetch must not be allowed; a prefix rule also matches "
+            "--upload-pack, which runs a command, and local-path remotes"
+        )
     if not any(rule.has("gh", "auth", "token") for rule in forbidden_rules):
         errors.append("rules/magpie.rules: gh auth token must be forbidden")
     if not any(rule.has("gh", "auth", "refresh") for rule in forbidden_rules):
