@@ -12,7 +12,7 @@ hooks:
         - type: command
           command: >-
             command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d "$HOME"/.claude/plugins/cache/*/magpie-setup/*/bin/magpie-python 2>/dev/null | sort -V | tail -n 1); printf '%s\n' "magpie-gatherer: blocked, Magpie's launcher (magpie-python) is not installed. Run these in your own terminal, then retry:" "    uv python install 3.14" "    install -m 0755 \"${l:-<the magpie-setup plugin>/bin/magpie-python}\" ~/.local/bin/magpie-python" >&2; exit 2; };
-            magpie-python -I -c 'import json,re,sys; c=json.load(sys.stdin).get("tool_input",{}).get("command",""); ok=re.fullmatch(r"uvx --from ~/\.claude/magpie/vetted-ops vetted-op-read( [A-Za-z0-9_.:=/@,+-]+)+", c) and not re.search(r"(^| )--(config|save)(=| |$)", c); ok or print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"magpie-gatherer runs only `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <caller> <operation> [param ...]`, without --config or --save"}}))'
+            magpie-python -I -c 'import json,re,shlex,sys; c=json.load(sys.stdin).get("tool_input",{}).get("command",""); w=r"[A-Za-z0-9_.:=/@,+-]+"; q=r"[A-Za-z0-9 _.:=/@,+#%()-]+"; ok=re.fullmatch(r"uvx --from ~/\.claude/magpie/vetted-ops vetted-op-read( (" + w + r"|\x22" + q + r"\x22|\x27" + q + r"\x27))+", c) and not any(a == "--config" or a.startswith("--config=") for a in shlex.split(c)); ok or print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"magpie-gatherer runs only `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <caller> [--save <name>] <operation> [param ...]`, each parameter a plain word or one quoted phrase of letters, digits, spaces and _.:=/@,+#%()-, without --config"}}))'
             || { echo "magpie-gatherer: the Bash guard could not run, so the command is blocked" >&2; exit 2; }
 ---
 
@@ -40,9 +40,13 @@ where `gh` cannot read its config and every read fails.
 `vetted-op-read` cannot write to a forge or tracker: it refuses every write
 operation in the catalogue before it even reads the policy. This agent's own
 hook also refuses any other Bash command, any chaining or redirection, and the
-`--config` and `--save` options, so you cannot point the dispatcher at another
-policy or write a file with it. That is a property of the command and the hook,
-not of your good behaviour.
+`--config` option, so you cannot point the dispatcher at another policy. A
+parameter is a plain word or one quoted phrase (`repo-pr-search "token leak"`)
+of letters, digits, spaces and `_.:=/@,+#%()-`; anything else is refused.
+`--save <name>` is allowed when your dispatch asks for it: it writes the read's
+output only into the policy workspace's `saved/` directory, which must already
+exist and be marked for it, never anywhere else. That is a property of the
+command and the hook, not of your good behaviour.
 
 Your dispatch names the caller. Use that name verbatim; do not substitute a
 different one to reach an operation you were refused. A refusal is the policy

@@ -211,7 +211,7 @@ If it is unavailable, code-review disables prefetch and assesses the saved reads
 [`tools/agent-isolation/agents/magpie-gatherer.md`](../../../../tools/agent-isolation/agents/magpie-gatherer.md):
 `Read`, `Grep`, `Glob` and `vetted-op-read` as its only Bash.
 It has no `Edit`, `Write`, MCP tool or general Bash, and it runs on the session's model.
-The `tools:` line is not trusted alone: a `PreToolUse` hook in the agent's own frontmatter denies every Bash command but `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read …`, with no chaining, redirection, `--config` or `--save`.
+The `tools:` line is not trusted alone: a `PreToolUse` hook in the agent's own frontmatter denies every Bash command but `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read …`, with no chaining, redirection or `--config`; `--save` writes only into the workspace's marked `saved/` directory.
 
 Claude Code only; install the remote-read gatherer only after Step V.1 passes, or its dispatcher reads are silently denied.
 The offline gatherer does not need a dispatcher grant.
