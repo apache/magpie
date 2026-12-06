@@ -56,8 +56,10 @@ acceptance:
     (`canonical.py`): a JSON object repeating a key, or spelling one
     key two ways, is refused; a key the gateway reads must be spelled
     canonically; the fully-modelled levels refuse unknown keys; a query
-    parameter spelled two ways, or a single-value one the gateway reads
-    given twice or in another spelling, is refused; and the relay
+    parameter spelled two ways with different values, or a single-value
+    one the gateway reads given twice or in another spelling, is refused
+    (two spellings with the same values read alike on both daemons, and
+    remote podman's attach sends `detachKeys` and `detachkeys` so); and the relay
     forwards the parsed body re-serialised, never the client's bytes.
   - Containers created through the gateway receive `HTTP_PROXY` /
     `HTTPS_PROXY` / `NO_PROXY` pointing at the egress gateway when it
