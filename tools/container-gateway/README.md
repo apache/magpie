@@ -193,7 +193,18 @@ The gateway, not the client, decides how the builder runs, from values fixed in 
 - the image is `moby/buildkit` rootless, pinned by digest, running as a non-root user in a user namespace, never `--privileged` and with no added capability;
 - `buildkitd` reads a configuration that the container's fixed entrypoint writes inside the container: it grants no insecure entitlement (`network.host`, `security.insecure`), and it accepts only the official Dockerfile frontend in a `# syntax=` line;
 - there is no host bind mount and no published port, and build state lives in a named volume, `buildx_buildkit_magpie-<id>_state`, carrying the project label;
+- the container is capped at 4 GiB of memory with no swap on top (`Memory` = `MemorySwap` = 4 GiB) and 4096 processes, with no CPU limit;
 - the container carries the seccomp, AppArmor and system-path profiles BuildKit documents for rootless `buildkitd`, which clients stay refused on every container they create.
+
+**The builder's relaxed profiles, and what they cost.**
+The builder runs with `seccomp=unconfined`, `apparmor=unconfined` and `systempaths=unconfined`, the set BuildKit's [`docs/rootless.md`](https://github.com/moby/buildkit/blob/master/docs/rootless.md) gives for rootless `buildkitd` without `--privileged`.
+`seccomp=unconfined` lets rootlesskit and runc call `unshare` and `mount`; `apparmor=unconfined` lets them mount filesystems, and matters only on hosts that use AppArmor; `systempaths=unconfined` lets each `RUN` step have its own `/proc`.
+What the builder keeps: it is never privileged, it has no added capability, no host bind, device or port, `buildkitd` runs as uid 1000 inside a user namespace, and no entitlement is granted.
+Each `RUN` step still gets BuildKit's default seccomp profile: `buildkitd`'s executor (`executor/oci/spec_linux.go`) applies it unless the `security.insecure` entitlement is granted, and the configuration grants none.
+The cost: if `buildkitd` itself is compromised, it can make those syscalls against the backend VM's or host's kernel, which the gateway's other containers cannot.
+That is why the builder is off by default and only the operator can turn it on.
+For comparison, buildx's own `docker-container` driver runs its builder `--privileged`.
+The rejected alternative is `--oci-worker-no-process-sandbox`: it lets `RUN` steps kill or ptrace `buildkitd`, and it still needs seccomp and AppArmor relaxed.
 
 The builder starts on demand, the first time a client inspects or execs into it by name, which is the first thing buildx does.
 It is recreated rather than reused each time it starts, so its configuration is always the gateway's, and it is removed when the gateway exits.
@@ -253,6 +264,7 @@ uv run --project tools/container-gateway --group dev pytest
 ```
 
 Unit tests are table-driven over the policy families and need no backend.
+`tests/test_builder_integration.py` (also `-m integration`) drives the `--buildkit` builder end to end with the docker CLI and buildx against a real backend, and skips when none is reachable.
 Integration tests (`-m integration`) exercise whichever real backend is installed and auto-skip when none is.
 
 ## Caveat — containers only, not a container security boundary

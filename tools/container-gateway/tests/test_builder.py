@@ -72,7 +72,10 @@ def test_create_body_is_fixed_and_grants_no_host_access() -> None:
     body = create_body(SLUG, None)
     host = body["HostConfig"]
     assert body["Image"] == BUILDKIT_IMAGE
-    assert set(host) == {"SecurityOpt", "Mounts", "RestartPolicy"}
+    assert set(host) == {"SecurityOpt", "Mounts", "RestartPolicy", "Memory", "MemorySwap", "PidsLimit"}
+    assert host["Memory"] == host["MemorySwap"] == 4 * 1024**3
+    assert host["PidsLimit"] == 4096
+    assert "NanoCpus" not in host
     assert host["SecurityOpt"] == ["seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"]
     assert host["Mounts"] == [
         {"Type": "volume", "Source": volume_name(SLUG), "Target": "/home/user/.local/share/buildkit"}

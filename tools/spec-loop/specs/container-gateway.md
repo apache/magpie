@@ -527,11 +527,31 @@ inside the container with `insecure-entitlements = []` and only the
 official Dockerfile frontend allowed as a `# syntax=` image; the
 seccomp, AppArmor and system-path profiles BuildKit documents for
 rootless `buildkitd`, and nothing else (no privilege, capability, bind,
-device or port); state in the volume `buildx_buildkit_<node>_state`,
+device or port); fixed limits of 4 GiB memory (`MemorySwap` equal,
+so no swap on top) and 4096 processes, no CPU limit; state in the
+volume `buildx_buildkit_<node>_state`,
 labelled with the project and the gateway-only
 `org.apache.magpie.managed=buildkitd`. The node name is `magpie-` plus
 the first 12 hex digits of the SHA-256 of the project slug, so each
 worktree has its own builder.
+
+The relaxed profiles are the set BuildKit's `docs/rootless.md` gives
+for rootless `buildkitd` without `--privileged`: `seccomp=unconfined`
+for the `unshare` and `mount` syscalls rootlesskit and runc make,
+`apparmor=unconfined` for the filesystem mounts (AppArmor hosts only),
+and `systempaths=unconfined` so each `RUN` step gets its own `/proc`.
+The builder is still never privileged, has no added capability, host
+bind, device or port, runs `buildkitd` as uid 1000 in a user
+namespace, and is granted no entitlement; each `RUN` step still gets
+BuildKit's default seccomp profile, which `executor/oci/spec_linux.go`
+applies unless `security.insecure` is granted. The cost is that a
+compromised `buildkitd` can make those syscalls against the backend
+VM's or host's kernel, which the gateway's other containers cannot;
+this is why the builder is off by default and operator-only. buildx's
+own `docker-container` driver runs its builder `--privileged`.
+`--oci-worker-no-process-sandbox` was rejected: it lets `RUN` steps
+kill or ptrace `buildkitd` and still needs seccomp and AppArmor
+relaxed.
 
 The builder starts on the first client inspect, `exists` or exec that
 names it, and is recreated, never reused, whenever it is not the

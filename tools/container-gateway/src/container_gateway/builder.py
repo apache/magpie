@@ -35,10 +35,11 @@ builder may do is decided here, not by the client:
   so the configuration is always the one written here.
 
 Rootless ``buildkitd`` needs the relaxed seccomp, AppArmor and system-path
-profiles BuildKit documents for running it unprivileged. Clients stay
-refused those options on every container they create; only the container
-this module launches carries them, and clients cannot act on it beyond
-``inspect``, ``logs`` and the one exec (``builder_action_deny``).
+profiles BuildKit documents for running it unprivileged (see
+``_BUILDER_SECURITY_OPT`` for what that costs). Clients stay refused those
+options on every container they create; only the container this module
+launches carries them, and clients cannot act on it beyond ``inspect``,
+``logs`` and the one exec (``builder_action_deny``).
 
 Identity: the gateway trusts only the container ID it created itself in
 this process. Labels are not proof -- a client image can carry any label,
@@ -117,11 +118,32 @@ ENTRYPOINT_SCRIPT = (
     f"exec rootlesskit buildkitd --config={_CONFIG_PATH}"
 )
 
-# The profiles BuildKit documents for rootless buildkitd without
-# --privileged (docs/rootless.md): user namespaces and mounts need the
-# relaxed seccomp / AppArmor profiles, and the process sandbox needs the
-# unmasked /proc paths. Safe here because buildkitd runs as a non-root user.
+# The set BuildKit's docs/rootless.md gives for rootless buildkitd without
+# --privileged:
+#   seccomp=unconfined     -- rootlesskit and runc need unshare(2) and mount(2);
+#   apparmor=unconfined    -- the default profile forbids those filesystem
+#                             mounts (it matters only on AppArmor hosts);
+#   systempaths=unconfined -- each RUN step gets its own /proc, which the
+#                             masked /proc paths would prevent.
+# What the builder keeps: never --privileged, no added capability, no host
+# bind, device or port, buildkitd as uid 1000 inside a user namespace, and
+# no entitlement granted (BUILDKITD_TOML). Each RUN step still runs under
+# BuildKit's default seccomp profile: buildkitd's executor
+# (executor/oci/spec_linux.go) applies it unless the security.insecure
+# entitlement is granted, and none is.
+# The cost: if buildkitd itself is compromised, it can make those syscalls
+# against the backend VM's or host's kernel, which the gateway's other
+# containers cannot. That is why the builder is off by default and only the
+# operator turns it on. (buildx's own docker-container driver runs its
+# builder --privileged.) Rejected: --oci-worker-no-process-sandbox, which
+# lets RUN steps kill or ptrace buildkitd and still needs seccomp and
+# AppArmor relaxed.
 _BUILDER_SECURITY_OPT = ("seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined")
+
+#: Fixed resource limits for the builder container (no CPU limit).
+BUILDER_MEMORY_BYTES = 4 * 1024**3
+BUILDER_MEMORY_SWAP_BYTES = BUILDER_MEMORY_BYTES  # equal to Memory: no swap on top
+BUILDER_PIDS_LIMIT = 4096
 
 # Exec fields a client's dial-stdio exec may carry, each only at its zero
 # value (the docker CLI sends every field of its ExecOptions struct).
@@ -257,6 +279,9 @@ def create_body(slug: str, proxy_env: Mapping[str, str] | None) -> dict[str, Any
             "SecurityOpt": list(_BUILDER_SECURITY_OPT),
             "Mounts": [{"Type": "volume", "Source": volume_name(slug), "Target": STATE_DIR}],
             "RestartPolicy": {"Name": "no"},
+            "Memory": BUILDER_MEMORY_BYTES,
+            "MemorySwap": BUILDER_MEMORY_SWAP_BYTES,
+            "PidsLimit": BUILDER_PIDS_LIMIT,
         },
     }
 
