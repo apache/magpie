@@ -204,3 +204,24 @@ def test_a_pod_service_container_is_label_checked(tmp_path: Path, service: str, 
     else:
         assert status == 403
         assert not forwarded(backend, "/pods/create")
+
+
+def test_an_eof_delimited_list_response_is_filtered(tmp_path: Path) -> None:
+    backend, relay = stack(tmp_path)
+    backend.list_body = json.dumps([{"Id": "aaa111", "Labels": {LABEL_KEY: "-p"}}, {"Id": "bbb222"}]).encode()
+    backend.list_unframed = True
+    status, _, body = run(call(relay, get("/v1.45/containers/json")))
+    assert status == 200 and [c["Id"] for c in json.loads(body)] == ["aaa111"]
+
+
+def test_an_eof_delimited_list_response_over_the_limit_is_502(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from container_gateway import relay as relay_module
+
+    monkeypatch.setattr(relay_module, "_LIST_LIMIT", 16)
+    backend, relay = stack(tmp_path)
+    backend.list_body = b"[" + b" " * 64 + b"]"
+    backend.list_unframed = True
+    status, _, _ = run(call(relay, get("/v1.45/containers/json")))
+    assert status == 502

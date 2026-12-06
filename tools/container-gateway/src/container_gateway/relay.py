@@ -769,7 +769,9 @@ class Relay:
         try:
             framed = resp.content_length is not None or resp.chunked
             raw = (
-                await read_body(backend_reader, resp, _LIST_LIMIT) if framed else await backend_reader.read()
+                await read_body(backend_reader, resp, _LIST_LIMIT)
+                if framed
+                else await _read_to_eof(backend_reader)
             )
             payload = loads(raw) if raw.strip() else None
             filtered = await self._filter_listing(route, payload)
@@ -799,26 +801,21 @@ class Relay:
             return mine(payload)
         if not isinstance(payload, dict):
             raise ValueError("system df response is not an object")
-        if not route.libpod:
-            # Compat entries carry their labels. Images and build cache are
-            # shared across projects, as image lists are.
-            return {
-                **payload,
-                "Containers": mine(payload.get("Containers")),
-                "Volumes": mine(payload.get("Volumes")),
-            }
-        # libpod's df entries carry no labels: keep those this project owns,
-        # by the IDs / names a label-filtered list returns.
-        ids = await self._owned_names("containers", "Id")
-        names = await self._owned_names("volumes", "Name")
+        # df entries need not carry labels (libpod's never do, nor do
+        # podman's compat ones): keep those this project owns, by the IDs /
+        # names a label-filtered list returns. Images and build cache are
+        # shared across projects, as image lists are.
+        ids = await self._owned_names(Family.CONTAINERS, "Id", route.libpod)
+        names = await self._owned_names(Family.VOLUMES, "Name", route.libpod)
+        id_key, name_key = ("ContainerID", "VolumeName") if route.libpod else ("Id", "Name")
         containers = payload.get("Containers") or []
         volumes = payload.get("Volumes") or []
         if not isinstance(containers, list) or not isinstance(volumes, list):
             raise ValueError("system df entries are not lists")
         return {
             **payload,
-            "Containers": [c for c in containers if isinstance(c, dict) and c.get("ContainerID") in ids],
-            "Volumes": [v for v in volumes if isinstance(v, dict) and v.get("VolumeName") in names],
+            "Containers": [c for c in containers if isinstance(c, dict) and c.get(id_key) in ids],
+            "Volumes": [v for v in volumes if isinstance(v, dict) and v.get(name_key) in names],
         }
 
     def _owned_entries(self, entries: Any) -> list[Any]:
@@ -828,13 +825,32 @@ class Relay:
             raise ValueError("list response is not a list")
         return [e for e in entries if has_label(_labels_of(e), self.ctx.slug)]
 
-    async def _owned_names(self, family: str, key: str) -> set[str]:
-        """The ``key`` of every libpod ``family`` resource carrying this project's label."""
+    async def _owned_names(self, family: Family, key: str, libpod: bool) -> set[str]:
+        """The ``key`` of every ``family`` resource carrying this project's label."""
         filters = quote(json.dumps({"label": [label_filter_value(self.ctx.slug)]}), safe="")
-        status, listing = await self._request_json("GET", f"/libpod/{family}/json?all=true&filters={filters}")
+        if libpod:
+            target = f"/libpod/{family.value}/json?all=true&filters={filters}"
+        elif family is Family.CONTAINERS:
+            target = f"/containers/json?all=1&filters={filters}"
+        else:
+            target = f"/{family.value}?filters={filters}"
+        status, listing = await self._request_json("GET", target)
         if not _ok(status):
-            raise ValueError(f"listing this project's {family} failed")
+            raise ValueError(f"listing this project's {family.value} failed")
+        if isinstance(listing, dict):  # compat volumes: {"Volumes": [...]}
+            listing = listing.get("Volumes")
         return {str(e.get(key)) for e in self._owned_entries(listing) if isinstance(e, dict)}
+
+
+async def _read_to_eof(reader: asyncio.StreamReader) -> bytes:
+    """An EOF-delimited body, refused past ``_LIST_LIMIT`` like a framed one."""
+    data = b""
+    while len(data) <= _LIST_LIMIT:
+        more = await reader.read(_LIST_LIMIT + 1 - len(data))
+        if not more:
+            return data
+        data += more
+    raise HttpError("body too large")
 
 
 _PRUNE_REFUSED = (

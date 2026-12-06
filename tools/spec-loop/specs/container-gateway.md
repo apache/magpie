@@ -405,8 +405,9 @@ tree) and:
 - filters the response of every container, pod, volume and network
   list, and the `Containers` / `Volumes` of `system df`, to entries
   carrying the label, because the daemons ignore the label filter on
-  `system df` (libpod's df entries carry no labels, so they are matched
-  against a label-filtered container and volume list); a list response
+  `system df` (df entries need not carry labels, and libpod's never do,
+  so they are matched against a label-filtered container and volume
+  list); a list response
   that cannot be parsed is a `502`, never the unfiltered body;
 - for every by-name or by-id call, inspects the resource first through
   the backend, checks the label, and re-issues the call by ID, so a name

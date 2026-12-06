@@ -48,6 +48,7 @@ class FakeBackend:
     networks: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
     pods: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
     list_body: bytes | None = None  # answer every list call with these raw bytes instead
+    list_unframed: bool = False  # send list_body delimited by EOF, not Content-Length
     execs: dict[str, str] = field(default_factory=dict)  # exec id -> container id
     seen: list[tuple[str, str, Any]] = field(default_factory=list)  # method, raw target, JSON body
     heads: list[Head] = field(default_factory=list)  # every request head as received
@@ -155,6 +156,11 @@ class FakeBackend:
             container = self._lookup(parts[1])
             writer.write(_json(200, container) if container else error_response(404, "no such container"))
         elif self.list_body is not None and parts in (["containers", "json"], ["system", "df"]):
+            if self.list_unframed:
+                writer.write(b"HTTP/1.1 200 OK\r\n\r\n" + self.list_body)
+                await writer.drain()
+                writer.close()
+                return
             writer.write(
                 b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(self.list_body) + self.list_body
             )
@@ -198,10 +204,9 @@ class FakeBackend:
                     {
                         "LayersSize": 1,
                         "Images": [{"Id": "img1", "Labels": {}}],
-                        "Containers": [
-                            {"Id": i, "Labels": c["Config"]["Labels"]} for i, c in self.containers.items()
-                        ],
-                        "Volumes": list(self.volumes.values()),
+                        # podman's compat df entries carry no labels.
+                        "Containers": [{"Id": i} for i in self.containers],
+                        "Volumes": [{"Name": n, "Size": 0} for n in self.volumes],
                         "BuildCache": [],
                     },
                 )
