@@ -38,3 +38,14 @@ uv run --project tools/skill-evals skill-eval \
 - `case-6-pre-push-text-guard` proposes a deterministic scrub while retaining the skill's explicit grep before push.
 - `case-7-signing-wait-toast` proposes a toast for the hardware-key touch reminder while retaining the portable signing wait.
 - The suite gives the model only Step 2 (no `also_include`), so the mod rules come from the skill text. Against a `SKILL.md` without the Mods bucket the cases still mostly pass, because the output spec names the allowed values: in three runs `case-1-zero-token-command` returned `pane` once and every other case passed. Read the suite as a guard on the expected answers rather than proof that the new wording caused them.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-06 | `c3476389` (fixup/pr-2689) | `opus[1m]` | 1 | pass |  |
