@@ -2657,12 +2657,17 @@ def test_the_overlay_debug_log_names_only_the_listed_variables(
     assert "MAGPIE_GPG_TOUCH_COMMAND=git commit -m x" in lines[0]
 
 
-def test_a_debug_marker_file_does_not_turn_on_logging(tmp_path: Path) -> None:
+def test_a_debug_marker_file_does_not_turn_on_logging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Only MAGPIE_GPG_TOUCH_DEBUG switches the log on."""
+    # The arm helper passes os.environ on, so a runner with the variable
+    # set would turn the log on by the variable, not the marker.
+    monkeypatch.delenv("MAGPIE_GPG_TOUCH_DEBUG", raising=False)
     runtime = tmp_path / "runtime" / "magpie-gpg-touch"
     runtime.mkdir(parents=True)
     (runtime / "debug").touch()
-    env = {k: v for k, v in os.environ.items() if k != "MAGPIE_GPG_TOUCH_DEBUG"}
+    env = dict(os.environ)
     try:
         _arm_session(tmp_path / "runtime", "marker")
     finally:
