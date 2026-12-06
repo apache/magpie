@@ -128,10 +128,23 @@ def _execute(
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
-def _empty_dir(stack: contextlib.ExitStack, name: str, repo_dir: Path) -> Path | None:
-    """A new empty directory outside repo_dir, removed when the stack closes;
-    None when neither the temporary directory nor FALLBACK_TMP is outside it."""
+def _enclosing_tree(repo_dir: Path) -> Path:
+    """The work tree that holds repo_dir: the nearest directory, repo_dir
+    itself or above it, with a `.git` entry; repo_dir when there is none.
+    A directory under that tree but outside repo_dir still sees the tree's
+    `AGENTS.md` / `CLAUDE.md` in its parent chain."""
     tree = repo_dir.resolve()
+    for candidate in (tree, *tree.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return tree
+
+
+def _empty_dir(stack: contextlib.ExitStack, name: str, repo_dir: Path) -> Path | None:
+    """A new empty directory outside repo_dir and the work tree enclosing it,
+    removed when the stack closes; None when neither the temporary directory
+    nor FALLBACK_TMP is outside them."""
+    tree = _enclosing_tree(repo_dir)
     for parent in (None, FALLBACK_TMP):
         try:
             made = tempfile.TemporaryDirectory(prefix=f"adversarial-review-{name}-", dir=parent)

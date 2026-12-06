@@ -394,6 +394,32 @@ def test_empty_directory_falls_back_when_the_temporary_directory_is_inside_the_t
     assert list(inner_tmp.iterdir()) == []
 
 
+def test_empty_directory_falls_back_when_the_temporary_directory_is_inside_the_enclosing_checkout(
+    stub_bin, tmp_path, monkeypatch
+):
+    """--repo-dir a subdirectory of a checkout: a temporary directory elsewhere in
+    that checkout is outside --repo-dir but under the checkout's AGENTS.md."""
+    bin_dir, make = stub_bin
+    _cwd_stub(make, "pi")
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "AGENTS.md").write_text("x\n", encoding="utf-8")
+    repo = checkout / "sub"
+    repo.mkdir()
+    inner_tmp = checkout / "tmp"
+    inner_tmp.mkdir()
+    fallback = tmp_path / "fallback"
+    fallback.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(inner_tmp))
+    monkeypatch.setattr(runner, "FALLBACK_TMP", fallback)
+    context = dataclasses.replace(ctx(tmp_path, "pi"), repo_dir=repo)
+    r = run_one("pi", context, 30, {"PATH": str(bin_dir)})
+    assert r.status == "ok", r.reason
+    cwd, _listing = json.loads(r.findings[0].claim)
+    assert Path(cwd).resolve().parent == fallback.resolve()
+    assert list(inner_tmp.iterdir()) == []
+
+
 def test_reviewer_is_skipped_when_no_empty_directory_lies_outside_the_tree(stub_bin, tmp_path, monkeypatch):
     bin_dir, make = stub_bin
     _cwd_stub(make, "pi")

@@ -83,7 +83,7 @@ Reviewers can read files with their read-only tools, and that is the residual ri
 - `claude` runs from a new empty directory, created for the run and removed after it, with `--setting-sources user`,
   so it loads no project or local settings, `CLAUDE.md` or `.claude/` directory from the reviewed tree; it reads the tree through `--add-dir`.
   It runs without `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` in its environment, so `CLAUDE.md` and `.claude/rules` in the added directory do not load either.
-  The empty directory, for `claude`, `codex` and `pi` alike, is made under the temporary directory, or under `/tmp` when that lies inside `--repo-dir`; when both do, the reviewer is `skipped`.
+  The empty directory, for `claude`, `codex` and `pi` alike, is made under the temporary directory, or under `/tmp` when that lies inside `--repo-dir` or the checkout enclosing it (the nearest directory with a `.git` entry); when both do, the reviewer is `skipped`.
   `claude` confines file reads to those two directories, and `copilot` to its working directory (plus the brief's temporary directory).
   `antigravity` does too while `allowNonWorkspaceAccess` stays at its default `false` in `~/.gemini/antigravity-cli/settings.json`.
   `codex -s read-only` restricts writes and network, not reads: an instruction injected into the diff could have it read a file elsewhere on the machine, such as a sibling tracker checkout, and put it into its reply to the model.
