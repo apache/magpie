@@ -95,6 +95,7 @@ def _config(ns: argparse.Namespace, *, serving: bool = False) -> daemon.Config:
         log_level=getattr(ns, "log_level", "INFO"),
         pid_file=pid_file,
         backend_timeout=getattr(ns, "backend_timeout", 60.0),
+        buildkit=bool(getattr(ns, "buildkit", False)),
     )
 
 
@@ -348,6 +349,11 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         default=60.0,
         help="seconds before a stalled backend call becomes a 502",
+    )
+    s.add_argument(
+        "--buildkit",
+        action="store_true",
+        help="run a gateway-owned rootless BuildKit builder for buildx's docker-container driver",
     )
     s.add_argument("--log-level", default="INFO")
     s.add_argument("--daemon", action="store_true", help="detach and log to <run-dir>/container-gateway.log")

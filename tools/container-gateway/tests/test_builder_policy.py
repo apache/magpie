@@ -1,0 +1,317 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""The managed builder through the relay: the narrow rule set, on-demand start, and the load path.
+
+Names and labels are spelled out here rather than imported from
+``builder.py``, so the refusals below run (and fail) against a gateway
+that has no builder module at all.
+"""
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from container_gateway.decisions import Allow, Request, decide
+from container_gateway.labels import LABEL_KEY
+from container_gateway.policy import Deny, PolicyContext
+from container_gateway.relay import Relay
+
+from .fakebackend import FakeBackend, socket_pair
+
+MANAGED = "org.apache.magpie.managed"
+# Any project's builder name: `buildx_buildkit_magpie-<12 hex>`.
+OURS = "buildx_buildkit_magpie-aaaaaaaaaaaa"
+THEIRS = "buildx_buildkit_magpie-bbbbbbbbbbbb"
+DIAL = {
+    "User": "",
+    "Privileged": False,
+    "Tty": False,
+    "AttachStdin": True,
+    "AttachStderr": True,
+    "AttachStdout": True,
+    "DetachKeys": "",
+    "Env": None,
+    "WorkingDir": "",
+    "Cmd": ["buildctl", "dial-stdio"],
+}
+
+
+def run(coro: Any) -> Any:
+    return asyncio.run(coro)
+
+
+@pytest.fixture
+def ctx(tmp_path: Path) -> PolicyContext:
+    return PolicyContext("-p", tmp_path, (tmp_path,), None, "off")
+
+
+def req(method: str, path: str, query: dict[str, list[str]] | None = None, body: Any = None) -> Request:
+    return Request(method, path, query or {}, {}, body)
+
+
+# ------------------------------------------------------------- decide()
+@pytest.mark.parametrize(
+    ("path", "query", "body"),
+    [
+        ("/v1.45/containers/create", {"name": [OURS]}, {"Image": "alpine"}),
+        ("/v1.45/containers/create", {"name": [THEIRS]}, {"Image": "alpine"}),
+        ("/v1.45/containers/create", {"NAME": [OURS]}, {"Image": "alpine"}),
+        ("/v1.45/containers/create", {"name": ["/" + OURS.upper()]}, {"Image": "alpine"}),
+        ("/v4.0.0/libpod/containers/create", {}, {"image": "alpine", "name": OURS}),
+        ("/v1.45/volumes/create", {}, {"Name": OURS + "_state"}),
+        ("/v4.0.0/libpod/volumes/create", {}, {"name": THEIRS + "_state"}),
+    ],
+)
+def test_a_builder_name_is_refused_to_clients(
+    ctx: PolicyContext, path: str, query: dict[str, list[str]], body: Any
+) -> None:
+    verdict = decide(req("POST", path, query, body), ctx)
+    assert isinstance(verdict, Deny) and "reserved" in verdict.reason
+
+
+def test_renaming_a_container_to_a_builder_name_is_refused(ctx: PolicyContext) -> None:
+    verdict = decide(req("POST", "/v1.45/containers/mine/rename", {"name": [OURS]}), ctx)
+    assert isinstance(verdict, Deny) and "reserved" in verdict.reason
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        {"Binds": [f"{OURS}_state:/x"]},
+        {"Mounts": [{"Type": "volume", "Source": f"{THEIRS}_state", "Target": "/x"}]},
+    ],
+)
+def test_mounting_a_builder_state_volume_is_refused(ctx: PolicyContext, host: dict[str, Any]) -> None:
+    verdict = decide(
+        req("POST", "/v1.45/containers/create", {}, {"Image": "alpine", "HostConfig": host}), ctx
+    )
+    assert isinstance(verdict, Deny) and "reserved" in verdict.reason
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/v1.45/containers/create", {"Image": "alpine", "Labels": {MANAGED: "buildkitd"}}),
+        ("/v1.45/containers/create", {"Image": "alpine", "Labels": {"Org.Apache.Magpie.Managed": "x"}}),
+        ("/v4.0.0/libpod/containers/create", {"image": "alpine", "labels": {MANAGED: "buildkitd"}}),
+        ("/v4.0.0/libpod/pods/create", {"name": "p", "labels": {MANAGED: "buildkitd"}}),
+        ("/v1.45/volumes/create", {"Name": "v", "Labels": {MANAGED: "buildkitd"}}),
+        ("/v1.45/networks/create", {"Name": "n", "Labels": {"org.apache.magpie.other": "1"}}),
+    ],
+)
+def test_a_reserved_label_is_refused_to_clients(ctx: PolicyContext, path: str, body: Any) -> None:
+    verdict = decide(req("POST", path, {}, body), ctx)
+    assert isinstance(verdict, Deny) and "reserved-label" in verdict.reason
+
+
+@pytest.mark.parametrize(
+    ("path", "labels"),
+    [
+        ("/v1.45/build", json.dumps({MANAGED: "buildkitd"})),
+        ("/v4.0.0/libpod/build", json.dumps([f"{MANAGED}=buildkitd"])),
+    ],
+)
+def test_a_reserved_build_label_is_refused(ctx: PolicyContext, path: str, labels: str) -> None:
+    verdict = decide(req("POST", path, {"labels": [labels]}), ctx)
+    assert isinstance(verdict, Deny) and "reserved-label" in verdict.reason
+
+
+def test_the_project_label_and_ordinary_names_still_pass(ctx: PolicyContext) -> None:
+    body = {"Image": "alpine", "Labels": {LABEL_KEY: "-p", "app": "x"}}
+    assert isinstance(decide(req("POST", "/v1.45/containers/create", {"name": ["app"]}, body), ctx), Allow)
+    named = {"name": ["buildx_buildkit_default"]}
+    assert isinstance(decide(req("POST", "/v1.45/containers/create", named, {"Image": "a"}), ctx), Allow)
+
+
+def test_load_returns_images_through_the_shared_image_path(ctx: PolicyContext) -> None:
+    """``buildx build --load`` arrives as ``POST /images/load``: allowed, and the image follows the image rules."""
+    loaded = decide(req("POST", "/v1.45/images/load", {"quiet": ["1"]}), ctx)
+    assert isinstance(loaded, Allow) and loaded.label_check is None
+    removed = decide(req("DELETE", "/v1.45/images/myapp:dev"), ctx)
+    tagged = decide(req("POST", "/v1.45/images/myapp:dev/tag", {"repo": ["x"], "tag": ["y"]}), ctx)
+    assert isinstance(removed, Allow) and removed.label_check == "myapp:dev"
+    assert isinstance(tagged, Allow) and tagged.label_check == "myapp:dev"
+
+
+# --------------------------------------------------------------- relay
+class StubBuilder:
+    """Stands in for ``BuilderManager``: records ``ensure`` and returns a scripted answer."""
+
+    def __init__(self, name: str, ident: str, why: str | None = None) -> None:
+        self.name = name
+        self.ident = ident
+        self.why = why
+        self.ensured = 0
+
+    def known_ids(self) -> frozenset[str]:
+        return frozenset({self.ident})
+
+    async def ensure(self) -> str | None:
+        self.ensured += 1
+        return self.why
+
+
+def stack(root: Path) -> tuple[FakeBackend, Relay]:
+    backend = FakeBackend()
+    labels = {LABEL_KEY: "-p", MANAGED: "buildkitd"}
+    backend.add_container("bk1", OURS, labels)
+    backend.add_container("bk2", THEIRS, {LABEL_KEY: "-q", MANAGED: "buildkitd"})
+    backend.add_container("app1", "app", {LABEL_KEY: "-p"})
+    # A project container whose image carried the reserved label: restricted, never trusted.
+    backend.add_container("spoof1", "spoof", {LABEL_KEY: "-p", MANAGED: "buildkitd"})
+    backend.execs["dial1"] = "bk1"
+    ctx = PolicyContext("-p", root, (root,), None, "off")
+    return backend, Relay(backend.connect, ctx, backend_label=str(root / "d.sock"))
+
+
+async def call(relay: Relay, raw: bytes) -> tuple[int, bytes]:
+    (reader, writer), server = await socket_pair()
+    served = asyncio.create_task(relay.handle(*server))
+    writer.write(raw)
+    await writer.drain()
+    writer.write_eof()
+    data = await asyncio.wait_for(reader.read(), 5)
+    await asyncio.wait_for(served, 5)
+    writer.close()
+    head, _, body = data.partition(b"\r\n\r\n")
+    return int(head.split(b" ")[1]), body
+
+
+def post(path: str, payload: Any = None) -> bytes:
+    body = json.dumps(payload).encode() if payload is not None else b""
+    return (
+        f"POST {path} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        f"Content-Length: {len(body)}\r\n\r\n"
+    ).encode() + body
+
+
+def forwarded(backend: FakeBackend, verb: str) -> list[str]:
+    return [t for m, t, _ in backend.seen if m == "POST" and t.endswith(verb)]
+
+
+def test_dial_stdio_exec_into_the_builder_is_forwarded(tmp_path: Path) -> None:
+    backend, relay = stack(tmp_path)
+    status, _ = run(call(relay, post(f"/v1.45/containers/{OURS}/exec", DIAL)))
+    assert status != 403
+    assert forwarded(backend, "/containers/bk1/exec")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"Cmd": ["sh"]},
+        {"Cmd": ["buildctl", "debug", "workers"]},
+        {"Cmd": ["buildctl", "dial-stdio", "--addr", "tcp://10.0.0.1:1"]},
+        {"User": "root"},
+        {"Privileged": True},
+        {"Env": ["BUILDKIT_HOST=tcp://x"]},
+        {"WorkingDir": "/"},
+        {"Tty": True},
+    ],
+)
+@pytest.mark.parametrize("target", [OURS, "bk1", "spoof"])
+def test_any_other_exec_into_a_builder_is_refused(
+    tmp_path: Path, change: dict[str, Any], target: str
+) -> None:
+    backend, relay = stack(tmp_path)
+    status, body = run(call(relay, post(f"/v1.45/containers/{target}/exec", {**DIAL, **change})))
+    assert status == 403 and b"container-gateway" in body
+    assert not [t for m, t, _ in backend.seen if t.endswith("/exec")]
+
+
+@pytest.mark.parametrize(
+    ("method", "verb"),
+    [
+        ("POST", "start"),
+        ("POST", "stop"),
+        ("POST", "kill"),
+        ("POST", "restart"),
+        ("POST", "attach"),
+        ("POST", "update"),
+        ("PUT", "archive"),
+        ("GET", "archive"),
+        ("GET", "export"),
+        ("POST", "pause"),
+    ],
+)
+def test_lifecycle_and_file_actions_on_the_builder_are_refused(
+    tmp_path: Path, method: str, verb: str
+) -> None:
+    backend, relay = stack(tmp_path)
+    raw = f"{method} /v1.45/containers/{OURS}/{verb} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}"
+    status, body = run(call(relay, raw.encode()))
+    assert status == 403 and b"managed-builder" in body
+    assert not [t for _, t, _ in backend.seen if t.endswith(f"/{verb}") or f"/{verb}?" in t]
+
+
+def test_removing_or_committing_the_builder_is_refused(tmp_path: Path) -> None:
+    backend, relay = stack(tmp_path)
+    removed, _ = run(
+        call(relay, f"DELETE /v1.45/containers/{OURS}?force=1 HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    )
+    committed, _ = run(call(relay, post(f"/v1.45/commit?container={OURS}&repo=x", {})))
+    renamed, _ = run(call(relay, post(f"/v1.45/containers/{OURS}/rename?name=other")))
+    assert removed == committed == renamed == 403
+    assert not [m for m, _, _ in backend.seen if m == "DELETE"]
+    assert not forwarded(backend, "/rename?name=other") and not [
+        t for _, t, _ in backend.seen if "commit" in t
+    ]
+
+
+def test_another_projects_builder_is_out_of_reach(tmp_path: Path) -> None:
+    backend, relay = stack(tmp_path)
+    inspect, _ = run(call(relay, f"GET /v1.45/containers/{THEIRS}/json HTTP/1.1\r\nHost: x\r\n\r\n".encode()))
+    dial, _ = run(call(relay, post(f"/v1.45/containers/{THEIRS}/exec", DIAL)))
+    assert inspect == 404 and dial == 403
+    assert not [t for _, t, _ in backend.seen if t.endswith("/exec")]
+
+
+def test_exec_into_an_ordinary_project_container_is_unchanged(tmp_path: Path) -> None:
+    backend, relay = stack(tmp_path)
+    status, _ = run(call(relay, post("/v1.45/containers/app/exec", {**DIAL, "Cmd": ["sh"], "User": "root"})))
+    assert status != 403
+    assert forwarded(backend, "/containers/app1/exec")
+
+
+def test_the_builder_inspect_and_dial_exec_start_pass(tmp_path: Path) -> None:
+    _backend, relay = stack(tmp_path)
+    inspect, _ = run(call(relay, f"GET /v1.45/containers/{OURS}/json HTTP/1.1\r\nHost: x\r\n\r\n".encode()))
+    started, _ = run(call(relay, post("/v1.45/exec/dial1/start", {"Detach": False, "Tty": False})))
+    assert inspect == 200 and started != 403
+
+
+def test_inspecting_the_builder_by_name_starts_it_on_demand(tmp_path: Path) -> None:
+    _backend, relay = stack(tmp_path)
+    stub = StubBuilder(OURS, "bk1")
+    relay.builder = stub  # ty: ignore[invalid-assignment]
+    status, _ = run(call(relay, f"GET /v1.45/containers/{OURS}/json HTTP/1.1\r\nHost: x\r\n\r\n".encode()))
+    assert status == 200 and stub.ensured == 1
+    run(call(relay, b"GET /v1.45/containers/app/json HTTP/1.1\r\nHost: x\r\n\r\n"))
+    run(call(relay, f"GET /v1.45/containers/{THEIRS}/json HTTP/1.1\r\nHost: x\r\n\r\n".encode()))
+    assert stub.ensured == 1
+
+
+def test_a_builder_that_cannot_start_is_a_403_with_the_reason(tmp_path: Path) -> None:
+    backend, relay = stack(tmp_path)
+    relay.builder = StubBuilder(OURS, "bk1", why="no image")  # ty: ignore[invalid-assignment]
+    status, body = run(call(relay, f"GET /v1.45/containers/{OURS}/json HTTP/1.1\r\nHost: x\r\n\r\n".encode()))
+    assert status == 403 and b"no image" in body
+    assert backend.seen == []

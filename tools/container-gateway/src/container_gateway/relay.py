@@ -50,6 +50,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from .builder import BuilderManager, builder_action_deny, looks_like_builder
 from .canonical import dumps, loads
 from .decisions import Allow, Request, decide
 from .http import Head, HttpError, error_response, parse_request_line, pipe, pump, read_body, read_head
@@ -120,8 +121,12 @@ class Relay:
         backend_label: str = "",
         json_limit: int = 8 * 1024 * 1024,
         backend_timeout: float | None = None,
+        builder: BuilderManager | None = None,
     ) -> None:
         self.connect = connect
+        # The gateway-owned BuildKit builder (``--buildkit``), or None when
+        # it is off; shared by every relay on the same backend.
+        self.builder = builder
         self.ctx = ctx
         self.backend_label = backend_label
         self.json_limit = json_limit
@@ -152,7 +157,7 @@ class Relay:
         return await asyncio.wait_for(read_head(backend_reader), self.backend_timeout)
 
     async def _request_json(
-        self, method: str, target: str, payload: Any | None = None
+        self, method: str, target: str, payload: Any | None = None, timeout: float | None = None
     ) -> tuple[int | None, Any]:
         """One short JSON call the relay makes on its own behalf (never the client's).
 
@@ -189,10 +194,11 @@ class Relay:
             raw = await read_body(reader, resp, self.json_limit) if framed else await reader.read()
             return status, (json.loads(raw) if raw else None)
 
+        limit = timeout if timeout is not None else self.backend_timeout
         try:
-            if self.backend_timeout is None:
+            if limit is None:
                 return await _round_trip()
-            return await asyncio.wait_for(_round_trip(), self.backend_timeout)
+            return await asyncio.wait_for(_round_trip(), limit)
         except (HttpError, OSError, ValueError, asyncio.IncompleteReadError) as exc:
             # TimeoutError is a subclass of OSError (since Python 3.11 it is
             # also what ``asyncio.wait_for`` raises), so it is caught here
@@ -202,6 +208,12 @@ class Relay:
         finally:
             writer.close()
 
+    async def backend_call(
+        self, method: str, target: str, payload: Any | None, timeout: float | None
+    ) -> tuple[int | None, Any]:
+        """The gateway's own JSON call to the backend, for the builder manager."""
+        return await self._request_json(method, target, payload, timeout)
+
     async def resource_id_if_labelled(self, route: Route, name: str) -> tuple[str | None, bool]:
         """The resource's ID when it carries this project's label, and whether the backend answered.
 
@@ -210,19 +222,67 @@ class Relay:
         when the backend gave neither a 2xx nor a 404, so that an outage is
         never reported to the client as "not found".
         """
+        ident, answered, _ = await self._resolve(route, name)
+        return ident, answered
+
+    async def _resolve(self, route: Route, name: str) -> tuple[str | None, bool, Any]:
+        """``resource_id_if_labelled``, plus the owning container's inspect payload.
+
+        For an exec instance the payload is the container it runs in, so the
+        managed-builder rule can tell an exec into the builder from any other.
+        """
         if route.family is Family.EXEC:
             status, info = await self._request_json("GET", _inspect_target(Family.EXEC, name, route.libpod))
             answered = _answered(status)
             cid = info.get("ContainerID") if isinstance(info, dict) and _ok(status) else None
             if not isinstance(cid, str) or not _IDENT_RE.fullmatch(cid):
-                return None, answered
+                return None, answered, None
             owner = await self._request_json("GET", _inspect_target(Family.CONTAINERS, cid, route.libpod))
-            return (name if self._owned(*owner) else None), _answered(owner[0])
+            if not self._owned(*owner):
+                return None, _answered(owner[0]), None
+            return name, True, owner[1]
         status, info = await self._request_json("GET", _inspect_target(route.family, name, route.libpod))
         if not self._owned(status, info):
-            return None, _answered(status)
+            return None, _answered(status), None
         ident = str(info.get("Id") or info.get("ID") or info.get("Name") or name)
-        return (ident if _IDENT_RE.fullmatch(ident) else name), True
+        return (ident if _IDENT_RE.fullmatch(ident) else name), True, info
+
+    async def _start_builder_for(self, allow: Allow) -> bytes | None:
+        """Start the managed builder when a client looks it up by name; a 403 when that fails.
+
+        buildx's ``docker-container`` driver inspects its builder container
+        by name before anything else, so that inspect is the on-demand
+        trigger. Only this project's own builder name starts anything.
+        """
+        route = allow.route
+        if (
+            self.builder is None
+            or route.family is not Family.CONTAINERS
+            or route.action not in ("inspect", "exists", "exec")
+            or allow.label_check != self.builder.name
+        ):
+            return None
+        why = await self.builder.ensure()
+        if why is None:
+            return None
+        log.warning("BuildKit builder %s unavailable: %s", self.builder.name, why)
+        return _denial(f"managed-builder: the BuildKit builder could not be started: {why}")
+
+    def _builder_denial(self, allow: Allow, info: Any) -> bytes | None:
+        """The narrow rule set for a container that is, or claims to be, a managed builder."""
+        route = allow.route
+        if route.family not in (Family.CONTAINERS, Family.EXEC):
+            return None
+        known = self.builder.known_ids() if self.builder is not None else frozenset()
+        if not looks_like_builder(info, known):
+            return None
+        if route.family is Family.EXEC:
+            # The exec instance itself was created under the rule below
+            # (or by the gateway); starting, inspecting, resizing and
+            # removing it acts on nothing else.
+            return None
+        denied = builder_action_deny(route.action, allow.request.body)
+        return None if denied is None else _denial(denied.reason)
 
     async def _resource_denial(self, allow: Allow) -> bytes | None:
         """403 payload for a named volume / network this project does not own.
@@ -373,13 +433,21 @@ class Relay:
                 # front of it. Nothing to inspect, so nothing to authorise.
                 log.info("deny %s %s: empty resource name", req.method, req.path)
                 return await _refuse(writer, _denial("label-check: empty resource name"))
-            ident, answered = await self.resource_id_if_labelled(allow.route, name)
+            started = await self._start_builder_for(allow)
+            if started is not None:
+                log.info("deny %s %s: managed builder unavailable", req.method, req.path)
+                return await _refuse(writer, started)
+            ident, answered, info = await self._resolve(allow.route, name)
             if ident is None:
                 log.info("deny %s %s: label-check on %s", req.method, req.path, name)
                 status = 404 if answered and allow.route.action == "inspect" else 403
                 return await _refuse(
                     writer, _denial(f"label-check: {name} does not belong to this project", status)
                 )
+            builder_denied = self._builder_denial(allow, info)
+            if builder_denied is not None:
+                log.info("deny %s %s: managed builder", req.method, req.path)
+                return await _refuse(writer, builder_denied)
             if allow.name_in_query is not None:
                 # The name came out of the query (compat
                 # `POST /commit?container=<id>`), so the resolved id goes

@@ -1,0 +1,401 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""The gateway-owned BuildKit builder: fixed creation, the exec rule, and its lifecycle."""
+
+import argparse
+import asyncio
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from container_gateway import builder
+from container_gateway.__main__ import _config
+from container_gateway.builder import (
+    BUILDKIT_IMAGE,
+    MANAGED_LABEL_KEY,
+    BuilderManager,
+    builder_action_deny,
+    builder_exec_deny,
+    container_name,
+    create_body,
+    is_reserved_name,
+    looks_like_builder,
+    node_name,
+    reserved_label_deny,
+    volume_name,
+)
+from container_gateway.labels import LABEL_KEY
+from container_gateway.policy import PolicyContext, check_create
+
+SLUG = "-Users-me-proj"
+
+# What `docker exec` / buildx's ContainerExecCreate sends: every field of
+# moby's ExecOptions, the unused ones at their zero value.
+DOCKER_DIAL = {
+    "User": "",
+    "Privileged": False,
+    "Tty": False,
+    "AttachStdin": True,
+    "AttachStderr": True,
+    "AttachStdout": True,
+    "DetachKeys": "",
+    "Env": None,
+    "WorkingDir": "",
+    "Cmd": ["buildctl", "dial-stdio"],
+}
+
+
+# ------------------------------------------------------------ fixed creation
+def test_image_is_pinned_by_digest() -> None:
+    assert re.fullmatch(r"docker\.io/moby/buildkit@sha256:[0-9a-f]{64}", BUILDKIT_IMAGE)
+
+
+def test_create_body_is_fixed_and_grants_no_host_access() -> None:
+    body = create_body(SLUG, None)
+    host = body["HostConfig"]
+    assert body["Image"] == BUILDKIT_IMAGE
+    assert set(host) == {"SecurityOpt", "Mounts", "RestartPolicy"}
+    assert host["SecurityOpt"] == ["seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"]
+    assert host["Mounts"] == [
+        {"Type": "volume", "Source": volume_name(SLUG), "Target": "/home/user/.local/share/buildkit"}
+    ]
+    for field in ("Privileged", "CapAdd", "Binds", "PortBindings", "Devices", "NetworkMode", "PidMode"):
+        assert field not in host and field not in body
+    assert body["Labels"] == {LABEL_KEY: SLUG, MANAGED_LABEL_KEY: "buildkitd"}
+    assert body["Env"] == []
+
+
+def test_create_body_carries_the_proxy_only() -> None:
+    body = create_body(SLUG, {"HTTPS_PROXY": "http://h:1", "HTTP_PROXY": "http://h:1"})
+    assert body["Env"] == ["HTTPS_PROXY=http://h:1", "HTTP_PROXY=http://h:1"]
+
+
+def test_buildkitd_config_grants_no_insecure_entitlement() -> None:
+    script = create_body(SLUG, None)["Cmd"][0]
+    assert "insecure-entitlements = []" in script
+    for entitlement in ("network.host", "security.insecure", "--allow-insecure-entitlement", "device"):
+        assert entitlement not in script
+    assert "allowedRepositories" in script
+    assert script.endswith("exec rootlesskit buildkitd --config=/tmp/magpie-buildkitd/buildkitd.toml")
+
+
+def test_the_client_create_policy_would_refuse_the_builder_options(tmp_path: Any) -> None:
+    """The relaxed profiles stay the gateway's own: a client asking for them is refused."""
+    ctx = PolicyContext("-p", tmp_path, (tmp_path,), None, "off")
+    body = create_body("-p", None)
+    assert check_create(body, ctx, libpod=False) is not None
+
+
+def test_names_are_per_project_and_follow_buildx() -> None:
+    assert container_name(SLUG) == f"buildx_buildkit_{node_name(SLUG)}"
+    assert volume_name(SLUG) == f"{container_name(SLUG)}_state"
+    assert re.fullmatch(r"magpie-[0-9a-f]{12}", node_name(SLUG))
+    assert container_name(SLUG) != container_name("-Users-me-other")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [container_name(SLUG), container_name("-other"), "/" + container_name(SLUG), "BUILDX_BUILDKIT_MAGPIE-x"],
+)
+def test_reserved_names(name: str) -> None:
+    assert is_reserved_name(name)
+
+
+@pytest.mark.parametrize("name", ["buildx_buildkit_default", "magpie-x", "app", None, 3])
+def test_ordinary_names_are_not_reserved(name: object) -> None:
+    assert not is_reserved_name(name)
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        {MANAGED_LABEL_KEY: "buildkitd"},
+        {"Org.Apache.Magpie.Managed": "x"},
+        {"org.apache.magpie.anything": "x"},
+        [f"{MANAGED_LABEL_KEY}=buildkitd"],
+    ],
+)
+def test_reserved_labels_are_refused(labels: object) -> None:
+    assert reserved_label_deny(labels) is not None
+
+
+@pytest.mark.parametrize("labels", [{LABEL_KEY: "-x"}, {"app": "x"}, [f"{LABEL_KEY}=-x"], None, {}])
+def test_project_and_ordinary_labels_pass(labels: object) -> None:
+    assert reserved_label_deny(labels) is None
+
+
+# ----------------------------------------------------------------- exec rule
+def test_buildx_dial_stdio_exec_is_allowed() -> None:
+    assert builder_exec_deny(DOCKER_DIAL) is None
+    assert builder_exec_deny({"Cmd": ["buildctl", "dial-stdio"], "AttachStdin": True}) is None
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        ["buildctl", "debug", "workers"],
+        ["sh"],
+        ["/bin/sh", "-c", "buildctl dial-stdio"],
+        ["buildctl", "dial-stdio", "--addr", "tcp://x"],
+        ["buildctl"],
+        ["/usr/bin/buildctl", "dial-stdio"],
+        "buildctl dial-stdio",
+        None,
+    ],
+)
+def test_any_other_argv_is_refused(cmd: object) -> None:
+    assert builder_exec_deny({**DOCKER_DIAL, "Cmd": cmd}) is not None
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("User", "root"),
+        ("User", "0"),
+        ("Privileged", True),
+        ("Env", ["BUILDKIT_HOST=tcp://x"]),
+        ("WorkingDir", "/"),
+        ("Tty", True),
+        ("DetachKeys", "ctrl-x"),
+        ("ConsoleSize", [10, 10]),
+        ("AttachStdin", "yes"),
+        ("Detach", True),
+        ("CapAdd", ["ALL"]),
+    ],
+)
+def test_exec_options_are_refused(field: str, value: object) -> None:
+    assert builder_exec_deny({**DOCKER_DIAL, field: value}) is not None
+
+
+def test_a_non_object_exec_body_is_refused() -> None:
+    assert builder_exec_deny(["buildctl", "dial-stdio"]) is not None
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "start",
+        "stop",
+        "kill",
+        "restart",
+        "remove",
+        "rename",
+        "update",
+        "attach",
+        "archive",
+        "export",
+        "commit",
+        "pause",
+        "mount",
+        "init",
+        "resize",
+    ],
+)
+def test_every_other_action_on_the_builder_is_refused(action: str) -> None:
+    assert builder_action_deny(action, None) is not None
+
+
+@pytest.mark.parametrize("action", ["inspect", "exists", "logs"])
+def test_read_actions_on_the_builder_pass(action: str) -> None:
+    assert builder_action_deny(action, None) is None
+
+
+def test_looks_like_builder_by_id_name_or_label() -> None:
+    assert looks_like_builder({"Id": "abc"}, frozenset({"abc"}))
+    assert looks_like_builder({"Id": "x", "Name": "/" + container_name("-q")})
+    assert looks_like_builder({"Id": "x", "Config": {"Labels": {MANAGED_LABEL_KEY: "anything"}}})
+    assert not looks_like_builder({"Id": "x", "Name": "/app", "Config": {"Labels": {LABEL_KEY: SLUG}}})
+    assert not looks_like_builder(None)
+
+
+# ----------------------------------------------------------------- lifecycle
+class FakeDaemon:
+    """The builder manager's backend: a scripted JSON call recorder."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, Any]] = []
+        self.containers: dict[str, dict[str, Any]] = {}  # name -> inspect
+        self.volumes: dict[str, dict[str, Any]] = {}
+        self.image = False
+        self.ready_after = 1
+
+    async def __call__(
+        self, method: str, target: str, payload: Any | None, timeout: float | None
+    ) -> tuple[int | None, Any]:
+        self.calls.append((method, target, payload))
+        path, _, query = target.partition("?")
+        parts = path.strip("/").split("/")
+        if parts[0] == "containers" and parts[-1] == "json" and method == "GET":
+            name = parts[1]
+            info = self.containers.get(name) or next(
+                (c for c in self.containers.values() if c["Id"] == name), None
+            )
+            return (200, info) if info else (404, None)
+        if parts[:2] == ["containers", "create"]:
+            name = query.removeprefix("name=")
+            self.containers[name] = {
+                "Id": "builder1",
+                "Name": "/" + name,
+                "Config": {"Labels": payload["Labels"]},
+                "State": {"Running": False},
+            }
+            return 201, {"Id": "builder1"}
+        if parts[0] == "containers" and parts[-1] == "start":
+            for c in self.containers.values():
+                if c["Id"] == parts[1]:
+                    c["State"]["Running"] = True
+            return 204, None
+        if parts[0] == "containers" and method == "DELETE":
+            self.containers = {n: c for n, c in self.containers.items() if parts[1] not in (n, c["Id"])}
+            return 204, None
+        if parts[0] == "containers" and parts[-1] == "exec":
+            return 201, {"Id": "probe"}
+        if parts[0] == "exec" and parts[-1] == "start":
+            return 200, None
+        if parts[0] == "exec" and parts[-1] == "json":
+            self.ready_after -= 1
+            return 200, {"Running": False, "ExitCode": 0 if self.ready_after <= 0 else 1}
+        if parts[0] == "volumes" and method == "GET":
+            info = self.volumes.get(parts[1])
+            return (200, info) if info else (404, None)
+        if parts[:2] == ["volumes", "create"]:
+            info = {"Name": payload["Name"], "Labels": payload["Labels"]}
+            self.volumes[payload["Name"]] = info
+            return 201, info
+        if parts[0] == "images" and parts[-1] == "json":
+            return (200, {}) if self.image else (404, None)
+        if parts[:2] == ["images", "create"]:
+            self.image = True
+            return 200, None
+        return 404, None
+
+
+def run[T](coro: Any) -> T:
+    return asyncio.run(coro)
+
+
+def manager(daemon: FakeDaemon, egress: str = "inject-if-available") -> BuilderManager:
+    return BuilderManager(daemon, SLUG, {"HTTP_PROXY": "http://h:1"}, egress, ready_timeout=5, ready_poll=0)
+
+
+def test_ensure_creates_the_builder_from_the_fixed_body() -> None:
+    daemon = FakeDaemon()
+    m = manager(daemon)
+    assert run(m.ensure()) is None
+    assert m.container_id == "builder1"
+    created = [p for meth, t, p in daemon.calls if t.startswith("/containers/create")]
+    assert created == [create_body(SLUG, {"HTTP_PROXY": "http://h:1"})]
+    targets = [t for _, t, _ in daemon.calls]
+    assert f"/containers/create?name={container_name(SLUG)}" in targets
+    assert any(t.startswith("/images/create?fromImage=docker.io%2Fmoby%2Fbuildkit%40sha256") for t in targets)
+    assert daemon.volumes[volume_name(SLUG)]["Labels"] == {LABEL_KEY: SLUG, MANAGED_LABEL_KEY: "buildkitd"}
+    # The readiness probe is the gateway's own exec, never forwarded for a client.
+    probes = [p for _, t, p in daemon.calls if t.endswith("/exec")]
+    assert probes and probes[0]["Cmd"] == ["buildctl", "debug", "workers"]
+
+
+def test_a_running_builder_is_not_recreated() -> None:
+    daemon = FakeDaemon()
+    m = manager(daemon)
+    assert run(m.ensure()) is None
+    before = len([t for _, t, _ in daemon.calls if t.startswith("/containers/create")])
+    assert run(m.ensure()) is None
+    after = len([t for _, t, _ in daemon.calls if t.startswith("/containers/create")])
+    assert before == after == 1
+
+
+def test_a_container_squatting_the_name_is_never_adopted() -> None:
+    daemon = FakeDaemon()
+    daemon.containers[container_name(SLUG)] = {
+        "Id": "squat",
+        "Name": "/" + container_name(SLUG),
+        "Config": {"Labels": {LABEL_KEY: SLUG}},
+        "State": {"Running": True},
+    }
+    m = manager(daemon)
+    why = run(m.ensure())
+    assert why is not None and "did not create" in why
+    assert m.container_id is None
+    assert not any(meth == "DELETE" for meth, _, _ in daemon.calls)
+
+
+def test_a_previous_gateways_builder_is_replaced_not_reused() -> None:
+    daemon = FakeDaemon()
+    daemon.image = True
+    daemon.containers[container_name(SLUG)] = {
+        "Id": "old",
+        "Name": "/" + container_name(SLUG),
+        "Config": {"Labels": {LABEL_KEY: SLUG, MANAGED_LABEL_KEY: "buildkitd"}},
+        "State": {"Running": True},
+    }
+    m = manager(daemon)
+    assert run(m.ensure()) is None
+    assert ("DELETE", f"/containers/{container_name(SLUG)}?force=true", None) in daemon.calls
+    assert m.container_id == "builder1"
+
+
+def test_a_state_volume_the_gateway_did_not_create_is_refused() -> None:
+    daemon = FakeDaemon()
+    daemon.volumes[volume_name(SLUG)] = {"Name": volume_name(SLUG), "Labels": {LABEL_KEY: SLUG}}
+    why = run(manager(daemon).ensure())
+    assert why is not None and "did not create" in why
+    assert not any(t.startswith("/containers/create") for _, t, _ in daemon.calls)
+
+
+def test_egress_require_refuses_the_builder_without_a_backend_call() -> None:
+    daemon = FakeDaemon()
+    why = run(manager(daemon, egress="require").ensure())
+    assert why is not None and "egress" in why
+    assert daemon.calls == []
+
+
+def test_a_builder_that_never_becomes_ready_is_reported() -> None:
+    daemon = FakeDaemon()
+    daemon.ready_after = 10**9
+    m = BuilderManager(daemon, SLUG, None, "off", ready_timeout=0.05, ready_poll=0.01)
+    assert run(m.ensure()) == "the builder did not become ready"
+
+
+def test_shutdown_removes_the_builder_and_keeps_the_volume() -> None:
+    daemon = FakeDaemon()
+    m = manager(daemon)
+    assert run(m.ensure()) is None
+    run(m.shutdown())
+    assert ("DELETE", "/containers/builder1?force=true", None) in daemon.calls
+    assert m.container_id is None
+    assert volume_name(SLUG) in daemon.volumes
+    assert not any(t.startswith("/volumes/") and meth == "DELETE" for meth, t, _ in daemon.calls)
+
+
+def test_shutdown_without_a_builder_does_nothing() -> None:
+    daemon = FakeDaemon()
+    run(manager(daemon).shutdown())
+    assert daemon.calls == []
+
+
+def test_module_exports_the_dial_stdio_argv() -> None:
+    assert builder.DIAL_STDIO == ("buildctl", "dial-stdio")
+
+
+def test_buildkit_is_off_unless_the_operator_asks(tmp_path: Path) -> None:
+    ns = argparse.Namespace(project=tmp_path, run_dir=tmp_path / "run", pid_file=None)
+    assert _config(ns).buildkit is False
+    ns.buildkit = True
+    assert _config(ns).buildkit is True

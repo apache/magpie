@@ -10,6 +10,7 @@
   - [Run it](#run-it)
   - [Point the CLIs at it](#point-the-clis-at-it)
   - [What the policy refuses](#what-the-policy-refuses)
+  - [BuildKit builder](#buildkit-builder)
   - [Egress modes](#egress-modes)
   - [Socket paths](#socket-paths)
   - [Test](#test)
@@ -58,7 +59,7 @@ Each worktree therefore runs its own gateway with its own sockets.
 Outside a git repository, a project that has not adopted Magpie has no default: pass `--run-dir`.
 Neither the run directory nor the personal layer is ever accepted as a bind-mount source.
 In a linked worktree of an adopted project both its own `.apache-magpie-local/` and the main checkout's (which it falls back to for configuration) are excluded; the run directory stays the worktree's own.
-Configuration is CLI flags with environment-variable equivalents and no config file: `--project`, `--run-dir`, `--backend podman|docker|auto` (repeatable), `--egress inject-if-available|require|off`, `--egress-port`, `--extra-bind-root` (repeatable), `--idle-timeout`, `--log-level`, `--pid-file`.
+Configuration is CLI flags with environment-variable equivalents and no config file: `--project`, `--run-dir`, `--backend podman|docker|auto` (repeatable), `--egress inject-if-available|require|off`, `--egress-port`, `--extra-bind-root` (repeatable), `--idle-timeout`, `--buildkit` (the [BuildKit builder](#buildkit-builder)), `--log-level`, `--pid-file`.
 A second start for the same project is a no-op when the pid file names a live process.
 It exits on `SessionEnd`, on `SIGTERM`, or after an idle timeout (default 4h) as a backstop for sessions that end without the hook firing.
 The session hook's `ensure` action, wired as a Claude Code `PreToolUse` hook on `Bash`, starts it again before a `docker` / `podman` command when it has exited mid-session, so none of these leave a session without a gateway.
@@ -169,8 +170,52 @@ An exec body is allow-listed to the exec fields, with `Privileged: true` refused
 A denial comes back as `403` with a one-line reason both CLIs print verbatim.
 An inspect of a container, pod, volume or network whose name is not one of the project's resources is the exception: it answers `404`, whether the name is missing or another project's, because clients probe for a name with an inspect and carry on only after a `404`.
 When the daemon gives no usable answer to the label check, the inspect is refused with `403` like every other call.
+The gateway-owned BuildKit builder has rules of its own ([BuildKit builder](#buildkit-builder)).
 `auth` (registry login), image push, swarm, services, tasks, nodes, plugins, secrets, configs, distribution, session and `system/dial-stdio` are denied outright, along with any path not in the allowed families.
 So are `checkpoint`, `restore`, `generate` and `play` (the first two write a host path daemon-side, the last two hand the daemon a Kubernetes manifest), and `export` / `import` as query parameters on any route.
+
+## BuildKit builder
+
+BuildKit's own API (`POST /grpc`, `/session`) is a gRPC stream the gateway cannot inspect, so it stays refused.
+With `serve --buildkit` the gateway instead runs one BuildKit builder for the project itself, and buildx reaches it with its `docker-container` driver, which talks to the builder through `docker exec <builder> buildctl dial-stdio`.
+The builder is off unless the operator passes `--buildkit`.
+The session hook never passes it: its `MAGPIE_CONTAINER_GATEWAY_ARGS` allow-list leaves out every flag that widens the policy, and the repository can set that variable.
+Start the gateway with `--buildkit` from your own terminal before the session instead; the hook's `start` is then a no-op, since a gateway already runs for the project.
+
+The gateway, not the client, decides how the builder runs, from values fixed in [`builder.py`](src/container_gateway/builder.py):
+
+- the image is `moby/buildkit` rootless, pinned by digest, running as a non-root user in a user namespace, never `--privileged` and with no added capability;
+- `buildkitd` reads a configuration that the container's fixed entrypoint writes inside the container: it grants no insecure entitlement (`network.host`, `security.insecure`), and it accepts only the official Dockerfile frontend in a `# syntax=` line;
+- there is no host bind mount and no published port, and build state lives in a named volume, `buildx_buildkit_magpie-<id>_state`, carrying the project label;
+- the container carries the seccomp, AppArmor and system-path profiles BuildKit documents for rootless `buildkitd`, which clients stay refused on every container they create.
+
+The builder starts on demand, the first time a client inspects or execs into it by name, which is the first thing buildx does.
+It is recreated rather than reused each time it starts, so its configuration is always the gateway's, and it is removed when the gateway exits.
+The state volume stays as build cache, and goes with the project's other labelled volumes.
+
+A client may act on the builder only by `inspect`, `logs`, and an exec of exactly `buildctl dial-stdio` with no user, environment, working directory, TTY or privilege.
+Every other exec and every other action (start, stop, remove, rename, update, attach, archive, export, commit) is refused; exec into the project's other containers is unchanged.
+The gateway trusts only the container it created itself.
+So that nothing a client creates can pass for it, clients are refused a builder name (`buildx_buildkit_magpie-*`, for any project) for a container or volume, a rename to one, a mount of a builder's state volume, and any label under `org.apache.magpie.` other than the project label.
+Another project's builder carries another project's label and is out of reach like any other foreign resource.
+
+Point buildx at the builder from the sandbox, keeping buildx's own state in the gateway's run directory rather than `~/.docker`, which the sandbox denies.
+The node name is `magpie-` followed by the first 12 hex digits of the SHA-256 of the project slug (the resolved project root with `/` replaced by `-`); the gateway logs the container name when it starts the builder.
+
+```bash
+# <run-dir> as in "Run it" above
+export BUILDX_CONFIG=<run-dir>/buildx
+node=magpie-$(pwd -P | tr / - | tr -d '\n' | shasum -a 256 | cut -c1-12)
+docker buildx create --name magpie --driver docker-container --node "$node" --use
+docker buildx build --load -t myimage:dev .
+```
+
+`buildx create` only writes to `BUILDX_CONFIG`; it never asks the daemon to create anything.
+`--load` returns the image through `POST /images/load`, the same path as `docker load`: images are shared across projects, and removing or tagging one stays label-checked.
+`docker buildx rm` and `docker buildx stop` are refused, since the builder is the gateway's.
+
+With `--egress require` the builder is refused: build steps run on the builder's network, and the gateway cannot put the egress proxy into a gRPC build session the way it injects `buildargs` into a classic build.
+With `inject-if-available` the builder daemon gets the proxy variables, so its own image pulls go through the egress gateway; build steps get only what the client passes with `--build-arg`.
 
 ## Egress modes
 
@@ -229,4 +274,8 @@ Known and accepted, in the order you are likely to meet them:
   The gateway injects proxy variables; a tool that ignores them, or a raw socket, or DNS, goes straight out. RFC-AI-0004 says the same of the permission layer.
 - **Backend discovery happens at start.**
   A Podman machine or Docker Desktop started after the gateway is not picked up until the gateway restarts, which normally means the next session.
+- **A BuildKit build is held to the egress proxy only as far as the client passes it.**
+  The builder's own pulls use the proxy, but build steps run on the builder's network with whatever `--build-arg` the client sends, so `--egress require` refuses the builder.
+  A build step can also use what the client forwards into the build session, such as `--ssh default` with the agent's SSH socket; the client-side rules for `--ssh` and `--allow` are not part of the gateway.
+- **An image `--load`ed from the builder carries no project label**, like any pulled image, so the project cannot remove or retag it through the gateway.
 - **A bare relative build-output value with no leading `.`, `~` or `/` (`-o outdir`) is indistinguishable from an image reference and passes**, since it is resolved against the daemon's own working directory, not a path the agent chose.

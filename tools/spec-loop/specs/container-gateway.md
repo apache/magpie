@@ -66,6 +66,16 @@ acceptance:
     Linux rootless podman) is optional; the gateway serves whichever
     exist and exits quietly when none does. The doctor reports ⊘, not
     ✗, in that case.
+  - With `serve --buildkit`, the gateway runs one rootless `buildkitd`
+    container per project from a create body fixed in `builder.py`
+    (image pinned by digest, no insecure entitlement, no host bind, no
+    published port, state in a project-labelled volume), starts it when
+    a client inspects or execs into it by name, and removes it when the
+    gateway exits. A client may only inspect it, read its logs, and exec
+    exactly `buildctl dial-stdio` into it; every other exec or action on
+    it is refused with HTTP 403. Clients are refused the builder names,
+    a mount of a builder's state volume, and any `org.apache.magpie.`
+    label other than the project label.
 ---
 
 # Container gateway (podman / docker inside the sandbox)
@@ -501,6 +511,46 @@ The proxy variables are the extent of the network control. `--network
 host` is denied above; custom DNS and extra hosts are forwarded
 unchanged.
 
+### BuildKit builder
+
+`POST /grpc` and `/session` stay refused. With `--buildkit` (off by
+default; the session hook never passes it) the gateway owns one
+BuildKit builder per project, which buildx's `docker-container`
+driver reaches through `docker exec <builder> buildctl dial-stdio`.
+`builder.py` fixes everything about it: the `moby/buildkit` rootless
+image pinned by digest; an entrypoint that writes a `buildkitd.toml`
+inside the container with `insecure-entitlements = []` and only the
+official Dockerfile frontend allowed as a `# syntax=` image; the
+seccomp, AppArmor and system-path profiles BuildKit documents for
+rootless `buildkitd`, and nothing else (no privilege, capability, bind,
+device or port); state in the volume `buildx_buildkit_<node>_state`,
+labelled with the project and the gateway-only
+`org.apache.magpie.managed=buildkitd`. The node name is `magpie-` plus
+the first 12 hex digits of the SHA-256 of the project slug, so each
+worktree has its own builder.
+
+The builder starts on the first client inspect, `exists` or exec that
+names it, and is recreated, never reused, whenever it is not the
+running container this gateway process created; a container squatting
+the name without the gateway's labels, or a state volume without them,
+makes the start fail with a 403 that names the reason. The gateway
+waits for `buildctl debug workers` (its own detached exec) before
+answering, and removes the container when it exits. `--egress
+require` refuses the builder, since build steps cannot be given the
+proxy; otherwise the builder daemon gets the proxy variables.
+
+A container that is, or claims to be, a managed builder (the ID the
+gateway created, a `buildx_buildkit_magpie-*` name, or the managed
+label, which a client image can carry) accepts only `inspect`,
+`exists`, `logs`, and an exec whose `Cmd` is exactly
+`["buildctl", "dial-stdio"]` with every other field at its zero value;
+exec into the project's other containers is unchanged. Clients are
+refused a `buildx_buildkit_magpie-*` name on a container, pod or volume
+create (query or body, any case), a rename to one, a mount of such a
+volume, and any label key under `org.apache.magpie.` other than the
+project label on a create or build. `--load` returns the image through
+`POST /images/load`, the shared image path.
+
 ### Streaming and hijacking
 
 Logs, events, stats, pull / build progress and `wait` are streamed
@@ -523,7 +573,8 @@ CLI flags with environment-variable equivalents, no config file:
 `--egress-port` (default: the egress gateway's), `--extra-bind-root
 <path>` (repeatable; for adopters whose tests need a data directory
 outside the tree — each one is logged at start so it shows up in a
-`setup verify` run), `--idle-timeout`, `--log-level`, `--pid-file`.
+`setup verify` run), `--idle-timeout`, `--buildkit` (the BuildKit
+builder above; off by default), `--log-level`, `--pid-file`.
 
 Reference settings. The `hooks` half goes in the machine's managed-settings
 drop-in `managed-settings.d/50-magpie-container-gateway.json` (macOS
@@ -698,6 +749,15 @@ PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 - Docker Desktop's file-sharing settings, not the gateway, decide
   which host paths the VM can see; a project root outside the shared
   set fails at mount time with Docker's own error.
+  <!-- gap-closes-when: none (narrative) -->
+- A BuildKit build step is held to the egress proxy only through the
+  `--build-arg` values the client passes, and can use what the client
+  forwards into the build session (`--ssh`); the client-side rules for
+  `--ssh` / `--allow` and an internal builder network are not built yet.
+  <!-- gap-closes-when: none (narrative) -->
+- An image loaded from the builder carries no project label, so the
+  project cannot remove or retag it through the gateway; a per-project
+  ledger of loaded image IDs is not built yet.
   <!-- gap-closes-when: none (narrative) -->
 - `podman compose` shells out to an external compose provider whose
   own socket handling (e.g. `docker-compose` reading `DOCKER_HOST`) is
