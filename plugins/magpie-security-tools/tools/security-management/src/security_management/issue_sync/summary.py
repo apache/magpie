@@ -70,6 +70,17 @@ Without the key the group is left out; an empty list renders *None.* A
 `pr` that is not a GitHub pull-request URL, a `tracker` that is not an
 issue number or an unknown `outcome` is refused.
 
+Given `fast_tracked` (`[{tracker, class, basis, precedents}]`: the trackers
+the bulk chain's triage stage decided by fast-track, without a team round),
+a *Decided by fast-track in this run* block follows the opening lines and
+precedes everything else, so the team sees each decision taken without
+them: the tracker, the class (one of `DEFENSE-IN-DEPTH`, `INFO-ONLY`,
+`INVALID`, `PROBABLE-DUP`), the one-line `basis` scrubbed like a question,
+each precedent's URL, and how to object (reply on the tracker: it is
+reopened and re-triaged). An empty list or no key leaves the block out; an
+unknown class, a `tracker` or precedent that is not an issue number, or an
+empty basis is refused.
+
 Each tracker appears as its title over its full URL. A `issue_url` is used
 only when it is this tracker's own (`https://github.com/<tracker>/issues/<N>`,
 or `<issue_url_prefix><N>` / `<issue_url_prefix><KEY>-<N>` for a non-GitHub tracker); anything else gets
@@ -95,7 +106,7 @@ from typing import Any
 
 from security_management.issue_sync import render
 from security_management.issue_sync.select import _time
-from security_management.shared import refs
+from security_management.shared import dispositions, refs
 from security_management.shared.recipients import configured
 from security_management.shared.rollup import code, one_line
 
@@ -370,6 +381,38 @@ def _fix_pr_reviews(data: Mapping[str, Any]) -> list[dict[str, Any]] | None:
     return sorted(reviews, key=lambda r: (r["tracker"], r["pr"]))
 
 
+def _issue_number(value: object, what: str) -> int:
+    if isinstance(value, bool) or not str(value).strip().isdigit():
+        raise ValueError(f"{what} {value!r} is not an issue number")
+    return int(str(value).strip())
+
+
+def _fast_tracked(data: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The fast-tracked decisions, validated and sorted by tracker; a bad entry raises."""
+    raw = data.get("fast_tracked")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("fast_tracked must be a list of {tracker, class, basis}")
+    decided: list[dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, Mapping):
+            raise ValueError("each fast_tracked entry must be an object with tracker, class and basis")
+        tracker = _issue_number(entry.get("tracker"), "fast_tracked tracker")
+        klass = dispositions.normalise_class(entry.get("class"))
+        if klass not in dispositions.FAST_TRACK_CLASSES:
+            raise ValueError(
+                f"fast_tracked class {one_line(entry.get('class'))!r} is not one of "
+                f"{', '.join(dispositions.FAST_TRACK_CLASSES)}"
+            )
+        basis = one_line(entry.get("basis"))
+        if not basis:
+            raise ValueError(f"fast_tracked tracker {tracker} needs its one-line basis")
+        precedents = [_issue_number(p, "fast_tracked precedent") for p in entry.get("precedents") or []]
+        decided.append({"tracker": tracker, "class": klass, "basis": basis, "precedents": precedents})
+    return sorted(decided, key=lambda d: d["tracker"])
+
+
 def _render(
     data: Mapping[str, Any],
     reports: list[Mapping[str, Any]],
@@ -378,6 +421,7 @@ def _render(
     horizon: int,
     final: bool,
     reviews: list[dict[str, Any]] | None = None,
+    fast_tracked: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[str, str]:
     today = now.date()
     tracker = str(data["tracker"])
@@ -473,6 +517,20 @@ def _render(
         "Please answer on each tracker, so every decision stays with its own case.",
         "",
     ]
+    if fast_tracked:
+        by_number = {int(r["issue"]): r for r in reports}
+        lines += [
+            f"Decided by fast-track in this run: {len(fast_tracked)}",
+            "The operator decided these without a team round, on the basis shown.",
+            "If you disagree with one, reply on its tracker: it is reopened and re-triaged.",
+            "",
+        ]
+        for entry in fast_tracked:
+            report = by_number.get(entry["tracker"]) or {"issue": entry["tracker"]}
+            basis = names.scrub(entry["basis"])[:QUESTION_CHARS]
+            lines += [*heading(report), f"  Decided: {entry['class']}; basis: {basis}"]
+            lines += [f"  Precedent: {_url({'issue': n}, tracker, prefix)}" for n in entry["precedents"]]
+            lines.append("")
     for due_at in sorted(decide_by):
         if due_at <= now:
             lines += [
@@ -548,6 +606,7 @@ def nudge_summary(data: Mapping[str, Any]) -> dict[str, Any]:
         after = _days_setting(data, "nudge_after_days", DEFAULT_AFTER_DAYS)
         horizon = _days_setting(data, "deadline_horizon_days", DEFAULT_HORIZON_DAYS)
         reviews = _fix_pr_reviews(data)
+        fast_tracked = _fast_tracked(data)
     except ValueError as exc:
         return {"ok": False, "refused": str(exc)}
     if threshold is not None and threshold < 1:
@@ -614,7 +673,7 @@ def nudge_summary(data: Mapping[str, Any]) -> dict[str, Any]:
             "ok": False,
             "refused": f"{address} is a public list; the summary goes only to the private security list",
         }
-    subject, body = _render(data, reports, now, collapsed, horizon, final, reviews)
+    subject, body = _render(data, reports, now, collapsed, horizon, final, reviews, fast_tracked)
     checked = render.check(
         {
             "surfaces": [{"kind": "email", "text": body}],

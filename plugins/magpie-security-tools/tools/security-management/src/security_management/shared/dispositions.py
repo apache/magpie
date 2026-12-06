@@ -19,6 +19,10 @@
 `security-issue-triage` writes the markers; its pre-flight skip and
 `security-issue-invalidate`'s `invalidate proposed` read them back, so both
 take them from here. `parse_time` reads the timestamps both compare.
+
+A fast-tracked decision (`--fast-track`) carries its own two markers, so it
+never reads as a proposal awaiting the team: `FAST_TRACK_HEADER` and
+`DECIDED_PREFIX`, for the classes in `FAST_TRACK_CLASSES` only.
 """
 
 import re
@@ -27,6 +31,10 @@ from datetime import UTC, datetime
 CLASSES = ("VALID", "DEFENSE-IN-DEPTH", "INFO-ONLY", "INVALID", "PROBABLE-DUP", "FIX-ALREADY-PUBLIC")
 PROPOSAL_HEADER = "**Triage proposal**"
 DISPOSITION_PREFIX = "**Proposed disposition: "
+# VALID stays a team decision (CVE allocation, severity); FIX-ALREADY-PUBLIC waits for the reporter.
+FAST_TRACK_CLASSES = ("DEFENSE-IN-DEPTH", "INFO-ONLY", "INVALID", "PROBABLE-DUP")
+FAST_TRACK_HEADER = "**Triage decision (fast-tracked)**"
+DECIDED_PREFIX = "**Decided disposition: "
 _DISPOSITION = re.compile(r"^\*\*Proposed disposition: ([A-Z-]+)\.?\*\*")
 
 

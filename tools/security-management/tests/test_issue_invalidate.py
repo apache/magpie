@@ -841,6 +841,21 @@ def test_render_close_default_is_invalid_regression(capsys, tmp_path):
     )
 
 
+def test_render_close_after_a_fast_track(capsys, tmp_path):
+    data = {
+        "decision_comment": "1004",
+        "rollup_comment": "9001",
+        "notification_case": "direct",
+        "fast_tracked": True,
+    }
+    _, out = run(capsys, tmp_path, "render-close", data)
+    assert out["text"].startswith(
+        "Closing as `invalid` per the fast-tracked triage decision in [this comment](#issuecomment-1004); "
+        "reply there to object.\n\n"
+    )
+    assert "consensus" not in out["text"]
+
+
 def rollup_for(capsys, tmp_path, **extra: Any) -> tuple[int, dict[str, Any]]:
     data = {
         "tracker": TRACKER,

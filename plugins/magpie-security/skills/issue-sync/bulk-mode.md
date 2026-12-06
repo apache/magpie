@@ -289,6 +289,14 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
        then `--retriage` on the decided or proposed trackers where a security-team member **other than the operator** replied after the latest proposal
        (not the proposer, not a skill-authored comment).
        `--retriage` needs a selector, so pass those tracker numbers; the skill never re-triages everything.
+       The first pass runs with `--fast-track` unless `triage_fast_track` is `off`
+       ([fast-track mode](../issue-triage/fast-track.md)): eligible trackers are offered as fast-tracks,
+       each decided only by the operator's own `NN:fast-track`, and the sibling skill runs in the same pass under its own confirmations.
+       Record each one as `{tracker, class, basis, precedents}` for step 6 (`basis` one line in plain words, no references), and its `disposition` in the report.
+       A fast-track never counts as the team's decision. Before the `--retriage` pass, list the trackers a fast-track closed in the last 90 days
+       (`gh search issues "Triage decision (fast-tracked)" --repo <tracker> --state closed --match comments --limit 100 --json number,closedAt`);
+       a security-team reply after the decision that disagrees makes the tracker a reopen proposal (confirmed like any other state change) and a `--retriage` candidate,
+       and so does one on an open fast-tracked tracker.
        A reply that settles the disposition is reported as decided, with the skill to run next ([`cve-allocate`](../cve-allocate/SKILL.md), [`issue-invalidate`](../issue-invalidate/SKILL.md) or [`issue-deduplicate`](../issue-deduplicate/SKILL.md));
        one that disagrees or adds facts gets a fresh proposal.
     3. **Review the fix PRs others opened.** List every open `<upstream>` PR that a tracker in the run names as its fix (the subagent report's `fix_pr`, or a PR the sync linked to it)
@@ -318,7 +326,8 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    from what actually applied, and clear every `proposed_*` value.
    Add a minimal report (`issue`, `title`, `state`, `current_labels`) for each tracker the import created,
    and record each triage proposal or settled reply from the chain in its tracker's `pending_team_question` or labels, so the summary shows it as proposed or decided, not as untriaged.
-   Run `<sm> nudge-summary` again with `stage: final`, `collapsed`, step 4b's list, and `fix_pr_reviews`, step 5b's review outcomes (an empty list when the review stage ran and found nothing; leave it out when the stage did not run):
+   Run `<sm> nudge-summary` again with `stage: final`, `collapsed`, step 4b's list, `fast_tracked`, step 5b's fast-tracked decisions (they open the body in their own block),
+   and `fix_pr_reviews`, step 5b's review outcomes (an empty list when the review stage ran and found nothing; leave it out when the stage did not run):
    the collapse step 4b decided stands even when the apply left fewer candidates,
    because those nudges were already withheld, and the final stage reads only applied values.
    **Create nothing while `draft.clean` is false**: fix the report line its `violations` name and run it again.
@@ -338,6 +347,7 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
 |---|---|---|---|
 | `nudge_summary_threshold` | `security-issue-sync.md` (personal layer, then `.apache-magpie-overrides/`), like `bot_logins:` | `5` | Collapse the nudges when at least this many trackers would get one; `off` never collapses. |
 | `nudge_after_days` | the same file | `7` | Days a team question waits unanswered before it earns a nudge. |
+| `triage_fast_track` | the same file | `on` | Whether the chained triage pass (step 5b) runs with `--fast-track`; `off` keeps it propose-only. |
 | `security_issue_sync.do_not_ping` | the resolved `user.md` only, never committed project config: who is away is personal and temporary | none | Handles never `@`-mentioned in a nudge and never named in the summary. |
 
 **What the summary may carry.** It goes to the private `<security-list>`, never a public list, and carries only what that list already handles:
