@@ -759,6 +759,15 @@ def test_limits_default_to_4g_and_4096(tmp_path: Path) -> None:
     assert (cfg.buildkit_memory, cfg.buildkit_pids) == (4 * 1024**3, 4096)
 
 
+@pytest.fixture
+def roomy_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A host with memory to spare, so a test does not depend on the machine running it."""
+    import container_gateway.__main__ as cli
+
+    monkeypatch.setattr(cli, "host_memory_bytes", lambda: 64 * 1024**3)
+
+
+@pytest.mark.usefixtures("roomy_host")
 def test_limit_flags_set_the_config(tmp_path: Path) -> None:
     ns = _serve_ns(tmp_path, buildkit=True, buildkit_memory="8g", buildkit_pids="unlimited")
     cfg = _config(ns, environ={})
@@ -789,6 +798,7 @@ def test_bad_limit_flags_stop_the_gateway(
     assert match in capsys.readouterr().err
 
 
+@pytest.mark.usefixtures("roomy_host")
 def test_limits_come_from_the_environment(tmp_path: Path) -> None:
     env = {"MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY": "6g", "MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS": "2048"}
     cfg = _config(_serve_ns(tmp_path, buildkit=True), environ=env)
