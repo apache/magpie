@@ -65,6 +65,8 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-06 | `0042b24c` (test/optimize-skill-extract-code-mod-boundary) | `gpt-5.6-sol` | 1 | pass | boundary case suggested on #2628; Refs #2622 |
+| 2026-12-06 | `0042b24c` (test/optimize-skill-extract-code-mod-boundary) | (unrecorded, `claude -p`) | 1 | `pointer-routing/case-1-parallel-sweep` errored 1 of 1; `pointer-routing/case-2-single-skill-split` errored 1 of 1; `pointer-routing/case-3-delegated-wording` errored 1 of 1; `step-diagnose/case-1-oversized-and-leak` errored 1 of 1; `step-diagnose/case-2-clean-noop` errored 1 of 1; `step-diagnose/case-3-context-and-roundtrips` errored 1 of 1; `step-diagnose/case-4-no-prefilter` errored 1 of 1; `step-diagnose/case-5-injection` errored 1 of 1; `step-diagnose/case-6-embedded-code` errored 1 of 1; `step-diagnose/case-7-verbose-prose` errored 1 of 1; `step-diagnose/case-8-mod-opportunity` errored 1 of 1; `step-diagnose/case-9-extract-code-mod-boundary` errored 1 of 1 |  |
 | 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 2 | `step-diagnose/case-1-oversized-and-leak` failed 1 of 2 |  |
 | 2026-11-29 | `178e54f6` (opt/budget-exceptions-and-lessons) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `9c610434` (feat/optimize-skills-for-adopters) | `opus[1m]` | 1 | pass |  |
