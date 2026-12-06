@@ -222,5 +222,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-06 | `c59ce1ec` (feat/security-released-check) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `f21ef33a` (worktree-agent-a7108e105586208f2) | `opus[1m]` | 2 | pass |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | pass |  |

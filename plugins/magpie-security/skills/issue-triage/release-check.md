@@ -30,7 +30,8 @@ With neither a path nor a commit to name, skip the rest: the verdict is `unknown
 List the upstream release tags with this skill's own vetted read, never the local clone's tags:
 a stale clone that lacks the newest release would make code that shipped look unreleased.
 
-- `tags <prefix>` lists the upstream tags under a prefix (`v` for `v1.2.3`; `""` for all tags).
+- `tags <prefix>` lists every upstream tag under a non-empty prefix (`v` for `v1.2.3`); an empty prefix is refused.
+  For release tags with no prefix (`1.2.3`), run it once per leading digit, `0` to `9`, and pass all the refs together.
   Pass the refs it prints as they are; the tool strips `refs/tags/`.
 - `release-list` lists the last 100 GitHub releases; use its `tagName`s when the project publishes GitHub releases.
   When it returns 100 entries the list may be cut off, so pass `releases_capped: true`:
