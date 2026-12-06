@@ -1200,7 +1200,13 @@ _register(
             "-f",
             f"ref={ref}",
             "--jq",
-            ".content",
+            # The contents API answers a directory with a list, which has no
+            # `.content`, and a file too large to encode with an empty one:
+            # refuse both by name rather than fail with a raw jq error or
+            # print an empty string. `repo-tree` lists a directory.
+            'if type == "object" and .type == "file" and .encoding == "base64" then .content '
+            + 'else error("repo-file: not a file the contents API returns base64-encoded '
+            + '(a directory? list it with repo-tree)") end',
         ],
     )
 )

@@ -842,7 +842,7 @@ vetted-op-read --caller security-issue-import repo-file-text docs/security.md ma
 | `issue-body-contains` | read | `ids` | `{scanned, complete, matches}`: the tracker issues, open and closed (up to 1000), whose body holds any of the ids, each `{number, title, state, url, matched}`; never the bodies. `complete` is false when 1000 issues were read. |
 | `issue-comments-contain` | read | `number ids` | one JSON line per comment of one tracker issue holding any of the ids: `{id, url, author, created_at, body, matched}`, every page. |
 | `issue-triage-replies` | read | `label` (policy `labels`) | one JSON line per open tracker issue carrying the label, every page: its latest comment whose first non-blank line is `**Triage proposal**` and which has a line beginning `**Proposed disposition: ` (or `null`), and every comment after it, each `{author, author_association, created_at, url, body}`. Reads each issue's last 100 comments; `comments_total` above `comments_read` says some were not read. |
-| `repo-file-text` | read | `path ref` | one upstream file at a ref, decoded; `repo-file` returns it base64-encoded, as the contents API does. A directory, or a file too large for the contents API to encode, is refused. |
+| `repo-file-text` | read | `path ref` | one upstream file at a ref, decoded; `repo-file` returns it base64-encoded, as the contents API does. Both refuse a directory (list it with `repo-tree`) or a file too large for the contents API to encode. |
 
 `ids` is one comma-separated parameter of 1 to 50 literal identifiers: a GHSA id, or 8 to 200 characters of
 letters, digits and `._@+=-`, starting with a letter or digit and holding at least one digit
