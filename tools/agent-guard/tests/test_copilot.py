@@ -119,10 +119,14 @@ _VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
         f"{_VETTED_READ} --caller pr-triage --save x?.json pr-view 12",
         # a quoted or escaped launch path, which the shell does not expand,
         # also with the bare spelling inside a later argument
-        'uv run --project "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view '
-        '"x --project ~/.claude/magpie/vetted-ops "',
-        "uv run --project '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view "
-        "'x --project ~/.claude/magpie/vetted-ops '",
+        (
+            'uv run --project "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view '
+            '"x --project ~/.claude/magpie/vetted-ops "'
+        ),
+        (
+            "uv run --project '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view "
+            "'x --project ~/.claude/magpie/vetted-ops '"
+        ),
         "uv run --project \\~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
         'uvx --from "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view 12',
         "uvx --from '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view 12",

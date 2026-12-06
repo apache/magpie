@@ -1411,14 +1411,22 @@ def test_vetted_ops_spelling_denies(command):
     "command",
     [
         # the bare spelling only inside a later quoted argument
-        'uv run --project "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view '
-        '"x --project ~/.claude/magpie/vetted-ops "',
-        "uv run --project '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view "
-        "'x --project ~/.claude/magpie/vetted-ops '",
-        'uvx --from "~/.claude/magpie/vetted-ops" vetted-op-read --caller x pr-view '
-        '"y --from ~/.claude/magpie/vetted-ops"',
-        "uv run --project \\~/.claude/magpie/vetted-ops vetted-op-read --caller x pr-view "
-        '"--project ~/.claude/magpie/vetted-ops"',
+        (
+            'uv run --project "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view '
+            '"x --project ~/.claude/magpie/vetted-ops "'
+        ),
+        (
+            "uv run --project '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view "
+            "'x --project ~/.claude/magpie/vetted-ops '"
+        ),
+        (
+            'uvx --from "~/.claude/magpie/vetted-ops" vetted-op-read --caller x pr-view '
+            '"y --from ~/.claude/magpie/vetted-ops"'
+        ),
+        (
+            "uv run --project \\~/.claude/magpie/vetted-ops vetted-op-read --caller x pr-view "
+            '"--project ~/.claude/magpie/vetted-ops"'
+        ),
     ],
 )
 def test_vetted_ops_spelling_reads_only_the_launch_words(command):
