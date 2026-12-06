@@ -192,6 +192,7 @@ def query_violation(query: dict[str, list[str]], read: Iterable[str]) -> Deny | 
     ``read`` -- one the gateway reads as a single value -- must be spelled
     exactly so and appear once, whatever the values.
     """
+    read = tuple(read)  # walked twice below
     read_folded = {name.casefold() for name in read}
     by_casefold: dict[str, list[str]] = {}
     for name in query:

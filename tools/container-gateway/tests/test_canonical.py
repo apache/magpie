@@ -140,6 +140,17 @@ def test_spellings_with_different_or_several_values_or_of_a_read_name_stay_refus
     assert d is not None and d.reason.startswith("ambiguous-query"), query
 
 
+@pytest.mark.parametrize(
+    "query",
+    [{"Container": ["a"]}, {"container": ["a", "b"]}],
+)
+def test_read_names_given_as_a_one_pass_iterable_are_still_checked(
+    query: dict[str, list[str]],
+) -> None:
+    d = query_violation(query, (name for name in ("container",)))
+    assert d is not None and d.reason.startswith("ambiguous-query"), query
+
+
 # --- build nsoptions ----------------------------------------------------
 
 
