@@ -13,7 +13,8 @@ It is an offer only: nothing runs unless the user asks for it.
 Pass the run's decisions as `decisions`, one `{issue, disposition, announced}` per tracker (`issue_url` too on a non-GitHub backend),
 where `announced` is true once the tracker carries the `announced` label.
 `<sm> render-recap` adds the offer to a single-tracker recap; in bulk mode `<sm> model-update-offer` (`{tracker, decisions, declined, user}`) prints it for the end of the recap.
-A VALID decision whose tracker is not announced yet is listed as waiting: it enters the public model only after its announcement is published.
+A VALID decision is never proposed as a model entry: `security-model-update` uses it in its regression check,
+and only once its announcement is published, so one whose tracker is not announced yet is listed as waiting.
 
 The offer is withheld:
 

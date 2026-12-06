@@ -248,7 +248,8 @@ def model_update_offer(data: Mapping[str, Any]) -> dict[str, Any]:
         " to propose model entries from them. Nothing runs unless you ask;"
         " `no` skips it for this session, and `security_issue_sync.suggest_model_update: false`"
         " in your `user.md` turns the offer off.",
-        "- VALID decisions enter the public model only after their announcement is published"
+        "- VALID decisions are not proposed as model entries; each joins the update's regression check"
+        " only once its announcement is published"
         + (f"; still waiting: {', '.join(waiting)}." if waiting else "."),
     ]
     result.update({"offer": True, "waiting": waiting, "lines": lines})

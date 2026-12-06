@@ -472,7 +472,7 @@ def test_recap_offers_model_update_after_recorded_decisions(capsys, tmp_path):
     assert "suggest_model_update: false" in text
     assert f"INVALID: [{TRACKER}#301](https://github.com/{TRACKER}/issues/301)" in text
     assert (
-        f"VALID decisions enter the public model only after their announcement is published; still waiting: [{TRACKER}#302]"
+        f"VALID decisions are not proposed as model entries; each joins the update's regression check only once its announcement is published; still waiting: [{TRACKER}#302]"
         in text
     )
     assert out["model_update_offer"] == {
@@ -519,7 +519,7 @@ def test_model_update_offer_for_bulk_recap(capsys, tmp_path):
     assert "INFO-ONLY: [" in out["text"]
     assert out["waiting"] == [f"[{TRACKER}#412](https://github.com/{TRACKER}/issues/412)"]
     assert (
-        "VALID decisions enter the public model only after their announcement is published; still waiting:"
+        "VALID decisions are not proposed as model entries; each joins the update's regression check only once its announcement is published; still waiting:"
         in out["text"]
     )
     assert "Decisions on trackers not yet announced" not in out["text"]
