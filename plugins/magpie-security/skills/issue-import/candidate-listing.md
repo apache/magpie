@@ -25,12 +25,16 @@ authoritative check** against the Gmail result set:
 
 ```text
 mcp__ponymail__search_list(
-  list: "security",
-  domain: "<project>.apache.org",
+  list: "<security-list local part>",
+  domain: "<security-list domain>",
   timespan: "lte=30d",
   emails_only: true
 )
 ```
+
+Take both values from the configured `<security-list>` (`security_list` in `project.md`), split at the `@`:
+`security@foo.apache.org` gives `list: "security"` and `domain: "foo.apache.org"`.
+Never hard-code `security` or the project domain: a project whose `security_list` is another address (the `private@` fallback, a dedicated subdomain) would otherwise query a list it does not use.
 
 Cross-reference the returned summaries against the Gmail result set by `Message-ID`.
 Surface two classes of mismatch as extra candidates in Step 5:
