@@ -385,6 +385,26 @@ give its full path if `bash` resolves to the WSL one. Windows also caps a
 command line at 32,767 characters, so cases whose assembled prompt is
 longer than that fail there with this wrapper.
 
+#### Pi
+
+`pi -p` reads the prompt from stdin, so it needs no wrapper. Unlike
+`claude -p`, which cannot run Bash in print mode, `pi -p` has its tools:
+a step that tells the agent to run a pre-flight command, such as
+`committer-onboarding/step-0-validate-vote` with the privacy-LLM
+gate-check, makes Pi run it, stop when it fails, and answer in prose, so
+the case reports ERROR. Pass `--no-tools` for evals, and an empty
+`--cli-cwd` as for any agent CLI:
+
+```bash
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+    --cli "pi -p --no-session --no-tools" --cli-cwd "$(mktemp -d)" \
+    --tag local-smoke \
+    tools/skill-evals/evals/
+```
+
+`--no-session` keeps the runs out of Pi's session history; add
+`--model <provider/id>` to choose the model.
+
 ### Field-aware grading (default in `--cli` mode)
 
 Pure JSON-equality on `expected.json` is too strict for free-text fields
