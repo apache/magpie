@@ -41,6 +41,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-06 | `5bec3d9f` (feat/security-released-check) | `opus[1m]` | 7 | `step-c-bucket/case-7-release-check-unknown` failed 2 of 6 |  |
 | 2026-12-06 | `c59ce1ec` (feat/security-released-check) | `opus[1m]` | 2 | `step-c-bucket/case-5-never-released` failed 1 of 2 |  |
 | 2026-11-28 | `61f4ffe7` (opt/import-from-scan-intro) | `opus[1m]` | 1 | pass |  |
 | 2026-11-28 | `835d2a29` (opt/import-from-scan-split) | `opus[1m]` | 2 | pass |  |

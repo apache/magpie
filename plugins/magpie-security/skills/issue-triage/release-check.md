@@ -37,7 +37,13 @@ a stale clone that lacks the newest release would make code that shipped look un
   When it returns 100 entries the list may be cut off, so pass `releases_capped: true`:
   the verdict can then be `released` or `unknown`, never `never-released`.
 
-The caller is the running skill's own; the commands are spelled out in each skill's steps.
+The caller is the running skill's own (`security-issue-triage`, `security-issue-import-from-scan`, `security-cve-allocate`):
+
+```bash
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <running skill> tags <prefix>
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <running skill> release-list
+```
+
 A refusal naming the caller is a missing grant (`tags` and `release-list` in the project's vetted-ops policy):
 report it, and go on with an empty `releases` list, which makes the verdict `unknown`; never borrow another skill's caller.
 Without the secure setup, `gh api repos/<upstream>/git/matching-refs/tags/<prefix> --jq '.[].ref'` is the same read.

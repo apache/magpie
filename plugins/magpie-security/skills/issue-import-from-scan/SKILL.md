@@ -253,19 +253,16 @@ an entry with no report in the archive is flagged as such in the report. Reuse:
   Security-Model quote) and **Step 2.6** (closed-as-invalid /
   not-CVE-worthy precedent search **and** positive CVE-allocated
   precedent search, against `<project-config>` label names);
-- the project's **reject-pattern taxonomy** (the canned-response /
-  out-of-scope shapes in
-  [`<project-config>/canned-responses.md`](../../../magpie-setup/templates/canned-responses.md)),
-  and a cross-check against recently-closed-invalid trackers;
+- the project's **reject patterns** (the out-of-scope shapes in
+  [`<project-config>/canned-responses.md`](../../../magpie-setup/templates/canned-responses.md))
+  and recently-closed-invalid trackers;
 - the [`security-issue-import` Step 2a](../issue-import/SKILL.md)
   fuzzy-dup search against existing trackers (its semantic sweep reads
   the open-tracker list fetched above);
 - a **fix-already-public** check — and, because a scan is pinned to a
   specific commit, also check whether the finding was **already fixed on
-  the default branch since the scan's commit** (the scan ages quickly;
-  this is the single most common scanner disposition);
-- the **release check** of [`security-issue-triage`](../issue-triage/release-check.md) for a finding headed for *Import-as-tracker*:
-  whether the affected code was ever in a final release (the tag reads are in [`vetted-reads.md`](vetted-reads.md)).
+  the default branch since the scan's commit** (the most common scanner disposition);
+- the [release check](../issue-triage/release-check.md) of an *Import-as-tracker* finding.
 
 Where these reads run through vetted-ops (a read-only per-finding subagent, or a non-GitHub tracker), they use this skill's own caller, never the caller of the skill whose step they reuse:
 
@@ -283,14 +280,10 @@ precedent tracker, or the fixing PR/commit.
 |---|---|---|
 | **PR-worth (real code, non-CVE)** | Genuine bug / hardening below the CVE bar | **Propose per entry; operator opens a PR or skips.** Never a tracker. |
 | **Import-as-tracker (CVE-worthy)** | Genuine Security-Model violation by an in-scope (non-trusted-role) attacker | The **only** bucket that creates a tracker: a `Needs triage` tracker per finding (Step 7 of [`security-issue-import`](../issue-import/SKILL.md)) |
-| **Defense-in-depth** | Fact-correct but outside the model boundary | Same as PR-worth — propose per entry, PR-or-skip, never a tracker |
+| **Defense-in-depth** | Fact-correct but outside the model boundary, or release check `never-released` | Same as PR-worth — propose per entry, PR-or-skip, never a tracker |
 | **By-design / INVALID** | Cite the Security-Model section / reject pattern / closed-invalid precedent | No action; recorded in the report |
 | **Duplicate** | Overlaps an existing tracker / allocated CVE | Link it; no new tracker |
 | **Already-fixed** | A merged/open PR (or a commit since the scan's commit) addresses it | Note the PR/commit; no action |
-
-**Release check.** A finding that would be *Import-as-tracker* goes to *Defense-in-depth* when its release-check verdict is `never-released`:
-the code is in no final release, so it is hardening to fix before the first release that would contain it, not a CVE.
-Its grounding quotes the verdict's `rationale` and cites the `checked_releases`. `released` and `unknown` leave the bucket alone.
 
 `<sm> bucket-action --bucket <bucket>` prints what a bucket allows: `creates_tracker` is true **only** for `import-as-tracker`, and `action` is `tracker`, `pr-or-skip` or `none` — the code enforces Golden rule 3.
 
