@@ -823,8 +823,8 @@ class Relay:
             raise ValueError("system df entries are not lists")
         return {
             **payload,
-            "Containers": [c for c in containers if isinstance(c, dict) and c.get(id_key) in ids],
-            "Volumes": [v for v in volumes if isinstance(v, dict) and v.get(name_key) in names],
+            "Containers": [c for c in containers if isinstance(c, dict) and _str_in(c.get(id_key), ids)],
+            "Volumes": [v for v in volumes if isinstance(v, dict) and _str_in(v.get(name_key), names)],
         }
 
     def _owned_entries(self, entries: Any) -> list[Any]:
@@ -869,6 +869,12 @@ _PRUNE_REFUSED = (
 
 # Exec-instance actions (``/exec/<id>/...``), checked against the container the exec runs in.
 _EXEC_ACTIONS = ("exec_start", "exec_inspect", "exec_resize", "exec_remove")
+
+
+def _str_in(value: Any, owned: set[str]) -> bool:
+    """Whether ``value`` is one of ``owned``; a non-string (an object or a
+    list a malformed response holds) is never owned, and never raises."""
+    return isinstance(value, str) and value in owned
 
 
 def _ident_of(info: Any) -> str | None:

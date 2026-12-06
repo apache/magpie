@@ -24,7 +24,7 @@ import pytest
 
 from container_gateway.labels import LABEL_KEY
 from container_gateway.policy import PolicyContext
-from container_gateway.relay import Relay
+from container_gateway.relay import Relay, _str_in
 
 from .fakebackend import FakeBackend
 from .test_relay import call, run
@@ -243,3 +243,9 @@ def test_a_builder_cannot_be_named_in_a_create_body(tmp_path: Path, key: str, na
     status, _, _ = run(call(relay, post(path, body)))
     assert status == 403
     assert not forwarded(backend, "/create")
+
+
+@pytest.mark.parametrize("value", [{"a": 1}, ["aaa111"], None, 7])
+def test_a_df_entry_whose_id_is_not_a_string_is_not_owned_and_does_not_raise(value: Any) -> None:
+    assert _str_in(value, {"aaa111"}) is False
+    assert _str_in("aaa111", {"aaa111"}) is True
