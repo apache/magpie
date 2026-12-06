@@ -100,7 +100,9 @@ See `docs/adapters/harnesses/junie.md`.
   writes, so they stay `general-purpose`): no write tool, no MCP tool,
   `vetted-op-read` as its only Bash, enforced by a frontmatter `PreToolUse`
   hook that denies any other command, chaining, redirection, `--config` and
-  `--save` (`tools/agent-isolation/tests/test_gatherer_agent.py`). Installed
+  `--policy-from`,
+  and admits `--save` and quoted phrases as `vetted-op-read` does
+  (`tools/agent-isolation/tests/test_gatherer_agent.py`). Installed
   at user scope by install Step V.2 (a plugin agent's hooks are ignored)
   with `Edit(~/.claude/agents/**)` denied, kept read-only by verify check
   21, diffed by update; the secure-setup fingerprint counts its Markdown.
