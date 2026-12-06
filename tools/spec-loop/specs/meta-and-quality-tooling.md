@@ -246,7 +246,9 @@ trustworthy as it grows.
   and paths that do not work, referenced tools not shipped, placeholders, one
   metric measured two ways, superseded RFCs, optimization candidates, evals,
   and open issues already resolved — each verified, then fixed as its own
-  small PR on an approved plan; `scripts/issue_refs.py` lists the commits on
+  small PR on an approved plan, published through `vetted-op-git` under its
+  own `pre-release-sweep` caller, so `areas:A` alone is the spec sync a
+  dev-version bump needs; `scripts/issue_refs.py` lists the commits on
   a ref that close or reference each issue).
   The utility skills live at `plugins/magpie-utilities/skills/<alias>/`,
   reached through `skills/<name>` symlinks.
@@ -755,7 +757,8 @@ trustworthy as it grows.
 16. `pre-release-sweep` changes nothing before its PR plan is approved,
     lands one concern per PR, and closes no issue on a commit message
     alone or without the maintainer's confirmation; its classification of
-    open issues is covered by `tools/skill-evals/evals/pre-release-sweep/`.
+    open issues, and Step 5's pointer to its publishing steps, are covered
+    by `tools/skill-evals/evals/pre-release-sweep/`.
 17. `check-claude-floor` fails when `claude plugin validate`, from the
     release that `min_version` names and without `--strict`, rejects the
     marketplace or any plugin it lists. CI runs it on every push to `main`

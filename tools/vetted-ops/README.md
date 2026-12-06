@@ -347,6 +347,12 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                              "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                              "git-push-branch", "git-pr-create", "pr-add-label",
                              "upstream-label-list", "git-delete-fork-branch"]
+# The sweep's Step 5, one PR per approved row; `areas:A` alone is the spec sync before a dev bump.
+"pre-release-sweep"     = ["git-fetch", "git-worktree-add", "git-worktree-sync",
+                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-switch", "git-switch-create", "git-stage", "git-commit",
+                           "git-push-branch", "git-pr-create", "pr-add-label",
+                           "upstream-label-list", "git-delete-fork-branch"]
 "security-issue-import" = ["issue-list-with-bodies", "issue-create-labeled", "rollup-append",
                            # Step 7: put the new tracker on the board in Needs triage.
                            "board-item", "board-add-item", "board-set-status",
