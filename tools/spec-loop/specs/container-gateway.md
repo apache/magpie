@@ -523,8 +523,13 @@ BuildKit builder per project, which buildx's `docker-container`
 driver reaches through `docker exec <builder> buildctl dial-stdio`.
 `builder.py` fixes everything about it: the `moby/buildkit` rootless
 image pinned by digest; an entrypoint that writes a `buildkitd.toml`
-inside the container with `insecure-entitlements = []` and only the
-official Dockerfile frontend allowed as a `# syntax=` image; the
+inside the container with `insecure-entitlements = []` and, by
+default, only the official Dockerfile frontend allowed as a `# syntax=`
+image (a default, not a boundary: BuildKit checks the frontend name
+before resolving named contexts, so a client's `--build-context
+docker/dockerfile=docker-image://...` runs another frontend; a frontend
+has a `RUN` step's isolation and the client's own build API, so it
+gains nothing; kept so a Dockerfile cannot choose its frontend); the
 seccomp, AppArmor and system-path profiles BuildKit documents for
 rootless `buildkitd`, and nothing else (no privilege, capability, bind,
 device or port); limits of 4 GiB memory (`MemorySwap` equal, so no
@@ -565,8 +570,10 @@ relaxed.
 The limits are the operator's alone: `--buildkit-memory SIZE` (bytes
 or a binary `k`/`m`/`g` suffix, case-insensitive; at least 512 MiB, at
 most the host's physical memory when it can be read) and
-`--buildkit-pids N` (at least 256), with `0` / `unlimited` leaving the
-limit unset, and the environment equivalents
+`--buildkit-pids N` (at least 256), with `0` / `unlimited` lifting the
+limit (no `Memory` / `MemorySwap` sent, which both daemons read as no
+limit; `PidsLimit: -1`, because Podman fills a missing one with its
+2048 default), and the environment equivalents
 `MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY` /
 `MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS` (the flag wins). The flags are
 refused without `--buildkit`; the variables are then ignored, because

@@ -27,8 +27,9 @@ builder may do is decided here, not by the client:
   namespace), never ``--privileged`` and with no added capability;
 * ``buildkitd`` reads a configuration written by the container's own fixed
   entrypoint, which grants no insecure entitlement (``network.host``,
-  ``security.insecure``, ``device``) and allows only the official
-  Dockerfile frontend as a ``# syntax=`` image;
+  ``security.insecure``, ``device``) and by default accepts only the
+  official Dockerfile frontend in a ``# syntax=`` line (a default, not a
+  boundary: see ``BUILDKITD_TOML``);
 * there is no host bind mount and no published port; build state lives in a
   named volume carrying the project label;
 * the container is recreated, never reused, each time the gateway starts it,
@@ -93,8 +94,21 @@ STATE_DIR = "/home/user/.local/share/buildkit"
 # Written by the container's entrypoint to a path inside the container,
 # never read from the host. `insecure-entitlements = []` keeps every
 # entitlement a build could ask for (`RUN --network=host`,
-# `RUN --security=insecure`, devices) refused; `allowedRepositories` limits
-# `# syntax=` frontends to the official Dockerfile frontend.
+# `RUN --security=insecure`, devices) refused.
+# `allowedRepositories` is a default, not a boundary: it refuses a
+# `# syntax=` line naming any frontend but the official Dockerfile one, so a
+# Dockerfile cannot pick its own frontend, but a client can still run
+# another. BuildKit's gateway frontend checks the `source` option against
+# the list before it resolves named contexts (frontend/gateway/gateway.go,
+# Solve: checkSourceIsAllowed, then dc.NamedContext(source, ...)), so
+# `--build-context docker/dockerfile=docker-image://other/frontend` swaps
+# in another image under an allowed name. BuildKit has no setting that
+# closes this. It gives the client nothing new: a frontend runs as a
+# container under buildkitd's executor with the same isolation as a RUN
+# step (uid 1000 in the user namespace, BuildKit's default seccomp
+# profile, no entitlement), and the build API it talks to is the one the
+# client already holds. Kept because it still stops a Dockerfile from
+# choosing a frontend on its own.
 BUILDKITD_TOML = """\
 insecure-entitlements = []
 
@@ -181,6 +195,7 @@ BUILDER_MEMORY_BYTES = 4 * 1024**3
 BUILDER_PIDS_LIMIT = 4096
 MIN_BUILDER_MEMORY_BYTES = 512 * 1024**2
 MIN_BUILDER_PIDS = 256
+UNLIMITED_PIDS = -1  # PidsLimit's "no limit" on Docker and Podman alike
 _UNLIMITED = ("0", "unlimited")
 _SIZE = re.compile(r"([0-9]+)([kmg]?)", re.IGNORECASE)
 _UNIT = {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3}
@@ -359,7 +374,13 @@ def create_body(
 ) -> dict[str, Any]:
     """The builder's create body: fixed here or set by the operator, nothing from a client.
 
-    ``memory`` / ``pids`` of None leave that limit unset (unlimited).
+    ``memory`` of None leaves Memory / MemorySwap unset: unlimited on both
+    daemons (Docker reads 0 as no limit; Podman's compat create sets a
+    memory limit only for a value above 0 and has no default).
+    ``pids`` of None sends ``PidsLimit: -1``, unlimited on both (the
+    Engine API: "Set 0 or -1 for unlimited"). Leaving it out would not do:
+    Podman then applies its containers.conf default (2048), below this
+    module's own default (InitResourceLimits, pkg/specgen).
     ``backend_kind`` "podman" adds ``systempaths=unconfined``, which Podman's
     compat API reads in place of the two empty path lists.
     """
@@ -377,8 +398,7 @@ def create_body(
     if memory is not None:
         host["Memory"] = memory
         host["MemorySwap"] = memory  # no swap on top of the memory limit
-    if pids is not None:
-        host["PidsLimit"] = pids
+    host["PidsLimit"] = UNLIMITED_PIDS if pids is None else pids
     return {
         "Image": BUILDKIT_IMAGE,
         "Entrypoint": ["/bin/sh", "-c"],

@@ -688,11 +688,39 @@ def test_create_body_carries_operator_limits() -> None:
     assert host["PidsLimit"] == 8192
 
 
-def test_create_body_unlimited_leaves_the_limits_unset() -> None:
-    host = create_body(SLUG, None, memory=None, pids=None)["HostConfig"]
-    assert set(host) == {"SecurityOpt", "Mounts", "RestartPolicy", "MaskedPaths", "ReadonlyPaths"}
-    only_pids = create_body(SLUG, None, memory=None, pids=300)["HostConfig"]
+@pytest.mark.parametrize("kind", ["docker", "podman"])
+def test_create_body_unlimited_sends_what_each_daemon_reads_as_no_limit(kind: str) -> None:
+    """Memory left out (no limit on both); PidsLimit -1, since Podman fills a missing one with 2048."""
+    host = create_body(SLUG, None, memory=None, pids=None, backend_kind=kind)["HostConfig"]
+    assert set(host) == {
+        "SecurityOpt",
+        "Mounts",
+        "RestartPolicy",
+        "MaskedPaths",
+        "ReadonlyPaths",
+        "PidsLimit",
+    }
+    assert host["PidsLimit"] == -1
+    only_pids = create_body(SLUG, None, memory=None, pids=300, backend_kind=kind)["HostConfig"]
     assert "Memory" not in only_pids and "MemorySwap" not in only_pids and only_pids["PidsLimit"] == 300
+    only_memory = create_body(SLUG, None, memory=1024**3, pids=None, backend_kind=kind)["HostConfig"]
+    assert only_memory["Memory"] == only_memory["MemorySwap"] == 1024**3 and only_memory["PidsLimit"] == -1
+
+
+@pytest.mark.parametrize("kind", ["docker", "podman"])
+def test_create_body_always_sends_a_pids_limit(kind: str) -> None:
+    for pids in (None, 256, 4096):
+        assert "PidsLimit" in create_body(SLUG, None, pids=pids, backend_kind=kind)["HostConfig"]
+
+
+def test_the_frontend_allow_list_is_documented_as_a_default() -> None:
+    """The toml keeps the list; the module says what it does not stop."""
+    assert (
+        'allowedRepositories = ["docker/dockerfile", "docker.io/docker/dockerfile"]' in builder.BUILDKITD_TOML
+    )
+    source = Path(builder.__file__).read_text(encoding="utf-8")
+    assert "a default, not a boundary" in source
+    assert "NamedContext" in source
 
 
 def test_the_manager_creates_the_builder_with_its_limits() -> None:
@@ -702,6 +730,24 @@ def test_the_manager_creates_the_builder_with_its_limits() -> None:
     [created] = [p for _, t, p in daemon.calls if t.startswith("/containers/create")]
     assert created == create_body(SLUG, None, memory=None, pids=1024)
     assert "Memory" not in created["HostConfig"] and created["HostConfig"]["PidsLimit"] == 1024
+
+
+def test_the_manager_sends_unlimited_pids_as_minus_one() -> None:
+    daemon = FakeDaemon()
+    m = BuilderManager(
+        daemon,
+        SLUG,
+        None,
+        "off",
+        ready_timeout=5,
+        ready_poll=0,
+        memory=None,
+        pids=None,
+        backend_kind="podman",
+    )
+    assert run(m.ensure()) is None
+    [created] = [p for _, t, p in daemon.calls if t.startswith("/containers/create")]
+    assert created["HostConfig"]["PidsLimit"] == -1 and "Memory" not in created["HostConfig"]
 
 
 def _serve_ns(tmp_path: Path, **kw: Any) -> argparse.Namespace:

@@ -192,7 +192,7 @@ This is one reason the builder is off by default and only the operator can turn 
 The gateway, not the client, decides how the builder runs, from values fixed in [`builder.py`](src/container_gateway/builder.py):
 
 - the image is `moby/buildkit` rootless, pinned by digest, running as a non-root user in a user namespace, never `--privileged` and with no added capability;
-- `buildkitd` reads a configuration that the container's fixed entrypoint writes inside the container: it grants no insecure entitlement (`network.host`, `security.insecure`), and it accepts only the official Dockerfile frontend in a `# syntax=` line;
+- `buildkitd` reads a configuration that the container's fixed entrypoint writes inside the container: it grants no insecure entitlement (`network.host`, `security.insecure`), and by default it accepts only the official Dockerfile frontend in a `# syntax=` line, which stops a Dockerfile from choosing its own frontend but is not a boundary (below);
 - there is no host bind mount and no published port, and build state lives in a named volume, `buildx_buildkit_magpie-<id>_state`, carrying the project label;
 - the container is capped by default at 4 GiB of memory with no swap on top (`Memory` = `MemorySwap`) and 4096 processes, with no CPU limit (the operator can change them, below);
 - the container carries the seccomp, AppArmor and system-path relaxations BuildKit documents for rootless `buildkitd` (two `SecurityOpt` values and empty `MaskedPaths` / `ReadonlyPaths`), which clients stay refused on every container they create.
@@ -209,10 +209,16 @@ That is why the builder is off by default and only the operator can turn it on.
 For comparison, buildx's own `docker-container` driver runs its builder `--privileged`.
 The rejected alternative is `--oci-worker-no-process-sandbox`: it lets `RUN` steps kill or ptrace `buildkitd`, and it still needs seccomp and AppArmor relaxed.
 
+**The frontend setting is a default, not a boundary.**
+`allowedRepositories` refuses a `# syntax=` line that names any frontend but the official Dockerfile one, so a Dockerfile cannot pick its own frontend.
+A client can still run another one: BuildKit checks the frontend name against the list before it resolves named contexts, so `--build-context docker/dockerfile=docker-image://other/frontend` swaps a different image in under the allowed name, and BuildKit has no setting that closes this.
+That gives the client nothing it lacked: a frontend runs as a container under `buildkitd`'s executor with the same isolation as a `RUN` step (uid 1000 in the user namespace, BuildKit's default seccomp profile, no entitlement), and it talks to the same build API the client already holds.
+The setting stays because it still keeps a Dockerfile from choosing a frontend on its own.
+
 **The builder's limits.**
 Only the operator sets them, with `serve --buildkit --buildkit-memory SIZE --buildkit-pids N` or the environment variables `MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY` and `MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS` (a flag wins over its variable); a client cannot change them.
 `SIZE` is a byte count or a number with a `k`, `m` or `g` suffix in binary units, case-insensitive (`8g`), at least `512m` and at most the host's physical memory; `N` is at least 256.
-`0` or `unlimited` leaves that limit unset.
+`0` or `unlimited` lifts that limit: no `Memory` / `MemorySwap` is sent (both daemons read that as no limit, and Podman has no default), and `PidsLimit` is sent as `-1`, since Podman would otherwise apply its own default of 2048.
 The defaults are 4 GiB and 4096 processes; `MemorySwap` always equals `Memory`, so the builder never swaps past its cap.
 Both flags are refused without `--buildkit`; without it the variables are ignored, since the session hook starts gateways in an environment a repository's settings can set.
 A build that reaches the memory cap is killed partway through, and buildx reports the step that failed; raise the cap and run it again.
