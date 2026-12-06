@@ -69,9 +69,12 @@ __all__ = [
     "apply_create_rewrites",
     "check_create",
     "check_exec_create",
+    "check_network_create",
     "check_update",
     "check_volume_create",
+    "named_containers",
     "named_networks",
+    "named_pods",
     "named_volumes",
     "resolve_bind_source",
     "resource_create_spelling_violation",
@@ -1011,6 +1014,17 @@ def _mounts_deny(
     return None
 
 
+def _field(body: dict[str, Any], name: str) -> Any:
+    """The value of ``name`` in any spelling the key check accepted.
+
+    Runs after ``resource_create_spelling_violation``, which has already
+    refused a body carrying two spellings of one field, so there is at most
+    one match.
+    """
+    folded = name.casefold()
+    return next((v for k, v in body.items() if str(k).casefold() == folded), None)
+
+
 def check_volume_create(body: dict[str, Any], *, libpod: bool) -> Deny | None:
     """Refuse a volume create that configures its driver.
 
@@ -1019,16 +1033,90 @@ def check_volume_create(body: dict[str, Any], *, libpod: bool) -> Deny | None:
     ``{"type": "none", "device": "/", "o": "bind"}`` carries the gateway's
     label, so the relay lets a container mount it by name. Only the stock
     ``local`` driver with no options is allowed. Both CLIs send an empty
-    options map and ``local`` on every create, so only a value counts. Runs
-    after ``resource_create_spelling_violation``, which has already refused
-    any second spelling of these keys.
+    options map and ``local`` on every create, so only a value counts.
+    Fields are read in whichever spelling the client used (remote podman
+    sends ``Driver`` / ``Options`` to the libpod route).
     """
-    driver_key, options_key = ("driver", "options") if libpod else ("Driver", "DriverOpts")
-    driver = body.get(driver_key)
-    if body.get(options_key) or (driver and str(driver) != "local"):
+    driver = _field(body, "driver")
+    if _field(body, "options" if libpod else "DriverOpts") or (driver and str(driver) != "local"):
         return Deny(
             "volume-driver: a volume driver or driver options are refused; create a plain local volume"
         )
+    if libpod and _field(body, "Label"):
+        # podman reads ``Label`` only when ``Labels`` is empty, and the
+        # gateway always sets ``Labels``; refused rather than left unread.
+        return Deny("volume-label: Label is refused; set Labels instead")
+    if not libpod and _field(body, "ClusterVolumeSpec"):
+        return Deny("volume-driver: a cluster volume is refused; create a plain local volume")
+    return None
+
+
+# Network drivers a project may create: a bridge, which stays inside the
+# daemon's host. macvlan / ipvlan attach containers to a host interface, and
+# overlay / any plugin driver reaches past the daemon.
+_NETWORK_DRIVERS_ALLOWED = frozenset({"", "bridge"})
+
+# Network driver options that tune the bridge the daemon makes and nothing
+# else. Every other option (a bridge name, which reuses an existing host
+# bridge; a gateway or masquerade mode; a macvlan parent) is refused.
+_NETWORK_OPTIONS_ALLOWED = frozenset(
+    {"mtu", "isolate", "metric", "com.docker.network.driver.mtu", "com.docker.network.bridge.enable_icc"}
+)
+
+# IPAM drivers: the daemons' built-in address allocators. podman's ``dhcp``
+# asks a DHCP server on the host's network.
+_IPAM_DRIVERS_ALLOWED = frozenset({"", "default", "host-local"})
+
+
+def _string_map_deny(value: Any, allowed: frozenset[str], what: str) -> Deny | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        return Deny(f"malformed: network {what} must be a JSON object")
+    for key in value:
+        if str(key).casefold() not in allowed:
+            return Deny(f"network-driver: network {what} {key} is refused")
+    return None
+
+
+def check_network_create(body: dict[str, Any], *, libpod: bool) -> Deny | None:
+    """Refuse a network create that reaches past a plain bridge.
+
+    The same allow-list posture as the container create: only the
+    ``bridge`` driver, the bridge-tuning options above and the built-in
+    IPAM drivers. Runs after ``resource_create_spelling_violation``, which
+    has refused any key the daemon's struct does not have.
+    """
+    driver = _field(body, "driver")
+    if str(driver or "").casefold() not in _NETWORK_DRIVERS_ALLOWED:
+        return Deny(f"network-driver: the {driver} network driver is refused; create a bridge network")
+    denied = _string_map_deny(_field(body, "options"), _NETWORK_OPTIONS_ALLOWED, "option")
+    if denied is not None:
+        return denied
+    if libpod:
+        if _field(body, "network_interface"):
+            return Deny("network-driver: network_interface names a host interface and is refused")
+        if _field(body, "routes"):
+            return Deny("network-driver: static network routes are refused; create a plain bridge network")
+        ipam = _field(body, "ipam_options")
+        if ipam is not None and not isinstance(ipam, dict):
+            return Deny("malformed: network ipam_options must be a JSON object")
+        for key, value in (ipam or {}).items():
+            if str(key).casefold() != "driver" or str(value).casefold() not in _IPAM_DRIVERS_ALLOWED:
+                return Deny(f"network-driver: ipam option {key}={value} is refused")
+        return None
+    if str(_field(body, "Scope") or "").casefold() not in ("", "local"):
+        return Deny("network-driver: only a local-scope network is allowed")
+    if _field(body, "Ingress") or _field(body, "ConfigOnly") or _field(body, "ConfigFrom"):
+        return Deny("network-driver: swarm and config-only networks are refused")
+    ipam = _field(body, "IPAM")
+    if ipam is not None:
+        if not isinstance(ipam, dict):
+            return Deny("malformed: network IPAM must be a JSON object")
+        if str(ipam.get("Driver") or "").casefold() not in _IPAM_DRIVERS_ALLOWED:
+            return Deny(f"network-driver: the {ipam.get('Driver')} IPAM driver is refused")
+        if ipam.get("Options"):
+            return Deny("network-driver: IPAM driver options are refused")
     return None
 
 
@@ -1120,6 +1208,38 @@ def named_volumes(body: dict[str, Any], libpod: bool) -> list[str]:
         for entry in body.get("volumes") or []:
             if isinstance(entry, dict) and entry.get("Name"):
                 names.append(str(entry["Name"]))
+    return names
+
+
+def named_pods(body: dict[str, Any]) -> list[Any]:
+    """The pod a libpod container create joins (``pod``): the relay label-checks it.
+
+    Joining a pod shares its namespaces -- network, and whatever else the
+    pod shares -- with every container already in it. Read whatever URL the
+    body came in on, like every other create rule; a non-string value is
+    returned as is, for the relay to refuse.
+    """
+    pod = body.get("pod")
+    return [pod] if pod else []
+
+
+def named_containers(body: dict[str, Any]) -> list[Any]:
+    """Containers a create body names: the relay label-checks each one.
+
+    libpod's ``dependencyContainers`` (``podman run --requires``) makes
+    podman start the named containers with this one, and a pod create's
+    ``serviceContainerID`` ties the pod to a container. A value of the
+    wrong shape is returned as is, for the relay to refuse.
+    """
+    names: list[Any] = []
+    dependencies = body.get("dependencyContainers")
+    if isinstance(dependencies, list):
+        names.extend(dependencies)
+    elif dependencies:
+        names.append(dependencies)
+    service = body.get("serviceContainerID")
+    if service:
+        names.append(service)
     return names
 
 

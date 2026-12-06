@@ -65,7 +65,7 @@ from pathlib import Path
 from . import batch as batch_mod
 from . import cve_tool, procedures, tracker_backends, transient, trust, wiki
 from . import ops as ops_mod
-from .config import Config, ConfigError, approval_status, describe, load
+from .config import Config, ConfigError, approval_status, describe, load, unapproved_policy_error
 from .safe_read import unlink_regular_file
 
 EXIT_OK = 0
@@ -364,18 +364,20 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
     if read_only and args.operation == SOURCE:
         return _source(args, prog)
 
-    # The write entry points run outside the sandbox, so a policy they act on
-    # must be one the agent cannot write. `--config` names any file, including
-    # one the agent just wrote with a wider workspace (say ~/.ssh, whose body
-    # would then be posted) or another repository, so it is refused wherever
-    # an operation would run. Discovery only takes the committed policy or an
-    # untampered personal one, both write-denied. A dry run, `policy` and
-    # `list-ops` publish nothing and keep it.
-    if not read_only and args.config is not None and args.operation not in ("policy",) and not args.dry_run:
+    # Every entry point runs outside the sandbox, so a policy it acts on must
+    # be one the agent cannot write. `--config` names any file, including one
+    # the agent just wrote with a wider workspace (say ~/.ssh, whose body would
+    # then be posted), other endpoints, or another repository, so it is refused
+    # wherever an operation would run, reads included. Discovery only takes the
+    # committed policy or an untampered personal one, both write-denied, and
+    # only when it is an approved copy. A dry run, `policy` and `list-ops`
+    # publish nothing and keep it.
+    if args.config is not None and args.operation not in ("policy",) and not args.dry_run:
         print(
             f"{prog}: refused: --config is not accepted when an operation runs; this entry point "
-            "writes outside the sandbox, so it only acts on the discovered, write-protected policy "
-            "(.apache-magpie-overrides/tools/vetted-ops/config.toml or the personal layer)",
+            "runs outside the sandbox, so it only acts on the discovered, approved policy "
+            "(.apache-magpie-overrides/tools/vetted-ops/config.toml or the personal layer); "
+            "use --policy-from DIR for another repository's checkout",
             file=sys.stderr,
         )
         return EXIT_POLICY
@@ -410,11 +412,9 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         return _batch_check(args, prog)
 
     try:
-        # The write entry points act only on a policy the user approved (see
+        # Every entry point acts only on a policy the user approved (see
         # `config.approved_dir`); dry runs and `policy` publish nothing.
-        approved_only = (
-            not read_only and not args.dry_run and args.operation != "policy"
-        ) or base is not None
+        approved_only = (not args.dry_run and args.operation != "policy") or base is not None
         if base is None:
             config = load(args.config, approved_only=approved_only)
         else:
@@ -466,6 +466,24 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
             )
         params, body = _validate_params(op, list(args.params), config)
         command = build_argv(op, params, config)
+        # A procedure or wiki dry run still runs its reads (which rollup comment
+        # to patch, whether a field changes, what the store holds), so it runs
+        # a command like the operation itself and needs the same policy: the
+        # discovered, approved one. A translated tracker call only prints.
+        # The approval is the one `load` decided for the bytes this config was
+        # parsed from; the policy file is never read a second time.
+        if (
+            args.dry_run
+            and op.backend in ("procedure", "wiki")
+            and not isinstance(command, tracker_backends.BackendCall)
+            and not config.approved
+        ):
+            if args.config is not None:
+                raise ConfigError(
+                    f"--config is not accepted for a dry run of {op.name!r}, which still runs its reads; "
+                    "it acts only on the discovered, approved policy"
+                )
+            raise unapproved_policy_error(config.policy_path or Path("?"), config.base or Path.cwd())
         # A write's output is its confirmation and stays on screen; a procedure
         # already keeps its bodies out of the caller's context.
         if args.save is not None and (op.writes or op.backend in ("procedure", "wiki")):

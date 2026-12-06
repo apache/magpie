@@ -60,6 +60,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-06 | `69bed594` (fix/vetted-op-read-approved-policy) | `opus[1m]` | 1 | pass |  |
 | 2026-12-05 | `605326af` (grok-setup-routing) | `haiku` | 2 | pass | #2561 Grok routing after the skill-size fix |
 | 2026-12-05 | `4f0d98bb` (grok-setup-routing) | `haiku` | 2 | pass | #2561 Grok routing on main 01535bd: every case whose prompt the change alters |
 | 2026-12-04 | `86ee6245` (grok-setup-routing) | `haiku` | 1 | pass |  |

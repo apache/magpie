@@ -26,8 +26,8 @@ access the eventual post returns `HTTP 403: Resource not accessible
 by integration` and nothing else. Read the login and the permission:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review viewer
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review --save permission.txt upstream-permission <viewer>
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review [--policy-from <checkout>] viewer
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review [--policy-from <checkout>] --save permission.txt upstream-permission <viewer>
 ```
 
 `admin` or `write` is sufficient (the field carries the legacy values
@@ -116,7 +116,7 @@ command but never fires it.
 Save the open-PR sweep and build the queue:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review --save cr-open.json gql-cr-open
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review [--policy-from <checkout>] --save cr-open.json gql-cr-open
 uv run --project <framework>/tools/pr-management pr-management code-review queue --saved-dir <workspace>/saved --viewer <viewer> <selector…>
 ```
 
@@ -190,8 +190,9 @@ For repos that aren't `<upstream>`, also check that the conventional
 gh label list --repo <repo> --search "area:" --limit 1
 ```
 
-(a bare `gh` command; the `repo:` override also needs a vetted-ops
-policy whose `upstream` is that repository, passed with `--config`).
+(a bare `gh` command; for vetted reads the `repo:` override passes that
+repository's checkout with `--policy-from`, which your `operator-git.toml`
+must list and whose vetted-ops policy must be approved).
 
 If no `area:` labels exist, warn:
 

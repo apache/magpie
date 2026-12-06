@@ -335,7 +335,7 @@ def test_writes_are_unreachable_from_the_read_only_entry_point() -> None:
 
 
 def test_the_read_runs_with_the_scrubbed_env_and_no_shell(
-    policy_path: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     seen: dict[str, Any] = {}
 
@@ -346,16 +346,16 @@ def test_the_read_runs_with_the_scrubbed_env_and_no_shell(
 
     monkeypatch.setenv("VULNOGRAM_SESSION", "/tmp/agent-session.json")
     monkeypatch.setattr(cli.subprocess, "run", fake_run)
-    code = cli.main_read(
+    code = discovered(
+        cli.main_read,
         [
             "--caller",
             "security-cve-allocate",
             "cve-record-fetch",
             "airflow",
             CVE,
-            "--config",
-            str(policy_path),
-        ]
+        ],
+        policy_path,
     )
     assert code == 0
     assert seen["command"] == [*_prefix(), "vulnogram-api-record-fetch", "--pmc", "airflow", "--cve-id", CVE]

@@ -15,7 +15,7 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
-"""The write entry points run outside the sandbox and act only on an approved policy.
+"""The entry points run outside the sandbox and act only on an approved policy.
 
 The working directory is the caller's choice, so discovery alone can find a
 policy the agent planted (a directory renamed into place defeats any deny glob).
@@ -48,7 +48,7 @@ upstream = "acme/product"
 labels = ["needs triage"]
 
 [callers]
-"security-issue-sync" = ["issue-view", "issue-add-label", "issue-comment"]
+"security-issue-sync" = ["issue-view", "issue-add-label", "issue-comment", "body-field-get"]
 """
 
 
@@ -74,18 +74,25 @@ def _nothing_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(procedures, "subprocess_exec", no_subprocess)
 
 
-@pytest.mark.parametrize("entry", [cli.main, cli.main_tracker])
-def test_an_unapproved_policy_is_refused_on_the_write_entry_points(
+@pytest.mark.parametrize(
+    ("entry", "op"),
+    [
+        (cli.main, ["issue-add-label", "7", "needs triage"]),
+        (cli.main_tracker, ["body-field-get", "7", "Severity"]),
+        (cli.main_read, ["issue-view", "7"]),
+        # A procedure dry run still runs its reads.
+        (cli.main_read, ["--dry-run", "body-field-get", "7", "Severity"]),
+    ],
+)
+def test_an_unapproved_policy_is_refused_on_every_entry_point(
     project: Path,
     approved: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     entry: Callable[[list[str]], int],
+    op: list[str],
 ) -> None:
     _nothing_runs(monkeypatch)
-    op = (
-        ["issue-add-label", "7", "needs triage"] if entry is cli.main else ["body-field-get", "7", "Severity"]
-    )
     assert entry(["--caller", "security-issue-sync", *op]) == cli.EXIT_POLICY
     err = capsys.readouterr().err
     assert "not an approved copy" in err and str(approved) in err
@@ -155,12 +162,20 @@ def test_a_symlink_in_the_approved_directory_does_not_approve(
     )
 
 
-def test_reads_and_dry_runs_need_no_approval(
-    project: Path, approved: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("entry", "op"),
+    [(cli.main, ["issue-add-label", "7", "needs triage"]), (cli.main_read, ["issue-view", "7"])],
+)
+def test_dry_runs_need_no_approval(
+    project: Path,
+    approved: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    entry: Callable[[list[str]], int],
+    op: list[str],
 ) -> None:
     _nothing_runs(monkeypatch)
-    argv = ["--caller", "security-issue-sync", "--dry-run", "issue-add-label", "7", "needs triage"]
-    assert cli.main(argv) == cli.EXIT_OK
+    assert entry(["--caller", "security-issue-sync", "--dry-run", *op]) == cli.EXIT_OK
     assert "acme/tracker" in capsys.readouterr().out
     assert config.load().upstream_repo == "acme/product"
 
@@ -674,7 +689,9 @@ def test_approve_shows_the_diff_and_declines_on_no(
     terminal("n")
     assert approve.main([]) == approve.EXIT_DECLINED
     out = capsys.readouterr().out
-    assert '-"security-issue-sync" = ["issue-view", "issue-add-label", "issue-close"]' in out
+    assert (
+        '-"security-issue-sync" = ["issue-view", "issue-add-label", "issue-close", "body-field-get"]' in out
+    )
     assert target.read_bytes() == old
 
 
