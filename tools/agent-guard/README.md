@@ -49,7 +49,7 @@ so every wired harness enforces an identical rule set from one source of truth:
   hook on the `Bash` matcher (the default, no-argument invocation).
 - **OpenCode** — a [plugin](https://opencode.ai/docs/plugins/) on the
   `tool.execute.before` hook for the `bash` tool, which blocks a call by
-  throwing (`agent-guard.py --opencode`). See [Wiring](#wiring).
+  throwing (`magpie-python -m agent_guard --opencode`). See [Wiring](#wiring).
 - **Pi** — Magpie's user-scope Pi extension, which sends every `bash` call to
   `magpie-python -m agent_guard --pi` (the OpenCode transport) and blocks it
   on a deny or when the launcher cannot run. See [Pi](#pi).
@@ -332,24 +332,39 @@ Hook errors and timeouts are non-blocking in Codex, and interactive `write_stdin
 The same engine backs OpenCode via the plugin in
 [`opencode/plugin.js`](opencode/plugin.js). OpenCode aborts a tool call whose
 [`tool.execute.before`](https://opencode.ai/docs/plugins/) handler throws, so
-the plugin forwards each `bash` command to `agent-guard.py --opencode` and
+the plugin forwards each `bash` command to
+`PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --opencode` and
 throws with the deny reason when the shared core denies it — the OpenCode
 equivalent of a Claude `PreToolUse` deny.
 
-Drop the plugin into OpenCode's plugin directory (`.opencode/plugin/` in the
-project, or `~/.config/opencode/plugin/` globally):
+Symlink the plugin from the framework checkout into OpenCode's plugin directory
+(`.opencode/plugin/` in the project, or `~/.config/opencode/plugin/` globally):
 
 ```bash
+# For this project:
 mkdir -p .opencode/plugin
 ln -s "<framework>/tools/agent-guard/opencode/plugin.js" .opencode/plugin/agent-guard.js
+# Or, for every project (not both, or the guard runs twice):
+mkdir -p ~/.config/opencode/plugin
+ln -s "<framework>/tools/agent-guard/opencode/plugin.js" ~/.config/opencode/plugin/agent-guard.js
 ```
 
-The plugin locates the engine at `.claude/hooks/agent-guard.py` under the
-worktree by default — so a repo already wired for Claude Code needs no second
-copy of the script — and honours `MAGPIE_AGENT_GUARD=/abs/path/agent-guard.py`
-to point elsewhere. Because both harnesses call `dispatch()`, the bundled and
-skill-contributed guards, the `MAGPIE_*` overrides, and the deny reasons are
-byte-for-byte identical across the two; nothing about a guard is harness-aware.
+Install `magpie-python` first, as described in [Prerequisites](#prerequisites).
+Without it, every guarded call is blocked and the error gives the two install commands.
+The plugin must remain a symlink to the file in the framework checkout so its
+shared helper and `tools/agent-guard/src` resolve from that real path. A copied
+plugin blocks every non-empty `bash` call with a message explaining that it must
+be symlinked. OpenCode no longer reads `MAGPIE_AGENT_GUARD` and does not use
+`.claude/hooks/agent-guard.py`; its engine is the framework checkout's
+`tools/agent-guard/src`.
+
+Exit `2` blocks with stdout as the reason, or stderr when stdout is empty.
+A launcher failure, exit `126` or `127`, timeout, or signal also blocks;
+an error inside the engine itself fails open as documented in
+[`docs/security/threat-model.md` C-E5](../../docs/security/threat-model.md#111-claimed-properties)
+and [D4](../../docs/security/threat-model.md#112-disclaimed-properties).
+The bundled and skill-contributed guards, the `MAGPIE_*` overrides, and the
+deny reasons remain identical across harnesses; nothing about a guard is harness-aware.
 
 ### Pi
 

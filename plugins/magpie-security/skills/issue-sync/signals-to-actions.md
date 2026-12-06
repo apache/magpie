@@ -382,6 +382,13 @@ Group them by category:
   do **not** hold them back pending a reporter reply.
   Re-surface the item on every later pass while the thread stays stale; it stops once the reporter replies and the `gather.md` check no longer fires.
 
+- **Reporter material** — when the reporter's thread holds material no `<!-- apache-magpie: reporter-material v1 -->` comment on the tracker carries yet
+  (a later message with a PoC, a suggested fix or a patch, new attachments, a tracker imported before these comments existed, or a second reporter's report merged in, whose full text and attachments come in too),
+  propose posting it as [reporter-material comments](../issue-import/attachments.md#reporter-material-comments): one per source, holding only what is not posted yet,
+  rendered with `render-material`, posted with `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync issue-comment <N> <workspace>/<file>`,
+  and recorded in this pass's rollup entry.
+  It is an ordinary numbered item under the pass's confirmation, never a separate ask; compare against the existing material comments so nothing is posted twice.
+
 - **Unanswered team question (team nudge)** — when the newest triage proposal on the tracker, or a question put to named team members,
   has had no answer from any of them for at least `nudge_after_days` (default 7, in the `security-issue-sync.md` override file),
   propose one short status comment that restates the decision asked for in one line and `@`-mentions the people asked,

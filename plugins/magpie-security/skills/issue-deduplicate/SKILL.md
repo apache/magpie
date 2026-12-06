@@ -23,7 +23,7 @@ when_to_use: |
   open trackers describing the same bug from different angles.
 argument-hint: "[kept-issue] [duplicate-issue]"
 capability: capability:resolve
-surface_hash: sha256:4923aac5c8ba1af5
+surface_hash: sha256:f910f2336fcf3e81
 license: Apache-2.0
 ---
 
@@ -352,6 +352,9 @@ it refuses while a blocker is open. Run its `steps` in order, writing each `writ
    governance-gated (`governance.cve_allocation_gate`), so surface the gate before firing; the contract refuses a `public` record, which Step 1 already blocked.
    An adapter without `retract` exits `22` with a hint (for Vulnogram: reject the record in its UI); pass that ask to the user and record it in the recap.
 
+**The duplicate's material carries over with it**, as one more item of the same confirmation applied after step 1:
+[`merge-templates.md` → Carry the duplicate's material over](merge-templates.md#step-5--carry-the-duplicates-material-over).
+
 The rollup and body-field writes run through vetted-ops' `vetted-op-tracker` entry point; without the secure setup, see [`without-secure-setup.md`](without-secure-setup.md).
 
 If any step fails, stop and ask the user how to proceed; do not guess.
@@ -382,6 +385,7 @@ Its `bare_refs` must be empty.
   credits and vulnerability details go subtly wrong before
   publication; append verbatim under the *Second independent
   report* heading.
+- **Never leave the duplicate's material behind.** Its reporter-material and scan-evidence comments are carried to the kept tracker (Step 5), still private, never run.
 - **Never close the wrong side.** The kept issue stays open; the
   dropped issue closes. Before running the `close` command,
   re-check the mapping one last time.

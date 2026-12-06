@@ -190,6 +190,7 @@ def op_view(client: JiraClient, cfg: Config, args: argparse.Namespace) -> Any:
         "labels": list(fields.get("labels") or []),
         "assignees": [assignee] if assignee else [],
         "milestone": versions[0].get("name") if versions else None,
+        "fix_versions": [v.get("name") for v in versions],
         "author": _person(fields.get("reporter")),
         "created": fields.get("created"),
         "updated": fields.get("updated"),

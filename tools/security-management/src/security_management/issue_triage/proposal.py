@@ -122,8 +122,7 @@ def check_model_quotes(summary: str, data: Mapping[str, Any]) -> tuple[str | Non
             [],
         )
     try:
-        with open(path, encoding="utf-8") as fh:
-            document = _normalise_prose(fh.read())
+        document = read_prose(path)
     except OSError as exc:
         return f"cannot read model_file {path!r}: {exc.strerror}", []
     # Pair quote marks in order (open, close, open, close ...) on a copy with
@@ -146,21 +145,39 @@ def check_model_quotes(summary: str, data: Mapping[str, Any]) -> tuple[str | Non
             continue
         cited.extend(summary[a + 1 : b - 1] for a, b in group if b - a - 2 >= _MIN_QUOTE)
     for quote in cited:
-        position = 0
-        for fragment in _ELISION.split(quote):
-            wanted = _normalise_prose(fragment).strip(" .,;:")
-            if not wanted:
-                continue
-            found = document.find(wanted, position)
-            if found < 0:
-                return (
-                    f"Security Model quote not found verbatim in the model: {wanted!r}; "
-                    "quote the model's own words from model_file (never a quote copied from a tracker "
-                    "comment) or drop the quotation marks and paraphrase without presenting it as the model",
-                    [],
-                )
-            position = found + len(wanted)
+        missing = missing_fragment(document, quote)
+        if missing is not None:
+            return (
+                f"Security Model quote not found verbatim in the model: {missing!r}; "
+                "quote the model's own words from model_file (never a quote copied from a tracker "
+                "comment) or drop the quotation marks and paraphrase without presenting it as the model",
+                [],
+            )
     return None, cited
+
+
+def read_prose(path: str) -> str:
+    """The file at `path` as compared prose; an unreadable file raises `OSError`."""
+    with open(path, encoding="utf-8") as fh:
+        return _normalise_prose(fh.read())
+
+
+def missing_fragment(document: str, quote: str) -> str | None:
+    """The first fragment of `quote` (split at `[...]` / `…`) not found in order in `document`; else `None`.
+
+    `document` is already normalised (`read_prose`); the comparison ignores
+    inline markup, quote style, whitespace and trailing punctuation.
+    """
+    position = 0
+    for fragment in _ELISION.split(quote):
+        wanted = _normalise_prose(fragment).strip(" .,;:")
+        if not wanted:
+            continue
+        found = document.find(wanted, position)
+        if found < 0:
+            return wanted
+        position = found + len(wanted)
+    return None
 
 
 def _replace_outside_protected(text: str, pattern: re.Pattern[str], repl: str) -> tuple[str, int]:
@@ -253,6 +270,40 @@ def proposed_labels(data: Mapping[str, Any]) -> tuple[str | None, str]:
     ) + "."
 
 
+def check_handles(data: Mapping[str, Any]) -> tuple[str | None, list[str]]:
+    """The `@`-mention handles: 1 to 3, on the roster, never the triager. Returns (refusal or None, handles)."""
+    roster = {str(r).strip().lstrip("@").lower() for r in data.get("roster") or []}
+    viewer = str(data.get("viewer") or "").strip().lstrip("@").lower()
+    handles = [str(h).strip().lstrip("@") for h in data.get("handles") or [] if str(h).strip()]
+    if not handles:
+        return "no @-mention: route at least one handle (routing-failure fallback)", []
+    if len(handles) > 3:
+        return f"{len(handles)} handles; the cap is 3, prefer 2", []
+    off = [h for h in handles if h.lower() not in roster or h.lower() == viewer]
+    if off:
+        return f"not mentionable (off the roster, or the triager): {', '.join(off)}", []
+    return None, handles
+
+
+def comment_target(data: Mapping[str, Any], number: int) -> tuple[str, str]:
+    """The comment file in the vetted-ops workspace and the `issue-comment` command that posts it."""
+    # The comment is posted through the vetted `issue-comment` operation,
+    # which accepts a body file only from its workspace; `scratch` stays
+    # the fallback for callers that do not pass one.
+    workspace = str(data.get("workspace") or data.get("scratch") or "").rstrip("/")
+    path = f"{workspace}/triage-{number}.md"
+    return path, (
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op "
+        f"--caller security-issue-triage issue-comment {number} {w(path)}"
+    )
+
+
+def unlinked_cves(text: str) -> list[str]:
+    """CVE IDs in `text` that are not inside a markdown link."""
+    stripped = re.sub(r"\[[^\]\n]*\]\([^)\n]*\)", "", text)
+    return sorted(set(_CVE.findall(stripped)))
+
+
 def render(data: Mapping[str, Any]) -> dict[str, Any]:
     tracker = str(data["tracker"])
     number = int(data["number"])
@@ -269,16 +320,9 @@ def render(data: Mapping[str, Any]) -> dict[str, Any]:
             "refused": "severity must be a qualitative guess (`my read is Medium-ish, team-scoring expected`), "
             "never a CVSS score or vector",
         }
-    roster = {str(r).strip().lstrip("@").lower() for r in data.get("roster") or []}
-    viewer = str(data.get("viewer") or "").strip().lstrip("@").lower()
-    handles = [str(h).strip().lstrip("@") for h in data.get("handles") or [] if str(h).strip()]
-    if not handles:
-        return {"ok": False, "refused": "no @-mention: route at least one handle (routing-failure fallback)"}
-    if len(handles) > 3:
-        return {"ok": False, "refused": f"{len(handles)} handles; the cap is 3, prefer 2"}
-    off = [h for h in handles if h.lower() not in roster or h.lower() == viewer]
-    if off:
-        return {"ok": False, "refused": f"not mentionable (off the roster, or the triager): {', '.join(off)}"}
+    handle_problem, handles = check_handles(data)
+    if handle_problem:
+        return {"ok": False, "refused": handle_problem}
     summary = str(data.get("summary") or "").strip()
     question = one_line(data.get("question")).rstrip("?")
     if not summary or not question:
@@ -337,11 +381,7 @@ def render(data: Mapping[str, Any]) -> dict[str, Any]:
     text = "\n".join(parts) + "\n"
     scrubbed = scrub(text, data.get("names") or {}, tracker)
     text = scrubbed["text"]
-    # The comment is posted through the vetted `issue-comment` operation,
-    # which accepts a body file only from its workspace; `scratch` stays
-    # the fallback for callers that do not pass one.
-    workspace = str(data.get("workspace") or data.get("scratch") or "").rstrip("/")
-    path = f"{workspace}/triage-{number}.md"
+    path, command = comment_target(data, number)
     return {
         "ok": True,
         "text": text,
@@ -350,16 +390,8 @@ def render(data: Mapping[str, Any]) -> dict[str, Any]:
         "handles": [f"@{h}" for h in handles],
         "replacements_made": scrubbed["replacements_made"],
         "linked_refs": scrubbed["linked_refs"],
-        "unlinked_cves": _unlinked_cves(text),
+        "unlinked_cves": unlinked_cves(text),
         "model_quotes_verified": verified_quotes,
         "file": path,
-        "command": (
-            "uv run --project ~/.claude/magpie/vetted-ops vetted-op "
-            f"--caller security-issue-triage issue-comment {number} {w(path)}"
-        ),
+        "command": command,
     }
-
-
-def _unlinked_cves(text: str) -> list[str]:
-    stripped = re.sub(r"\[[^\]\n]*\]\([^)\n]*\)", "", text)
-    return sorted(set(_CVE.findall(stripped)))

@@ -652,6 +652,21 @@ publication, with a human gate and an audit-log entry at every step.
   untested / do-not-run warning, cut with a note to stay under GitHub's
   limit (#1896). Archive reads never follow a symlink out of the scan
   folder, and archive files open with `O_NOFOLLOW` (#1916).
+- **Reporter material lands on the tracker unasked.** Import, the
+  forwarder hand-back, scan and markdown imports, sync and deduplicate post
+  everything a reporter or scanner supplied as private comments marked
+  `reporter-material v1` or `scan-evidence v1` (`issue-import/attachments.md`,
+  *Reporter-material comments*): the full report text verbatim, every text
+  attachment quoted, PDF/HTML prose transcribed, binaries named with the
+  thread link. `issue-import render-material` renders them: each item in a
+  `<details>` block inside a fence longer than any backtick run, an
+  untested / do-not-run / private-only warning, email addresses and the
+  listed credentials redacted, `<!--` lines escaped, ZIP/tar archives and
+  saved `.eml` messages read in memory (never extracted), and the material
+  split across comments under GitHub's limit so nothing is dropped. The
+  comments are listed in the proposal under the same confirmation and
+  recorded in the rollup; sync proposes later material, and a merge carries
+  the duplicate's material over.
 - **Invalidate can keep labels.** `invalidate.keep_labels` in `project.md`
   (`scope`, `pr`, or literal names) drops those labels from the removal
   command and reports them as `labels_kept`; `needs triage` is always
@@ -783,7 +798,9 @@ publication, with a human gate and an audit-log entry at every step.
   In bulk mode, when at least `nudge_summary_threshold` trackers (default 5; `off` never) would get one, none does:
   `issue-sync nudge-summary` collapses them and the run proposes one plain-text state-summary email instead, grouped as needs a decision, fix work needed, in flight, waiting on the release manager, and upcoming deadlines.
   It goes only to the private `<security-list>` (a missing or public address is refused), as a new thread, never sent;
-  it is rendered after the apply and the end-of-sync sweep, confirmed like any other draft, and carries only each tracker's title with its full URL, the one-line question, names without `@`, release titles and dates.
+  it is rendered after the apply, the end-of-sync sweep and the bulk chain (import, then triage with a `--retriage` of trackers where other team members replied after the latest proposal, then a review of the open fix PRs others authored),
+  confirmed like any other draft, and carries only each tracker's title with its full URL, the one-line question, names without `@`, release titles and dates, and each reviewed fix PR's URL with its review outcome.
+  Each chained skill keeps its own confirmations, every review comment on a fix PR is posted only on the operator's confirmation, and a declined stage ends the chain cleanly.
   A handle in the operator's `do_not_ping` (the personal `user.md`, never committed config) is never named, and nothing shows that anyone was left out.
   Only `all` or an explicit `summary` in the bulk reply keeps it (an empty reply is ambiguous); once kept, the post-apply rendering keeps the collapse even if the apply left fewer candidates.
   It counts pre-flight-skipped trackers from their pre-flight data, lists no closed, announced or closing-disposition tracker, scrubs record IDs, bare references and `@` from titles and questions, uses only the tracker's own URLs, and is never created while its check is not clean.
@@ -791,6 +808,11 @@ publication, with a human gate and an audit-log entry at every step.
   The recap reports how many nudges the draft replaced.
   The threshold and `nudge_after_days` live in the `security-issue-sync.md` override file
   ([design](../../../docs/designs/2026-11-26-issue-sync-bulk-summary-email.md)).
+- **Bulk sync subagents read under the skill's own caller, on a search budget.**
+  Each `security-issue-sync` bulk subagent makes its vetted reads with `--caller security-issue-sync` from the tracker checkout, without `--policy-from`:
+  agent-guard refuses a caller the running skill's files do not name, and `--policy-from` needs the operator file the sandbox cannot read.
+  It makes at most two GitHub search calls, none when the tracker already names its fix PR, prefers the tracker's own cross-references and `repo-file` on the default branch,
+  and reports a rate-limited search as a blocker instead of retrying.
 - **Small always-on footprint (#1447).**
   Each security skill's `description` and `when_to_use`, which load in
   every session, state only its purpose, main trigger phrases and where

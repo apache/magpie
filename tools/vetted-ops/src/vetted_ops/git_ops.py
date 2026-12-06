@@ -1087,6 +1087,15 @@ def check_repository_config(git: Git, worktree: Worktree) -> None:
             "git reports, so the checks here could pass on a history other than the one a push sends. "
             "Remove the file (or convert it with `git replace --convert-graft-file`) and retry"
         )
+    alternates = worktree.checkout / ".git" / "objects" / "info" / "alternates"
+    if os.path.lexists(alternates):
+        raise GitRefused(
+            f"{str(alternates)!r} exists; git would read objects from another object store, outside this "
+            "checkout, and a push could send them. Copy them in with `git repack -a -d`, remove the file, "
+            "and retry"
+        )
+    for directory in dict.fromkeys((worktree.checkout / ".git", worktree.git_dir)):
+        _refuse_links_in_git_dir(directory)
     for directory in dict.fromkeys((worktree.path, worktree.checkout)):
         _check_config_in(git, directory)
     object_format = git.run(worktree.path, "rev-parse", "--show-object-format").strip()
@@ -1094,6 +1103,37 @@ def check_repository_config(git: Git, worktree: Worktree) -> None:
         raise GitRefused(f"unsupported object format {object_format!r}")
     git.attr_source = EMPTY_TREE[object_format]
     git.object_format = object_format
+
+
+#: Directories of a git directory that git writes into by name, following a
+#: symbolic link it finds there: loose objects and packs, loose refs, the
+#: reflogs it appends to, and the reftable files of a repository whose
+#: `extensions.refStorage` is `reftable`. A link in them would make git,
+#: running here outside the sandbox, write files wherever the link points.
+LINK_FREE_DIRS = ("objects", "refs", "logs", "reftable")
+
+
+def _refuse_links_in_git_dir(git_dir: Path) -> None:
+    """Refuse a symbolic link anywhere under `LINK_FREE_DIRS` of ``git_dir``, those directories included."""
+    pending = [git_dir / name for name in LINK_FREE_DIRS]
+    while pending:
+        here = pending.pop()
+        try:
+            st = os.lstat(here)
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            raise GitRefused(
+                f"{str(here)!r} is a symbolic link; git follows it when it writes objects, refs or reflogs, "
+                "which would put files outside the repository. Replace it with what it points at and retry"
+            )
+        if stat.S_ISDIR(st.st_mode):
+            with os.scandir(here) as entries:
+                pending.extend(
+                    Path(entry.path)
+                    for entry in entries
+                    if entry.is_symlink() or entry.is_dir(follow_symlinks=False)
+                )
 
 
 def _check_config_in(git: Git, directory: Path) -> None:
@@ -1536,6 +1576,28 @@ def _fetch_base(git: Git, worktree: Worktree, policy: GitPolicy) -> str:
     raise GitRefused(f"fetching {policy.upstream_repo} {policy.pr_base} reported no commit for {ref}")
 
 
+def _require_on_base(
+    git: Git, worktree: Worktree, policy: GitPolicy, onto: str, base: str, verb: str
+) -> None:
+    """Refuse an ``onto`` that is not on the upstream ``base`` just fetched.
+
+    Git answers first; then ``onto`` must also be reached from ``base`` through
+    parent links read with `_VerifiedObjects`, as `git-switch` reads them. Git
+    does not re-hash what it reads, and the fetch keeps a commit the
+    repository already holds, so a forged object stored under the upstream
+    commit's name could otherwise make any commit look like upstream's.
+    """
+    refusal = (
+        f"onto {onto} is not on {policy.upstream_repo} {policy.pr_base} (fetched just now at {base}); "
+        f"{verb} a commit of {policy.pr_base}"
+    )
+    if not git.ok(worktree.path, "merge-base", "--is-ancestor", onto, base):
+        raise GitRefused(refusal)
+    between = git.run(worktree.path, "rev-list", base, f"^{onto}").split()
+    if not _VerifiedObjects(git, worktree.path).is_ancestor(onto, base, between):
+        raise GitRefused(f"{refusal}; the repository's history has been tampered with")
+
+
 def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
     """Rebase a clean topic branch onto an upstream commit; on a conflict, abort and report it.
 
@@ -1581,11 +1643,7 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
         return " ".join(git.argv(worktree.path, *args))
     base = _fetch_base(git, worktree, policy)
     resolve_commit(git, worktree.path, onto, "onto")
-    if not git.ok(worktree.path, "merge-base", "--is-ancestor", onto, base):
-        raise GitRefused(
-            f"onto {onto} is not on {policy.upstream_repo} {policy.pr_base} (fetched just now at {base}); "
-            f"rebase onto a commit of {policy.pr_base}"
-        )
+    _require_on_base(git, worktree, policy, onto, base, "rebase onto")
     if git.ok(worktree.path, "merge-base", "--is-ancestor", onto, previous):
         return f"{branch} in {worktree.path} already contains {onto}; nothing to rebase"
     if git.run(worktree.path, "rev-list", "--count", f"{onto}..{previous}").strip() == "0":
@@ -1762,11 +1820,7 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
         return " ".join(git.argv(worktree.path, *args))
     base = _fetch_base(git, worktree, policy)
     resolve_commit(git, worktree.path, onto, "onto")
-    if not git.ok(worktree.path, "merge-base", "--is-ancestor", onto, base):
-        raise GitRefused(
-            f"onto {onto} is not on {policy.upstream_repo} {policy.pr_base} (fetched just now at {base}); "
-            f"merge a commit of {policy.pr_base}"
-        )
+    _require_on_base(git, worktree, policy, onto, base, "merge")
     if git.ok(worktree.path, "merge-base", "--is-ancestor", onto, previous):
         return f"{branch} in {worktree.path} already contains {onto}; nothing to merge"
     # The commits the merge commit vouches for: the branch's own, not upstream's,
@@ -1823,19 +1877,24 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
     return f"merged {policy.upstream_repo} {policy.pr_base} {onto} into {branch} in {worktree.path}: {previous} -> {merged}"
 
 
-#: Tracked paths that steer an agent harness or this dispatcher: settings,
-#: hooks, skills, agents, MCP servers, plugin manifests and the vetted-ops
-#: policy. Harnesses keep them read-only in the sandbox because what they say
-#: runs outside it, which is also why a branch switch inside the sandbox fails
-#: half-way. `git-switch` writes them, so it only ever writes a version that
-#: came from upstream. A project adds its own with `[git] harness_paths`.
+#: Tracked paths that steer an agent harness, an editor or this dispatcher:
+#: settings, hooks, skills, agents, MCP servers, plugin manifests, editor
+#: tasks and run configurations, and the vetted-ops policy. What they say runs
+#: outside the sandbox, and harnesses keep many of them read-only in it, which
+#: is also why a branch switch inside the sandbox fails half-way. `git-switch`
+#: writes them, so it only ever writes a version that came from upstream. A
+#: project adds its own with `[git] harness_paths`.
 HARNESS_PATHS = (
     ".claude",
     ".agents",
     ".codex",
     ".gemini",
+    ".cursor",
     ".github/skills",
     ".mcp.json",
+    ".vscode/mcp.json",
+    ".vscode/tasks.json",
+    ".idea/runConfigurations",
     ".claude-plugin",
     ".apache-magpie-overrides/tools/vetted-ops",
     ".apache-magpie-local/tools/vetted-ops",
@@ -1969,15 +2028,18 @@ class _VerifiedObjects:
 
         ``hint`` (commits git lists in between) is only read ahead in one batch;
         nothing in it is believed until a verified parent link reaches it.
+        ``ancestor`` itself is read and re-hashed too before the answer is yes,
+        so a caller that goes on to use its content uses what was verified.
         """
         self.read([of, *hint])
         seen = {of}
         frontier = [of]
         while frontier:
             if ancestor in seen:
+                self.get(ancestor, "commit")
                 return True
             if len(seen) > MAX_ANCESTRY:
-                raise GitRefused(f"{of} is more than {MAX_ANCESTRY} commits from {ancestor}; switch by hand")
+                raise GitRefused(f"{of} is more than {MAX_ANCESTRY} commits from {ancestor}; do this by hand")
             self.read(frontier)
             nxt = [p for oid in frontier for p in self.parents(oid) if p not in seen]
             seen.update(nxt)

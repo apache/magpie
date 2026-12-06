@@ -30,12 +30,13 @@
 # `uv python install 3.14`, nothing installed on PATH.
 #
 # It runs an installed Python 3.14 and nothing else, chosen so that nothing
-# the agent's sandbox can write decides what runs (hooks run it outside the
-# sandbox, on every tool call):
+# the agent's sandbox can write decides what runs (hooks run it on every tool
+# call, outside the sandbox on some harnesses and inside it on others):
 #   - it asks uv for the installed interpreters (`uv python list
-#     --only-installed`), which only looks: no download, no virtualenv, and
+#     --only-installed`), which only looks: no download, no virtualenv,
 #     `--no-config`, so no uv.toml / [tool.uv] from the working directory,
-#     which for a skill is someone else's repository;
+#     which for a skill is someone else's repository, and `--no-cache`, so a
+#     sandbox that cannot write ~/.cache/uv does not stop uv from looking;
 #   - it skips every interpreter, and refuses a uv, whose real path lies where
 #     a sandboxed agent can write: the launch directory and the directories
 #     above it (a checkout), temporary directories, ~/.cache. The same rule
@@ -49,7 +50,7 @@
 # an agent hook, 2 blocks the tool call: a guard that cannot start must not
 # let the call through silently.
 
-MAGPIE_PYTHON_LAUNCHER_VERSION=5
+MAGPIE_PYTHON_LAUNCHER_VERSION=6
 required=3.14
 
 if [ "${1:-}" = "--launcher-version" ]; then
@@ -160,13 +161,21 @@ fi
 # trusted. Only when it is not does the launcher walk every installed one.
 # `--color never` on both: with FORCE_COLOR set (CI sets it) uv wraps the
 # listed paths in colour codes, and no such path exists.
-first=$("$uv" python find --no-config --color never --system "$required" 2>/dev/null) &&
+first=$("$uv" python find --no-config --no-cache --color never --system "$required" 2>/dev/null) &&
   first=$(realpath "$first" 2>/dev/null) &&
   ! _sandbox_writable "$first" &&
   exec "$first" ${safe:+"$safe"} "$@"
 
 skipped=
-listed=$("$uv" python list --only-installed --no-config --color never "$required" 2>/dev/null) || listed=
+# uv's own failure is kept to name it below: "not installed" would send the
+# user to reinstall a Python that is there. Only on that failure is uv run
+# again for its error, so a warning on a successful run never reaches the
+# list parsed below.
+uv_error=
+listed=$("$uv" python list --only-installed --no-config --no-cache --color never "$required" 2>/dev/null) || {
+  uv_error=$("$uv" python list --only-installed --no-config --no-cache --color never "$required" 2>&1 >/dev/null)
+  listed=
+}
 # One "<key>  <path>[ -> <link target>]" line per interpreter, best first.
 _ifs=$IFS
 IFS=$nl
@@ -185,6 +194,12 @@ for line in $listed; do
 done
 IFS=$_ifs
 
+if [ -n "$uv_error" ]; then
+  echo "magpie-python: uv ($uv) could not list the installed Pythons:" >&2
+  printf '%s\n' "$uv_error" >&2
+  echo "Fix what uv reports above (run uv in your own terminal, not through the agent), then retry." >&2
+  exit 2
+fi
 if [ -n "$skipped" ]; then
   echo "magpie-python: the only Python $required installed lies where the agent's sandbox can write:$skipped" >&2
 else

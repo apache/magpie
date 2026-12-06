@@ -50,15 +50,38 @@ def _exists(p: Path) -> bool:
         return False
 
 
+#: Set to ``podman`` or ``docker`` to run the live tests against that backend only.
+BACKEND_ENV = "MAGPIE_GATEWAY_IT_BACKEND"
+
+
+def wanted_kinds() -> frozenset[str]:
+    """The backend kinds to discover: the one named in ``BACKEND_ENV``, else both."""
+    chosen = os.environ.get(BACKEND_ENV, "").strip().lower()
+    if not chosen:
+        return frozenset({"podman", "docker"})
+    if chosen not in ("podman", "docker"):
+        raise pytest.UsageError(f"{BACKEND_ENV} must be podman or docker, not {chosen!r}")
+    return frozenset({chosen})
+
+
+def backend_args(kind: str) -> list[str]:
+    """``--backend <kind>`` when a backend was chosen, so the gateway relays to that one only."""
+    return ["--backend", kind] if os.environ.get(BACKEND_ENV, "").strip() else []
+
+
 def _backend() -> backends.Backend | None:
     found = backends.discover(
         platform.system(),
         os.environ,
         backends.default_runner,
         _exists,
-        frozenset({"podman", "docker"}),
+        wanted_kinds(),
     )
     return found[0] if found else None
+
+
+#: The longest path the gateway binds under a project root.
+_LONGEST_SOCKET_TAIL = Path(".apache-magpie-local") / "run" / "podman.sock"
 
 
 def _short_project_dir() -> Path:
@@ -74,7 +97,13 @@ def _short_project_dir() -> Path:
     ``tests/test_daemon.py``'s ``short_run_dir`` fixture, so it stays short
     everywhere ``tmp_path`` might not.
     """
-    project = Path(tempfile.mkdtemp(prefix="cg-"))
+    # Resolved, as the gateway resolves it: on macOS `/var` is a link to
+    # `/private/var`, eight bytes longer, which can push a socket path that
+    # fits unresolved over the limit. Fall back to the shorter /tmp then.
+    project = Path(tempfile.mkdtemp(prefix="cg-")).resolve()
+    if len(str(project / _LONGEST_SOCKET_TAIL).encode()) > daemon.MAX_SUN_PATH:
+        project.rmdir()
+        project = Path(tempfile.mkdtemp(prefix="cg-", dir=os.path.realpath("/tmp"))).resolve()
     # An adopted project (a lock file), so the gateway serves from the
     # in-tree `.apache-magpie-local/run` these tests address: a bare temp
     # directory is neither adopted nor a git repository and has no default.
@@ -84,7 +113,10 @@ def _short_project_dir() -> Path:
 
 def _check_socket_path_length(project: Path, kind: str) -> Path:
     sock = project / ".apache-magpie-local" / "run" / f"{kind}.sock"
-    length = len(str(sock).encode())
+    # Both sockets are bound, so the longer one is what must fit, resolved as the gateway binds it.
+    length = max(
+        len(str(project.resolve() / _LONGEST_SOCKET_TAIL).encode()), len(str(sock.resolve()).encode())
+    )
     assert length <= daemon.MAX_SUN_PATH, (
         f"gateway socket path is {length} bytes (limit {daemon.MAX_SUN_PATH}): {sock} "
         "-- the project root fixture is not short enough for this host's TMPDIR"
@@ -131,6 +163,7 @@ def gateway() -> Iterator[tuple[Path, str]]:
                 str(project),
                 "--egress",
                 "off",
+                *backend_args(b.kind),
             ],
             env=env,
         )
@@ -231,6 +264,7 @@ def test_other_project_is_invisible(gateway: tuple[Path, str]) -> None:
                     str(other),
                     "--egress",
                     "off",
+                    *backend_args(other_kind),
                 ],
                 env=env,
             )

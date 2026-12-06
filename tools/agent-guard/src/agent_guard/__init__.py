@@ -3488,19 +3488,22 @@ def vetted_ops_ask(command: str, home: str | None = None) -> str | None:
     protected = os.path.realpath(root / ".claude")
     # The absolute spellings of the stable path the guards let through: the
     # expanded home form, and the roots Codex's own rewrite hook substitutes.
-    absolute_roots = {str(root / ".claude" / "magpie")} | {
-        str(Path(r).parent) for r in (_codex_stable_roots() if home is None else set())
+    absolute_roots = {root / ".claude" / "magpie"} | {
+        Path(r).parent for r in (_codex_stable_roots() if home is None else set())
     }
     for seg in split_segments(command):
         launch = _vetted_launch(seg.argv)
         if launch is None:
             continue
         _option, base, entry, _index = launch
-        base = base.rstrip("/")
+        base = base.rstrip("/\\")
+        base_path = Path(base)
         if base.startswith(VETTED_STABLE_BASE):
             path = root / ".claude" / "magpie" / base[len(VETTED_STABLE_BASE) :]
-        elif base.startswith("/") and any(base == r or base.startswith(f"{r}/") for r in absolute_roots):
-            path = Path(base)
+        elif base_path.is_absolute() and any(
+            base_path == r or r in base_path.parents for r in absolute_roots
+        ):
+            path = base_path
         else:
             continue  # any other spelling is guard_vetted_ops_spelling's to refuse
         if seg.override("MAGPIE_ALLOW_VETTED_PATH"):

@@ -140,3 +140,8 @@ Rating a match STRONG or MODERATE stays your judgement.
 auto-classify INVALID — the human team reads the precedent
 and the new report side-by-side. The skill's job is to surface
 the precedent, not to vote for it.
+The one exception is a `--fast-track` the operator confirms per item
+([`fast-track.md`](fast-track.md)): a STRONG precedent whose latest
+disposition still stands, with `lowers_to_invalid` and no
+`trust_boundary_load_bearing`, can then ground a decision the
+operator takes, never one the skill takes on its own.

@@ -27,7 +27,15 @@ import argparse
 from typing import Any
 
 from security_management.cli import emit, read_object, refuse
-from security_management.issue_triage import confirm, preflight, proposal, recap, routing, selector
+from security_management.issue_triage import (
+    confirm,
+    fast_track,
+    preflight,
+    proposal,
+    recap,
+    routing,
+    selector,
+)
 
 FAMILY = "issue-triage"
 
@@ -39,7 +47,8 @@ COMMANDS = {
     "mentions": "Step 4: pick 1-3 @-handles from the routing candidates",
     "render-proposal": "Step 4: the proposal comment, its checks and the post command",
     "scrub": "Step 6: bare names to @-handles and bare references linked (JSON: text, names, tracker)",
-    "parse-reply": "Step 5: the confirmation reply as a post plan (JSON: reply, items, skipped_trackers)",
+    "parse-reply": "Step 5: the confirmation reply as a post plan (JSON: reply, items, skipped_trackers, fast_track_items)",
+    "render-fast-track": "Step 6: a confirmed fast-track's decision comment, its eligibility checks and the post command",
     "render-recap": "Step 7: the recap (JSON: tracker, posted, skipped, failed, remaining)",
 }
 
@@ -64,8 +73,8 @@ def dispatch(args: argparse.Namespace) -> int:
             return refuse(str(result["error"]), **result)
         emit(result)
         return 0
-    if command == "render-proposal":
-        rendered = proposal.render(data)
+    if command in ("render-proposal", "render-fast-track"):
+        rendered = (proposal.render if command == "render-proposal" else fast_track.render)(data)
         if not rendered.get("ok"):
             return refuse(str(rendered["refused"]))
         emit(rendered)

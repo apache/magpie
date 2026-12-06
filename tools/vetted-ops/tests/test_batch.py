@@ -31,7 +31,8 @@ from typing import Any, NoReturn
 
 import pytest
 
-from vetted_ops import batch, cli, config, ops, procedures
+from vetted_ops import batch, cli, config, ops, procedures, transient
+from vetted_ops.safe_read import rename_regular_file
 
 TRACKER = "acme/tracker"
 BOARD = "PVT_board1"
@@ -72,6 +73,8 @@ class Gh:
         self.board_public = board_public
         self.writes: list[list[str]] = []
         self.fail_at: int | None = None
+        #: gh's stderr for the next calls, each a failure (exit 1), before the default outcome.
+        self.errors: list[bytes] = []
 
     def exec(self, argv: list[str], stdin: bytes | None) -> tuple[int, bytes, bytes]:
         if argv[:3] == ["gh", "api", f"repos/{TRACKER}"]:
@@ -82,6 +85,8 @@ class Gh:
 
     def run(self, argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
         self.writes.append(argv)
+        if self.errors:
+            return subprocess.CompletedProcess(argv, 1, b"", self.errors.pop(0))
         code = 1 if self.fail_at == len(self.writes) else 0
         return subprocess.CompletedProcess(argv, code, b"", b"")
 
@@ -110,6 +115,26 @@ def gh(monkeypatch: pytest.MonkeyPatch) -> Gh:
     monkeypatch.setattr(procedures, "subprocess_exec", fake.exec)
     monkeypatch.setattr(cli.subprocess, "run", fake.run)
     return fake
+
+
+@pytest.fixture()
+def slept(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The retry backoff, recorded instead of slept."""
+    seen: list[float] = []
+    monkeypatch.setattr(transient.time, "sleep", seen.append)
+    return seen
+
+
+#: What gh prints when a connect fails for want of a local port: nothing was sent.
+NO_PORT = (
+    b'Post "https://api.github.com/graphql": dial tcp 140.82.112.6:443: '
+    b"connect: can't assign requested address\n"
+)
+#: A reset on a connection that was already open: the request may have landed.
+RESET_AFTER_SEND = (
+    b'Post "https://api.github.com/graphql": read tcp 10.0.0.2:50123->140.82.112.6:443: '
+    b"read: connection reset by peer\n"
+)
 
 
 def _write(workspace: Path, name: str, text: str) -> str:
@@ -400,6 +425,7 @@ def test_the_run_stops_at_the_first_failure_and_reports_what_ran(
     report = json.loads(captured.out.strip().splitlines()[-1])
     # The failing entry may have landed before gh reported an error: its outcome
     # is unknown, never "not run"; only the entries after it did not run.
+    kept = workspace / "batch.stopped-at-2.json"
     assert report == {
         "batch": "stopped",
         "digest": digest,
@@ -408,9 +434,12 @@ def test_the_run_stops_at_the_first_failure_and_reports_what_ran(
         "op": "issue-add-label",
         "not_run": [3],
         "total": 3,
+        "failed_before_request": False,
+        "resume": {"manifest": str(kept), "start_at_if_not_landed": 2, "start_at_if_landed": 3},
     }
     assert "outcome is unknown" in captured.err
     assert "read the tracker" in captured.err
+    assert "--start-at 2 if it did not take effect, or --start-at 3 if it did" in captured.err
 
 
 def test_a_stopped_batch_keeps_every_file_so_the_recovery_manifest_validates(
@@ -424,8 +453,10 @@ def test_a_stopped_batch_keeps_every_file_so_the_recovery_manifest_validates(
     # Nothing is consumed on a stop, not even the files of the entry that succeeded.
     for name in ("title.txt", "created.md", "comment.md"):
         assert (workspace / name).exists(), name
-    # The spent manifest goes, so it cannot be rerun blindly (entry 1 would create a second tracker).
+    # The manifest keeps its bytes only under its stopped name, which a run refuses without
+    # --start-at, so it cannot be rerun blindly (entry 1 would create a second tracker).
     assert not Path(manifest).exists()
+    assert (workspace / "batch.stopped-at-2.json").exists()
     # A recovery manifest naming the unknown and not-run entries still checks.
     recovery = _manifest(
         workspace,
@@ -723,3 +754,221 @@ def test_abbreviated_long_options_are_not_accepted(
         getattr(cli, entry)([*spelling, "manifest.json"])
     assert exc.value.code == 2  # a usage error, before any policy is read
     assert "error:" in capsys.readouterr().err
+
+
+# ---- retrying connect-time failures and resuming -------------------------------
+
+
+def _run(cfg: config.Config, monkeypatch: pytest.MonkeyPatch, digest: str, manifest: str, *extra: str) -> int:
+    return _main(
+        cfg, monkeypatch, ["--caller", "security-issue-import", "--expect", digest, *extra, manifest]
+    )
+
+
+def test_a_connect_failure_is_retried_and_the_batch_completes(
+    cfg: config.Config,
+    workspace: Path,
+    gh: Gh,
+    slept: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+) -> None:
+    manifest = _three(workspace)
+    digest = _check(cfg, "security-issue-import", manifest).short
+    # Entry 1 succeeds; entry 2's gh cannot get a local port twice, then goes through.
+    calls = {"n": 0}
+    original = gh.run
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        calls["n"] += 1
+        if calls["n"] in (2, 3):
+            gh.writes.append(argv)
+            return subprocess.CompletedProcess(argv, 1, b"", NO_PORT)
+        return original(argv, **kwargs)
+
+    monkeypatch.setattr(cli.subprocess, "run", run)
+
+    assert _run(cfg, monkeypatch, digest, manifest) == 0
+    assert [w[:3] for w in gh.writes] == [
+        ["gh", "api", f"repos/{TRACKER}/issues"],
+        ["gh", "issue", "edit"],
+        ["gh", "issue", "edit"],
+        ["gh", "issue", "edit"],
+        ["gh", "issue", "comment"],
+    ]
+    assert slept == list(transient.DELAYS[:2])
+    err = capsys.readouterr().err
+    assert "failed before reaching GitHub; retry 1/4" in err and "retry 2/4" in err
+    assert os.listdir(workspace) == []
+
+
+def test_a_failure_after_the_request_was_sent_is_never_retried(
+    cfg: config.Config,
+    workspace: Path,
+    gh: Gh,
+    slept: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+) -> None:
+    """A reset on an open connection may follow a comment that landed: retrying would post it twice."""
+    manifest = _manifest(
+        workspace, [{"op": "issue-comment", "params": ["12", _write(workspace, "c.md", "x")]}]
+    )
+    digest = _check(cfg, "security-issue-import", manifest).short
+    gh.errors = [RESET_AFTER_SEND]
+
+    assert _run(cfg, monkeypatch, digest, manifest) == 4
+    assert len(gh.writes) == 1 and slept == []
+    report = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert report["failed_before_request"] is False
+    assert report["resume"]["start_at_if_not_landed"] == 1
+    assert report["resume"]["start_at_if_landed"] is None  # nothing after it
+
+
+def test_retries_are_bounded_and_the_stop_says_the_entry_did_not_run(
+    cfg: config.Config,
+    workspace: Path,
+    gh: Gh,
+    slept: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+) -> None:
+    manifest = _three(workspace)
+    digest = _check(cfg, "security-issue-import", manifest).short
+    gh.errors = [NO_PORT] * (len(transient.DELAYS) + 1)
+
+    assert _run(cfg, monkeypatch, digest, manifest) == 4
+    assert len(gh.writes) == len(transient.DELAYS) + 1  # entry 1, every attempt; nothing after it
+    assert slept == list(transient.DELAYS)
+    captured = capsys.readouterr()
+    report = json.loads(captured.out.strip().splitlines()[-1])
+    kept = workspace / "batch.stopped-at-1.json"
+    assert report["failed_before_request"] is True
+    assert report["unknown"] == 1 and report["succeeded"] == [] and report["not_run"] == [2, 3]
+    assert report["resume"] == {"manifest": str(kept), "start_at": 1}
+    assert "failed before reaching GitHub, so it did not take effect" in captured.err
+    assert "--start-at 1 on" in captured.err
+    # Even stopped at entry 1, the stopped manifest runs only with an explicit --start-at.
+    gh.writes.clear()
+    assert _run(cfg, monkeypatch, digest, str(kept)) == 3
+    assert "stopped at entry 1" in capsys.readouterr().err
+    assert gh.writes == []
+    assert _run(cfg, monkeypatch, digest, str(kept), "--start-at", "1") == 0
+    assert len(gh.writes) == 3
+
+
+def _stopped_at_two(
+    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch
+) -> tuple[str, str]:
+    manifest = _three(workspace)
+    digest = _check(cfg, "security-issue-import", manifest).short
+    gh.fail_at = 2
+    assert _run(cfg, monkeypatch, digest, manifest) == 4
+    gh.fail_at = None
+    gh.writes.clear()
+    return digest, str(workspace / "batch.stopped-at-2.json")
+
+
+def test_a_stopped_manifest_resumes_from_the_entry_it_stopped_at(
+    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    digest, kept = _stopped_at_two(cfg, workspace, gh, monkeypatch)
+    capsys.readouterr()
+    # Same bytes under the new name: the digest the user approved still matches.
+    assert _check(cfg, "security-issue-import", kept).short == digest
+
+    assert _run(cfg, monkeypatch, digest, kept, "--start-at", "2") == 0
+    assert [w[:3] for w in gh.writes] == [["gh", "issue", "edit"], ["gh", "issue", "comment"]]
+    out = capsys.readouterr().out
+    assert "resuming at entry 2: entries 1-1 are skipped" in out
+    assert json.loads(out.strip().splitlines()[-1]) == {
+        "batch": "done",
+        "digest": digest,
+        "ran": 2,
+        "total": 3,
+        "skipped": [1],
+    }
+    # Entry 1 ran in the stopped run, so its files are spent as well.
+    assert os.listdir(workspace) == []
+
+
+def test_a_stopped_manifest_is_never_rerun_from_the_start(
+    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    digest, kept = _stopped_at_two(cfg, workspace, gh, monkeypatch)
+    capsys.readouterr()
+    assert _run(cfg, monkeypatch, digest, kept) == 3
+    assert "stopped at entry 2" in capsys.readouterr().err
+    assert _run(cfg, monkeypatch, digest, kept, "--start-at", "1") == 3
+    assert "between 2 and 3" in capsys.readouterr().err
+    assert gh.writes == []
+    assert Path(kept).exists()
+
+
+def test_start_at_runs_only_entries_of_the_approved_digest(
+    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """--start-at skips approved entries; it never stands in for the digest of the whole manifest."""
+    digest, kept = _stopped_at_two(cfg, workspace, gh, monkeypatch)
+    capsys.readouterr()
+    (workspace / "comment.md").write_text("an entry nobody approved")
+    assert _run(cfg, monkeypatch, digest, kept, "--start-at", "3") == 3
+    assert "changed since it was checked" in capsys.readouterr().err
+    assert gh.writes == []
+
+
+@pytest.mark.parametrize("start_at", ["0", "4", "-1"])
+def test_start_at_out_of_range_is_refused(
+    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, capsys: Any, start_at: str
+) -> None:
+    manifest = _three(workspace)
+    digest = _check(cfg, "security-issue-import", manifest).short
+    assert _run(cfg, monkeypatch, digest, manifest, f"--start-at={start_at}") == 3
+    assert "--start-at must be between 1 and 3" in capsys.readouterr().err
+    assert gh.writes == []
+    assert Path(manifest).exists()
+
+
+def test_a_repeated_start_at_is_refused(
+    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    manifest = _three(workspace)
+    digest = _check(cfg, "security-issue-import", manifest).short
+    assert _run(cfg, monkeypatch, digest, manifest, "--start-at", "3", "--start-at", "2") == 3
+    assert "--start-at given more than once" in capsys.readouterr().err
+    assert gh.writes == []
+
+
+def test_a_resume_that_stops_again_records_the_new_entry(
+    cfg: config.Config,
+    workspace: Path,
+    gh: Gh,
+    slept: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+) -> None:
+    digest, kept = _stopped_at_two(cfg, workspace, gh, monkeypatch)
+    gh.fail_at = 2  # the second call of the resumed run: entry 3
+    assert _run(cfg, monkeypatch, digest, kept, "--start-at", "2") == 4
+    report = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert report["succeeded"] == [2] and report["unknown"] == 3 and report["skipped"] == [1]
+    assert report["resume"]["manifest"] == str(workspace / "batch.stopped-at-3.json")
+    assert not Path(kept).exists()
+
+
+def test_a_stopped_manifest_is_renamed_without_following_a_symlink_or_replacing_a_file(
+    tmp_path: Path, workspace: Path
+) -> None:
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text("{}")
+    (workspace / "link.json").symlink_to(elsewhere)
+    assert rename_regular_file(workspace / "link.json", "moved.json", workspace) is None
+    assert elsewhere.exists() and not (workspace / "moved.json").exists()
+
+    (workspace / "a.json").write_text("a")
+    (workspace / "b.json").write_text("b")
+    assert rename_regular_file(workspace / "a.json", "b.json", workspace) is None
+    assert (workspace / "b.json").read_text() == "b" and (workspace / "a.json").exists()
+    assert rename_regular_file(workspace / "a.json", "../out.json", workspace) is None
+    assert rename_regular_file(workspace / "a.json", "c.json", workspace) == workspace / "c.json"
+    assert (workspace / "c.json").read_text() == "a" and not (workspace / "a.json").exists()

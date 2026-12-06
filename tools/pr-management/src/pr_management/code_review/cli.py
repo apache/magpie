@@ -122,6 +122,14 @@ def _file(saved: Path, name: str) -> Path | None:
     return path if path.is_file() else None
 
 
+def _no_codeowners_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--no-codeowners",
+        action="store_true",
+        help="cr-codeowners-github, -root and -docs all returned 404: the repository has no CODEOWNERS",
+    )
+
+
 PERMISSIONS = ("admin", "maintain", "write", "triage", "read")
 
 
@@ -152,15 +160,17 @@ def _codeowners(saved: Path) -> tuple[list[codeowners.Rule], str | None]:
     return [], None
 
 
-def _codeowners_needs(saved: Path) -> list[dict[str, Any]]:
-    if any(_file(saved, f"{op}.json") for op in CODEOWNERS_OPS):
+def _codeowners_needs(saved: Path, absent: bool) -> list[dict[str, Any]]:
+    # A read that 404s saves nothing, so only the caller can say all three missed.
+    if absent or any(_file(saved, f"{op}.json") for op in CODEOWNERS_OPS):
         return []
     return [
         _need(
             CODEOWNERS_OPS[0],
             [],
             f"{CODEOWNERS_OPS[0]}.json",
-            "the ownership file (a 404 is fine: then try cr-codeowners-root, then cr-codeowners-docs)",
+            "the ownership file (a 404 is fine: then try cr-codeowners-root, then cr-codeowners-docs; "
+            "when all three 404, run the command again with --no-codeowners)",
         )
     ]
 
@@ -182,38 +192,44 @@ def _viewer_teams(
     return teams, needs
 
 
+# One cr-commit-files read per commit: an uncapped 30-day window on a busy
+# committer runs to hundreds of reads, past the session's ~100-call budget.
+MAX_TOUCHING_MINE_COMMITS = 30
+
+
 def _active_set(
     saved: Path, prs: list[data.PR], viewer: str, sel: selectors.Selector, base: str, now: dt.datetime
-) -> tuple[set[str], list[dict[str, Any]]]:
+) -> tuple[set[str], list[dict[str, Any]], int]:
+    """The viewer's active files, the reads still needed, and how many commits the cap left out."""
     active = {f for pr in prs if pr.author.lower() == viewer.lower() for f in pr.files}
     if "touching-mine" not in sel.signals:
-        return active, []
+        return active, [], 0
     commits = data.load_json(_file(saved, "viewer-commits.json"))
     since = (now - dt.timedelta(days=sel.since_days)).date().isoformat()
     if commits is None:
-        return active, [
-            _need(
-                "cr-viewer-commits",
-                [viewer, since, base],
-                "viewer-commits.json",
-                "touching-mine: the viewer's commits on the base branch",
-            )
-        ]
-    needs = []
-    pages = commits if isinstance(commits, list) and commits and isinstance(commits[0], list) else [commits]
-    for page in pages:
-        for commit in page or []:
-            sha = str((commit or {}).get("sha") or "")
-            if not sha:
-                continue
-            files = data.load_json(_file(saved, f"commit-files-{sha[:12]}.json"))
-            if files is None:
-                needs.append(
-                    _need("cr-commit-files", [sha], f"commit-files-{sha[:12]}.json", "touching-mine")
+        return (
+            active,
+            [
+                _need(
+                    "cr-viewer-commits",
+                    [viewer, since, base],
+                    "viewer-commits.json",
+                    "touching-mine: the viewer's commits on the base branch",
                 )
-            else:
-                active.update(files.get("files") or [])
-    return active, needs
+            ],
+            0,
+        )
+    pages = commits if isinstance(commits, list) and commits and isinstance(commits[0], list) else [commits]
+    # The commits API lists newest first, so the cap keeps the most recent ones.
+    shas = [sha for page in pages for c in page or [] if (sha := str((c or {}).get("sha") or ""))]
+    needs = []
+    for sha in shas[:MAX_TOUCHING_MINE_COMMITS]:
+        files = data.load_json(_file(saved, f"commit-files-{sha[:12]}.json"))
+        if files is None:
+            needs.append(_need("cr-commit-files", [sha], f"commit-files-{sha[:12]}.json", "touching-mine"))
+        else:
+            active.update(files.get("files") or [])
+    return active, needs, max(0, len(shas) - MAX_TOUCHING_MINE_COMMITS)
 
 
 def _queue(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
@@ -228,11 +244,16 @@ def _queue(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         }
     prs = data.load_open(sweep)
     rules, source = _codeowners(saved)
-    needs = _codeowners_needs(saved) if "codeowner" in sel.signals and sel.mode != "single-pr" else []
+    codeowners_needs = (
+        _codeowners_needs(saved, args.no_codeowners)
+        if "codeowner" in sel.signals and sel.mode != "single-pr"
+        else []
+    )
+    needs = list(codeowners_needs)
     org = (cfg.upstream_repo or "").split("/")[0] or None
     teams, team_needs = _viewer_teams(saved, rules, args.viewer, org)
     needs += team_needs
-    active, active_needs = _active_set(saved, prs, args.viewer, sel, cfg.default_branch, now)
+    active, active_needs, left_out = _active_set(saved, prs, args.viewer, sel, cfg.default_branch, now)
     needs += active_needs
     entries = selectors.queue(prs, sel, cfg, args.viewer, active, rules, teams, now)
     rows = []
@@ -253,13 +274,20 @@ def _queue(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
             }
         )
     announcements = []
-    if "codeowner" in sel.signals and not rules and not needs:
+    # Only the CODEOWNERS reads decide this; an unrelated read still pending does not.
+    if "codeowner" in sel.signals and not rules and not codeowners_needs:
         announcements.append(
             "No CODEOWNERS in the repository: the codeowner signal contributes nothing this session."
         )
     if "touching-mine" in sel.signals and not active and not active_needs:
         announcements.append(
             "The touching-mine active set is empty: that signal contributes nothing this session."
+        )
+    if left_out:
+        announcements.append(
+            f"touching-mine reads the files of your {MAX_TOUCHING_MINE_COMMITS} most recent commits "
+            f"in the last {sel.since_days} days and leaves out {left_out} older ones; "
+            "a shorter since: window leaves out fewer."
         )
     return {
         "selector": sel.as_dict(),
@@ -585,7 +613,7 @@ def _reviewers(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
     saved: Path = args.saved_dir
     pr = data.load_pr(saved / f"cr-pr-{args.pr}.json")
     rules, _ = _codeowners(saved)
-    needs = _codeowners_needs(saved)
+    needs = _codeowners_needs(saved, args.no_codeowners)
     detail = sorted(
         pr.file_details, key=lambda f: -(int(f.get("additions") or 0) + int(f.get("deletions") or 0))
     )
@@ -866,6 +894,7 @@ def add_parsers(sub: Any) -> None:
     que.add_argument("--saved-dir", type=Path, required=True)
     que.add_argument("--viewer", required=True)
     que.add_argument("--now", default=None)
+    _no_codeowners_arg(que)
     que.add_argument("selector", nargs="*")
 
     ctx = commands.add_parser("context", help="Steps 1-4: headline, sources, slop, scans for one PR")
@@ -913,6 +942,7 @@ def add_parsers(sub: Any) -> None:
         "--prior-reviews", action="store_true", help="also ask for reviewers of prior merged PRs"
     )
     rev.add_argument("--now", default=None)
+    _no_codeowners_arg(rev)
 
     ren = commands.add_parser("render", help="Steps 7a-7b: the body, the inline threads, the post command")
     ren.add_argument("--saved-dir", type=Path, required=True)

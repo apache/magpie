@@ -60,7 +60,7 @@ Autonomous* (the renamed former *Auto-merge*).
 | Mode | Purpose | Status | Skill count |
 |---|---|---|---|
 | **Triage** | *(Agentic Triage)* Issues, security reports, PRs: spot, classify, route, surface duplicates. Every output is a suggestion the human signs off on. | stable (security) / experimental (pr-management, issue-management, contributor-nomination, repo-health, release-management) | 40 |
-| **Mentoring** | *(Agentic Mentoring)* Joins issue and PR threads in a teaching register: clarifying questions, pointers to project conventions, paired examples from prior PRs, hand-off to a human when scope exceeds the agent. Also authors net-new good first issues, curates the existing backlog, and explains filed issues to newcomers to lower onboarding latency. | experimental | 7 |
+| **Mentoring** | *(Agentic Mentoring)* Joins issue and PR threads in a teaching register: clarifying questions, pointers to project conventions, paired examples from prior PRs, hand-off to a human when scope exceeds the agent. Also authors net-new good first issues, curates the existing backlog, explains filed issues to newcomers, and surfaces pull requests worth studying to lower onboarding latency. | experimental | 8 |
 | **Drafting** | *(Agentic Drafting)* Agent drafts a fix for a well-scoped problem and opens a PR; every PR is reviewed and merged by a human committer. | stable (security-only); experimental (issue-management, audit-findings, release-management family, pr-management shepherd) | 13 |
 | **Pairing** | *(Agentic Pairing)* Developer-side dev-cycle skills with mentorship intrinsic — multi-agent review pipelines, self-review and pre-flight patterns, scoped fix drafting under the developer's driver's seat. | experimental | 3 |
 | **Meta** | *(framework infrastructure & authoring)* Adoption, isolation, upgrade, status, and skill-authoring flows plus read-only stats dashboards' framework plumbing. These skills are framework machinery rather than a maintainership mode; they do not act on issues, PRs, or contributor threads on their own. | stable | 24 |
@@ -140,7 +140,7 @@ Three notes on the boundaries:
 
 ## Mentoring
 
-**Status: experimental. 7 skills shipped.**
+**Status: experimental. 8 skills shipped.**
 
 [`MISSION.md` § Agentic Mentoring](../MISSION.md#technical-scope) names this
 the highest-value project-side mode and the one off-the-shelf agent
@@ -157,6 +157,7 @@ choices were reviewable independently from the runtime behaviour.
 | [`good-first-issue-sweep`](../plugins/magpie-mentoring/skills/good-first-issue-sweep/SKILL.md) | Sweep the open issue backlog for existing issues that could be labelled as good first issues; scores each against the G1–G7 suitability rubric and classifies as READY / NEAR-MISS / SKIP; proposes labels only after explicit maintainer confirmation. | experimental |
 | [`onboarding-concierge`](../plugins/magpie-contributor-growth/skills/onboarding-concierge/SKILL.md) | Answer a newcomer's "how do I contribute here" question by grounding the response in `CONTRIBUTING.md` and the project's own docs; classifies the question (setup / workflow / first-issue), retrieves the relevant excerpt, and drafts a concise answer; hands off to a human for design, security, or out-of-scope questions. | experimental |
 | [`newcomer-issue-explainer`](../plugins/magpie-mentoring/skills/newcomer-issue-explainer/SKILL.md) | Given an open good-first-issue, explain it in beginner terms and sketch a concrete approach (file pointers, done-definition, where to ask); assessment gate declines closed, security-sensitive, or scope-unclear issues; nothing is posted without maintainer confirmation. | experimental |
+| [`newcomer-pr-discovery`](../plugins/magpie-mentoring/skills/newcomer-pr-discovery/SKILL.md) | Discover merged or open pull requests worth studying for new contributors on `<upstream>`; returns a ranked, annotated list with learning value, relevant code areas, links, and explicit evidence-limitation notes; read-only, never reviews or modifies PRs, and treats open PRs as study-only. | experimental |
 
 | Doc | Purpose |
 |---|---|

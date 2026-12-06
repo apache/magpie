@@ -96,6 +96,32 @@ def symlink_free(path: Path) -> bool:
     return os.path.realpath(lexical) == lexical
 
 
+def _read_regular_file_windows(path: Path, parts: tuple[str, ...]) -> bytes | None:
+    cur = Path(parts[0])
+    for name in parts[1:-1]:
+        cur = cur / name
+        if cur.is_symlink() or (cur.exists() and not cur.is_dir()):
+            raise TamperedPath(f"{path}: {name!r} on its path is a symlink or not a directory")
+        if not cur.exists():
+            return None
+    cur = cur / parts[-1]
+    if cur.is_symlink():
+        raise TamperedPath(f"{path} is a symlink")
+    if not cur.exists():
+        return None
+    try:
+        fd = os.open(cur, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    except FileNotFoundError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise TamperedPath(f"{path} is not a regular file")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            return handle.read()
+    finally:
+        os.close(fd)
+
+
 def read_regular_file(path: Path) -> bytes | None:
     """The bytes of the regular file at ``path``, or None if it does not exist.
 
@@ -105,6 +131,8 @@ def read_regular_file(path: Path) -> bytes | None:
     Raises `TamperedPath` for a symlink or a non-regular file.
     """
     parts = Path(os.path.abspath(path)).parts
+    if os.name == "nt":
+        return _read_regular_file_windows(path, parts)
     dir_fd = os.open(parts[0], os.O_RDONLY | os.O_DIRECTORY)
     try:
         for name in parts[1:-1]:

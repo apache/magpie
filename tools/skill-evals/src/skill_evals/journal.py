@@ -697,9 +697,9 @@ def iter_skill_dirs(target: Path, evals_root: Path) -> list[Path]:
 
 def _repo_relative(path: Path, root: Path) -> str:
     try:
-        return str(path.resolve().relative_to(root.resolve()))
+        return path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
-        return str(path)
+        return path.as_posix()
 
 
 def cmd_render(args: argparse.Namespace, evals_root: Path, root: Path) -> int:

@@ -9,9 +9,11 @@ backend's own setup commands.
 
 import argparse
 import datetime as _dt
+import errno
 import getpass
 import json
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -21,7 +23,7 @@ from . import custom_parser
 from . import detect as detect_mod
 from .descriptor import DESCRIPTOR_NAME, Descriptor, load, save
 from .store import Tracker, TrackerError
-from .vcs import VcsError, VcsRefused
+from .vcs import VcsError, VcsRefused, run_git
 from .vcs import detect as detect_vcs
 
 
@@ -31,18 +33,40 @@ def _emit(payload: object) -> None:
 
 
 def _read_file(path: str) -> str:
+    """Read an input file named on the command line (``-`` is stdin).
+
+    The path is opened once, without following a final symbolic link, and the
+    open descriptor must be a regular file; what is read is what was checked.
+    O_NONBLOCK keeps a FIFO from blocking the open; it is refused right after.
+    """
     if path == "-":
         return sys.stdin.read()
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        return Path(path).read_text(encoding="utf-8")
+        if not hasattr(os, "O_NOFOLLOW") and Path(path).is_symlink():
+            raise TrackerError(f"cannot read {path}: it is a symbolic link", 2)
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise TrackerError(f"cannot read {path}: it is a symbolic link", 2) from exc
+        raise TrackerError(f"cannot read {path}: {exc}", 2) from exc
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise TrackerError(f"cannot read {path}: not a regular file", 2)
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1  # closed with fh from here on
+            return fh.read()
     except OSError as exc:
         raise TrackerError(f"cannot read {path}: {exc}", 2) from exc
+    finally:
+        if fd != -1:
+            os.close(fd)
 
 
 def _default_user() -> str:
     for args in (["git", "config", "user.name"],):
         try:
-            out = subprocess.run(args, capture_output=True, text=True, check=False).stdout.strip()
+            out = run_git(args, None).stdout.strip()
         except FileNotFoundError:
             out = ""
         if out:
@@ -66,6 +90,8 @@ def _tracker(args: argparse.Namespace) -> Tracker:
     except ValueError as exc:
         raise TrackerError(f"invalid tracker descriptor: {exc}", 5) from exc
     tracker = Tracker(root, desc)
+    # An SVN move or commit compares the working copy's repository root with this.
+    tracker.wc.svn_repos_root = getattr(args, "svn_repos_root", None) or ""
     # A custom field layout is read only through its confirmed parser: every
     # command stops here (exit 2) while that parser cannot be trusted.
     tracker.body_parser()
@@ -384,6 +410,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="magpie-local-tracker", description=__doc__)
     parser.add_argument("--root", help="tracker folder (or MAGPIE_LOCAL_TRACKER_ROOT)")
+    parser.add_argument(
+        "--svn-repos-root",
+        help="SVN trackers: the repository root URL the working copy must belong to; "
+        "close (folder-per-state) and publish refuse without it or on a mismatch",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add(name: str, func: object, help_text: str) -> argparse.ArgumentParser:

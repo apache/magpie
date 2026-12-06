@@ -19,6 +19,8 @@ media / cross-thread-followup / fix-already-public):
      (`<sm> render-fix-public-reply`), with the PRs from the Step 2c match (or from the `NN:reject-with-public-fix <PR-URL>` override).
      **No tracker is created**; no finder credit is recorded.
      The Gmail thread carries the entire audit trail.
+   - Every reply, canned or not, goes through the [pre-draft check](apply.md#step-7--apply-confirmed-imports) (`<sm> check-draft`) first:
+     draft the `body` it returns, and only when it is `clean`.
 2. If it is a cross-thread follow-up, optionally post a comment on the
    existing `<tracker>` issue cross-linking the new Gmail
    thread ID so the next sync picks it up.
@@ -47,6 +49,20 @@ media / cross-thread-followup / fix-already-public):
    gh issue list --repo <tracker> --state open \
      --label rejections-ledger --limit 5 --json number --jq '.[0].number'
    ```
+
+   Through vetted-ops, take the first `number` of
+   `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import issue-list-label open rejections-ledger`
+   (the label must be in the policy's `labels`; an exit `5` goes through [`unlisted-value-ask.md`](unlisted-value-ask.md)).
+
+   **Skip a thread the ledger already records** — a re-run must not record the same rejection twice.
+   One read checks every thread this run is about to record:
+
+   ```bash
+   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import issue-comments-contain <ledger-N> "<threadId>,<threadId>"
+   ```
+
+   It prints one JSON line per ledger comment holding any of the ids, with the ids it `matched`;
+   a thread that appears there already has its record: say so in the recap and do not post another.
 
    Render the record with `<sm> render-ledger --input <scratch>/rejection-<threadId>.json`
    (`date`, `reporter`, `title` — the thread subject, verbatim, the tool strips `Re:`/`Fwd:` —, `canned` slug, `thread` id, `archive`, `summary`):

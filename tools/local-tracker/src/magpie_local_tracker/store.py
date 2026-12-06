@@ -748,22 +748,28 @@ class Tracker:
             self._set(meta, "state", value)
             self._write(entry, meta, body)
             return {"id": entry.id, "state": "closed" if closed else "open"}
-        if self.desc.keys.get("state") and meta.find_key([self.desc.keys["state"]]):
-            self._set(meta, "state", value)
-        self._write(entry, meta, body)
+        # Checked before the report is rewritten, so a refused move leaves it untouched.
+        self.wc.check_svn_root(self.root)
         target_dir = self.root / (st.closed_dir if closed else st.open_dir)
         moves = [entry.container]
         if self.desc.layout == "file-per-issue":
             for extra in (self._comments_path(entry), self._rollup_path(entry), self._attachments_dir(entry)):
                 if extra.exists():
                     moves.append(extra)
+        planned = []
         for src in moves:
             rel = src.relative_to(entry.container.parent)
             dst = target_dir / rel
             self._contained(src)
             self._contained(dst)
             if src.resolve() != dst.resolve():
-                self.wc.move(src, dst)
+                self.wc.check_move(src, dst)
+                planned.append((src, dst))
+        if self.desc.keys.get("state") and meta.find_key([self.desc.keys["state"]]):
+            self._set(meta, "state", value)
+        self._write(entry, meta, body)
+        for src, dst in planned:
+            self.wc.move(src, dst)
         return {"id": entry.id, "state": "closed" if closed else "open"}
 
     def _rollup_name(self) -> str:

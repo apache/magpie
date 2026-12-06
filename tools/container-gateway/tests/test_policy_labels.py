@@ -375,3 +375,40 @@ def test_exec_remove_carries_a_label_check(ctx: PolicyContext) -> None:
     assert isinstance(a, Allow)
     assert (a.route.family, a.route.action) == (Family.EXEC, "exec_remove")
     assert a.label_check == "abc123"
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"label": ["com.docker.compose.project=other"]},
+        {"label": {"com.docker.compose.project=other": True}},
+        {"LABEL": ["com.docker.compose.project=other"]},
+        {"label": [f"{LABEL_KEY}=-other"], "type": ["container"]},
+    ],
+)
+def test_events_label_filter_is_replaced_by_the_project_label(ctx: PolicyContext, filters: dict) -> None:
+    for path in ("/v1.45/events", "/v5.0.0/libpod/events"):
+        a = decide(req("GET", path, {"filters": [json.dumps(filters)]}), ctx)
+        assert isinstance(a, Allow), path
+        sent = json.loads(a.request.query["filters"][0])
+        assert [k for k in sent if k.casefold() == "label"] == ["label"]
+        assert sent["label"] == [f"{LABEL_KEY}=-p"]
+        assert sent.get("type") == filters.get("type")
+
+
+def test_list_label_filter_is_still_merged(ctx: PolicyContext) -> None:
+    query = {"filters": ['{"label":["com.docker.compose.project=x"]}']}
+    a = decide(req("GET", "/v1.45/containers/json", query), ctx)
+    assert isinstance(a, Allow)
+    assert json.loads(a.request.query["filters"][0])["label"] == [
+        "com.docker.compose.project=x",
+        f"{LABEL_KEY}=-p",
+    ]
+
+
+def test_delete_of_a_container_named_json_is_label_checked(ctx: PolicyContext) -> None:
+    a = decide(req("DELETE", "/v1.45/containers/json"), ctx)
+    assert isinstance(a, Allow)
+    assert a.route.action == "remove"
+    assert a.label_check == "json"
+    assert "filters" not in a.request.query

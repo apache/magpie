@@ -54,7 +54,7 @@ COMMANDS = {
     "parse-bulk-reply": "Bulk 4: the merged confirmation (JSON: reply, proposal, preflight_skipped, summary)",
     "nudge-summary": "Bulk 4/6: collapse many team nudges into one state-summary email to the private list",
     "parse-reply": "Step 3: the single-tracker confirmation (JSON: reply, items)",
-    "check": "Guardrails: CVSS, other ASF projects and link forms in the proposal's surfaces",
+    "check": "Guardrails: CVSS, other ASF projects, link forms and template markers in the proposal's surfaces",
     "security-cc": "Step 0: the security CC of every draft (JSON: project, organization, framework_defaults, existing_cc)",
     "draft-backend": "Drafts: Gmail or Maildir, then the Gmail backend (JSON: user_backend, project_backend, oauth_credentials)",
     "ghsa-route": "GHSA trackers: the access tier and how a change is delivered",
