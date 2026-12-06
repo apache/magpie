@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
+from .builder import reserved_label_deny, reserved_name_deny
 from .canonical import KeySet, key_violation, loads, query_violation
 from .labels import LABEL_KEY, merge_filters, with_label
 from .policy import (
@@ -54,6 +55,7 @@ from .policy import (
     check_exec_create,
     check_update,
     check_volume_create,
+    named_volumes,
     resource_create_spelling_violation,
 )
 from .routes import ACT_BY_NAME, LIST_LIKE, Family, Route
@@ -504,6 +506,78 @@ def _inject_build_proxy(query: dict[str, list[str]], ctx: PolicyContext) -> Deny
     return None
 
 
+_LABELLED_CREATES = frozenset(
+    {
+        (Family.CONTAINERS, "create"),
+        (Family.PODS, "create"),
+        (Family.VOLUMES, "create"),
+        (Family.NETWORKS, "create"),
+    }
+)
+
+
+def _query_names(query: dict[str, list[str]]) -> list[str]:
+    # podman matches query parameter names case-insensitively.
+    return [v for k, vs in query.items() if k.casefold() == "name" for v in vs]
+
+
+def _reserved_deny(req: Request, r: Route) -> Deny | None:
+    """Names and labels only the gateway gives its own resources (``builder.py``).
+
+    A client may not name a container or volume like a managed BuildKit
+    builder -- of this project or any other -- nor rename one to such a
+    name, mount a builder's state volume, or set a label under
+    ``org.apache.magpie.`` other than the project label, so that nothing it
+    creates through the gateway can pass for the builder.
+    """
+    key = (r.family, r.action)
+    body = req.body if isinstance(req.body, dict) else {}
+    if key in _LABELLED_CREATES:
+        for field, value in body.items():
+            if str(field).casefold() == "labels":
+                denied = reserved_label_deny(value)
+                if denied is not None:
+                    return denied
+        names = [*_query_names(req.query), *(v for k, v in body.items() if str(k).casefold() == "name")]
+        for name in names:
+            denied = reserved_name_deny(name, r.family.value.rstrip("s"))
+            if denied is not None:
+                return denied
+        # A pod create names its infra container too (libpod's
+        # PodSpecGenerator ``infra_name``).
+        for k, v in body.items():
+            if str(k).casefold() == "infra_name":
+                denied = reserved_name_deny(v, "container")
+                if denied is not None:
+                    return denied
+    if key == (Family.VOLUMES, "remove"):
+        # podman's `volume rm --force` also removes every container using the
+        # volume, the builder among them.
+        denied = reserved_name_deny(r.name, "volume")
+        if denied is not None:
+            return Deny(
+                f"managed-builder: volume {r.name} is the gateway's BuildKit state; it cannot be removed"
+            )
+    if key == (Family.CONTAINERS, "rename"):
+        for name in _query_names(req.query):
+            denied = reserved_name_deny(name, "container")
+            if denied is not None:
+                return denied
+    if r.family is Family.BUILD:
+        for k, values in req.query.items():
+            if k.casefold() != "labels":
+                continue
+            for raw in values:
+                try:
+                    parsed = loads(raw) if raw else None
+                except _json.JSONDecodeError as exc:
+                    return Deny(f"malformed: build labels is not valid JSON: {exc}")
+                denied = reserved_label_deny(parsed)
+                if denied is not None:
+                    return denied
+    return None
+
+
 def decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
     try:
         return _decide(req, ctx)
@@ -530,6 +604,9 @@ def _decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
     query_denied = query_violation(req.query, _SINGLE_VALUE_QUERY_PARAMS)
     if query_denied is not None:
         return query_denied
+    reserved = _reserved_deny(req, r)
+    if reserved is not None:
+        return reserved
     if key in ((Family.CONTAINERS, "create"), (Family.PODS, "create")):
         denied = check_create(req.body, ctx, libpod=r.libpod)
         if denied:
@@ -538,6 +615,10 @@ def _decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
         # (see its docstring); this narrows the type for apply_create_rewrites
         # without pre-filtering req.body before check_create sees it (I4).
         assert isinstance(req.body, dict)
+        for volume in named_volumes(req.body, r.libpod):
+            reserved_volume = reserved_name_deny(volume, "volume")
+            if reserved_volume is not None:
+                return reserved_volume
         req.body = apply_create_rewrites(req.body, ctx, libpod=r.libpod)
         return Allow(req, r)
     if key in ((Family.VOLUMES, "create"), (Family.NETWORKS, "create")):

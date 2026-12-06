@@ -66,6 +66,20 @@ acceptance:
     Linux rootless podman) is optional; the gateway serves whichever
     exist and exits quietly when none does. The doctor reports ⊘, not
     ✗, in that case.
+  - With `serve --buildkit`, the gateway runs one rootless `buildkitd`
+    container per project from a create body fixed in `builder.py`
+    (image pinned by digest, no insecure entitlement, no host bind, no
+    published port, state in a project-labelled volume), starts it when
+    a client inspects or execs into it by name, and removes it when the
+    gateway exits. A client may only inspect it, read its logs, and exec
+    exactly `buildctl dial-stdio` into it, and only into the container
+    ID the running gateway created and saw become ready; every other
+    exec or action on it is refused with HTTP 403, as is starting or
+    inspecting an exec in any other builder and connecting any builder
+    to a network. Clients are refused the builder names, a mount or
+    remove of a builder's state volume, a volume prune while the gateway
+    holds or is starting a builder or the state volume exists, and any
+    `org.apache.magpie.` label other than the project label.
 ---
 
 # Container gateway (podman / docker inside the sandbox)
@@ -501,6 +515,139 @@ The proxy variables are the extent of the network control. `--network
 host` is denied above; custom DNS and extra hosts are forwarded
 unchanged.
 
+### BuildKit builder
+
+`POST /grpc` and `/session` stay refused. With `--buildkit` (off by
+default; the session hook never passes it) the gateway owns one
+BuildKit builder per project, which buildx's `docker-container`
+driver reaches through `docker exec <builder> buildctl dial-stdio`.
+`builder.py` fixes everything about it: the `moby/buildkit` rootless
+image pinned by digest; an entrypoint that writes a `buildkitd.toml`
+inside the container with `insecure-entitlements = []` and, by
+default, only the official Dockerfile frontend allowed as a `# syntax=`
+image (a default, not a boundary: BuildKit checks the frontend name
+before resolving named contexts, so a client's `--build-context
+docker/dockerfile=docker-image://...` runs another frontend; a frontend
+has a `RUN` step's isolation and the client's own build API, so it
+gains nothing; kept so a Dockerfile cannot choose its frontend); the
+seccomp, AppArmor and system-path profiles BuildKit documents for
+rootless `buildkitd`, and nothing else (no privilege, capability, bind,
+device or port); limits of 4 GiB memory (`MemorySwap` equal, so no
+swap on top) and 4096 processes by default, no CPU limit; state in the
+volume `buildx_buildkit_<node>_state`,
+labelled with the project and the gateway-only
+`org.apache.magpie.managed=buildkitd`. The node name is `magpie-` plus
+the first 12 hex digits of the SHA-256 of the project slug, so each
+worktree has its own builder.
+
+The relaxed profiles are the set BuildKit's `docs/rootless.md` gives
+for rootless `buildkitd` without `--privileged`: `seccomp=unconfined`
+for the `unshare` and `mount` syscalls rootlesskit and runc make,
+`apparmor=unconfined` for the filesystem mounts (AppArmor hosts only),
+and `systempaths=unconfined` so each `RUN` step gets its own `/proc`.
+The Engine API has no `SecurityOpt` for system paths (the daemon
+refuses it; the docker CLI rewrites it client-side), so the create body
+carries `SecurityOpt` `seccomp=unconfined` and `apparmor=unconfined`
+plus `MaskedPaths: []` and `ReadonlyPaths: []`; with a Podman backend,
+whose compat API ignores those lists, `SecurityOpt` also carries
+`systempaths=unconfined`, which Podman's parser accepts. Clients stay
+refused all of these. A start step the daemon refuses reports the
+daemon's `message` (control characters removed, about 300 characters)
+in the 403 reason and the log.
+The builder is still never privileged, has no added capability, host
+bind, device or port, runs `buildkitd` as uid 1000 in a user
+namespace, and is granted no entitlement; each `RUN` step still gets
+BuildKit's default seccomp profile, which `executor/oci/spec_linux.go`
+applies unless `security.insecure` is granted. The cost is that a
+compromised `buildkitd` can make those syscalls against the backend
+VM's or host's kernel, which the gateway's other containers cannot;
+this is why the builder is off by default and operator-only. buildx's
+own `docker-container` driver runs its builder `--privileged`.
+`--oci-worker-no-process-sandbox` was rejected: it lets `RUN` steps
+kill or ptrace `buildkitd` and still needs seccomp and AppArmor
+relaxed.
+
+The limits are the operator's alone: `--buildkit-memory SIZE` (bytes
+or a binary `k`/`m`/`g` suffix, case-insensitive; at least 512 MiB, at
+most the host's physical memory when it can be read) and
+`--buildkit-pids N` (at least 256), with `0` / `unlimited` lifting the
+limit (no `Memory` / `MemorySwap` sent, which both daemons read as no
+limit; `PidsLimit: -1`, because Podman fills a missing one with its
+2048 default), and the environment equivalents
+`MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY` /
+`MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS` (the flag wins). The flags are
+refused without `--buildkit`; the variables are then ignored, because
+the hook starts gateways in an environment project settings can set.
+`MemorySwap` equals `Memory` whenever `Memory` is set. A build that
+hits the memory cap is killed partway; large image builds may need
+8 GiB or more. Clients cannot change the limits: a create naming a
+builder is refused, and so is any action on it but inspect, `exists`,
+logs and the `dial-stdio` exec.
+
+One manager, and one lock, serve every socket that reaches the same
+daemon: managers are keyed by the backend socket's resolved path, so a
+symlinked socket or a docker socket served by podman shares the
+builder instead of starting a rival that would remove it.
+
+The builder starts on the first client inspect, `exists` or exec that
+names it, and is recreated, never reused, whenever it is not the
+running container this gateway process created; a container squatting
+the name without the gateway's labels, or a state volume without them,
+makes the start fail with a 403 that names the reason. The gateway
+waits for `buildctl debug workers` (its own detached exec) before
+answering, and removes the container when it exits. It records the
+container ID as soon as the create is answered, so a start that is
+cancelled is still removed at exit. If the exit cancels a create before
+its answer, the gateway looks the builder up by its fixed name, up to
+five times over about 2 s while the daemon may still be finishing the
+create, and removes it when it carries both of this project's gateway
+labels; if it never appears, a warning names it, and the next
+`--buildkit` gateway's first start removes it. A start that fails or never
+becomes ready removes the container at once, and the next request
+starts afresh. A removal the daemon does not confirm (anything but a
+2xx or a 404) keeps the ID: the next start and the gateway's exit retry
+it, and no new builder starts until it succeeds. Only a confirmed
+answer (a 404, or a valid inspect whose `State.Running` is false)
+replaces the ready builder; an inspect that times out, fails or is
+malformed leaves it alone and refuses that request with the reason.
+`--egress
+require` refuses the builder, since build steps cannot be given the
+proxy; otherwise the builder daemon gets the proxy variables.
+
+A container that is, or claims to be, a managed builder (the ID the
+gateway created, a `buildx_buildkit_magpie-*` name, or the managed
+label, which a client image can carry) accepts only `inspect`,
+`exists`, `logs`, and an exec whose `Cmd` is exactly
+`["buildctl", "dial-stdio"]` with every other field at its zero value,
+and that exec only into the container ID this gateway process created
+and confirmed ready: with no `--buildkit`, under `--egress require`,
+or into any other ID (a builder left by an earlier gateway, one whose
+start did not finish) it is refused. The same holds for the exec
+instance routes (`/exec/<id>/start`, `json`, `resize`, `remove`): when
+the exec's container is a builder, they pass only when that container
+is the ready one, so an exec created before a restart cannot be started
+after it. Exec into the project's other containers is unchanged.
+`POST /networks/<id>/connect` and `disconnect` are refused when the
+body's container resolves to a builder of any project (by ID, name or
+managed label); otherwise the forwarded body names the container by the
+full ID the gateway inspected. A non-empty body on a buffered route
+(create, exec, update, rename, connect, disconnect, pull, commit, wait)
+that is not declared `application/json` is refused with a 400, since
+podman decodes it regardless and the policy would not have read it. A client may not remove a `buildx_buildkit_magpie-*`
+volume (podman's `--force` would remove the builder with it), and
+volume prune is refused while the gateway holds or is starting a
+builder, from the first step of a start (the state volume exists
+before the container does) to its end, and whenever this project's
+state volume exists. The prune takes the lock `ensure()` holds for a
+whole start and keeps it until the daemon has answered, so a start
+cannot create the state volume between the prune's check and the
+prune. Clients are
+refused a `buildx_buildkit_magpie-*` name on a container, pod or volume
+create (query or body, any case), as a pod's `infra_name`, a rename to one, a mount of such a
+volume, and any label key under `org.apache.magpie.` other than the
+project label on a create or build. `--load` returns the image through
+`POST /images/load`, the shared image path.
+
 ### Streaming and hijacking
 
 Logs, events, stats, pull / build progress and `wait` are streamed
@@ -523,7 +670,9 @@ CLI flags with environment-variable equivalents, no config file:
 `--egress-port` (default: the egress gateway's), `--extra-bind-root
 <path>` (repeatable; for adopters whose tests need a data directory
 outside the tree — each one is logged at start so it shows up in a
-`setup verify` run), `--idle-timeout`, `--log-level`, `--pid-file`.
+`setup verify` run), `--idle-timeout`, `--buildkit` (the BuildKit
+builder above; off by default), `--buildkit-memory` / `--buildkit-pids`
+(its limits; only with `--buildkit`), `--log-level`, `--pid-file`.
 
 Reference settings. The `hooks` half goes in the machine's managed-settings
 drop-in `managed-settings.d/50-magpie-container-gateway.json` (macOS
@@ -698,6 +847,21 @@ PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 - Docker Desktop's file-sharing settings, not the gateway, decide
   which host paths the VM can see; a project root outside the shared
   set fails at mount time with Docker's own error.
+  <!-- gap-closes-when: none (narrative) -->
+- An SSH agent can be forwarded into a build: `buildx build --ssh`
+  sends the client's `SSH_AUTH_SOCK` over the `dial-stdio` session, a
+  BuildKit gRPC stream the gateway does not inspect. The client-side
+  deny is not built yet, which is one reason the builder is off by
+  default and operator-only.
+  <!-- gap-closes-when: none (narrative) -->
+- A BuildKit build step is held to the egress proxy only through the
+  `--build-arg` values the client passes, and can use what the client
+  forwards into the build session (`--ssh`); the client-side rules for
+  `--ssh` / `--allow` and an internal builder network are not built yet.
+  <!-- gap-closes-when: none (narrative) -->
+- An image loaded from the builder carries no project label, so the
+  project cannot remove or retag it through the gateway; a per-project
+  ledger of loaded image IDs is not built yet.
   <!-- gap-closes-when: none (narrative) -->
 - `podman compose` shells out to an external compose provider whose
   own socket handling (e.g. `docker-compose` reading `DOCKER_HOST`) is

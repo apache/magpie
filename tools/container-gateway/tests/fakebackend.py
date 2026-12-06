@@ -56,6 +56,7 @@ class FakeBackend:
     volume_create_idempotent: str | None = None  # 201, but the volume belongs to this slug
     volume_create_bare: bool = False  # 201 whose body carries no label map
     interim_heads: int = 0  # how many 100 Continue heads to emit before the real one
+    libpod: bool = False  # also answer libpod paths (`/v4.0.0/libpod/...`) as their compat twins
 
     # ------------------------------------------------------------- fixtures
     def add_container(self, cid: str, name: str, labels: dict[str, str]) -> None:
@@ -126,6 +127,12 @@ class FakeBackend:
             # legally be named "v1.45", and the daemon would not mistake it
             # for one either.
             parts = parts[1:]
+        if self.libpod and parts[:1] and parts[0].startswith("v") and parts[1:2] == ["libpod"]:
+            parts = parts[1:]
+        if self.libpod and parts[:1] == ["libpod"]:
+            parts = parts[1:]
+            if parts[:1] in (["volumes"], ["networks"]) and parts[-1] == "json" and len(parts) == 3:
+                parts = parts[:2]
         if parts == ["_ping"]:
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK")
         elif parts[:1] == ["containers"] and parts[-1] == "json" and len(parts) == 3:
