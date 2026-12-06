@@ -225,3 +225,21 @@ def test_an_eof_delimited_list_response_over_the_limit_is_502(
     backend.list_unframed = True
     status, _, _ = run(call(relay, get("/v1.45/containers/json")))
     assert status == 502
+
+
+@pytest.mark.parametrize("key", ["dependencyContainers", "serviceContainerID"])
+@pytest.mark.parametrize("name", ["claimsbuilder", "buildx_buildkit_magpie-x"])
+def test_a_builder_cannot_be_named_in_a_create_body(tmp_path: Path, key: str, name: str) -> None:
+    from container_gateway.builder import MANAGED_LABEL_KEY
+
+    backend, relay = stack(tmp_path)
+    backend.add_container("ddd444", "claimsbuilder", {LABEL_KEY: "-p", MANAGED_LABEL_KEY: "buildkitd"})
+    backend.add_container("eee555", "buildx_buildkit_magpie-x", {LABEL_KEY: "-p"})
+    value: Any = [name] if key == "dependencyContainers" else name
+    path = (
+        "/v6.2.1/libpod/containers/create" if key == "dependencyContainers" else "/v6.2.1/libpod/pods/create"
+    )
+    body = {"image": "alpine", key: value} if key == "dependencyContainers" else {"name": "p3", key: value}
+    status, _, _ = run(call(relay, post(path, body)))
+    assert status == 403
+    assert not forwarded(backend, "/create")

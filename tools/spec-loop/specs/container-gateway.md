@@ -494,7 +494,8 @@ not already exist is refused outright — the relay never creates a network on
 the caller's behalf, unlike volumes.
 The same holds for the pod a libpod create joins (`pod`), the containers
 it names in `dependencyContainers`, and a pod create's
-`serviceContainerID`: each must exist and carry the label, and is
+`serviceContainerID`: each must exist, carry the label and not be a
+managed builder, and is
 forwarded by its full ID.
 
 Because the relay trusts any volume that carries the label, a volume created

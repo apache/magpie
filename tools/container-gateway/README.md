@@ -105,7 +105,7 @@ It never writes the Linux `allowAllUnixSockets` widening, which is the operator'
 The policy is a pure function over the parsed request (method, normalised path, query, JSON body), applied identically to the compat and libpod path families.
 Every container and pod is labelled with the project slug, and every list / act call is filtered to that label.
 A list response (containers, pods, volumes, networks, and the containers and volumes of `system df`) is filtered to the label again by the gateway itself, since the daemons ignore the label filter on `system df`; a list response it cannot parse is a `502`.
-A resource a request names in its body is label-checked like one named in the path: the pod a libpod create joins (`pod`), the containers it depends on (`dependencyContainers`), a pod's `serviceContainerID`, and the container a network connect or disconnect names; each is forwarded by its full ID.
+A resource a request names in its body is label-checked like one named in the path: the pod a libpod create joins (`pod`), the containers it depends on (`dependencyContainers`), a pod's `serviceContainerID`, and the container a network connect or disconnect names; each is forwarded by its full ID, and none of those containers may be a managed builder.
 
 **The create body, the exec body, the update body and the build query are allow-lists.**
 A create body may carry only the fields the gateway has learned — the ones it reasons about, plus the inert ones a real `docker run` / `podman run` sends — and any other key, at the top level or under `HostConfig`, comes back as `unknown-field`.

@@ -427,11 +427,20 @@ class Relay:
         return None
 
     async def _owned_ident(self, family: Family, name: Any, libpod: bool) -> str | None:
-        """``name``'s full ID when it is this project's, else ``None`` (missing and foreign alike)."""
-        if not isinstance(name, str) or not _IDENT_RE.fullmatch(name):
+        """``name``'s full ID when it is this project's, else ``None`` (missing and foreign alike).
+
+        A container that is, or claims to be, a managed builder of any
+        project counts as not owned: naming it in a create body would have
+        the daemon start it or tie it to the new container, which the
+        builder's narrow action set does not allow.
+        """
+        if not isinstance(name, str) or not _IDENT_RE.fullmatch(name) or is_reserved_name(name):
             return None
         status, info = await self._request_json("GET", _inspect_target(family, name, libpod))
         if not self._owned(status, info):
+            return None
+        known = self.builder.known_ids() if self.builder is not None else frozenset()
+        if family is Family.CONTAINERS and looks_like_builder(info, known):
             return None
         ident = _ident_of(info)
         return ident if ident is not None and _IDENT_RE.fullmatch(ident) else None
