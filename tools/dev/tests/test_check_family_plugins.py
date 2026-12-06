@@ -585,6 +585,8 @@ def test_file_copy_passes_and_reports_drift(tree, monkeypatch):
     dest = tree / "plugins" / NAME / "tools/agent-guard/runtime.toml"
     dest.write_text("enabled = false\n")
     assert any("out of sync" in e for e in mod.check_substrate(NAME, SHARED))
+    dest.unlink()
+    assert any("out of sync" in e for e in mod.check_substrate(NAME, SHARED))
 
 
 def _utilities_copy_tree(root: Path, monkeypatch) -> Path:
@@ -986,6 +988,62 @@ def test_the_security_tools_plugin_ships_the_forwarder_registry():
     copies = mod.SUBSTRATE_PLUGINS["magpie-security-tools"]["copies"]
     assert "tools/forwarder-relay/README.md" in copies
     assert "tools/gmail/asf-relay.md" in copies
+
+
+SCRIPT_INVENTORY = REPO_ROOT / "plugins/magpie-setup/skills/isolated-setup-update/script-inventory.md"
+
+
+def _plain_content_sources(text: str) -> list[str]:
+    """Every framework source file the *Plain content diffs* table names.
+
+    A row whose source is a directory (``tools/agent-isolation/``) names its
+    files in the copy column, as the copy's basename and any sibling files.
+    """
+    section = text.split("## Plain content diffs", 1)[1].split("\n## ", 1)[0]
+    sources = []
+    for line in section.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) != 2 or not cells[0].startswith("`"):
+            continue
+        copy, (source,) = cells[0], re.findall(r"`([^`]+)`", cells[1])
+        if not source.endswith("/"):
+            sources.append(source)
+            continue
+        names = [Path(n).name for n in re.findall(r"`([^`<>]+\.(?:sh|py|md))`", copy)]
+        assert names, f"no file named in the row for {source}: {copy}"
+        sources += [source + name for name in names]
+    return sources
+
+
+def test_the_inventory_parser_reads_directory_and_file_rows():
+    table = (
+        "## Plain content diffs\n\n| user-scope copy | framework source |\n|---|---|\n"
+        "| `~/.claude/scripts/a.sh`, with `a-window.py` | `tools/agent-isolation/` |\n"
+        "| `~/.claude/bin/<tool>`, each shim | `tools/agent-isolation/shim.sh` |\n"
+        "\n## Next\n| `~/x.sh` | `tools/other/x.sh` |\n"
+    )
+    assert _plain_content_sources(table) == [
+        "tools/agent-isolation/a.sh",
+        "tools/agent-isolation/a-window.py",
+        "tools/agent-isolation/shim.sh",
+    ]
+
+
+def test_every_inventoried_user_scope_script_ships_in_the_tools_plugin():
+    # A user-scope copy is refreshed from the installed plugin through
+    # ~/.claude/magpie/security-tools/, so every source the inventory diffs a
+    # copy against has to be mirrored there at the same path under tools/.
+    sources = _plain_content_sources(SCRIPT_INVENTORY.read_text(encoding="utf-8"))
+    assert len(sources) >= 10, sources
+    copies = mod.SUBSTRATE_PLUGINS["magpie-security-tools"]["copies"]
+    missing = [src for src in sources if copies.get(src) != src]
+    assert not missing, f"inventoried sources not shipped in magpie-security-tools: {missing}"
+    assert all((REPO_ROOT / src).is_file() for src in sources), sources
+
+
+def test_the_tools_plugin_ships_the_gateway_package_the_hook_runs():
+    copies = mod.SUBSTRATE_PLUGINS["magpie-security-tools"]["copies"]
+    assert copies.get(mod.CONTAINER_GATEWAY_PACKAGE) == "tools/container-gateway/src/container_gateway"
 
 
 def test_the_security_tools_plugin_ships_the_scan_format_contract():

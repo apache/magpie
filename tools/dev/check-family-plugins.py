@@ -433,6 +433,29 @@ SECURITY_STATS_DASHBOARD_FILES = (
 )
 
 
+# The scripts the secure setup copies into the user scope (~/.claude/scripts/,
+# ~/.claude/bin/, ~/.config/apache-magpie/): every framework source under
+# *Plain content diffs* in isolated-setup-update/script-inventory.md. Shipped
+# so a marketplace install reaches them at
+# ~/.claude/magpie/security-tools/agent-isolation/<script>, the link the
+# plugin's session hook keeps on the plugin cache, which the sandbox cannot
+# write, as it does for the gatherer agents above them.
+USER_SCOPE_SCRIPTS = (
+    "tools/agent-isolation/agent-iso.sh",
+    "tools/agent-isolation/claude-term-bg.sh",
+    "tools/agent-isolation/container-gateway-hook.sh",
+    "tools/agent-isolation/gpg-touch-overlay.sh",
+    "tools/agent-isolation/gpg-touch-overlay-window.py",
+    "tools/agent-isolation/gpg-touch-overlay-window-macos.py",
+    "tools/agent-isolation/hook-manager-shim.sh",
+    "tools/agent-isolation/sandbox-add-project-root.sh",
+    "tools/agent-isolation/sandbox-bypass-warn.sh",
+    "tools/agent-isolation/sandbox-error-hint.sh",
+    "tools/agent-isolation/sandbox-status-line.sh",
+)
+CONTAINER_GATEWAY_PACKAGE = "tools/container-gateway/src/container_gateway"
+
+
 def _security_tool_copies() -> dict[str, str]:
     copies = {SECURITY_TOOLS_LINK_HOOK: SECURITY_TOOLS_LINK_HOOK}
     for tool, package in SECURITY_TOOLS.items():
@@ -453,6 +476,7 @@ def _security_tool_copies() -> dict[str, str]:
         # from the sandbox-writable `<framework>` tree: its hook runs unsandboxed.
         "tools/agent-isolation/agents/magpie-gatherer.md",
         "tools/agent-isolation/agents/magpie-gatherer-offline.md",
+        *USER_SCOPE_SCRIPTS,
         # audit-report's default schema, read framework-relative
         # (release_management/audit_report/record.py DEFAULT_SCHEMA).
         "plugins/magpie-release-management/skills/audit-report/audit-record-schema.md",
@@ -486,6 +510,9 @@ def _security_tool_copies() -> dict[str, str]:
         if script.is_file() and script.suffix != ".md" and "__pycache__" not in script.parts:
             rel = script.relative_to(repo).as_posix()
             copies[rel] = rel
+    # The gateway package `container-gateway-hook.sh` runs, which the install
+    # copies to ~/.claude/scripts/container-gateway/src/ beside the hook.
+    copies[CONTAINER_GATEWAY_PACKAGE] = CONTAINER_GATEWAY_PACKAGE
     return copies
 
 
