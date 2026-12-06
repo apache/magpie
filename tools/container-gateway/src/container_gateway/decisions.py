@@ -271,7 +271,7 @@ _BUILD_OUTPUT_ENTRY_KEYS = KeySet(frozenset({"Type", "type", "Attrs", "attrs"}))
 # parameter by its exact name and takes the first value; podman matches the
 # name case-insensitively and takes the last value. Each of these must
 # therefore arrive spelled exactly so, once (see `canonical.query_violation`).
-_SINGLE_VALUE_QUERY_PARAMS = ("buildargs", "container", "filters", "httpproxy", "labels")
+_SINGLE_VALUE_QUERY_PARAMS = ("buildargs", "container", "filters", "httpproxy", "labels", "tlsVerify")
 
 # Exporter types that always write to a host path, regardless of what other
 # attributes accompany them -- buildkit's `local` and `tar` exporters. `image`
@@ -594,6 +594,12 @@ def _decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
         if not container:
             return Deny("malformed: commit needs a container")
         return Allow(req, r, label_check=container, name_in_query="container")
+    if key == (Family.IMAGES, "pull") and r.libpod:
+        # libpod lets the client turn registry TLS verification off for one
+        # pull; Docker leaves that to the daemon's own configuration.
+        for value in req.query.get("tlsVerify", []):
+            if value.strip().lower() not in ("true", "1"):
+                return Deny("tls-verify: a pull with tlsVerify off is not allowed through the gateway")
     if r.family is Family.IMAGES and r.action in _IMAGE_READS:
         return Allow(req, r)
     if key in ACT_BY_NAME:
