@@ -584,6 +584,11 @@ hits the memory cap is killed partway; large image builds may need
 builder is refused, and so is any action on it but inspect, `exists`,
 logs and the `dial-stdio` exec.
 
+One manager, and one lock, serve every socket that reaches the same
+daemon: managers are keyed by the backend socket's resolved path, so a
+symlinked socket or a docker socket served by podman shares the
+builder instead of starting a rival that would remove it.
+
 The builder starts on the first client inspect, `exists` or exec that
 names it, and is recreated, never reused, whenever it is not the
 running container this gateway process created; a container squatting
@@ -592,7 +597,12 @@ makes the start fail with a 403 that names the reason. The gateway
 waits for `buildctl debug workers` (its own detached exec) before
 answering, and removes the container when it exits. It records the
 container ID as soon as the create is answered, so a start that is
-cancelled is still removed at exit; a start that fails or never
+cancelled is still removed at exit. If the exit cancels a create before
+its answer, the gateway looks the builder up by its fixed name, up to
+five times over about 2 s while the daemon may still be finishing the
+create, and removes it when it carries both of this project's gateway
+labels; if it never appears, a warning names it, and the next
+`--buildkit` gateway's first start removes it. A start that fails or never
 becomes ready removes the container at once, and the next request
 starts afresh. A removal the daemon does not confirm (anything but a
 2xx or a 404) keeps the ID: the next start and the gateway's exit retry

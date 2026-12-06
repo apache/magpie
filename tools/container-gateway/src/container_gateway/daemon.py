@@ -33,6 +33,7 @@ each function below closes.
 import asyncio
 import contextlib
 import fcntl
+import functools
 import logging
 import os
 import platform as _platform
@@ -87,6 +88,31 @@ class Config:
     # --buildkit-pids); None leaves that limit unset.
     buildkit_memory: int | None = BUILDER_MEMORY_BYTES
     buildkit_pids: int | None = BUILDER_PIDS_LIMIT
+
+
+def backend_key(socket_path: Path) -> Path:
+    """One key per daemon: the socket's resolved path, else the path as given.
+
+    Two sockets can reach one daemon -- a symlink, or a docker socket that
+    resolves to podman's -- and each daemon must have exactly one builder
+    manager: two would share the builder's fixed name and force-remove
+    each other's container.
+    """
+    try:
+        return Path(os.path.realpath(socket_path))
+    except OSError, ValueError:
+        return socket_path
+
+
+def builder_for(
+    builders: dict[Path, BuilderManager], socket_path: Path, make: Callable[[], BuilderManager]
+) -> BuilderManager:
+    """The manager for the daemon behind ``socket_path``, made on first use and then shared."""
+    key = backend_key(socket_path)
+    manager = builders.get(key)
+    if manager is None:
+        manager = builders[key] = make()
+    return manager
 
 
 def paths(run_dir: Path) -> dict[str, Path]:
@@ -749,11 +775,14 @@ async def run(
                     backend_timeout=cfg.backend_timeout,
                 )
                 if cfg.buildkit:
-                    # One builder per backend: when the docker socket is
-                    # served by podman too, both relays share it.
-                    manager = builders.get(backend.socket)
-                    if manager is None:
-                        manager = BuilderManager(
+                    # One builder per daemon: when the docker socket is
+                    # served by podman too, or is a link to the same
+                    # socket, both relays share one manager and its lock.
+                    relay.builder = builder_for(
+                        builders,
+                        backend.socket,
+                        functools.partial(
+                            BuilderManager,
                             relay.backend_call,
                             ctx.slug,
                             proxy_env,
@@ -761,9 +790,8 @@ async def run(
                             memory=cfg.buildkit_memory,
                             pids=cfg.buildkit_pids,
                             backend_kind=backend.kind,
-                        )
-                        builders[backend.socket] = manager
-                    relay.builder = manager
+                        ),
+                    )
                 sock_path = p[key]
                 check_socket_type(sock_path)
                 # The lock is already held (we would not be here

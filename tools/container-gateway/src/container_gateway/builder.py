@@ -256,6 +256,10 @@ BUILDER_CLIENT_ACTIONS = frozenset({"inspect", "exists", "logs", "exec"})
 
 _READY_TIMEOUT = 60.0
 _READY_POLL = 0.5
+# Shutdown's name lookups for a builder whose create was cancelled: the
+# daemon may still be finishing the create when the first one is answered.
+_ORPHAN_LOOKUPS = 5
+_ORPHAN_POLL = 0.5  # between lookups: about 2 s in all, well inside shutdown's budget
 _PULL_TIMEOUT = 600.0
 
 Call = Callable[[str, str, Any | None, float | None], Awaitable[tuple[int | None, Any]]]
@@ -444,12 +448,14 @@ class BuilderManager:
         *,
         ready_timeout: float = _READY_TIMEOUT,
         ready_poll: float = _READY_POLL,
+        orphan_poll: float = _ORPHAN_POLL,
         memory: int | None = BUILDER_MEMORY_BYTES,
         pids: int | None = BUILDER_PIDS_LIMIT,
         backend_kind: str = "docker",
     ) -> None:
         self.call = call
         self.backend_kind = backend_kind
+        self.orphan_poll = orphan_poll
         self.memory = memory
         self.pids = pids
         self.slug = slug
@@ -467,9 +473,11 @@ class BuilderManager:
         # (anything but a 2xx or a 404): retried by the next ensure() and
         # by shutdown, and still recognised as builders meanwhile.
         self.unremoved: set[str] = set()
-        # Set once a create has been sent: a create whose answer never
-        # arrived (cancelled by shutdown) can still have made the container,
-        # so shutdown then also looks the builder up by its fixed name.
+        # True while a create has been sent and not answered: a create whose
+        # answer never arrived (cancelled by shutdown) can still have made
+        # the container, so shutdown then also looks it up by its fixed name.
+        # An answered create needs no lookup: its ID is recorded, or there
+        # is no container.
         self._create_sent = False
         self._lock = asyncio.Lock()
 
@@ -567,6 +575,7 @@ class BuilderManager:
         )
         self._create_sent = True
         status, created = await self.call("POST", f"/containers/create?name={name}", body, None)
+        self._create_sent = False
         ident = created.get("Id") if isinstance(created, dict) else None
         if not _ok(status) or not isinstance(ident, str) or not ident:
             return _failed("could not create the builder", status, created)
@@ -663,6 +672,24 @@ class BuilderManager:
         log.warning("removing BuildKit builder container %s returned %s; will retry", ident[:12], status)
         return False
 
+    async def _lookup_orphan(self) -> tuple[int | None, Any]:
+        """Inspect the builder by name, retrying a 404 a bounded number of times."""
+        target = f"/containers/{quote(self.name, safe='')}/json"
+        status, info = await self.call("GET", target, None, None)
+        for _ in range(_ORPHAN_LOOKUPS - 1):
+            if status != 404:
+                break
+            await asyncio.sleep(self.orphan_poll)
+            status, info = await self.call("GET", target, None, None)
+        if status == 404:
+            log.warning(
+                "BuildKit builder %s was not found after a cancelled create; if it appears, "
+                "remove it with `docker rm -f %s` (the next --buildkit gateway also removes it)",
+                self.name,
+                self.name,
+            )
+        return status, info
+
     async def shutdown(self) -> None:
         """Remove the builder this gateway created, whatever state its start reached.
 
@@ -680,13 +707,14 @@ class BuilderManager:
                     log.info("BuildKit builder %s removed", self.name)
         if self._create_sent:
             # A create cancelled before its answer: the container may exist
-            # under the fixed name with no ID recorded. Removed only when it
-            # carries both of this project's gateway labels. (The next
-            # ensure() does the same through _start_fresh.)
+            # under the fixed name with no ID recorded, or may appear only
+            # once the daemon finishes the create, so a 404 is retried a few
+            # times. Removed only when it carries both of this project's
+            # gateway labels. If it is still missing, a warning names it; a
+            # later gateway's first ensure() removes such a labelled
+            # same-named container anyway (_start_fresh).
             with contextlib.suppress(Exception):
-                status, info = await self.call(
-                    "GET", f"/containers/{quote(self.name, safe='')}/json", None, None
-                )
+                status, info = await self._lookup_orphan()
                 ident = info.get("Id") if isinstance(info, dict) else None
                 if (
                     _ok(status)

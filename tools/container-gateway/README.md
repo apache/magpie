@@ -227,6 +227,8 @@ The limit applies to the builder container, so under a Podman machine or Docker 
 
 The builder starts on demand, the first time a client inspects or execs into it by name, which is the first thing buildx does.
 It is recreated rather than reused each time it starts, so its configuration is always the gateway's, and it is removed when the gateway exits.
+There is one builder per daemon: sockets that reach the same daemon (a symlink, or a docker socket served by podman) share it.
+If the gateway exits while the daemon is still creating the builder, it looks the builder up by name for about 2 s and removes it; if it never shows up, the log names it, and the next `--buildkit` gateway removes it on its first start.
 When the daemon refuses a step of the start (pull, volume, create, start), the client's error and the gateway's log carry the daemon's own message, cut to about 300 characters.
 A start that does not finish, because it was cancelled or the builder never became ready, removes the container it created, and the next request starts afresh.
 A removal the daemon does not confirm keeps the container's ID, and the next start and the gateway's exit retry it; until it succeeds no new builder is started.

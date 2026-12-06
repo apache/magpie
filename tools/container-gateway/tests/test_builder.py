@@ -936,3 +936,111 @@ def test_the_next_ensure_replaces_a_builder_whose_create_answer_was_lost() -> No
     m.call = plain
     assert run(m.ensure()) is None
     assert _deletes(plain, container_name(SLUG)) == 1  # the orphan, by its fixed name, before the new create
+
+
+# ------------------------------------------------------------ eleventh round
+class LateCreateDaemon(FakeDaemon):
+    """The create's answer is lost, and the daemon finishes the create only after the first name lookup."""
+
+    def __init__(self, appear_after: int = 1) -> None:
+        super().__init__()
+        self.created = asyncio.Event()
+        self.pending: tuple[str, str, Any] | None = None
+        self.appear_after = appear_after  # name lookups answered 404 before the container exists
+        self.lookups = 0
+
+    async def __call__(
+        self, method: str, target: str, payload: Any | None, timeout: float | None
+    ) -> tuple[int | None, Any]:
+        if target.startswith("/containers/create"):
+            self.pending = (method, target, payload)
+            self.created.set()
+            await asyncio.Event().wait()  # cancelled here; the daemon has not finished yet
+        if method == "GET" and target == f"/containers/{container_name(SLUG)}/json":
+            self.lookups += 1
+            if self.lookups > self.appear_after and self.pending is not None:
+                await super().__call__(*self.pending, None)  # the daemon finishes the create now
+                self.pending = None
+        return await super().__call__(method, target, payload, timeout)
+
+
+def _cancelled_start(daemon: LateCreateDaemon) -> BuilderManager:
+    async def scenario() -> BuilderManager:
+        m = BuilderManager(daemon, SLUG, None, "off", ready_timeout=5, ready_poll=0, orphan_poll=0)
+        start = asyncio.create_task(m.ensure())
+        await asyncio.wait_for(daemon.created.wait(), 5)
+        start.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await start
+        daemon.lookups = 0  # count only shutdown's lookups
+        await m.shutdown()
+        return m
+
+    return run(scenario())
+
+
+def test_shutdown_retries_the_name_lookup_until_a_late_create_appears() -> None:
+    daemon = LateCreateDaemon(appear_after=1)
+    m = _cancelled_start(daemon)
+    assert daemon.lookups == 2
+    assert container_name(SLUG) not in daemon.containers
+    assert _deletes(daemon, "builder1") == 1 and m.unremoved == set()
+
+
+def test_shutdown_gives_up_after_bounded_lookups_and_names_the_container(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    daemon = LateCreateDaemon(appear_after=100)
+    with caplog.at_level("WARNING", logger="container-gateway"):
+        _cancelled_start(daemon)
+    assert daemon.lookups == 5
+    assert _deletes(daemon, "builder1") == 0
+    assert container_name(SLUG) in caplog.text and "not found after a cancelled create" in caplog.text
+
+
+def test_the_orphan_lookup_stays_within_about_two_seconds() -> None:
+    assert (builder._ORPHAN_LOOKUPS - 1) * builder._ORPHAN_POLL <= 2.5
+
+
+def test_relays_on_aliased_sockets_share_one_builder_manager(tmp_path: Path) -> None:
+    from container_gateway import daemon as gateway_daemon
+    from container_gateway.relay import Relay, unix_connector
+
+    real = tmp_path / "podman.sock"
+    real.touch()
+    alias = tmp_path / "docker.sock"
+    alias.symlink_to(real)
+    other = tmp_path / "other.sock"
+    other.touch()
+    ctx = PolicyContext("-p", tmp_path, (tmp_path,), None, "off")
+    builders: dict[Path, BuilderManager] = {}
+    relays = []
+    for sock in (real, alias, other):
+        relay = Relay(unix_connector(sock), ctx, backend_label=str(sock))
+        relay.builder = gateway_daemon.builder_for(
+            builders, sock, lambda r=relay: BuilderManager(r.backend_call, "-p", None, "off")
+        )
+        relays.append(relay)
+    first, second, third = relays
+    assert first.builder is second.builder and first.builder.lock is second.builder.lock
+    assert third.builder is not first.builder
+    assert len(builders) == 2
+
+
+def test_the_backend_key_falls_back_to_the_raw_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from container_gateway import daemon as gateway_daemon
+
+    def broken(path: Any) -> str:
+        raise OSError("no")
+
+    monkeypatch.setattr(gateway_daemon.os.path, "realpath", broken)
+    assert gateway_daemon.backend_key(tmp_path / "x.sock") == tmp_path / "x.sock"
+
+
+def test_a_shutdown_after_an_answered_create_does_no_name_lookup() -> None:
+    daemon = FakeDaemon()
+    m = manager(daemon)
+    assert run(m.ensure()) is None
+    daemon.calls.clear()
+    run(m.shutdown())
+    assert daemon.calls == [("DELETE", "/containers/builder1?force=true", None)]
