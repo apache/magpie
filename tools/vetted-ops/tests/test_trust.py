@@ -127,7 +127,7 @@ class TrustUnitTests(unittest.TestCase):
     def test_annotate_paginated_concatenated_json_arrays(self) -> None:
         page1 = json.dumps([{"id": 1, "user": {"login": "alice"}}])
         page2 = json.dumps([{"id": 2, "user": {"login": "outsider"}}])
-        raw = f"{page1}{page2}\n".encode("utf-8")
+        raw = f"{page1}{page2}\n".encode()
         self.assertTrue(trust.is_annotatable_json(raw))
         out = json.loads(trust.annotate_payload(raw, {"alice"}, True).decode("utf-8"))
         self.assertEqual(len(out), 2)
