@@ -499,6 +499,24 @@ def test_comment(run: Run, fake: FakeJira, tmp_path: Path) -> None:
     assert fake.writes()[0].json() == {"body": "Hello"}
 
 
+def test_link(run: Run, fake: FakeJira) -> None:
+    fake.on("GET", ISSUE, (200, issue()))
+    fake.on("POST", f"{ISSUE}/remotelink", (201, {"id": 1}))
+    url = "https://lists.apache.org/thread/abc"
+    result = run("link", "12", "--link-url", url, "--link-title", "PMC thread")
+    assert result.json() == {"id": "FOOSEC-12", "url": url, "title": "PMC thread"}
+    assert fake.writes()[0].json() == {
+        "globalId": f"url={url}",
+        "object": {"url": url, "title": "PMC thread"},
+    }
+
+
+def test_link_must_be_https(run: Run, fake: FakeJira) -> None:
+    result = run("link", "12", "--link-url", "http://example.org/x", "--link-title", "t")
+    assert result.code == 2
+    assert not fake.calls
+
+
 # -- close / reopen ----------------------------------------------------------
 
 TRANSITIONS = {

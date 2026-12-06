@@ -91,6 +91,9 @@ _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]{0,100}$")
 #: A full or short git commit hash.
 _COMMIT_HASH = re.compile(r"^[0-9a-f]{7,64}$")
 
+#: A mailing-list archive thread id (lists.apache.org).
+_MAIL_THREAD = re.compile(r"^[a-z0-9]{32}$")
+
 #: A strict CVE identifier.
 _CVE_ID = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$")
 
@@ -212,6 +215,10 @@ def team(value: str) -> str:
     if "/" in value:
         raise ParamError(f"team must be a slug without its organisation (that comes from policy): {value!r}")
     return _check(_TEAM, value, "team slug")
+
+
+def mail_thread(value: str) -> str:
+    return _check(_MAIL_THREAD, value, "mail thread id")
 
 
 def title(value: str) -> str:
@@ -1666,6 +1673,19 @@ _register(
         summary="Attach a workspace file to a non-GitHub tracker issue under a plain name.",
         body_files=("file",),
         build=_not_on_github("issue-attach", "use generate-cve-json --attach"),
+    )
+)
+
+_register(
+    Op(
+        name="issue-add-link",
+        params=("number", "thread", "title"),
+        backend="tracker-cli",
+        writes=True,
+        summary="Add a web link to a mailing-list thread on lists.apache.org to a tracker issue (Jira only).",
+        build=_not_on_github(
+            "issue-add-link", "GitHub issues have no web-link field; mention the URL in a comment"
+        ),
     )
 )
 

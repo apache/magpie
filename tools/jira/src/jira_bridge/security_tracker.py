@@ -394,6 +394,23 @@ def op_comment(client: JiraClient, cfg: Config, args: argparse.Namespace) -> Any
     return result
 
 
+def op_link(client: JiraClient, cfg: Config, args: argparse.Namespace) -> Any:
+    key = expand_id(args.id, cfg.project)
+    if not args.link_url.startswith("https://"):
+        raise UsageError(f"link url must be https: {args.link_url!r}")
+    guarded_issue(client, key, level=cfg.security_level)
+    # globalId makes the call an upsert: re-adding the same URL updates the link.
+    client.call(
+        "POST",
+        f"/rest/api/2/issue/{key}/remotelink",
+        payload={
+            "globalId": f"url={args.link_url}",
+            "object": {"url": args.link_url, "title": args.link_title},
+        },
+    )
+    return {"id": key, "url": args.link_url, "title": args.link_title}
+
+
 def _transitions(client: JiraClient, key: str) -> list[dict[str, Any]]:
     data = client.call(
         "GET",
@@ -835,6 +852,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("id")
     p.add_argument("--body-file", required=True)
     p.add_argument("--author")
+
+    p = add("link", op_link, "Add a web link (remote link) to a tracker.")
+    p.add_argument("id")
+    p.add_argument("--link-url", required=True)
+    p.add_argument("--link-title", required=True)
 
     p = add("close", op_close, "Close via a transition to a done status.")
     p.add_argument("id")

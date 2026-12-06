@@ -306,6 +306,7 @@ Under vetted-ops the URL, project and level are pinned by the policy's `[tracker
 | `labels` | Distinct labels across the project (at most 5000 issues scanned). |
 | `create` / `edit` | `summary`, `description`, `labels`, `issuetype`, `security`; labels via `update.labels`, milestone via `fixVersions`, one assignee. |
 | `comment` | `--author` is echoed but Jira records the authenticated user. |
+| `link` | `POST /issue/KEY/remotelink` with `globalId = url=<url>`, so adding the same URL again updates the link; the URL must be `https`. |
 | `close` / `reopen` | A transition into (or out of) the *Done* category; `close` sets `Fixed` or `Won't Fix` and retries without a resolution when the screen rejects one. |
 | `attach` | Multipart upload; `--name` reduced to a base name. |
 | `body` | The description with its field headings as `### <Heading>` and `h4.`–`h6.` as `####`–`######`, raw (not JSON), for `generate-cve-json --stdin`: the same fields `field-get` reads. |
