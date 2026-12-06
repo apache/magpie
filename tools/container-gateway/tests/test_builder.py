@@ -237,6 +237,8 @@ class FakeDaemon:
         self.image = False
         self.ready_after = 1
         self.delete_failures = 0  # DELETE /containers/... answers 500 this many times
+        # Scripted answers for the next container inspects, consumed first.
+        self.inspect_answers: list[tuple[int | None, Any]] = []
 
     async def __call__(
         self, method: str, target: str, payload: Any | None, timeout: float | None
@@ -245,6 +247,8 @@ class FakeDaemon:
         path, _, query = target.partition("?")
         parts = path.strip("/").split("/")
         if parts[0] == "containers" and parts[-1] == "json" and method == "GET":
+            if self.inspect_answers:
+                return self.inspect_answers.pop(0)
             name = parts[1]
             info = self.containers.get(name) or next(
                 (c for c in self.containers.values() if c["Id"] == name), None
@@ -509,6 +513,41 @@ def test_holds_builder_from_the_start_of_ensure() -> None:
         return seen
 
     assert run(scenario()) == [False, True, True, False]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (500, None),
+        (None, None),  # timed out / connection failed
+        (200, "garbage"),
+        (200, {"Id": "builder1", "State": {}}),
+    ],
+)
+def test_an_inconclusive_inspect_leaves_a_ready_builder_alone(answer: tuple[int | None, Any]) -> None:
+    daemon = FakeDaemon()
+    m = manager(daemon)
+    assert run(m.ensure()) is None
+    daemon.inspect_answers.append(answer)
+    why = run(m.ensure())
+    assert why is not None and "could not be checked" in why
+    assert not any(meth == "DELETE" for meth, _, _ in daemon.calls)
+    assert m.dialable("builder1")
+    assert run(m.ensure()) is None
+    assert len([t for _, t, _ in daemon.calls if t.startswith("/containers/create")]) == 1
+
+
+@pytest.mark.parametrize("gone", ["stopped", "missing"])
+def test_a_confirmed_stopped_or_missing_builder_is_recreated(gone: str) -> None:
+    daemon = FakeDaemon()
+    m = manager(daemon)
+    assert run(m.ensure()) is None
+    if gone == "stopped":
+        daemon.containers[container_name(SLUG)]["State"]["Running"] = False
+    else:
+        daemon.inspect_answers.append((404, None))
+    assert run(m.ensure()) is None
+    assert len([t for _, t, _ in daemon.calls if t.startswith("/containers/create")]) == 2
 
 
 def test_shutdown_without_a_builder_does_nothing() -> None:

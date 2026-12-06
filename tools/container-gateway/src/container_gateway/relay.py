@@ -341,11 +341,10 @@ class Relay:
         route = allow.route
         if (route.family, route.action) != (Family.VOLUMES, "prune"):
             return None
-        refused = _denial(
-            "managed-builder: volume prune is refused while the gateway's BuildKit builder or its "
-            "state volume exists; remove volumes by name instead"
-        )
-        if self.builder is not None and self.builder.holds_builder():
+        refused = _denial(_PRUNE_REFUSED)
+        # Called with the manager's lock held (see `_forward`), so no start
+        # can create the state volume between this check and the prune.
+        if self.builder is not None and self.builder.known_ids():
             return refused
         status, _ = await self._request_json(
             "GET", _inspect_target(Family.VOLUMES, volume_name(self.ctx.slug), route.libpod)
@@ -485,6 +484,32 @@ class Relay:
         return route_of(req.method, req.path).action in _BUFFERED_ACTIONS
 
     async def _forward(
+        self,
+        allow: Allow,
+        head: Head,
+        raw_body: bytes,
+        buffered: bool,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> bool:
+        """Serialise a volume prune with the builder's start, then forward under the policy.
+
+        The prune takes the manager's lock -- the one ensure() holds for a
+        whole start -- and keeps it until the daemon has answered, so the
+        state volume cannot appear between the prune's check and the prune.
+        A prune that arrives while a start is under way is refused rather
+        than left waiting on an image pull.
+        """
+        route = allow.route
+        if (route.family, route.action) == (Family.VOLUMES, "prune") and self.builder is not None:
+            if self.builder.holds_builder():
+                log.info("deny %s %s: managed builder volume", allow.request.method, allow.request.path)
+                return await _refuse(writer, _denial(_PRUNE_REFUSED))
+            async with self.builder.lock:
+                return await self._forward_checked(allow, head, raw_body, buffered, reader, writer)
+        return await self._forward_checked(allow, head, raw_body, buffered, reader, writer)
+
+    async def _forward_checked(
         self,
         allow: Allow,
         head: Head,
@@ -637,6 +662,11 @@ class Relay:
                 return False
         return (resp.get("connection") or "").lower() != "close"
 
+
+_PRUNE_REFUSED = (
+    "managed-builder: volume prune is refused while the gateway's BuildKit builder or its "
+    "state volume exists; remove volumes by name instead"
+)
 
 # Exec-instance actions (``/exec/<id>/...``), checked against the container the exec runs in.
 _EXEC_ACTIONS = ("exec_start", "exec_inspect", "exec_resize", "exec_remove")

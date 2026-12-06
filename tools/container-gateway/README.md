@@ -182,6 +182,12 @@ The builder is off unless the operator passes `--buildkit`.
 The session hook never passes it: its `MAGPIE_CONTAINER_GATEWAY_ARGS` allow-list leaves out every flag that widens the policy, and the repository can set that variable.
 Start the gateway with `--buildkit` from your own terminal before the session instead; the hook's `start` is then a no-op, since a gateway already runs for the project.
 
+**Known limit: an SSH agent can be forwarded into a build.**
+`docker buildx build --ssh default` hands the client's `SSH_AUTH_SOCK` to the builder over the `dial-stdio` session, and a `RUN --mount=type=ssh` step can then use every key the agent holds.
+The gateway cannot see or refuse this: the session is a BuildKit gRPC stream it does not inspect.
+The deny belongs on the client side (an agent-guard rule for `buildx --ssh` and `--allow`, and a build environment without `SSH_AUTH_SOCK`), which is not part of this gateway yet.
+This is one reason the builder is off by default and only the operator can turn it on.
+
 The gateway, not the client, decides how the builder runs, from values fixed in [`builder.py`](src/container_gateway/builder.py):
 
 - the image is `moby/buildkit` rootless, pinned by digest, running as a non-root user in a user namespace, never `--privileged` and with no added capability;
@@ -193,6 +199,8 @@ The builder starts on demand, the first time a client inspects or execs into it 
 It is recreated rather than reused each time it starts, so its configuration is always the gateway's, and it is removed when the gateway exits.
 A start that does not finish, because it was cancelled or the builder never became ready, removes the container it created, and the next request starts afresh.
 A removal the daemon does not confirm keeps the container's ID, and the next start and the gateway's exit retry it; until it succeeds no new builder is started.
+Only a confirmed answer replaces a running builder: a `404`, or an inspect saying it is not running.
+An inspect that times out, fails or comes back malformed leaves the builder alone and refuses that one request with the reason.
 The state volume stays as build cache, and goes with the project's other labelled volumes.
 
 A client may act on the builder only by `inspect`, `logs`, and an exec of exactly `buildctl dial-stdio` with no user, environment, working directory, TTY or privilege.
@@ -203,6 +211,7 @@ Connecting a builder, any project's, to a network or disconnecting it from one i
 The gateway trusts only the container it created itself.
 So that nothing a client creates can pass for it, clients are refused a builder name (`buildx_buildkit_magpie-*`, for any project) for a container or volume, a rename to one, a mount of a builder's state volume, and any label under `org.apache.magpie.` other than the project label.
 A builder's state volume cannot be removed by a client, with or without `--force` (podman's forced remove would take the builder with it), and volume prune is refused while the gateway holds or is starting a builder and whenever the project's state volume exists; remove volumes by name instead.
+A prune takes the same lock a builder start holds and keeps it until the daemon has answered, so a start cannot create the state volume between the prune's check and the prune.
 Another project's builder carries another project's label and is out of reach like any other foreign resource.
 
 Point buildx at the builder from the sandbox, keeping buildx's own state in the gateway's run directory rather than `~/.docker`, which the sandbox denies.

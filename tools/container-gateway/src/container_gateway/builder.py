@@ -327,6 +327,11 @@ class BuilderManager:
         """Whether a builder exists or is being started: from ensure()'s first step to its last."""
         return self._lock.locked() or bool(self.known_ids())
 
+    @property
+    def lock(self) -> asyncio.Lock:
+        """Held by ensure() for a whole start, and by a volume prune until its answer is back."""
+        return self._lock
+
     def dialable(self, ident: object) -> bool:
         """Whether a client may run ``buildctl dial-stdio`` in the container ``ident``.
 
@@ -350,8 +355,14 @@ class BuilderManager:
                 # cannot put the proxy into a gRPC session, so a build
                 # could not be held to --egress require.
                 return "BuildKit build steps cannot be held to the egress proxy under --egress require"
-            if self.ready_id is not None and await self._running(self.ready_id):
-                return None
+            if self.ready_id is not None:
+                state = await self._state(self.ready_id)
+                if state == "running":
+                    return None
+                if state == "unknown":
+                    # A timeout, a 5xx or a malformed answer says nothing
+                    # about the builder: leave a healthy one alone.
+                    return "the builder's state could not be checked; try again"
             self.ready_id = None
             stale, self.container_id = self.container_id, None
             if stale is not None:
@@ -362,12 +373,18 @@ class BuilderManager:
                 return "a previous builder container could not be removed yet"
             return await self._start_fresh()
 
-    async def _running(self, ident: str) -> bool:
+    async def _state(self, ident: str) -> str:
+        """``running``, ``gone`` (a 404, or a valid answer saying it is not running) or ``unknown``."""
         status, info = await self.call("GET", f"/containers/{quote(ident, safe='')}/json", None, None)
+        if status == 404:
+            return "gone"
         if not _ok(status) or not isinstance(info, dict):
-            return False
+            return "unknown"
         state = info.get("State")
-        return isinstance(state, dict) and state.get("Running") is True and _gateway_made(info, self.slug)
+        running = state.get("Running") if isinstance(state, dict) else None
+        if not isinstance(running, bool) or not _gateway_made(info, self.slug):
+            return "unknown"
+        return "running" if running else "gone"
 
     async def _start_fresh(self) -> str | None:
         name = quote(self.name, safe="")

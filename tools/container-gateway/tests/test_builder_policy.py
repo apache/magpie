@@ -512,3 +512,48 @@ def test_volume_prune_is_refused_during_a_slow_builder_pull(tmp_path: Path, path
     status, body = run(scenario())
     assert status == 403 and b"managed-builder" in body
     assert not [t for m, t, _ in backend.seen if m == "POST" and "prune" in t]
+
+
+# ------------------------------------------------- round 4: prune is serialised
+def test_volume_prune_holds_the_builder_lock_until_the_daemon_answers(tmp_path: Path) -> None:
+    """Prune checks first; a start that begins meanwhile waits until the prune is answered."""
+    from container_gateway.builder import volume_name
+
+    backend, relay = stack(tmp_path)
+    prune_seen_at_first_ensure_call: list[bool] = []
+
+    async def ensure_call(
+        method: str, target: str, payload: Any, timeout: float | None
+    ) -> tuple[int | None, Any]:
+        if not prune_seen_at_first_ensure_call:
+            prune_seen_at_first_ensure_call.append(any("prune" in t for _, t, _ in backend.seen))
+        return 404, None
+
+    manager = BuilderManager(ensure_call, "-p", None, "off")
+    relay.builder = manager
+    checking = asyncio.Event()
+    gate = asyncio.Event()
+    real = relay._request_json
+
+    async def paused(method: str, target: str, payload: Any = None, timeout: float | None = None) -> Any:
+        if target.endswith(volume_name("-p")):
+            checking.set()
+            await gate.wait()
+        return await real(method, target, payload, timeout)
+
+    relay._request_json = paused  # ty: ignore[invalid-assignment]
+
+    async def scenario() -> int:
+        prune = asyncio.create_task(call(relay, post("/v1.45/volumes/prune")))
+        await checking.wait()
+        ensure = asyncio.create_task(manager.ensure())
+        await asyncio.sleep(0.05)
+        assert prune_seen_at_first_ensure_call == []  # the start is waiting on the lock
+        gate.set()
+        status, _ = await prune
+        await ensure
+        return status
+
+    status = run(scenario())
+    assert status != 403
+    assert prune_seen_at_first_ensure_call == [True]

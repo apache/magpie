@@ -545,7 +545,11 @@ cancelled is still removed at exit; a start that fails or never
 becomes ready removes the container at once, and the next request
 starts afresh. A removal the daemon does not confirm (anything but a
 2xx or a 404) keeps the ID: the next start and the gateway's exit retry
-it, and no new builder starts until it succeeds. `--egress
+it, and no new builder starts until it succeeds. Only a confirmed
+answer (a 404, or a valid inspect whose `State.Running` is false)
+replaces the ready builder; an inspect that times out, fails or is
+malformed leaves it alone and refuses that request with the reason.
+`--egress
 require` refuses the builder, since build steps cannot be given the
 proxy; otherwise the builder daemon gets the proxy variables.
 
@@ -569,7 +573,10 @@ volume (podman's `--force` would remove the builder with it), and
 volume prune is refused while the gateway holds or is starting a
 builder, from the first step of a start (the state volume exists
 before the container does) to its end, and whenever this project's
-state volume exists. Clients are
+state volume exists. The prune takes the lock `ensure()` holds for a
+whole start and keeps it until the daemon has answered, so a start
+cannot create the state volume between the prune's check and the
+prune. Clients are
 refused a `buildx_buildkit_magpie-*` name on a container, pod or volume
 create (query or body, any case), a rename to one, a mount of such a
 volume, and any label key under `org.apache.magpie.` other than the
@@ -774,6 +781,12 @@ PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 - Docker Desktop's file-sharing settings, not the gateway, decide
   which host paths the VM can see; a project root outside the shared
   set fails at mount time with Docker's own error.
+  <!-- gap-closes-when: none (narrative) -->
+- An SSH agent can be forwarded into a build: `buildx build --ssh`
+  sends the client's `SSH_AUTH_SOCK` over the `dial-stdio` session, a
+  BuildKit gRPC stream the gateway does not inspect. The client-side
+  deny is not built yet, which is one reason the builder is off by
+  default and operator-only.
   <!-- gap-closes-when: none (narrative) -->
 - A BuildKit build step is held to the egress proxy only through the
   `--build-arg` values the client passes, and can use what the client
