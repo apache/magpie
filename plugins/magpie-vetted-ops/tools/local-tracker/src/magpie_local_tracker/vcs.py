@@ -95,8 +95,7 @@ _SAFE_LOCAL_KEY = re.compile(
 def _windows_profile_dir() -> Path:
     """The profile directory of the account this process runs as, from its
     access token (``GetUserProfileDirectoryW``), never from ``USERPROFILE``."""
-    import ctypes
-    from ctypes import wintypes
+    import ctypes.wintypes
 
     win_dll = getattr(ctypes, "WinDLL", None)  # absent off Windows
     if win_dll is None:
@@ -104,13 +103,13 @@ def _windows_profile_dir() -> Path:
     advapi32 = win_dll("advapi32", use_last_error=True)
     kernel32 = win_dll("kernel32", use_last_error=True)
     userenv = win_dll("userenv", use_last_error=True)
-    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.GetCurrentProcess.restype = ctypes.wintypes.HANDLE
     token_query = 0x0008
-    token = wintypes.HANDLE()
+    token = ctypes.wintypes.HANDLE()
     if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), token_query, ctypes.byref(token)):
         raise OSError("OpenProcessToken failed")
     try:
-        size = wintypes.DWORD(0)
+        size = ctypes.wintypes.DWORD(0)
         userenv.GetUserProfileDirectoryW(token, None, ctypes.byref(size))
         buffer = ctypes.create_unicode_buffer(size.value or 1)
         if not userenv.GetUserProfileDirectoryW(token, buffer, ctypes.byref(size)) or not buffer.value:
