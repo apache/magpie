@@ -50,8 +50,10 @@ Register it by symlinking the plugin from the framework checkout into
 OpenCode's plugin directory. Do not copy it:
 
 ```bash
+# For this project:
 mkdir -p .opencode/plugin
 ln -s "<framework>/tools/agent-guard/opencode/plugin.js" .opencode/plugin/agent-guard.js
+# Or, for every project (not both, or the guard runs twice):
 mkdir -p ~/.config/opencode/plugin
 ln -s "<framework>/tools/agent-guard/opencode/plugin.js" ~/.config/opencode/plugin/agent-guard.js
 ```
