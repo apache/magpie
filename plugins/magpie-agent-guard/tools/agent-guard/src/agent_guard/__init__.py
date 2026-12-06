@@ -741,6 +741,12 @@ class _Lexer:
         # whether the last character read was an unquoted, unescaped `>` / `<`
         redirect = False
         pending: list[tuple[str, bool, bool, _Command]] = []
+        # Open `case` statements, innermost last: what each expects next
+        # ("subject", "in", "pattern" or "body") and, while reading a pattern
+        # list, where in `cur.tokens` the patterns start. The subject and the
+        # patterns are words, not a command: they are dropped at the
+        # pattern list's `)`. Their substitutions are read as commands as always.
+        cases: list[list] = []
 
         def add(piece: str) -> None:
             nonlocal word, word_start
@@ -770,6 +776,24 @@ class _Lexer:
             if source == "case" and closer is not None:
                 # a `case` pattern's `)` would close this construct early
                 raise ValueError("`case` inside a substitution or subshell")
+            state = cases[-1][0] if cases else None
+            in_command_position = all(t in _RESERVED_WORDS for t in cur.tokens)
+            if state == "subject":
+                cases[-1][0] = "in"
+            elif state == "in":
+                if source != "in":
+                    raise ValueError("a `case` this parser does not read")
+                cases[-1] = ["pattern", len(cur.tokens) + 1]
+            elif source == "esac" and (
+                (state == "pattern" and len(cur.tokens) == cases[-1][1])
+                or (state == "body" and in_command_position)
+            ):
+                if state == "pattern":
+                    # `case WORD in esac`: the header is no command either
+                    del cur.tokens[:]
+                cases.pop()
+            elif source == "case" and state != "pattern" and in_command_position:
+                cases.append(["subject", 0])
             cur.tokens.append(tok)
 
         def end_command() -> None:
@@ -779,6 +803,18 @@ class _Lexer:
         while i < n:
             c = text[i]
             after_redirect, redirect = redirect, False
+            if cases and (c in ");\n" or (c == "|" and not after_redirect)):
+                # end the word first: an `esac` there closes its `case`
+                # before the operator is read
+                end_word()
+            if c == ")" and cases and cases[-1][0] == "pattern":
+                # the end of a `case` pattern list: its words (and the
+                # `case WORD in` before the first one) are no command
+                end_word()
+                cur = _Command()
+                cases[-1][0] = "body"
+                i += 1
+                continue
             if c == ")":
                 end_command()
                 if closer == ")":
@@ -791,6 +827,14 @@ class _Lexer:
             if c in " \t":
                 end_word()
                 i += 1
+                continue
+            if c == "\n" and cases and cases[-1][0] != "body":
+                # `case WORD in` and a pattern list may span lines
+                end_word()
+                i += 1
+                if pending:
+                    i = self._bodies(i, pending, depth)
+                    pending = []
                 continue
             if c == "\n":
                 end_command()
@@ -854,6 +898,17 @@ class _Lexer:
                 add("<<<")
                 i += 3
                 continue
+            if cases and cases[-1][0] == "body" and text.startswith((";;", ";&"), i):
+                # the end of a `case` clause: a pattern list follows
+                end_command()
+                cases[-1] = ["pattern", 0]
+                i += 3 if text.startswith(";;&", i) else 2
+                continue
+            if c == "|" and cases and cases[-1][0] == "pattern":
+                # `a|b)`: one pattern list, not a pipeline
+                end_word()
+                i += 1
+                continue
             if c in ";&|":
                 # `>&` / `<&` / `>|` / `&>` stay inside the redirection word
                 if (c == "&" and (after_redirect or text.startswith(">", i + 1))) or (
@@ -863,6 +918,16 @@ class _Lexer:
                     i += 1
                     continue
                 end_command()
+                i += 1
+                continue
+            if (
+                c == "("
+                and word is None
+                and cases
+                and cases[-1][0] == "pattern"
+                and len(cur.tokens) == cases[-1][1]
+            ):
+                # `(a) …`: the optional `(` before a pattern list
                 i += 1
                 continue
             if c == "(":
@@ -879,6 +944,8 @@ class _Lexer:
         end_command()
         if closer is not None:
             raise ValueError("unbalanced `(`")
+        if cases:
+            raise ValueError("a `case` without its `esac`")
         if pending:
             # bash reads a heredoc never closed as running to the end
             self._bodies(n, pending, depth)
