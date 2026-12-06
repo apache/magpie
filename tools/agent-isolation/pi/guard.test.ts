@@ -23,17 +23,29 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { GUARD_TIMEOUT_MS, LAUNCHER_MISSING, runGuard } from "./guard.ts";
 
 const ORIGINAL_PATH = process.env.PATH;
 const GUARD_SRC = fileURLToPath(new URL("../../agent-guard/src", import.meta.url));
 const LAUNCHER = fileURLToPath(new URL("../../../plugins/magpie-setup/bin/magpie-python", import.meta.url));
 const HOOK = fileURLToPath(new URL("../goose/hook.ts", import.meta.url));
+const OPENCODE_PLUGIN = fileURLToPath(new URL("../../agent-guard/opencode/plugin.js", import.meta.url));
 // Only the type-stripping flag (older Node needs it); not the test runner's own flags.
 const NODE_ARGS = process.execArgv.filter((arg) => arg.includes("strip-types"));
 
@@ -71,7 +83,7 @@ function withStub(body: string): string {
 
 test("a missing launcher denies with the install hint", () => {
 	process.env.PATH = tempDir("magpie-guard-empty-");
-	for (const harness of ["pi", "goose"] as const) {
+	for (const harness of ["pi", "goose", "opencode"] as const) {
 		const reason = runGuard(harness, "git status", "/tmp");
 		assert.equal(reason, LAUNCHER_MISSING);
 	}
@@ -133,7 +145,7 @@ test("a launcher killed by a signal denies", () => {
 });
 
 test("the launcher gets -m agent_guard, the harness flag, PYTHONPATH and the command on stdin", () => {
-	for (const harness of ["pi", "goose"] as const) {
+	for (const harness of ["pi", "goose", "opencode"] as const) {
 		const log = withStub("exit 0");
 		runGuard(harness, "git status", "/work");
 		const [args, pythonpath, stdin] = readFileSync(log, "utf8").split("\n");
@@ -141,6 +153,97 @@ test("the launcher gets -m agent_guard, the harness flag, PYTHONPATH and the com
 		assert.equal(pythonpath, GUARD_SRC);
 		assert.deepEqual(JSON.parse(stdin), { command: "git status", cwd: "/work" });
 	}
+});
+
+async function opencodePlugin(worktree?: string) {
+	const { AgentGuardPlugin } = await import(pathToFileURL(OPENCODE_PLUGIN).href);
+	return AgentGuardPlugin({ worktree });
+}
+
+test("the OpenCode plugin rejects a denied bash command with the guard reason", async () => {
+	withStub("echo 'agent-guard[no-verify]: no'; exit 2");
+	const plugin = await opencodePlugin("/work");
+	await assert.rejects(
+		plugin["tool.execute.before"](
+			{ tool: "bash" },
+			{ args: { command: "git commit --no-verify" } },
+		),
+		{ message: "agent-guard[no-verify]: no" },
+	);
+});
+
+test("the OpenCode plugin rejects a bash command when the launcher is missing", async () => {
+	process.env.PATH = tempDir("magpie-guard-empty-");
+	const plugin = await opencodePlugin("/work");
+	await assert.rejects(
+		plugin["tool.execute.before"]({ tool: "bash" }, { args: { command: "git status" } }),
+		{ message: LAUNCHER_MISSING },
+	);
+});
+
+test("the OpenCode plugin allows a bash command when the guard exits 0", async () => {
+	withStub("exit 0");
+	const plugin = await opencodePlugin("/work");
+	await plugin["tool.execute.before"]({ tool: "bash" }, { args: { command: "git status" } });
+});
+
+test("the OpenCode plugin does not start the launcher for non-bash tools or empty commands", async () => {
+	const log = withStub("exit 0");
+	const plugin = await opencodePlugin("/work");
+	await plugin["tool.execute.before"]({ tool: "read" }, { args: { command: "git status" } });
+	await plugin["tool.execute.before"]({ tool: "bash" }, { args: { command: "" } });
+	assert.equal(existsSync(log), false);
+});
+
+test("the OpenCode plugin sends its worktree as cwd", async () => {
+	const log = withStub("exit 0");
+	const plugin = await opencodePlugin("/plugin-worktree");
+	await plugin["tool.execute.before"]({ tool: "bash" }, { args: { command: "git status" } });
+	const [args, , stdin] = readFileSync(log, "utf8").split("\n");
+	assert.equal(args, "-m agent_guard --opencode");
+	assert.deepEqual(JSON.parse(stdin), { command: "git status", cwd: "/plugin-worktree" });
+});
+
+test("the OpenCode plugin falls back to the process cwd without a worktree", async () => {
+	const log = withStub("exit 0");
+	const plugin = await opencodePlugin(undefined);
+	await plugin["tool.execute.before"]({ tool: "bash" }, { args: { command: "git status" } });
+	const [, , stdin] = readFileSync(log, "utf8").split("\n");
+	assert.deepEqual(JSON.parse(stdin), { command: "git status", cwd: process.cwd() });
+});
+
+test("a copied OpenCode plugin fails closed for bash and allows non-bash tools", async () => {
+	const project = tempDir("magpie-opencode-copy-");
+	const pluginDir = join(project, ".opencode", "plugin");
+	mkdirSync(pluginDir, { recursive: true });
+	writeFileSync(join(project, "package.json"), '{"type":"module"}\n');
+	const installedPlugin = join(pluginDir, "agent-guard.js");
+	copyFileSync(OPENCODE_PLUGIN, installedPlugin);
+	const { AgentGuardPlugin } = await import(`${pathToFileURL(installedPlugin).href}?copy-test`);
+	const plugin = await AgentGuardPlugin({ worktree: project });
+	await plugin["tool.execute.before"]({ tool: "read" }, { args: { command: "git status" } });
+	await assert.rejects(
+		plugin["tool.execute.before"]({ tool: "bash" }, { args: { command: "git status" } }),
+		/could not load its guard helper/,
+	);
+});
+
+test("the OpenCode plugin resolves guard.ts and the guard source through an install symlink", async () => {
+	const project = tempDir("magpie-opencode-project-");
+	const pluginDir = join(project, ".opencode", "plugin");
+	mkdirSync(pluginDir, { recursive: true });
+	const installedPlugin = join(pluginDir, "agent-guard.js");
+	symlinkSync(OPENCODE_PLUGIN, installedPlugin);
+	withStub("echo 'agent-guard[no-verify]: no'; exit 2");
+	const { AgentGuardPlugin } = await import(`${pathToFileURL(installedPlugin).href}?symlink-test`);
+	const plugin = await AgentGuardPlugin({ worktree: project });
+	await assert.rejects(
+		plugin["tool.execute.before"](
+			{ tool: "bash" },
+			{ args: { command: "git commit --no-verify" } },
+		),
+		{ message: "agent-guard[no-verify]: no" },
+	);
 });
 
 test("the Goose hook blocks a shell call the guard denies", () => {
@@ -183,9 +286,11 @@ test("no adapter starts Python other than through magpie-python", () => {
 		(file) => /\.(ts|js)$/.test(file) && !file.endsWith(".test.ts") && !file.includes("node_modules"),
 	);
 	assert.ok(sources.includes(join("pi", "magpie.ts")) && sources.includes(join("goose", "hook.ts")));
-	for (const file of sources) {
-		const text = readFileSync(join(ADAPTERS, file), "utf8");
+	assert.ok(existsSync(OPENCODE_PLUGIN), `missing OpenCode adapter: ${OPENCODE_PLUGIN}`);
+	const files = [...sources.map((file) => join(ADAPTERS, file)), OPENCODE_PLUGIN];
+	for (const file of files) {
+		const text = readFileSync(file, "utf8");
 		assert.doesNotMatch(text, /\bspawn(?:Sync)?\(\s*["'`]python[\d.]*["'`]/, file);
-		assert.doesNotMatch(text, /__init__\.py/, file);
+		assert.doesNotMatch(text, /__init__\.py|agent-guard\.py/, file);
 	}
 });
