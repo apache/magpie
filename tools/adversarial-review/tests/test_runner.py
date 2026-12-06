@@ -17,7 +17,9 @@
 # under the License.
 import dataclasses
 import json
+import os
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -412,3 +414,23 @@ def test_a_relative_path_entry_still_finds_the_reviewer(stub_bin, tmp_path, monk
     monkeypatch.chdir(tmp_path)
     r = run_one("pi", ctx(tmp_path, "pi"), 30, {"PATH": "./" + bin_dir.name})
     assert r.status == "ok", r.reason
+
+
+def test_a_relative_path_entry_still_finds_the_reviewers_interpreter(stub_bin, tmp_path, monkeypatch):
+    """The reviewer's own PATH lookups (here an `env` shebang) see the same
+    directories as the lookup that found the reviewer."""
+    bin_dir, _ = stub_bin
+    executable, tail = _CWD_STUBS["pi"]
+    interp = bin_dir / "review-interp"
+    interp.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    interp.chmod(0o755)
+    stub = bin_dir / executable
+    stub.write_text("#!/usr/bin/env review-interp\n" + _CWD_FINDING + tail, encoding="utf-8")
+    stub.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    r = run_one(
+        "pi", ctx(tmp_path, "pi"), 30, {"PATH": f"./{bin_dir.name}{os.pathsep}/usr/bin{os.pathsep}/bin"}
+    )
+    assert r.status == "ok", r.reason
+    _, listing = json.loads(r.findings[0].claim)
+    assert listing == []

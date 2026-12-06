@@ -146,6 +146,19 @@ def _empty_dir(stack: contextlib.ExitStack, name: str, repo_dir: Path) -> Path |
     return None
 
 
+def _absolute_path_entries(env: Mapping[str, str]) -> dict[str, str]:
+    """env with each relative PATH entry made absolute against this process's
+    directory, so the reviewer's own lookups (an `env node` shebang, a helper
+    it runs) find what they found before its working directory changed. An
+    empty entry means the current directory, as in POSIX."""
+    out = dict(env)
+    if "PATH" in out:
+        out["PATH"] = os.pathsep.join(
+            os.path.abspath(entry or os.curdir) for entry in out["PATH"].split(os.pathsep)
+        )
+    return out
+
+
 def run_one(name: str, ctx: RunContext, timeout_s: float, env: Mapping[str, str]) -> ReviewerResult:
     backend = BACKENDS[name]
     refusal = backend.refuse(ctx) if backend.refuse else None
@@ -175,6 +188,7 @@ def run_one(name: str, ctx: RunContext, timeout_s: float, env: Mapping[str, str]
                         f"in the temporary directory or {FALLBACK_TMP}",
                     )
                 cwd = empty
+                run_env = _absolute_path_entries(run_env)
             proc = _execute([path, *inv.argv[1:]], inv.stdin, timeout_s, cwd, run_env)
     except subprocess.TimeoutExpired:
         return ReviewerResult(
