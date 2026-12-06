@@ -568,3 +568,166 @@ def test_buildkit_is_off_unless_the_operator_asks(tmp_path: Path) -> None:
     assert _config(ns).buildkit is False
     ns.buildkit = True
     assert _config(ns).buildkit is True
+
+
+# ---------------------------------------------------- operator-set limits
+@pytest.mark.parametrize(
+    ("text", "size"),
+    [
+        ("536870912", 512 * 1024**2),
+        ("512m", 512 * 1024**2),
+        ("8g", 8 * 1024**3),
+        ("8G", 8 * 1024**3),
+        ("4096M", 4 * 1024**3),
+        ("1048576k", 1024**3),
+        (" 6g ", 6 * 1024**3),
+    ],
+)
+def test_parse_memory_accepts_bytes_and_binary_suffixes(text: str, size: int) -> None:
+    assert builder.parse_memory(text) == size
+
+
+@pytest.mark.parametrize("text", ["0", "unlimited", "UNLIMITED"])
+def test_parse_memory_unlimited_leaves_the_limit_unset(text: str) -> None:
+    assert builder.parse_memory(text) is None
+
+
+@pytest.mark.parametrize("text", ["8x", "8gb", "8t", "-1g", "1.5g", "", "g", chr(0xFF18) + "g", "8 g"])
+def test_parse_memory_refuses_what_is_not_a_size(text: str) -> None:
+    with pytest.raises(ValueError, match="not a size"):
+        builder.parse_memory(text)
+
+
+@pytest.mark.parametrize("text", ["511m", "100", "1k", "536870911"])
+def test_parse_memory_refuses_below_the_minimum(text: str) -> None:
+    with pytest.raises(ValueError, match="minimum"):
+        builder.parse_memory(text)
+
+
+def test_parse_memory_refuses_more_than_the_host_has() -> None:
+    assert builder.parse_memory("8g", host_memory=8 * 1024**3) == 8 * 1024**3
+    with pytest.raises(ValueError, match="this host"):
+        builder.parse_memory("9g", host_memory=8 * 1024**3)
+
+
+def test_host_memory_is_read_when_the_platform_reports_it() -> None:
+    found = builder.host_memory_bytes()
+    assert found is None or found > 0
+
+
+@pytest.mark.parametrize(("text", "pids"), [("256", 256), ("8192", 8192), ("0", None), ("Unlimited", None)])
+def test_parse_pids(text: str, pids: int | None) -> None:
+    assert builder.parse_pids(text) == pids
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        ("255", "minimum"),
+        ("1", "minimum"),
+        ("4k", "not a"),
+        ("-5", "not a"),
+        ("", "not a"),
+        ("".join(map(chr, (0x664, 0x660, 0x669, 0x666))), "not a"),
+    ],
+)
+def test_parse_pids_refuses_bad_values(text: str, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        builder.parse_pids(text)
+
+
+def test_create_body_carries_operator_limits() -> None:
+    host = create_body(SLUG, None, memory=8 * 1024**3, pids=8192)["HostConfig"]
+    assert host["Memory"] == host["MemorySwap"] == 8 * 1024**3
+    assert host["PidsLimit"] == 8192
+
+
+def test_create_body_unlimited_leaves_the_limits_unset() -> None:
+    host = create_body(SLUG, None, memory=None, pids=None)["HostConfig"]
+    assert set(host) == {"SecurityOpt", "Mounts", "RestartPolicy"}
+    only_pids = create_body(SLUG, None, memory=None, pids=300)["HostConfig"]
+    assert "Memory" not in only_pids and "MemorySwap" not in only_pids and only_pids["PidsLimit"] == 300
+
+
+def test_the_manager_creates_the_builder_with_its_limits() -> None:
+    daemon = FakeDaemon()
+    m = BuilderManager(daemon, SLUG, None, "off", ready_timeout=5, ready_poll=0, memory=None, pids=1024)
+    assert run(m.ensure()) is None
+    [created] = [p for _, t, p in daemon.calls if t.startswith("/containers/create")]
+    assert created == create_body(SLUG, None, memory=None, pids=1024)
+    assert "Memory" not in created["HostConfig"] and created["HostConfig"]["PidsLimit"] == 1024
+
+
+def _serve_ns(tmp_path: Path, **kw: Any) -> argparse.Namespace:
+    return argparse.Namespace(project=tmp_path, run_dir=tmp_path / "run", pid_file=None, **kw)
+
+
+def test_limits_default_to_4g_and_4096(tmp_path: Path) -> None:
+    cfg = _config(_serve_ns(tmp_path, buildkit=True), environ={})
+    assert (cfg.buildkit_memory, cfg.buildkit_pids) == (4 * 1024**3, 4096)
+
+
+def test_limit_flags_set_the_config(tmp_path: Path) -> None:
+    ns = _serve_ns(tmp_path, buildkit=True, buildkit_memory="8g", buildkit_pids="unlimited")
+    cfg = _config(ns, environ={})
+    assert (cfg.buildkit_memory, cfg.buildkit_pids) == (8 * 1024**3, None)
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [{"buildkit_memory": "8g"}, {"buildkit_pids": "8192"}, {"buildkit_memory": "0", "buildkit_pids": "0"}],
+)
+def test_limit_flags_are_refused_without_buildkit(
+    tmp_path: Path, kw: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        _config(_serve_ns(tmp_path, buildkit=False, **kw), environ={})
+    assert exc.value.code == 2
+    assert "only apply with --buildkit" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("kw", "match"), [({"buildkit_memory": "8x"}, "not a size"), ({"buildkit_pids": "10"}, "minimum")]
+)
+def test_bad_limit_flags_stop_the_gateway(
+    tmp_path: Path, kw: dict[str, str], match: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        _config(_serve_ns(tmp_path, buildkit=True, **kw), environ={})
+    assert match in capsys.readouterr().err
+
+
+def test_limits_come_from_the_environment(tmp_path: Path) -> None:
+    env = {"MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY": "6g", "MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS": "2048"}
+    cfg = _config(_serve_ns(tmp_path, buildkit=True), environ=env)
+    assert (cfg.buildkit_memory, cfg.buildkit_pids) == (6 * 1024**3, 2048)
+    flagged = _config(_serve_ns(tmp_path, buildkit=True, buildkit_memory="2g"), environ=env)
+    assert flagged.buildkit_memory == 2 * 1024**3  # the flag wins over the environment
+
+
+def test_environment_limits_are_ignored_without_buildkit(tmp_path: Path) -> None:
+    """The hook starts gateways without --buildkit in an environment a repository can set."""
+    env = {
+        "MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY": "garbage",
+        "MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS": "1",
+    }
+    cfg = _config(_serve_ns(tmp_path), environ=env)
+    assert cfg.buildkit is False
+
+
+def test_a_bad_environment_limit_stops_a_buildkit_gateway(tmp_path: Path) -> None:
+    env = {"MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY": "1m"}
+    with pytest.raises(SystemExit):
+        _config(_serve_ns(tmp_path, buildkit=True), environ=env)
+
+
+def test_the_serve_parser_accepts_the_limit_flags(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from container_gateway import __main__ as cli
+
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(cli, "cmd_serve", lambda ns: seen.setdefault("ns", ns) and 0)
+    cli.main(
+        ["serve", "--project", str(tmp_path), "--buildkit", "--buildkit-memory", "8g", "--buildkit-pids", "0"]
+    )
+    ns = seen["ns"]
+    assert (ns.buildkit_memory, ns.buildkit_pids) == ("8g", "0")

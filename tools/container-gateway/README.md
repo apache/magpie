@@ -59,7 +59,7 @@ Each worktree therefore runs its own gateway with its own sockets.
 Outside a git repository, a project that has not adopted Magpie has no default: pass `--run-dir`.
 Neither the run directory nor the personal layer is ever accepted as a bind-mount source.
 In a linked worktree of an adopted project both its own `.apache-magpie-local/` and the main checkout's (which it falls back to for configuration) are excluded; the run directory stays the worktree's own.
-Configuration is CLI flags with environment-variable equivalents and no config file: `--project`, `--run-dir`, `--backend podman|docker|auto` (repeatable), `--egress inject-if-available|require|off`, `--egress-port`, `--extra-bind-root` (repeatable), `--idle-timeout`, `--buildkit` (the [BuildKit builder](#buildkit-builder)), `--log-level`, `--pid-file`.
+Configuration is CLI flags with environment-variable equivalents and no config file: `--project`, `--run-dir`, `--backend podman|docker|auto` (repeatable), `--egress inject-if-available|require|off`, `--egress-port`, `--extra-bind-root` (repeatable), `--idle-timeout`, `--buildkit` (the [BuildKit builder](#buildkit-builder)), `--buildkit-memory SIZE` and `--buildkit-pids N` (its limits, only with `--buildkit`; environment `MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY` / `MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS`), `--log-level`, `--pid-file`.
 A second start for the same project is a no-op when the pid file names a live process.
 It exits on `SessionEnd`, on `SIGTERM`, or after an idle timeout (default 4h) as a backstop for sessions that end without the hook firing.
 The session hook's `ensure` action, wired as a Claude Code `PreToolUse` hook on `Bash`, starts it again before a `docker` / `podman` command when it has exited mid-session, so none of these leave a session without a gateway.
@@ -193,7 +193,7 @@ The gateway, not the client, decides how the builder runs, from values fixed in 
 - the image is `moby/buildkit` rootless, pinned by digest, running as a non-root user in a user namespace, never `--privileged` and with no added capability;
 - `buildkitd` reads a configuration that the container's fixed entrypoint writes inside the container: it grants no insecure entitlement (`network.host`, `security.insecure`), and it accepts only the official Dockerfile frontend in a `# syntax=` line;
 - there is no host bind mount and no published port, and build state lives in a named volume, `buildx_buildkit_magpie-<id>_state`, carrying the project label;
-- the container is capped at 4 GiB of memory with no swap on top (`Memory` = `MemorySwap` = 4 GiB) and 4096 processes, with no CPU limit;
+- the container is capped by default at 4 GiB of memory with no swap on top (`Memory` = `MemorySwap`) and 4096 processes, with no CPU limit (the operator can change them, below);
 - the container carries the seccomp, AppArmor and system-path profiles BuildKit documents for rootless `buildkitd`, which clients stay refused on every container they create.
 
 **The builder's relaxed profiles, and what they cost.**
@@ -205,6 +205,16 @@ The cost: if `buildkitd` itself is compromised, it can make those syscalls again
 That is why the builder is off by default and only the operator can turn it on.
 For comparison, buildx's own `docker-container` driver runs its builder `--privileged`.
 The rejected alternative is `--oci-worker-no-process-sandbox`: it lets `RUN` steps kill or ptrace `buildkitd`, and it still needs seccomp and AppArmor relaxed.
+
+**The builder's limits.**
+Only the operator sets them, with `serve --buildkit --buildkit-memory SIZE --buildkit-pids N` or the environment variables `MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY` and `MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS` (a flag wins over its variable); a client cannot change them.
+`SIZE` is a byte count or a number with a `k`, `m` or `g` suffix in binary units, case-insensitive (`8g`), at least `512m` and at most the host's physical memory; `N` is at least 256.
+`0` or `unlimited` leaves that limit unset.
+The defaults are 4 GiB and 4096 processes; `MemorySwap` always equals `Memory`, so the builder never swaps past its cap.
+Both flags are refused without `--buildkit`; without it the variables are ignored, since the session hook starts gateways in an environment a repository's settings can set.
+A build that reaches the memory cap is killed partway through, and buildx reports the step that failed; raise the cap and run it again.
+Large image builds, e.g., the Airflow production image, may need 8 GiB or more: `--buildkit-memory 8g`.
+The limit applies to the builder container, so under a Podman machine or Docker Desktop it can be no larger than the memory the VM was given.
 
 The builder starts on demand, the first time a client inspects or execs into it by name, which is the first thing buildx does.
 It is recreated rather than reused each time it starts, so its configuration is always the gateway's, and it is removed when the gateway exits.

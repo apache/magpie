@@ -60,6 +60,8 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 # A small base image pinned by digest (alpine 3.20, multi-platform index).
 BASE = "docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"
 BUILD_TIMEOUT = 900
+GIVEN_MEMORY = BUILDER_MEMORY_BYTES
+GIVEN_PIDS = BUILDER_PIDS_LIMIT
 CLI_TIMEOUT = 120
 
 
@@ -131,6 +133,12 @@ def _start(project: Path) -> subprocess.Popen[bytes]:
             "--egress",
             "off",
             "--buildkit",
+            # The defaults, passed explicitly: the inspect below checks the
+            # limits the gateway was given.
+            "--buildkit-memory",
+            str(GIVEN_MEMORY),
+            "--buildkit-pids",
+            str(GIVEN_PIDS),
             "--backend-timeout",
             "120",
         ],
@@ -227,8 +235,9 @@ def test_the_builder_container_runs_with_the_fixed_settings(stack: Stack, tmp_pa
     )
     assert host.get("Privileged") is False
     assert not host.get("CapAdd")
-    assert host.get("Memory") == BUILDER_MEMORY_BYTES
-    assert host.get("PidsLimit") == BUILDER_PIDS_LIMIT
+    assert host.get("Memory") == GIVEN_MEMORY
+    assert host.get("MemorySwap") == GIVEN_MEMORY
+    assert host.get("PidsLimit") == GIVEN_PIDS
     assert not host.get("Binds")
     assert all(m.get("Type") == "volume" for m in info.get("Mounts") or [])
     assert not host.get("PortBindings")

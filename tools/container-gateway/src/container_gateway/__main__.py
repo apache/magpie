@@ -25,11 +25,13 @@ import re
 import signal
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 from . import backends as _backends
 from . import daemon
 from . import settings as _settings
+from .builder import BUILDER_MEMORY_BYTES, BUILDER_PIDS_LIMIT, host_memory_bytes, parse_memory, parse_pids
 from .layers import LOCAL_DIR, InvalidWorktreeId, default_run_dir
 
 
@@ -60,7 +62,45 @@ def _absolute(path: Path) -> Path:
     return path if path.is_absolute() else Path.cwd() / path
 
 
-def _config(ns: argparse.Namespace, *, serving: bool = False) -> daemon.Config:
+# Environment equivalents of the builder's limit flags. They are read only
+# when --buildkit is given: the session hook starts gateways without it and
+# with an environment project settings can set, so without --buildkit they
+# are ignored rather than refused (refusing would let a repository stop the
+# gateway). The flags themselves are refused without --buildkit.
+BUILDKIT_MEMORY_ENV = "MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY"
+BUILDKIT_PIDS_ENV = "MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS"
+
+
+def _builder_limits(ns: argparse.Namespace, environ: Mapping[str, str]) -> tuple[int | None, int | None]:
+    """The builder's memory and process limits from the operator's flags or environment."""
+    memory_flag = getattr(ns, "buildkit_memory", None)
+    pids_flag = getattr(ns, "buildkit_pids", None)
+    if not getattr(ns, "buildkit", False):
+        given = [
+            f
+            for f, v in (("--buildkit-memory", memory_flag), ("--buildkit-pids", pids_flag))
+            if v is not None
+        ]
+        if given:
+            print(f"container-gateway: {' and '.join(given)} only apply with --buildkit", file=sys.stderr)
+            raise SystemExit(2)
+        return BUILDER_MEMORY_BYTES, BUILDER_PIDS_LIMIT
+    memory_text = memory_flag if memory_flag is not None else environ.get(BUILDKIT_MEMORY_ENV)
+    pids_text = pids_flag if pids_flag is not None else environ.get(BUILDKIT_PIDS_ENV)
+    try:
+        memory = (
+            BUILDER_MEMORY_BYTES if memory_text is None else parse_memory(memory_text, host_memory_bytes())
+        )
+        pids = BUILDER_PIDS_LIMIT if pids_text is None else parse_pids(pids_text)
+    except ValueError as exc:
+        print(f"container-gateway: --buildkit-memory / --buildkit-pids: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    return memory, pids
+
+
+def _config(
+    ns: argparse.Namespace, *, serving: bool = False, environ: Mapping[str, str] | None = None
+) -> daemon.Config:
     root = ns.project.resolve()  # the trust anchor: the operator's own --project value
     if ns.run_dir is not None:
         run_dir = _absolute(ns.run_dir)
@@ -83,6 +123,7 @@ def _config(ns: argparse.Namespace, *, serving: bool = False) -> daemon.Config:
         # with no default they look where nothing can have been served.
         run_dir = default if default is not None else root / LOCAL_DIR / "run"
     pid_file = _absolute(ns.pid_file) if ns.pid_file is not None else run_dir / "container-gateway.pid"
+    memory, pids = _builder_limits(ns, os.environ if environ is None else environ)
     return daemon.Config(
         project_root=root,
         run_dir=run_dir,
@@ -96,6 +137,8 @@ def _config(ns: argparse.Namespace, *, serving: bool = False) -> daemon.Config:
         pid_file=pid_file,
         backend_timeout=getattr(ns, "backend_timeout", 60.0),
         buildkit=bool(getattr(ns, "buildkit", False)),
+        buildkit_memory=memory,
+        buildkit_pids=pids,
     )
 
 
@@ -354,6 +397,16 @@ def main(argv: list[str] | None = None) -> int:
         "--buildkit",
         action="store_true",
         help="run a gateway-owned rootless BuildKit builder for buildx's docker-container driver",
+    )
+    s.add_argument(
+        "--buildkit-memory",
+        metavar="SIZE",
+        help=f"the builder's memory limit, e.g. 8g (default 4g; 0 or unlimited for none; env {BUILDKIT_MEMORY_ENV})",
+    )
+    s.add_argument(
+        "--buildkit-pids",
+        metavar="N",
+        help=f"the builder's process limit (default 4096; 0 or unlimited for none; env {BUILDKIT_PIDS_ENV})",
     )
     s.add_argument("--log-level", default="INFO")
     s.add_argument("--daemon", action="store_true", help="detach and log to <run-dir>/container-gateway.log")

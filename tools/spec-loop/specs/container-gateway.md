@@ -527,8 +527,8 @@ inside the container with `insecure-entitlements = []` and only the
 official Dockerfile frontend allowed as a `# syntax=` image; the
 seccomp, AppArmor and system-path profiles BuildKit documents for
 rootless `buildkitd`, and nothing else (no privilege, capability, bind,
-device or port); fixed limits of 4 GiB memory (`MemorySwap` equal,
-so no swap on top) and 4096 processes, no CPU limit; state in the
+device or port); limits of 4 GiB memory (`MemorySwap` equal, so no
+swap on top) and 4096 processes by default, no CPU limit; state in the
 volume `buildx_buildkit_<node>_state`,
 labelled with the project and the gateway-only
 `org.apache.magpie.managed=buildkitd`. The node name is `magpie-` plus
@@ -552,6 +552,21 @@ own `docker-container` driver runs its builder `--privileged`.
 `--oci-worker-no-process-sandbox` was rejected: it lets `RUN` steps
 kill or ptrace `buildkitd` and still needs seccomp and AppArmor
 relaxed.
+
+The limits are the operator's alone: `--buildkit-memory SIZE` (bytes
+or a binary `k`/`m`/`g` suffix, case-insensitive; at least 512 MiB, at
+most the host's physical memory when it can be read) and
+`--buildkit-pids N` (at least 256), with `0` / `unlimited` leaving the
+limit unset, and the environment equivalents
+`MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY` /
+`MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS` (the flag wins). The flags are
+refused without `--buildkit`; the variables are then ignored, because
+the hook starts gateways in an environment project settings can set.
+`MemorySwap` equals `Memory` whenever `Memory` is set. A build that
+hits the memory cap is killed partway; large image builds may need
+8 GiB or more. Clients cannot change the limits: a create naming a
+builder is refused, and so is any action on it but inspect, `exists`,
+logs and the `dial-stdio` exec.
 
 The builder starts on the first client inspect, `exists` or exec that
 names it, and is recreated, never reused, whenever it is not the
@@ -626,7 +641,8 @@ CLI flags with environment-variable equivalents, no config file:
 <path>` (repeatable; for adopters whose tests need a data directory
 outside the tree — each one is logged at start so it shows up in a
 `setup verify` run), `--idle-timeout`, `--buildkit` (the BuildKit
-builder above; off by default), `--log-level`, `--pid-file`.
+builder above; off by default), `--buildkit-memory` / `--buildkit-pids`
+(its limits; only with `--buildkit`), `--log-level`, `--pid-file`.
 
 Reference settings. The `hooks` half goes in the machine's managed-settings
 drop-in `managed-settings.d/50-magpie-container-gateway.json` (macOS

@@ -557,3 +557,40 @@ def test_volume_prune_holds_the_builder_lock_until_the_daemon_answers(tmp_path: 
     status = run(scenario())
     assert status != 403
     assert prune_seen_at_first_ensure_call == [True]
+
+
+# ------------------------------------------- limits stay operator-only
+@pytest.mark.parametrize(
+    ("path", "query", "body"),
+    [
+        (
+            "/v1.45/containers/create",
+            {"name": [OURS]},
+            {"Image": "alpine", "HostConfig": {"Memory": 0, "MemorySwap": -1, "PidsLimit": -1}},
+        ),
+        (
+            "/v4.0.0/libpod/containers/create",
+            {},
+            {
+                "image": "alpine",
+                "name": OURS,
+                "resource_limits": {"memory": {"limit": 0}, "pids": {"limit": 0}},
+            },
+        ),
+    ],
+)
+def test_a_client_create_naming_a_builder_cannot_set_its_limits(
+    ctx: PolicyContext, path: str, query: dict[str, list[str]], body: Any
+) -> None:
+    verdict = decide(req("POST", path, query, body), ctx)
+    assert isinstance(verdict, Deny) and "reserved" in verdict.reason
+
+
+def test_a_client_cannot_update_the_builder_limits(tmp_path: Path) -> None:
+    backend, relay = stack(tmp_path)
+    for target in (OURS, "bk1"):
+        status, body = run(
+            call(relay, post(f"/v1.45/containers/{target}/update", {"Memory": 0, "PidsLimit": -1}))
+        )
+        assert status == 403 and b"managed-builder" in body
+    assert not [t for _, t, _ in backend.seen if "/update" in t]

@@ -54,6 +54,8 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import os
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 from urllib.parse import quote
@@ -140,10 +142,59 @@ ENTRYPOINT_SCRIPT = (
 # AppArmor relaxed.
 _BUILDER_SECURITY_OPT = ("seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined")
 
-#: Fixed resource limits for the builder container (no CPU limit).
+#: Default resource limits for the builder container (no CPU limit). The
+#: operator may change them with --buildkit-memory / --buildkit-pids; a
+#: client never can. MemorySwap always equals Memory: no swap on top.
 BUILDER_MEMORY_BYTES = 4 * 1024**3
-BUILDER_MEMORY_SWAP_BYTES = BUILDER_MEMORY_BYTES  # equal to Memory: no swap on top
 BUILDER_PIDS_LIMIT = 4096
+MIN_BUILDER_MEMORY_BYTES = 512 * 1024**2
+MIN_BUILDER_PIDS = 256
+_UNLIMITED = ("0", "unlimited")
+_SIZE = re.compile(r"([0-9]+)([kmg]?)", re.IGNORECASE)
+_UNIT = {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3}
+
+
+def host_memory_bytes() -> int | None:
+    """This host's physical memory, or None when it cannot be read cheaply."""
+    try:
+        total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except ValueError, OSError, AttributeError:
+        return None
+    return total if total > 0 else None
+
+
+def parse_memory(text: str, host_memory: int | None = None) -> int | None:
+    """A ``--buildkit-memory`` value in bytes; None for ``0`` / ``unlimited``.
+
+    A plain byte count or a k/m/g suffix in binary units, case-insensitive.
+    At least 512 MiB; at most ``host_memory`` when it is known.
+    """
+    value = text.strip().lower()
+    if value in _UNLIMITED:
+        return None
+    match = _SIZE.fullmatch(value)
+    if match is None:
+        raise ValueError(f"{text!r} is not a size: use bytes or a k/m/g suffix (e.g. 8g), or 0 / unlimited")
+    size = int(match.group(1)) * _UNIT[match.group(2).lower()]
+    if size < MIN_BUILDER_MEMORY_BYTES:
+        raise ValueError(f"{text!r} is below the minimum of 512m")
+    if host_memory is not None and size > host_memory:
+        raise ValueError(f"{text!r} is more than this host's {host_memory} bytes of memory")
+    return size
+
+
+def parse_pids(text: str) -> int | None:
+    """A ``--buildkit-pids`` value; None for ``0`` / ``unlimited``. At least 256."""
+    value = text.strip().lower()
+    if value in _UNLIMITED:
+        return None
+    if not value.isdigit() or not value.isascii():
+        raise ValueError(f"{text!r} is not a process count: use a number, or 0 / unlimited")
+    pids = int(value)
+    if pids < MIN_BUILDER_PIDS:
+        raise ValueError(f"{text!r} is below the minimum of {MIN_BUILDER_PIDS}")
+    return pids
+
 
 # Exec fields a client's dial-stdio exec may carry, each only at its zero
 # value (the docker CLI sends every field of its ExecOptions struct).
@@ -266,23 +317,35 @@ def builder_exec_deny(body: Any) -> Deny | None:
     return None
 
 
-def create_body(slug: str, proxy_env: Mapping[str, str] | None) -> dict[str, Any]:
-    """The builder's create body: every value fixed here, nothing from a client."""
+def create_body(
+    slug: str,
+    proxy_env: Mapping[str, str] | None,
+    *,
+    memory: int | None = BUILDER_MEMORY_BYTES,
+    pids: int | None = BUILDER_PIDS_LIMIT,
+) -> dict[str, Any]:
+    """The builder's create body: fixed here or set by the operator, nothing from a client.
+
+    ``memory`` / ``pids`` of None leave that limit unset (unlimited).
+    """
     labels = {LABEL_KEY: slug, MANAGED_LABEL_KEY: MANAGED_LABEL_VALUE}
+    host: dict[str, Any] = {
+        "SecurityOpt": list(_BUILDER_SECURITY_OPT),
+        "Mounts": [{"Type": "volume", "Source": volume_name(slug), "Target": STATE_DIR}],
+        "RestartPolicy": {"Name": "no"},
+    }
+    if memory is not None:
+        host["Memory"] = memory
+        host["MemorySwap"] = memory  # no swap on top of the memory limit
+    if pids is not None:
+        host["PidsLimit"] = pids
     return {
         "Image": BUILDKIT_IMAGE,
         "Entrypoint": ["/bin/sh", "-c"],
         "Cmd": [ENTRYPOINT_SCRIPT],
         "Labels": labels,
         "Env": [f"{k}={v}" for k, v in sorted((proxy_env or {}).items())],
-        "HostConfig": {
-            "SecurityOpt": list(_BUILDER_SECURITY_OPT),
-            "Mounts": [{"Type": "volume", "Source": volume_name(slug), "Target": STATE_DIR}],
-            "RestartPolicy": {"Name": "no"},
-            "Memory": BUILDER_MEMORY_BYTES,
-            "MemorySwap": BUILDER_MEMORY_SWAP_BYTES,
-            "PidsLimit": BUILDER_PIDS_LIMIT,
-        },
+        "HostConfig": host,
     }
 
 
@@ -321,8 +384,12 @@ class BuilderManager:
         *,
         ready_timeout: float = _READY_TIMEOUT,
         ready_poll: float = _READY_POLL,
+        memory: int | None = BUILDER_MEMORY_BYTES,
+        pids: int | None = BUILDER_PIDS_LIMIT,
     ) -> None:
         self.call = call
+        self.memory = memory
+        self.pids = pids
         self.slug = slug
         self.proxy_env = dict(proxy_env) if proxy_env else None
         self.egress_mode = egress_mode
@@ -429,7 +496,7 @@ class BuilderManager:
         why = await self._image()
         if why is not None:
             return why
-        body = create_body(self.slug, self.proxy_env)
+        body = create_body(self.slug, self.proxy_env, memory=self.memory, pids=self.pids)
         status, created = await self.call("POST", f"/containers/create?name={name}", body, None)
         ident = created.get("Id") if isinstance(created, dict) else None
         if not _ok(status) or not isinstance(ident, str) or not ident:

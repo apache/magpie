@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from . import backends as _backends
-from .builder import BuilderManager
+from .builder import BUILDER_MEMORY_BYTES, BUILDER_PIDS_LIMIT, BuilderManager
 from .labels import project_slug
 from .layers import LOCAL_DIR, git_common_dir, main_worktree, personal_dir, personal_layers
 from .policy import PolicyContext, write_protected_paths
@@ -83,6 +83,10 @@ class Config:
     # Run the gateway-owned BuildKit builder (builder.py) for buildx's
     # docker-container driver. Off unless the operator asks for it.
     buildkit: bool = False
+    # The builder's limits, set only by the operator (--buildkit-memory,
+    # --buildkit-pids); None leaves that limit unset.
+    buildkit_memory: int | None = BUILDER_MEMORY_BYTES
+    buildkit_pids: int | None = BUILDER_PIDS_LIMIT
 
 
 def paths(run_dir: Path) -> dict[str, Path]:
@@ -749,7 +753,14 @@ async def run(
                     # served by podman too, both relays share it.
                     manager = builders.get(backend.socket)
                     if manager is None:
-                        manager = BuilderManager(relay.backend_call, ctx.slug, proxy_env, cfg.egress_mode)
+                        manager = BuilderManager(
+                            relay.backend_call,
+                            ctx.slug,
+                            proxy_env,
+                            cfg.egress_mode,
+                            memory=cfg.buildkit_memory,
+                            pids=cfg.buildkit_pids,
+                        )
                         builders[backend.socket] = manager
                     relay.builder = manager
                 sock_path = p[key]
