@@ -237,7 +237,7 @@ Same contract as [`pr-management-triage`](../pr-triage/SKILL.md#golden-rules).
 | Selector / flag | Effect |
 |---|---|
 | default | every open PR carrying `ready for maintainer review` on `<repo>`, oldest-updated first |
-| `repo:<owner>/<name>` | a vetted-ops policy whose `upstream` is that repo, passed with `--config` |
+| `repo:<owner>/<name>` | that repo's checkout, passed with `--policy-from`; listed in `operator-git.toml`, with an approved vetted-ops policy for that repo |
 | `tier:A` | Tier A candidates only (`--tier A`) |
 | `tier:B` | Tier A and Tier B — the default (`--tier B`) |
 | `max-churn:<N>` | override `max_churn` for this run (`--max-churn N`) |
@@ -249,12 +249,13 @@ Same contract as [`pr-management-triage`](../pr-triage/SKILL.md#golden-rules).
 ## Steps
 
 **Step 0 — pre-flight:** the checks in [`pr-management-triage/prerequisites.md`](../pr-triage/prerequisites.md) — `gh` authenticated, collaborator access, and the ready label present (if it is missing, **stop**: the label defines the whole candidate set).
+With `repo:<owner>/<name>` set, every `vetted-op-read` and `vetted-op` call of this skill, in this file and the files it links, takes `--policy-from <checkout>` (that repository's checkout) right after `--caller`.
 
 **Step 1 — save the reads:**
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates --save express-ready.json gql-pr-express-ready "ready for maintainer review"
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates --save action-required.json runs-action-required
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates [--policy-from <checkout>] --save express-ready.json gql-pr-express-ready "ready for maintainer review"
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates [--policy-from <checkout>] --save action-required.json runs-action-required
 ```
 
 For `pr:<N>`, save `gql-pr-express-one <N>` as `express-one-<N>.json` instead of the sweep.

@@ -791,7 +791,7 @@ The full block below is the two merged, annotated.
       "Edit(~/.claude/magpie/**)",
       "Edit(.apache-magpie-overrides/tools/vetted-ops/**)",
       "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",  // any directory discovery could start from, not only this project
-      "Edit(~/.config/apache-magpie/vetted-ops/**)",  // the approved policies the write dispatchers act on
+      "Edit(~/.config/apache-magpie/vetted-ops/**)",  // the approved policies the dispatchers act on
       "Edit(~/.config/husky/**)",                     // husky init.sh sourced before repository hooks
       "Edit(//**/.git/**/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.svn/apache-magpie/tools/vetted-ops/**)",
@@ -1002,9 +1002,8 @@ constraint, the policy file would have been load-bearing and its one
 layer would not have been enough. `--caller` is argv, and argv
 belongs to whoever runs the command.
 
-If even the read-widening matters for your threat model, keep the
-policy in a path the sandbox does not grant write to and point
-`vetted-op-read --config` at it.
+`vetted-op-read` also acts only on the discovered policy when it is byte-for-byte your approved copy in `~/.config/apache-magpie/vetted-ops/`, and refuses `--config` when an operation runs,
+so a rewritten policy changes no read until you approve it again.
 
 `vetted-op-tracker`, `vetted-op-git` and `vetted-op` are the write-capable entry points excluded from the sandbox.
 `vetted-op-git` runs the git operations a sandboxed agent cannot, from a new worktree to an open pull request (see
@@ -1081,7 +1080,7 @@ Codex is the exception that proves the rule: its execpolicy cannot match `~`, so
    - `Edit(~/.claude/magpie/**)` — the fixed path the rules name;
    - `Edit(.apache-magpie-overrides/tools/vetted-ops/**)` — the policy;
    - `Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)` — the same path under any directory, since discovery starts from the working directory;
-   - `Edit(~/.config/apache-magpie/vetted-ops/**)` — the approved policies, the only ones the write dispatchers act on;
+   - `Edit(~/.config/apache-magpie/vetted-ops/**)` — the approved policies, the only ones the dispatchers act on;
    - `Edit(//**/.git/**/apache-magpie/tools/vetted-ops/**)`, `Edit(//**/.svn/apache-magpie/tools/vetted-ops/**)` and `Edit(//**/.apache-magpie-local/tools/vetted-ops/**)` — the same policy kept in a maintainer's personal layer, for a project that has not adopted Magpie.
 
    They are what makes an unprompted read safe to allow: the `allow` rests on the catalogue's shape, so the agent that calls the dispatcher must not be able to edit it.

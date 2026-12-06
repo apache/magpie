@@ -203,21 +203,24 @@ def _fake_run(output: bytes, seen: list[dict[str, Any]]) -> Any:
 
 
 def test_save_writes_the_output_and_prints_one_line(
-    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    policy_path: Path,
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    discovered: Any,
 ) -> None:
     seen: list[dict[str, Any]] = []
     monkeypatch.setattr(cli.subprocess, "run", _fake_run(b'[{"data": 1}]', seen))
-    rc = cli.main(
+    rc = discovered(
+        cli.main_read,
         [
             "--caller",
             "pr-management-triage",
-            "--config",
-            str(policy_path),
             "--save",
             "pages.json",
             "gql-pr-triage-open",
         ],
-        read_only=True,
+        policy_path,
     )
     assert rc == cli.EXIT_OK
     saved = workspace.resolve() / "saved" / "pages.json"
@@ -228,22 +231,21 @@ def test_save_writes_the_output_and_prints_one_line(
 
 
 def test_save_overwrites_a_previous_save(
-    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     for payload in (b"first, and longer", b"second"):
         monkeypatch.setattr(cli.subprocess, "run", _fake_run(payload, []))
         assert (
-            cli.main(
+            discovered(
+                cli.main_read,
                 [
                     "--caller",
                     "pr-management-triage",
-                    "--config",
-                    str(policy_path),
                     "--save",
                     "x.json",
                     "runs-action-required",
                 ],
-                read_only=True,
+                policy_path,
             )
             == cli.EXIT_OK
         )
@@ -252,70 +254,70 @@ def test_save_overwrites_a_previous_save(
 
 @pytest.mark.parametrize("name", ["../escape.json", "sub/dir.json", ".hidden", "", "a" * 101])
 def test_save_refuses_a_name_that_is_not_one_component(
-    policy_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+    policy_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, discovered: Any
 ) -> None:
     monkeypatch.setattr(cli.subprocess, "run", _fake_run(b"x", []))
-    rc = cli.main(
+    rc = discovered(
+        cli.main_read,
         [
             "--caller",
             "pr-management-triage",
-            "--config",
-            str(policy_path),
             f"--save={name}",
             "runs-action-required",
         ],
-        read_only=True,
+        policy_path,
     )
     assert rc == cli.EXIT_POLICY
 
 
-def _save_rc(policy_path: Path, monkeypatch: pytest.MonkeyPatch, payload: bytes = b"x") -> int:
+def _save_rc(
+    discovered: Any, policy_path: Path, monkeypatch: pytest.MonkeyPatch, payload: bytes = b"x"
+) -> int:
     monkeypatch.setattr(cli.subprocess, "run", _fake_run(payload, []))
-    return cli.main(
+    return discovered(
+        cli.main_read,
         [
             "--caller",
             "pr-management-triage",
-            "--config",
-            str(policy_path),
             "--save",
             "x.json",
             "runs-action-required",
         ],
-        read_only=True,
+        policy_path,
     )
 
 
 def test_save_never_creates_the_saved_directory(
-    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     """A policy can name any directory you own; --save must not write into one nobody marked."""
     for child in (workspace / "saved").iterdir():
         child.unlink()
     (workspace / "saved").rmdir()
-    assert _save_rc(policy_path, monkeypatch) == cli.EXIT_POLICY
+    assert _save_rc(discovered, policy_path, monkeypatch) == cli.EXIT_POLICY
     assert not (workspace / "saved").exists()
 
 
 def test_save_refuses_an_unmarked_saved_directory(
-    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     (workspace / "saved" / ops.SAVE_MARKER).unlink()
-    assert _save_rc(policy_path, monkeypatch) == cli.EXIT_POLICY
+    assert _save_rc(discovered, policy_path, monkeypatch) == cli.EXIT_POLICY
     assert not (workspace / "saved" / "x.json").exists()
 
 
 def test_save_refuses_a_symlinked_marker(
-    policy_path: Path, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     (workspace / "saved" / ops.SAVE_MARKER).unlink()
     elsewhere = tmp_path / "marker"
     elsewhere.write_text("")
     (workspace / "saved" / ops.SAVE_MARKER).symlink_to(elsewhere)
-    assert _save_rc(policy_path, monkeypatch) == cli.EXIT_POLICY
+    assert _save_rc(discovered, policy_path, monkeypatch) == cli.EXIT_POLICY
 
 
 def test_save_refuses_a_symlinked_saved_directory(
-    policy_path: Path, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
@@ -324,56 +326,55 @@ def test_save_refuses_a_symlinked_saved_directory(
         child.unlink()
     (workspace / "saved").rmdir()
     (workspace / "saved").symlink_to(elsewhere)
-    assert _save_rc(policy_path, monkeypatch) == cli.EXIT_POLICY
+    assert _save_rc(discovered, policy_path, monkeypatch) == cli.EXIT_POLICY
     assert sorted(p.name for p in elsewhere.iterdir()) == [ops.SAVE_MARKER]
 
 
 def test_save_replaces_a_symlink_instead_of_writing_through_it(
-    policy_path: Path, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     victim = tmp_path / "victim"
     victim.write_text("untouched")
     os.symlink(victim, workspace / "saved" / "x.json")
-    assert _save_rc(policy_path, monkeypatch, b"saved") == cli.EXIT_OK
+    assert _save_rc(discovered, policy_path, monkeypatch, b"saved") == cli.EXIT_OK
     assert victim.read_text() == "untouched"
     assert not (workspace / "saved" / "x.json").is_symlink()
     assert (workspace / "saved" / "x.json").read_bytes() == b"saved"
 
 
 def test_save_replaces_a_hard_link_instead_of_writing_through_it(
-    policy_path: Path, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     victim = tmp_path / "victim"
     victim.write_text("untouched")
     os.link(victim, workspace / "saved" / "x.json")
-    assert _save_rc(policy_path, monkeypatch, b"saved") == cli.EXIT_OK
+    assert _save_rc(discovered, policy_path, monkeypatch, b"saved") == cli.EXIT_OK
     assert victim.read_text() == "untouched"
     assert (workspace / "saved" / "x.json").read_bytes() == b"saved"
 
 
 def test_save_leaves_no_temporary_file(
-    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
-    assert _save_rc(policy_path, monkeypatch) == cli.EXIT_OK
+    assert _save_rc(discovered, policy_path, monkeypatch) == cli.EXIT_OK
     assert sorted(p.name for p in (workspace / "saved").iterdir()) == [ops.SAVE_MARKER, "x.json"]
 
 
 def test_save_refuses_an_open_workspace(
-    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     workspace.chmod(0o777)
     monkeypatch.setattr(cli.subprocess, "run", _fake_run(b"x", []))
-    rc = cli.main(
+    rc = discovered(
+        cli.main_read,
         [
             "--caller",
             "pr-management-triage",
-            "--config",
-            str(policy_path),
             "--save",
             "x.json",
             "runs-action-required",
         ],
-        read_only=True,
+        policy_path,
     )
     assert rc == cli.EXIT_POLICY
 
@@ -398,20 +399,19 @@ def test_save_refuses_a_write_operation(policy_path: Path, monkeypatch: pytest.M
 
 
 def test_a_failed_read_saves_nothing(
-    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     monkeypatch.setattr(cli.subprocess, "run", lambda argv, **kw: _Captured(b"partial", returncode=1))
-    rc = cli.main(
+    rc = discovered(
+        cli.main_read,
         [
             "--caller",
             "pr-management-triage",
-            "--config",
-            str(policy_path),
             "--save",
             "x.json",
             "runs-action-required",
         ],
-        read_only=True,
+        policy_path,
     )
     assert rc == cli.EXIT_COMMAND
     assert not (workspace / "saved" / "x.json").exists()
@@ -426,7 +426,7 @@ def _age(path: Path, days: float) -> None:
 
 
 def test_save_prunes_saved_reads_older_than_the_retention(
-    policy_path: Path, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     saved = workspace / "saved"
     old, fresh = saved / "old.json", saved / "fresh.json"
@@ -443,7 +443,7 @@ def test_save_prunes_saved_reads_older_than_the_retention(
     sub.mkdir()
     _age(sub, 30)
     _age(saved / ops.SAVE_MARKER, 30)
-    assert _save_rc(policy_path, monkeypatch, b"new") == cli.EXIT_OK
+    assert _save_rc(discovered, policy_path, monkeypatch, b"new") == cli.EXIT_OK
     assert not old.exists()
     assert fresh.read_text() == "fresh"
     assert not link.is_symlink()
@@ -454,12 +454,12 @@ def test_save_prunes_saved_reads_older_than_the_retention(
 
 
 def test_the_file_just_saved_is_never_pruned(
-    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     target = workspace / "saved" / "x.json"
     target.write_text("previous")
     _age(target, 30)
-    assert _save_rc(policy_path, monkeypatch, b"new") == cli.EXIT_OK
+    assert _save_rc(discovered, policy_path, monkeypatch, b"new") == cli.EXIT_OK
     assert target.read_bytes() == b"new"
 
 

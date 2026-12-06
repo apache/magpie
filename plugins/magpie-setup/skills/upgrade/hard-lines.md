@@ -28,7 +28,7 @@ A caller grant finding (reconcile check 3a) adds only what the README example li
 
 When the policy is committed (`.apache-magpie-overrides/tools/vetted-ops/config.toml`), the change also lands through the project's review, as hard line 2 says.
 
-**Re-approval.** The write entry points act only on a byte-for-byte copy in `~/.config/apache-magpie/vetted-ops/`, which the agent can neither read nor write.
+**Re-approval.** The vetted-ops entry points, reads included, act only on a byte-for-byte copy in `~/.config/apache-magpie/vetted-ops/`, which the agent can neither read nor write.
 When `vetted-op-read approval-status` reports `"approved": false`, or a grant change above was just drafted, render the user's copy command with the paths it printed, the policy path single-quoted:
 
 ```text

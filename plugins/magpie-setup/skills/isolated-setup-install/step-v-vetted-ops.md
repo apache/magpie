@@ -99,7 +99,7 @@ taxonomy labels, discovered with `gh label list`, proposed by name in `[values] 
 A policy granting the Vulnogram operations (`cve-record-fetch`, `cve-record-update`, `cve-allocate`) also gets `pmcs = ["<pmc>"]` in `[values]`, with `<pmc>` the project's `cna_private_owner`, so a session can never use a token the user holds for another PMC.
 Show each proposal as a TOML diff; the policy is `Edit`-denied to the agent, so the user applies it.
 
-Outside the sandbox, the write dispatchers act only on a policy the user approved:
+Outside the sandbox, every dispatcher, reads included, acts only on a policy the user approved:
 a byte-for-byte copy in `~/.config/apache-magpie/vetted-ops/`, which the agent cannot write.
 Ask the user to review the project's policy and approve it **in their own terminal** (a `!` command runs sandboxed and cannot write there),
 and to repeat it after every change to the policy:
