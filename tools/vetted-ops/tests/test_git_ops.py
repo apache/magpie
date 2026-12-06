@@ -55,6 +55,7 @@ def _git(directory: Path, *args: str) -> str:
         GIT_COMMITTER_NAME="t",
         GIT_COMMITTER_EMAIL="t@example.org",
         GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_CONFIG_NOSYSTEM="1",
     )
     return subprocess.run(
         ["git", "-c", "commit.gpgsign=false", "-C", str(directory), *args],
@@ -90,7 +91,10 @@ def git() -> Git:
 
 def _runner(global_config: str) -> git_ops.Runner:
     def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
-        return git_ops._default_runner(argv, {**env, "GIT_CONFIG_GLOBAL": global_config}, cwd_fd)
+        # The system configuration is skipped too: a runner image with Git LFS
+        # installed defines `filter.lfs.*` there, which the LFS checks react to.
+        isolated = {**env, "GIT_CONFIG_GLOBAL": global_config, "GIT_CONFIG_NOSYSTEM": "1"}
+        return git_ops._default_runner(argv, isolated, cwd_fd)
 
     return runner
 
