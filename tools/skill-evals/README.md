@@ -406,17 +406,14 @@ longer than that fail there with this wrapper.
 
 #### Pi
 
-`pi -p` reads the prompt from stdin, so it needs no wrapper. Unlike
-`claude -p`, which cannot run Bash in print mode, `pi -p` has its tools:
-a step that tells the agent to run a pre-flight command, such as
-`committer-onboarding/step-0-validate-vote` with the privacy-LLM
-gate-check, makes Pi run it, stop when it fails, and answer in prose, so
-the case reports ERROR. Pass `--no-tools` for evals, and an empty
-`--cli-cwd` as for any agent CLI:
+`pi -p` reads the prompt from stdin, so it needs no wrapper, and its tools
+can stay on: a step's pre-flight and gate-check results come in the run
+context (see Automated mode above), so Pi answers instead of running them.
+Use an empty `--cli-cwd`, as for any agent CLI:
 
 ```bash
 PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
-    --cli "pi -p --no-session --no-tools" --cli-cwd "$(mktemp -d)" \
+    --cli "pi -p --no-session" --cli-cwd "$(mktemp -d)" \
     --tag local-smoke \
     tools/skill-evals/evals/
 ```
