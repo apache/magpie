@@ -952,6 +952,10 @@ bump goes out. Check `tools/spec-loop/.last-sync` against the `main` tip; if it 
 behind, run `tools/spec-loop/loop.sh update` (or update the affected specs and
 `.last-sync` by hand for a small gap) and merge that `sync-specs` PR before
 starting the workflow. The workflow cannot do this itself: the sync needs an agent.
+In an interactive session, `/magpie-utilities:pre-release-sweep areas:A` does the
+same sync and publishes the PR through the vetted operations, so it also works under
+the [secure setup](docs/setup/secure-agent-setup.md), where `loop.sh` stops at a local
+commit for you to push.
 
 Start it from the Actions tab — **bump dev version** -> *Run workflow*.
 There is no automatic trigger: whether a bump is wanted is a judgement,
