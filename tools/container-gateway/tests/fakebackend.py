@@ -46,6 +46,8 @@ class FakeBackend:
     images: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
     volumes: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
     networks: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
+    pods: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
+    list_body: bytes | None = None  # answer every list call with these raw bytes instead
     execs: dict[str, str] = field(default_factory=dict)  # exec id -> container id
     seen: list[tuple[str, str, Any]] = field(default_factory=list)  # method, raw target, JSON body
     heads: list[Head] = field(default_factory=list)  # every request head as received
@@ -71,6 +73,9 @@ class FakeBackend:
 
     def add_network(self, name: str, labels: dict[str, str]) -> None:
         self.networks[name] = {"Name": name, "Id": f"net{name}", "Labels": dict(labels)}
+
+    def add_pod(self, name: str, pod_id: str, labels: dict[str, str]) -> None:
+        self.pods[name] = {"Id": pod_id, "Name": name, "Labels": dict(labels)}
 
     def _lookup(self, ref: str) -> dict[str, Any] | None:
         if ref in self.containers:
@@ -123,6 +128,7 @@ class FakeBackend:
         writer: asyncio.StreamWriter,
     ) -> None:
         parts = [p for p in path.split("/") if p]
+        libpod_path = len(parts) > 1 and parts[1] == "libpod"
         if parts and parts[0].startswith("v1."):
             # Only a *leading* segment is the API version: a resource may
             # legally be named "v1.45", and the daemon would not mistake it
@@ -148,9 +154,58 @@ class FakeBackend:
         elif parts[:1] == ["containers"] and parts[-1] == "json" and len(parts) == 3:
             container = self._lookup(parts[1])
             writer.write(_json(200, container) if container else error_response(404, "no such container"))
+        elif self.list_body is not None and parts in (["containers", "json"], ["system", "df"]):
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(self.list_body) + self.list_body
+            )
         elif parts == ["containers", "json"]:
+            # Filters are ignored, as both daemons ignore them on some routes.
             listing = [{"Id": i, "Labels": c["Config"]["Labels"]} for i, c in self.containers.items()]
             writer.write(_json(200, listing))
+        elif parts == ["pods", "json"]:
+            writer.write(_json(200, list(self.pods.values())))
+        elif parts[:1] == ["pods"] and parts[-1] == "json" and len(parts) == 3:
+            pod = self.pods.get(parts[1]) or next(
+                (p for p in self.pods.values() if p["Id"] == parts[1]), None
+            )
+            writer.write(_json(200, pod) if pod else error_response(404, "no such pod"))
+        elif parts == ["volumes"] or parts == ["volumes", "json"]:
+            volumes = list(self.volumes.values())
+            writer.write(_json(200, volumes if libpod_path else {"Volumes": volumes, "Warnings": None}))
+        elif parts == ["networks"] or parts == ["networks", "json"]:
+            writer.write(
+                _json(
+                    200, [{**n, "labels": n["Labels"]} if libpod_path else n for n in self.networks.values()]
+                )
+            )
+        elif parts == ["system", "df"] and libpod_path:
+            writer.write(
+                _json(
+                    200,
+                    {
+                        "Images": [{"Repository": "alpine"}],
+                        "Containers": [
+                            {"ContainerID": i, "Names": c["Name"]} for i, c in self.containers.items()
+                        ],
+                        "Volumes": [{"VolumeName": n} for n in self.volumes],
+                    },
+                )
+            )
+        elif parts == ["system", "df"]:
+            writer.write(
+                _json(
+                    200,
+                    {
+                        "LayersSize": 1,
+                        "Images": [{"Id": "img1", "Labels": {}}],
+                        "Containers": [
+                            {"Id": i, "Labels": c["Config"]["Labels"]} for i, c in self.containers.items()
+                        ],
+                        "Volumes": list(self.volumes.values()),
+                        "BuildCache": [],
+                    },
+                )
+            )
         elif parts[:1] == ["exec"] and parts[-1] == "json":
             cid = self.execs.get(parts[1])
             writer.write(_json(200, {"ID": parts[1], "ContainerID": cid}) if cid else _no_exec())

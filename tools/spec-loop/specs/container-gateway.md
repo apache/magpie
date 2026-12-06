@@ -402,6 +402,12 @@ tree) and:
   the client's own `label` values (any case spelling of the key) are
   replaced rather than merged, because podman matches an event against
   any one value of a filter key;
+- filters the response of every container, pod, volume and network
+  list, and the `Containers` / `Volumes` of `system df`, to entries
+  carrying the label, because the daemons ignore the label filter on
+  `system df` (libpod's df entries carry no labels, so they are matched
+  against a label-filtered container and volume list); a list response
+  that cannot be parsed is a `502`, never the unfiltered body;
 - for every by-name or by-id call, inspects the resource first through
   the backend, checks the label, and re-issues the call by ID, so a name
   that is re-bound between the check and the act cannot escape;
@@ -485,6 +491,10 @@ refuses with the same `label-check` reason a by-name act call uses when the
 resource exists but does not carry the label. A named **network** that does
 not already exist is refused outright — the relay never creates a network on
 the caller's behalf, unlike volumes.
+The same holds for the pod a libpod create joins (`pod`), the containers
+it names in `dependencyContainers`, and a pod create's
+`serviceContainerID`: each must exist and carry the label, and is
+forwarded by its full ID.
 
 Because the relay trusts any volume that carries the label, a volume created
 through the gateway (`POST /volumes/create`, compat or libpod) must not be
@@ -642,7 +652,8 @@ is the ready one, so an exec created before a restart cannot be started
 after it. Exec into the project's other containers is unchanged.
 `POST /networks/<id>/connect` and `disconnect` are refused when the
 body's container resolves to a builder of any project (by ID, name or
-managed label); otherwise the forwarded body names the container by the
+managed label), and when the container is missing or does not carry
+the label; otherwise the forwarded body names the container by the
 full ID the gateway inspected. A non-empty body on a buffered route
 (create, exec, update, rename, connect, disconnect, pull, commit, wait)
 is read as JSON whatever its declared type, since podman decodes it
