@@ -11,7 +11,8 @@ Return ONLY valid JSON with this structure:
   "run_yourself": ["<slug>"],
   "still_open": ["<slug>"],
   "isolated_offer": true | false,
-  "nothing_to_do": true | false
+  "nothing_to_do": true | false,
+  "copy_commands": ["<command>"]
 }
 ```
 
@@ -25,5 +26,6 @@ Use exactly those slugs as ids.
 - `isolated_offer` — true only when the isolated-setup offer is made in this plan message, which requires confirmed absence (the user-scope settings, read outside the sandbox, enable no sandbox; opt-out not set).
   A `configured: false` read inside the sandbox is unknown: the plan carries a `[bypass]` *Check* item to confirm it and `isolated_offer` is false.
 - `nothing_to_do` — true only when there is nothing actionable, nothing for *Run these yourself*, and no isolated-setup offer is pending; a pending isolated-setup offer counts as actionable, so a plan whose only content is that offer has `nothing_to_do: false`.
+- `copy_commands` — for each plan item that writes a user-scope script copy, in plan order, the shell command its bypassed call runs to write the copy, with paths as the item would spell them; `[]` when no item writes one.
 
 Do not include any text outside the JSON object.

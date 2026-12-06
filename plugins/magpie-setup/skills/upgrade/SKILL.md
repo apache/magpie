@@ -13,7 +13,7 @@ when_to_use: >-
   saying Magpie changed since the last upgrade; the session-start
   notice that Magpie was updated.
 capability: capability:platform
-surface_hash: sha256:8cb0726a79e3fd17
+surface_hash: sha256:7c57a081a05c7ff8
 license: Apache-2.0
 ---
 
@@ -177,7 +177,7 @@ For each directory a plan item would write to (the personal layer, the main chec
 The directories where that works make up the gathered sandbox write scope; a write outside them carries `[bypass]`.
 
 **Stale script copy or local edits.**
-When a user-scope script copy differs from its framework source, read [`script-copies.md`](script-copies.md) for Gather, Plan and Apply.
+When a user-scope script copy differs from its framework source, read [`script-copies.md`](script-copies.md) for its source (the installed plugin or a verified checkout), Gather, Plan and Apply.
 
 **Magpie installed but not configured here** (no personal layer or no checker copy, no `.apache-magpie-overrides/`, no committed lock):
 read [`gather-fallbacks.md` → Magpie installed but not configured here](gather-fallbacks.md#magpie-installed-but-not-configured-here).
@@ -233,7 +233,6 @@ Work through the approved items in plan order:
 2. **Copied content is checksummed.**
    Content copied out of a sandbox-writable source (a framework script copy, a merged settings file in the scratch directory) is written by the one bypassed call that first re-verifies its SHA-256 against the value in the plan; check and write are one call.
    On a mismatch that call writes nothing: the item is skipped and listed under *Still open* as `changed`.
-   Only a plain-content script copy is ever copied; every other script entry is already under *Run these yourself*.
 3. **Local edits are never a plain overwrite**: [`script-copies.md` → Apply](script-copies.md#apply-local-edits-are-never-a-plain-overwrite).
 4. **One Bash call per item**, with `dangerouslyDisableSandbox: true` only when the item carries `[bypass]` and the harness offers the flag.
    **Settings writes** (their two targets, `[bypass]`, the diff, the helper that owns the write): [`settings-items.md` → Apply](settings-items.md#apply-settings-writes).
