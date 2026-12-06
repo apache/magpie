@@ -120,6 +120,15 @@ trustworthy as it grows.
   the model is never shown as a key in its prompts or the case's data, since
   such a key would be checked only by luck; a reviewer's comment goes in
   `case-meta.json` as `note`, never in `expected.json` (#2543).
+  An eval is a non-interactive run and the runner is its caller; the CLI
+  runs with `MAGPIE_NON_INTERACTIVE=1`. A case whose step names checks the
+  caller runs has their results in `caller-checks.json` (the case's, else
+  the fixtures directory's); its prompt opens with a run context the runner
+  writes from that file, never from the case input, and the case input sits
+  between marker lines keyed by a digest of that input, so it can neither
+  close its fence nor pass for the run context. A case without the file
+  gets neither, so a step that judges check output in `report.md` keeps its
+  prompt. Skills give a run context no special power (#2556).
 - `tools/sandbox-lint/` — lints the sandbox/permissions configuration.
 - `tools/symlink-lint/` — lints the framework's self-adoption skill
   symlinks: rejects cyclic symlinks, misdirected relays (canonical/
@@ -202,7 +211,9 @@ trustworthy as it grows.
   "N-skill family" counts (#1940; see
   [`spec-gap-staleness.md`](spec-gap-staleness.md)).
 - Skills: `write-skill` (author/update a skill; its Step 7 runs
-  `optimize-skill` on every new skill before it ships, unconditionally),
+  `optimize-skill` on every new skill before it ships, unconditionally;
+  Step 2 proposes an additive mod for deterministic or presentational work
+  per `docs/when-to-use-mods.md`, and Step 6 runs the mod checks (#2622)),
   `optimize-skill` (restructure an existing skill or sweep a set: split
   oversized `SKILL.md`, lift project-specific values into placeholders,
   harden prompt-injection defences, extract embedded code, and — in a
@@ -295,8 +306,17 @@ trustworthy as it grows.
 - **Installation-aware discovery.** `list-skills` resolves the repository
   under inspection (git toplevel, or `--root`) and unions the agent-target
   directories an install writes into, the framework's own `skills/` when the
-  repository is the framework checkout, and the sibling plugins in the
-  marketplace cache when it is running from a plugin install. It must never
+  repository is the framework checkout, the sibling plugins in the
+  marketplace cache when it is running from a plugin install, and the copy's
+  own `skills/` when it is running from an Antigravity plugin install, each
+  named `/<plugin>:<name>` after its frontmatter `name:`, as Antigravity
+  offers it, and the clone's own `skills/` when it is running from a Pi
+  package install (the clone beside Pi's `settings.json`, under its `git/`
+  directory), each named `/skill:<name>` the same way. On a marketplace install the script runs through the plugin's
+  own launcher, `sh <plugin dir>/bin/magpie-python`, with the plugin
+  directory derived from the reported base directory and no `..` in the
+  path, never a bare `python3`, which on macOS is 3.9 and cannot parse it
+  (#2627). It must never
   derive the skill set from its own location: under a per-family plugin
   install that is one family, not the install.
 - **Declared family, never inferred.** Grouping uses each skill's `family:`
@@ -343,6 +363,10 @@ trustworthy as it grows.
   prompt on every run — byte-identical; placeholder-bearing command
   templates are instructions, not programs, and stay inline (#1335,
   #1338).
+  The mod pass (#2622) flags deterministic or presentational work a Claude
+  Code mod could take out of the model's turn, then only proposes an
+  additive mod per `docs/when-to-use-mods.md`; the skill keeps working
+  end-to-end without it.
   The target's eval suite runs before the first pass and after the last;
   a case that flips on an unchanged tree is reported as such to the
   maintainer rather than read as a verdict, and a skill with no suite
@@ -671,7 +695,8 @@ trustworthy as it grows.
 
 1. `skill-and-tool-validate` enforces required frontmatter + link integrity.
 2. `list-skills` generates its index from live frontmatter, covering every
-   install method (snapshot, framework checkout, marketplace plugin) and
+   install method (snapshot, framework checkout, marketplace plugin,
+   Antigravity plugin, Pi package) and
    grouping by declared `family:`.
 3. Each meta tool ships with its own tests.
 4. Frontmatter values for `mode`, `status`, `capability`,
@@ -729,6 +754,10 @@ trustworthy as it grows.
     real skill with room above its current body (#2526).
 19. `skill-evals` refuses an assertion key in `assertions.json` that does not
     start with `has_` or `mention_` (#2487).
+20. `skill-evals` takes the results of checks the caller runs only from
+    `caller-checks.json`, and for such a case fences the case input with a
+    token the input cannot contain, so a run context planted in the case
+    input stays data; a case without the file gets neither (#2556).
 
 ## Validation
 

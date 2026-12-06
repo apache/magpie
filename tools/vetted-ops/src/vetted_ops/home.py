@@ -24,11 +24,19 @@ becoming an import cycle.
 """
 
 import os
-import pwd
+import sys
 from pathlib import Path
+
+if sys.platform != "win32":
+    import pwd
+else:
+    pwd = None  # type: ignore[assignment]
 
 
 def account_home() -> Path:
     """The account's home directory from the password database, never `$HOME`,
     which whoever runs the command can set."""
+    if sys.platform == "win32":
+        return Path.home()
+    assert pwd is not None
     return Path(pwd.getpwuid(os.getuid()).pw_dir)

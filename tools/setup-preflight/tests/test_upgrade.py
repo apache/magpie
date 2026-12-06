@@ -326,6 +326,15 @@ def test_an_unconfirmed_setup_is_unknown_not_absent(project: Path) -> None:
     assert facts["changed"] is True
 
 
+def test_without_framework_source_only_the_timer_decides(project: Path, isolated_home: Path) -> None:
+    # No checkout source and no harness copy: no fingerprint to compare, so a
+    # recent recorded check needs no attention, and an old one is still due.
+    recent = _isolated(project, fingerprint="sha256:0000000000000000", updated_at="2026-11-14")
+    assert (recent["current"], recent["changed"], recent["attention"]) == (None, False, False)
+    old = _isolated(project, fingerprint="sha256:0000000000000000", updated_at="2020-01-01")
+    assert (old["changed"], old["due"], old["attention"]) == (False, True, True)
+
+
 def test_an_unstamped_setup_with_sandbox_toggled_off_locally_is_still_in_use(
     project: Path, isolated_home: Path
 ) -> None:

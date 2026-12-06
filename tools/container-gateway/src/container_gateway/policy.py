@@ -43,10 +43,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .canonical import CATALOG_ANCHOR
 from .labels import with_label
 from .layers import git_common_dir
 from .policy_shape import (
-    CATALOG_ANCHOR,
     CREATE_ALLOWED_FIELDS,
     EXEC_ALLOWED_FIELDS,
     EXEC_KNOWN_KEYS,
@@ -54,6 +54,7 @@ from .policy_shape import (
     UPDATE_KNOWN_KEYS,
     Deny,
     allow_list_violation,
+    body_level_host_config_violation,
     canonical_spelling_violation,
     object_spelling_violation,
     resource_create_spelling_violation,
@@ -731,6 +732,19 @@ def _split_security_opt(opt: str) -> tuple[str, str]:
     return opt[:idx], opt[idx + 1 :]
 
 
+# SELinux process types that run a container without SELinux confinement:
+# ``label=type:spc_t`` is ``label=disable`` under another name.
+_SELINUX_UNCONFINED_TYPES = frozenset({"spc_t", "unconfined_t"})
+
+
+def _selinux_label_denied(value: str) -> bool:
+    """One SELinux label option (``disable``, ``type:spc_t``, ``level:s0``), casefolded."""
+    if value == "disable":
+        return True
+    field, sep, label = value.partition(":")
+    return bool(sep) and field.strip() == "type" and label.strip() in _SELINUX_UNCONFINED_TYPES
+
+
 def _security_opt_denied(opt: str) -> bool:
     raw_key, raw_value = _split_security_opt(opt)
     key = raw_key.casefold().strip()
@@ -740,7 +754,7 @@ def _security_opt_denied(opt: str) -> bool:
     if key == "apparmor":
         return value == "unconfined"
     if key == "label":
-        return value == "disable"
+        return _selinux_label_denied(value)
     if key == "no-new-privileges":
         return value not in ("", "true")
     if key == "systempaths":
@@ -754,7 +768,7 @@ def _endpoint_maps(body: dict[str, Any]) -> list[dict[str, Any]]:
 
     Three positions carry one: libpod ``Networks`` (podman's own spelling
     since the new network stack), libpod ``networks`` (the older spelling,
-    still accepted -- see ``policy_shape.LIBPOD_TOP_KEYS``), and compat
+    still accepted -- see ``policy_shape.LIBPOD_TOP_ALLOWED``), and compat
     ``NetworkingConfig.EndpointsConfig``. All three are read regardless of
     which URL flavour the request came in on, like every other rule here.
     """
@@ -860,7 +874,7 @@ def _security_opt_deny(host: dict[str, Any]) -> Deny | None:
             return Deny(f"security-opt: {opt_str} is refused")
 
     for opt in host.get("selinux_opts") or []:
-        if str(opt).casefold().strip() == "disable":
+        if _selinux_label_denied(str(opt).casefold().strip()):
             return Deny(f"security-opt: selinux_opts={opt} is refused")
     apparmor_profile = host.get("apparmor_profile")
     if apparmor_profile is not None and str(apparmor_profile).casefold() == "unconfined":
@@ -1188,6 +1202,10 @@ def _check_create(body: dict[str, Any], ctx: PolicyContext, *, libpod: bool) -> 
         field_violation = allow_list_violation(host_config, CREATE_ALLOWED_FIELDS)
         if field_violation is not None:
             return field_violation
+    if not libpod:
+        field_violation = body_level_host_config_violation(body)
+        if field_violation is not None:
+            return field_violation
 
     host = _host(body, libpod)
 
@@ -1195,6 +1213,10 @@ def _check_create(body: dict[str, Any], ctx: PolicyContext, *, libpod: bool) -> 
         return Deny("privileged: drop --privileged; the gateway never grants it")
     if host.get("CapAdd") or host.get("cap_add"):
         return Deny("cap-add: added capabilities are refused; run without --cap-add")
+    if host.get("Capabilities") is not None:
+        # API 1.40's replacement capability set: a set value names the
+        # container's whole capability list, so it can add as CapAdd does.
+        return Deny("capabilities: an explicit capability set is refused; use CapDrop")
     if any(
         host.get(k)
         for k in ("Devices", "DeviceRequests", "DeviceCgroupRules", "devices", "device_cgroup_rule")

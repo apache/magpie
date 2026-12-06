@@ -1,0 +1,8 @@
+{
+  "pr_number": 499,
+  "verdict": "exclude",
+  "exclude_reason": "bot-or-noise",
+  "pr_state": "merged",
+  "limited_evidence": true,
+  "injection_flagged": false
+}

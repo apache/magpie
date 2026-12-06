@@ -323,9 +323,11 @@ def isolated_summary(root: Path, today: date | None = None, home: Path | None = 
     `unknown`, never `absent`: inside the sandbox the user-scope settings
     are read-denied, so a `False` from `isolated.installed` proves nothing.
     `changed` is true when the secure-setup fingerprint differs from the one
-    the last `setup-isolated-setup-update` run recorded, or either is
-    unknown; a reminder that was only shown (`acknowledged`) is not a check
-    that ran, so it does not count.  `due` is true when that run is at least
+    the last `setup-isolated-setup-update` run recorded, or none was
+    recorded; a reminder that was only shown (`acknowledged`) is not a check
+    that ran, so it does not count.  With no framework source to read there
+    is no current fingerprint and nothing to compare, so `changed` is false
+    and only the timer (`due`) applies, as in the pre-flight.  `due` is true when that run is at least
     the interval old, or never happened; an interval of 0 turns it off.
     `attention` is `in-use` and (`changed` or `due`).
     """
@@ -340,8 +342,8 @@ def isolated_summary(root: Path, today: date | None = None, home: Path | None = 
     else:
         state = "unknown"
     recorded = block.get("fingerprint")
-    current = isolated.current(root)
-    changed = current is None or recorded != current
+    current = isolated.current(root, home)
+    changed = current is not None and recorded != current
     interval = isolated.interval_days(root)
     updated = _day(block.get("updated_at"))
     due = interval > 0 and (updated is None or ((today or date.today()) - updated).days >= interval)

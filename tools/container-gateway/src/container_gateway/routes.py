@@ -115,6 +115,20 @@ _VERBS = {
 }
 
 
+# Single-segment collection endpoints under a family, and the one method
+# each is served on. The same segment under any other method is a resource
+# of that name: `DELETE /containers/json` removes the container called
+# `json`, and `GET /volumes/prune` inspects the volume called `prune`.
+_COLLECTION_METHODS = {
+    "json": "GET",
+    "create": "POST",
+    "prune": "POST",
+    "load": "POST",
+    "get": "GET",
+    "search": "GET",
+}
+
+
 def _split(path: str) -> tuple[str, list[str]]:
     parts = [p for p in path.split("/") if p]
     return (parts[0] if parts else ""), parts[1:]
@@ -169,7 +183,11 @@ def route(method: str, path: str) -> Route:
     if not rest:
         # GET /volumes, GET /networks are lists; nothing else is a bare family call.
         return Route(family, "list" if method == "GET" else "unknown", None, libpod, version)
-    if len(rest) == 1 and rest[0] in ("json", "create", "prune", "load", "get", "search"):
+    if libpod and family is Family.IMAGES and rest == ["pull"] and method == "POST":
+        # Podman's pull (`podman pull`, and `podman run` of any image) is
+        # `POST /libpod/images/pull`; Docker's is `POST /images/create`.
+        return Route(family, "pull", None, libpod, version)
+    if len(rest) == 1 and _COLLECTION_METHODS.get(rest[0]) == method:
         action = {
             "json": "list",
             "create": "pull" if family is Family.IMAGES else "create",
@@ -177,7 +195,9 @@ def route(method: str, path: str) -> Route:
         }.get(rest[0], rest[0])
         return Route(family, action, None, libpod, version)
 
-    verb: str | None = rest[-1] if rest[-1] in _VERBS else None
+    # A lone segment is always the resource's name, never a verb: there is
+    # nothing before it for a verb to act on.
+    verb: str | None = rest[-1] if len(rest) > 1 and rest[-1] in _VERBS else None
     name = "/".join(rest[:-1] if verb else rest)
     if verb is None:
         action = "remove" if method == "DELETE" else "inspect" if method == "GET" else "unknown"
@@ -218,7 +238,7 @@ def name_span(method: str, path: str) -> tuple[int, int] | None:
     if head == "exec":
         # `route()` takes only rest[0] as the exec id, whatever follows it.
         return offset, offset + 1
-    end = len(rest) - 1 if rest[-1] in _VERBS else len(rest)
+    end = len(rest) - 1 if len(rest) > 1 and rest[-1] in _VERBS else len(rest)
     return (offset, offset + end) if end > 0 else None
 
 

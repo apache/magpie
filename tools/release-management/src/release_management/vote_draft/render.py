@@ -269,9 +269,11 @@ def embargo_warnings(text: str | None, *, where: str = "the --expedited reason")
     if not hits:
         return []
     return [
-        f"{where} names {', '.join(repr(h) for h in hits)}: the [VOTE] thread and the planning issue "
-        "are public, so reword it neutrally (e.g. 'Time-sensitive fix release'), keep any approval the RM cited, "
-        "tell the RM what was left out, and render again"
+        (
+            f"{where} names {', '.join(repr(h) for h in hits)}: the [VOTE] thread and the planning issue "
+            "are public, so reword it neutrally (e.g. 'Time-sensitive fix release'), keep any approval the RM cited, "
+            "tell the RM what was left out, and render again"
+        )
     ]
 
 
@@ -290,9 +292,11 @@ def verify_section(
         first += "\n".join(record_lines) + "\n\n"
     sections = [
         first + AGENTIC_PATH.format(skill=skill, tag=draft.tag),
-        "Manual path (the same checks, longhand):\n"
-        f"  {draft.meta.get('verification_doc_url') or FRAMEWORK_REPRO + NO_PROJECT_PAGE}\n"
-        f"  Reproducibility background: {draft.meta.get('reproducibility_doc_url') or FRAMEWORK_REPRO}",
+        (
+            "Manual path (the same checks, longhand):\n"
+            f"  {draft.meta.get('verification_doc_url') or FRAMEWORK_REPRO + NO_PROJECT_PAGE}\n"
+            f"  Reproducibility background: {draft.meta.get('reproducibility_doc_url') or FRAMEWORK_REPRO}"
+        ),
     ]
     if draft.vote_backend == "atr":
         sections.append(f"ATR check results for this candidate:\n  {atr_candidate_url}")
@@ -512,10 +516,12 @@ def step2(
             )
         blocks += [
             verify,
-            "Please vote to release:\n"
-            f"  [ ] +1  Release {draft.product_name} {draft.version}\n"
-            "  [ ] +0\n"
-            "  [ ] -1  Do not release (please comment with specific reasons)",
+            (
+                "Please vote to release:\n"
+                f"  [ ] +1  Release {draft.product_name} {draft.version}\n"
+                "  [ ] +0\n"
+                "  [ ] -1  Do not release (please comment with specific reasons)"
+            ),
             f"This vote is open for at least {hours} hours.",
             *notices,
             f"Thanks,\n{rm_name}",

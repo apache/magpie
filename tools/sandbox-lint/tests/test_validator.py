@@ -474,7 +474,7 @@ def test_main_exits_zero_on_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         ".claude/settings.json",
         "tools/agent-isolation/claude-settings.local.template.json",
         "tools/sandbox-lint/expected.json",
-        "plugins/magpie-setup/skills/setup/family-mcp-allows.json",
+        "plugins/magpie-setup/skills/setup/setup_preflight/family-mcp-allows.json",
     ):
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -805,6 +805,7 @@ def test_invariant_allow_write_does_not_resolve_parent_segments(
         "Read(~/.aws/**)",
         "Read(~/.ssh/**)",
         "Read(~/.netrc)",
+        "Edit(~/.config/husky/**)",
         "Bash(curl *)",
         "Bash(wget *)",
         "Bash(aws *)",

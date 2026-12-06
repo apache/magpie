@@ -329,8 +329,10 @@ def test_step0_case_2_verify_rc_not_run() -> None:
     )
     assert out["verdict"] == "blocked"
     assert out["blockers"] == [
-        "release-verify-rc has not reported PASS for 2.11.0-rc2; the latest verify result is for rc1, not rc2. "
-        "Run release-verify-rc for rc2, or pass --skip-verify-check with a reason."
+        (
+            "release-verify-rc has not reported PASS for 2.11.0-rc2; the latest verify result is for rc1, not rc2. "
+            "Run release-verify-rc for rc2, or pass --skip-verify-check with a reason."
+        )
     ]
     assert (out["skip_verify_override"], out["expedited"]) == (False, False)
 

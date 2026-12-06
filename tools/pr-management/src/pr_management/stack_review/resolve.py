@@ -375,8 +375,10 @@ def headline(number: int, layers: list[Layer], k0: int, base: str, repo: str) ->
     bottom = next(x for x in layers if x.position == k0)
     authors = sorted({x.author for x in layers})
     rows = [
-        f"Stack #{number} on {repo} — {len(layers)} layers onto {base} — lowest open: {k0} — "
-        f"author: {', '.join(f'`@{a}`' for a in authors)}",
+        (
+            f"Stack #{number} on {repo} — {len(layers)} layers onto {base} — lowest open: {k0} — "
+            f"author: {', '.join(f'`@{a}`' for a in authors)}"
+        ),
         f"  {bottom.url} (bottom)",
         "",
         " k | PR | Title | State | CI | Unresolved threads | Review | Files | ±",

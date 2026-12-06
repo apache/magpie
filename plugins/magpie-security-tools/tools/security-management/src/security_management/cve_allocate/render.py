@@ -193,8 +193,10 @@ def rollup_entry(data: Mapping[str, Any]) -> dict[str, Any]:
     )
     lines += [
         "",
-        f"{allocated_via}; the CVE ID is now the canonical reference in every downstream artifact "
-        f"(CVE JSON, advisory email, credit lines, cross-links).{mapping}",
+        (
+            f"{allocated_via}; the CVE ID is now the canonical reference in every downstream artifact "
+            f"(CVE JSON, advisory email, credit lines, cross-links).{mapping}"
+        ),
     ]
     facts = [
         f"CWE {code(data['cwe'])}" if data.get("cwe") else None,

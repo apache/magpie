@@ -69,6 +69,7 @@ FRONTMATTER_TO_OVERRIDE: dict[str, str] = {
     "model-verify": "security-model-verify",
     "multi-agent-review": "pairing-multi-agent-review",
     "newcomer-issue-explainer": "newcomer-issue-explainer",
+    "newcomer-pr-discovery": "newcomer-pr-discovery",
     "nomination": "contributor-nomination",
     "onboarding-concierge": "onboarding-concierge",
     "optimize-agents-md": "optimize-agents-md",

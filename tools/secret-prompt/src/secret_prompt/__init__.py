@@ -180,8 +180,11 @@ def ask_zenity(prompt: str, title: str) -> str:
     # A real Cancel exits 1 with nothing on stderr; GTK also exits 1, with a message, when it
     # cannot open the display.
     _refuse_markup("zenity", prompt + title)
+    # zenity reads C escapes (`\n`, `\t`, octal) in --text, so a doubled backslash is
+    # what shows one backslash and keeps the prompt's lines as given.
+    text = prompt.replace("\\", "\\\\")
     return _run_dialog(
-        ["zenity", "--entry", "--hide-text", f"--title={title}", f"--text={prompt}"],
+        ["zenity", "--entry", "--hide-text", f"--title={title}", f"--text={text}"],
         lambda r: r.returncode == 1 and not r.stderr.strip(),
     )
 

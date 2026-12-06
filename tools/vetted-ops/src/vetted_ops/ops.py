@@ -57,8 +57,12 @@ _DATABASE_ID = procedures.DATABASE_ID
 #: metacharacters, no leading dash.
 _REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
 
-#: A repo-relative path used for content probes. No absolute paths, no `..`.
-_REPO_PATH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,300}$")
+#: A repo-relative path used for content probes: `/`-separated segments of
+#: `[A-Za-z0-9._-]`. A segment may start with a dot (`.github`, `.asf.yaml`);
+#: `repo_path` refuses an empty segment and one made only of dots (`.`, `..`),
+#: so the path is never absolute and never walks out of the repository.
+_REPO_PATH = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._/-]{0,300}$")
+_DOTS_ONLY = re.compile(r"\.+")
 
 #: A GitHub login.
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -189,9 +193,16 @@ def ref(value: str) -> str:
 
 
 def repo_path(value: str) -> str:
-    if ".." in value:
+    # The path is interpolated into API paths (`contents/<path>`) and query
+    # fields, so a `.` or `..` segment could walk out of the policy-pinned
+    # repository once a client normalises the URL. Dots inside a name are
+    # legitimate (`.github/CODEOWNERS`, `docs/a.b/c`) and stay allowed.
+    if any(_DOTS_ONLY.fullmatch(segment) for segment in value.split("/")):
         raise ParamError(f"path traversal in repo path: {value!r}")
-    return _check(_REPO_PATH, value, "repo path")
+    checked = _check(_REPO_PATH, value, "repo path")
+    if "" in checked.split("/"):
+        raise ParamError(f"empty segment in repo path: {value!r}")
+    return checked
 
 
 def login(value: str) -> str:
@@ -346,6 +357,38 @@ def cursor(value: str) -> str:
     return _check(_CURSOR, value, "connection cursor")
 
 
+#: One literal identifier a tracker scan looks for: a mail thread or message id,
+#: a CVE id (a GHSA id is matched by `_GHSA`). 8 to 200 characters of letters,
+#: digits and `._@+=-`, starting with a letter or digit, with at least one
+#: digit, so a plain word ("deserialization") is never one. No quote,
+#: backslash, comma or whitespace.
+_LITERAL_ID = re.compile(r"^(?=[^0-9]*[0-9])[A-Za-z0-9][A-Za-z0-9._@+=-]{7,199}$")
+
+#: How many identifiers one scan takes.
+_LITERAL_IDS_MAX = 50
+
+
+def literal_ids(value: str) -> str:
+    """
+    A comma-separated list of 1 to 50 literal identifiers, each matching
+    ``_LITERAL_ID``; returned de-duplicated, in the order given.
+
+    The tracker scans (`ops_tracker_scans`) embed the list in a `--jq` filter
+    as a JSON array of strings, and compare each issue body or comment against
+    it with a literal ``contains``: the pattern leaves no character that could
+    end the string or become an operator, and one parameter keeps the
+    operation's arity fixed.
+    """
+    parts = value.split(",")
+    if not 1 <= len(parts) <= _LITERAL_IDS_MAX:
+        raise ParamError(f"ids takes 1 to {_LITERAL_IDS_MAX} comma-separated identifiers, got {len(parts)}")
+    for part in parts:
+        # A GHSA id's segments may hold no digit at all, so it has its own shape.
+        if not _GHSA.fullmatch(part):
+            _check(_LITERAL_ID, part, "id (a GHSA id, or 8-200 of [A-Za-z0-9._@+=-] with a digit)")
+    return ",".join(dict.fromkeys(parts))
+
+
 def _label_text(value: str, what: str, forbidden: str) -> str:
     """One printable line of 1-80 characters, with no surrounding whitespace."""
     if not value or len(value) > 80:
@@ -461,17 +504,18 @@ def checked_workspace(workspace: Path) -> Path:
         raise ParamError(f"workspace {str(root)!r} is unusable: {exc}") from None
     if not stat_mod.S_ISDIR(root_st.st_mode):
         raise ParamError(f"workspace {str(root)!r} is not a directory")
-    if root_st.st_uid != os.getuid():
-        raise ParamError(
-            f"workspace {str(root)!r} is owned by uid {root_st.st_uid}, not by you "
-            f"(uid {os.getuid()}) — refusing to publish a body from it"
-        )
-    if root_st.st_mode & 0o022:
-        raise ParamError(
-            f"workspace {str(root)!r} is group- or world-writable (mode "
-            f"{root_st.st_mode & 0o777:04o}) — anyone who can write it can choose "
-            f"what gets posted; chmod 700 it"
-        )
+    if os.name != "nt":
+        if root_st.st_uid != os.getuid():
+            raise ParamError(
+                f"workspace {str(root)!r} is owned by uid {root_st.st_uid}, not by you "
+                f"(uid {os.getuid()}) — refusing to publish a body from it"
+            )
+        if root_st.st_mode & 0o022:
+            raise ParamError(
+                f"workspace {str(root)!r} is group- or world-writable (mode "
+                f"{root_st.st_mode & 0o777:04o}) — anyone who can write it can choose "
+                f"what gets posted; chmod 700 it"
+            )
     return root
 
 
@@ -1080,8 +1124,10 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
-            "author,url,files,labels,milestone,reviewDecision,mergeable,mergeStateStatus",
+            (
+                "number,title,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
+                "author,url,files,labels,milestone,reviewDecision,mergeable,mergeStateStatus"
+            ),
         ],
     )
 )
@@ -1099,8 +1145,10 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,body,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
-            "author,url,files,labels,milestone",
+            (
+                "number,title,body,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
+                "author,url,files,labels,milestone"
+            ),
         ],
     )
 )
@@ -1167,7 +1215,37 @@ _register(
             "-f",
             f"ref={ref}",
             "--jq",
-            ".content",
+            # The contents API answers a directory with a list, which has no
+            # `.content`, and a file too large to encode with an empty one:
+            # refuse both by name rather than fail with a raw jq error or
+            # print an empty string. `repo-tree` lists a directory.
+            'if type == "object" and .type == "file" and .encoding == "base64" then .content '
+            + 'else error("repo-file: not a file the contents API returns base64-encoded '
+            + '(a directory? list it with repo-tree)") end',
+        ],
+    )
+)
+
+_register(
+    Op(
+        name="repo-file-text",
+        params=("path", "ref"),
+        summary="Fetch one upstream text file at a ref, decoded (repo-file returns it base64-encoded).",
+        build=lambda cfg, path, ref: [
+            "gh",
+            "api",
+            f"repos/{_upstream(cfg)}/contents/{path}",
+            "-X",
+            "GET",
+            "-f",
+            f"ref={ref}",
+            "--jq",
+            # A directory answers with a list, which has no `.content`: refuse
+            # it by name rather than print an empty string.
+            # The API wraps the base64 every 60 characters; strip the newlines
+            # first, as not every jq's @base64d skips them.
+            'if type == "object" and .encoding == "base64" then .content | gsub("\\n"; "") | @base64d '
+            + 'else error("repo-file-text: not a file the contents API returns base64-encoded") end',
         ],
     )
 )
@@ -1721,7 +1799,7 @@ _BOARD_ITEMS_QUERY = (
     "id isArchived type {area}content{{"
     "... on Issue{{number state repository{{nameWithOwner}} labels(first:30){{nodes{{name}}}}}} "
     "... on PullRequest{{number state repository{{nameWithOwner}}}}}} "
-    'fieldValueByName(name:"Status"){{... on ProjectV2ItemFieldSingleSelectValue{{name}}}}}}}}}}}}'
+    'fieldValueByName(name:"Status"){{... on ProjectV2ItemFieldSingleSelectValue{{name}}}}}}}}}}}}}}'
 )
 
 
@@ -1770,9 +1848,11 @@ _register(
             "-F",
             f"content={content_id}",
             "-f",
-            "query=mutation($project:ID!,$content:ID!)"
-            "{addProjectV2ItemById(input:{projectId:$project,contentId:$content})"
-            "{item{id}}}",
+            (
+                "query=mutation($project:ID!,$content:ID!)"
+                "{addProjectV2ItemById(input:{projectId:$project,contentId:$content})"
+                "{item{id}}}"
+            ),
         ],
     )
 )
@@ -1792,9 +1872,11 @@ _register(
             "-F",
             f"item={item_id}",
             "-f",
-            "query=mutation($project:ID!,$item:ID!)"
-            "{archiveProjectV2Item(input:{projectId:$project,itemId:$item})"
-            "{item{id}}}",
+            (
+                "query=mutation($project:ID!,$item:ID!)"
+                "{archiveProjectV2Item(input:{projectId:$project,itemId:$item})"
+                "{item{id}}}"
+            ),
         ],
     )
 )
@@ -1837,9 +1919,11 @@ _register(
             "-F",
             f"option={cfg['board_columns'][column]}",
             "-f",
-            "query=mutation($project:ID!,$item:ID!,$field:ID!,$option:String!)"
-            "{updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,"
-            "fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}",
+            (
+                "query=mutation($project:ID!,$item:ID!,$field:ID!,$option:String!)"
+                "{updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,"
+                "fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}"
+            ),
         ],
     )
 )
@@ -1919,8 +2003,10 @@ _register(
             "--limit",
             "1000",
             "--json",
-            "number,title,state,isDraft,author,labels,milestone,updatedAt,"
-            "createdAt,reviewDecision,mergeable,headRefName,baseRefName",
+            (
+                "number,title,state,isDraft,author,labels,milestone,updatedAt,"
+                "createdAt,reviewDecision,mergeable,headRefName,baseRefName"
+            ),
         ],
     )
 )
@@ -2013,10 +2099,12 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,url,state,isDraft,body,author,createdAt,updatedAt,"
-            "baseRefName,headRefName,headRefOid,labels,milestone,files,commits,"
-            "additions,deletions,changedFiles,reviewDecision,reviewRequests,"
-            "reviews,comments,mergeable,mergeStateStatus,statusCheckRollup",
+            (
+                "number,title,url,state,isDraft,body,author,createdAt,updatedAt,"
+                "baseRefName,headRefName,headRefOid,labels,milestone,files,commits,"
+                "additions,deletions,changedFiles,reviewDecision,reviewRequests,"
+                "reviews,comments,mergeable,mergeStateStatus,statusCheckRollup"
+            ),
         ],
     )
 )
@@ -2060,8 +2148,10 @@ _register(
             "--limit",
             "100",
             "--json",
-            "number,title,state,isDraft,author,labels,updatedAt,createdAt,"
-            "reviewDecision,reviewRequests,baseRefName",
+            (
+                "number,title,state,isDraft,author,labels,updatedAt,createdAt,"
+                "reviewDecision,reviewRequests,baseRefName"
+            ),
         ],
     )
 )
@@ -2497,8 +2587,10 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,state,body,labels,milestone,assignees,author,url,"
-            "createdAt,updatedAt,closedAt,comments",
+            (
+                "number,title,state,body,labels,milestone,assignees,author,url,"
+                "createdAt,updatedAt,closedAt,comments"
+            ),
         ],
     )
 )
@@ -2728,8 +2820,10 @@ _register(
             "view",
             _upstream(cfg),
             "--json",
-            "name,owner,description,defaultBranchRef,licenseInfo,isArchived,"
-            "visibility,pushedAt,repositoryTopics",
+            (
+                "name,owner,description,defaultBranchRef,licenseInfo,isArchived,"
+                "visibility,pushedAt,repositoryTopics"
+            ),
         ],
     )
 )
@@ -2944,8 +3038,9 @@ GRAPHQL_QUERIES: dict[str, tuple[str, ...]] = {
 #: Documents whose single top-level connection is paginated with `--paginate --slurp`.
 PAGINATED_QUERIES: frozenset[str] = frozenset({"pr-triage-preflight"})
 
-#: Documents registered by their own builders below rather than through
-#: GRAPHQL_QUERIES, because they take no policy owner/repo variables.
+#: Documents registered by their own builders rather than through
+#: GRAPHQL_QUERIES, because they take no upstream owner/repo variables (a
+#: search string, or the tracker's owner/repo: `ops_tracker_scans`).
 SEARCH_DOCUMENTS: frozenset[str] = frozenset(
     {"pr-triage-search", "pr-stats-open", "pr-stats-closed-page", "pr-stats-closed-search"}
 )

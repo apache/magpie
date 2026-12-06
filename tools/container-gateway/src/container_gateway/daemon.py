@@ -33,6 +33,7 @@ each function below closes.
 import asyncio
 import contextlib
 import fcntl
+import functools
 import logging
 import os
 import platform as _platform
@@ -47,6 +48,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from . import backends as _backends
+from .builder import BUILDER_MEMORY_BYTES, BUILDER_PIDS_LIMIT, BuilderManager
 from .labels import project_slug
 from .layers import LOCAL_DIR, git_common_dir, main_worktree, personal_dir, personal_layers
 from .policy import PolicyContext, write_protected_paths
@@ -79,6 +81,38 @@ class Config:
     # response head). Never bounds a streamed body or a hijacked pipe.
     # See Task 10 addendum Ruling A.
     backend_timeout: float = 60.0
+    # Run the gateway-owned BuildKit builder (builder.py) for buildx's
+    # docker-container driver. Off unless the operator asks for it.
+    buildkit: bool = False
+    # The builder's limits, set only by the operator (--buildkit-memory,
+    # --buildkit-pids); None leaves that limit unset.
+    buildkit_memory: int | None = BUILDER_MEMORY_BYTES
+    buildkit_pids: int | None = BUILDER_PIDS_LIMIT
+
+
+def backend_key(socket_path: Path) -> Path:
+    """One key per daemon: the socket's resolved path, else the path as given.
+
+    Two sockets can reach one daemon -- a symlink, or a docker socket that
+    resolves to podman's -- and each daemon must have exactly one builder
+    manager: two would share the builder's fixed name and force-remove
+    each other's container.
+    """
+    try:
+        return Path(os.path.realpath(socket_path))
+    except OSError, ValueError:
+        return socket_path
+
+
+def builder_for(
+    builders: dict[Path, BuilderManager], socket_path: Path, make: Callable[[], BuilderManager]
+) -> BuilderManager:
+    """The manager for the daemon behind ``socket_path``, made on first use and then shared."""
+    key = backend_key(socket_path)
+    manager = builders.get(key)
+    if manager is None:
+        manager = builders[key] = make()
+    return manager
 
 
 def paths(run_dir: Path) -> dict[str, Path]:
@@ -704,6 +738,7 @@ async def run(
         docker = by_kind.get("docker") or podman  # docker CLI speaks the compat API on podman too
 
         servers: list[asyncio.AbstractServer] = []
+        builders: dict[Path, BuilderManager] = {}
         bound_sockets: list[Path] = []
         activity = _Activity()
         handlers = _Handlers()
@@ -732,12 +767,31 @@ async def run(
                             cfg.egress_port,
                             cfg.egress_mode,
                         )
+                ctx = build_context(cfg, backend, proxy_env)
                 relay = Relay(
                     unix_connector(backend.socket),
-                    build_context(cfg, backend, proxy_env),
+                    ctx,
                     backend_label=str(backend.socket),
                     backend_timeout=cfg.backend_timeout,
                 )
+                if cfg.buildkit:
+                    # One builder per daemon: when the docker socket is
+                    # served by podman too, or is a link to the same
+                    # socket, both relays share one manager and its lock.
+                    relay.builder = builder_for(
+                        builders,
+                        backend.socket,
+                        functools.partial(
+                            BuilderManager,
+                            relay.backend_call,
+                            ctx.slug,
+                            proxy_env,
+                            cfg.egress_mode,
+                            memory=cfg.buildkit_memory,
+                            pids=cfg.buildkit_pids,
+                            backend_kind=backend.kind,
+                        ),
+                    )
                 sock_path = p[key]
                 check_socket_type(sock_path)
                 # The lock is already held (we would not be here
@@ -771,6 +825,12 @@ async def run(
             # ended; `wait_closed` waits for them, so cancelling them
             # first is what lets that wait return at all.
             await handlers.cancel_all()
+            # The builder lives no longer than the gateway that started it.
+            for manager in builders.values():
+                try:
+                    await asyncio.wait_for(manager.shutdown(), _CLOSE_TIMEOUT * 6)
+                except TimeoutError:
+                    log.warning("removing the BuildKit builder %s timed out", manager.name)
             for s in servers:
                 try:
                     await asyncio.wait_for(s.wait_closed(), _CLOSE_TIMEOUT)

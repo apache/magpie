@@ -122,7 +122,7 @@ repos:
       # (`.claude/settings.json` and the local settings template it is
       # layered with, `tools/agent-isolation/claude-settings.local.template.json`,
       # and the family MCP registry it derives allows from,
-      # `plugins/magpie-setup/skills/setup/family-mcp-allows.json`),
+      # `plugins/magpie-setup/skills/setup/setup_preflight/family-mcp-allows.json`),
       # the self-adoption skill relays
       # (`.claude/skills/*` symlinks), and the plugin hook scripts
       # (`plugins/magpie-setup/hooks/`) — because agents must never
@@ -148,7 +148,7 @@ repos:
       # every one of these three hooks aborts the run without it.
       - id: end-of-file-fixer
         name: Make sure that there is an empty line at the end
-        exclude: &sandbox_write_denied ^(\.claude/(settings\.json|skills/)|tools/agent-isolation/claude-settings\.local\.template\.json|plugins/magpie-setup/skills/setup/family-mcp-allows\.json|plugins/magpie-setup/hooks/|\.apache-magpie-overrides/tools/vetted-ops/)
+        exclude: &sandbox_write_denied ^(\.claude/(settings\.json|skills/)|tools/agent-isolation/claude-settings\.local\.template\.json|plugins/magpie-setup/skills/setup/setup_preflight/family-mcp-allows\.json|plugins/magpie-setup/hooks/|\.apache-magpie-overrides/tools/vetted-ops/)
       # `--fix=lf`, not the default `auto`: `auto` only fails a file
       # that mixes the two styles, so a file converted wholesale to
       # CRLF (an editor on Windows, `core.autocrlf=true`) passes and
@@ -517,19 +517,6 @@ repos:
         language: system
         entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/skill-surface-hash.py --fix
         files: ^(skills/[^/]+/[^/]+\.md|plugins/magpie-[^/]+/skills/[^/]+/[^/]+\.md)$
-        pass_filenames: false
-  # The isolated-setup fingerprint shipped inside the pre-flight checker.
-  # A marketplace install has no framework source to hash, so the checker
-  # compares against this constant to notice that an upgrade changed the
-  # secure-setup files and propose `setup-isolated-setup-update`. `files:`
-  # mirrors `SOURCES` in `setup_preflight/isolated.py`.
-  - repo: local
-    hooks:
-      - id: isolated-setup-fingerprint
-        name: isolated-setup-fingerprint (secure-setup fingerprint in setup-preflight)
-        language: system
-        entry: env PYTHONPATH=tools/setup-preflight/src sh plugins/magpie-setup/bin/magpie-python -m setup_preflight.isolated write-constant
-        files: ^(\.claude/settings\.json|tools/agent-guard/src/.*|tools/agent-isolation/.*|tools/container-gateway/src/.*|plugins/magpie-setup/skills/setup/setup_preflight/isolated(_fingerprint)?\.py|plugins/magpie-setup/bin/magpie-python)$
         pass_filenames: false
   # Cross-file near-duplicate prose gate: fails on a paragraph pasted from
   # one scoped file into another instead of being pulled into a shared

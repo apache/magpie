@@ -43,13 +43,13 @@ def _symlink(root: Path, path: str, target: str) -> None:
     any missing parent directories first."""
     link = root / path
     link.parent.mkdir(parents=True, exist_ok=True)
-    os.symlink(target, link)
+    os.symlink(target, link, target_is_directory=(link.parent / target).is_dir())
 
 
 def offending_paths(violations: Iterable[tuple[Any, ...]], root: Path) -> set[str]:
     """Root-relative paths of the flagged links — works for either rule's
     return shape (the link is always the first tuple element)."""
-    return {str(link.relative_to(root)) for link, *_ in violations}
+    return {link.relative_to(root).as_posix() for link, *_ in violations}
 
 
 def _wire_skill(root: Path, relay_target: str) -> None:
@@ -307,6 +307,7 @@ def _git_repo(root: Path, gitattributes: str = "") -> None:
     files from the staged tree."""
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     subprocess.run(["git", "init", "-q"], cwd=root, check=True, env=env)
+    subprocess.run(["git", "config", "core.symlinks", "true"], cwd=root, check=True, env=env)
     subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=root, check=True, env=env)
     subprocess.run(["git", "config", "user.name", "t"], cwd=root, check=True, env=env)
     if gitattributes:

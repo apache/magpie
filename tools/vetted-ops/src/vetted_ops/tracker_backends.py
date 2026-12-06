@@ -91,6 +91,8 @@ class TrackerBackend:
     project: str
     #: local-files: absolute path of the tracker folder.
     root: str = ""
+    #: local-files on SVN: the repository root URL the working copy must belong to.
+    svn_repos_root: str = ""
     #: jira: pinned target.
     jira_url: str = ""
     jira_project: str = ""
@@ -104,7 +106,10 @@ class TrackerBackend:
         _, script = BACKEND_SCRIPTS[self.platform]
         argv = ["uv", "run", "--quiet", "--project", self.project, script]
         if self.platform == "local-files":
-            return [*argv, "--root", self.root]
+            argv += ["--root", self.root]
+            if self.svn_repos_root:
+                argv.append(f"--svn-repos-root={self.svn_repos_root}")
+            return argv
         argv += [
             "--url",
             self.jira_url,
@@ -193,6 +198,9 @@ TRANSLATIONS: dict[str, Translate] = {
 NOT_ON_BACKEND: dict[str, str] = {
     "issue-create-labeled": "atomic GitHub labels and node_id are GitHub-specific; use issue-create",
     "issue-list-with-bodies": "the non-GitHub list contract does not return issue bodies; refuse instead of declaring unmatched reports untracked",
+    "issue-triage-replies": "a GitHub GraphQL read of the issues' comments; read issue-comments per issue instead",
+    "issue-body-contains": "the non-GitHub list contract does not return issue bodies; refuse instead of declaring an id untracked",
+    "issue-comments-contain": "a GitHub REST read filtered by gh's jq; read issue-comments and match locally instead",
     "milestone-list": "milestones are free values here; the policy's `milestones` list is the set",
     "milestone-create": "milestones are free values here and need no creating",
     "milestone-close": "milestones are free values here and are never closed",
@@ -211,6 +219,10 @@ NOT_ON_BACKEND: dict[str, str] = {
     "wiki-page-get": "the wiki report store needs a GitHub tracker; set report_store.backend to local",
     "wiki-page-list": "the wiki report store needs a GitHub tracker; set report_store.backend to local",
 }
+
+#: Listing operations that, on Jira, are scoped to issues at the security level:
+#: the project also holds ordinary issues, which are not trackers.
+JIRA_RESTRICTED_LISTS = {"issue-list", "issue-list-label", "issue-search"}
 
 #: Operations that only exist for a working-copy or non-GitHub backend.
 GITHUB_NOT_APPLICABLE = {
@@ -236,4 +248,7 @@ def translate(backend: TrackerBackend, op_name: str, params: dict[str, str]) -> 
     translate_fn = TRANSLATIONS.get(op_name)
     if translate_fn is None:  # pragma: no cover - guarded by is_tracker_op
         raise ParamError(f"{op_name!r} has no {backend.platform} translation")
-    return BackendCall(argv=[*backend.prefix(), *translate_fn(params)], op=op_name)
+    argv = translate_fn(params)
+    if backend.platform == "jira" and op_name in JIRA_RESTRICTED_LISTS:
+        argv = [*argv, "--restricted"]
+    return BackendCall(argv=[*backend.prefix(), *argv], op=op_name)

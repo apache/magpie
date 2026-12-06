@@ -139,8 +139,10 @@ def test_case_3_duplicate_label(capsys, tmp_path):
     out = blockers(capsys, tmp_path, ["airflow", "duplicate"])
     assert out["verdict"] == "blocked"
     assert out["blockers"] == [
-        "Tracker is marked duplicate — the canonical tracker already carries the CVE; allocating here would "
-        "create a second CVE for the same root cause"
+        (
+            "Tracker is marked duplicate — the canonical tracker already carries the CVE; allocating here would "
+            "create a second CVE for the same root cause"
+        )
     ]
 
 

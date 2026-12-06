@@ -17,7 +17,8 @@
 """Steps 1 and 2: the selector, the queue it resolves to, and the batched state read.
 
 - `resolve` parses the invocation (`triage`, `triage #N…`, ranges,
-  `triage scope:<label>`, `triage CVE-…`, `--retriage`, `--no-preflight`)
+  `triage scope:<label>`, `triage CVE-…`, `--retriage`, `--no-preflight`,
+  `--fast-track`)
   into a query and the plain `gh` command that runs it. A malformed CVE
   token, a scope label the project does not declare and a bare
   `--retriage` are hard errors.
@@ -51,6 +52,7 @@ def _result(action: str, **values: Any) -> dict[str, Any]:
         "cve_token": None,
         "retriage": False,
         "no_preflight": False,
+        "fast_track": False,
         "explicit": False,
         "command": None,
         "error": None,
@@ -67,8 +69,12 @@ def resolve(data: Mapping[str, Any]) -> dict[str, Any]:
     words = str(data.get("invocation") or "").split()
     if words and words[0].lstrip("/").removeprefix("security-issue-") == "triage":
         words = words[1:]
-    flags = {"retriage": "--retriage" in words, "no_preflight": "--no-preflight" in words}
-    rest = " ".join(w_ for w_ in words if w_ not in ("--retriage", "--no-preflight")).strip()
+    flags = {
+        "retriage": "--retriage" in words,
+        "no_preflight": "--no-preflight" in words,
+        "fast_track": "--fast-track" in words,
+    }
+    rest = " ".join(w_ for w_ in words if w_ not in ("--retriage", "--no-preflight", "--fast-track")).strip()
     unknown = [w_ for w_ in rest.split() if w_.startswith("--")]
     if unknown:
         return _result("error", error=f"unknown flag {unknown[0]}", **flags)

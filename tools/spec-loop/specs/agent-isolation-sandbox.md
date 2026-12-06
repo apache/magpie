@@ -508,6 +508,11 @@ See `docs/adapters/harnesses/junie.md`.
   repository's own hooks directory whatever the global `core.hooksPath`:
   `simple-git-hooks`, `cargo-husky`, `git-build-hook` and
   `git-code-format-maven-plugin` (#1838).
+  Husky uses the no-shim `session-start` strategy: the hook relocates only
+  `core.hooksPath=.husky/_` to `magpie.localHooksPath`, and the dispatcher
+  chains to the current worktree's `.husky/_/<hook>` wrapper (#1823).
+  Its descriptor-relative wrapper scan does not follow symlinks and refuses
+  relocation on any open, scan or close error without disclosing directory entries.
   overcommit's install action is a flag, so the shim finds it and its
   registry aliases (`-i`) anywhere in argv, not only first, including
   inside a bundle of short switches (`-fi`) and as any prefix of the
@@ -534,7 +539,9 @@ See `docs/adapters/harnesses/junie.md`.
   `-I -S` (#1769, #1791, #1794).
   It also removes the stale `~/.local/share/uv` write grant (#1788) and a
   repository-level `core.hooksPath` that would skip the whole-user
-  dispatcher (#1792).
+  dispatcher (#1792), except that husky's exact `.husky/_` value is safely
+  relocated for dispatcher chaining after its prerequisites are checked
+  (#1823).
   The full contract, including the isolation warning, is specified in
   [`adoption-and-setup.md`](adoption-and-setup.md).
 - `tools/egress-gateway/` — local HTTP(S) forward proxy for egress
@@ -598,12 +605,17 @@ See `docs/adapters/harnesses/junie.md`.
   The hooks file registers one `PreToolUse` hook on `run_command` that runs `agent_guard --antigravity`.
   `sandbox-lint --antigravity tools/agent-isolation/antigravity` checks the static templates;
   static checks do not establish what a live `agy` session enforces.
-- `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (guard via `agent_guard --pi`,
-  permission rules, sandboxed bash tool) and `policy.ts` (the decisions, derived from the Claude baseline,
+- `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (permission rules, sandboxed bash tool),
+  `guard.ts` (the agent-guard call) and `policy.ts` (the decisions, derived from the Claude baseline,
   tested with `node --test`). Loaded per user through the root `package.json`; never installed per project.
 - `tools/agent-isolation/goose/` — Magpie's Goose support: `hook.ts` (the plugin's `PreToolUse` hook),
   `settings.ts` (the sandbox-runtime settings) and `launch.ts` (runs Goose in the sandbox in approve mode,
-  called by `agent-iso goose`), sharing `pi/policy.ts`; tested with `node --test`.
+  called by `agent-iso goose`), sharing `pi/policy.ts` and `pi/guard.ts`; tested with `node --test`.
+- `pi/guard.ts` runs `magpie-python -m agent_guard --pi|--goose` with `PYTHONPATH` at the engine source
+  and the shell adapters' 30-second timeout, never the system `python3`, on which the 3.14 engine fails
+  to parse and the guard used to allow every command. It fails closed: a missing launcher (blocked with
+  the install hint), any other spawn failure, a timeout, a signal kill, exit 2 and exit 126 or 127 all
+  block (#2550).
 - Skills: `setup-isolated-setup-install`, `-update`, `-verify`,
   `-doctor`. The update skill establishes the agent-guard wiring before
   diffing anything: with the `magpie-agent-guard` plugin enabled, the
@@ -633,6 +645,11 @@ The reference model is four layers, layered:
    `AGENT_ISO_ALLOW` explicitly names additional variables required by runtime authentication or tooling.
    It replaces `CLAUDE_ISO_ALLOW` when set, including an empty value; the legacy name remains supported otherwise.
    Unlisted variables stay stripped and values are never printed by the wrapper.
+   The wrapper only rebuilds the environment: non-Claude CLIs (OpenCode, Kiro
+   and the like) get no `--settings` grant and no OS-level filesystem isolation
+   from Magpie unless the adopter runs a sandbox around the whole agent.
+   Junie (its forced CLI sandbox) and Goose (the sandbox runtime) are the
+   exceptions (#2616).
    Every harness page has the operator source the user-scope copy,
    `~/.config/apache-magpie/agent-iso.sh`, copied once from a checkout
    checked against upstream, never a framework checkout, snapshot or
@@ -814,10 +831,14 @@ The reference model is four layers, layered:
    selector from agy's own installed Magpie plugin
    (`~/.gemini/config/plugins/magpie/`, its real path inside that directory),
    whichever wrapper copy is sourced, with a stripped environment
-   and no site-packages, a `python3` whose real path is outside the checkout,
-   the launch directory and the directories above it (home, its parents and
-   system install locations aside), temporary directories and `~/.cache`
-   (never one from the checkout or an agent-writable cache), finds the
+   and no site-packages, on the Python 3.14 that `magpie-python` finds rather
+   than the often older `python3` on `PATH`, taking the launcher only when its
+   real path is outside the checkout, the launch directory and the directories
+   above it (home, its parents and system install locations aside), temporary
+   directories and `~/.cache` (never one from the checkout or an
+   agent-writable cache; the launcher itself refuses such a Python) and handing
+   it only the `PATH` directories outside them, since uv runs each Python it
+   meets on `PATH` while looking for one, finds the
    checkout root by the nearest `.git` without running `git`, accepts only
    the reviewed host list, fails
    closed on an unreadable user profile or a rule it cannot anchor, and passes

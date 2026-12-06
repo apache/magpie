@@ -18,6 +18,7 @@
 """The checker runs on Python 3.11+ only, and says so on anything older."""
 
 import ast
+import os
 import runpy
 import shutil
 import subprocess
@@ -50,6 +51,15 @@ BLOCK = Path(__file__).resolve().parents[2] / "dev" / "preflight-block.md"
 LAUNCHER = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "bin" / "magpie-python"
 
 
+def _temp_env() -> dict[str, str]:
+    """The caller's `TMPDIR`, if any: `uv`, which the launcher runs, writes its temporary files there.
+
+    Without it uv falls back to the platform's default, which a sandboxed run
+    (an agent's, say) may not be allowed to write.
+    """
+    return {"TMPDIR": os.environ["TMPDIR"]} if "TMPDIR" in os.environ else {}
+
+
 def _block_pythonpath(cwd: Path, home: Path) -> str:
     """What the shared block's PYTHONPATH expands to when run in `cwd`, with no git on PATH."""
     line = next(ln for ln in BLOCK.read_text(encoding="utf-8").splitlines() if ln.startswith("PYTHONPATH="))
@@ -70,7 +80,7 @@ def _block_pythonpath(cwd: Path, home: Path) -> str:
     done = subprocess.run(
         ["/bin/sh", "-c", f'{assignment}; printf %s "$PYTHONPATH"'],
         cwd=cwd,
-        env={"PATH": str(bin_dir), "HOME": str(home)},
+        env={"PATH": str(bin_dir), "HOME": str(home), **_temp_env()},
         capture_output=True,
         text=True,
         check=True,

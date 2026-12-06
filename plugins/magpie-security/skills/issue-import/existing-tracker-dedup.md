@@ -50,6 +50,23 @@ negative deduplication claims. On Jira or local-files trackers, the
 body-index operation is currently unsupported: stop and request a
 backend-supported check rather than assuming no matches.
 
+The matcher reads only the *Security mailing list thread* field. To find the
+trackers whose body mentions a candidate's identifier anywhere else (a
+follow-up thread noted in the body, a GHSA id in the references), one read
+covers every candidate at once, open and closed:
+
+```bash
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import issue-body-contains "<threadId>,<threadId>,<GHSA-ID>"
+```
+
+It takes up to 50 comma-separated literal ids (a GHSA id, or 8 to 200 of
+`A-Z a-z 0-9 . _ @ + = -` with at least one digit) and returns `scanned`,
+`complete` and the `matches` (`number`, `title`, `state`, `url` and the ids each
+body `matched`), never the bodies. It is a literal substring test, so a
+backtick-wrapped id matches where GitHub search misses it. A hit outside the
+thread field is a lead for Step 2a, not proof that the thread is tracked, and
+`complete: false` (1000 issues read) supports no negative claim.
+
 Any ID in `tracked` has already been imported — skip it and link the existing
 issue. If an explicitly requested thread is already tracked, tell the user.
 Only IDs in `untracked` may proceed to the on-thread check below.
