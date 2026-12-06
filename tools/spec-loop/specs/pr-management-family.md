@@ -126,6 +126,11 @@ same directory; the behaviour is unchanged.
   repository in every generated command and link to the PR.
   Before writing, each renderer matches the number and canonical URL of
   any saved PR it uses to that target (#2493).
+  Generated output links PRs and issues on the configured `upstream_repo`,
+  never on the repository a fork checkout's `gh` reports:
+  `config.upstream_pr_url` builds the PR URL and `config.upstream_github_url`
+  rewrites a `github.com` pull or issue URL to the upstream repository, used by
+  triage, stack-review, stale-sweep, quick-merge and code-review (#2636).
   The tool README asks for one vetted-ops `workspace` per target repository,
   because the saved patch, permission and liveness files do not name their
   source repository, and the rendering flow supports only `github.com` PR URLs.
@@ -431,6 +436,14 @@ same directory; the behaviour is unchanged.
   --author`, CODEOWNERS team ownership checks team membership rather than
   organisation membership, and `maintain` permission gets the maintainer
   footer (#1585).
+  "Touching mine" reads the files of the viewer's 30 most recent commits in
+  the window at most (`MAX_TOUCHING_MINE_COMMITS`) and announces how many
+  older ones it left out, since one read per commit could exceed the
+  session's call budget (#2668).
+  A CODEOWNERS read that 404s saves no file, so once `cr-codeowners-github`,
+  `-root` and `-docs` have all 404'd, `code-review queue --no-codeowners`
+  and `code-review reviewers --no-codeowners` stop asking for them, and the
+  missing-CODEOWNERS announcement waits only on those three reads (#2667).
   CODEOWNERS patterns match as GitHub documents them, in one module, `code_review/codeowners.py`:
   a pattern whose last segment is a wildcard (`docs/*`) owns only files directly in that directory,
   an unanchored directory (`apps/`) matches below the root, and `**/logs` matches at the root (#2206).

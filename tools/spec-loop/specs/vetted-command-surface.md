@@ -408,6 +408,29 @@ per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
    from an adopter repo), so the search never needs a raw `gh search`.
    `test_caller_grants.py` checks every `--caller` call in the repository's
    Markdown against that example.
+   Three GitHub-only tracker scans replace the raw `gh` filters a bulk
+   sync-import-triage run still prompted for: `issue-body-contains <ids>` (the
+   trackers, open and closed, whose body holds any of several literal ids,
+   without the bodies), `issue-comments-contain <number> <ids>` (the comments of
+   one tracker issue holding any of them: the rejections-ledger check) and
+   `issue-triage-replies <label>` (each open labelled tracker's latest
+   triage-proposal comment and every comment after it, one GraphQL read of the
+   tracker). `ids` is one comma-separated parameter of up to 50 identifiers
+   under a strict pattern (a GHSA id, or 8-200 of `[A-Za-z0-9._@+=-]` with a
+   digit), matched as literal substrings by `gh`'s `--jq`, so `issue-search`'s
+   refusal of `OR` stands. `repo-file-text` is `repo-file` decoded.
+   Both refuse a directory (list it with `repo-tree`) or a file the contents
+   API does not return base64-encoded, by name rather than with jq's error
+   (#2722).
+   A repository `path` (`repo-file`, `repo-file-text`, `commits-by-path`,
+   `cr-path-commits`) is checked segment by segment: a segment may start with
+   a dot (`.github/CODEOWNERS`, `.asf.yaml`), while an empty segment and one
+   made only of dots (`.`, `..`) are refused (#2721).
+   `security-issue-import` gains those two id scans, `issue-list-label` (the
+   ledger lookup) and the upstream reads `repo-code-search`, `cr-path-commits`,
+   `repo-file` and `repo-file-text`; `security-issue-triage` gains
+   `issue-triage-replies` and `cr-path-commits`, the existing path-history read
+   rather than a duplicate.
 
    *Repo health, release management, contributor growth and mentoring have
    landed*, completing the pass over the families that touch the forge. They
@@ -476,9 +499,14 @@ The digest binds the destination and what runs: the approved policy's hash, trac
 the manifest, every body and title it names, and every entry's built command, so a manifest checked under one policy is refused under another.
 `vetted-op-tracker-batch --caller <skill> --expect <digest> <manifest>` checks the manifest again,
 refuses a digest that does not match, and runs the entries in order, stopping at the first failure.
-Its report lists the entries that `succeeded`, the failing one as `unknown` (a write can land and still exit non-zero) and the rest as `not_run`;
-the caller reads the tracker before proposing the unknown entry again.
-Body and title files are consumed only after every entry succeeded; the manifest is removed after any run, so it is never rerun blindly.
+A `gh` call that fails before its request was sent (gh's error names the connect phase, a name lookup, or a TLS handshake timeout) is retried up to four times with backoff;
+any other failure, where the request may have landed, is never retried.
+Its report lists the entries that `succeeded`, the failing one as `unknown` (a write can land and still exit non-zero), with `failed_before_request: true` when its first call never reached GitHub, and the rest as `not_run`;
+the caller reads the tracker before proposing an unknown entry again.
+Body and title files are consumed only after every entry succeeded.
+After a stop the manifest is renamed `<name>.stopped-at-<N>.json` (same bytes, same digest) and the report's `resume` names it;
+`--start-at <M>` resumes it from entry `M`, refused unless `M >= N`, and a run of it without `--start-at` is refused, so it is never rerun blindly.
+`--expect` still has to match the whole manifest's digest. After a full run the manifest is removed.
 `vetted-op-tracker-batch-unprompted` takes the same arguments and refuses, before it reads the manifest, any policy not set to `none`.
 Every check runs before the first write, and one failure refuses the whole batch:
 batching on, the schema, every operation in the closed `BATCHABLE` list of private-tracker writes
@@ -522,8 +550,10 @@ when the user signs, the commits it vouches for must carry their signature:
 on their own branch every commit not on upstream, on a pull request's branch
 only those on top of the head the forge reports; a conflict aborts and names
 the paths, and a merge onto a moved branch is taken back off),
-`git-switch` (a clean working tree to an existing local branch, only when
+(`git-worktree-add`, `git-cherry-pick`, `git-rebase` and `git-merge-upstream` apply the same harness-file check, through the same code: a new worktree's start as for `git-worktree-sync`, no picked or replayed commit changing a harness file, no harness file changed by both the branch and upstream in a merge, and the written entries verified after the command), `git-switch` (a clean working tree to an existing local branch, only when
 the branch's own commits leave its files that steer the agent harness,
+editor task, run and MCP configurations included (`.vscode/tasks.json`,
+`.vscode/mcp.json`, `.idea/runConfigurations`, `.cursor`, #2687),
 plus the policy's `harness_paths`, as upstream's `pr_base` had them where
 the branch left it: that commit asked of the policy's URL during the
 call, both trees walked through objects re-hashed against their names,
@@ -532,11 +562,13 @@ and every harness file written hashed again after the checkout),
 `pr_base` as the policy's URL reports it during the call, then `git-switch`
 to it; a branch it could not switch to is deleted again),
 `git-worktree-sync` (`reset --keep` of a
-clean linked worktree), `git-rebase` (a clean, non-protected topic branch with no
+clean linked worktree, to a commit whose harness files are those checked out there or upstream's where it left `pr_base`, as for `git-switch`), `git-rebase` (a clean, non-protected topic branch with no
 merge commits onto a full SHA of the upstream `pr_base`, which the operation
 fetches itself from the policy URL and checks against that fetch's own result;
 refused unless the branch is at the caller's expected SHA, and put back if it
-moves while the rebase starts; re-signs per the global config, and when that
+moves while the rebase starts; re-signs as `commit.gpgSign` reads in that
+repository (its own value or a matching `includeIf` section, pinned on the
+replaying command; a value git cannot read as a boolean refuses), and when that
 signs commits, refuses any replayed commit without the user's good signature,
 so a commit the agent made unsigned in the sandbox is never signed; with `rerere`,
 autostash, `updateRefs`, editors and hooks pinned off; a conflict aborts and
@@ -549,7 +581,7 @@ pick onto a moved branch is taken back off), `git-worktree-add` and
 (never `--force`), and the publishing steps (#2224): `git-stage` (exactly the
 relative paths listed in a workspace file, as literal pathspecs inside the
 worktree), `git-commit` (what is staged, on a non-protected branch, message from
-a workspace file, signed per the user's global config), `git-fetch` (one upstream
+a workspace file, signed as `commit.gpgSign` reads in that repository), `git-fetch` (one upstream
 branch from the policy's URL into `refs/remotes/<upstream_remote>/<branch>`) and
 `git-pr-create` (a pull request from `<fork>:<branch>` against `pr_base`, the
 title on the command line so the confirmation shows it, the body from a
@@ -592,11 +624,24 @@ admits `gh-stack.remote`, which `gh stack link` writes and git never reads,
 #2263); the signing and verification settings (`gpg.format`, the gpg programs,
 the allowed-signers and revocation files, the default-key command, the minimum
 trust level, `user.signingKey`) pinned to the user's own values on every call
-(#2282); pinned
+(#2282), read for the validated repository from system and global scope only,
+so a signer set in a matching `includeIf` section is kept (#2716);
+refusal of a repository with `.git/info/grafts`, `.git/objects/info/alternates`
+or a symbolic link anywhere under the `objects`, `refs`, `logs` or `reftable`
+directory of its git directory, the main one and a linked worktree's own,
+checked with the configuration check (#2687);
+refusal of a repository with `.git/info/attributes`, which git reads even with
+the working tree's attributes off, and, when the user's configuration defines
+any filter driver, of a `.lfsconfig` in any letter case in the working tree,
+the index, `HEAD` or a commit the operation checks out, since Git LFS takes its
+server from it (`git-worktree-add` refuses a start commit holding one whatever
+the configuration) (#2716); pinned
 config (no fsmonitor/gc, `https`/`ssh` only, attributes read from the empty
 tree, hooks never run, `--no-verify`); validated directories held by
 descriptor and git given the validated git directory; and every `GIT_*`
-variable dropped with `HOME` taken from the password database.
+variable dropped with `HOME` taken from the password database
+(`Path.home()` on Windows, where the workspace's POSIX owner and mode checks
+are skipped; #2678, #2684).
 Git 2.42 or newer is required.
 The `pre-push` checks run in the sandbox first. The pre-commit checks are
 enforced: `vetted-op-checks`, the one vetted-ops command that runs inside the
@@ -701,6 +746,21 @@ leaving the working tree on the new commit and HEAD and the index on the old.
 File restores, `--abort` / `--continue` of a rebase or merge under way and other `git` commands are not asked about;
 the deny-only adapters let it through, and `MAGPIE_ALLOW_SANDBOXED_GIT=1` skips it.
 
+## Every harness
+
+`docs/adapters/harnesses/vetted-operations.md` makes vetted-ops the default
+route for forge, tracker, workflow and publication actions in every harness,
+interactive, headless, CI or server-side (#2650): reads go through
+`vetted-op-read`, confirmed tracker or workflow writes through `vetted-op`,
+publication and branch repair through `vetted-op-git`, and batch tracker
+writes through `vetted-op-tracker-batch` (or its unprompted variant only
+where the skill permits it). A raw `gh`, `curl` or `git push` never replaces a
+catalogue operation. A refusal (no fixed-shape operation, or a missing caller
+grant) stops the harness, which reports the operation, parameters, caller and
+reason; the fix is the smallest reviewed catalogue or caller-policy entry.
+Native harness approval is an additional layer, not a replacement. The
+harness pages link to it, except Kiro and OpenCode.
+
 ## Codex native integration
 
 The Codex marketplace advertises the self-contained vetted-ops substrate plugin.
@@ -723,6 +783,18 @@ Source changes to runtime code, hooks, metadata or README trigger the packaging
 consistency hook in diff-scoped PR CI as well as whole-tree runs.
 Packaged README links to shipped files stay local; links to framework files
 outside the installed package point to their public source.
+
+## Deterministic collaborator-trust tagging on reads
+
+Read-only `gh` operations that return authored GitHub JSON (`issue-view`,
+`issue-comments`, `pr-view`, `pr-view-with-body`, `pr-comments`, `pr-reviews`)
+are annotated in `vetted-op-read` with a `magpie_trust` object
+(`{"collaborator": bool, "roster_complete": bool}`) on single-object payloads,
+list elements, and nested `comments` entries (#2661). The collaborator roster is
+fetched from the policy's tracker or upstream repository through the same lookup
+helper that tracker procedures use; missing repositories or collaborator-API
+failures fail closed (`collaborator: false`, `roster_complete: false`), and
+empty or non-JSON outputs pass through unchanged.
 
 ## Non-goals
 

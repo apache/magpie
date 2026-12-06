@@ -244,7 +244,11 @@ See `docs/adapters/harnesses/junie.md`.
   deleting the private key (#1367).
 - `tools/agent-guard/` — deterministic pre-execution guard dispatcher
   (`stdlib`-only). Wired as a `PreToolUse` hook (Claude Code) or a
-  `tool.execute.before` plugin (OpenCode), with an `--antigravity` adapter for
+  `tool.execute.before` plugin (OpenCode, `tools/agent-guard/opencode/plugin.js`,
+  symlinked from the framework checkout; it runs the engine through the
+  `runGuard` helper of `tools/agent-isolation/pi/guard.ts`, found from its
+  real path, and a copied plugin that cannot load the helper blocks every
+  `bash` call, #2660), with an `--antigravity` adapter for
   Antigravity CLI's `PreToolUse` event on `run_command` (registered user-scope
   in `~/.gemini/config/hooks.json`; it answers `{"decision": "deny", "reason": …}`
   on stdout), a `--grok`
@@ -252,7 +256,12 @@ See `docs/adapters/harnesses/junie.md`.
   for Copilot CLI's `preToolUse` event (wired in `.github/hooks/magpie.json`,
   #1560), which also allows one simple read-only command (`gh` reads,
   `git status/diff/log`, GET-only `gh api`, `vetted-op-read`) so reads never
-  prompt and leaves anything else to Copilot's own permission flow, and a
+  prompt and leaves anything else to Copilot's own permission flow;
+  a line with a glob character (`*`, `?`, `[`) is left to that flow, and
+  `vetted-op-read` matches only its two exact launch forms
+  (`uvx --from` / `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <name> <operation>`,
+  with an optional `--save <file>` or `--dry-run` before the operation and
+  no option after it) with the launch words unquoted (#2718); and a
   `--junie` adapter for JetBrains Junie's Early Access `PreToolUse` hook
   (`~/.junie/config.json`, #1666; guide in `docs/adapters/harnesses/junie.md`), which blocks with exit `2` and a
   `decision` JSON, the one signal Junie honours, because Junie ignores the
@@ -268,8 +277,14 @@ See `docs/adapters/harnesses/junie.md`.
   Every guard first unwraps the prefix wrappers that run their argument,
   `env` (its GNU / BSD options, clustered short flags and `NAME=value`
   assignments, which still count as inline overrides), `command -p`,
-  `exec`, `nohup` and `time`, until none is left, so `env git commit …` reaches the same guards as
-  `git commit …`; `command -v` is a lookup and is left alone. A segment
+  `exec`, `nohup`, `time`, `nice`, `timeout`, `xargs`, `stdbuf`, `setsid`
+  and `builtin` (each with its documented options, #2719), until none is left, so `env git commit …` reaches the same guards as
+  `git commit …`; `command -v` is a lookup and is left alone.
+  `git -c alias.<name>=<value> <name>` is checked as the command the alias
+  expands to unless `<name>` is a built-in git command, and an alias from
+  `--config-env` is refused; `gh` and `git` value-taking flags are stepped
+  over as the tools do, and a repeated `--body` / `--title` is read at its
+  last occurrence, as `gh` does (#2719). A segment
   nested past a generous depth limit, carrying an undocumented `env`
   option or another `command` flag, is marked unparsed and refused, and
   `env -S` is refused outright, because GNU env splits its string with
@@ -290,7 +305,12 @@ See `docs/adapters/harnesses/junie.md`.
   brace character or a backslash-newline, and so is a command that
   parses but whose name is not literal (letters, digits, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
-  command name are skipped like leading assignments; a heredoc body is not read as
+  command name are skipped like leading assignments; a `case` statement's
+  subject and patterns are read as words, not command names, while its
+  clauses' commands and the substitutions in its subject and patterns are
+  still checked (#2720); any other line that cannot be split is one opaque
+  segment no guard matches, never read as a sandbox-excluded command line
+  (#2719); a heredoc body is not read as
   shell syntax unless it names `git` / `gh` and is fed to anything but
   a bare `cat` / `tee` starting its own command, in a command that
   without its heredoc bodies has no `$`, backtick, parenthesis, brace,
@@ -311,13 +331,18 @@ See `docs/adapters/harnesses/junie.md`.
   plugins cached beside `magpie-agent-guard`, each at the engine's own
   version, else its most recently installed one (#1762).
   Every hook (the Claude Code / Grok plugin, Antigravity, the Grok
-  template, Copilot and Codex) starts the engine through the launcher, as
+  template, Copilot, Codex, and the OpenCode plugin through `pi/guard.ts`) starts the engine through the launcher, as
   `PYTHONPATH=<src> magpie-python -m agent_guard` (#2488); with no
   `magpie-python` on `PATH` the hook blocks with exit 2 and prints the two
   commands that install it, and the agent-guard and vetted-ops plugins
   ship a launcher copy for that message to name.
   `sandbox-lint` accepts that launcher form for Antigravity and Codex
   beside the older engine-path form installed hooks keep.
+  On Windows, `--exec` resolves the program itself: a program name whose
+  last part ends in a dot or space or holds a `:` is refused, a bare name
+  without an extension gets `.exe` and is looked up in the absolute `PATH`
+  entries only, never the working directory, and a `.bat` / `.cmd` target
+  is refused when an argument holds a character `cmd.exe` acts on (#2659).
   Run directly as a bare `python3` older than 3.11, the engine still
   re-runs itself under the newest `python3.N` (3.11+) on `PATH`, and exits
   1 with an actionable message when none exists.
@@ -508,6 +533,11 @@ See `docs/adapters/harnesses/junie.md`.
   repository's own hooks directory whatever the global `core.hooksPath`:
   `simple-git-hooks`, `cargo-husky`, `git-build-hook` and
   `git-code-format-maven-plugin` (#1838).
+  Husky uses the no-shim `session-start` strategy: the hook relocates only
+  `core.hooksPath=.husky/_` to `magpie.localHooksPath`, and the dispatcher
+  chains to the current worktree's `.husky/_/<hook>` wrapper (#1823).
+  Its descriptor-relative wrapper scan does not follow symlinks and refuses
+  relocation on any open, scan or close error without disclosing directory entries.
   overcommit's install action is a flag, so the shim finds it and its
   registry aliases (`-i`) anywhere in argv, not only first, including
   inside a bundle of short switches (`-fi`) and as any prefix of the
@@ -534,7 +564,9 @@ See `docs/adapters/harnesses/junie.md`.
   `-I -S` (#1769, #1791, #1794).
   It also removes the stale `~/.local/share/uv` write grant (#1788) and a
   repository-level `core.hooksPath` that would skip the whole-user
-  dispatcher (#1792).
+  dispatcher (#1792), except that husky's exact `.husky/_` value is safely
+  relocated for dispatcher chaining after its prerequisites are checked
+  (#1823).
   The full contract, including the isolation warning, is specified in
   [`adoption-and-setup.md`](adoption-and-setup.md).
 - `tools/egress-gateway/` — local HTTP(S) forward proxy for egress
@@ -598,12 +630,17 @@ See `docs/adapters/harnesses/junie.md`.
   The hooks file registers one `PreToolUse` hook on `run_command` that runs `agent_guard --antigravity`.
   `sandbox-lint --antigravity tools/agent-isolation/antigravity` checks the static templates;
   static checks do not establish what a live `agy` session enforces.
-- `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (guard via `agent_guard --pi`,
-  permission rules, sandboxed bash tool) and `policy.ts` (the decisions, derived from the Claude baseline,
+- `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (permission rules, sandboxed bash tool),
+  `guard.ts` (the agent-guard call) and `policy.ts` (the decisions, derived from the Claude baseline,
   tested with `node --test`). Loaded per user through the root `package.json`; never installed per project.
 - `tools/agent-isolation/goose/` — Magpie's Goose support: `hook.ts` (the plugin's `PreToolUse` hook),
   `settings.ts` (the sandbox-runtime settings) and `launch.ts` (runs Goose in the sandbox in approve mode,
-  called by `agent-iso goose`), sharing `pi/policy.ts`; tested with `node --test`.
+  called by `agent-iso goose`), sharing `pi/policy.ts` and `pi/guard.ts`; tested with `node --test`.
+- `pi/guard.ts` runs `magpie-python -m agent_guard --pi|--goose|--opencode` with `PYTHONPATH` at the engine source
+  and the shell adapters' 30-second timeout, never the system `python3`, on which the 3.14 engine fails
+  to parse and the guard used to allow every command. It fails closed: a missing launcher (blocked with
+  the install hint), any other spawn failure, a timeout, a signal kill, exit 2 and exit 126 or 127 all
+  block (#2550).
 - Skills: `setup-isolated-setup-install`, `-update`, `-verify`,
   `-doctor`. The update skill establishes the agent-guard wiring before
   diffing anything: with the `magpie-agent-guard` plugin enabled, the
@@ -633,6 +670,11 @@ The reference model is four layers, layered:
    `AGENT_ISO_ALLOW` explicitly names additional variables required by runtime authentication or tooling.
    It replaces `CLAUDE_ISO_ALLOW` when set, including an empty value; the legacy name remains supported otherwise.
    Unlisted variables stay stripped and values are never printed by the wrapper.
+   The wrapper only rebuilds the environment: non-Claude CLIs (OpenCode, Kiro
+   and the like) get no `--settings` grant and no OS-level filesystem isolation
+   from Magpie unless the adopter runs a sandbox around the whole agent.
+   Junie (its forced CLI sandbox) and Goose (the sandbox runtime) are the
+   exceptions (#2616).
    Every harness page has the operator source the user-scope copy,
    `~/.config/apache-magpie/agent-iso.sh`, copied once from a checkout
    checked against upstream, never a framework checkout, snapshot or
@@ -945,7 +987,7 @@ uv run --project tools/setup-preflight --group dev pytest \
   since the last pilot cycle; end-to-end integration with a real adopter
   session has not yet been exercised.
   Unverified: no evidence either way was found in the tree on the
-  2026-11-29 sync.
+  2026-11-29 and 2026-12-06 syncs.
   <!-- gap-closes-when: none (narrative) -->
 
 ## Antigravity setup lifecycle
@@ -984,3 +1026,19 @@ it never installs the plugin into a project's `.agents/plugins/` and writes noth
 Verification checks the plugin, its hook and sandbox runtime, and exercises the guard, rules and sandbox live;
 update reports the plugin ref and leaves `goose plugin update magpie` and the `npm ci` to the user;
 uninstall removes `~/.agents/plugins/magpie/`, which removes the secure setup with the skills.
+
+## Grok setup lifecycle
+
+The four `setup-isolated-setup-*` skills route Grok requests to `docs/adapters/harnesses/grok.md`
+and stop before the Claude-specific procedure.
+The install route proposes either the `magpie-agent-guard` marketplace plugin or, for a source or snapshot install,
+the single project hook from `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, never both,
+plus the per-user Python 3.14 and `magpie-python` launcher the guard runs through;
+it never grants or resets Grok trust and writes no Claude configuration.
+Verification checks with `grok inspect --json` that exactly one Magpie action-guard hook is active,
+then probes one permitted command and one guard denial live, and reports static and live checks separately;
+the guard inspects shell commands only and does not sandbox native file tools, MCP tools or the rest of the process.
+Update reports drift and the refresh without applying them;
+doctor tells guard denials apart from a hook that failed closed, Grok permission rules, an untrusted project hook,
+and provider or login problems.
+The hook itself is specified under **Grok action guard** in `adoption-and-setup.md`.

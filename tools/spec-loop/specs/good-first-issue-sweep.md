@@ -50,7 +50,8 @@ already sitting in the backlog.
 - Skill: `plugins/magpie-mentoring/skills/good-first-issue-sweep/SKILL.md`
   (reachable as `skills/good-first-issue-sweep`), in the
   `magpie-mentoring` plugin alongside `good-first-issue-author`,
-  `welcome` (`mentoring-welcome`), and `newcomer-issue-explainer`.
+  `welcome` (`mentoring-welcome`), `newcomer-issue-explainer`, and
+  `newcomer-pr-discovery`.
 - Adopter config scaffold (shared with `good-first-issue-author`):
   `plugins/magpie-setup/templates/good-first-issue-config.md`
   (`projects/_template` is a symlink to that directory).
@@ -136,7 +137,11 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/good-first
 - **`experimental` — no adopter pilot has run.** Classification thresholds
   (especially G4 effort-estimate) may need tuning once real backlog data
   flows through the skill. Shape may change as pilots surface edge cases.
+  <!-- gap-closes-when: none (narrative) -->
 - **NEAR-MISS follow-through.** The skill identifies what edits would
   make a NEAR-MISS issue READY, but applying those edits is a manual step
   for the maintainer. A future follow-on could offer to draft the missing
   sections (code pointer, acceptance criteria) in-session before re-scoring.
+  `SKILL.md` § Hard rules still says the skill proposes NEAR-MISS edits and
+  never applies them.
+  <!-- gap-closes-when: none (narrative) -->

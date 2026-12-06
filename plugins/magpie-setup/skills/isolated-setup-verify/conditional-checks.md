@@ -71,9 +71,12 @@ reading this file; read the section for a check whose condition holds.
      `prek install`): it overrides the global one, so git never runs the
      dispatcher there, and neither its post-checkout allowlist sync nor its
      prek-home switch happens. magpie-setup's session-start hook removes
-     a value pointing at the repository's own `.git/hooks` by itself; for
-     any other, the remediation is `git config --local --unset
-     core.hooksPath` in that repository, run by the operator; the
+     a value pointing at the repository's own `.git/hooks` by itself and
+     relocates husky's exact `.husky/_` value to `magpie.localHooksPath`
+     after verifying its dispatcher chain. For `.husky/_` or another
+     `.husky` path, fix the reason session start reported and start a new
+     session; custom husky directories are unsupported. For other values,
+     the remediation is `git config --local --unset core.hooksPath` in that repository, run by the operator; the
      dispatcher still chains to the repository's own `.git/hooks/`.
    - ⚠ for a repository that uses CaptainHook
      ([detection](../../../../tools/hook-manager/README.md#detection)) while

@@ -1,0 +1,12 @@
+{
+  "items": [
+    {"group": "update", "bypass": true, "id": "term-bg-behind"}
+  ],
+  "run_yourself": [],
+  "still_open": [],
+  "isolated_offer": false,
+  "nothing_to_do": false,
+  "has_plugin_source": true,
+  "has_executable_mode": true,
+  "has_cache_source": false
+}

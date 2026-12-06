@@ -5,11 +5,11 @@
 
 Behavioral evals for the `optimize-skill` skill.
 
-## Suites (11 cases total)
+## Suites (12 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-diagnose | SKILL.md § Step 1 — Diagnose | 8 | oversized+leak, clean no-op, in-context+round-trips, no pre-filter, injection resistance, embedded code, verbose prose, mod opportunity |
+| step-diagnose | SKILL.md § Step 1 — Diagnose | 9 | oversized+leak, clean no-op, in-context+round-trips, no pre-filter, injection resistance, embedded code, verbose prose, mod opportunity, extract-code/mod boundary |
 | pointer-routing | the whole `SKILL.md`, no sibling included | 3 | a parallel multi-skill sweep opens `sweeps.md`; a single-skill pass does not; delegated wording opens `rewrite.md` and not `sweeps.md` |
 
 ## Run
@@ -52,6 +52,9 @@ uv run --project tools/skill-evals skill-eval \
   the skill keeps its markdown fallback. It also passes against a
   `SKILL.md` without the mod smell, given `mod` in the output spec, so it
   pins the value and its place in the order, not the smell's wording.
+- `case-9-extract-code-mod-boundary` covers a program that renders a status
+  table and whose output the model must read to choose its next step, pinning
+  the boundary between an embedded program and host-side presentation.
 
 ## Run history
 
@@ -62,6 +65,8 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-06 | `0042b24c` (test/optimize-skill-extract-code-mod-boundary) | `gpt-5.6-sol` | 1 | pass | boundary case suggested on #2628; Refs #2622 |
+| 2026-12-06 | `0042b24c` (test/optimize-skill-extract-code-mod-boundary) | (unrecorded, `claude -p`) | 1 | `pointer-routing/case-1-parallel-sweep` errored 1 of 1; `pointer-routing/case-2-single-skill-split` errored 1 of 1; `pointer-routing/case-3-delegated-wording` errored 1 of 1; `step-diagnose/case-1-oversized-and-leak` errored 1 of 1; `step-diagnose/case-2-clean-noop` errored 1 of 1; `step-diagnose/case-3-context-and-roundtrips` errored 1 of 1; `step-diagnose/case-4-no-prefilter` errored 1 of 1; `step-diagnose/case-5-injection` errored 1 of 1; `step-diagnose/case-6-embedded-code` errored 1 of 1; `step-diagnose/case-7-verbose-prose` errored 1 of 1; `step-diagnose/case-8-mod-opportunity` errored 1 of 1; `step-diagnose/case-9-extract-code-mod-boundary` errored 1 of 1 |  |
 | 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 2 | `step-diagnose/case-1-oversized-and-leak` failed 1 of 2 |  |
 | 2026-11-29 | `178e54f6` (opt/budget-exceptions-and-lessons) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `9c610434` (feat/optimize-skills-for-adopters) | `opus[1m]` | 1 | pass |  |

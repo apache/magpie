@@ -107,6 +107,7 @@ SAMPLE = {
     "title": "Path traversal in upload",
     "labels": '["needs triage"]',
     "query": "upload traversal",
+    "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
     "attachment": "CVE-2026-1.json",
     "action": "Sync",
     "field": "Affected versions",
@@ -179,6 +180,8 @@ def test_every_operation_that_addresses_the_tracker_is_mapped(tmp_path: Path) ->
         (JIRA.replace("https://", "http://"), {}, "https://"),
         (JIRA.replace('"FOOSEC"', '"foo sec"'), {}, "project key"),
         (JIRA.replace('"Security Team"', '"-x"'), {}, "one line"),
+        (LOCAL + 'svn_repos_root = "not a url"\n', {"root": "/r"}, "repository root URL"),
+        (LOCAL + 'svn_repos_root = "--svn-repos-root=x"\n', {"root": "/r"}, "one line"),
     ],
 )
 def test_bad_tracker_policy_is_refused(
@@ -187,6 +190,69 @@ def test_bad_tracker_policy_is_refused(
     path = _write_policy(tmp_path, tracker, **fmt)
     with pytest.raises(config.ConfigError, match=message):
         config.load(path)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "ftp://svn.example.org/repos/private",
+        "https:///repos/private",
+        "https://user@svn.example.org/repos/private",
+        "https://user:pw@svn.example.org/repos/private",
+        "svn+ssh://user:pw@svn.example.org/repos/private",
+        "svn+ssh://@svn.example.org/repos/private",
+        "svn://user@svn.example.org/repos/private",
+        "https://svn.example.org/repos/private?p=1",
+        "https://svn.example.org/repos/private#top",
+        "https://svn.example.org:notaport/repos",
+        "file://",
+        "file:///",
+        "file://otherhost/repos/private",
+        "https:svn.example.org/repos/private",
+    ],
+)
+def test_svn_repos_root_must_be_a_plain_repository_url(tmp_path: Path, value: str) -> None:
+    path = _write_policy(tmp_path, LOCAL + f'svn_repos_root = "{value}"\n', root="/r")
+    with pytest.raises(config.ConfigError, match="repository root URL"):
+        config.load(path)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://svn.example.org/repos/private",
+        "http://svn.example.org:8080/repos",
+        "svn://svn.example.org/repos",
+        "svn+ssh://svn.example.org/repos",
+        "svn+ssh://user@svn.example.org/repos",
+        "file:///var/svn/repos",
+        "file://localhost/var/svn/repos",
+    ],
+)
+def test_svn_repos_root_accepts_repository_urls(tmp_path: Path, value: str) -> None:
+    path = _write_policy(tmp_path, LOCAL + f'svn_repos_root = "{value}"\n', root="/r")
+    backend = config.load(path).tracker_backend
+    assert backend is not None and backend.svn_repos_root == value
+
+
+def test_svn_repos_root_is_passed_to_the_local_backend(tmp_path: Path) -> None:
+    path = _write_policy(
+        tmp_path, LOCAL + 'svn_repos_root = "https://svn.example.org/repos/private/"\n', root="/r"
+    )
+    backend = config.load(path).tracker_backend
+    assert backend is not None
+    assert backend.svn_repos_root == "https://svn.example.org/repos/private"
+    assert backend.prefix()[-3:] == [
+        "--root",
+        "/r",
+        "--svn-repos-root=https://svn.example.org/repos/private",
+    ]
+
+
+def test_local_backend_without_svn_repos_root_passes_none(local_policy: Path) -> None:
+    backend = config.load(local_policy).tracker_backend
+    assert backend is not None and backend.svn_repos_root == ""
+    assert not any(a.startswith("--svn-repos-root") for a in backend.prefix())
 
 
 def test_github_platform_keeps_the_gh_builders(tmp_path: Path) -> None:

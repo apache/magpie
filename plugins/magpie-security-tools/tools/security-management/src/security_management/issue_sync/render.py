@@ -25,13 +25,19 @@ guardrail, in passage order, content guardrails before formatting ones:
 - *Never propagate a reporter-supplied CVSS score* — a CVSS score, vector
   or a score with a qualitative label outside `observed`;
 - *Never name or describe other ASF projects' vulnerabilities* — another
-  ASF project's name, or a cross-project phrase;
+  ASF project's name, or a cross-project phrase; `own_names` drops a name
+  from the list everywhere, `own_packages` (the project's own package or
+  provider identifiers) only where the name is part of one of them;
 - *Linking CVEs* — a bare CVE ID on a markdown surface; in a reporter
   email the bare ID is right and the CVE-tool URL is the violation;
 - *Linking tracker issues* — a bare `#NNN`;
 - *Private list in Bcc only* — an `email` surface whose `to` or `cc`
   names the project's `private_list` (top-level key): reporters are
-  never given that address, so it may only ride in Bcc.
+  never given that address, so it may only ride in Bcc;
+- *No template marker in a reporter email* — an `email` surface still
+  carrying a template slot: the `[Inline addition for this report]` label,
+  a `HERE ... FOLLOWS` slot, a leading `TODO`, an `[ALL CAPS SLOT]` or a
+  `<Placeholder>` (`shared.drafting.template_markers`).
 
 The model still reads the surfaces for what a pattern cannot see; this is
 the floor, not the whole check.
@@ -54,6 +60,7 @@ OTHER_ASF = "Never name or describe other ASF projects' vulnerabilities"
 LINK_CVE = "Linking CVEs"
 LINK_TRACKER = "Linking tracker issues"
 PRIVATE_BCC = "Private list in Bcc only"
+TEMPLATE = "No template marker in a reporter email"
 MARKDOWN = ("body_patch", "status_comment", "rollup", "issue_body")
 _CVSS = re.compile(
     r"\bCVSS\b|\bAV:[NALP](?:/[A-Za-z]{1,3}:[A-Za-z])+|\b\d{1,2}\.\d[ \t]?\(?(?:low|medium|high|critical)\b",
@@ -89,11 +96,43 @@ def _bare_cves(sentence: str) -> list[str]:
     return [c for c in _CVE.findall(sentence) if c not in linked and c not in in_urls]
 
 
+def _own_package_patterns(packages: object, names: list[str]) -> list[re.Pattern[str]]:
+    """What reads as the project's own package, not another ASF project: masked before the name check.
+
+    Each identifier in `packages` (the project's own package or provider
+    names, such as `<project>-providers-<name>`) is masked where it appears
+    whole. A listed ASF name that is one of an identifier's parts is also
+    masked where the next word is another part of it, singular or plural:
+    `<Name> provider` for `...-providers-<name>`. The name anywhere else
+    still fires.
+    """
+    patterns: list[re.Pattern[str]] = []
+    for package in packages if isinstance(packages, list) else []:
+        ident = str(package).strip()
+        if not ident:
+            continue
+        patterns.append(re.compile(r"(?<![\w.-])" + re.escape(ident) + r"(?![\w-])", re.IGNORECASE))
+        parts = {p for p in re.split(r"[-._/]+", ident.lower()) if len(p) > 2}
+        for name in names:
+            if name.lower() not in parts:
+                continue
+            words = sorted({p[:-1] if p.endswith("s") else p for p in parts - {name.lower(), "apache"}})
+            if words:
+                patterns.append(
+                    re.compile(
+                        r"\b(?:Apache\s+)?" + re.escape(name)
+                        + r"\s+(?i:(?:" + "|".join(map(re.escape, words)) + r")s?)\b"
+                    )
+                )  # fmt: skip
+    return patterns
+
+
 def check(data: Mapping[str, Any]) -> dict[str, Any]:
     own = {str(n).lower() for n in data.get("own_names") or []}
     is_asf = str(data.get("organization") or "ASF").strip().upper() == "ASF"  # unset fails closed
     names = [n for n in drafting.ASF_PROJECTS if n.lower() not in own] if is_asf else []
     other = re.compile(r"\b(?:Apache\s+)?(?:" + "|".join(names) + r")\b") if names else None
+    own_packages = _own_package_patterns(data.get("own_packages"), names)
     cve_tool = _cve_tool_pattern(data.get("cve_tool_url"))
     violations: list[dict[str, str]] = []
     for surface in data.get("surfaces") or []:
@@ -107,11 +146,18 @@ def check(data: Mapping[str, Any]) -> dict[str, Any]:
             violations.extend(
                 {"surface": kind, "guardrail": PRIVATE_BCC, "evidence": f"To/Cc: {a}"} for a in named
             )
+            violations.extend(
+                {"surface": kind, "guardrail": TEMPLATE, "evidence": f"line {h['line']}: {h['text']}"}
+                for h in drafting.template_markers(str(surface.get("text") or ""))
+            )
         for sentence in _sentences(str(surface.get("text") or "")):
             found: list[str] = []
             if _CVSS.search(sentence):
                 found.append(CVSS)
-            if (other is not None and other.search(sentence)) or _CROSS.search(sentence):
+            unowned = sentence
+            for pattern in own_packages:
+                unowned = pattern.sub(" ", unowned)
+            if (other is not None and other.search(unowned)) or _CROSS.search(sentence):
                 found.append(OTHER_ASF)
             if kind == "email":
                 if cve_tool is not None and cve_tool.search(sentence):

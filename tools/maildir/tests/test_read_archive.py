@@ -432,18 +432,20 @@ def test_an_html_only_message_still_yields_its_body(tmp_path):
     archive = _write_raw_eml(
         tmp_path / "emls",
         [
-            "Message-ID: <html@example.org>\r\n"
-            "Subject: HTML only\r\n"
-            "From: reporter@example.org\r\n"
-            "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
-            "MIME-Version: 1.0\r\n"
-            'Content-Type: multipart/alternative; boundary="B"\r\n'
-            "\r\n"
-            "--B\r\n"
-            'Content-Type: text/html; charset="utf-8"\r\n'
-            "\r\n"
-            "<html><body><p>Heap overflow in <b>parser</b></p></body></html>\r\n"
-            "--B--\r\n",
+            (
+                "Message-ID: <html@example.org>\r\n"
+                "Subject: HTML only\r\n"
+                "From: reporter@example.org\r\n"
+                "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
+                "MIME-Version: 1.0\r\n"
+                'Content-Type: multipart/alternative; boundary="B"\r\n'
+                "\r\n"
+                "--B\r\n"
+                'Content-Type: text/html; charset="utf-8"\r\n'
+                "\r\n"
+                "<html><body><p>Heap overflow in <b>parser</b></p></body></html>\r\n"
+                "--B--\r\n"
+            ),
         ],
     )
 
@@ -464,13 +466,15 @@ def test_script_and_style_content_never_reaches_the_body(tmp_path):
     archive = _write_raw_eml(
         tmp_path / "emls",
         [
-            "Message-ID: <script@example.org>\r\n"
-            "Subject: HTML only\r\n"
-            "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
-            "Content-Type: text/html\r\n"
-            "\r\n"
-            "<html><head><script>var leak = 1;</script\t\n bar></head>"
-            "<body><style>p { color: red }</style><p>Heap overflow</p></body></html>\r\n",
+            (
+                "Message-ID: <script@example.org>\r\n"
+                "Subject: HTML only\r\n"
+                "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
+                "Content-Type: text/html\r\n"
+                "\r\n"
+                "<html><head><script>var leak = 1;</script\t\n bar></head>"
+                "<body><style>p { color: red }</style><p>Heap overflow</p></body></html>\r\n"
+            ),
         ],
     )
 
@@ -485,12 +489,14 @@ def test_an_unclosed_script_runs_to_the_end_of_the_document(tmp_path):
     archive = _write_raw_eml(
         tmp_path / "emls",
         [
-            "Message-ID: <unclosed@example.org>\r\n"
-            "Subject: HTML only\r\n"
-            "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
-            "Content-Type: text/html\r\n"
-            "\r\n"
-            "<p>Heap overflow</p><script>var leak = 1;<p>still script</p>\r\n",
+            (
+                "Message-ID: <unclosed@example.org>\r\n"
+                "Subject: HTML only\r\n"
+                "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
+                "Content-Type: text/html\r\n"
+                "\r\n"
+                "<p>Heap overflow</p><script>var leak = 1;<p>still script</p>\r\n"
+            ),
         ],
     )
 
@@ -525,12 +531,14 @@ def test_a_single_part_html_message_is_stripped_to_text(tmp_path):
     archive = _write_raw_eml(
         tmp_path / "emls",
         [
-            "Message-ID: <html@example.org>\r\n"
-            "Subject: HTML only\r\n"
-            "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
-            "Content-Type: text/html\r\n"
-            "\r\n"
-            "<div>Use after free &amp; overflow</div>\r\n",
+            (
+                "Message-ID: <html@example.org>\r\n"
+                "Subject: HTML only\r\n"
+                "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
+                "Content-Type: text/html\r\n"
+                "\r\n"
+                "<div>Use after free &amp; overflow</div>\r\n"
+            ),
         ],
     )
 
@@ -543,12 +551,14 @@ def test_an_unknown_charset_does_not_lose_the_body(tmp_path):
     archive = _write_raw_eml(
         tmp_path / "emls",
         [
-            "Message-ID: <charset@example.org>\r\n"
-            "Subject: Odd charset\r\n"
-            "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
-            'Content-Type: text/plain; charset="x-not-a-charset"\r\n'
-            "\r\n"
-            "heap overflow\r\n",
+            (
+                "Message-ID: <charset@example.org>\r\n"
+                "Subject: Odd charset\r\n"
+                "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
+                'Content-Type: text/plain; charset="x-not-a-charset"\r\n'
+                "\r\n"
+                "heap overflow\r\n"
+            ),
         ],
     )
 
@@ -595,13 +605,15 @@ def test_a_standalone_eml_is_parsed_as_a_message_not_an_mbox_record(tmp_path):
     archive = _write_raw_eml(
         tmp_path / "emls",
         [
-            "Message-ID: <eml@example.org>\r\n"
-            "Subject: Standalone\r\n"
-            "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
-            'Content-Type: text/plain; charset="utf-8"\r\n'
-            "\r\n"
-            "From the reporter:\r\n"
-            "heap overflow\r\n",
+            (
+                "Message-ID: <eml@example.org>\r\n"
+                "Subject: Standalone\r\n"
+                "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
+                'Content-Type: text/plain; charset="utf-8"\r\n'
+                "\r\n"
+                "From the reporter:\r\n"
+                "heap overflow\r\n"
+            ),
         ],
     )
 
@@ -690,14 +702,16 @@ def test_a_folded_subject_is_flattened(tmp_path):
     archive = _write_raw_eml(
         tmp_path / "emls",
         [
-            "Message-ID: <fold@example.org>\r\n"
-            "Subject: [SECURITY] Heap overflow\r\n"
-            " in the parser\r\n"
-            "From: reporter@example.org\r\n"
-            "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
-            'Content-Type: text/plain; charset="utf-8"\r\n'
-            "\r\n"
-            "body\r\n",
+            (
+                "Message-ID: <fold@example.org>\r\n"
+                "Subject: [SECURITY] Heap overflow\r\n"
+                " in the parser\r\n"
+                "From: reporter@example.org\r\n"
+                "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
+                'Content-Type: text/plain; charset="utf-8"\r\n'
+                "\r\n"
+                "body\r\n"
+            ),
         ],
     )
 

@@ -93,8 +93,10 @@ def render(summary: dict[str, Any], categories: dict[str, dict[str, Any]]) -> st
         "",
         f"**Base:** {summary['base']}",
         f"**Commits on branch:** {summary['commits']}",
-        f"**Files changed:** {summary['files']} ({summary['added']} added, {summary['modified']} modified, "
-        f"{summary['deleted']} deleted)",
+        (
+            f"**Files changed:** {summary['files']} ({summary['added']} added, {summary['modified']} modified, "
+            f"{summary['deleted']} deleted)"
+        ),
         "",
         "---",
     ]

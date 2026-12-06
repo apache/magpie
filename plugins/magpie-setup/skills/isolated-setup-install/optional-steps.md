@@ -55,10 +55,11 @@ which cannot be undone without deleting the private key. Leave the
 attestation slot alone. A signing slot already at `On` or `Cached` is
 fine as it is.
 
-**K.2 — The touch overlay.** Copy
-`tools/agent-isolation/gpg-touch-overlay.sh`,
+**K.2 — The touch overlay.** Install
+`gpg-touch-overlay.sh`,
 `gpg-touch-overlay-window.py` and `gpg-touch-overlay-window-macos.py`
-into `~/.claude/scripts/`, `chmod +x` them, and wire a `PreToolUse`
+into `~/.claude/scripts/`, mode `0755`, from the installed plugin or through `verified-copy.sh`
+([where a copy is installed from](../isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from)), and wire a `PreToolUse`
 `Bash` hook running `gpg-touch-overlay.sh arm` and a
 `gpg-touch-overlay.sh disarm` hook on **three** events —
 `PostToolUse`, `PermissionDenied` and `PostToolUseFailure`, each on
@@ -143,21 +144,22 @@ instead, a per-project policy proxy that runs outside the sandbox.
 Rationale and the full install:
 [docs/setup/secure-agent-setup.md → Container gateway](../../../../docs/setup/secure-agent-setup.md#container-gateway).
 
-**L.1 — Hook script and the package it runs.** Copy
-`tools/agent-isolation/container-gateway-hook.sh` into
-`~/.claude/scripts/`, `chmod +x` it. The hook itself never executes
+**L.1 — Hook script and the package it runs.** Install
+`container-gateway-hook.sh` into
+`~/.claude/scripts/`, mode `0755`. The hook itself never executes
 code from the repository being opened — only from a location the
-operator installed or pinned — so also copy the whole package
-`tools/container-gateway/src/container_gateway/` to
+operator installed or pinned — so also install the whole package
+`container-gateway/src/container_gateway/` at
 `~/.claude/scripts/container-gateway/src/container_gateway/`, next
-to the hook. Then `chmod go-w ~ ~/.claude ~/.claude/scripts
+to the hook. Both come from the installed plugin or through `verified-copy.sh`
+([where a copy is installed from](../isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from)). Then `chmod go-w ~ ~/.claude ~/.claude/scripts
 ~/.claude/scripts/container-gateway-hook.sh`: the managed-settings
 dispatcher (L.2) refuses a hook that anyone but its owner can write, or
 that sits in such a directory, and a umask of 0002 leaves them
 group-writable. Without this second copy the hook finds no source at
 session start and is a silent no-op: it never fails the session,
 it simply never starts the gateway.
-A framework contributor re-copies the package after changing it: the hook
+A framework contributor re-copies the package once a change to it is on upstream `main` (`verified-copy.sh` refuses it before that): the hook
 refuses a source under any sandbox-writable directory, so neither
 `MAGPIE_CONTAINER_GATEWAY_SRC=tools/container-gateway/src` pointing into
 this checkout nor an `.apache-magpie/` snapshot is used — the project root is
@@ -288,11 +290,13 @@ credentials, which the sandbox denies, so an agent that runs a suite
 itself gets one `ERROR` per case rather than a grade.
 
 **M.1 — Copy the wrapper and the package it runs.** Same shape as
-L.1, and for the same reason. Copy
+L.1, and for the same reason. Install
 `tools/skill-evals/magpie-run-evals.sh` into `~/.claude/scripts/`,
-`chmod +x` it, and copy the whole package
-`tools/skill-evals/src/skill_evals/` to
-`~/.claude/scripts/skill-evals/src/skill_evals/` beside it. The
+mode `0755`, and the whole package
+`tools/skill-evals/src/skill_evals/` at
+`~/.claude/scripts/skill-evals/src/skill_evals/` beside it, both through `verified-copy.sh`
+([where a copy is installed from](../isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from)).
+The plugin ships the package but not the wrapper, so this step needs a framework checkout. The
 wrapper finds the package by looking next to itself.
 
 **M.2 — The exclusion and the deny.** Propose, as one diff:

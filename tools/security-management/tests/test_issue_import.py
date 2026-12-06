@@ -644,3 +644,46 @@ def test_recap_links_on_every_tracker_backend(capsys, tmp_path, platform, create
     else:
         assert "github.com" not in out["text"]
         assert out["issues_created"][0]["id"] == created["id"]
+
+
+# --- step-7 pre-draft check ------------------------------------------------------
+
+
+def check_draft(capsys, tmp_path: Path, **data: Any) -> dict[str, Any]:
+    code, out = run(
+        capsys, "check-draft", "--input", write(tmp_path, "draft.json", {"tracker": TRACKER, **data})
+    )
+    assert code == 0
+    return out
+
+
+def test_check_draft_strips_the_inline_addition_label_from_the_receipt(capsys, tmp_path) -> None:
+    receipt = (
+        "Dear Alice,\n\nThank you for your report.\n\n"
+        "> **[Inline addition for this report]**\n> Your second scenario is covered as well.\n\n"
+        "Regards,\nThe security team\n"
+    )
+    out = check_draft(capsys, tmp_path, body=receipt, organization="independent")
+    assert out["clean"] is True and out["hits"] == []
+    assert "Inline addition" not in out["body"]
+    assert "\nYour second scenario is covered as well.\n" in out["body"]
+
+
+def test_check_draft_refuses_an_unfilled_template_slot(capsys, tmp_path) -> None:
+    body = "Dear [REPORTER NAME],\n\nHERE DETAILED EXPLANATION FOLLOWS\n\nThe <Project Name> team\n"
+    out = check_draft(capsys, tmp_path, body=body, organization="independent")
+    assert out["clean"] is False
+    assert [(h["kind"], h["line"], h["text"]) for h in out["hits"]] == [
+        ("template-marker", 1, "[REPORTER NAME]"),
+        ("template-marker", 3, "HERE DETAILED EXPLANATION FOLLOWS"),
+        ("template-marker", 5, "<Project Name>"),
+    ]
+
+
+def test_check_draft_flags_leaks_and_the_private_list(capsys, tmp_path) -> None:
+    private = "private@example.org"
+    out = check_draft(
+        capsys, tmp_path, body=f"Tracked in {TRACKER}.\n", to=[private], private_list=private,
+        organization="independent",
+    )  # fmt: skip
+    assert {h["kind"] for h in out["hits"]} == {"tracker-reference", "private-list-recipient"}

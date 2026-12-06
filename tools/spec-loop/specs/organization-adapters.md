@@ -230,8 +230,10 @@ a silent fall-through to the framework default.
   collecting source descriptors — but the filename is absent from
   `_ORG_REQUIRED_FILES`, so an adapter that drops it is still structurally
   valid.
+  <!-- gap-closes-when: none (narrative) -->
 - **The `_template` authoring path is not covered by an eval.** `ASF` and
   `independent` are the only adapters in the tree, and no eval exercises
   authoring a fresh organization from `organizations/_template/`, so the
   "new organization with no skill edits" criterion rests on the two in-tree
   examples rather than on a test.
+  <!-- gap-closes-when: none (narrative) -->

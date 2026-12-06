@@ -60,6 +60,12 @@ by swapping the adapter, not the skill.
   with `in_reply_to` is refused (#2051). The security import, sync and
   invalidate reply steps pass the PonyMail / recorded `Message-ID` when no
   Gmail thread exists.
+  The MCP server's `setup_credentials` accepts `client_secrets_path`, like
+  every `credentials_path`, only as a `.json` file directly in
+  `~/.config/apache-magpie/` (or `$GMAIL_OAUTH_CREDENTIALS`' directory),
+  never through a symlink, and only when it names Google's own OAuth auth
+  and token endpoints, since the consent flow sends the client secret to its
+  `token_uri` (#2693).
 - `tools/maildir/` — private-mail drafting to a local Maildir spool
   (`maildir-draft-create`, plus the read-only `maildir-draft-find` for the
   existing-draft check); an offline alternative to Gmail, selected per
@@ -154,6 +160,24 @@ by swapping the adapter, not the skill.
   mode of a file that already exists (#1700). A test runs the body-field conformance
   cases through the store on temporary Git and SVN storage and reads them
   back from a fresh checkout.
+  On SVN, `publish` and a folder-per-state `close` compare the working
+  copy's `svn info --show-item repos-root-url`, and each touched path's
+  relative URL, with `--svn-repos-root` (from vetted-ops' policy key
+  `[tracker] svn_repos_root`) before any `svn add`, `rm`, `mv` or `commit`,
+  and refuse (exit `4`; `3` through vetted-ops) on a mismatch, a missing
+  value, or a switched or externals item under the tracker; `publish`
+  commits only the changed paths under the tracker folder, named in
+  `--targets`, and nothing when there are none (#2697).
+  Git runs with none of the caller's `GIT_*` variables, `HOME` set to the
+  account's home, and replace refs and grafts off; a git step is refused
+  when the common or a linked worktree's git directory has
+  `objects/info/alternates`, `info/grafts`, or a symbolic link at its top
+  ref or location files or anywhere under `objects`, `refs`, `logs`,
+  `reftable` or `info` (#2701).
+  Every input file named on the command line (`--message-file`,
+  `--body-file`, `--title-file`, `--value-file`, `--entry-body-file`) is
+  opened without following a final link and read only as a regular file,
+  else exit `2` (#2691).
   `detect` reports `field_layout` (`default` or `custom`, with the field
   names two or more reports share as evidence, never report text). A
   `custom` layout is read only through the project's own parser, generated
@@ -178,6 +202,12 @@ by swapping the adapter, not the skill.
   (`startAt` = issues so far), not from a page index,
   so a server whose `jira.search.views.default.max` caps a page below 100
   skips no issue (#2258).
+  `list --restricted` adds `level = <configured security level>` to the JQL
+  and is a usage error without one; vetted-ops appends it to every Jira
+  `issue-list`, `issue-list-label` and `issue-search`, because the project
+  also holds ordinary issues that are not trackers (#2569).
+  `view` reports `milestone` as the first fix version and `fix_versions` as
+  all of them (#2568).
   Body fields go through a byte-identical copy of github-body-field's
   parser, with wiki `h1.`–`h3.` headings outside closed code blocks read
   as `### <Heading>`; `body` exports exactly those fields. The CLI takes
@@ -384,6 +414,10 @@ by swapping the adapter, not the skill.
   and `upstream_default_branch: trunk` for the user to confirm (#1638).
   A Fossil checkout is detected by its `.fslckout` (or `_FOSSIL_`) marker
   (#1494).
+  Fossil `status` runs `fossil changes --no-merge`, so merge-contributor
+  records are not reported as paths, and keeps each state distinct:
+  `MISSING` reports as `D` (like Git's working-tree deletion), `CONFLICT`
+  as `U`, `RENAMED` as `R`, merge and integrate additions as `A` (#2632).
 - `tools/fossil/` (`magpie-fossil`) — stdlib-only Fossil SCM forge bridge,
   `contract:tracker + contract:source-control`: ticket read/write (create,
   comment, status, fields), wiki and forum reads, by direct queries on the

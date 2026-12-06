@@ -57,7 +57,7 @@ DEFAULT_EXPECTED = Path("tools/sandbox-lint/expected.json")
 DEFAULT_LOCAL_TEMPLATE = Path("tools/agent-isolation/claude-settings.local.template.json")
 # Which MCP tools each family calls. In the framework checkout every family is
 # in use, so the floor's MCP allows must be exactly what this derives.
-FAMILY_MCP_REGISTRY = Path("plugins/magpie-setup/skills/setup/family-mcp-allows.json")
+FAMILY_MCP_REGISTRY = Path("plugins/magpie-setup/skills/setup/setup_preflight/family-mcp-allows.json")
 # A project's own additions to EXCLUDED_COMMAND_ALLOWLIST, one entry per line,
 # under its project root.
 PROJECT_EXCLUSION_ALLOWLIST = Path(".apache-magpie-overrides/sandbox-lint/excluded-commands.txt")
@@ -244,6 +244,9 @@ REQUIRED_PERMISSIONS_DENY = {
     # vetted operations then run outside the sandbox: the agent's own file
     # tools must not be able to write one.
     "Edit(~/.config/apache-magpie/local-tracker-parsers.json)",
+    # Husky sources init.sh before repository hooks; the default config home
+    # must not be writable by a sandboxed command.
+    "Edit(~/.config/husky/**)",
     "Read(~/.config/gcloud/**)",
     # The host-only uv config: it moves the cache uv uses outside the sandbox
     # (hooks, MCP servers, the excluded uvx / uv run commands) to a directory
@@ -467,15 +470,19 @@ def _pnpm_home_errors(env: dict[str, Any], writable: tuple[str, ...]) -> list[st
     home = env.get("PNPM_HOME")
     if not isinstance(home, str) or not home:
         return [
-            f"env.PNPM_HOME: missing; set it to {PNPM_SANDBOX_HOME} (and grant writes to it) so "
-            "sandboxed pnpm has a home of its own instead of failing on the host's"
+            (
+                f"env.PNPM_HOME: missing; set it to {PNPM_SANDBOX_HOME} (and grant writes to it) so "
+                "sandboxed pnpm has a home of its own instead of failing on the host's"
+            )
         ]
     if _pnpm_home_name(home) is None:
         return [
-            f"env.PNPM_HOME: {home!r} must be exactly {PNPM_SANDBOX_HOME}, a directory of this project's "
-            "own named after it (lower-case letters, digits, '.', '_', '-'), spelled with ~/ and nothing "
-            "to normalise away: the project's git hooks run the packages in it outside the sandbox, and "
-            "the git-hook dispatcher recognises it only in that spelling"
+            (
+                f"env.PNPM_HOME: {home!r} must be exactly {PNPM_SANDBOX_HOME}, a directory of this project's "
+                "own named after it (lower-case letters, digits, '.', '_', '-'), spelled with ~/ and nothing "
+                "to normalise away: the project's git hooks run the packages in it outside the sandbox, and "
+                "the git-hook dispatcher recognises it only in that spelling"
+            )
         ]
     errors = []
     if not _is_writable(os.path.expanduser(home), writable):
@@ -701,8 +708,10 @@ def deep_diff(actual: Any, expected: Any, path: str = "$") -> list[str]:
     diffs: list[str] = []
     if type(actual) is not type(expected):
         return [
-            f"{path}: type mismatch "
-            f"(settings has {type(actual).__name__}, expected has {type(expected).__name__})"
+            (
+                f"{path}: type mismatch "
+                f"(settings has {type(actual).__name__}, expected has {type(expected).__name__})"
+            )
         ]
     if isinstance(actual, dict):
         assert isinstance(expected, dict)

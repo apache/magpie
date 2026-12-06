@@ -89,6 +89,7 @@ def test_view_shape(run: Run, fake: FakeJira) -> None:
         "labels": ["needs-triage"],
         "assignees": ["carol"],
         "milestone": "2.10.2",
+        "fix_versions": ["2.10.2", "3.0.0"],
         "author": "alice",
         "created": "2026-10-01T10:00:00.000+0000",
         "updated": "2026-10-02T10:00:00.000+0000",

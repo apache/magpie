@@ -249,8 +249,10 @@ def test_step26_case_1_strong_rejection(capsys, tmp_path):
     _, out = run(capsys, tmp_path, "precedent-signal", data)
     assert out["disposition_signal"] == "lowers_to_invalid" and out["budget_exhausted"] is False
     assert out["citations"] == [
-        "Direct precedent: [example-s/example-s#187](https://github.com/example-s/example-s/issues/187) "
-        "(closed 2025-08-14 as INVALID, same shape: dagrun.py — authenticated DoS)."
+        (
+            "Direct precedent: [example-s/example-s#187](https://github.com/example-s/example-s/issues/187) "
+            "(closed 2025-08-14 as INVALID, same shape: dagrun.py — authenticated DoS)."
+        )
     ]
 
 
@@ -827,3 +829,280 @@ def test_recap_fix_public_note_and_skipped_group(capsys, tmp_path):
     assert out["next_step_notes"][0]["note"].startswith("only after the reporter confirms")
     assert "**Pre-flight skipped (awaiting reaction):**" in out["text"]
     assert "[example-s/example-s#251](https://github.com/example-s/example-s/issues/251)" in out["text"]
+
+
+# --- fast-track: Step 1 flag ------------------------------------------------
+
+
+def test_fast_track_flag_is_parsed(capsys, tmp_path):
+    code, out = selector(capsys, tmp_path, "triage --fast-track")
+    assert code == 0 and out["fast_track"] is True and out["action"] == "list_query"
+    code, out = selector(capsys, tmp_path, "triage #212 --fast-track")
+    assert code == 0 and out["fast_track"] is True and out["issue_numbers"] == [212]
+    _, out = selector(capsys, tmp_path, "triage")
+    assert out["fast_track"] is False
+
+
+# --- fast-track: Step 5 grammar ---------------------------------------------
+
+
+def test_fast_track_needs_its_own_token(capsys, tmp_path):
+    out = reply(capsys, tmp_path, "all", [1, 2, 3], fast_track_items=[2])
+    assert out["post_now"] == [1, 2, 3] and out["fast_track"] == [] and out["fast_track_now"] == []
+
+
+def test_fast_track_token_selects_and_decides(capsys, tmp_path):
+    out = reply(capsys, tmp_path, "1 2:fast-track", [1, 2, 3], fast_track_items=[2, 3])
+    assert out["action"] == "post"
+    assert out["post_items"] == [1, 2] and out["post_now"] == [1]
+    assert out["fast_track"] == [2] and out["fast_track_now"] == [2]
+
+
+def test_fast_track_spellings_and_all(capsys, tmp_path):
+    out = reply(capsys, tmp_path, "all 2:fast track 3:Fast-Track", [1, 2, 3], fast_track_items=[2, 3])
+    assert out["post_now"] == [1] and out["fast_track_now"] == [2, 3]
+
+
+def test_propose_downgrades_a_candidate(capsys, tmp_path):
+    out = reply(capsys, tmp_path, "2:propose", [1, 2], fast_track_items=[2])
+    assert out["action"] == "post" and out["post_now"] == [2] and out["fast_track"] == []
+
+
+def test_fast_track_edit_is_redrafted_not_posted(capsys, tmp_path):
+    out = reply(
+        capsys, tmp_path, "2:fast-track 2:edit cite the newer precedent", [1, 2], fast_track_items=[2]
+    )
+    assert out["fast_track"] == [2] and out["fast_track_now"] == [] and out["redraft_items"] == [2]
+    assert out["post_now"] == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1:fast-track",  # not a candidate
+        "2:fast-track 2:skip",
+        "2:fast-track 2:propose",
+        "2:fast-track 2:downgrade INFO-ONLY",
+        "2:propose 2:skip",
+        "9:fast-track",
+    ],
+)
+def test_fast_track_conflicts_are_ambiguous(capsys, tmp_path, text):
+    out = reply(capsys, tmp_path, text, [1, 2, 3], fast_track_items=[2])
+    assert out["action"] == "ambiguous" and out["fast_track_now"] == [] and out["post_now"] == []
+
+
+# --- fast-track: Step 6 decision comment ------------------------------------
+
+
+def precedent(**extra: Any) -> dict[str, Any]:
+    return {
+        "number": 198,
+        "match_strength": "STRONG",
+        "closed_at": "2026-09-01T10:00:00Z",
+        "closed_as": "INVALID",
+        "one_line_shape": "an authenticated user reads the public version banner by design",
+        **extra,
+    }
+
+
+CHECKS_OK = {
+    "facts_covered": True,
+    "safeguards_checked_in_code": True,
+    "no_open_discussion": True,
+    "no_cve": True,
+}
+
+
+CITATION_198 = (
+    "Direct precedent: [example-s/example-s#198](https://github.com/example-s/example-s/issues/198) "
+    "(closed 2026-09-01 as INVALID, same shape: an authenticated user reads the public version banner by design)."
+)
+
+
+def fast(**extra: Any) -> dict[str, Any]:
+    return {
+        "tracker": TRACKER,
+        "number": 240,
+        "class": "INVALID",
+        "reason": "The report reads the version banner as an authenticated user, which the UI shows by design.",
+        "basis": {
+            "kind": "precedent",
+            "precedents": [precedent()],
+            "precedent_signal": {
+                "disposition_signal": "lowers_to_invalid",
+                "trust_boundary_load_bearing": False,
+                "citations": [CITATION_198],
+            },
+        },
+        "checks": CHECKS_OK,
+        "handles": ["alice"],
+        "roster": ROSTER,
+        "viewer": "carol",
+        "workspace": "/ws",
+        **extra,
+    }
+
+
+def test_render_fast_track_shape(capsys, tmp_path):
+    code, out = run(capsys, tmp_path, "render-fast-track", fast())
+    assert code == 0
+    text = out["text"]
+    assert text.startswith("**Triage decision (fast-tracked)**\n\n**Decided disposition: INVALID.**\n")
+    assert (
+        "Direct precedent: [example-s/example-s#198](https://github.com/example-s/example-s/issues/198)"
+        in text
+    )
+    assert (
+        "(closed 2026-09-01 as INVALID, same shape: an authenticated user reads the public version banner by design)"
+        in text
+    )
+    assert "Not held for team discussion because:" in text
+    assert "Next: `security-issue-invalidate 240`, with its own confirmations." in text
+    assert text.rstrip().endswith("the tracker is reopened and re-triaged.")
+    assert "@alice — FYI" in text
+    assert out["sibling"] == "security-issue-invalidate 240"
+    assert out["file"] == "/ws/triage-240.md"
+    assert out["command"].endswith("--caller security-issue-triage issue-comment 240 /ws/triage-240.md")
+
+
+def test_fast_track_is_not_read_as_a_proposal(capsys, tmp_path):
+    from security_management.shared import dispositions
+
+    _, out = run(capsys, tmp_path, "render-fast-track", fast())
+    assert dispositions.proposal_class(out["text"]) is None
+
+
+@pytest.mark.parametrize("klass", ["VALID", "FIX-ALREADY-PUBLIC", "UNCERTAIN", ""])
+def test_fast_track_refuses_team_classes(capsys, tmp_path, klass):
+    code, out = run(capsys, tmp_path, "render-fast-track", fast(**{"class": klass}))
+    assert code == 2 and "ordinary proposal" in json.dumps(out)
+
+
+@pytest.mark.parametrize(
+    "basis",
+    [
+        {
+            "kind": "precedent",
+            "precedents": [precedent()],
+            "precedent_signal": {"disposition_signal": "neutral"},
+        },
+        {
+            "kind": "precedent",
+            "precedents": [precedent()],
+            "precedent_signal": {
+                "disposition_signal": "lowers_to_invalid",
+                "trust_boundary_load_bearing": True,
+            },
+        },
+        {
+            "kind": "precedent",
+            "precedents": [precedent(match_strength="MODERATE")],
+            "precedent_signal": {"disposition_signal": "lowers_to_invalid"},
+        },
+        {
+            "kind": "precedent",
+            "precedents": [precedent(closed_as="INFO-ONLY")],
+            "precedent_signal": {"disposition_signal": "lowers_to_invalid"},
+        },
+        {
+            "kind": "precedent",
+            "precedents": [],
+            "precedent_signal": {"disposition_signal": "lowers_to_invalid"},
+        },
+        {"kind": "precedent", "precedents": [precedent()]},
+        {"kind": "dedup_match", "kept_tracker": 198, "match": "same root cause"},
+        {"kind": "hunch"},
+    ],
+)
+def test_fast_track_refuses_an_undecided_basis(capsys, tmp_path, basis):
+    code, _ = run(capsys, tmp_path, "render-fast-track", fast(basis=basis))
+    assert code == 2
+
+
+@pytest.mark.parametrize("klass", ["INVALID", "INFO-ONLY", "DEFENSE-IN-DEPTH"])
+@pytest.mark.parametrize("verdict", ["raises_to_valid", "neutral"])
+def test_fast_track_refuses_a_signal_not_lowering_to_invalid_for_every_class(
+    capsys, tmp_path, klass, verdict
+):
+    basis = {
+        "kind": "precedent",
+        "precedents": [precedent(closed_as=klass)],
+        "precedent_signal": {"disposition_signal": verdict, "citations": [CITATION_198]},
+    }
+    code, out = run(capsys, tmp_path, "render-fast-track", fast(**{"class": klass, "basis": basis}))
+    assert code == 2 and "lowers_to_invalid" in json.dumps(out)
+
+
+def test_fast_track_refuses_a_precedent_the_signal_did_not_cite(capsys, tmp_path):
+    basis = {
+        "kind": "precedent",
+        "precedents": [precedent(number=777)],
+        "precedent_signal": {"disposition_signal": "lowers_to_invalid", "citations": [CITATION_198]},
+    }
+    code, out = run(capsys, tmp_path, "render-fast-track", fast(basis=basis))
+    assert code == 2 and "not among the STRONG precedents" in json.dumps(out)
+
+
+@pytest.mark.parametrize("missing", list(CHECKS_OK))
+def test_fast_track_refuses_an_unaffirmed_check(capsys, tmp_path, missing):
+    code, _ = run(capsys, tmp_path, "render-fast-track", fast(checks={**CHECKS_OK, missing: False}))
+    assert code == 2
+
+
+def test_fast_track_refuses_unmentionable_handles(capsys, tmp_path):
+    assert run(capsys, tmp_path, "render-fast-track", fast(handles=[]))[0] == 2
+    assert run(capsys, tmp_path, "render-fast-track", fast(handles=["carol"]))[0] == 2
+
+
+def test_fast_track_probable_dup_on_a_dedup_match(capsys, tmp_path):
+    basis = {"kind": "dedup_match", "kept_tracker": 198, "match": "same root cause and fix shape"}
+    code, out = run(capsys, tmp_path, "render-fast-track", fast(**{"class": "PROBABLE-DUP"}, basis=basis))
+    assert code == 0
+    assert out["sibling"] == "security-issue-deduplicate 198 240"
+    assert "STRONG duplicate match with [example-s/example-s#198]" in out["text"]
+    code, _ = run(capsys, tmp_path, "render-fast-track", fast(**{"class": "PROBABLE-DUP"}))
+    assert code == 2
+
+
+def test_fast_track_standing_decision_from_the_model(capsys, tmp_path):
+    model = tmp_path / "security_model.rst"
+    model.write_text(MODEL_RST)
+    quote = "They have full write-only access to sensitive credentials stored in connections"
+    basis = {"kind": "standing_decision", "source": "security-model", "quote": quote}
+    data = fast(basis=basis, model_url=MODEL_URL, model_file=str(model))
+    code, out = run(capsys, tmp_path, "render-fast-track", data)
+    assert code == 0
+    assert f"Standing decision recorded in the [Security Model]({MODEL_URL}):" in out["text"]
+    assert f"> {quote}" in out["text"]
+    basis["quote"] = "They have full read access to every credential stored in connections"
+    code, _ = run(
+        capsys, tmp_path, "render-fast-track", fast(basis=basis, model_url=MODEL_URL, model_file=str(model))
+    )
+    assert code == 2
+
+
+def test_fast_track_standing_decision_from_canned_responses(capsys, tmp_path):
+    canned = tmp_path / "canned-responses.md"
+    canned.write_text(
+        "## Trusted authors run their own code\n\nCode a trusted author supplies runs with that author's privileges; this is by design.\n"
+    )
+    basis = {
+        "kind": "standing_decision",
+        "source": "canned-responses",
+        "canned_heading": "Trusted authors run their own code",
+        "quote": "Code a trusted author supplies runs with that author's privileges; this is by design.",
+    }
+    data = fast(
+        **{"class": "INFO-ONLY"},
+        basis=basis,
+        canned_file=str(canned),
+        canned_heading="Trusted authors run their own code",
+        canned_headings=["Trusted authors run their own code"],
+    )
+    code, out = run(capsys, tmp_path, "render-fast-track", data)
+    assert code == 0
+    assert "the canned response *Trusted authors run their own code*" in out["text"]
+    assert out["sibling"] == "security-issue-invalidate 240 as info-only"
+    code, _ = run(capsys, tmp_path, "render-fast-track", {**data, "canned_headings": ["Something else"]})
+    assert code == 2

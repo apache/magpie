@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 import json
+import os
 import shutil
 import stat
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 
@@ -327,26 +328,96 @@ def test_publish_git_commits_only_tracker_root_and_pushes(
     assert run(capsys, root, "pending")[1]["needs_publish"] is False
 
 
-@pytest.mark.skipif(
+needs_svn = pytest.mark.skipif(
     shutil.which("svn") is None or shutil.which("svnadmin") is None, reason="svn not installed"
 )
+
+
+def _svn_tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str = "svnrepo") -> tuple[str, Path]:
+    """A fresh SVN repository and a checkout; returns its root URL and the tracker folder."""
+    # svn reads ~/.subversion; keep the test off the real home directory.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    repo = tmp_path / name
+    subprocess.run(["svnadmin", "create", str(repo)], check=True)
+    url = f"file://{repo}"
+    wc = tmp_path / f"{name}-wc"
+    subprocess.run(["svn", "checkout", "-q", url, str(wc)], check=True)
+    return url, wc / "security"
+
+
+@needs_svn
 def test_publish_svn(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # svn reads ~/.subversion; keep the test off the real home directory.
-    monkeypatch.setenv("HOME", str(tmp_path))
-    repo = tmp_path / "svnrepo"
-    subprocess.run(["svnadmin", "create", str(repo)], check=True)
-    wc = tmp_path / "wc"
-    subprocess.run(["svn", "checkout", "-q", f"file://{repo}", str(wc)], check=True)
-    root = wc / "security"
+    url, root = _svn_tracker(tmp_path, monkeypatch)
     run(capsys, root, "init", "--access-restricted")
     ident = new_report(capsys, root, tmp_path)
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    _, out = run(capsys, root, "publish", "--message-file", str(msg), "--push")
+    # A trailing slash on the configured root is not a difference.
+    _, out = run(capsys, root, "--svn-repos-root", url + "/", "publish", "--message-file", str(msg), "--push")
     assert out["committed"] and out["revision"] == "1"
-    log = subprocess.run(["svn", "log", "-v", f"file://{repo}"], capture_output=True, text=True).stdout
+    log = subprocess.run(["svn", "log", "-v", url], capture_output=True, text=True).stdout
     assert f"security/{ident}/issue.md" in log
+
+
+def _run_err(root: Path, capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str]:
+    code = main(["--root", str(root), *args])
+    return code, capsys.readouterr().err
+
+
+@needs_svn
+def test_svn_publish_refuses_a_working_copy_of_another_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    other_url, _ = _svn_tracker(tmp_path, monkeypatch, "otherrepo")
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    msg = write(tmp_path / "msg.txt", "security: import\n")
+    code, err = _run_err(root, capsys, "--svn-repos-root", other_url, "publish", "--message-file", str(msg))
+    assert code == 4 and "not the configured repository root" in err
+    log = subprocess.run(["svn", "log", url], capture_output=True, text=True).stdout
+    assert "r1 " not in log
+
+
+@needs_svn
+def test_svn_publish_refuses_without_a_configured_root(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, root = _svn_tracker(tmp_path, monkeypatch)
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    msg = write(tmp_path / "msg.txt", "security: import\n")
+    code, err = _run_err(root, capsys, "publish", "--message-file", str(msg))
+    assert code == 4 and "svn_repos_root" in err
+
+
+@needs_svn
+def test_svn_close_by_folder_refuses_another_repository_and_leaves_the_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    other_url, _ = _svn_tracker(tmp_path, monkeypatch, "otherrepo")
+    report = write(root / "open" / "2024-007-xss.md", "# XSS\n\n**Status:** Triage\n\n## Details\n\nx\n")
+    write(root / "closed" / "2024-003-sqli.md", "# SQLi\n\n**Status:** Fixed\n\n## Details\n\nz\n")
+    run(capsys, root, "detect", "--write", "--access-restricted")
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    before = report.read_bytes()
+
+    code, err = _run_err(root, capsys, "--svn-repos-root", other_url, "close", "7")
+    assert code == 4 and "not the configured repository root" in err
+    assert report.read_bytes() == before and not (root / "closed" / "2024-007-xss.md").exists()
+
+    assert run(capsys, root, "--svn-repos-root", url, "close", "7")[0] == 0
+    assert (root / "closed" / "2024-007-xss.md").is_file()
+
+
+def test_git_tracker_ignores_the_svn_root(tmp_path: Path) -> None:
+    from magpie_local_tracker.vcs import WorkingCopy
+
+    WorkingCopy("git", tmp_path).check_svn_root()
+    WorkingCopy("none", tmp_path).check_svn_root()
 
 
 def test_descriptor_file_name() -> None:
@@ -1002,8 +1073,13 @@ def test_attributes_from_the_working_tree_cannot_start_a_filter(
     marker = tmp_path / "filtered"
     # A filter driver outside the repository's own config (which the config
     # check refuses), switched on by a `.gitattributes` in the working tree.
-    global_config = write(tmp_path / "gitconfig", f'[filter "evil"]\n\tclean = touch {marker}; cat\n')
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
+    # The user's global configuration is the one under the account's home
+    # (neither GIT_CONFIG_GLOBAL nor a caller-set HOME reaches git).
+    from magpie_local_tracker import vcs
+
+    home = tmp_path / "home"
+    write(home / ".gitconfig", f'[filter "evil"]\n\tclean = touch {marker}; cat\n')
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
     root = repo / "security"
     run(capsys, root, "init", "--access-restricted")
     write(root / ".gitattributes", "* filter=evil\n")
@@ -1012,6 +1088,493 @@ def test_attributes_from_the_working_tree_cannot_start_a_filter(
     code, out = run(capsys, root, "publish", "--message-file", str(msg))
     assert code == 0 and out["committed"]
     assert not marker.exists()
+
+
+def _decoy_repo(tmp_path: Path) -> tuple[Path, str]:
+    """Another repository with one commit of its own; returns it and that commit."""
+    decoy = tmp_path / "decoy"
+    _git(tmp_path, "init", "-q", str(decoy))
+    for key, value in (("user.name", "D"), ("user.email", "d@example.org"), ("commit.gpgsign", "false")):
+        _git(decoy, "config", key, value)
+    write(decoy / "other.txt", "decoy")
+    _git(decoy, "add", "other.txt")
+    _git(decoy, "commit", "-q", "-m", "decoy")
+    return decoy, _git(decoy, "rev-parse", "HEAD").strip()
+
+
+def _publish(capsys: pytest.CaptureFixture[str], root: Path, tmp_path: Path) -> tuple[int, Any, str]:
+    msg = write(tmp_path / "msg.txt", "security: import\n")
+    code = main(["--root", str(root), "publish", "--message-file", str(msg)])
+    captured = capsys.readouterr()
+    return code, (json.loads(captured.out) if captured.out.strip() else None), captured.err
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_repository_with_alternates_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, _ = _decoy_repo(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    write(repo / ".git" / "objects" / "info" / "alternates", f"{decoy / '.git' / 'objects'}\n")
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "alternates" in err
+    assert _git(repo, "log", "--oneline").count("\n") == 1
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_repository_with_grafts_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    write(repo / ".git" / "info" / "grafts", _git(repo, "rev-parse", "HEAD"))
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "grafts" in err
+    assert _git(repo, "log", "--oneline").count("\n") == 1
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_linked_worktree_whose_common_dir_has_alternates_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, _ = _decoy_repo(tmp_path)
+    worktree = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "-b", "tracker", str(worktree))
+    root = worktree / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    # The linked worktree's own git directory has no object store: the
+    # alternates sit in the common directory, which git reads objects from.
+    write(repo / ".git" / "objects" / "info" / "alternates", f"{decoy / '.git' / 'objects'}\n")
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "alternates" in err
+    assert _git(worktree, "log", "--oneline").count("\n") == 1
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_git_dir_in_the_environment_does_not_redirect_publish(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, decoy_head = _decoy_repo(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    before = _git(repo, "rev-parse", "HEAD").strip()
+    monkeypatch.setenv("GIT_DIR", str(decoy / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(decoy))
+    code, out, _err = _publish(capsys, root, tmp_path)
+    monkeypatch.delenv("GIT_DIR")
+    monkeypatch.delenv("GIT_WORK_TREE")
+    assert code == 0 and out["committed"]
+    assert _git(decoy, "rev-parse", "HEAD").strip() == decoy_head
+    assert _git(repo, "rev-parse", "HEAD~1").strip() == before
+    assert "security/" in _git(repo, "show", "--name-only", "--format=", "HEAD")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_alternate_object_directories_in_the_environment_are_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, decoy_head = _decoy_repo(tmp_path)
+    wc = vcs.detect(repo)
+    assert wc.kind == "git"
+    assert wc._run("git", "cat-file", "-t", decoy_head, check=False).strip() == ""
+    monkeypatch.setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", str(decoy / ".git" / "objects"))
+    assert wc._run("git", "cat-file", "-t", decoy_head, check=False).strip() == ""
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_config_in_the_environment_is_not_honoured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.name")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "Injected")
+    code, out, _err = _publish(capsys, root, tmp_path)
+    assert code == 0 and out["committed"]
+    monkeypatch.delenv("GIT_CONFIG_COUNT")
+    assert _git(repo, "log", "-1", "--format=%an").strip() == "T"
+
+
+def test_git_env_drops_git_variables_in_any_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows reads environment names case-insensitively: ``git_dir`` is ``GIT_DIR`` there."""
+    from magpie_local_tracker import vcs
+
+    monkeypatch.setattr(vcs, "account_home", lambda: Path("/account/home"))
+    env = vcs.git_env(
+        {"PATH": "/bin", "git_dir": "/x", "Git_Work_Tree": "/y", "UserProfile": "/p", "xdg_config_home": "/z"}
+    )
+    assert set(env) == {"PATH", "HOME", "GIT_TERMINAL_PROMPT", "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE"}
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_a_symlinked_dot_git_is_refused(tmp_path: Path) -> None:
+    """A ``.git`` that links elsewhere makes git use that other repository."""
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    elsewhere = tmp_path / "elsewhere.git"
+    (repo / ".git").rename(elsewhere)
+    (repo / ".git").symlink_to(elsewhere)
+    with pytest.raises(vcs.VcsRefused, match="symbolic link"):
+        vcs.detect(repo)._run("git", "status", "--porcelain")
+
+
+def test_git_env_leaves_one_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lower-case ``home`` (the same variable on Windows) does not survive beside the pinned HOME."""
+    from magpie_local_tracker import vcs
+
+    monkeypatch.setattr(vcs, "account_home", lambda: Path("/account/home"))
+    env = vcs.git_env({"PATH": "/bin", "home": "/planted", "Home": "/planted"})
+    assert [k for k in env if k.upper() == "HOME"] == ["HOME"]
+    assert env["HOME"] == str(Path("/account/home"))
+
+
+def test_run_git_takes_no_extra_git_variables() -> None:
+    from magpie_local_tracker import vcs
+
+    with pytest.raises(ValueError, match="extra_env"):
+        vcs.run_git(["git", "--version"], None, extra_env={"GIT_DIR": "/elsewhere"})
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_a_junction_at_dot_git_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A junction is a reparse point, not S_ISLNK; at ``.git`` it redirects the whole repository."""
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    real_lstat = os.lstat
+
+    def lstat(path: Any) -> Any:
+        st = real_lstat(path)
+        if Path(path) == repo / ".git":
+            return type("St", (), {"st_mode": st.st_mode, "st_file_attributes": vcs._REPARSE_POINT})()
+        return st
+
+    monkeypatch.setattr(vcs.os, "lstat", lstat)
+    with pytest.raises(vcs.VcsRefused, match="junction"):
+        vcs.detect(repo)._run("git", "status", "--porcelain")
+
+
+def test_git_env_drops_every_git_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from magpie_local_tracker import vcs
+
+    monkeypatch.setattr(vcs, "account_home", lambda: Path("/account/home"))
+    env = vcs.git_env(
+        {
+            "PATH": "/bin",
+            "HOME": "/home/u",
+            "XDG_CONFIG_HOME": "/xdg",
+            "LANG": "C",
+            "GIT_DIR": "/x",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/y",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.pager",
+            "GIT_CONFIG_VALUE_0": "less",
+            "GIT_TERMINAL_PROMPT": "1",
+            "GIT_NO_REPLACE_OBJECTS": "0",
+        }
+    )
+    assert env == {
+        "PATH": "/bin",
+        "HOME": str(Path("/account/home")),
+        "LANG": "C",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_GRAFT_FILE": os.devnull,
+    }
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("variable", ["HOME", "XDG_CONFIG_HOME"])
+def test_global_config_from_a_caller_set_home_is_not_read(
+    variable: str, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    # A global configuration the caller supplies: honoured, it would mark the
+    # commit with an encoding header (and could as well name a helper).
+    planted = tmp_path / "planted"
+    config = planted / ".gitconfig" if variable == "HOME" else planted / "git" / "config"
+    write(config, "[i18n]\n\tcommitEncoding = ISO-8859-1\n")
+    monkeypatch.setenv(variable, str(planted))
+    code, out, _err = _publish(capsys, root, tmp_path)
+    monkeypatch.delenv(variable)
+    assert code == 0 and out["committed"]
+    assert "\nencoding " not in _git(repo, "cat-file", "commit", "HEAD")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_replace_refs_cannot_hide_a_file_outside_the_tracker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    base_tree = _git(repo, "rev-parse", "HEAD^{tree}").strip()
+    # An unpushed commit adding a file outside the tracker, then one removing it:
+    # the final tree is clean, but a push would publish the file's history.
+    write(repo / "unrelated.txt", "keep me out")
+    _git(repo, "add", "unrelated.txt")
+    _git(repo, "commit", "-q", "-m", "stray")
+    stray = _git(repo, "rev-parse", "HEAD").strip()
+    _git(repo, "rm", "-q", "unrelated.txt")
+    _git(repo, "commit", "-q", "-m", "drop stray")
+    # A replace ref presents the stray commit as one that changes nothing.
+    disguise = _git(repo, "commit-tree", base_tree, "-p", base, "-m", "stray").strip()
+    _git(repo, "replace", stray, disguise)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    msg = write(tmp_path / "msg.txt", "security: import\n")
+    code = main(["--root", str(root), "publish", "--message-file", str(msg), "--push"])
+    err = capsys.readouterr().err
+    assert code == 4
+    assert "unrelated.txt" in err
+    assert subprocess.run(["git", "cat-file", "-e", stray], cwd=remote, capture_output=True).returncode != 0
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_git_dir_with_a_newline_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    decoy, _ = _decoy_repo(tmp_path)
+    nested = tmp_path / "nest\nx"
+    nested.mkdir()
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "--bare", "-q", str(remote))
+    repo = nested / "repo"
+    _git(tmp_path, "clone", "-q", str(remote), str(repo))
+    for key, value in (("user.name", "T"), ("user.email", "t@example.org"), ("commit.gpgsign", "false")):
+        _git(repo, "config", key, value)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    write(repo / ".git" / "objects" / "info" / "alternates", f"{decoy / '.git' / 'objects'}\n")
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "control character" in err
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize(
+    "part", ["objects", "objects/info", "info", "objects/pack", "objects/ab", "refs/heads", "logs"]
+)
+def test_symlinked_store_directories_are_refused(
+    part: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    original = repo / ".git" / part
+    original.mkdir(parents=True, exist_ok=True)
+    elsewhere = tmp_path / "elsewhere" / part.replace("/", "-")
+    elsewhere.parent.mkdir()
+    shutil.move(str(original), str(elsewhere))
+    original.symlink_to(elsewhere, target_is_directory=True)
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "symbolic link" in err
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("name", ["packed-refs", "config", "index"])
+def test_symlinked_root_ref_files_are_refused(
+    name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    _git(repo, "pack-refs", "--all")
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    original = repo / ".git" / name
+    assert original.is_file()
+    elsewhere = tmp_path / "elsewhere" / name
+    elsewhere.parent.mkdir()
+    shutil.move(str(original), str(elsewhere))
+    original.symlink_to(elsewhere)
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "symbolic link" in err and name in err
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_publish_push_reports_the_alternates_refusal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, _ = _decoy_repo(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    write(repo / ".git" / "objects" / "info" / "alternates", f"{decoy / '.git' / 'objects'}\n")
+    msg = write(tmp_path / "msg.txt", "security: import\n")
+    code = main(["--root", str(root), "publish", "--message-file", str(msg), "--push"])
+    err = capsys.readouterr().err
+    assert code == 4
+    assert "alternates" in err
+    assert main(["--root", str(root), "pending"]) == 4
+    assert "alternates" in capsys.readouterr().err
+    # The push-destination lookup passes the refusal on instead of reading it
+    # as "no destination".
+    from magpie_local_tracker import vcs
+
+    with pytest.raises(vcs.VcsRefused, match="alternates"):
+        vcs.detect(repo).push_destination()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_git_calls_do_not_need_path_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`--path-format` needs git 2.31; the directory lookup must work without it."""
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    seen: list[list[str]] = []
+    real_run = subprocess.run
+
+    def spy(args: Any, *a: Any, **kw: Any) -> Any:
+        seen.append(list(args))
+        return real_run(args, *a, **kw)
+
+    monkeypatch.setattr(vcs.subprocess, "run", spy)
+    wc = vcs.detect(repo)
+    wc._run("git", "status", "--porcelain")
+    assert seen and not any(arg.startswith("--path-format") for argv in seen for arg in argv)
+
+
+def test_git_env_takes_the_windows_home_from_the_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On Windows HOME is the profile directory of the process's account, not
+    `Path.home()` (which follows USERPROFILE); USERPROFILE / HOMEDRIVE+HOMEPATH,
+    which git falls back to, are not passed on either."""
+    from magpie_local_tracker import vcs
+
+    monkeypatch.setattr(vcs.sys, "platform", "win32")
+    monkeypatch.setattr(vcs, "_windows_profile_dir", lambda: Path("/account/profile"), raising=False)
+    monkeypatch.setattr(vcs.Path, "home", classmethod(lambda cls: cls("/planted")))
+    monkeypatch.setenv("USERPROFILE", "/planted")
+    env = vcs.git_env({"PATH": "/bin", "USERPROFILE": "/planted", "HOMEDRIVE": "D:", "HOMEPATH": "/planted"})
+    assert env == {
+        "PATH": "/bin",
+        "HOME": str(Path("/account/profile")),
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_GRAFT_FILE": os.devnull,
+    }
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("failure", ["no-passwd-entry", "empty-passwd-home", "windows-lookup-fails"])
+def test_unknown_account_home_runs_git_with_an_empty_home(
+    failure: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A uid with no passwd entry (or a failed Windows profile lookup) does not
+    stop git: each call gets an empty HOME made for it and removed after it."""
+    from magpie_local_tracker import cli, vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    if failure == "no-passwd-entry":
+
+        def no_entry(uid: int) -> Any:
+            raise KeyError(uid)
+
+        monkeypatch.setattr(vcs.pwd, "getpwuid", no_entry)
+    elif failure == "empty-passwd-home":
+        # An empty home field would read as ".", the working tree, if taken as is.
+
+        def empty_home(uid: int) -> Any:
+            return type("Entry", (), {"pw_dir": ""})()
+
+        monkeypatch.setattr(vcs.pwd, "getpwuid", empty_home)
+        monkeypatch.chdir(repo)
+    else:
+
+        def lookup_fails() -> Path:
+            raise OSError("no profile")
+
+        monkeypatch.setattr(vcs.sys, "platform", "win32")
+        monkeypatch.setattr(vcs, "_windows_profile_dir", lookup_fails, raising=False)
+    homes: list[tuple[Path, list[str]]] = []
+    real_run = subprocess.run
+
+    def spy(args: Any, *a: Any, **kw: Any) -> Any:
+        if kw.get("env"):
+            home = Path(kw["env"]["HOME"])
+            homes.append((home, sorted(os.listdir(home))))
+        return real_run(args, *a, **kw)
+
+    monkeypatch.setattr(vcs.subprocess, "run", spy)
+    assert vcs.detect(repo)._run("git", "status", "--porcelain") == ""
+    assert homes and all(listing == [] for _home, listing in homes)
+    assert not any(home.exists() for home, _listing in homes)
+    # The author lookup still reaches its fallback.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("USER", "fallback-user")
+    assert cli._default_user() == "fallback-user"
+
+
+def test_a_windows_junction_in_the_store_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A junction is not S_ISLNK but redirects like a link: its reparse-point attribute refuses it."""
+    from magpie_local_tracker import vcs
+
+    git_dir = tmp_path / ".git"
+    (git_dir / "objects" / "pack").mkdir(parents=True)
+    real_lstat = os.lstat
+
+    def lstat(path: Any) -> Any:
+        st = real_lstat(path)
+        if Path(path) == git_dir / "objects" / "pack":
+            return type("St", (), {"st_mode": st.st_mode, "st_file_attributes": vcs._REPARSE_POINT})()
+        return st
+
+    monkeypatch.setattr(vcs.os, "lstat", lstat)
+    with pytest.raises(vcs.VcsRefused, match="junction"):
+        vcs._refuse_links_in_git_dir(git_dir)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("option", ["--absolute-git-dir", "--git-common-dir"])
+def test_git_dir_ending_in_a_carriage_return_is_refused(
+    option: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A git directory named ``store\\r`` comes back from rev-parse as ``store\\r\\n``.
+
+    Git 2.56 strips a trailing carriage return from a ``.git`` pointer file and
+    from ``commondir``, so such a repository cannot be set up here; the output
+    is substituted instead, and handed back the way subprocess would: as bytes,
+    or translated with universal newlines (``\\r\\n`` -> ``\\n``) under text=True.
+    """
+    import io
+
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    store = tmp_path / "store"
+    store.mkdir()
+    real_run = subprocess.run
+
+    def fake(args: Any, *a: Any, **kw: Any) -> Any:
+        if "rev-parse" in args and args[-1] == option:
+            raw = os.fsencode(str(store)) + b"\r\n"
+            stdout: Any = io.TextIOWrapper(io.BytesIO(raw)).read() if kw.get("text") else raw
+            return subprocess.CompletedProcess(args, 0, stdout, "" if kw.get("text") else b"")
+        return real_run(args, *a, **kw)
+
+    monkeypatch.setattr(vcs.subprocess, "run", fake)
+    with pytest.raises(vcs.VcsRefused, match="control character"):
+        vcs.detect(repo)._run("git", "status", "--porcelain")
 
 
 def test_descriptor_names_may_contain_spaces(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -1137,3 +1700,662 @@ def test_a_body_quoting_a_field_in_a_fence_never_gains_that_field() -> None:
     opened = sections.neutralize("### A\n\n```\ncode\n\n### B\n\nb\n", body=True)
     assert opened == "### A\n\n```\ncode\n```\n\n### B\n\nb\n"
     assert sections.get_field(opened, "B") == "b"
+
+
+# ---------------------------------------------------------------- input files
+
+
+def test_message_file_regular_file_is_read(tmp_path: Path) -> None:
+    from magpie_local_tracker.cli import _read_file
+
+    msg = write(tmp_path / "msg.txt", "tracker: import\n\nbody\n")
+    assert _read_file(str(msg)) == "tracker: import\n\nbody\n"
+
+
+def _publish_with_message_file(
+    fresh: Path, capsys: pytest.CaptureFixture[str], path: Path
+) -> tuple[int, str]:
+    code = main(["--root", str(fresh), "publish", "--message-file", str(path)])
+    return code, capsys.readouterr().err
+
+
+def test_message_file_symlink_is_refused(
+    fresh: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = write(tmp_path / "target.txt", "tracker: import\n")
+    link = tmp_path / "msg.txt"
+    link.symlink_to(target)
+    code, err = _publish_with_message_file(fresh, capsys, link)
+    assert code == 2 and "symbolic link" in err
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs on this platform")
+def test_message_file_fifo_is_refused(
+    fresh: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fifo = tmp_path / "msg.fifo"
+    os.mkfifo(fifo)
+    code, err = _publish_with_message_file(fresh, capsys, fifo)
+    assert code == 2 and "not a regular file" in err
+
+
+def test_message_file_directory_is_refused(
+    fresh: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "msgdir"
+    folder.mkdir()
+    code, err = _publish_with_message_file(fresh, capsys, folder)
+    assert code == 2 and "not a regular file" in err
+
+
+def _svn_switch_tracker_subfolder(tmp_path: Path, url: str, root: Path) -> None:
+    """Switch the tracker's ``open/`` folder to another location of the same repository."""
+    subprocess.run(["svn", "mkdir", "-q", "-m", "elsewhere", f"{url}/elsewhere"], check=True)
+    subprocess.run(["svn", "update", "-q", str(root.parent)], check=True)
+    subprocess.run(
+        ["svn", "switch", "-q", "--ignore-ancestry", f"{url}/elsewhere", str(root / "open")], check=True
+    )
+
+
+@needs_svn
+def test_svn_publish_refuses_a_switched_folder_under_the_tracker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    write(root / "open" / "2024-007-xss.md", "# XSS\n\n**Status:** Triage\n\n## Details\n\nx\n")
+    write(root / "closed" / "2024-003-sqli.md", "# SQLi\n\n**Status:** Fixed\n\n## Details\n\nz\n")
+    run(capsys, root, "detect", "--write", "--access-restricted")
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    _svn_switch_tracker_subfolder(tmp_path, url, root)
+    write(root / "closed" / "2024-009-new.md", "# New\n\n**Status:** Fixed\n\n## Details\n\ny\n")
+
+    code, err = _run_err(root, capsys, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+    assert code == 4 and "switched" in err
+    log = subprocess.run(["svn", "log", "-v", url], capture_output=True, text=True).stdout
+    assert "2024-009-new.md" not in log
+
+
+@needs_svn
+def test_svn_close_by_folder_refuses_a_switched_folder_and_leaves_the_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    write(root / "open" / "2024-007-xss.md", "# XSS\n\n**Status:** Triage\n\n## Details\n\nx\n")
+    write(root / "closed" / "2024-003-sqli.md", "# SQLi\n\n**Status:** Fixed\n\n## Details\n\nz\n")
+    run(capsys, root, "detect", "--write", "--access-restricted")
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    subprocess.run(["svn", "mkdir", "-q", "-m", "elsewhere", f"{url}/elsewhere"], check=True)
+    subprocess.run(
+        ["svn", "copy", "-q", "-m", "copy", f"{url}/security/closed", f"{url}/elsewhere/closed"], check=True
+    )
+    subprocess.run(["svn", "switch", "-q", f"{url}/elsewhere/closed", str(root / "closed")], check=True)
+    report = root / "open" / "2024-007-xss.md"
+    before = report.read_bytes()
+
+    code, err = _run_err(root, capsys, "--svn-repos-root", url, "close", "7")
+    assert code == 4 and "switched" in err
+    assert report.read_bytes() == before and not (root / "closed" / "2024-007-xss.md").exists()
+
+
+@needs_svn
+def test_svn_publish_refuses_an_external_under_the_tracker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    other_url, _ = _svn_tracker(tmp_path, monkeypatch, "otherrepo")
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    msg = write(tmp_path / "msg.txt", "security: import\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    subprocess.run(["svn", "propset", "-q", "svn:externals", f"{other_url} vendored", str(root)], check=True)
+    subprocess.run(["svn", "commit", "-q", "-m", "externals", str(root)], check=True)
+    subprocess.run(["svn", "update", "-q", str(root)], check=True)
+    new_report(capsys, root, tmp_path)
+
+    code, err = _run_err(root, capsys, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+    assert code == 4 and "externals" in err
+
+
+def _xml_status(*entries: tuple[Any, ...]) -> str:
+    """`svn status --xml` output: one ``(path, item[, props[, attributes]])`` per entry."""
+    from xml.sax.saxutils import quoteattr
+
+    body = []
+    for path, item, *rest in entries:
+        props: str = rest[0] if rest else "none"
+        attrs: dict[str, str] = rest[1] if len(rest) > 1 else {}
+        extra = "".join(f" {k}={quoteattr(v)}" for k, v in attrs.items())
+        body.append(
+            f"<entry path={quoteattr(path)}><wc-status item={quoteattr(item)} props={quoteattr(props)}{extra}>"
+            "</wc-status></entry>"
+        )
+    return f'<?xml version="1.0" encoding="UTF-8"?><status><target path="t">{"".join(body)}</target></status>'
+
+
+class _FakeSvn:
+    """Answers the svn calls `WorkingCopy` makes; records every call."""
+
+    def __init__(self, roots: dict[str, str], status: str = "", urls: dict[str, str] | None = None) -> None:
+        self.roots, self.status, self.calls = roots, status or _xml_status(), []
+        self.urls = {".": "^/trunk", "security": "^/trunk/security", **(urls or {})}
+
+    def __call__(self, *args: str, check: bool = True) -> str:
+        # Paths arrive with svn's trailing "@"; answer for the plain path.
+        args = tuple(arg.removesuffix("@") for arg in args)
+        self.calls.append(args)
+        if args[:4] == ("svn", "info", "--show-item", "repos-root-url"):
+            return self.roots[args[4]] + "\n"
+        if args[:4] == ("svn", "info", "--show-item", "relative-url"):
+            return self.urls[args[4]] + "\n"
+        if args[:3] == ("svn", "status", "--depth") and args[3] == "empty":
+            return ""
+        if args[:5] == ("svn", "status", "--xml", "--depth", "infinity"):
+            return self.status
+        raise AssertionError(f"unexpected call {args}")
+
+
+def _fake_wc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: _FakeSvn) -> Any:
+    from magpie_local_tracker.vcs import WorkingCopy
+
+    wc = WorkingCopy("svn", tmp_path, svn_repos_root="https://svn.example.org/repo")
+    monkeypatch.setattr(wc, "_run", fake)
+    for folder in ("security/open/a", "security/closed"):
+        (tmp_path / folder).mkdir(parents=True, exist_ok=True)
+    return wc
+
+
+@pytest.mark.parametrize(
+    ("roots", "status", "expected"),
+    [
+        ({"security": "https://svn.example.org/other"}, "", "not the configured repository root"),
+        ({}, _xml_status(("security/open", "normal", "none", {"switched": "true"})), "switched"),
+        (
+            {},
+            _xml_status(("security/open/a/notes.md", "normal", "none", {"file-external": "true"})),
+            "externals",
+        ),
+        ({}, _xml_status(("security/vendored", "external")), "externals"),
+    ],
+)
+def test_svn_move_refuses_what_publish_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, roots: dict[str, str], status: str, expected: str
+) -> None:
+    from magpie_local_tracker.vcs import VcsRefused
+
+    fake = _FakeSvn(
+        {".": "https://svn.example.org/repo", "security": "https://svn.example.org/repo", **roots}, status
+    )
+    wc = _fake_wc(tmp_path, monkeypatch, fake)
+    with pytest.raises(VcsRefused, match=expected):
+        wc.move(tmp_path / "security/open/a", tmp_path / "security/closed/a")
+    assert not any(call[1] in ("mv", "add", "commit") for call in fake.calls)
+    with pytest.raises(VcsRefused, match=expected):
+        wc.publish(tmp_path / "security", "m", [], push=True)
+    assert not any(call[1] in ("mv", "add", "commit", "rm") for call in fake.calls)
+
+
+def test_svn_move_passes_an_unswitched_tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _FakeSvn(
+        {".": "https://svn.example.org/repo", "security": "https://svn.example.org/repo"},
+        _xml_status(("security/x", "modified")),
+    )
+    wc = _fake_wc(tmp_path, monkeypatch, fake)
+    wc.check_svn_root(tmp_path / "security")
+    assert ("svn", "status", "--xml", "--depth", "infinity", "security") in fake.calls
+
+
+def test_svn_status_error_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from magpie_local_tracker.vcs import VcsError, VcsRefused
+
+    fake = _FakeSvn({".": "https://svn.example.org/repo", "security": "https://svn.example.org/repo"})
+
+    def failing(*args: str, check: bool = True) -> str:
+        args = tuple(arg.removesuffix("@") for arg in args)
+        if args[:5] == ("svn", "status", "--xml", "--depth", "infinity"):
+            raise VcsError("svn status failed: E155037")
+        return fake(*args, check=check)
+
+    wc = _fake_wc(tmp_path, monkeypatch, fake)
+    monkeypatch.setattr(wc, "_run", failing)
+    with pytest.raises(VcsRefused, match="cannot read the status"):
+        wc.check_svn_root(tmp_path / "security")
+
+
+@needs_svn
+def test_svn_publish_refuses_a_switched_folder_above_the_tracker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, security = _svn_tracker(tmp_path, monkeypatch)
+    wc = security.parent
+    subprocess.run(["svn", "mkdir", "-q", "-m", "layout", f"{url}/project", f"{url}/branches"], check=True)
+    subprocess.run(["svn", "update", "-q", str(wc)], check=True)
+    root = wc / "project" / "security"
+    write(root / "open" / "2024-007-xss.md", "# XSS\n\n**Status:** Triage\n\n## Details\n\nx\n")
+    write(root / "closed" / "2024-003-sqli.md", "# SQLi\n\n**Status:** Fixed\n\n## Details\n\nz\n")
+    run(capsys, root, "detect", "--write", "--access-restricted")
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    subprocess.run(
+        ["svn", "copy", "-q", "-m", "branch", f"{url}/project", f"{url}/branches/project"], check=True
+    )
+    subprocess.run(["svn", "switch", "-q", f"{url}/branches/project", str(wc / "project")], check=True)
+    # The tracker folder itself is not marked switched; only its parent is.
+    write(root / "closed" / "2024-009-new.md", "# New\n\n**Status:** Fixed\n\n## Details\n\ny\n")
+    report = root / "open" / "2024-007-xss.md"
+    before = report.read_bytes()
+
+    code, err = _run_err(root, capsys, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+    assert code == 4 and "switched" in err
+    code, err = _run_err(root, capsys, "--svn-repos-root", url, "close", "7")
+    assert code == 4 and "switched" in err
+    assert report.read_bytes() == before
+    log = subprocess.run(["svn", "log", "-v", url], capture_output=True, text=True).stdout
+    assert "2024-009-new.md" not in log
+
+
+def test_svn_move_and_publish_refuse_a_switched_folder_above_the_tracker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker.vcs import VcsRefused
+
+    repo = "https://svn.example.org/repo"
+    fake = _FakeSvn({".": repo, "security": repo}, urls={"security": "^/branches/b/security"})
+    wc = _fake_wc(tmp_path, monkeypatch, fake)
+    with pytest.raises(VcsRefused, match="switched"):
+        wc.move(tmp_path / "security/open/a", tmp_path / "security/closed/a")
+    with pytest.raises(VcsRefused, match="switched"):
+        wc.publish(tmp_path / "security", "m", [], push=True)
+    assert not any(call[1] in ("mv", "add", "commit", "rm") for call in fake.calls)
+
+
+class _PublishingFakeSvn(_FakeSvn):
+    """Also answers publish's own calls; ``switch_after`` relative-url reads
+    later, the tracker folder reports another location."""
+
+    def __init__(self, switch_after: int | None = None) -> None:
+        repo = "https://svn.example.org/repo"
+        super().__init__({".": repo, "security": repo})
+        self.switch_after, self.url_reads, self.committed_targets = switch_after, 0, None
+
+    @override
+    def __call__(self, *args: str, check: bool = True) -> str:
+        args = tuple(arg.removesuffix("@") for arg in args)
+        if args[:4] == ("svn", "info", "--show-item", "relative-url") and args[4] == "security":
+            self.url_reads += 1
+            if self.switch_after is not None and self.url_reads > self.switch_after:
+                self.calls.append(args)
+                return "^/branches/b/security\n"
+        if args == ("svn", "status", "--xml", "security"):
+            self.calls.append(args)
+            return _xml_status(("security/open/a/x.md", "modified"), ("security/closed/y.md", "added"))
+        if args[:2] == ("svn", "commit"):
+            self.calls.append(args)
+            self.committed_targets = Path(args[args.index("--targets") + 1]).read_text().split()
+            return "Committed revision 5.\n"
+        return super().__call__(*args, check=check)
+
+
+def test_svn_publish_commits_only_the_changed_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _PublishingFakeSvn()
+    wc = _fake_wc(tmp_path, monkeypatch, fake)
+    out = wc.publish(tmp_path / "security", "m", [], push=True)
+    assert out["revision"] == "5"
+    top = tmp_path.resolve()
+    assert fake.committed_targets == [f"{top}/security/closed/y.md@", f"{top}/security/open/a/x.md@"]
+
+
+def test_svn_publish_checks_again_right_before_the_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker.vcs import VcsRefused
+
+    fake = _PublishingFakeSvn(switch_after=1)
+    wc = _fake_wc(tmp_path, monkeypatch, fake)
+    with pytest.raises(VcsRefused, match="switched"):
+        wc.publish(tmp_path / "security", "m", [], push=True)
+    assert fake.url_reads == 2 and fake.committed_targets is None
+
+
+@needs_svn
+def test_svn_publish_commits_property_changes_and_deleted_directories(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    run(capsys, root, "init", "--access-restricted")
+    ident = new_report(capsys, root, tmp_path)
+    write(root / "notes" / "old" / "a.md", "a\n")
+    write(root / "notes" / "old" / "b.md", "b\n")
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    issue = root / ident / "issue.md"
+    subprocess.run(["svn", "propset", "-q", "tracker:note", "kept", str(issue)], check=True)
+    shutil.rmtree(root / "notes" / "old")
+    write(root / "notes" / "new.md", "n\n")
+
+    _, out = run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+    assert out["committed"] and out["revision"] == "2"
+    log = subprocess.run(["svn", "log", "-v", "-r", "2", url], capture_output=True, text=True).stdout
+    assert "D /security/notes/old\n" in log and "/security/notes/old/a.md" not in log
+    assert "A /security/notes/new.md" in log
+    prop = subprocess.run(
+        ["svn", "propget", "tracker:note", f"{url}/security/{ident}/issue.md"], capture_output=True, text=True
+    )
+    assert prop.stdout.strip() == "kept"
+    left = subprocess.run(["svn", "status", str(root)], capture_output=True, text=True).stdout
+    assert left == ""
+
+
+@needs_svn
+def test_svn_publish_with_only_a_changelist_commits_nothing_outside_the_tracker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    run(capsys, root, "init", "--access-restricted")
+    ident = new_report(capsys, root, tmp_path)
+    outside = write(root.parent / "unrelated.txt", "one\n")
+    subprocess.run(["svn", "add", "-q", str(outside)], check=True)
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    subprocess.run(["svn", "commit", "-q", "-m", "outside", str(outside)], check=True)
+    outside.write_text("two\n", encoding="utf-8")
+    # An unmodified file in a changelist: svn status prints a "--- Changelist" header.
+    subprocess.run(["svn", "changelist", "-q", "later", str(root / ident / "issue.md")], check=True)
+    status = subprocess.run(["svn", "status", str(root)], capture_output=True, text=True).stdout
+    assert "--- Changelist" in status
+
+    _, out = run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+    assert out["committed"] is False and out["note"] == "nothing to commit"
+    head = subprocess.run(["svn", "cat", f"{url}/unrelated.txt"], capture_output=True, text=True).stdout
+    assert head == "one\n"
+
+
+def test_svn_status_ignores_changelist_headers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from magpie_local_tracker.vcs import WorkingCopy
+
+    wc = WorkingCopy("svn", tmp_path)
+    changelist = (
+        '<?xml version="1.0"?><status><target path="security"></target><changelist name="later">'
+        '<entry path="security/x.md"><wc-status item="normal" props="none"></wc-status></entry>'
+        "</changelist></status>"
+    )
+    monkeypatch.setattr(wc, "_run", lambda *args, check=True: changelist)
+    assert wc.status(tmp_path) == []
+
+
+def test_svn_publish_without_commit_targets_does_not_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _PublishingFakeSvn()
+    wc = _fake_wc(tmp_path, monkeypatch, fake)
+    original = fake.__call__
+
+    def obstructed(*args: str, check: bool = True) -> str:
+        args = tuple(arg.removesuffix("@") for arg in args)
+        if args == ("svn", "status", "--xml", "security"):
+            return _xml_status(("security/open/a", "obstructed"))
+        return original(*args, check=check)
+
+    monkeypatch.setattr(wc, "_run", obstructed)
+    out = wc.publish(tmp_path / "security", "m", [], push=True)
+    assert out["note"] == "nothing to commit" and fake.committed_targets is None
+
+
+@needs_svn
+def test_svn_publish_commits_a_name_with_an_at_sign(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    report = write(root / "open" / "report@alice.md", "# XSS\n\n**Status:** Triage\n\n## Details\n\nx\n")
+    write(root / "closed" / "2024-003-sqli.md", "# SQLi\n\n**Status:** Fixed\n\n## Details\n\nz\n")
+    run(capsys, root, "detect", "--write", "--access-restricted")
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    report.write_text("# XSS\n\n**Status:** Triage\n\n## Details\n\nchanged\n", encoding="utf-8")
+
+    _, out = run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+    assert out["committed"] and out["revision"] == "2"
+    head = subprocess.run(
+        ["svn", "cat", f"{url}/security/open/report@alice.md@"], capture_output=True, text=True
+    ).stdout
+    assert "changed" in head
+
+
+@needs_svn
+def test_svn_publish_and_move_handle_names_with_an_at_sign(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker.vcs import WorkingCopy
+
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    write(root / "open" / "2024-007-xss.md", "# XSS\n\n**Status:** Triage\n\n## Details\n\nx\n")
+    write(root / "closed" / "2024-003-sqli.md", "# SQLi\n\n**Status:** Fixed\n\n## Details\n\nz\n")
+    run(capsys, root, "detect", "--write", "--access-restricted")
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+
+    def listing() -> str:
+        return subprocess.run(["svn", "ls", "-R", f"{url}/security"], capture_output=True, text=True).stdout
+
+    def publish() -> dict[str, Any]:
+        code, out = run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+        assert code == 0
+        return out
+
+    # A new file.
+    write(root / "open" / "new@bob.md", "n\n")
+    write(root / "open" / "moved@carol.md", "m\n")
+    assert publish()["committed"]
+    assert "open/new@bob.md" in listing() and "open/moved@carol.md" in listing()
+    # A deleted file.
+    (root / "open" / "new@bob.md").unlink()
+    assert publish()["committed"]
+    assert "new@bob.md" not in listing()
+    # A move.
+    WorkingCopy("svn", root.parent, svn_repos_root=url).move(
+        root / "open" / "moved@carol.md", root / "closed" / "moved@carol.md"
+    )
+    assert publish()["committed"]
+    assert "closed/moved@carol.md" in listing() and "open/moved@carol.md" not in listing()
+    assert subprocess.run(["svn", "status", str(root)], capture_output=True, text=True).stdout == ""
+
+
+@needs_svn
+def test_svn_publish_refuses_a_new_tracker_under_a_folder_with_externals(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, security = _svn_tracker(tmp_path, monkeypatch)
+    other_url, _ = _svn_tracker(tmp_path, monkeypatch, "otherrepo")
+    wc = security.parent
+    subprocess.run(["svn", "mkdir", "-q", "-m", "layout", f"{url}/project"], check=True)
+    subprocess.run(["svn", "update", "-q", str(wc)], check=True)
+    subprocess.run(
+        ["svn", "propset", "-q", "svn:externals", f"{other_url} vendored", str(wc / "project")], check=True
+    )
+    subprocess.run(["svn", "commit", "-q", "-m", "externals", str(wc / "project")], check=True)
+    subprocess.run(["svn", "update", "-q", str(wc)], check=True)
+    # The tracker folder is new: not yet under version control.
+    root = wc / "project" / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    msg = write(tmp_path / "msg.txt", "security: import\n")
+
+    code, err = _run_err(root, capsys, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+    assert code == 4 and "externals" in err
+    log = subprocess.run(["svn", "log", "-v", url], capture_output=True, text=True).stdout
+    assert "/project/security" not in log
+
+
+@needs_svn
+def test_svn_publish_keeps_spaces_at_the_ends_of_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    notes = write(root / "notes.md ", "one\n")
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    notes.write_text("two\n", encoding="utf-8")
+
+    _, out = run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+    assert out["committed"] and out["revision"] == "2"
+    head = subprocess.run(
+        ["svn", "cat", f"{url}/security/notes.md%20"], capture_output=True, text=True
+    ).stdout
+    assert head == "two\n"
+    assert subprocess.run(["svn", "status", str(root)], capture_output=True, text=True).stdout == ""
+
+
+@needs_svn
+def test_svn_publish_reads_a_line_separator_in_a_name_as_part_of_the_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    # In the text output of `svn status` this name reads as two lines, the second
+    # one a modified "unrelated.txt" at the top of the working copy.
+    crafted = "x\u2028M       unrelated.txt"
+    try:
+        write(root / crafted, "one\n")
+    except OSError:
+        pytest.skip("the file system does not take U+2028 in a name")
+    write(root / "x", "plain\n")
+    outside = write(root.parent / "unrelated.txt", "one\n")
+    for path in (root / crafted, root / "x", outside):
+        subprocess.run(["svn", "add", "-q", f"{path}@"], check=True)
+    subprocess.run(["svn", "commit", "-q", "-m", "seed", str(root.parent)], check=True)
+    (root / crafted).write_text("two\n", encoding="utf-8")
+    outside.write_text("two\n", encoding="utf-8")
+
+    _, out = run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+    assert out["committed"]
+    head = subprocess.run(["svn", "cat", f"{url}/unrelated.txt"], capture_output=True, text=True).stdout
+    assert head == "one\n"
+    local = subprocess.run(["svn", "status", str(outside)], capture_output=True, text=True).stdout
+    assert local.startswith("M")
+    assert subprocess.run(["svn", "status", str(root)], capture_output=True, text=True).stdout == ""
+
+
+def test_svn_commit_targets_outside_the_tracker_refuse_the_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker.vcs import VcsRefused
+
+    for name, message in (
+        ("security/../unrelated.txt", "not inside the tracker folder"),
+        ("unrelated.txt", "not inside the tracker folder"),
+        ("security/a\nb.md", "line break or control character"),
+    ):
+        fake = _PublishingFakeSvn()
+        wc = _fake_wc(tmp_path, monkeypatch, fake)
+        original = fake.__call__
+
+        def status(*args: str, check: bool = True, name: str = name) -> str:
+            args = tuple(arg.removesuffix("@") for arg in args)
+            if args == ("svn", "status", "--xml", "security"):
+                return _xml_status(("security/open/a/x.md", "modified"), (name, "modified"))
+            return original(*args, check=check)
+
+        monkeypatch.setattr(wc, "_run", status)
+        with pytest.raises(VcsRefused, match=message):
+            wc.publish(tmp_path / "security", "m", [], push=True)
+        assert fake.committed_targets is None
+
+
+@needs_svn
+def test_svn_publish_of_a_folder_starting_with_a_space_leaves_its_sibling(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, sibling = _svn_tracker(tmp_path, monkeypatch)
+    wc = sibling.parent
+    write(sibling / "a.md", "one\n")
+    subprocess.run(["svn", "add", "-q", str(sibling)], check=True)
+    subprocess.run(["svn", "commit", "-q", "-m", "sibling", str(sibling)], check=True)
+    root = wc / " security"
+    run(capsys, root, "init", "--access-restricted")
+    write(root / "a.md", "one\n")
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    (root / "a.md").write_text("two\n", encoding="utf-8")
+    (sibling / "a.md").write_text("two\n", encoding="utf-8")
+
+    _, out = run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+    assert out["committed"]
+    cat = subprocess.run(["svn", "cat", f"{url}/%20security/a.md"], capture_output=True, text=True).stdout
+    assert cat == "two\n"
+    cat = subprocess.run(["svn", "cat", f"{url}/security/a.md"], capture_output=True, text=True).stdout
+    assert cat == "one\n"
+
+
+@needs_svn
+def test_svn_close_by_folder_leaves_the_report_when_the_move_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker.vcs import VcsRefused, WorkingCopy
+
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    report = write(root / "open" / "2024-007-xss.md", "# XSS\n\n**Status:** Triage\n\n## Details\n\nx\n")
+    write(root / "closed" / "2024-003-sqli.md", "# SQLi\n\n**Status:** Fixed\n\n## Details\n\nz\n")
+    run(capsys, root, "detect", "--write", "--access-restricted")
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    before = report.read_bytes()
+    original = WorkingCopy.check_svn_root
+    calls = []
+
+    def second_call_refuses(self: WorkingCopy, *targets: Path) -> None:
+        calls.append(targets)
+        if len(calls) > 1:
+            raise VcsRefused("the move check refused")
+        original(self, *targets)
+
+    monkeypatch.setattr(WorkingCopy, "check_svn_root", second_call_refuses)
+    code, err = _run_err(root, capsys, "--svn-repos-root", url, "close", "7")
+    assert code == 4 and "the move check refused" in err
+    assert report.read_bytes() == before and not (root / "closed" / "2024-007-xss.md").exists()
+
+
+@needs_svn
+def test_svn_publish_sends_a_change_to_properties_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, root = _svn_tracker(tmp_path, monkeypatch)
+    run(capsys, root, "init", "--access-restricted")
+    ident = new_report(capsys, root, tmp_path)
+    msg = write(tmp_path / "msg.txt", "seed\n")
+    assert run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))[0] == 0
+    subprocess.run(
+        ["svn", "propset", "-q", "tracker:note", "kept", str(root / ident / "issue.md")], check=True
+    )
+
+    _, out = run(capsys, root, "--svn-repos-root", url, "publish", "--message-file", str(msg))
+    assert out["committed"] and out["revision"] == "2"
+    prop = subprocess.run(
+        ["svn", "propget", "tracker:note", f"{url}/security/{ident}/issue.md"], capture_output=True, text=True
+    )
+    assert prop.stdout.strip() == "kept"
+
+
+def test_svn_working_copy_path_with_a_control_character_is_refused(tmp_path: Path) -> None:
+    from magpie_local_tracker.vcs import VcsRefused, WorkingCopy
+
+    top = tmp_path / "wc\nsecond"
+    (top / "security").mkdir(parents=True)
+    wc = WorkingCopy("svn", top, svn_repos_root="https://svn.example.org/repo")
+    calls = []
+
+    def no_svn(*args: str, check: bool = True) -> str:
+        calls.append(args)
+        raise AssertionError(f"svn ran: {args}")
+
+    wc._run = no_svn  # type: ignore[method-assign]
+    with pytest.raises(VcsRefused, match="control character in its path"):
+        wc.check_svn_root(top / "security")
+    with pytest.raises(VcsRefused, match="control character in its path"):
+        wc.publish(top / "security", "m", [], push=True)
+    assert calls == []

@@ -496,9 +496,11 @@ def test_step_0_preflight_case_3_key_rolled() -> None:
     out = render.verdict(preflight(), listing(key(uids=[old]), file="KEYS"), listing(key()))
     assert out["verdict"] == "blocked" and out["noop_reason"] is None
     assert out["blockers"] == [
-        f"fingerprint {FPR} is already in KEYS for uid '{old}' but the keyserver reports uid "
-        f"'{UID}'; the RM must decide whether to append the updated key block or replace the existing one, "
-        "then update rm_key_fingerprint if the key itself changed"
+        (
+            f"fingerprint {FPR} is already in KEYS for uid '{old}' but the keyserver reports uid "
+            f"'{UID}'; the RM must decide whether to append the updated key block or replace the existing one, "
+            "then update rm_key_fingerprint if the key itself changed"
+        )
     ]
     assert out["read"] == ["outcomes/key-rolled.md"]
 

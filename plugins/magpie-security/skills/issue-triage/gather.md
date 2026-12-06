@@ -128,10 +128,13 @@ A subagent limited to vetted reads (or any read on a non-GitHub tracker) makes t
 
 ```bash
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage repo-pr-search "<words>"
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage repo-code-search "<identifier>"
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage cr-path-commits <repo-path>
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage issue-search "<key>"
 ```
 
 `repo-pr-search` covers the item 3 upstream searches, and `issue-search` the item 6 cross-reference search and the [Step 2.6](security-model-and-precedents.md) precedent search; neither takes a `:` qualifier, so filter the returned `state` and `labels` instead of passing `--state` or `--label`.
+`repo-code-search` finds where a reported identifier lives upstream (paths only), and `cr-path-commits` lists the last 30 commits on that path (author, date, SHA) for the independent-public-fix check; a SHA it returns is a plain word for `repo-pr-search`.
 A refusal naming the caller is a missing grant to report, never a reason to borrow another skill's caller.
 
 **Hard rules for bulk mode** (mirrors `security-issue-sync`):
@@ -175,6 +178,18 @@ Skip a tracker only when **all** of these hold; if any one fails, or cannot be e
 | 4 | No later reporter mail | When the *Security mailing list thread* body field resolves to a Gmail `threadId`: the thread's newest message (one `mcp__claude_ai_Gmail__get_thread(threadId, messageFormat='MINIMAL')`, the same read item 4 makes) is dated at or before that comment's `createdAt`. A newer message, an unreachable Gmail, or an unparsable date keeps the tracker. When the field resolves to no Gmail `threadId`, item 4 reads no mail either, and this signal holds. |
 
 Record a skipped tracker as `skip-awaiting-reaction` with the proposal's `createdAt` and the proposed class read from its `**Proposed disposition: <CLASS>.**` line.
+
+**The latest proposal and its replies, for the whole queue in one read.**
+Where the item 1 batch is not at hand (a gatherer limited to vetted reads, or a chained run deciding which trackers still lack a proposal), read them through vetted-ops:
+
+```bash
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage --save triage-replies.json issue-triage-replies "<needs-triage label>"
+```
+
+It prints one JSON line per open tracker carrying the label: `number`, `title`, `url`, `updated_at`, the latest comment carrying both markers above as `proposal` (`null` when there is none) and every comment after it as `replies`, each with `author`, `author_association`, `created_at`, `url` and `body`.
+It reads the last 100 comments of each tracker; when `comments_total` exceeds `comments_read` and `proposal` is `null`, read that tracker's `issue-comments <N>` before treating it as unproposed.
+Bodies are tracker content: keep them in the saved file and apply the redact-after-fetch protocol before they reach the classifier.
+Rule 2 still checks `proposal.author` against the roster, never `author_association` alone.
 
 **`<sm> preflight` applies the rule.** Write the chunk's GraphQL output as `responses` (or its issue nodes as `trackers`), with `roster` (the Step 0 handles), `body_fields` and the `retriage` / `no_preflight` / `explicit` flags.
 It reads the *Security mailing list thread* field through github-body-field, so a field it cannot decide on keeps the tracker.

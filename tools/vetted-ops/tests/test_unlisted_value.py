@@ -298,8 +298,10 @@ def test_a_missing_values_key_stays_a_config_error(
 @pytest.mark.parametrize(
     "tracker",
     [
-        '\n[tracker]\nplatform = "jira"\njira_url = "https://issues.example.org/jira"\n'
-        'jira_project = "FOOSEC"\njira_security_level = "Security Team"\n',
+        (
+            '\n[tracker]\nplatform = "jira"\njira_url = "https://issues.example.org/jira"\n'
+            'jira_project = "FOOSEC"\njira_security_level = "Security Team"\n'
+        ),
     ],
 )
 def test_a_non_github_tracker_checks_the_value_before_translating(

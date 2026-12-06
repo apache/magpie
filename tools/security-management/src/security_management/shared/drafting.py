@@ -24,8 +24,12 @@
   `oauth_curl` falls back to the root `Message-ID` when there is no Gmail thread.
 - `scan` greps a composed body before it is drafted: any `<tracker>`
   reference (the reporter cannot open it), the CVE-tool URL, a bare `#NNN`,
-  a re-opening phrase, a CVSS score, and the AGENTS.md list of other ASF
-  project names. Writing the body stays the agent's job.
+  a re-opening phrase, a CVSS score, the AGENTS.md list of other ASF
+  project names, and any template marker left in it (`template_markers`).
+  Writing the body stays the agent's job.
+- `strip_inline_labels` removes the `> **[Inline addition for this report]**`
+  label that marks a case-specific augmentation for the reviewer, keeping the
+  augmentation text, so the label never reaches the reporter.
 """
 
 import re
@@ -48,6 +52,30 @@ _REOPEN = re.compile(
     r"happy to discuss further|open to other views|let us know if you disagree", re.IGNORECASE
 )
 _CVSS = re.compile(r"CVSS|\bAV:[NALP]\b|\b\d{1,2}\.\d\s*\(?(?:low|medium|high|critical)\b", re.IGNORECASE)
+# Template markers: the slots a canned response or a skill's draft shape carries
+# until someone fills them; a body still holding one was drafted from an unfilled
+# template. Narrow by design: a markdown link `[text](url)`, a mail address or URL
+# in `<...>`, a generic type such as `List<String>` and an HTML tag never match.
+_INLINE_LABEL = re.compile(r"\[\s*inline addition\b[^\]\n]*\]", re.IGNORECASE)
+_FILL_HERE = re.compile(r"\bHERE(?: [A-Z]+)+ FOLLOWS\b")
+_TODO = re.compile(r"^\s*TODO\b")
+_CAPS_SLOT = re.compile(r"\[[A-Z][A-Z0-9]*(?:[ _-][A-Z0-9]+)+\](?!\()")
+_ANGLE_SLOT = re.compile(r"(?<!\w)<([A-Za-z][A-Za-z0-9]*(?:[ _-][A-Za-z0-9]+)*)>")
+# Framework placeholders (docs/placeholders.md) and the lower-case slots canned responses use.
+_KNOWN_SLOTS = frozenset({
+    "tracker", "upstream", "project", "product", "reporter", "name", "version", "date", "url",
+})  # fmt: skip
+_HTML_TAGS = frozenset({
+    "a", "b", "i", "u", "p", "br", "hr", "em", "strong", "code", "pre", "div", "span", "img", "svg",
+    "script", "style", "iframe", "body", "html", "head", "title", "form", "input", "textarea", "button",
+    "select", "option", "table", "tr", "td", "th", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6",
+    "meta", "link", "object", "embed", "video", "audio", "source", "base", "frame", "math", "details",
+})  # fmt: skip
+_QUOTED = re.compile(r"^\s*>")
+_LABEL_PREFIX = re.compile(
+    r"^(?P<quote>[ \t]*>[ \t]?)?[ \t]*(?:\*\*|__)?\[\s*inline addition\b[^\]\n]*\](?:\*\*|__)?[ \t]*:?[ \t]*",
+    re.IGNORECASE,
+)
 _DEFAULT_CVE_TOOL_URL = "https://cveprocess.apache.org"
 _DEFAULT_CVE_TOOL_HOST = urllib.parse.urlparse(_DEFAULT_CVE_TOOL_URL).hostname or ""
 # The public CVE record: a link to it is allowed once the CVE is published, so a
@@ -139,6 +167,59 @@ def unanchored(name: str, anchor_: Mapping[str, Any]) -> str | None:
     return f"{name} needs {', '.join(anchor_)} to attach to the inbound thread"
 
 
+def _angle_slot(name: str) -> bool:
+    lower = name.lower()
+    if lower in _HTML_TAGS:
+        return False
+    return lower in _KNOWN_SLOTS or any(c in name for c in " _-") or any(c.isupper() for c in name)
+
+
+def template_markers(text: str) -> list[dict[str, Any]]:
+    """Every template marker left in `text`: `{kind: "template-marker", line, text}`, `line` 1-based.
+
+    The inline-addition label and a `HERE ... FOLLOWS` slot are flagged on
+    every line. The generic slots (a leading `TODO`, `[ALL CAPS SLOT]`,
+    `<Placeholder>`) are skipped on `>`-quoted lines, where the reporter's
+    own words are quoted back.
+    """
+    hits: list[dict[str, Any]] = []
+    for number, line in enumerate(text.split("\n"), 1):
+        found = [m.group(0) for pattern in (_INLINE_LABEL, _FILL_HERE) for m in pattern.finditer(line)]
+        if not _QUOTED.match(line):
+            found += [m.group(0).strip() for m in _TODO.finditer(line)]
+            found += [m.group(0) for m in _CAPS_SLOT.finditer(line)]
+            found += [m.group(0) for m in _ANGLE_SLOT.finditer(line) if _angle_slot(m.group(1))]
+        hits.extend({"kind": "template-marker", "line": number, "text": t} for t in found)
+    return hits
+
+
+def strip_inline_labels(text: str) -> str:
+    """`text` with every `> **[Inline addition for this report]**` label removed.
+
+    The label marks an augmentation for the reviewer of the proposal; the
+    reporter gets the augmentation as plain prose. A label opening a `>` block
+    also unquotes the rest of that block, so the augmentation does not read as
+    the reporter's own words quoted back; a label alone on its line is dropped
+    with the line.
+    """
+    out: list[str] = []
+    in_block = False
+    for line in text.split("\n"):
+        label = _LABEL_PREFIX.match(line)
+        if label:
+            in_block = bool(label.group("quote"))
+            rest = line[label.end() :]
+            if rest.strip():
+                out.append(rest)
+            continue
+        if in_block and _QUOTED.match(line):
+            out.append(re.sub(r"^\s*>[ \t]?", "", line))
+            continue
+        in_block = False
+        out.append(line)
+    return "\n".join(out)
+
+
 def scan(
     text: str,
     tracker: str,
@@ -170,4 +251,5 @@ def scan(
         hit("asf-project", re.compile(r"\b(?:" + "|".join(names) + r")\b"))
     for ref in refs.bare_refs(text):
         hits.append({"kind": "bare-ref", "line": None, "text": ref})
+    hits.extend(template_markers(text))
     return hits

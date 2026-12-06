@@ -135,6 +135,10 @@ artefact for leakage before emission.
   session proxy are separate opt-in entries (`models.md`, #2403).
 - **Redact before read; reveal locally.** Skills operate on hashed
   identifiers; the reverse map never goes to an LLM and is never committed.
+  `pii-reveal` matches identifier word boundaries in ASCII only, because the
+  redactor swaps a value wherever it appears: an identifier glued to a
+  non-ASCII letter (`N-a3f9d2さん`) is still revealed, while longer ASCII
+  words and `HTTP-200`-style tokens still do not match (#2663).
 - **Reporter credit is preserved** (CVE `credits[]`) only after the
   reporter confirms on the inbound thread — credit is a deliberate output,
   not in-context PII.

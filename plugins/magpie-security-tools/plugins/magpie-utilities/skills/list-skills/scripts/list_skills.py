@@ -19,7 +19,7 @@ Discovery is **installation-aware**: what a person can invoke depends on how
 Magpie was installed, so the script looks in every place an install can put a
 skill, rather than assuming its own location is the whole story.
 
-Four sources, unioned:
+Five sources, unioned:
 
 1. **Agent-target directories in the repository** — ``.agents/skills/`` (the
    canonical home) and the per-agent relays beside it. This is what a pinned
@@ -35,6 +35,10 @@ Four sources, unioned:
    copy of the repository that Antigravity installs at
    ``~/.gemini/config/plugins/<plugin>/``, that copy's top-level ``skills/``.
    Like a marketplace install it puts nothing in the repository.
+5. **A Pi package install** — when this script is running from the clone that
+   ``pi install git:github.com/apache/magpie`` keeps under Pi's ``git/``
+   directory, that clone's top-level ``skills/``. It puts nothing in the
+   repository either.
 
 Two things this deliberately does *not* do, both of which were bugs:
 
@@ -54,13 +58,13 @@ and this script importing PyYAML was the sole violation — it crashed with
 ``ModuleNotFoundError: No module named 'yaml'`` on any interpreter that had not
 had PyYAML installed into it, which includes the plugin-install case. The
 inline script metadata above states the same contract in machine-readable form,
-so ``uv run --script`` and a bare ``python3`` behave identically.
+and the supported launcher is ``magpie-python``.
 
 Usage::
 
-    python3 <path-to>/list_skills.py
-    python3 <path-to>/list_skills.py --verbose
-    python3 <path-to>/list_skills.py --root /path/to/repo
+    magpie-python <path-to>/list_skills.py
+    magpie-python <path-to>/list_skills.py --verbose
+    magpie-python <path-to>/list_skills.py --root /path/to/repo
 """
 
 import argparse
@@ -193,6 +197,27 @@ def antigravity_plugin_dir(script: Path) -> Path | None:
     return None
 
 
+def pi_package_dir(script: Path) -> Path | None:
+    """Locate the Pi package install this script runs from.
+
+    ``pi install git:<host>/<path>`` clones the repository to
+    ``<agent dir>/git/<host>/<path>/`` (``~/.pi/agent`` unless
+    ``PI_CODING_AGENT_DIR`` moves it), or ``.pi/git/<host>/<path>/`` for a
+    project install, records the package in the ``settings.json`` beside that
+    ``git/`` directory, and reads the skills from the clone's top-level
+    ``skills/``. The ``settings.json`` tells it apart from a developer's own
+    clone laid out as ``~/git/<host>/<path>``. Returns the clone, or ``None``
+    when the script is not running from one.
+    """
+    for ancestor in script.resolve().parents:
+        # `<path>` is `<owner>/<repo>`, so the clone is three levels below `git/`.
+        if len(ancestor.parents) < 4 or ancestor.parents[2].name != "git":
+            continue
+        if (ancestor.parents[3] / "settings.json").is_file():
+            return ancestor
+    return None
+
+
 def _rows_from_dir(
     skills_dir: Path,
     source: str,
@@ -240,7 +265,7 @@ def _rows_from_dir(
 
 
 def collect_rows(root: Path, script: Path) -> list[dict[str, str]]:
-    """Union the four discovery sources, de-duplicated by invocation.
+    """Union the five discovery sources, de-duplicated by invocation.
 
     Relays point at the canonical ``.agents/skills`` entry, so the same skill is
     reached through several directories; they collapse to one row because they
@@ -283,6 +308,19 @@ def collect_rows(root: Path, script: Path) -> list[dict[str, str]]:
                 antigravity / FRAMEWORK_SKILLS_DIR,
                 f"Antigravity plugin ({antigravity.name})",
                 plugin=antigravity.name,
+                by_name=True,
+            )
+        )
+
+    pi = pi_package_dir(script)
+    if pi is not None:
+        # Pi types every skill as `/skill:<name>`, after its frontmatter
+        # `name:` (the directory name when there is none).
+        rows.extend(
+            _rows_from_dir(
+                pi / FRAMEWORK_SKILLS_DIR,
+                f"Pi package ({pi.name})",
+                plugin="skill",
                 by_name=True,
             )
         )
@@ -353,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
             f"no skills found for {root}\n"
             "Looked in: "
             + ", ".join(AGENT_SKILL_DIRS)
-            + f", {FRAMEWORK_SKILLS_DIR}/, and any marketplace plugin cache or Antigravity plugin this script runs from.\n"
+            + f", {FRAMEWORK_SKILLS_DIR}/, and any marketplace plugin cache, Antigravity plugin or Pi package this script runs from.\n"
             "If Magpie is installed, run it from inside the repository that adopted it.",
             file=sys.stderr,
         )

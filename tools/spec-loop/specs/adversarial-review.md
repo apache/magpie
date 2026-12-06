@@ -31,6 +31,9 @@ acceptance:
     exemption list.
   - The tool refuses a --repo-dir that is the project's private tracker
     unless --allow-tracker-checkout is passed.
+  - The tool accepts a --repo-dir only when it is a git work tree or a
+    directory under the temporary directory, never the home directory, a
+    directory above it, or a work tree rooted at one of those.
 ---
 
 # Adversarial review by other models
@@ -186,6 +189,24 @@ before the PR is created, through one shared block.
   because the reviewers can read every file there, unless
   `--allow-tracker-checkout` says the tracker's own code is under review; the
   report then still carries the warning.
+  `run` accepts a `--repo-dir` only when it is a git work tree (a linked
+  worktree included) or a directory under the temporary directory, such as a
+  `git archive` export of the PR head, and refuses (exit 2) any other
+  directory, a missing one, the home directory or a directory above it, and a
+  directory in a work tree whose top is one of those; the home directory is
+  taken from `HOME` and from the password database, so setting `HOME`
+  elsewhere does not move it (#2696).
+  The check resolves `--repo-dir` to its real path, which every later step and
+  every reviewer uses, and treats only git's own no-repository error as "no
+  work tree"; any other git failure refuses.
+  `run` removes every `GIT_*` variable from its environment once, at the start,
+  so every git call and every reviewer works on `--repo-dir` itself.
+  With `antigravity` among the reviewers to run, it refuses a `--repo-dir` that
+  is a subdirectory of a work tree rather than its top, because agy may take
+  the whole work tree as its workspace.
+  The README lists, for `pi`, `codex`, `grok` and `antigravity`, which files and
+  hosts each can reach with the command line the tool builds, and says where a
+  limit is not set by the tool.
 - **One invocation spelling.** In Claude Code every generated command, the
   shared block and code review's copy invoke
   `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`,
@@ -266,7 +287,9 @@ before the PR is created, through one shared block.
 7. `commands --harness <name>` prints the command file for each of the four
    harnesses, and the shipped Claude Code command matches the generator.
 8. `run` exits 2 on a tracker `--repo-dir` without
-   `--allow-tracker-checkout`, and on a body or diff file outside the
+   `--allow-tracker-checkout`, on a `--repo-dir` that is neither a git work
+   tree nor under the temporary directory or that is or holds the home
+   directory, and on a body or diff file outside the
    repository and the temporary directory.
 9. `skill-and-tool-validate` reports a `pre-pr-review-block` violation for
    any PR-opening skill without the shared block.
@@ -304,7 +327,9 @@ Behavioural eval suites under `tools/skill-evals/evals/`:
   `grok` keeps its MCP servers connected but auto-denies every MCP tool call
   (`--deny MCPTool`).
   The README tells operators to keep private checkouts away from review
-  machines or leave `codex` out.
+  machines or leave `codex` out, and tabulates each reviewer's file and host
+  reach; refusing a home-directory `--repo-dir` (#2696) narrows the working
+  directory, not what `codex` or `grok` can read outside it.
   <!-- gap-closes-when: none (narrative) -->
 - **Copilot CLI has no command file.** `setup` can only show the one-line
   invocation for it.

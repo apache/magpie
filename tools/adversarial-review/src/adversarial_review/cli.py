@@ -50,6 +50,8 @@ from .prompt import (
     read_diff_file,
     render_prompt,
     tracker_warning,
+    without_git_variables,
+    work_tree_root,
 )
 from .runner import ReviewerResult, run_all, terminate_all
 
@@ -74,7 +76,11 @@ def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     run.add_argument(
         "--project-root", default=".", help="repository root whose Magpie config layers are read"
     )
-    run.add_argument("--repo-dir", default=".", help="the git checkout that holds the change")
+    run.add_argument(
+        "--repo-dir",
+        default=".",
+        help="the git work tree that holds the change, or an export of it under the temporary directory",
+    )
     run.add_argument("--target", default="branch", help="branch | pr:<N> | diff:<path>")
     run.add_argument("--base", default="origin/main", help="base ref for --target branch")
     run.add_argument(
@@ -102,8 +108,76 @@ def _parse_reviewers(value: str) -> list[str]:
     return names
 
 
+def _temp_roots() -> list[Path]:
+    return [Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()]
+
+
 def _input_roots(repo_dir: Path) -> list[Path]:
-    return [repo_dir.resolve(), Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()]
+    return [repo_dir.resolve(), *_temp_roots()]
+
+
+def _home_dirs(env: Mapping[str, str]) -> list[Path]:
+    """HOME as given, HOME of this process, and the account's home from the
+    password database, which does not move when HOME is set elsewhere."""
+    homes = [Path(env["HOME"]).resolve()] if env.get("HOME") else []
+    with contextlib.suppress(RuntimeError, KeyError):
+        homes.append(Path.home().resolve())
+    if sys.platform != "win32":
+        import pwd
+
+        with contextlib.suppress(KeyError):
+            homes.append(Path(pwd.getpwuid(os.getuid()).pw_dir).resolve())
+    return homes
+
+
+def _check_repo_dir(given: Path, env: Mapping[str, str]) -> tuple[Path, Path | None]:
+    """The reviewers run in --repo-dir and can read any file under it, so it must be
+    the git work tree that holds the change or a temporary export of it, and never
+    the home directory or a directory above it.
+
+    Returns the real path that was checked, and the top of the work tree that
+    holds it (None for an export with no work tree around it). Every later step
+    uses that real path, never the name as given, so changing what that name
+    points to afterwards has no effect."""
+    homes = _home_dirs(env)
+
+    def holds_home(path: Path) -> bool:
+        return any(home == path or home.is_relative_to(path) for home in homes)
+
+    try:
+        repo_dir = given.resolve(strict=True)
+    except OSError:
+        raise InputError(f"--repo-dir {given} is not a directory") from None
+    if not repo_dir.is_dir():
+        raise InputError(f"--repo-dir {given} is not a directory")
+    if holds_home(repo_dir):
+        raise InputError(
+            f"--repo-dir {repo_dir} is the home directory or a directory above it, and the reviewers "
+            "can read every file under --repo-dir; pass the git checkout that holds the change, "
+            "or a temporary export of it"
+        )
+    temporary = any(repo_dir != root and repo_dir.is_relative_to(root) for root in _temp_roots())
+    try:
+        top = work_tree_root(repo_dir, env)
+    except InputError as exc:
+        raise InputError(f"cannot tell whether --repo-dir {repo_dir} is in a git work tree: {exc}") from None
+    if top is None:
+        if temporary:
+            # An export under the temporary directory has no work tree around it.
+            return repo_dir, None
+        raise InputError(
+            f"--repo-dir {repo_dir} is neither a git work tree nor a directory under the temporary "
+            "directory; pass the git checkout that holds the change, or export it "
+            "(for example with git archive) into a new temporary directory"
+        )
+    if not repo_dir.is_relative_to(top):
+        raise InputError(f"git reported the work tree {top}, which does not hold --repo-dir {repo_dir}")
+    if holds_home(top):
+        raise InputError(
+            f"--repo-dir {repo_dir} is in the git work tree {top}, which is the home directory or a "
+            "directory above it; pass the git checkout that holds the change, or a temporary export of it"
+        )
+    return repo_dir, top
 
 
 def _checked_input(path: str, what: str, repo_dir: Path) -> Path:
@@ -221,13 +295,16 @@ def _report(
 
 
 def cmd_run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    # One environment for every git call and every reviewer: without GIT_DIR,
+    # GIT_WORK_TREE and the other GIT_* variables, git works on --repo-dir only.
+    env = without_git_variables(env)
     try:
         cfg = config.resolve(Path(args.project_root))
         me = resolve_self(args.self_name, env)
         requested = _parse_reviewers(args.reviewers) if args.reviewers else list(cfg.reviewers)
-        repo_dir = Path(args.repo_dir).resolve()
         if args.timeout_minutes is not None and args.timeout_minutes <= 0:
             raise InputError("--timeout-minutes must be greater than 0")
+        repo_dir, top = _check_repo_dir(Path(args.repo_dir), env)
         inp = _load_input(args, repo_dir, env)
     except ValueError as exc:  # ConfigError and InputError are ValueErrors too
         return _usage(str(exc))
@@ -253,6 +330,12 @@ def cmd_run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         ReviewerResult(n, "skipped", reason="the running harness's own model") for n in requested if n == me
     ]
     to_run = [n for n in requested if n != me]
+    if "antigravity" in to_run and top is not None and repo_dir != top:
+        return _usage(
+            f"refusing to run antigravity: --repo-dir {repo_dir} is a subdirectory of the git work tree "
+            f"{top}, and agy may take the whole work tree as its workspace; pass the work tree's top, "
+            "export the subdirectory into a temporary directory, or leave antigravity out with --reviewers"
+        )
     if not inp.diff.strip():
         warnings.append("empty diff: nothing to review, no reviewer was run")
         results = []

@@ -44,7 +44,8 @@
 # This dispatcher restores per-repo behaviour: for every git
 # operation it (1) runs the framework's own logic for that hook
 # type, then (2) **chains through to the repo-local
-# `.git/hooks/<hook-name>`** if the current repo has one. So a repo
+# `.git/hooks/<hook-name>`** if the current repo has one (or the saved
+# `.husky/_/<hook-name>` wrapper for husky v9). So a repo
 # can keep using prek, husky, lefthook, or a hand-written hook in
 # its own `.git/hooks/` — installed there via, e.g.,
 # `prek install --git-dir "$(git rev-parse --git-common-dir)"`
@@ -101,6 +102,16 @@ case "$common" in
   *)  common="$(cd "$common" 2>/dev/null && pwd -P || echo "$common")" ;;
 esac
 local_hook="$common/hooks/$hook"
+
+# The session-start hook saves only husky v9's exact path; never trust this
+# sandbox-writable key to select an arbitrary hook directory.
+saved_local_hooks="$(git config --local --get magpie.localHooksPath 2>/dev/null || true)"
+if [ "$saved_local_hooks" = ".husky/_" ]; then
+  toplevel="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -d "$toplevel/.husky/_" ]; then
+    local_hook="$toplevel/.husky/_/$hook"
+  fi
+fi
 
 # Guard against chaining into ourselves (defensive; core.hooksPath is a
 # different dir from .git/hooks, but symlink layouts can surprise).

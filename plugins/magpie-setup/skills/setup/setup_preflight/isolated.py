@@ -60,6 +60,7 @@ fingerprint into the stamp:
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -631,7 +632,6 @@ def _resolved(path: str, base: Path, home: Path) -> Path:
 
 
 _SECTION_RE = re.compile(r'^\s*\[\s*([A-Za-z0-9.-]+)\s*(?:"([^"]*)")?\s*\](.*)$')
-_HOOKS_PATH_RE = re.compile(r"^\s*hookspath\s*=\s*(.*?)\s*$", re.I)
 
 
 def _shown(value: str) -> str:
@@ -640,13 +640,14 @@ def _shown(value: str) -> str:
     return repr(cleaned)
 
 
-def _core_hooks_path_lines(text: str) -> tuple[list[int], list[str]] | None:
-    """Indices and values of `[core] hooksPath` lines, or None when the file is not plain enough.
+def _git_config_lines(text: str, wanted_section: str, wanted_key: str) -> tuple[list[int], list[str]] | None:
+    """Indices and values of one config key, or None when the file is not plain enough.
 
     Only a plain file is rewritten: an `include` directive, a continued or
     unparsable line means the value may come from elsewhere, so the caller only
     reports.
     """
+    key_re = re.compile(rf"^\s*{re.escape(wanted_key)}\s*=\s*(.*?)\s*$", re.I)
     indices: list[int] = []
     values: list[str] = []
     section = ""
@@ -670,8 +671,8 @@ def _core_hooks_path_lines(text: str) -> tuple[list[int], list[str]] | None:
             return None  # a header this parser does not understand
         if line.rstrip().endswith("\\"):
             return None
-        match = _HOOKS_PATH_RE.match(line)
-        if section == "core" and not line.lstrip().startswith("[") and match:
+        match = key_re.match(line)
+        if section == wanted_section.lower() and not line.lstrip().startswith("[") and match:
             value = match.group(1)
             if len(value) >= 2 and value[0] == value[-1] == '"':
                 value = value[1:-1]
@@ -680,8 +681,102 @@ def _core_hooks_path_lines(text: str) -> tuple[list[int], list[str]] | None:
     return indices, values
 
 
+def _husky_relocation_refusal(checkout: Path, home: Path, config: Path) -> str | None:
+    """Why husky's hooks path cannot safely be relocated, or ``None``."""
+    hooks_dir = home / ".claude" / "git-hooks"
+    dispatcher = Path(os.path.realpath(hooks_dir / "post-checkout"))
+    try:
+        dispatcher_text = dispatcher.read_text(encoding="utf-8")
+    except OSError, UnicodeDecodeError:
+        dispatcher_text = ""
+    if "magpie.localHooksPath" not in dispatcher_text:
+        return (
+            f"{config} sets core.hooksPath='.husky/_', but the installed dispatcher is too old; "
+            "update the isolated setup, then start a new session"
+        )
+    if not os.access(dispatcher, os.X_OK):
+        # Git skips a hook it cannot execute: moving husky's path away would
+        # silently stop the hooks that work today.
+        return (
+            f"{config} sets core.hooksPath='.husky/_', but the installed dispatcher is not executable; "
+            "update the isolated setup, then start a new session"
+        )
+    husky_wrappers = checkout / ".husky" / "_"
+    missing_message = (
+        f"{config} sets core.hooksPath='.husky/_', but {husky_wrappers} is missing; "
+        "run the repository's husky install, then start a new session"
+    )
+    refusal_message = (
+        f"{config} sets core.hooksPath='.husky/_', but {husky_wrappers} could not be safely "
+        "inspected (a symlink, an unreadable entry or a non-directory); fix it and start a new session"
+    )
+    close_failed = False
+
+    def close_fd(fd: int) -> None:
+        nonlocal close_failed
+        try:
+            os.close(fd)
+        except OSError:
+            close_failed = True
+
+    opened_fds: list[int] = []
+    outcome: str | None = None
+    missing: list[str] = []
+    try:
+        cfd = os.open(checkout, os.O_RDONLY | _DIRECTORY)
+    except OSError:
+        return refusal_message
+    opened_fds.append(cfd)
+    try:
+        try:
+            hfd = os.open(".husky", os.O_RDONLY | _DIRECTORY | _NOFOLLOW, dir_fd=cfd)
+        except OSError as exc:
+            outcome = missing_message if exc.errno == errno.ENOENT else refusal_message
+        else:
+            opened_fds.append(hfd)
+            try:
+                wfd = os.open("_", os.O_RDONLY | _DIRECTORY | _NOFOLLOW, dir_fd=hfd)
+            except OSError as exc:
+                outcome = missing_message if exc.errno == errno.ENOENT else refusal_message
+            else:
+                opened_fds.append(wfd)
+                try:
+                    with os.scandir(wfd) as entries:
+                        for entry in entries:
+                            if entry.name == "h" or "." in entry.name:
+                                continue
+                            # A dotless symlink could hide an arbitrary outside file. Refuse the
+                            # whole scan without disclosing its attacker-controlled entry name.
+                            if entry.is_symlink():
+                                outcome = refusal_message
+                                break
+                            if (
+                                entry.is_file(follow_symlinks=False)
+                                and Path(os.path.realpath(hooks_dir / entry.name)) != dispatcher
+                            ):
+                                missing.append(entry.name)
+                except OSError:
+                    outcome = refusal_message
+    finally:
+        for fd in reversed(opened_fds):
+            close_fd(fd)
+    if close_failed:
+        return refusal_message
+    if outcome is not None:
+        return outcome
+    missing.sort()
+    if missing:
+        names = ", ".join(_shown(name) for name in missing)
+        return (
+            f"{config} sets core.hooksPath='.husky/_', but the shared dispatcher needs a matching "
+            f"symlink for every husky wrapper; missing for hook(s) {names}; install those dispatcher "
+            "symlinks, then start a new session"
+        )
+    return None
+
+
 def _rewrite_repo_config(checkout: Path, home: Path, own_hooks: Path) -> list[str]:
-    """Drop `core.hooksPath` from `<checkout>/.git/config` when it names `own_hooks`.
+    """Rewrite a safe repository `core.hooksPath` that hides the dispatcher.
 
     The checkout is sandbox-writable and this runs outside the sandbox, so no
     git command touches it: `.git` and `config` are opened without following a
@@ -713,7 +808,7 @@ def _rewrite_repo_config(checkout: Path, home: Path, own_hooks: Path) -> list[st
                 return [
                     f"{config} could not be read as text; check that its core.hooksPath skips no hooks you need"
                 ]
-            parsed = _core_hooks_path_lines(text)
+            parsed = _git_config_lines(text, "core", "hooksPath")
             if parsed is None:
                 return [
                     f"{config} may set core.hooksPath (it uses includes); check it skips no hooks you need"
@@ -721,18 +816,39 @@ def _rewrite_repo_config(checkout: Path, home: Path, own_hooks: Path) -> list[st
             indices, values = parsed
             if not values:
                 return []
-            if len(values) == 1 and _resolved(values[0], checkout, home) == own_hooks:
+            own_hooks_value = len(values) == 1 and _resolved(values[0], checkout, home) == own_hooks
+            husky_value = len(values) == 1 and values[0] == ".husky/_"
+            if own_hooks_value or husky_value:
+                if husky_value and (refusal := _husky_relocation_refusal(checkout, home, config)):
+                    return [refusal]
                 lines = text.splitlines(keepends=True)
                 kept = "".join(line for number, line in enumerate(lines) if number != indices[0])
+                if husky_value:
+                    saved = _git_config_lines(kept, "magpie", "localHooksPath")
+                    if saved is None or saved[1][-1:] != [".husky/_"]:
+                        if kept and not kept.endswith("\n"):
+                            kept += "\n"
+                        kept += "[magpie]\n\tlocalHooksPath = .husky/_\n"
                 # The result must read back plain and without the key, or nothing is written.
-                if _core_hooks_path_lines(kept) != ([], []):
-                    return [f"{config} sets core.hooksPath={_shown(values[0])}; unset it by hand"]
+                saved = _git_config_lines(kept, "magpie", "localHooksPath")
+                if _git_config_lines(kept, "core", "hooksPath") != ([], []) or (
+                    husky_value and (saved is None or saved[1][-1:] != [".husky/_"])
+                ):
+                    action = "move" if husky_value else "unset"
+                    return [f"{config} sets core.hooksPath={_shown(values[0])}; {action} it by hand"]
                 tmp_name = f".config.{secrets.token_hex(8)}.tmp"
                 try:
                     tfd = os.open(
                         tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o600, dir_fd=gfd
                     )
                 except OSError:
+                    if husky_value:
+                        return [
+                            (
+                                f"{config} could not be rewritten to relocate husky's hooks path; "
+                                "fix the cause and start a new session"
+                            )
+                        ]
                     return [f"{config} sets core.hooksPath={_shown(values[0])}; unset it by hand"]
                 try:
                     with os.fdopen(tfd, "w", encoding="utf-8") as handle:
@@ -743,13 +859,29 @@ def _rewrite_repo_config(checkout: Path, home: Path, own_hooks: Path) -> list[st
                 except OSError:
                     with contextlib.suppress(OSError):
                         os.unlink(tmp_name, dir_fd=gfd)
+                    if husky_value:
+                        return [
+                            (
+                                f"{config} could not be rewritten to relocate husky's hooks path; "
+                                "fix the cause and start a new session"
+                            )
+                        ]
                     return [f"{config} sets core.hooksPath={_shown(values[0])}; unset it by hand"]
+                if husky_value:
+                    return [
+                        (
+                            f"moved core.hooksPath='.husky/_' to magpie.localHooksPath in {config}; "
+                            "the dispatcher now runs .husky/_"
+                        )
+                    ]
                 return [
                     f"removed core.hooksPath={_shown(values[0])} from {config}; the dispatcher chains to it anyway"
                 ]
             return [
-                f"{config} sets core.hooksPath={_shown(values[-1])}, which skips the whole-user dispatcher "
-                "(and its host-only prek home); unset it unless you need it"
+                (
+                    f"{config} sets core.hooksPath={_shown(values[-1])}, which skips the whole-user dispatcher "
+                    "(and its host-only prek home); unset it unless you need it"
+                )
             ]
         finally:
             os.close(gfd)
@@ -765,9 +897,11 @@ def drop_redundant_hooks_path(root: Path, home: Path | None = None) -> list[str]
     that sets `core.hooksPath` to its own `.git/hooks` (some `prek install`
     runs do) skips the dispatcher, and with it the host-only prek home for
     hooks run outside the sandbox. The dispatcher chains to `.git/hooks`
-    anyway, so that value is redundant and is removed; any other value is only
-    reported. Main checkouts only: a linked worktree's config lives in a common
-    directory its sandbox-writable `.git` file names.
+    anyway, so that value is redundant and is removed. The exact husky v9 value
+    `.husky/_` is moved to `magpie.localHooksPath` after its dispatcher chain is
+    verified; any other value is only reported. Main checkouts only: a linked
+    worktree's config lives in a common directory its sandbox-writable `.git`
+    file names.
     """
     home = home if home is not None else Path.home()
     hooks_dir = home / ".claude" / "git-hooks"
@@ -782,8 +916,8 @@ def drop_redundant_hooks_path(root: Path, home: Path | None = None) -> list[str]
 
 #: Shown when the session start removed or found a repository-level hooks path.
 HOOKS_PATH_HEADER = (
-    "Apache Magpie: a repository-level core.hooksPath bypasses the whole-user git-hook dispatcher, "
-    "so hooks run outside the sandbox would use prek environments the sandbox can write (apache/magpie#1792)."
+    "Apache Magpie: a repository-level core.hooksPath bypasses the whole-user git-hook dispatcher and its "
+    "host-only hook-manager homes (apache/magpie#1792, apache/magpie#1823)."
 )
 
 
