@@ -2359,3 +2359,14 @@ def test_svn_working_copy_path_with_a_control_character_is_refused(tmp_path: Pat
     with pytest.raises(VcsRefused, match="control character in its path"):
         wc.publish(top / "security", "m", [], push=True)
     assert calls == []
+
+
+def test_field_set_adds_a_field_before_trailing_details_blocks() -> None:
+    body = "### A\n\na\n\n<details>\nFix\n</details>\n"
+    new, created = sections.set_field(body, "B", "b", 3)
+    assert created
+    assert new == "### A\n\na\n\n### B\n\nb\n\n<details>\nFix\n</details>\n"
+    assert sections.get_field(new, "A") == "a"
+    # Rewriting the earlier field keeps the blocks.
+    rewritten, _ = sections.set_field(new, "A", "z", 3)
+    assert rewritten.endswith("<details>\nFix\n</details>\n")

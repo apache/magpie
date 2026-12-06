@@ -213,3 +213,12 @@ def test_wiki_level_one_and_two_headings_read_as_field_headings() -> None:
         markup.to_markdown_headings("h2. Next\nx\nh4. Sub\ny")
         == "### Next\nx\n#### Sub\ny"
     )
+
+
+def test_set_field_adds_a_field_before_trailing_details_blocks() -> None:
+    body = "### A\n\na\n\n<details>\nFix\n</details>\n"
+    new, created = markup.set_field(body, "B", "b")
+    assert created is True
+    assert new == "### A\n\na\n\n### B\nb\n\n<details>\nFix\n</details>\n"
+    assert markup.get_field(new, "A") == "a"
+    assert markup.get_field(new, "B") == "b"
