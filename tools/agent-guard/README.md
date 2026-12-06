@@ -187,6 +187,8 @@ A command that does parse is refused (`agent-guard[expansion]`) for the same
 reason when its name is anything but literal: letters, digits and `_ . / + : @ % , -`,
 with an optional leading `~/` (`[` and `[[` aside). That covers `$CMD push`,
 `"$GIT" push`, `/usr/bin/gi? push`, and zsh's `=git push` and `g(i)t` globs.
+A `case` statement's subject and patterns (`case "$s" in *.py) …;; esac`) are words, not command names;
+the commands in its clauses, and the substitutions in its subject and patterns, are checked as any other.
 That check runs before the `uv` rule, which is keyed on the basename:
 `${CMD}/uv` has the basename `uv`, yet the shell splits `$CMD` into words.
 Redirections written before the command name (`>/dev/null git …`, `2>&1 git …`,
