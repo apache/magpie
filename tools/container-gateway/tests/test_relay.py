@@ -231,6 +231,25 @@ def test_act_by_name_resolves_to_id_when_labelled(tmp_path: Path) -> None:
     run(scenario())
 
 
+@pytest.mark.parametrize(("method", "verb"), [("POST", "start"), ("GET", "json"), ("DELETE", "")])
+def test_libpod_calls_on_an_owned_container_pass_the_label_check(
+    tmp_path: Path, method: str, verb: str
+) -> None:
+    """Podman serves /libpod/... only under a version, so the label check must ask with one."""
+
+    async def scenario() -> None:
+        backend, relay = stack(tmp_path)
+        path = "/v6.2.1/libpod/containers/mine" + (f"/{verb}" if verb else "")
+        got, _, body = await call(relay, f"{method} {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+        assert got != 403, body
+        forwarded = "/v6.2.1/libpod/containers/aaa111" + (f"/{verb}" if verb else "")
+        assert (method, forwarded) in [(m, t) for m, t, _ in backend.seen], backend.seen
+        checks = [t for m, t, _ in backend.seen if m == "GET" and "/libpod/containers/" in t]
+        assert checks and all(t.startswith("/v") for t in checks), checks
+
+    run(scenario())
+
+
 def test_act_by_name_on_foreign_container_is_403_not_404(tmp_path: Path) -> None:
     async def scenario() -> None:
         backend, relay = stack(tmp_path)
