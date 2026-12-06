@@ -294,6 +294,105 @@ def _time_inner(args: list[str]) -> list[str] | None:
     return args
 
 
+class _Options:
+    """The options of a wrapper command that runs its operand as a command,
+    read the way getopt reads them: short flags may be combined (``-vs9``), a
+    short value may be attached (``-oL``) or the next word, a long value may be
+    ``=``-joined or the next word, and an optional value only ever attached."""
+
+    def __init__(
+        self,
+        flags: str = "",
+        values: str = "",
+        optional: str = "",
+        long_flags: frozenset[str] = frozenset(),
+        long_values: frozenset[str] = frozenset(),
+        long_optional: frozenset[str] = frozenset(),
+        numeric: bool = False,
+        operands: int = 0,
+    ) -> None:
+        self.flags, self.values, self.optional = flags, values, optional
+        self.long_flags, self.long_values = long_flags, long_values
+        self.long_optional = long_optional
+        #: whether a bare number is an option (`nice -10 cmd`)
+        self.numeric = numeric
+        #: operands read before the command (`timeout 5 cmd`)
+        self.operands = operands
+
+    def inner(self, args: list[str]) -> list[str] | None:
+        """The command these options leave in ``args``; ``[]`` for ``--help`` /
+        ``--version``; None on an option the wrapper does not document."""
+        args = list(args)
+        while _drop_redirections(args) and args[0].startswith("-") and args[0] != "-":
+            tok = args.pop(0)
+            if tok == "--":
+                break
+            if tok in ("--help", "--version"):
+                return []
+            if tok.startswith("--"):
+                name, eq, _ = tok[2:].partition("=")
+                if name in self.long_optional or (name in self.long_flags and not eq):
+                    continue
+                if name not in self.long_values:
+                    return None
+                if not eq:
+                    if not _plain_value(args):
+                        return None
+                    args.pop(0)
+                continue
+            if self.numeric and re.fullmatch(r"-[+-]?\d+", tok):
+                continue
+            letters = tok[1:]
+            for pos, ch in enumerate(letters):
+                if ch in self.flags:
+                    continue
+                if ch in self.values:
+                    if not letters[pos + 1 :]:
+                        if not _plain_value(args):
+                            return None
+                        args.pop(0)
+                    break
+                if ch in self.optional:
+                    break
+                return None
+        for _ in range(self.operands):
+            if not args:
+                return []  # `timeout` alone: no command is named
+            if not _plain_value(args):
+                return None
+            args.pop(0)
+        return args
+
+
+# Wrappers that run their operand as the command (GNU coreutils, findutils and
+# util-linux, and the BSD spellings), with the options each documents.
+_WRAPPER_OPTIONS = {
+    "nice": _Options(values="n", long_values=frozenset({"adjustment"}), numeric=True),
+    "timeout": _Options(
+        flags="v",
+        values="sk",
+        long_flags=frozenset({"foreground", "preserve-status", "verbose"}),
+        long_values=frozenset({"signal", "kill-after"}),
+        operands=1,
+    ),
+    "xargs": _Options(
+        flags="0oprtx",
+        values="adEILJnPRSs",
+        optional="eil",
+        long_flags=frozenset(
+            {"null", "no-run-if-empty", "verbose", "interactive", "exit", "open-tty", "show-limits"}
+        ),
+        long_values=frozenset(
+            {"arg-file", "delimiter", "max-args", "max-procs", "max-chars", "process-slot-var"}
+        ),
+        long_optional=frozenset({"eof", "replace", "max-lines"}),
+    ),
+    "stdbuf": _Options(values="ioe", long_values=frozenset({"input", "output", "error"})),
+    "setsid": _Options(flags="cfw", long_flags=frozenset({"ctty", "fork", "wait"})),
+    "builtin": _Options(),
+}
+
+
 class Segment:
     """One simple command from a (possibly compound) shell line.
 
@@ -336,6 +435,13 @@ class Segment:
         if argv:
             argv[0] = command_name(argv[0])
             argv = _package_runner_target(argv) or argv
+        if argv[:1] == ["git"]:
+            # `git -c alias.ci=commit ci …` runs `git commit …`
+            expanded = _git_alias_expansion(argv)
+            if expanded is None:
+                self.unparsed = True
+            else:
+                argv = expanded
         self.argv: list[str] = argv
         self.raw = raw
         #: The whole command line as written, before tokenising: the one place
@@ -363,7 +469,9 @@ class Segment:
         """Look through prefix wrappers that run their argument as the command:
         ``env [options] [NAME=value…] cmd …`` (its assignments join ``env``, so
         an inline override still counts), ``command [-p] cmd …``,
-        ``exec [-cl] [-a NAME] cmd …``, ``nohup cmd …`` and ``time [options] cmd …``.
+        ``exec [-cl] [-a NAME] cmd …``, ``nohup cmd …``, ``time [options] cmd …``,
+        and the wrappers in ``_WRAPPER_OPTIONS`` (``nice``, ``timeout``,
+        ``xargs``, ``stdbuf``, ``setsid``, ``builtin``).
         A shell's ``-c <string>`` is not a prefix: :func:`split_segments` splits
         the string into segments of its own.
 
@@ -410,6 +518,15 @@ class Segment:
                     inner = self._take_assignments(inner)
                 if not inner:
                     return argv  # `exec` alone, `nohup --help`: nothing is run
+                self.wrapped = True
+                argv = inner
+            elif head in _WRAPPER_OPTIONS:
+                inner = _WRAPPER_OPTIONS[head].inner(argv[1:])
+                if inner is None:
+                    self.unparsed = True
+                    return argv
+                if not inner:
+                    return argv  # `nice` alone, `timeout --help`: no command is named
                 self.wrapped = True
                 argv = inner
             else:
@@ -1192,11 +1309,13 @@ def split_segments(command: str, _depth: int = 0, _bodies_stripped: bool = False
     ``-c <string>`` segment is followed by the segments of its string (see
     :func:`_shell_segments`).
 
-    A command that cannot be tokenised yields no segments, unless it names a
-    guarded head (``git`` / ``gh`` as a word, after quote removal) or holds an
-    expansion or line continuation that could build one: then it yields one segment
-    marked ``untokenised``, which ``dispatch`` refuses, since the guards cannot
-    see what such a line runs."""
+    A command that cannot be tokenised (an unbalanced quote, a trailing
+    backslash) yields one opaque segment with no ``argv``, never no segments,
+    so a caller asking what every part of the line runs cannot take it for an
+    empty line. The segment is marked ``untokenised``, which ``dispatch``
+    refuses, when the line names a guarded head (``git`` / ``gh`` as a word,
+    after quote removal) or holds an expansion or line continuation that could
+    build one, since the guards cannot see what such a line runs."""
     try:
         # A heredoc body naming a guarded head is data only where
         # `_strip_heredoc_bodies` would strip it; elsewhere it may run.
@@ -1207,10 +1326,8 @@ def split_segments(command: str, _depth: int = 0, _bodies_stripped: bool = False
         if without_bodies != command:
             # a heredoc body is data, and its apostrophes are not quoting
             return split_segments(without_bodies, _depth, _bodies_stripped=True)
-        if not _names_guarded(command) and not _EXPANSION_RE.search(command):
-            return []
         seg = Segment([], command, command)
-        seg.untokenised = True
+        seg.untokenised = _names_guarded(command) or bool(_EXPANSION_RE.search(command))
         return [seg]
     segments: list[Segment] = []
     for cmd in commands:
@@ -1350,28 +1467,102 @@ def find_mentions(text: str) -> list[str]:
     return [m.group(1).lower() for m in MENTION_RE.finditer(strip_code(text))]
 
 
+#: Long options of ``gh`` and ``git`` subcommands that take a separate value.
+#: :func:`_opt_value` steps over their values, so a value that looks like the
+#: option being read (``--title --body``) is not taken for it.
+_LONG_VALUE_OPTIONS = frozenset(
+    {
+        "--add-assignee",
+        "--add-label",
+        "--add-project",
+        "--add-reviewer",
+        "--assignee",
+        "--author-email",
+        "--base",
+        "--body",
+        "--body-file",
+        "--file",
+        "--head",
+        "--hostname",
+        "--jq",
+        "--json",
+        "--label",
+        "--match-head-commit",
+        "--message",
+        "--milestone",
+        "--project",
+        "--remove-assignee",
+        "--remove-label",
+        "--remove-project",
+        "--remove-reviewer",
+        "--repo",
+        "--reviewer",
+        "--subject",
+        "--template",
+        "--title",
+    }
+)
+
+
+def _attached_short(tok: str, short: str) -> str | None:
+    """The value of ``short`` written in the same word (``-bTEXT``, ``-b=TEXT``),
+    or None when ``tok`` is not that spelling."""
+    if len(short) != 2 or not short.startswith("-") or tok.startswith("--"):
+        return None
+    if not tok.startswith(short) or len(tok) <= 2:
+        return None
+    return tok[3:] if tok[2] == "=" else tok[2:]
+
+
 def _opt_value(argv: list[str], short: str, long: str) -> str | None:
-    """Return the first value of ``-x``/``--xxx`` (space- or ``=``-separated) or None."""
-    return next(iter(_opt_values(argv, short, long)), None)
+    """The value of a ``-x``/``--xxx`` option as ``gh`` and ``git`` read it, or None.
+
+    When the option is given more than once the last occurrence wins, as it
+    does for both tools. Each value is read in the spelling the tools accept:
+    a separate word, ``--xxx=value``, ``-x=value`` and ``-xvalue``. A separate
+    value is never read again as an option (``--body --body`` sets the body to
+    ``--body``), and nor is the value of another known long option. Options
+    stop at ``--``.
+    """
+    value: str | None = None
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--":
+            break
+        if tok in (short, long) and tok:
+            if i + 1 < len(argv):
+                value = argv[i + 1]
+            i += 2
+            continue
+        if tok.startswith(f"{long}="):
+            value = tok[len(long) + 1 :]
+        elif (attached := _attached_short(tok, short)) is not None:
+            value = attached
+        elif tok in _LONG_VALUE_OPTIONS:
+            i += 2
+            continue
+        i += 1
+    return value
 
 
 def _opt_values(argv: list[str], short: str, long: str) -> list[str]:
-    """Every value of a repeatable ``-x``/``--xxx`` flag (space- or
-    ``=``-separated), in order.
+    """Every value of a repeatable ``-x``/``--xxx`` flag (a separate word,
+    ``=``-joined, or attached to the short flag as in ``-xvalue``), in order.
 
     The token taken as a value is still scanned as a possible flag: without
     knowing every flag's arity, ``--body --add-label --add-label X`` cannot be
     told apart from ``--add-label --add-label``, so both readings are kept."""
     values: list[str] = []
     for i, tok in enumerate(argv):
-        if tok in (short, long):
+        if tok and tok in (short, long):
             if i + 1 < len(argv):
                 values.append(argv[i + 1])
             continue
-        for prefix in (f"{long}=", f"{short}="):
-            if tok.startswith(prefix):
-                values.append(tok[len(prefix) :])
-                break
+        if tok.startswith(f"{long}="):
+            values.append(tok[len(long) + 1 :])
+        elif (attached := _attached_short(tok, short)) is not None:
+            values.append(attached)
     return values
 
 
@@ -1409,17 +1600,17 @@ GH_COMMAND_GROUPS = frozenset(
     }
 )
 
-# Flags taking a separate value that may appear BEFORE the command group.
-# ``gh`` parses flags interspersed, so ``gh --repo OWNER/REPO pr create`` is
-# accepted and runs normally; the value must be consumed or it is mistaken for
-# the group.
-GH_VALUE_FLAGS = frozenset({"-R", "--repo", "-H", "--hostname"})
+# Flags that take no value while ``gh`` looks for its command group and
+# subcommand. ``gh`` (cobra) finds a command by stepping over flags, and there
+# every other ``--flag`` without ``=``, and every other two-letter ``-x``, takes
+# the next word as its value: ``gh pr --body hi comment 1`` runs ``pr comment``,
+# so ``hi`` must be consumed or it is mistaken for the subcommand.
+GH_BOOL_FLAGS = frozenset({"-h", "--help", "--version"})
 
 # Global `git` options that take a separate value and may appear before the
-# subcommand, e.g. `git -C /path commit ...`. `git` parses these interspersed
-# the same way `gh` does, and the value must be consumed here for the same
-# reason GH_VALUE_FLAGS is: leaving it behind shifts the subcommand one token
-# to the right.
+# subcommand, e.g. `git -C /path commit ...`. Their value must be consumed for
+# the same reason a `gh` flag's is: leaving it behind shifts the subcommand one
+# token to the right.
 GIT_VALUE_FLAGS = frozenset(
     {
         "-C",
@@ -1433,6 +1624,8 @@ GIT_VALUE_FLAGS = frozenset(
         "--git-dir",
         "--super-prefix",
         "--config-env",
+        "--attr-source",
+        "--shallow-file",
     }
 )
 
@@ -1463,6 +1656,86 @@ def git_subcommand_index(argv: list[str]) -> int | None:
     return None
 
 
+# Alias expansions followed per command before it counts as unparsed; git
+# itself refuses an alias loop.
+_GIT_ALIAS_LIMIT = 16
+_git_builtins_cache: frozenset[str] | None = None
+
+
+def _git_builtins() -> frozenset[str] | None:
+    """The names of git's built-in commands, which no alias can replace, or None."""
+    global _git_builtins_cache
+    if _git_builtins_cache is None:
+        listed = _run(["git", "--list-cmds=builtins"])
+        if listed:
+            _git_builtins_cache = frozenset(listed.split())
+    return _git_builtins_cache
+
+
+def _git_alias_definitions(globals_: list[str]) -> dict[str, str | None]:
+    """The aliases ``-c alias.<name>=<value>`` / ``--config-env alias.<name>=<var>``
+    define among git's global options, keyed by lower-cased name; the last
+    definition wins, and a value read from the environment is None."""
+    aliases: dict[str, str | None] = {}
+    i = 0
+    while i < len(globals_):
+        tok = globals_[i]
+        setting: str | None = None
+        from_env = False
+        if tok in ("-c", "--config-env") and i + 1 < len(globals_):
+            setting, from_env = globals_[i + 1], tok == "--config-env"
+            i += 1
+        elif tok.startswith("--config-env="):
+            setting, from_env = tok.partition("=")[2], True
+        i += 1
+        if setting is None:
+            continue
+        key, eq, value = setting.partition("=")
+        section, dot, name = key.partition(".")
+        if dot and eq and section.lower() == "alias" and name:
+            aliases[name.lower()] = None if from_env else value
+    return aliases
+
+
+def _git_alias_expansion(argv: list[str]) -> list[str] | None:
+    """``argv`` with an alias its own ``-c alias.<name>=<value>`` defines
+    expanded, as git expands it; ``argv`` itself when no such alias is run.
+
+    ``git -c alias.ci=commit ci …`` runs ``git commit …``, and an alias
+    starting with ``!`` runs its text in a shell with the remaining arguments
+    (returned as an ``sh -c`` call, which :func:`split_segments` splits like any
+    other). A built-in command is never replaced by an alias, so it is kept.
+    None when the expansion cannot be read: a value taken from the environment,
+    unbalanced quoting, or git's built-in commands cannot be listed.
+    """
+    for _ in range(_GIT_ALIAS_LIMIT):
+        idx = git_subcommand_index(argv)
+        if idx is None:
+            return argv
+        aliases = _git_alias_definitions(argv[1:idx])
+        name = argv[idx]
+        if name.lower() not in aliases:
+            return argv
+        builtins = _git_builtins()
+        if builtins is None:
+            return None
+        if name in builtins:
+            return argv
+        value = aliases[name.lower()]
+        if value is None:
+            return None
+        if value.startswith("!"):
+            return ["sh", "-c", " ".join([value[1:], *map(shlex.quote, argv[idx + 1 :])])]
+        try:
+            words = shlex.split(value)
+        except ValueError:
+            return None
+        if not words:
+            return None
+        argv = [*argv[:idx], *words, *argv[idx + 1 :]]
+    return None
+
+
 def gh_subcommand(argv: list[str]) -> tuple[str, str] | None:
     """For an argv whose first token is ``gh``, return ``(group, sub)`` skipping
     global flags and their values, e.g. ``(\"pr\", \"comment\")``. None if not a
@@ -1486,11 +1759,10 @@ def gh_subcommand(argv: list[str]) -> tuple[str, str] | None:
             positional.extend(argv[i + 1 :])
             break
         if tok.startswith("-") and tok != "-":
-            # ``--flag=value`` carries its value in the same token.
-            if "=" not in tok and tok in GH_VALUE_FLAGS:
-                i += 2
-                continue
-            i += 1
+            # ``--flag=value`` and ``-xvalue`` carry their value in the same
+            # token; any other flag but a known boolean takes the next word.
+            takes_next = "=" not in tok and (tok.startswith("--") or len(tok) == 2)
+            i += 2 if takes_next and tok not in GH_BOOL_FLAGS else 1
             continue
         positional.append(tok)
         i += 1
@@ -1570,16 +1842,21 @@ def _run(args: list[str], cwd: str | None = None) -> str | None:
 
 def _positional_target(argv: list[str], sub_index: int) -> str | None:
     """First non-flag token after the subcommand — the PR/issue number or URL.
-    ``sub_index`` is the index of the subcommand token in ``argv``."""
+    ``sub_index`` is the index of the subcommand token in ``argv``.
+
+    Only a known value-taking flag written apart from its value (``--body x``,
+    ``-R o/r``) consumes the next token; any other flag stands alone, so
+    ``gh pr comment --editor 12`` targets ``12``. Everything after ``--`` is
+    positional."""
     i = sub_index + 1
     while i < len(argv):
         tok = argv[i]
-        if tok.startswith("-"):
-            # Skip a flag and, heuristically, its value when not ``=``-joined.
-            if "=" not in tok and tok not in ("--web",):
-                i += 2
-            else:
-                i += 1
+        if tok == "--":
+            return argv[i + 1] if i + 1 < len(argv) else None
+        if tok.startswith("-") and tok != "-":
+            separate = tok in _GH_TARGET_VALUE_LONG or tok in _LONG_VALUE_OPTIONS or tok == "-R"
+            separate = separate or (len(tok) == 2 and tok[1] in _GH_TARGET_VALUE_SHORT)
+            i += 2 if separate else 1
             continue
         return tok
     return None
@@ -2095,6 +2372,22 @@ def guard_commit_trailer(seg: Segment, cwd: str | None) -> str | None:
     )
 
 
+def _push_forces(tok: str) -> bool:
+    """Whether the ``git push`` option ``tok`` forces the push: ``--force``,
+    ``--force-with-lease[=…]``, or ``-f`` alone or among combined short flags
+    (``-uf``), read letter by letter up to ``-o``, whose value is the rest."""
+    if tok == "--force" or tok == "--force-with-lease" or tok.startswith("--force-with-lease="):
+        return True
+    if not tok.startswith("-") or tok.startswith("--"):
+        return False
+    for ch in tok[1:]:
+        if ch == "f":
+            return True
+        if ch == "o":
+            return False
+    return False
+
+
 def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
     idx = git_subcommand_index(seg.argv)
     if idx is None or seg.argv[idx] != "push":
@@ -2103,10 +2396,7 @@ def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
     # equivalent to `--force` for that refspec, so it must be recognized here
     # and stripped from the refs the resolution below reads.
     refspecs = [t for t in seg.argv[idx + 1 :] if not t.startswith("-")]
-    forced = any(
-        t in ("-f", "--force") or t == "--force-with-lease" or t.startswith("--force-with-lease=")
-        for t in seg.argv
-    ) or any(r.startswith("+") for r in refspecs)
+    forced = any(_push_forces(t) for t in seg.argv[idx + 1 :]) or any(r.startswith("+") for r in refspecs)
     if not forced:
         return None
     if seg.override("MAGPIE_ALLOW_EMPTY_PUSH"):
@@ -3480,9 +3770,10 @@ def dispatch(
         if seg.unparsed and not seg.override():
             return (
                 "agent-guard[wrapper]: this command runs behind a wrapper the guards cannot parse "
-                "(`env`, `command`, `exec`, `nohup`, `time`, or a shell `-c` string inside another), "
-                "so they cannot see what it runs. Run the command without the wrapper "
-                "(inline `NAME=value` assignments work on their own)."
+                "(`env`, `command`, `exec`, `nohup`, `time`, `nice`, `timeout`, `xargs`, `stdbuf`, "
+                "`setsid`, `builtin`, a shell `-c` string inside another, or a `git -c alias.…` "
+                "it cannot expand), so they cannot see what it runs. Run the command without the "
+                "wrapper (inline `NAME=value` assignments work on their own)."
             )
         if seg.argv and seg.argv[0] in EXCLUDED_SCRIPTS:
             # Its spelling rule accepts only the literal stable path, so an
