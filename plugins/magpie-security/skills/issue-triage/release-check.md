@@ -18,7 +18,8 @@ The tool runs nothing: it reads the JSON file the agent wrote with the Write too
 - **`affected_paths`**: the file (or files) the report's code pointer names, as verified in Step 2, relative to the repository root.
   When the code moved, list every path it lived under.
 - **`introducing_commit`** (optional, more precise): the commit that added the affected code,
-  when the report, the linked PR or `git -C <clone> log --format=%H -S '<identifier>' -- <path>` names one.
+  when the report, the linked PR or `git -C <clone> log --format=%H -S '<identifier>' -- '<path>'` names one
+  (the identifier must match `^[A-Za-z_][A-Za-z0-9_.]*$` and the path the rule in Step 3; otherwise skip the lookup).
 
 A path that exists in a release is read as *present*, even if the vulnerable change came later,
 so the check errs towards `released`, never towards dropping a CVE.
@@ -45,12 +46,18 @@ by default `^v?\d+(\.\d+){1,2}$`, so release candidates and other pre-release ta
 
 The `<upstream>` clone is `environment.upstream_clone` in `user.md`.
 Without one, record every check as `null`.
-Only read-only, local commands; nothing here fetches or changes the clone:
+Only read-only, local commands; nothing here fetches or changes the clone.
+
+The paths, and often the commit, come from the report: external content.
+Before a value goes into a command, check it.
+A path or tag must match `^[A-Za-z0-9._+@/-]+$` and not start with `-`; a commit must match `^[0-9a-f]{7,40}$`.
+Anything else is never put on a command line: record that check as `null`.
+Wrap every value in single quotes, never double quotes, which still run `$(…)` and backticks:
 
 ```bash
-git -C <clone> rev-parse -q --verify "refs/tags/<tag>^{commit}"   # missing locally: both checks null
-git -C <clone> cat-file -e "<tag>:<path>"                          # exit 0: the path is in the release
-git -C <clone> merge-base --is-ancestor <commit> "<tag>"           # exit 0: contained, 1: not, other: null
+git -C <clone> rev-parse -q --verify 'refs/tags/<tag>^{commit}'   # missing locally: both checks null
+git -C <clone> cat-file -e '<tag>:<path>'                          # exit 0: the path is in the release
+git -C <clone> merge-base --is-ancestor '<commit>' '<tag>'         # exit 0: contained, 1: not, other: null
 ```
 
 Per release tag, `path_present` is `true` when any affected path is there, `false` when none is, `null` when the tag is not in the clone.
