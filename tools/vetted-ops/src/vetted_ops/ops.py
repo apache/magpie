@@ -57,8 +57,12 @@ _DATABASE_ID = procedures.DATABASE_ID
 #: metacharacters, no leading dash.
 _REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
 
-#: A repo-relative path used for content probes. No absolute paths, no `..`.
-_REPO_PATH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,300}$")
+#: A repo-relative path used for content probes: `/`-separated segments of
+#: `[A-Za-z0-9._-]`. A segment may start with a dot (`.github`, `.asf.yaml`);
+#: `repo_path` refuses an empty segment and one made only of dots (`.`, `..`),
+#: so the path is never absolute and never walks out of the repository.
+_REPO_PATH = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._/-]{0,300}$")
+_DOTS_ONLY = re.compile(r"\.+")
 
 #: A GitHub login.
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -189,9 +193,16 @@ def ref(value: str) -> str:
 
 
 def repo_path(value: str) -> str:
-    if ".." in value:
+    # The path is interpolated into API paths (`contents/<path>`) and query
+    # fields, so a `.` or `..` segment could walk out of the policy-pinned
+    # repository once a client normalises the URL. Dots inside a name are
+    # legitimate (`.github/CODEOWNERS`, `docs/a.b/c`) and stay allowed.
+    if any(_DOTS_ONLY.fullmatch(segment) for segment in value.split("/")):
         raise ParamError(f"path traversal in repo path: {value!r}")
-    return _check(_REPO_PATH, value, "repo path")
+    checked = _check(_REPO_PATH, value, "repo path")
+    if "" in checked.split("/"):
+        raise ParamError(f"empty segment in repo path: {value!r}")
+    return checked
 
 
 def login(value: str) -> str:
