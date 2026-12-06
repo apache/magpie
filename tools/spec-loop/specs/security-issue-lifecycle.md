@@ -178,7 +178,8 @@ publication, with a human gate and an audit-log entry at every step.
   import-as-tracker bucket creates a tracker, renders the per-scan and
   cross-scan triage report, parses the operator's decision and lists the
   scrub hits of a public report without rewriting it; bucketing and its
-  grounding stay with the model.
+  grounding stay with the model. An otherwise import-as-tracker finding
+  whose release check is `never-released` goes to defense-in-depth.
   For `security-issue-triage` it resolves the selector into its `gh`
   query (CVE token, undeclared scope label and bare `--retriage` are
   hard errors), applies the Step 1 stop cases (empty, the 1000 cap, a
@@ -186,7 +187,13 @@ publication, with a human gate and an audit-log entry at every step.
   GraphQL batches, decides the four-rule pre-flight skip (the mail
   rule in a second pass, the thread field read through
   github-body-field), turns rated precedents into the Step 2.6 signal,
-  picks at most 3 roster handles by the routing priorities, renders
+  picks at most 3 roster handles by the routing priorities, decides the
+  release check (`released`: from the upstream release tags matching
+  `release_tag_pattern`, default `^v?\d+(\.\d+){1,2}$`, and the per-tag
+  path and commit evidence the agent read in the local clone,
+  `never-released` only when every final release was checked and holds
+  neither, `released` when any holds either, otherwise `unknown`, so no
+  final release at all is `unknown`), renders
   the proposal (its two markers, the DEFENSE-IN-DEPTH sentence, the
   FIX-ALREADY-PUBLIC reply draft; a CVSS severity, an off-roster handle
   or an unknown canned heading refused), replaces bare names, parses the
@@ -215,7 +222,10 @@ publication, with a human gate and an audit-log entry at every step.
   Step 1 blockers (closed, a CVE in the field or the `cve allocated`
   label unless it is the override already wired in, `duplicate`, not
   exactly one scope label, an undecided field; `needs triage` warns only
-  when nothing blocks), strips the title by the project's names and
+  when nothing blocks, and so does the release check: a `never-released`
+  verdict passed as `released` is a warning that needs the user's explicit
+  confirmation that a CVE is still wanted, `unknown` a soft warning that
+  the check was not done, and it never blocks), strips the title by the project's names and
   tracker prefixes (an over-strip warning under 3 words, and a length
   warning over the title's budget: 100 characters, less when the CVE tool's
   product prefix leaves less of the record's 256), maps the API
@@ -1054,6 +1064,14 @@ publication, with a human gate and an audit-log entry at every step.
    before disclosure (#1786). When the mail ships an encrypted archive,
    triage reads the archive's full reports, and nothing in the archive
    is ever executed.
+10. The release check moves a report away from a CVE only on complete
+    evidence: triage proposes DEFENSE-IN-DEPTH instead of VALID, and scan
+    bucketing defense-in-depth instead of import-as-tracker, only on a
+    `never-released` verdict, which needs at least one final release, every
+    one from the upstream tag list (never the clone's own tags) checked and
+    none holding the affected path or commit. A check that could not run is
+    `unknown` and moves no class; CVE allocation asks for explicit
+    confirmation on `never-released` and never blocks on the check.
 
 ## Validation
 

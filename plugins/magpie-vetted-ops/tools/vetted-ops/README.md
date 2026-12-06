@@ -274,7 +274,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "collaborators", "issue-edit-body", "issue-edit-title",
                            "rollup-append", "rollup-amend-latest", "rollup-fold",
                            "body-field-get", "body-field-set",
-                           "cve-record-fetch", "cve-record-update", "cve-allocate"]
+                           "cve-record-fetch", "cve-record-update", "cve-allocate",
+                           # Step 1: the release check's upstream release tags.
+                           "tags", "release-list"]
 "security-issue-fix"    = ["rollup-append", "rollup-fold",
                            "body-field-get", "body-field-set",
                            # Step 10: assignee, milestone and labels on the tracker.
@@ -380,6 +382,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "issue-list-with-bodies", "issue-search", "issue-view",
                            # Step B: the fix-already-public / fixed-since-the-scan check.
                            "repo-pr-search", "pr-view", "pr-diff", "compare",
+                           # Step B: the release check's upstream release tags.
+                           "tags", "release-list",
                            # Step F: a finding's candidate patches, on its new tracker.
                            "issue-comment",
                            # Step D/F, with `report_store.backend: github-wiki`: the
@@ -431,6 +435,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "issue-triage-replies",
                            # Step 2: linked and independent upstream fixes.
                            "repo-pr-search", "repo-code-search", "cr-path-commits",
+                           # Step 2 item 7: the release check's upstream release tags.
+                           "tags", "release-list",
                            # Step 4: the tracker's labels and colours, to name an existing area or product label.
                            "label-list",
                            # Step 6: the confirmed triage-proposal comment.

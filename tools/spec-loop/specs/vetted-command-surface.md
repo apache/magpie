@@ -450,6 +450,10 @@ per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
    lists `rc10`).
    The README's caller example and Magpie's own policy grant
    `"release-rc-cut" = ["tags", "repo-issue-comment"]` (#1520).
+   The security release check reuses `tags` and `release-list`:
+   `security-issue-triage`, `security-issue-import-from-scan` and
+   `security-cve-allocate` each list the upstream release tags under their
+   own caller, so the README's caller example grants both to all three.
 
    Several shapes are refused rather than wrapped, and will stay refused:
    free-text search (`gh search issues` / `prs`, and GraphQL's `search(...)`)

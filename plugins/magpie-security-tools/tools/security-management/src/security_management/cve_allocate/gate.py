@@ -21,7 +21,10 @@
   looks like a CVE ID but is malformed is refused, never repaired.
 - `blockers`: the Step 1 checks as a function of state, labels and the *CVE
   tool link* value `body-field-get` printed. The `needs triage` warning
-  only fires when no hard blocker did.
+  only fires when no hard blocker did, and so do the release-check ones:
+  `never-released` needs the user to confirm that a CVE is still wanted,
+  `unknown` is a soft warning that the check was not done. The release
+  check never blocks.
 - `preflight`: the two `cve-tool check` exits as the Step 3 path.
 - `cve`: the one `CVE-YYYY-NNNNN` in text the user pasted back.
 - `allocate_result`: what a `cve-tool allocate` exit means next. The
@@ -32,7 +35,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from security_management.shared import cve_tool, selectors
+from security_management.shared import cve_tool, released, selectors
 from security_management.shared.rollup import one_line
 from security_management.shell import dq, w
 
@@ -126,6 +129,10 @@ def blockers(data: Mapping[str, Any]) -> dict[str, Any]:
     scopes = [str(s) for s in data.get("scope_labels") or []]
     if not scopes:
         return {"ok": False, "refused": "scope_labels is empty: read the scope labels from project.md"}
+    try:
+        release_check = released.verdict_of(data.get("released"))
+    except ValueError as exc:
+        return {"ok": False, "refused": str(exc)}
     allocated = str(data.get("cve_allocated_label") or CVE_ALLOCATED)
     duplicate = str(data.get("duplicate_label") or DUPLICATE)
     needs_triage = str(data.get("needs_triage_label") or NEEDS_TRIAGE)
@@ -166,14 +173,31 @@ def blockers(data: Mapping[str, Any]) -> dict[str, Any]:
             "keep one scope label before allocating"
         )
     warnings = []
+    soft_warnings = []
     if not found and needs_triage in labels:
         warnings.append(
             f"{needs_triage} label is still set — confirm the valid/invalid decision has landed before allocating"
+        )
+    release_check = release_check or {}
+    verdict = release_check.get("verdict")
+    if not found and verdict == released.NEVER:
+        checked = ", ".join(str(t) for t in release_check.get("checked_releases") or []) or "none listed"
+        warnings.append(
+            f"The affected code is in no final release (checked: {checked}) — this is hardening to fix "
+            "before the first release that would contain it, not a CVE; allocate only if the user "
+            "explicitly confirms a CVE is still wanted"
+        )
+    if not found and verdict == released.UNKNOWN:
+        soft_warnings.append(
+            "Release check not done — whether the affected code was ever in a final release is unconfirmed"
         )
     return {
         "verdict": "blocked" if found else "proceed",
         "blockers": found,
         "warnings": warnings,
+        "soft_warnings": soft_warnings,
+        "explicit_confirmation": verdict == released.NEVER and not found,
+        "affected_releases": list(release_check.get("affected_releases") or []),
         "existing_cve": existing[0] if existing else None,
         "already_wired": resumed,
         "scope_label": set_scopes[0] if len(set_scopes) == 1 else None,
