@@ -35,7 +35,7 @@ if not CASES_FILE.is_file():
 ALL = [json.loads(line) for line in CASES_FILE.read_text(encoding="utf-8").split("\n") if line.strip()]
 # Through the store, values are escaped instead of refused (see the module docstring),
 # names are matched leniently, and only extract and replace exist.
-SKIPPED_CLAUSES = {"BF-REP-3", "BF-REP-4", "BF-REP-5"}
+SKIPPED_CLAUSES = {"BF-REP-3", "BF-REP-4", "BF-REP-5", "BF-REP-6"}
 CASES = [
     c
     for c in ALL

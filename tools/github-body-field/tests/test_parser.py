@@ -17,10 +17,12 @@
 import pytest
 
 from github_body_field.parser import (
+    AmbiguousFieldError,
     FieldNotFoundError,
     extract_field,
     list_fields,
     replace_field,
+    trailing_details_start,
 )
 
 CANONICAL_BODY = (
@@ -245,3 +247,113 @@ def test_replace_field_field_with_no_spacer_before_next_heading():
     new = replace_field(body, "A", "new1\n")
     # No spacer originally → don't invent one.
     assert new == "### A\nnew1\n### B\nv2\n"
+
+
+TRAILING_DETAILS = (
+    "<details><summary>Recommended fix (per the source markdown)</summary>\r\n"
+    "\r\n"
+    "Use the bounded reader.  \r\n"
+    "</details>\r\n"
+)
+BODY_WITH_TRAILING_DETAILS = (
+    "### Issue description\n\nThe report.\n\n### CVE tool link\n\n_No response_\n\n" + TRAILING_DETAILS
+)
+
+
+def test_replace_last_field_keeps_trailing_details_block_byte_for_byte():
+    new_body = replace_field(BODY_WITH_TRAILING_DETAILS, "CVE tool link", "https://example.org/x")
+    assert new_body == (
+        "### Issue description\n\nThe report.\n\n### CVE tool link\n\nhttps://example.org/x\n\n"
+        + TRAILING_DETAILS
+    )
+
+
+def test_replace_last_field_with_empty_value_keeps_trailing_details_block():
+    emptied = replace_field(BODY_WITH_TRAILING_DETAILS, "CVE tool link", "")
+    assert emptied.endswith("### CVE tool link\n\n" + TRAILING_DETAILS)
+    assert extract_field(emptied, "CVE tool link") == ""
+    assert replace_field(emptied, "CVE tool link", "_No response_\n") == BODY_WITH_TRAILING_DETAILS
+
+
+def test_extract_last_field_excludes_trailing_details_block():
+    assert extract_field(BODY_WITH_TRAILING_DETAILS, "CVE tool link") == "_No response_\n"
+
+
+def test_trailing_details_round_trip_is_identity():
+    value = extract_field(BODY_WITH_TRAILING_DETAILS, "CVE tool link")
+    assert replace_field(BODY_WITH_TRAILING_DETAILS, "CVE tool link", value) == BODY_WITH_TRAILING_DETAILS
+
+
+def test_details_block_in_the_middle_of_a_value_is_part_of_it():
+    body = "### A\n\nbefore\n\n<details>\nx\n</details>\n\nafter\n"
+    assert extract_field(body, "A") == "before\n\n<details>\nx\n</details>\n\nafter\n"
+    assert replace_field(body, "A", "new") == "### A\n\nnew\n"
+
+
+def test_details_block_not_after_a_blank_line_is_part_of_the_value():
+    body = "### A\n\na\n<details>\nx\n</details>\n"
+    assert extract_field(body, "A") == "a\n<details>\nx\n</details>\n"
+
+
+def test_unclosed_trailing_details_block_is_part_of_the_value():
+    body = "### A\n\na\n\n<details>\nx\n"
+    assert extract_field(body, "A") == "a\n\n<details>\nx\n"
+
+
+def test_details_block_with_text_after_its_closing_tag_is_part_of_the_value():
+    body = "### A\n\na\n\n<details>x</details> more text\n"
+    assert extract_field(body, "A") == "a\n\n<details>x</details> more text\n"
+    multi = "### A\n\na\n\n<details>\nx\n</details> more text\n"
+    assert extract_field(multi, "A") == "a\n\n<details>\nx\n</details> more text\n"
+
+
+def test_details_block_nested_in_a_value_block_is_part_of_the_value():
+    body = "### A\n\na\n<details>\n\n<details>\nx\n</details></details>\n"
+    assert extract_field(body, "A") == "a\n<details>\n\n<details>\nx\n</details></details>\n"
+
+
+def test_trailing_details_run_with_an_extra_closing_tag_is_part_of_the_value():
+    body = "### A\n\na\n\n<details>\nx\n</details></details>\n"
+    assert extract_field(body, "A") == "a\n\n<details>\nx\n</details></details>\n"
+    single = "### A\n\na\n\n<details>x</details></details>\n"
+    assert extract_field(single, "A") == "a\n\n<details>x</details></details>\n"
+
+
+def test_replace_last_field_refuses_a_value_ending_in_a_details_block():
+    body = "### A\n\na\n"
+    with pytest.raises(AmbiguousFieldError, match="read back"):
+        replace_field(body, "A", "new\n\n<details>\nx\n</details>\n")
+    with pytest.raises(AmbiguousFieldError, match="read back"):
+        replace_field(BODY_WITH_TRAILING_DETAILS, "CVE tool link", "new\n\n<details>\nx\n</details>\n")
+
+
+def test_replace_last_field_refuses_a_value_with_an_unclosed_fence_before_trailing_details():
+    with pytest.raises(AmbiguousFieldError):
+        replace_field(BODY_WITH_TRAILING_DETAILS, "CVE tool link", "```\ncode\n")
+
+
+def test_replace_last_field_accepts_details_block_inside_the_value():
+    new_body = replace_field(BODY_WITH_TRAILING_DETAILS, "CVE tool link", "<details>\nx\n</details>\nafter\n")
+    assert extract_field(new_body, "CVE tool link") == "<details>\nx\n</details>\nafter\n"
+    assert new_body.endswith(TRAILING_DETAILS)
+
+
+def test_a_stray_closing_tag_before_the_run_leaves_no_trailing_details():
+    # The stray `</details>` would cancel the opener after it, and the nested
+    # block would then pass for a trailing one.
+    body = "### A\n\na\n</details>\n<details>\n\n<details>x</details>\n"
+    assert extract_field(body, "A") == "a\n</details>\n<details>\n\n<details>x</details>\n"
+
+
+def test_a_stray_closing_tag_inside_a_line_leaves_no_trailing_details():
+    # The line nets to zero, but its third tag closes nothing.
+    body = "### A\n\na\n\n<details></details></details><details>\nx\n</details>\n"
+    assert extract_field(body, "A") == "a\n\n<details></details></details><details>\nx\n</details>\n"
+
+
+def test_trailing_details_start_points_at_the_blank_line_before_the_blocks():
+    lines = BODY_WITH_TRAILING_DETAILS.splitlines(keepends=True)
+    start = trailing_details_start(BODY_WITH_TRAILING_DETAILS)
+    assert "".join(lines[start:]) == "\n" + TRAILING_DETAILS
+    assert trailing_details_start("### A\n\na\n") == 3
+    assert trailing_details_start("no fields\n\n<details>x</details>\n") == 3

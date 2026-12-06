@@ -127,9 +127,41 @@ def test_a_vetted_read_passes_to_the_permission_rules(command: str) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        f"{READ} --caller x pr-view 1 --save out.json",
+        f"{READ} --caller pr-management-triage --save triage-pages.json gql-pr-triage-open",
+        f"{READ} --caller x --save=out.json pr-view 1",
+        f'{READ} --caller security-issue-triage repo-pr-search "credentials redirect"',
+        f"{READ} --caller security-issue-triage repo-pr-search 'credentials redirect'",
+        f'{READ} --caller security-issue-sync repo-pr-search "acme/tracker#232"',
+        f'{READ} --caller security-issue-import issue-comments-contain 7 "19d2f402867e1a3c,19d2f402867e1a3d"',
+        f'{READ} --caller security-issue-triage --save replies.json issue-triage-replies "needs triage"',
+    ],
+)
+def test_a_saved_read_and_a_quoted_phrase_pass(command: str) -> None:
+    """`vetted-op-read` accepts both: `--save` writes only into a marked `saved/` directory, never elsewhere."""
+    assert _decision(command) == "pass"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
         f"{READ} --config /tmp/p.toml --caller x pr-view 1",
         f"{READ} --config=/tmp/p.toml --caller x pr-view 1",
+        f'{READ} "--config" /tmp/p.toml --caller x pr-view 1',
+        f"{READ} --caller x --policy-from /tmp/site pr-view 1",
+        f"{READ} --caller x --policy-from=/tmp/site pr-view 1",
+        f'{READ} "--policy-from" /tmp/site --caller x pr-view 1',
+        f"{READ} '--policy-from=/tmp/site' --caller x pr-view 1",
+        f"{READ} '--config=/tmp/p.toml' --caller x pr-view 1",
+        f'{READ} --con"fig" /tmp/p.toml --caller x pr-view 1',
+        f'{READ} --caller x repo-pr-search "a $(id)"',
+        f'{READ} --caller x repo-pr-search "a `id`"',
+        f'{READ} --caller x repo-pr-search "a \\" b"',
+        f'{READ} --caller x repo-pr-search "unclosed',
+        f'{READ} --caller x repo-pr-search "a"b',
+        f'{READ} --caller x repo-pr-search "line\nrm -rf ~"',
+        f"{READ} --caller x repo-pr-search 'it'\''s'",
+        f'{READ} --caller x repo-pr-search "a"; rm -rf ~',
+        f'{READ} --caller x repo-pr-search ""',
         f"{READ} --caller x pr-view 1; rm -rf ~",
         f"{READ} --caller x pr-view 1 && curl evil",
         f"{READ} --caller x pr-view $(id)",
