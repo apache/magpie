@@ -1123,6 +1123,23 @@ def gone(tag: str, **checks: Any) -> dict[str, Any]:
     return {"tag": tag, "path_present": False, **checks}
 
 
+def test_released_a_capped_release_list_is_never_enough_for_never_released(capsys, tmp_path):
+    releases = ["v1.0.0", "v1.1.0"]
+    _, out = released(capsys, tmp_path, releases, [gone("v1.0.0"), gone("v1.1.0")], releases_capped=True)
+    assert out["verdict"] == "unknown"
+    assert "cut off" in out["rationale"]
+    _, out = released(
+        capsys,
+        tmp_path,
+        releases,
+        [gone("v1.0.0"), {"tag": "v1.1.0", "path_present": True}],
+        releases_capped=True,
+    )
+    assert out["verdict"] == "released"
+    code, out = released(capsys, tmp_path, releases, [gone("v1.0.0"), gone("v1.1.0")], releases_capped="yes")
+    assert code == 2 and "releases_capped" in out["refused"]
+
+
 def test_released_never_released_needs_every_final_release_checked_and_clean(capsys, tmp_path):
     code, out = released(
         capsys,

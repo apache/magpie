@@ -33,6 +33,8 @@ a stale clone that lacks the newest release would make code that shipped look un
 - `tags <prefix>` lists the upstream tags under a prefix (`v` for `v1.2.3`; `""` for all tags).
   Pass the refs it prints as they are; the tool strips `refs/tags/`.
 - `release-list` lists the last 100 GitHub releases; use its `tagName`s when the project publishes GitHub releases.
+  When it returns 100 entries the list may be cut off, so pass `releases_capped: true`:
+  the verdict can then be `released` or `unknown`, never `never-released`.
 
 The caller is the running skill's own; the commands are spelled out in each skill's steps.
 A refusal naming the caller is a missing grant (`tags` and `release-list` in the project's vetted-ops policy):
@@ -66,7 +68,7 @@ Never turn a check that could not run into `false`: only a `false` that was obse
 
 ## 4. Decide
 
-Write `{releases, release_tag_pattern, affected_paths, introducing_commit, evidence: [{tag, path_present, commit_contained}]}` and run:
+Write `{releases, releases_capped, release_tag_pattern, affected_paths, introducing_commit, evidence: [{tag, path_present, commit_contained}]}` and run:
 
 ```bash
 uv run --project <framework>/tools/security-management security-management issue-triage released --input <scratch>/released.json

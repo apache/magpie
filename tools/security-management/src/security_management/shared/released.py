@@ -60,6 +60,10 @@ UNKNOWN_RATIONALE = {
     "incomplete": (
         "Not every final release could be checked for the affected code, so the release check was not done."
     ),
+    "capped": (
+        "The release list may have been cut off at its limit, so an older release can be missing "
+        "from it; the release check was not done."
+    ),
 }
 _KEYS = ("path_present", "commit_contained")
 
@@ -97,6 +101,9 @@ def decide(data: Mapping[str, Any]) -> dict[str, Any]:
         paths = _strings(data, "affected_paths")
     except ValueError as exc:
         return _refused(str(exc))
+    capped = data.get("releases_capped", False)
+    if not isinstance(capped, bool):
+        return _refused("releases_capped must be true or false")
     commit = str(data.get("introducing_commit") or "").strip()
     applies = {"path_present": bool(paths), "commit_contained": bool(commit)}
 
@@ -153,6 +160,8 @@ def decide(data: Mapping[str, Any]) -> dict[str, Any]:
         return out(UNKNOWN, UNKNOWN_RATIONALE["nothing-to-check"])
     if unchecked:
         return out(UNKNOWN, UNKNOWN_RATIONALE["incomplete"])
+    if capped:
+        return out(UNKNOWN, UNKNOWN_RATIONALE["capped"])
     return out(NEVER, RATIONALE[NEVER])
 
 

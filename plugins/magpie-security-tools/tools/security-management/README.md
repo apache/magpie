@@ -96,7 +96,7 @@ Every command prints one JSON object; rendered text is in its `text` field.
 | `keyword` | The `tr -cd` allowlist for search keywords, read from a file, never starting with `-`. |
 | `fields` | `read`: template fields of an existing tracker body through github-body-field (`normalise`, then `extract_field`); a field it will not decide on is `undecided`, never guessed or read as empty. |
 | `threads` | `classify`: the *Security mailing list thread* field as an import path (archive URL, Gmail-only, PR or markdown sentinel, indeterminate), the primary thread by the `tools/gmail/threading.md` relay signals, and the root `Message-ID`. |
-| `released` | `decide`: whether the affected code was ever in a final release, from the release tags and the per-tag evidence the agent gathered in the `<upstream>` clone; `verdict_of` checks a verdict another command is handed. |
+| `released` | `decide`: whether the affected code was ever in a final release, from the release tags and the per-tag evidence the agent gathered in the `<upstream>` clone; `verdict_of` checks a verdict another command is handed. `releases_capped: true` (a release list that may be cut off) never gives `never-released`. |
 | `dispositions` | The six triage classes, the two proposal markers (`**Triage proposal**`, `**Proposed disposition: `) and `parse_time`. |
 | `numbered` | `parse`: the numbered-proposal reply of `cve-allocate` and `issue-deduplicate` — `all`, a list (with a comment after a dash only when it names other items to hold them back), `cancel`; anything else is an edit, and nothing applies by default. |
 | `rollup.notification_line` | The *Reporter notification* line (`notified`, `team_member`, `draft_pending` only once the draft is checked to be in Drafts, `omitted`). |
