@@ -52,7 +52,14 @@ from container_gateway.builder import (
 )
 from container_gateway.labels import project_slug
 
-from .test_integration import _check_socket_path_length, _exists, _short_project_dir, _wait_for_socket
+from .test_integration import (
+    _check_socket_path_length,
+    _exists,
+    _short_project_dir,
+    _wait_for_socket,
+    backend_args,
+    wanted_kinds,
+)
 
 pytestmark = pytest.mark.integration
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -68,6 +75,7 @@ CLI_TIMEOUT = 120
 @dataclass
 class Stack:
     project: Path
+    kind: str  # the backend the gateway relays to: docker or podman
     docker: str
     backend_sock: Path
     gateway_sock: Path
@@ -102,9 +110,7 @@ class Stack:
 
 def _docker_side_backend() -> backends.Backend | None:
     """The backend the gateway's ``docker.sock`` relays to: docker when found, else podman."""
-    found = backends.discover(
-        platform.system(), os.environ, backends.default_runner, _exists, frozenset({"podman", "docker"})
-    )
+    found = backends.discover(platform.system(), os.environ, backends.default_runner, _exists, wanted_kinds())
     by_kind = {b.kind: b for b in found}
     return by_kind.get("docker") or by_kind.get("podman")
 
@@ -121,7 +127,7 @@ def _stop(proc: subprocess.Popen[bytes]) -> None:
         proc.wait(10)
 
 
-def _start(project: Path) -> subprocess.Popen[bytes]:
+def _start(project: Path, kind: str) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
         [
             sys.executable,
@@ -141,6 +147,7 @@ def _start(project: Path) -> subprocess.Popen[bytes]:
             str(GIVEN_PIDS),
             "--backend-timeout",
             "120",
+            *backend_args(kind),
         ],
         env={**os.environ, "PYTHONPATH": str(SRC)},
     )
@@ -169,6 +176,7 @@ def _make_stack() -> Stack:
     slug = project_slug(project)
     stack = Stack(
         project=project,
+        kind=b.kind,
         docker=docker,
         backend_sock=b.socket,
         gateway_sock=gateway_sock,
@@ -176,7 +184,7 @@ def _make_stack() -> Stack:
         builder=f"magpie-it-{uuid.uuid4().hex[:8]}",
         container=container_name(slug),
         volume=volume_name(slug),
-        proc=_start(project),
+        proc=_start(project, b.kind),
         images=[],
     )
     if not _wait_for_socket(gateway_sock, attempts=100):
@@ -230,16 +238,23 @@ def test_the_builder_container_runs_with_the_fixed_settings(stack: Stack, tmp_pa
     assert done.returncode == 0, done.stderr
     [info] = json.loads(done.stdout)
     host = info["HostConfig"]
-    assert sorted(host.get("SecurityOpt") or []) == sorted(["seccomp=unconfined", "apparmor=unconfined"])
-    # systempaths=unconfined, as the Engine API takes it.
-    assert host.get("MaskedPaths") == []
-    assert host.get("ReadonlyPaths") == []
+    if stack.kind == "docker":
+        assert sorted(host.get("SecurityOpt") or []) == sorted(["seccomp=unconfined", "apparmor=unconfined"])
+        # systempaths=unconfined, as the Engine API takes it.
+        assert host.get("MaskedPaths") == []
+        assert host.get("ReadonlyPaths") == []
+    else:
+        # Podman reports the options in its own spelling; the relaxations it
+        # was given must be there, and the RUN-step test below proves /proc.
+        opts = set(host.get("SecurityOpt") or [])
+        assert {"seccomp=unconfined", "label=disable"} <= opts, opts
     assert host.get("Privileged") is False
     assert not host.get("CapAdd")
     assert host.get("Memory") == GIVEN_MEMORY
     assert host.get("MemorySwap") == GIVEN_MEMORY
     assert host.get("PidsLimit") == GIVEN_PIDS
-    assert not host.get("Binds")
+    # Podman also reports the named state volume under Binds; nothing else may be there.
+    assert all(b.split(":", 1)[0] == stack.volume for b in host.get("Binds") or []), host.get("Binds")
     assert all(m.get("Type") == "volume" for m in info.get("Mounts") or [])
     assert not host.get("PortBindings")
 

@@ -111,7 +111,7 @@ The fields that turn a container into host access on their own (`rootfs`, `overl
 
 **Every rule reads keys in one canonical form.**
 Both daemons decode JSON keys case-insensitively, the last of two colliding keys winning, and podman matches query parameter names case-insensitively too.
-A request whose body the policy reads (creates, exec, update, rename, network connect and disconnect, pull, commit, wait) must declare that body `Content-Type: application/json`; a non-empty body under any other type, or none, is refused, because podman decodes such a body whatever its type.
+A request whose body the policy reads (creates, exec, update, rename, network connect and disconnect, pull, commit, wait) has that body read as JSON whatever its `Content-Type`, since podman decodes it whatever its type and remote `podman` sends its create body with none; the checked body is forwarded as `application/json`, and a non-empty body that is not JSON is refused.
 So before any rule runs, a JSON body or JSON-valued query parameter that repeats a key exactly is refused, and so is an object that spells one key two ways, or spells a field the gateway reads other than canonically.
 The levels the gateway models completely (the create top level and `HostConfig`, `LogConfig`, `NetworkingConfig`, a build's `nsoptions` entries, the exec and update bodies) also refuse keys they do not have; the rest (mount and port-binding entries, label and network maps) are checked for spelling only and passed through.
 A query parameter spelled two ways is refused, and `container`, `filters`, `labels`, `buildargs` and `httpproxy` must arrive spelled exactly so, once.
@@ -201,7 +201,7 @@ The gateway, not the client, decides how the builder runs, from values fixed in 
 The builder runs with `seccomp=unconfined`, `apparmor=unconfined` and `systempaths=unconfined`, the set BuildKit's [`docs/rootless.md`](https://github.com/moby/buildkit/blob/master/docs/rootless.md) gives for rootless `buildkitd` without `--privileged`.
 `seccomp=unconfined` lets rootlesskit and runc call `unshare` and `mount`; `apparmor=unconfined` lets them mount filesystems, and matters only on hosts that use AppArmor; `systempaths=unconfined` lets each `RUN` step have its own `/proc`.
 The Engine API has no `SecurityOpt` for system paths (the daemon refuses `systempaths=unconfined`; the docker CLI rewrites it before calling the API), so the gateway sends what the CLI would: `SecurityOpt` `seccomp=unconfined` and `apparmor=unconfined`, plus `MaskedPaths: []` and `ReadonlyPaths: []`.
-Podman's compat API ignores those two lists but accepts `systempaths=unconfined` in `SecurityOpt`, so with a Podman backend the gateway adds that option too.
+Podman's compat API ignores those two lists but accepts `systempaths=unconfined` in `SecurityOpt`, so with a Podman backend the gateway adds that option too. A Podman machine also enforces SELinux, whose container policy refuses the nested `/proc` mount each `RUN` step makes even with those options, so with a Podman backend the builder also gets `label=disable`: SELinux does not confine it, as it would not confine a `--privileged` builder.
 What the builder keeps: it is never privileged, it has no added capability, no host bind, device or port, `buildkitd` runs as uid 1000 inside a user namespace, and no entitlement is granted.
 Each `RUN` step still gets BuildKit's default seccomp profile: `buildkitd`'s executor (`executor/oci/spec_linux.go`) applies it unless the `security.insecure` entitlement is granted, and the configuration grants none.
 The cost: if `buildkitd` itself is compromised, it can make those syscalls against the backend VM's or host's kernel, which the gateway's other containers cannot.
@@ -288,6 +288,7 @@ uv run --project tools/container-gateway --group dev pytest
 Unit tests are table-driven over the policy families and need no backend.
 `tests/test_builder_integration.py` (also `-m integration`) drives the `--buildkit` builder end to end with the docker CLI and buildx against a real backend, and skips when none is reachable.
 Integration tests (`-m integration`) exercise whichever real backend is installed and auto-skip when none is.
+Set `MAGPIE_GATEWAY_IT_BACKEND=podman` (or `docker`) to run them against that backend only; the gateway they start is then given `--backend` to match.
 
 ## Caveat — containers only, not a container security boundary
 

@@ -79,7 +79,7 @@ _BUFFERED_ACTIONS = frozenset(
     }
 )
 
-_UNDECLARED_BODY = "malformed: a request body here must be sent as Content-Type: application/json"
+_NOT_JSON_BODY = "malformed: a request body here must be JSON"
 
 # A resource identifier read back out of a daemon inspect payload, before it
 # is spliced into the forwarded request target. Digests (``sha256:...``) and
@@ -471,19 +471,18 @@ class Relay:
         if buffered:
             await _continue_if_expected(head, writer)
             raw_body = await read_body(reader, head, self.json_limit)
-        if buffered and raw_body.strip() and _content_type(head) != "application/json":
-            # The policy reads these bodies only when they are declared JSON,
-            # but Podman decodes a body whatever its Content-Type: one sent
-            # under another type would reach the daemon unexamined (a
-            # network connect naming the builder, say). Refused, as a
-            # container create without a JSON body already is.
-            log.info("deny %s %s: body not declared application/json", method, path)
-            return await _refuse(writer, _denial(_UNDECLARED_BODY, 400))
-        if buffered and raw_body and _content_type(head) == "application/json":
+        if buffered and raw_body.strip():
+            # Read as JSON whatever its Content-Type: Podman decodes these
+            # bodies regardless of the type (remote `podman` sends its create
+            # body with none), so a body the policy skipped for its type
+            # would reach the daemon unexamined. The checked body is what is
+            # forwarded, declared JSON (see `_forward_checked`); one that is
+            # not JSON at all is refused.
             try:
                 req.body = loads(raw_body)
-            except json.JSONDecodeError as exc:
-                raise HttpError(f"invalid JSON body: {exc}") from exc
+            except json.JSONDecodeError:
+                log.info("deny %s %s: body is not JSON", method, path)
+                return await _refuse(writer, _denial(_NOT_JSON_BODY, 400))
 
         verdict = decide(req, self.ctx)
         if isinstance(verdict, Deny):
@@ -622,6 +621,8 @@ class Relay:
         if buffered:
             # The parsed body, re-serialised: never the client's own bytes.
             body = dumps(req.body).encode() if req.body is not None else raw_body
+            if req.body is not None:
+                out_head.set("Content-Type", "application/json")
             out_head.remove("Transfer-Encoding")
             out_head.set("Content-Length", str(len(body)))
             backend_writer.write(out_head.encode() + body)
