@@ -126,6 +126,7 @@ Being precise, because a security tool that overstates itself is worse than none
   another repository.
 - **A parameter can never become a URL path traversal.**
 For HTTP operations, URLs are built from closed templates and injected parameters are strictly validated to refuse `..` and shell characters.
+A repository path (`path`, as in `repo-file`) is `/`-separated names: a name may start with a dot (`.github/CODEOWNERS`), and an empty, `.` or `..` segment is refused.
 - **HTTP operations are read-only by construction.**
 The backend `"http-read"` implies `writes=False`, enforced by the dispatcher.
 - **No `curl` or `wget` is involved.**
