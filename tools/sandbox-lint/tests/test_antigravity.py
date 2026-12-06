@@ -138,6 +138,33 @@ def test_gh_auth_allow_is_reported(rule: str) -> None:
     assert any(f"must not grant {rule}" in e for e in check_antigravity_settings(settings, BASELINE))
 
 
+@pytest.mark.parametrize("rule", ["command(gh)", "command(gh auth status --show-token)"])
+def test_shorter_gh_allow_without_the_ask_is_reported(rule: str) -> None:
+    # A shorter prefix such as gh also matches gh auth status --show-token; only the
+    # gh auth status ask keeps it from running without a prompt.
+    settings = copy.deepcopy(SETTINGS)
+    settings["permissions"]["ask"].remove("command(gh auth status)")
+    settings["permissions"]["allow"].append("command(gh)")
+    if rule != "command(gh)":
+        settings["permissions"]["ask"].append(rule)
+    errors = check_antigravity_settings(settings, BASELINE)
+    assert any("must not grant command(gh)" in e for e in errors)
+
+
+def test_shorter_gh_allow_under_the_ask_is_not_reported() -> None:
+    settings = copy.deepcopy(SETTINGS)
+    settings["permissions"]["allow"].append("command(gh)")
+    errors = check_antigravity_settings(settings, BASELINE)
+    assert not any("must not grant command(gh)" in e for e in errors)
+
+
+def test_missing_gh_auth_status_ask_is_reported() -> None:
+    settings = copy.deepcopy(SETTINGS)
+    settings["permissions"]["ask"].remove("command(gh auth status)")
+    errors = check_antigravity_settings(settings, BASELINE)
+    assert "settings.json: permissions.ask is missing command(gh auth status)" in errors
+
+
 def test_shipped_profile_asks_for_gh_auth_status() -> None:
     permissions = SETTINGS["permissions"]
     assert not [rule for rule in permissions["allow"] if rule.startswith("command(gh auth")]

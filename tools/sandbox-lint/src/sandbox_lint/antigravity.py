@@ -40,6 +40,12 @@ CONFIG_WRITE_DENIES = (
     "write_file(.apache-magpie-overrides/tools/vetted-ops)",
 )
 ENV_READ_DENIES = ("read_file(.env)", "read_file(.env.local)")
+# Command rules match as a literal prefix and cannot express "exactly this command",
+# so gh auth status asks: an allow would also run gh auth status --show-token, which
+# prints the credential. The Claude baseline allows only the bare command, which has no
+# Antigravity equivalent, so this ask is required here rather than mapped.
+GH_AUTH_STATUS_ASK = "command(gh auth status)"
+_GH_AUTH_STATUS = "gh auth status"
 # Wildcard grants that remove a whole approval namespace.
 BROAD_ALLOWS = (
     "command(*)",
@@ -84,7 +90,16 @@ def required_rules(baseline: dict[str, Any]) -> tuple[list[str], list[str]]:
         )
         if mapped not in ask:
             ask.append(mapped)
+    ask.append(GH_AUTH_STATUS_ASK)
     return deny, ask
+
+
+def _covers_gh_auth_status(rule: object) -> bool:
+    """True for a literal command rule whose prefix matches gh auth status with any arguments."""
+    if not isinstance(rule, str) or not rule.startswith("command(") or not rule.endswith(")"):
+        return False
+    prefix = rule[len("command(") : -1]
+    return bool(prefix) and not prefix.startswith("regex:") and _GH_AUTH_STATUS.startswith(prefix)
 
 
 def _rules(settings: dict[str, Any], key: str, home: str) -> list[Any]:
@@ -140,9 +155,12 @@ def check_antigravity_settings(
             errors.append("settings.json: permissions.allow entries must be strings")
         elif rule in BROAD_ALLOWS or rule.startswith("unsandboxed("):
             errors.append(f"settings.json: permissions.allow must not grant {rule}")
-        elif rule.startswith("command(gh auth"):
-            # Command rules match as a literal prefix, so an allow for gh auth status
-            # also runs gh auth status --show-token, which prints the credential.
+        elif rule.startswith("command(gh auth") or (
+            _covers_gh_auth_status(rule) and not any(_covers_gh_auth_status(r) for r in ask + deny)
+        ):
+            # Command rules match as a literal prefix, so an allow for gh auth status, or for
+            # a shorter prefix such as gh, also runs gh auth status --show-token, which prints
+            # the credential, unless an ask or deny rule covers it (Deny > Ask > Allow).
             errors.append(f"settings.json: permissions.allow must not grant {rule}; gh auth commands ask")
     required_deny, required_ask = required_rules(baseline)
     errors += [f"settings.json: permissions.deny is missing {r}" for r in required_deny if r not in deny]

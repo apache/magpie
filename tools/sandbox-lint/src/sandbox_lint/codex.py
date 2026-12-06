@@ -65,6 +65,29 @@ class _Rule(NamedTuple):
         tokens = {token for element in self.elements for token in element}
         return all(word in tokens for word in words)
 
+    def matches(self, *words: str) -> bool:
+        """True when this prefix rule matches a command line starting with ``words``."""
+        return len(self.elements) <= len(words) and all(
+            word in element for word, element in zip(words, self.elements, strict=False)
+        )
+
+
+def _runs_unprompted(rules: list[_Rule], *words: str) -> bool:
+    """Whether an allow rule runs some command starting with ``words`` unprompted.
+
+    A prefix rule matches any further arguments, and Codex applies the
+    strictest decision among the matching rules, so an allow rule is held
+    back only by a prompt or forbidden rule that matches every command
+    starting with ``words``.
+    """
+    if not any(
+        rule.decision == "allow"
+        and all(word in element for word, element in zip(words, rule.elements, strict=False))
+        for rule in rules
+    ):
+        return False
+    return not any(rule.decision != "allow" and rule.matches(*words) for rule in rules)
+
 
 def _starts_the_guard(command: str) -> bool:
     """True for a hook command that starts agent-guard.
@@ -225,7 +248,7 @@ def check_codex_invariants(
         errors.append("rules/magpie.rules: gh auth token must be forbidden")
     if not any(rule.has("gh", "auth", "refresh") for rule in forbidden_rules):
         errors.append("rules/magpie.rules: gh auth refresh must be forbidden")
-    if any(rule.has("gh", "auth", "status") for rule in allow_rules):
+    if _runs_unprompted(rules, "gh", "auth", "status"):
         errors.append(
             "rules/magpie.rules: gh auth status must not be allowed; "
             "a prefix rule also matches --show-token, which prints the credential"

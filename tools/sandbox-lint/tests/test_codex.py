@@ -356,7 +356,13 @@ def test_launcher_form_for_another_harness_is_not_the_codex_guard(tmp_path: Path
 
 @pytest.mark.parametrize(
     "pattern",
-    ['["gh", "auth", "status"]', '["gh", "auth", ["status", "switch"]]'],
+    [
+        '["gh", "auth", "status"]',
+        '["gh", "auth", ["status", "switch"]]',
+        '["gh", "auth"]',
+        '["gh"]',
+        '["gh", "auth", "status", "--hostname"]',
+    ],
 )
 def test_gh_auth_status_allow_rule_is_flagged(pattern: str) -> None:
     # A prefix rule matches every argument list, so allowing gh auth status
@@ -371,3 +377,27 @@ def test_repository_rules_prompt_for_gh_auth_status() -> None:
     rules = _parse_rules((repo / ".codex" / "rules" / "magpie.rules").read_text())
     decisions = {rule.decision for rule in rules if rule.has("gh", "auth", "status")}
     assert decisions == {"prompt"}
+
+
+def test_gh_auth_status_allow_under_a_stricter_rule_is_not_flagged() -> None:
+    # Codex applies the strictest matching decision, so a broad gh auth allow is
+    # harmless while a gh auth status prompt rule covers every argument list.
+    rules = (
+        SAFE_RULES
+        + '\nprefix_rule(pattern = ["gh", "auth"], decision = "allow")\n'
+        + 'prefix_rule(pattern = ["gh", "auth", "status"], decision = "prompt")\n'
+    )
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert not any("gh auth status must not be allowed" in error for error in errors)
+
+
+def test_a_prompt_for_one_gh_auth_status_flag_does_not_cover_the_allow() -> None:
+    # gh auth status -t is the short form of --show-token: a prompt for one argument
+    # list leaves the others allowed.
+    rules = (
+        SAFE_RULES
+        + '\nprefix_rule(pattern = ["gh", "auth", "status"], decision = "allow")\n'
+        + 'prefix_rule(pattern = ["gh", "auth", "status", "--show-token"], decision = "prompt")\n'
+    )
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert any("gh auth status must not be allowed" in error for error in errors)
