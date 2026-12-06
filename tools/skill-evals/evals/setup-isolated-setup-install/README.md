@@ -61,6 +61,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-06 | `c716de03` (grok-setup-routing) | `haiku` | 1 | pass | #2561 Grok routing: install probes stated inline after potiuk's review |
 | 2026-12-05 | `605326af` (grok-setup-routing) | `haiku` | 2 | `pointer-routing/case-3-sync-repo` failed 1 of 1 | #2561 Grok routing after the skill-size fix |
 | 2026-12-05 | `4f0d98bb` (grok-setup-routing) | `haiku` | 5 | `pointer-routing/case-3-sync-repo` failed 4 of 4 | #2561 Grok routing on main 01535bd: every case whose prompt the change alters; #2561 Grok routing: case-3-sync-repo repeat |
 | 2026-12-04 | `8d06fac7` (grok-setup-routing) | `haiku` | 1 | pass | re-run after adding the magpie-python launcher step to the Grok install paragraph |
