@@ -427,6 +427,27 @@ def test_the_shipped_skills_name_their_own_callers(tmp_path):
     assert check(t, "security-issue-fix") is None
 
 
+def test_the_shipped_bulk_sync_subagents_read_under_syncs_own_caller(tmp_path):
+    # The bulk-mode brief tells each subagent to read under issue-sync's own
+    # caller, which the guard lets through from a subagent of an issue-sync
+    # run; a caller named for the subagent is not one the skill's files name.
+    root = agent_guard.framework_root()
+    if root is None:
+        pytest.skip("not running from a framework tree")
+    doc = (Path(root) / "plugins" / "magpie-security" / "skills" / "issue-sync" / "bulk-mode.md").read_text(
+        encoding="utf-8"
+    )
+    assert "Pass `--caller security-issue-sync`" in doc
+    write(tmp_path / "proj" / "abc.jsonl", skill_call("magpie-security:issue-sync"))
+    sub = write(
+        tmp_path / "proj" / "abc" / "subagents" / "agent-1.jsonl",
+        {"type": "user", "message": {"content": "gather one tracker"}},
+    )
+    read = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller {caller} issue-view 1"
+    assert agent_guard.dispatch(read.format(caller="security-issue-sync"), transcript_path=sub) is None
+    assert agent_guard.dispatch(read.format(caller="security-issue-sync-gatherer"), transcript_path=sub)
+
+
 @pytest.mark.parametrize("skill", ["cve-allocate", "issue-fix"])
 def test_the_shipped_hand_offs_to_sync_are_skill_calls(tmp_path, skill):
     # The two skills that run issue-sync mid-run name the Skill call the guard

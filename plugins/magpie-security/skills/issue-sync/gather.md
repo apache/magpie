@@ -92,6 +92,8 @@ A gatherer limited to vetted reads runs the upstream search under this skill's o
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync repo-pr-search "<tracker>#<N>"
 ```
 
+In bulk mode a subagent keeps to the [search budget](bulk-mode.md#orchestrator-responsibilities): it skips both searches when 1a already names the fix PR.
+
 If the issue body contains a PR URL (the report template's "PR with the fix" field), fetch that PR directly and trust it over the search:
 
 ```bash
