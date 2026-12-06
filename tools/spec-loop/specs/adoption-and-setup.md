@@ -177,19 +177,47 @@ acceptance:
     recording the acceptance as a comment above the entry in
     `.apache-magpie.lock`. Its configuration files are never promoted or
     scaffolded into `.apache-magpie-overrides/`, adopted or not.
-  - Writing the committed default-set block touches only
-    `extraKnownMarketplaces`, `enabledPlugins` and the derived `mcp__…`
-    entries of `permissions.allow` (the MCP tools the adopted families
-    call, from `skills/setup/family-mcp-allows.json`, which lists only
-    tools that read one named item or report state — a tool that sends,
-    posts, deletes, creates a draft, or searches a whole mailbox or list
-    stays behind the harness prompt) in
-    `.claude/settings.json`, preserves every other top-level key and an
-    existing `apache-magpie` marketplace definition, adds only the floor
-    members missing from an existing `enabledPlugins` and removes nothing,
-    creates the file with just those two keys when it is absent, refuses to
-    rewrite a settings file that does not parse, and stages only the file
-    it wrote — never commits it.
+  - Writing the committed default-set block runs
+    `setup_preflight.settings_merge` from the copied pre-flight package,
+    whose `family-mcp-allows.json` ships inside the package. It touches
+    only `extraKnownMarketplaces`, `enabledPlugins` and the derived
+    `mcp__…` entries of `permissions.allow` (the MCP tools the adopted
+    families call, from
+    `skills/setup/setup_preflight/family-mcp-allows.json`, which lists only
+    tools that read one named item or report state — a tool that
+    sends, posts, deletes, creates a draft, or searches a whole mailbox or
+    list stays behind the harness prompt) in `.claude/settings.json`,
+    preserves every other top-level key and an existing `apache-magpie`
+    marketplace definition, adds only the floor members missing from an
+    existing `enabledPlugins` and removes nothing, creates the file with
+    the marketplace and plugin keys and adds `permissions.allow` only when
+    derived MCP tools exist, preserves an existing file's mode and
+    non-ASCII values, writes nothing when the merge adds nothing, reports
+    the effective marketplace as `marketplace_repo` (the lock's `url` or
+    an existing `apache-magpie` definition's `repo`) and refuses any value
+    other than `apache/magpie` until `--accept-marketplace` confirms it,
+    refuses a `plugins:` entry the `apache/magpie` marketplace does not
+    ship rather than enabling it (the lock is a committed file anyone can
+    edit), refuses to rewrite a settings file that does not parse, and
+    stages only the file it wrote — never commits it. Under the secure
+    setup, where the harness and the committed
+    `Edit(.claude/settings.json)` deny keep the file unwritable, `adopt`
+    reports the merge and the diff and hands the `--write` to the
+    maintainer as one command that runs only code the sandbox cannot write
+    (the installed plugin's own copy, denied to the agent's edit tools, or
+    the in-tree package once `git status` and
+    `git diff origin/main -- tools/setup-preflight/ plugins/magpie-setup/skills/setup/setup_preflight/`
+    show it unmodified), or a reviewed JSON file to copy into place —
+    never the sandbox-writable pre-flight copy and never a sandbox bypass.
+    `adopt` checks the external CLI's
+    result against the merge rules before the merge runs, comparing with
+    and restoring from the scratch pre-run copy it took, never with
+    `git diff` or `git checkout`, which mix an adopter's own uncommitted
+    edits into the CLI's change or revert the CLI's entries unread; when
+    the CLI violates a rule it restores that copy, or deletes the file the
+    CLI created, reports the finding and does not stage it. On the create
+    path it shows the new file with `git diff --no-index`, since `git diff`
+    does not see an untracked file.
   - verify reports an absent committed default-set block through the
     non-fault glyph with an empty `missing` list, reports every floor
     member present as current and equally non-faulting, reports
