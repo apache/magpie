@@ -149,6 +149,7 @@ each entry came from:
 | Framework checkout | the repo's own `skills/` | `/magpie-<skill>` |
 | Marketplace plugin | the plugin cache this script runs from, and its sibling plugins | `/<plugin>:<skill>` |
 | Antigravity plugin | the copy of the repository this script runs from, under `~/.gemini/config/plugins/<plugin>/` | `/<plugin>:<name>`, after the skill's frontmatter `name:` |
+| Pi package | the clone this script runs from, under Pi's `git/` directory (`~/.pi/agent/git/github.com/apache/magpie/`) | `/skill:<name>`, after the skill's frontmatter `name:` |
 
 ---
 
@@ -216,6 +217,9 @@ or `--root` in the same way:
 magpie-python <the base directory reported for this skill>/scripts/list_skills.py
 ```
 
+A Pi package install is the same case again.
+The skill lives in the clone Pi keeps under `~/.pi/agent/git/`, and the Pi extension already needs `magpie-python` on `PATH`, so run the same command.
+
 The script:
 
 - resolves the repository from `git rev-parse --show-toplevel`
@@ -228,7 +232,8 @@ The script:
   truth), the framework's own `skills/` when the repo is the
   framework checkout, the sibling plugins in the marketplace
   cache when it is running from one, and the copy's own `skills/`
-  when it is running from an Antigravity plugin install;
+  when it is running from an Antigravity plugin install or a Pi
+  package install;
 - de-duplicates by the name you would type, so relay directories
   collapse to one entry while a skill available from *two*
   install methods keeps both — they are two different things to
