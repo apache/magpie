@@ -191,12 +191,16 @@ The gateway, not the client, decides how the builder runs, from values fixed in 
 
 The builder starts on demand, the first time a client inspects or execs into it by name, which is the first thing buildx does.
 It is recreated rather than reused each time it starts, so its configuration is always the gateway's, and it is removed when the gateway exits.
+A start that does not finish, because it was cancelled or the builder never became ready, removes the container it created, and the next request starts afresh.
 The state volume stays as build cache, and goes with the project's other labelled volumes.
 
 A client may act on the builder only by `inspect`, `logs`, and an exec of exactly `buildctl dial-stdio` with no user, environment, working directory, TTY or privilege.
 Every other exec and every other action (start, stop, remove, rename, update, attach, archive, export, commit) is refused; exec into the project's other containers is unchanged.
+The `dial-stdio` exec reaches only the container the running gateway created and saw become ready, by name or by ID.
+A builder left behind by an earlier gateway, one this gateway did not start, a gateway running without `--buildkit`, and `--egress require` all refuse it.
 The gateway trusts only the container it created itself.
 So that nothing a client creates can pass for it, clients are refused a builder name (`buildx_buildkit_magpie-*`, for any project) for a container or volume, a rename to one, a mount of a builder's state volume, and any label under `org.apache.magpie.` other than the project label.
+A builder's state volume cannot be removed by a client, with or without `--force` (podman's forced remove would take the builder with it), and volume prune is refused while the gateway holds a builder.
 Another project's builder carries another project's label and is out of reach like any other foreign resource.
 
 Point buildx at the builder from the sandbox, keeping buildx's own state in the gateway's run directory rather than `~/.docker`, which the sandbox denies.

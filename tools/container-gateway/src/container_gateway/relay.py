@@ -282,7 +282,28 @@ class Relay:
             # removing it acts on nothing else.
             return None
         denied = builder_action_deny(route.action, allow.request.body)
-        return None if denied is None else _denial(denied.reason)
+        if denied is not None:
+            return _denial(denied.reason)
+        if route.action == "exec" and (self.builder is None or not self.builder.dialable(_ident_of(info))):
+            return _denial(
+                "managed-builder: this builder was not started and confirmed ready by the running gateway "
+                "(start it with --buildkit, not under --egress require)"
+            )
+        return None
+
+    def _volume_prune_denial(self, allow: Allow) -> bytes | None:
+        """Refuse a volume prune while this gateway's builder exists.
+
+        A prune skips volumes in use, but the builder's state volume must
+        not depend on that alone: while the gateway holds a builder, prune
+        is refused outright.
+        """
+        route = allow.route
+        if (route.family, route.action) != (Family.VOLUMES, "prune") or self.builder is None:
+            return None
+        if not self.builder.known_ids():
+            return None
+        return _denial("managed-builder: volume prune is refused while the gateway's BuildKit builder exists")
 
     async def _resource_denial(self, allow: Allow) -> bytes | None:
         """403 payload for a named volume / network this project does not own.
@@ -461,6 +482,10 @@ class Relay:
                     )
                     return await _refuse(writer, _denial("label-check: cannot rewrite request target"))
                 req.path = rewritten
+        pruned = self._volume_prune_denial(allow)
+        if pruned is not None:
+            log.info("deny %s %s: managed builder volume", req.method, req.path)
+            return await _refuse(writer, pruned)
         denial = await self._resource_denial(allow)
         if denial is not None:
             log.info("deny %s %s: label-check on a named resource", req.method, req.path)
@@ -560,6 +585,11 @@ class Relay:
             if eof_framed:
                 return False
         return (resp.get("connection") or "").lower() != "close"
+
+
+def _ident_of(info: Any) -> str | None:
+    ident = info.get("Id") or info.get("ID") if isinstance(info, dict) else None
+    return ident if isinstance(ident, str) else None
 
 
 def _inspect_target(family: Family, name: str, libpod: bool) -> str:

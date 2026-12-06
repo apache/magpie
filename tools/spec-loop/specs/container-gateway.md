@@ -72,10 +72,12 @@ acceptance:
     published port, state in a project-labelled volume), starts it when
     a client inspects or execs into it by name, and removes it when the
     gateway exits. A client may only inspect it, read its logs, and exec
-    exactly `buildctl dial-stdio` into it; every other exec or action on
-    it is refused with HTTP 403. Clients are refused the builder names,
-    a mount of a builder's state volume, and any `org.apache.magpie.`
-    label other than the project label.
+    exactly `buildctl dial-stdio` into it, and only into the container
+    ID the running gateway created and saw become ready; every other
+    exec or action on it is refused with HTTP 403. Clients are refused
+    the builder names, a mount or remove of a builder's state volume,
+    a volume prune while the gateway holds a builder, and any
+    `org.apache.magpie.` label other than the project label.
 ---
 
 # Container gateway (podman / docker inside the sandbox)
@@ -535,7 +537,11 @@ running container this gateway process created; a container squatting
 the name without the gateway's labels, or a state volume without them,
 makes the start fail with a 403 that names the reason. The gateway
 waits for `buildctl debug workers` (its own detached exec) before
-answering, and removes the container when it exits. `--egress
+answering, and removes the container when it exits. It records the
+container ID as soon as the create is answered, so a start that is
+cancelled is still removed at exit; a start that fails or never
+becomes ready removes the container at once, and the next request
+starts afresh. `--egress
 require` refuses the builder, since build steps cannot be given the
 proxy; otherwise the builder daemon gets the proxy variables.
 
@@ -543,8 +549,15 @@ A container that is, or claims to be, a managed builder (the ID the
 gateway created, a `buildx_buildkit_magpie-*` name, or the managed
 label, which a client image can carry) accepts only `inspect`,
 `exists`, `logs`, and an exec whose `Cmd` is exactly
-`["buildctl", "dial-stdio"]` with every other field at its zero value;
-exec into the project's other containers is unchanged. Clients are
+`["buildctl", "dial-stdio"]` with every other field at its zero value,
+and that exec only into the container ID this gateway process created
+and confirmed ready: with no `--buildkit`, under `--egress require`,
+or into any other ID (a builder left by an earlier gateway, one whose
+start did not finish) it is refused. Exec into the project's other
+containers is unchanged. A client may not remove a
+`buildx_buildkit_magpie-*` volume (podman's `--force` would remove the
+builder with it), and volume prune is refused while the gateway holds a
+builder. Clients are
 refused a `buildx_buildkit_magpie-*` name on a container, pod or volume
 create (query or body, any case), a rename to one, a mount of such a
 volume, and any label key under `org.apache.magpie.` other than the

@@ -303,7 +303,12 @@ class BuilderManager:
         self.egress_mode = egress_mode
         self.ready_timeout = ready_timeout
         self.ready_poll = ready_poll
+        # The container this process created, from the moment the daemon
+        # answered the create, so shutdown can remove it whatever state the
+        # start reached; and the same ID once readiness was confirmed, the
+        # only container a client may dial into.
         self.container_id: str | None = None
+        self.ready_id: str | None = None
         self._lock = asyncio.Lock()
 
     @property
@@ -311,7 +316,23 @@ class BuilderManager:
         return container_name(self.slug)
 
     def known_ids(self) -> frozenset[str]:
-        return frozenset({self.container_id}) if self.container_id else frozenset()
+        """Every builder container this process created: recognised as a builder, ready or not."""
+        return frozenset(i for i in (self.container_id, self.ready_id) if i)
+
+    def dialable(self, ident: object) -> bool:
+        """Whether a client may run ``buildctl dial-stdio`` in the container ``ident``.
+
+        Only the container this process created and saw become ready, and
+        never under ``--egress require``: a builder left behind by an earlier
+        gateway, or one whose start did not finish, is not reachable however
+        it is named or labelled.
+        """
+        return (
+            self.egress_mode != "require"
+            and self.ready_id is not None
+            and isinstance(ident, str)
+            and ident == self.ready_id
+        )
 
     async def ensure(self) -> str | None:
         """Make sure the builder runs; ``None`` on success, else why not."""
@@ -321,9 +342,12 @@ class BuilderManager:
                 # cannot put the proxy into a gRPC session, so a build
                 # could not be held to --egress require.
                 return "BuildKit build steps cannot be held to the egress proxy under --egress require"
-            if self.container_id is not None and await self._running(self.container_id):
+            if self.ready_id is not None and await self._running(self.ready_id):
                 return None
-            self.container_id = None
+            self.ready_id = None
+            stale, self.container_id = self.container_id, None
+            if stale is not None:
+                await self._remove(stale)
             return await self._start_fresh()
 
     async def _running(self, ident: str) -> bool:
@@ -356,16 +380,26 @@ class BuilderManager:
         ident = created.get("Id") if isinstance(created, dict) else None
         if not _ok(status) or not isinstance(ident, str) or not ident:
             return f"could not create the builder ({status})"
+        # Recorded before anything else is awaited: a start cancelled from
+        # here on still leaves shutdown the ID to remove.
+        self.container_id = ident
         status, _ = await self.call("POST", f"/containers/{quote(ident, safe='')}/start", None, None)
         if not _ok(status) and status != 304:
-            await self._remove(ident)
+            await self._discard(ident)
             return f"could not start the builder ({status})"
-        self.container_id = ident
         if not await self._ready(ident):
             log.warning("BuildKit builder %s did not answer within %.0fs", self.name, self.ready_timeout)
+            await self._discard(ident)
             return "the builder did not become ready"
+        self.ready_id = ident
         log.info("BuildKit builder %s started (%s)", self.name, ident[:12])
         return None
+
+    async def _discard(self, ident: str) -> None:
+        """Remove a builder whose start did not complete, so the next ensure() starts afresh."""
+        await self._remove(ident)
+        if self.container_id == ident:
+            self.container_id = None
 
     async def _volume(self) -> str | None:
         vol = volume_name(self.slug)
@@ -425,11 +459,16 @@ class BuilderManager:
         await self.call("DELETE", f"/containers/{quote(ident, safe='')}?force=true", None, None)
 
     async def shutdown(self) -> None:
-        """Remove the builder this gateway started; the labelled state volume stays as build cache."""
-        async with self._lock:
-            ident, self.container_id = self.container_id, None
-            if ident is None:
-                return
+        """Remove the builder this gateway created, whatever state its start reached.
+
+        Not under the lock: the daemon cancels every handler, and with it any
+        ensure() in flight, before calling this, and the ID is recorded as
+        soon as the create is answered. The labelled state volume stays as
+        build cache.
+        """
+        idents = [i for i in dict.fromkeys((self.container_id, self.ready_id)) if i]
+        self.container_id = self.ready_id = None
+        for ident in idents:
             with contextlib.suppress(Exception):
                 await self._remove(ident)
             log.info("BuildKit builder %s removed", self.name)

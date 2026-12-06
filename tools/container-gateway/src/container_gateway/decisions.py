@@ -543,6 +543,14 @@ def _reserved_deny(req: Request, r: Route) -> Deny | None:
             denied = reserved_name_deny(name, r.family.value.rstrip("s"))
             if denied is not None:
                 return denied
+    if key == (Family.VOLUMES, "remove"):
+        # podman's `volume rm --force` also removes every container using the
+        # volume, the builder among them.
+        denied = reserved_name_deny(r.name, "volume")
+        if denied is not None:
+            return Deny(
+                f"managed-builder: volume {r.name} is the gateway's BuildKit state; it cannot be removed"
+            )
     if key == (Family.CONTAINERS, "rename"):
         for name in _query_names(req.query):
             denied = reserved_name_deny(name, "container")

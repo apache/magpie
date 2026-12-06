@@ -19,6 +19,7 @@
 
 import argparse
 import asyncio
+import contextlib
 import re
 from pathlib import Path
 from typing import Any
@@ -382,6 +383,59 @@ def test_shutdown_removes_the_builder_and_keeps_the_volume() -> None:
     assert m.container_id is None
     assert volume_name(SLUG) in daemon.volumes
     assert not any(t.startswith("/volumes/") and meth == "DELETE" for meth, t, _ in daemon.calls)
+
+
+def test_only_the_ready_container_is_dialable() -> None:
+    daemon = FakeDaemon()
+    m = manager(daemon)
+    assert not m.dialable("builder1")
+    assert run(m.ensure()) is None
+    assert m.dialable("builder1")
+    assert not m.dialable("other") and not m.dialable(None)
+    m.egress_mode = "require"
+    assert not m.dialable("builder1")
+
+
+def test_a_start_cancelled_after_the_create_is_still_removed_on_shutdown() -> None:
+    daemon = FakeDaemon()
+    daemon.image = True
+    blocked = asyncio.Event()
+
+    async def scenario() -> BuilderManager:
+        m = manager(daemon)
+        real = daemon.__call__
+
+        async def call(method: str, target: str, payload: Any, timeout: float | None) -> Any:
+            if target.endswith("/start") and target.startswith("/containers/"):
+                blocked.set()
+                await asyncio.Event().wait()  # the start never answers
+            return await real(method, target, payload, timeout)
+
+        m.call = call
+        task = asyncio.create_task(m.ensure())
+        await blocked.wait()
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        await m.shutdown()
+        return m
+
+    m = run(scenario())
+    assert ("DELETE", "/containers/builder1?force=true", None) in daemon.calls
+    assert m.container_id is None and not m.dialable("builder1")
+
+
+def test_a_readiness_timeout_removes_the_builder_and_the_next_ensure_recreates_it() -> None:
+    daemon = FakeDaemon()
+    daemon.ready_after = 10**9
+    m = BuilderManager(daemon, SLUG, None, "off", ready_timeout=0.05, ready_poll=0.01)
+    assert run(m.ensure()) == "the builder did not become ready"
+    assert ("DELETE", "/containers/builder1?force=true", None) in daemon.calls
+    assert m.container_id is None and m.ready_id is None and not m.dialable("builder1")
+    daemon.ready_after = 1
+    assert run(m.ensure()) is None
+    creates = [t for _, t, _ in daemon.calls if t.startswith("/containers/create")]
+    assert len(creates) == 2 and m.dialable("builder1")
 
 
 def test_shutdown_without_a_builder_does_nothing() -> None:

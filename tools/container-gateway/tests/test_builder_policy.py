@@ -29,6 +29,7 @@ from typing import Any
 
 import pytest
 
+from container_gateway.builder import BuilderManager
 from container_gateway.decisions import Allow, Request, decide
 from container_gateway.labels import LABEL_KEY
 from container_gateway.policy import Deny, PolicyContext
@@ -164,6 +165,9 @@ class StubBuilder:
     def known_ids(self) -> frozenset[str]:
         return frozenset({self.ident})
 
+    def dialable(self, ident: object) -> bool:
+        return ident == self.ident
+
     async def ensure(self) -> str | None:
         self.ensured += 1
         return self.why
@@ -207,11 +211,91 @@ def forwarded(backend: FakeBackend, verb: str) -> list[str]:
     return [t for m, t, _ in backend.seen if m == "POST" and t.endswith(verb)]
 
 
-def test_dial_stdio_exec_into_the_builder_is_forwarded(tmp_path: Path) -> None:
+async def _no_call(method: str, target: str, payload: Any, timeout: float | None) -> tuple[int | None, Any]:
+    raise AssertionError(f"unexpected backend call {method} {target}")
+
+
+def started(ready_id: str | None, egress: str = "off", container_id: str | None = None) -> BuilderManager:
+    """A real manager in the state a finished (or unfinished) start leaves it."""
+    manager = BuilderManager(_no_call, "-p", None, egress)
+    manager.ready_id = ready_id
+    manager.container_id = container_id or ready_id
+    return manager
+
+
+@pytest.mark.parametrize("target", [OURS, "bk1"])
+def test_dial_stdio_exec_into_the_builder_is_forwarded(tmp_path: Path, target: str) -> None:
     backend, relay = stack(tmp_path)
-    status, _ = run(call(relay, post(f"/v1.45/containers/{OURS}/exec", DIAL)))
+    relay.builder = started("bk1")
+    status, _ = run(call(relay, post(f"/v1.45/containers/{target}/exec", DIAL)))
     assert status != 403
     assert forwarded(backend, "/containers/bk1/exec")
+
+
+@pytest.mark.parametrize("target", [OURS, "bk1"])
+@pytest.mark.parametrize(
+    "builder",
+    [
+        None,  # gateway restarted without --buildkit; the builder is a leftover
+        "egress-require",
+        "other-id",  # a builder this gateway did not start
+        "not-ready",  # created by this gateway, readiness never confirmed
+    ],
+)
+def test_dial_stdio_is_refused_into_a_builder_this_gateway_did_not_start_and_confirm(
+    tmp_path: Path, target: str, builder: str | None
+) -> None:
+    backend, relay = stack(tmp_path)
+    relay.builder = {
+        None: None,
+        "egress-require": started("bk1", egress="require"),
+        "other-id": started("bk9"),
+        "not-ready": started(None, container_id="bk1"),
+    }[builder]
+    status, body = run(call(relay, post(f"/v1.45/containers/{target}/exec", DIAL)))
+    assert status == 403 and b"managed-builder" in body
+    assert not [t for _, t, _ in backend.seen if t.endswith("/exec")]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"/v1.45/volumes/{OURS}_state",
+        f"/v1.45/volumes/{THEIRS}_state?force=1",
+        f"/v4.0.0/libpod/volumes/{OURS}_state",
+    ],
+)
+def test_removing_a_builder_state_volume_is_refused(ctx: PolicyContext, path: str) -> None:
+    clean, _, raw_query = path.partition("?")
+    query = {k: [v] for k, v in (p.split("=", 1) for p in raw_query.split("&") if p)}
+    verdict = decide(req("DELETE", clean, query), ctx)
+    assert isinstance(verdict, Deny) and "managed-builder" in verdict.reason
+
+
+def test_libpod_forced_state_volume_remove_never_reaches_the_daemon(tmp_path: Path) -> None:
+    backend, relay = stack(tmp_path)
+    backend.add_volume(f"{OURS}_state", {LABEL_KEY: "-p", MANAGED: "buildkitd"})
+    raw = f"DELETE /v4.0.0/libpod/volumes/{OURS}_state?force=true HTTP/1.1\r\nHost: x\r\n\r\n"
+    status, _ = run(call(relay, raw.encode()))
+    assert status == 403
+    assert backend.seen == []
+
+
+@pytest.mark.parametrize("path", ["/v1.45/volumes/prune", "/v4.0.0/libpod/volumes/prune"])
+def test_volume_prune_is_refused_while_the_builder_exists(tmp_path: Path, path: str) -> None:
+    backend, relay = stack(tmp_path)
+    relay.builder = started(None, container_id="bk1")
+    status, body = run(call(relay, post(path)))
+    assert status == 403 and b"managed-builder" in body
+    assert backend.seen == []
+
+
+@pytest.mark.parametrize("builder", [None, "idle"])
+def test_volume_prune_passes_without_a_builder(tmp_path: Path, builder: str | None) -> None:
+    backend, relay = stack(tmp_path)
+    relay.builder = None if builder is None else started(None)
+    run(call(relay, post("/v1.45/volumes/prune")))
+    assert [t for m, t, _ in backend.seen if t.startswith("/v1.45/volumes/prune")]
 
 
 @pytest.mark.parametrize(
