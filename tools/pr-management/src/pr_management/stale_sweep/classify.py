@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import failure_budget, model
-from ..config import Config
+from ..config import Config, upstream_pr_url
 from ..model import PR, parse_time
 from ..people import Maintainers, is_bot
 from ..triage import signals
@@ -311,8 +311,8 @@ def sweep(
             "filtered": filtered,
         },
         "over_cap": over_cap,
-        "proposals": [_entry(i) for i in acting],
-        "skipped": [_entry(i) for i in items if i.cls not in ACTING],
+        "proposals": [_entry(i, cfg) for i in acting],
+        "skipped": [_entry(i, cfg) for i in items if i.cls not in ACTING],
         "failed": [{"number": f["item"], "reason": f["reason"]} for f in budget.failed],
         "budget": {"limit": budget.limit, "used": len(budget.failed), "exhausted": budget.exhausted},
         "unfinished": unfinished,
@@ -334,12 +334,12 @@ def sweep(
     }
 
 
-def _entry(item: Item) -> dict[str, Any]:
+def _entry(item: Item, cfg: Config) -> dict[str, Any]:
     pr = item.pr
     out: dict[str, Any] = {
         "number": pr.number,
         "title": pr.title,
-        "url": pr.url,
+        "url": upstream_pr_url(cfg.upstream_repo, pr.number, pr.url),
         "author": pr.author,
         "head_sha": pr.head_sha,
         "class": item.cls,

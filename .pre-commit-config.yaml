@@ -122,7 +122,7 @@ repos:
       # (`.claude/settings.json` and the local settings template it is
       # layered with, `tools/agent-isolation/claude-settings.local.template.json`,
       # and the family MCP registry it derives allows from,
-      # `plugins/magpie-setup/skills/setup/family-mcp-allows.json`),
+      # `plugins/magpie-setup/skills/setup/setup_preflight/family-mcp-allows.json`),
       # the self-adoption skill relays
       # (`.claude/skills/*` symlinks), and the plugin hook scripts
       # (`plugins/magpie-setup/hooks/`) — because agents must never
@@ -148,7 +148,7 @@ repos:
       # every one of these three hooks aborts the run without it.
       - id: end-of-file-fixer
         name: Make sure that there is an empty line at the end
-        exclude: &sandbox_write_denied ^(\.claude/(settings\.json|skills/)|tools/agent-isolation/claude-settings\.local\.template\.json|plugins/magpie-setup/skills/setup/family-mcp-allows\.json|plugins/magpie-setup/hooks/|\.apache-magpie-overrides/tools/vetted-ops/)
+        exclude: &sandbox_write_denied ^(\.claude/(settings\.json|skills/)|tools/agent-isolation/claude-settings\.local\.template\.json|plugins/magpie-setup/skills/setup/setup_preflight/family-mcp-allows\.json|plugins/magpie-setup/hooks/|\.apache-magpie-overrides/tools/vetted-ops/)
       # `--fix=lf`, not the default `auto`: `auto` only fails a file
       # that mixes the two styles, so a file converted wholesale to
       # CRLF (an editor on Windows, `core.autocrlf=true`) passes and
@@ -406,7 +406,7 @@ repos:
         name: check-family-plugins (marketplace plugins vs frontmatter)
         language: system
         entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-family-plugins.py --fix --fail-on-change
-        files: ^(tools/(agent-guard/src/.*|vetted-ops/(src/.*|hooks/.*|pyproject\.toml|README\.md))|tools/(jira|local-tracker|security-management|skill-lock|pr-management|typed-decision|release-config|release-management|release-verify|reproducible-archive|contributor-metrics|permission-audit|privacy-llm/redactor|github-body-field|github-rollup|vcs|cve-tool|cve-tool-vulnogram/(generate-cve-json|oauth-api)|privacy-llm/checker|asf-security-dash|gmail/oauth-draft|maildir|maven-artifact-verify|skill-evals)/(src/.*|hooks/.*|pyproject\.toml|README\.md)|tools/forwarder-relay/README\.md|tools/gmail/asf-relay\.md|tools/scan-format/README\.md|tools/report-store/README\.md|tools/agent-isolation/agents/magpie-gatherer\.md|organizations/[^/]+/organization\.md|tools/security-tracker-stats-dashboard/[^/]+|tools/security-tracker-stats-dashboard/src/.*|tools/dev/check-family-plugins\.py|\.pre-commit-config\.yaml|skills/.*/SKILL\.md|plugins/.*|\.claude-plugin/(marketplace|plugin)\.json|\.codex-plugin/plugin\.json|\.agents/plugins/marketplace\.json|(plugin|marketplace)\.json|apm\.yml|pyproject\.toml)$
+        files: ^(tools/(agent-guard/src/.*|vetted-ops/(src/.*|hooks/.*|pyproject\.toml|README\.md))|tools/(jira|local-tracker|security-management|skill-lock|pr-management|typed-decision|release-config|release-management|release-verify|reproducible-archive|contributor-metrics|permission-audit|privacy-llm/redactor|github-body-field|github-rollup|vcs|cve-tool|cve-tool-vulnogram/(generate-cve-json|oauth-api)|privacy-llm/checker|asf-security-dash|gmail/oauth-draft|maildir|maven-artifact-verify|skill-evals)/(src/.*|hooks/.*|pyproject\.toml|README\.md)|tools/forwarder-relay/README\.md|tools/gmail/asf-relay\.md|tools/scan-format/README\.md|tools/report-store/README\.md|tools/agent-isolation/agents/magpie-gatherer(-offline)?\.md|organizations/[^/]+/organization\.md|tools/security-tracker-stats-dashboard/[^/]+|tools/security-tracker-stats-dashboard/src/.*|tools/dev/check-family-plugins\.py|\.pre-commit-config\.yaml|skills/.*/SKILL\.md|plugins/.*|\.claude-plugin/(marketplace|plugin)\.json|\.codex-plugin/plugin\.json|\.agents/plugins/marketplace\.json|(plugin|marketplace)\.json|apm\.yml|pyproject\.toml)$
         pass_filenames: false
   # Claude Code mods — `claude plugin validate --strict` and `claude plugin
   # test` on every plugin whose `hooks/hooks.json` declares `modules`
@@ -446,7 +446,7 @@ repos:
         name: check-claude-mods (claude plugin validate --strict / test)
         language: node
         entry: tools/dev/check-claude-mods.sh
-        additional_dependencies: ["@anthropic-ai/claude-code@2.1.333"]
+        additional_dependencies: ["@anthropic-ai/claude-code@2.1.335"]
         files: ^(.*/hooks/.*|.*\.claude-plugin/plugin\.json|tools/dev/check-claude-mods\.sh)$
         pass_filenames: false
         stages: [manual]
@@ -518,19 +518,6 @@ repos:
         entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/skill-surface-hash.py --fix
         files: ^(skills/[^/]+/[^/]+\.md|plugins/magpie-[^/]+/skills/[^/]+/[^/]+\.md)$
         pass_filenames: false
-  # The isolated-setup fingerprint shipped inside the pre-flight checker.
-  # A marketplace install has no framework source to hash, so the checker
-  # compares against this constant to notice that an upgrade changed the
-  # secure-setup files and propose `setup-isolated-setup-update`. `files:`
-  # mirrors `SOURCES` in `setup_preflight/isolated.py`.
-  - repo: local
-    hooks:
-      - id: isolated-setup-fingerprint
-        name: isolated-setup-fingerprint (secure-setup fingerprint in setup-preflight)
-        language: system
-        entry: env PYTHONPATH=tools/setup-preflight/src sh plugins/magpie-setup/bin/magpie-python -m setup_preflight.isolated write-constant
-        files: ^(\.claude/settings\.json|tools/agent-guard/src/.*|tools/agent-isolation/.*|tools/container-gateway/src/.*|plugins/magpie-setup/skills/setup/setup_preflight/isolated(_fingerprint)?\.py|plugins/magpie-setup/bin/magpie-python)$
-        pass_filenames: false
   # Cross-file near-duplicate prose gate: fails on a paragraph pasted from
   # one scoped file into another instead of being pulled into a shared
   # block. Wired only over the setup-family surface the shared-block
@@ -556,7 +543,7 @@ repos:
   - repo: local
     hooks:
       - id: skill-token-count
-        name: Check measured_tokens stamps in SKILL.md frontmatter
+        name: Calculate skill token counts
         language: system
         entry: uv run --project tools/skill-token-count skill-token-count --check
         files: ^(skills/.*/SKILL\.md|plugins/magpie-[^/]+/skills/.*/SKILL\.md|tools/dev/preflight-block\.md|tools/skill-token-count/.*|uv\.lock|\.pre-commit-config\.yaml)$
@@ -776,14 +763,15 @@ repos:
         entry: tools/dev/run-workspace-check.sh pytest "pytest --color=yes -n auto"
         # Each member's tests run in parallel (`pytest-xdist`, from the
         # shared `magpie-dev` toolchain). Only the members the changed
-        # files touch run, with the members depending on them
-        # (`tools/dev/ci-pytest-batches.py`); the root `pyproject.toml`,
-        # `uv.lock` and the plugin manifests are left out so a
-        # dev-version bump runs nothing. CI's `tests` workflow still runs
-        # them all when either root file changes. Serial, so one
-        # invocation sees every file.
-        files: ^(tools|plugins|ai-tutors)/
-        exclude: (\.md$|/\.claude-plugin/)
+        # files touch run, with the members depending on them.
+        # Pass Markdown and inputs outside member directories through
+        # to `ci-pytest-batches.py`, which applies declared `reads` before
+        # its default exclusions. Leave root `pyproject.toml`, `uv.lock`,
+        # and the `ci.yml` / `tests.yml` workflows out so dev-version bumps
+        # and workflow edits do not run every member locally. CI still
+        # runs them all for these inputs. Serial, so one invocation sees
+        # every file.
+        exclude: ^(pyproject\.toml|uv\.lock|\.github/workflows/(ci|tests)\.yml)$
         require_serial: true
       # Skills' sibling scripts (plugins/*/skills/*/scripts) are not
       # workspace members; their stdlib unittest suites run here.

@@ -21,7 +21,6 @@ when_to_use: |
 capability: capability:stats
 surface_hash: sha256:5b9c9751b398f81b
 license: Apache-2.0
-measured_tokens: 3129
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0
@@ -141,7 +140,7 @@ agents route invocations via the same frontmatter the script reads, so
 this skill is purely informational.
 
 What counts as "installed" depends on how Magpie was put in
-place, so the script covers all three shapes and labels which one
+place, so the script covers each shape and labels which one
 each entry came from:
 
 | Install | Where the skills live | Invocation shown |
@@ -149,6 +148,8 @@ each entry came from:
 | Pinned snapshot | `.agents/skills/` plus the per-agent relays beside it | `/magpie-<skill>` |
 | Framework checkout | the repo's own `skills/` | `/magpie-<skill>` |
 | Marketplace plugin | the plugin cache this script runs from, and its sibling plugins | `/<plugin>:<skill>` |
+| Antigravity plugin | the copy of the repository this script runs from, under `~/.gemini/config/plugins/<plugin>/` | `/<plugin>:<name>`, after the skill's frontmatter `name:` |
+| Pi package | the clone this script runs from, under Pi's `git/` directory (`~/.pi/agent/git/github.com/apache/magpie/`) | `/skill:<name>`, after the skill's frontmatter `name:` |
 
 ---
 
@@ -158,8 +159,8 @@ each entry came from:
   stdlib-only, as `skills/pyproject.toml` requires of every
   helper script in this tree, and declares that contract in
   [PEP 723](https://peps.python.org/pep-0723/) inline metadata.
-  `uv run --script` and a bare `python3` therefore behave
-  identically.
+  It runs with `magpie-python`, whose `uv`-backed launcher finds
+  an installed Python 3.14, and needs no packages.
 
 ---
 
@@ -191,11 +192,33 @@ magpie-python .claude/skills/magpie-list-skills/scripts/list_skills.py --root /p
 **Marketplace installs are the one exception.** They write nothing
 into the repository, so that path does not exist — the skill lives
 in the plugin cache. Build the command from the base directory
-reported for this skill instead:
+reported for this skill instead, written exactly as reported. The
+plugin directory is that base directory without its trailing
+`/skills/list-skills`; do not write it with `..`:
 
 ```bash
-python3 <the base directory reported for this skill>/scripts/list_skills.py
+sh <the plugin directory>/bin/magpie-python <the base directory reported for this skill>/scripts/list_skills.py
 ```
+
+A bare `python3` can be older than the 3.14 the script needs, and
+`magpie-python` may not be on PATH in a marketplace install. The
+plugin ships its own launcher copy, as the `/magpie-skills` mod uses.
+Append `--verbose` or `--root` to it as in the commands above.
+
+An Antigravity plugin install is the same case: the skill lives in
+the copy of the repository Antigravity keeps under
+`~/.gemini/config/plugins/`. Build the command from the reported
+base directory the same way, but run it with `magpie-python` from
+`PATH` (the Antigravity guard hook already needs it there), not
+`sh <the plugin directory>/bin/magpie-python`, and append `--verbose`
+or `--root` in the same way:
+
+```bash
+magpie-python <the base directory reported for this skill>/scripts/list_skills.py
+```
+
+A Pi package install is the same case again.
+The skill lives in the clone Pi keeps under `~/.pi/agent/git/`, and the Pi extension already needs `magpie-python` on `PATH`, so run the same command.
 
 The script:
 
@@ -207,8 +230,10 @@ The script:
   (`.agents/skills/` and its relays — the registry in
   [`../../../magpie-setup/skills/setup/agents.md`](../../../magpie-setup/skills/setup/agents.md) is the source of
   truth), the framework's own `skills/` when the repo is the
-  framework checkout, and the sibling plugins in the marketplace
-  cache when it is running from one;
+  framework checkout, the sibling plugins in the marketplace
+  cache when it is running from one, and the copy's own `skills/`
+  when it is running from an Antigravity plugin install or a Pi
+  package install;
 - de-duplicates by the name you would type, so relay directories
   collapse to one entry while a skill available from *two*
   install methods keeps both — they are two different things to

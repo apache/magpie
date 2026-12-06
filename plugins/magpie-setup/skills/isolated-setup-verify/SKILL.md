@@ -7,7 +7,7 @@ mode: Meta
 description: >-
   Check the secure agent setup against its checklist and report done,
   missing or partial for each item, with the evidence — paths, command
-  output, versions. Covers Claude Code, Codex, Antigravity, Pi, Goose and Copilot CLI.
+  output, versions. Covers Claude Code, Codex, Antigravity, Pi, Goose, Copilot CLI and Junie CLI.
   Read-only.
 when_to_use: >-
   When the user asks whether their secure setup is complete, or right
@@ -18,7 +18,6 @@ when_to_use: >-
 capability: capability:platform
 surface_hash: sha256:4a0aefab07a59e51
 license: Apache-2.0
-measured_tokens: 5293
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -59,7 +58,7 @@ Use the operator's explicitly requested runtime when supplied; otherwise use the
 An installed executable or configuration directory alone does not select a runtime.
 For the routing below, treat that selection as the active harness.
 
-When it is Codex, Antigravity, Goose, Pi or Copilot CLI, follow that harness's paragraph in [`runtime-routing.md`](runtime-routing.md).
+When it is Codex, Antigravity, Goose, Pi, Copilot CLI or Junie CLI, follow that harness's paragraph in [`runtime-routing.md`](runtime-routing.md).
 
 When the harness is Claude Code, continue with the existing checks below.
 If the harness cannot be determined, ask once.
@@ -244,8 +243,9 @@ At or above the floor, suggest `@latest` if it is not already the newest, as a n
     Otherwise:
     [`conditional-checks.md`](conditional-checks.md#check-20--cve-tool-exclusion-if-installed).
 
-21. **The read-only gatherer agent.** Claude Code only; checked whenever `~/.claude/agents/magpie-gatherer.md` exists.
-    Bulk skills fan out into it, so it must stay read-only: no write tool, no Bash beyond `vetted-op-read`, enforced by its own hook, and its file protected from edits:
+21. **The read-only gatherer agents.** Claude Code only; checked whenever either user-scope gatherer exists.
+    The remote-read agent permits only guarded `vetted-op-read` Bash; `magpie-gatherer-offline` permits only `Read`, `Grep` and `Glob`, without hooks.
+    Both files must be protected from edits:
     [`conditional-checks.md`](conditional-checks.md#check-21--the-read-only-gatherer-agent).
 
 ## After the report

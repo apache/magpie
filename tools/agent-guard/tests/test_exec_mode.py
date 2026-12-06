@@ -132,7 +132,7 @@ def _run_exec(*args: str) -> subprocess.CompletedProcess[str]:
 
 def test_exec_allowed_runs_command() -> None:
     """--exec should exec the command on allow; its output and exit code survive."""
-    proc = _run_exec("echo", "guard-passed")
+    proc = _run_exec(sys.executable, "-c", "print('guard-passed')")
     assert proc.returncode == 0
     assert "guard-passed" in proc.stdout
 
@@ -209,11 +209,109 @@ def test_exec_depth_counter_increments_for_child() -> None:
 
 
 def test_cli_routes_exec_flag() -> None:
-    """cli() should route --exec to exec_main (allowed → runs echo)."""
+    """cli() should route --exec to exec_main (allowed → runs python)."""
     proc = subprocess.run(
-        [sys.executable, "-m", "agent_guard", "--exec", "echo", "cli-exec-ok"],
+        [sys.executable, "-m", "agent_guard", "--exec", sys.executable, "-c", "print('cli-exec-ok')"],
         capture_output=True,
         text=True,
     )
     assert proc.returncode == 0
     assert "cli-exec-ok" in proc.stdout
+
+
+# --- Windows: how the allowed command is found and run ---------------------------------
+# The resolution is plain path logic, so it runs on every platform with a
+# temporary PATH; only the os.name switch is simulated.
+
+
+def _program(directory, name: str):
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / name
+    path.write_text("")
+    return path
+
+
+def test_windows_resolves_a_bare_name_through_path_with_exe(tmp_path) -> None:
+    tool = _program(tmp_path / "bin", "tool.exe")
+    assert agent_guard._windows_program("tool", str(tmp_path / "bin")) == str(tool)
+
+
+def test_windows_never_takes_a_bare_name_from_the_working_directory(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _program(tmp_path / "project", "git.exe")
+    monkeypatch.chdir(tmp_path / "project")
+    assert agent_guard._windows_program("git", os.pathsep.join([".", "", "relative"])) is None
+
+
+def test_windows_takes_an_explicit_path_as_given(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tool = _program(tmp_path / "project", "tool.exe")
+    monkeypatch.chdir(tmp_path / "project")
+    assert agent_guard._windows_program(os.path.join(".", "tool"), "") == str(tool)
+
+
+def test_windows_keeps_a_named_extension(tmp_path) -> None:
+    script = _program(tmp_path / "bin", "deploy.cmd")
+    assert agent_guard._windows_program("deploy.cmd", str(tmp_path / "bin")) == str(script)
+
+
+@pytest.fixture
+def windows_exec(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """exec_main on a simulated Windows: allowed by the guard, subprocess.run recorded."""
+    calls: list[tuple[list[str], str]] = []
+
+    def run(argv, executable=None, check=False):
+        calls.append((argv, executable))
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(agent_guard, "guard_reason", lambda command, cwd: None)
+    monkeypatch.setattr(agent_guard.subprocess, "run", run)
+    monkeypatch.setattr(agent_guard.os, "name", "nt")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.delenv(agent_guard._EXEC_DEPTH_VAR, raising=False)
+    return calls
+
+
+def test_windows_exec_runs_the_resolved_program_under_its_own_name(windows_exec, tmp_path) -> None:
+    tool = _program(tmp_path / "bin", "gh.exe")
+    assert agent_guard.exec_main(["gh", "pr", "view", "a & b"]) == 0
+    assert windows_exec == [(["gh", "pr", "view", "a & b"], str(tool))]
+
+
+def test_windows_exec_refuses_a_batch_file_with_a_special_argument(
+    windows_exec, tmp_path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _program(tmp_path / "bin", "npm.cmd")
+    assert agent_guard.exec_main(["npm.cmd", "run", "x&calc"]) == 1
+    assert windows_exec == []
+    assert "refusing to run batch file" in capsys.readouterr().err
+
+
+def test_windows_exec_runs_a_batch_file_with_plain_arguments(windows_exec, tmp_path) -> None:
+    script = _program(tmp_path / "bin", "npm.cmd")
+    assert agent_guard.exec_main(["npm.cmd", "run", "build"]) == 0
+    assert windows_exec == [(["npm.cmd", "run", "build"], str(script))]
+
+
+def test_windows_exec_reports_a_program_not_on_path(
+    windows_exec, tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _program(tmp_path / "project", "git.exe")
+    monkeypatch.chdir(tmp_path / "project")
+    assert agent_guard.exec_main(["git", "status"]) == 1
+    assert windows_exec == []
+    assert "not found on PATH" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["npm.cmd.", "npm.cmd ", "npm.cmd. .", "npm.cmd::$DATA", "npm.cmd:x", ""])
+def test_windows_exec_refuses_a_name_windows_would_rewrite(
+    windows_exec, tmp_path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    _program(tmp_path / "bin", "npm.cmd")
+    assert agent_guard.exec_main([name, "run", "x&calc"]) == 1
+    assert windows_exec == []
+
+
+@pytest.mark.parametrize("name", ["gh", "gh.exe", "C:\\Tools\\gh.exe", "C:/Tools/gh", "./gh"])
+def test_windows_plain_names_pass(name: str) -> None:
+    assert agent_guard._windows_name_is_plain(name)

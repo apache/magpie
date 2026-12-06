@@ -22,4 +22,10 @@ When the selected runtime is Goose, follow [docs/adapters/harnesses/goose.md](..
 Report drift and the `goose plugin update magpie` plus `npm ci` refresh only; do not apply changes or require Claude configuration.
 Then stop before the Claude-specific drift report below.
 
+When the selected runtime is Junie CLI, follow [docs/adapters/harnesses/junie.md](../../../../docs/adapters/harnesses/junie.md#update).
+Compare the user's hook, staged guard copy, global sandbox policy, clean-environment launcher and CLI version with the documented contract, without changing user files.
+If the guard needs updating, propose a new versioned copy and hook-path change; never overwrite the copy in use.
+Report MCP, native-read, IDE-plugin, hook, and live network behavior as unverified unless each was tested on the installed build.
+Then stop before the Claude-specific drift report below.
+
 When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](../../../../docs/adapters/harnesses/copilot.md#update): report hook drift against the framework copy; never loosen policy automatically.

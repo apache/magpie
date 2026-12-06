@@ -197,6 +197,18 @@ change via Step 5) lands the actual state transition. A
 `--retriage` mode is available for re-litigating passed-triage
 decisions when substantive new comment activity lands.
 
+The one exception is the opt-in
+[`--fast-track` mode](../../plugins/magpie-security/skills/issue-triage/fast-track.md)
+(on in `security-issue-sync`'s bulk chain): an `INVALID`,
+`INFO-ONLY`, `DEFENSE-IN-DEPTH` or `PROBABLE-DUP` tracker whose
+disposition the project has already settled (a STRONG precedent,
+a standing decision in the Security Model or canned responses, a
+STRONG duplicate match) can be decided by the operator with a
+per-item confirmation. A decision comment explains the basis and
+how to object, the sibling skill runs in the same pass, and any
+team member's disagreement reopens it for `--retriage`. `VALID`
+is never fast-tracked.
+
 ### Step 4 — Escalate stalled discussions
 
 If discussion stalls for ~30 days, escalate in **two phases**:

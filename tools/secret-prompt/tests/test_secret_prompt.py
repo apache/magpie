@@ -549,6 +549,19 @@ def test_markup_capable_dialogs_refuse_markup_characters(asker: Callable[[str, s
         asker("Paste <b>it</b>", "PyPI upload")
 
 
+def test_zenity_shows_backslashes_as_written(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append(cmd)
+        return _completed(0, "pypi-x")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    ask_zenity(r"Run: printf 'a\nb' C:\tmp", "PyPI upload")
+    [cmd] = seen
+    assert cmd[-1] == r"--text=Run: printf 'a\\nb' C:\\tmp"
+
+
 def test_osascript_ends_option_parsing_before_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[list[str]] = []
 

@@ -43,14 +43,13 @@ one — that's fine, the results just sit in memory).
 
 ## Subagent contract
 
-Each subagent is a `magpie-gatherer` Agent invocation where that
-agent is installed (Claude Code, `setup-isolated-setup-install`
-Step V.2): it has no write tool and no Bash beyond
-`vetted-op-read`, so the PR text it reads cannot steer it into a
-change. Where it is not installed, use `general-purpose` and keep
-to the forbidden list below. The
-prompt is **self-contained** (no shared conversation context)
-and includes:
+Each subagent is a `magpie-gatherer-offline` Agent invocation where that
+agent is installed (Claude Code, `setup-isolated-setup-install` Step V.2).
+Its tools are exactly `Read`, `Grep` and `Glob`: no Bash, MCP, web, write or nested-agent tool.
+On another harness, use a subagent only if the same local-read-only tool grant can be enforced.
+If that grant is unavailable, disable prefetch and perform the assessment in the parent from the saved reads.
+Never fall back to `magpie-gatherer` or `general-purpose`: a prompt prohibition does not remove their tools.
+The prompt is **self-contained** (no shared conversation context) and includes:
 
 - **Inputs** — the PR number, the target repo, the maintainer's
   GitHub login (for the self-review guard), the working
@@ -61,6 +60,10 @@ and includes:
   view`, `gh pr diff`, and the review-threads GraphQL query
   itself before invoking the subagent and embeds the raw
   output in the prompt.
+  Inline the saved reads rather than passing their paths: cache files under
+  `~/.cache/apache-magpie/` are outside the project and may trigger a
+  working-directory permission prompt that a background agent cannot answer.
+  Missing input is reported to the parent; the subagent does not fetch it.
 
   Why pre-fetch in the parent: in many harness configurations
   subagents do **not** inherit the parent session's Bash
@@ -103,6 +106,7 @@ and includes:
   ```
 
 - **Forbidden** — the subagent may NOT:
+  - make any remote read or vetted-op call, including `list-ops`, `viewer` or a probe operation;
   - call `gh pr review`, `gh pr merge`, `gh pr edit`,
     `gh pr comment`, `gh issue comment`, or any GitHub
     write-mutation command;
@@ -119,8 +123,8 @@ and includes:
   Posting is reserved to the parent skill, gated by maintainer
   confirmation. Subagents are pure read-and-think workers.
 
-- **Skip-reason short-circuits** — if the subagent's first
-  fetch shows the PR is closed, merged, drafted, or authored
+- **Skip-reason short-circuits** — if the supplied snapshot
+  shows the PR is closed, merged, drafted, or authored
   by `<viewer>`, it returns `SKIP: <reason>` instead of a
   package. The parent skill skips the PR with that reason
   attached to the session summary.

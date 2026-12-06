@@ -150,7 +150,8 @@ Seatbelt sandbox turns off Apple Events — so run the step outside the sandbox
   printable line of at most 200 characters that does not start with `-`, so
   they cannot imitate the lines above; `zenity` and `kdialog`, whose toolkits may
   render `<` and `&` as markup, decline a prompt containing them and `auto`
-  moves on to the next backend.
+  moves on to the next backend. `zenity` also reads C escapes such as `\n` in
+  its text, so every backslash is doubled and shows as written.
 - `--env` and `--set` refuse names that change how the command runs or where it
   reads its configuration: `PATH`, `IFS`, `HOME`, `ENV`, `BASH_ENV`,
   `SHELLOPTS`, `BASHOPTS`, `PS4`, and the `LD_*`, `DYLD_*`, `PYTHON*`, `PERL5*`,

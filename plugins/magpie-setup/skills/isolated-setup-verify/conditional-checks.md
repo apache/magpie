@@ -71,9 +71,12 @@ reading this file; read the section for a check whose condition holds.
      `prek install`): it overrides the global one, so git never runs the
      dispatcher there, and neither its post-checkout allowlist sync nor its
      prek-home switch happens. magpie-setup's session-start hook removes
-     a value pointing at the repository's own `.git/hooks` by itself; for
-     any other, the remediation is `git config --local --unset
-     core.hooksPath` in that repository, run by the operator; the
+     a value pointing at the repository's own `.git/hooks` by itself and
+     relocates husky's exact `.husky/_` value to `magpie.localHooksPath`
+     after verifying its dispatcher chain. For `.husky/_` or another
+     `.husky` path, fix the reason session start reported and start a new
+     session; custom husky directories are unsupported. For other values,
+     the remediation is `git config --local --unset core.hooksPath` in that repository, run by the operator; the
      dispatcher still chains to the repository's own `.git/hooks/`.
    - ⚠ for a repository that uses CaptainHook
      ([detection](../../../../tools/hook-manager/README.md#detection)) while
@@ -654,18 +657,16 @@ reading this file; read the section for a check whose condition holds.
 ## Check 21 — the read-only gatherer agent
 
 21. **The read-only gatherer agent.** Claude Code only. When
-    `~/.claude/agents/magpie-gatherer.md` exists, run 21b–21d whatever the
-    project: it is a user-scope agent, and `pr-management-code-review` and
-    `pr-management-stack-review` dispatch it in any repository. When it does
-    not exist, 21a is ⚠ under check 16's condition (a vetted-ops policy and
-    the sandbox on) and the whole check is **n/a** otherwise.
+    either `~/.claude/agents/magpie-gatherer.md` or `~/.claude/agents/magpie-gatherer-offline.md` exists, check every installed copy whatever the project.
+    These user-scope agents serve stack-review remote reads and code-review saved-read prefetch respectively.
+    If neither exists, 21a is ⚠ under check 16's condition (a vetted-ops policy and the sandbox on) and the whole check is **n/a** otherwise.
     Install Step V.2 copies
     [`tools/agent-isolation/agents/magpie-gatherer.md`](../../../../tools/agent-isolation/agents/magpie-gatherer.md)
-    there. Read the copy's frontmatter:
+    and its `magpie-gatherer-offline.md` sibling there.
+    Read each installed copy's frontmatter; 21b–21c below describe the remote-read agent.
 
     - **21a — installed.** The file exists. Missing is ⚠, not ✗: nothing is
-      exposed, but bulk skills fall back to a general-purpose agent with
-      `Bash`, `Edit` and `Write`.
+      exposed. Stack-review retains its existing general-purpose fallback; code-review disables prefetch when the offline agent is missing.
     - **21b — read-only tools.** `tools:` is exactly `Read, Grep, Glob,
       Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)`, and
       there is no `mcpServers` or `permissionMode` key. Any other tool, an
@@ -684,6 +685,11 @@ reading this file; read the section for a check whose condition holds.
     - **21d — tamper protection.** `permissions.deny` in user scope carries
       `Edit(~/.claude/agents/**)`. Missing is ✗: an agent's file tools could
       rewrite the hook or the tools line.
+
+    - **21e — offline gatherer.** Missing is ⚠ when check 21 applies: code-review must assess in the parent, never fall back to a wider agent.
+      If installed, `tools:` must be exactly `Read, Grep, Glob`, with no `hooks`, `mcpServers` or `permissionMode` key.
+      Any added tool or one of those keys is ✗, including a restricted `vetted-op-read` Bash grant.
+      Apply 21d to this file too; a `model:` line is a note.
 
     A copy that differs from the framework's only in its prose is a note for
     `setup-isolated-setup-update`, not a failure here.

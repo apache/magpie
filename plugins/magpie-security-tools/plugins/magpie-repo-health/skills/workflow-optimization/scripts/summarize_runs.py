@@ -96,8 +96,10 @@ def summarize_jobs(rows: list[list[str]]) -> str:
         short = sum(1 for t in run_times if t < SHORT_JOB_SECONDS)
         out += [
             "",
-            f"jobs: {len(run_times)}, median run {statistics.median(run_times) / 60:.1f}m, "
-            f"short (<{SHORT_JOB_SECONDS // 60}m): {short}",
+            (
+                f"jobs: {len(run_times)}, median run {statistics.median(run_times) / 60:.1f}m, "
+                f"short (<{SHORT_JOB_SECONDS // 60}m): {short}"
+            ),
         ]
     return "\n".join(out)
 

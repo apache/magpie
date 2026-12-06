@@ -50,10 +50,11 @@ import json
 import os
 import re
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-FENCE = re.compile(r"^\s*(```|~~~)")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})([^\r\n]*)")
 HEADING = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 INLINE_CODE = re.compile(r"`([^`\s]+)`")
 LINK = re.compile(r"(\]\()([^)\s]+)(\))")
@@ -78,14 +79,24 @@ class Section:
         return lines[self.start : self.end]
 
 
+def outside_fences(lines: list[str]) -> Iterator[tuple[int, str]]:
+    """Yield each original index and line outside a backtick or tilde fence."""
+    opener: str | None = None
+    for index, line in enumerate(lines):
+        match = FENCE.match(line)
+        if opener is not None:
+            if match and match.group(1).startswith(opener) and not match.group(2).strip(" \t"):
+                opener = None
+        elif match and (match.group(1).startswith("~") or "`" not in match.group(2)):
+            opener = match.group(1)
+        else:
+            yield index, line
+
+
 def sections(lines: list[str]) -> list[Section]:
     found: list[Section] = []
-    in_fence = False
-    for index, line in enumerate(lines):
-        if FENCE.match(line):
-            in_fence = not in_fence
-            continue
-        heading = None if in_fence else HEADING.match(line)
+    for index, line in outside_fences(lines):
+        heading = HEADING.match(line)
         if heading and len(heading.group(1)) >= 2:
             found.append(Section(heading.group(2), len(heading.group(1)), index, len(lines)))
     for i, section in enumerate(found):
@@ -169,13 +180,10 @@ def rewrite_links(text: str, old_base: Path, new_base: Path, root_file: Path, lo
             return match.group(0)
         return f"{match.group(1)}{new}{match.group(3)}"
 
-    out = []
-    in_fence = False
-    for line in text.splitlines(keepends=True):
-        if FENCE.match(line):
-            in_fence = not in_fence
-        out.append(line if in_fence else LINK.sub(fix, line))
-    return "".join(out)
+    lines = text.splitlines(keepends=True)
+    for index, line in outside_fences(lines):
+        lines[index] = LINK.sub(fix, line)
+    return "".join(lines)
 
 
 def inbound_links(file: Path, anchor: str) -> list[str]:
@@ -230,7 +238,7 @@ def apply(file: Path, heading: str, directory: str, pointer: bool, dry_run: bool
     moved = section.lines(lines)
     shift = section.level - 2
     local = set()
-    for i, line in enumerate(moved):
+    for i, line in outside_fences(moved):
         match = HEADING.match(line)
         if match:
             local.add(slug(match.group(2)))
@@ -261,8 +269,10 @@ def apply(file: Path, heading: str, directory: str, pointer: bool, dry_run: bool
         replacement = [
             lines[section.start],
             "\n",
-            f"When working under `{directory.rstrip('/')}/`, read "
-            f"[`{rel_nested}`]({rel_nested}#{slug(heading)}).\n",
+            (
+                f"When working under `{directory.rstrip('/')}/`, read "
+                f"[`{rel_nested}`]({rel_nested}#{slug(heading)}).\n"
+            ),
             "\n",
         ]
     new_root = lines[: section.start] + replacement + lines[section.end :]

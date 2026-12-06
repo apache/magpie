@@ -89,6 +89,7 @@ def test_view_shape(run: Run, fake: FakeJira) -> None:
         "labels": ["needs-triage"],
         "assignees": ["carol"],
         "milestone": "2.10.2",
+        "fix_versions": ["2.10.2", "3.0.0"],
         "author": "alice",
         "created": "2026-10-01T10:00:00.000+0000",
         "updated": "2026-10-02T10:00:00.000+0000",
@@ -159,6 +160,15 @@ def test_view_not_found(run: Run, fake: FakeJira) -> None:
 
 def test_jql_quote_escapes() -> None:
     assert jql_quote('a "b" \\c') == '"a \\"b\\" \\\\c"'
+
+
+def test_list_restricted_jql(run: Run, fake: FakeJira) -> None:
+    fake.on("GET", "/rest/api/2/search", (200, {"issues": [], "total": 0}))
+    result = run("list", "--restricted")
+    assert result.code == 0
+    assert fake.calls[0].query["jql"] == (
+        'project = "FOOSEC" AND resolution is EMPTY AND statusCategory != Done AND level = "Security Team" ORDER BY updated DESC'
+    )
 
 
 def test_list_jql(run: Run, fake: FakeJira) -> None:

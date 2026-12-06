@@ -20,7 +20,6 @@ argument-hint: "[issue-number]"
 capability: capability:resolve
 surface_hash: sha256:5e7a0ba8745f44eb
 license: Apache-2.0
-measured_tokens: 6225
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -345,6 +344,7 @@ The `security issue` label **stays**: it pins the tracker to the board's filter 
 ### 5b — Closing comment on the tracker
 
 Brief, process-shaped: `<sm> render-close` (`{decision_comment, rollup_comment, notification_case, backend, reason}`) renders it, with the reason, the deciding comment, the rollup and where the reply is (or why there is none).
+When the deciding comment is a triage [fast-track decision](../issue-triage/fast-track.md), pass `fast_tracked: true`: the comment then cites that decision, not a team consensus.
 Post the rollup first (6a) so its comment ID exists. Shape: [`outcomes/closing-comment.md`](outcomes/closing-comment.md).
 
 ### 5c — Project-board archive

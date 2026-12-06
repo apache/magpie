@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..config import Config
+from ..config import Config, upstream_pr_url
 from ..people import is_bot
 from . import stack_chain
 
@@ -152,7 +152,7 @@ def ci_cell(rollup: list[dict[str, Any]], cfg: Config) -> str:
     return f"running ({len(others)})"
 
 
-def _layer(node: dict[str, Any]) -> Layer:
+def _layer(node: dict[str, Any], repo: str) -> Layer:
     pr = node.get("pullRequest") or {}
     threads = (pr.get("reviewThreads") or {}).get("nodes") or []
     decision = pr.get("reviewDecision")
@@ -160,7 +160,7 @@ def _layer(node: dict[str, Any]) -> Layer:
         position=int(node["position"]),
         number=int(pr["number"]),
         title=str(pr.get("title") or ""),
-        url=str(pr.get("url") or ""),
+        url=upstream_pr_url(repo, int(pr["number"])),
         state=str(pr.get("state") or ""),
         draft=bool(pr.get("isDraft")),
         cross_repo=bool(pr.get("isCrossRepository")),
@@ -241,7 +241,8 @@ def resolve(
         out.handoff = f"pr-management-code-review pr:{pr}"
         return out
     layers = sorted(
-        (_layer(n) for n in (stack.get("entries") or {}).get("nodes") or [] if n), key=lambda x: x.position
+        (_layer(n, repo) for n in (stack.get("entries") or {}).get("nodes") or [] if n),
+        key=lambda x: x.position,
     )
     number = int(stack["number"])
     if any(layer.cross_repo for layer in layers):
@@ -374,8 +375,10 @@ def headline(number: int, layers: list[Layer], k0: int, base: str, repo: str) ->
     bottom = next(x for x in layers if x.position == k0)
     authors = sorted({x.author for x in layers})
     rows = [
-        f"Stack #{number} on {repo} — {len(layers)} layers onto {base} — lowest open: {k0} — "
-        f"author: {', '.join(f'`@{a}`' for a in authors)}",
+        (
+            f"Stack #{number} on {repo} — {len(layers)} layers onto {base} — lowest open: {k0} — "
+            f"author: {', '.join(f'`@{a}`' for a in authors)}"
+        ),
         f"  {bottom.url} (bottom)",
         "",
         " k | PR | Title | State | CI | Unresolved threads | Review | Files | ±",

@@ -30,6 +30,7 @@ import os
 import re
 import shlex
 import tomllib
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -260,6 +261,51 @@ def _one_line(raw: dict[str, object], key: str) -> str:
     return value.strip()
 
 
+#: URL schemes an SVN repository root may use.
+_SVN_SCHEMES = ("http", "https", "svn", "svn+ssh", "file")
+
+
+def _svn_repos_root(raw: dict[str, object]) -> str:
+    """The optional ``svn_repos_root`` of a local-files tracker.
+
+    One URL with no spaces: an http, https, svn or svn+ssh URL with a host, or
+    a file:// URL with a path; no query or fragment, no password, and a user
+    name only in an svn+ssh URL.
+    """
+    if "svn_repos_root" not in raw:
+        return ""
+    value = _one_line(raw, "svn_repos_root")
+    bad = ConfigError(
+        "[tracker] svn_repos_root must be a repository root URL "
+        f"({', '.join(s + '://' for s in _SVN_SCHEMES)}; no query, fragment or password, "
+        f"a user name only with svn+ssh), got {value!r}"
+    )
+    if any(c.isspace() for c in value) or "?" in value or "#" in value:
+        raise bad
+    try:
+        parts = urllib.parse.urlsplit(value)
+        port_ok = parts.port is None or parts.port > 0
+    except ValueError:
+        raise bad from None
+    if parts.scheme not in _SVN_SCHEMES or not value.lower().startswith(parts.scheme + "://") or not port_ok:
+        raise bad
+    # svn reports an svn+ssh root with the user name it was checked out with,
+    # so svn+ssh may carry one; no other scheme may, and none a password.
+    if "@" in parts.netloc and (
+        parts.scheme != "svn+ssh"
+        or parts.password is not None
+        or not parts.username
+        or parts.netloc.count("@") > 1
+    ):
+        raise bad
+    if parts.scheme == "file":
+        if parts.netloc not in ("", "localhost") or not parts.path.strip("/"):
+            raise bad
+    elif not parts.hostname:
+        raise bad
+    return value.rstrip("/")
+
+
 def _tracker_backend(raw: object) -> TrackerBackend | None:
     """
     Validate the optional ``[tracker]`` table.
@@ -291,7 +337,12 @@ def _tracker_backend(raw: object) -> TrackerBackend | None:
         )
     project = str(trusted)
     if platform == "local-files":
-        return TrackerBackend(platform=platform, project=project, root=_absolute_dir(raw, "root"))
+        return TrackerBackend(
+            platform=platform,
+            project=project,
+            root=_absolute_dir(raw, "root"),
+            svn_repos_root=_svn_repos_root(raw),
+        )
     url = _one_line(raw, "jira_url")
     if not url.startswith("https://"):
         raise ConfigError(f"[tracker] jira_url must use https://, got {url!r}")

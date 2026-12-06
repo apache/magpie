@@ -35,8 +35,8 @@ WITH_LAUNCHER = {**os.environ, "PATH": f"{LAUNCHER_DIR}{os.pathsep}{os.environ.g
 READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
 
 
-def _frontmatter() -> list[str]:
-    lines = AGENT.read_text(encoding="utf-8").splitlines()
+def _frontmatter(agent: Path = AGENT) -> list[str]:
+    lines = agent.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "---"
     return lines[1 : lines.index("---", 1)]
 
@@ -79,6 +79,27 @@ def test_the_tools_are_read_only() -> None:
     assert _field("tools") == f"Read, Grep, Glob, Bash({READ} *)"
 
 
+def test_offline_gatherer_has_no_remote_or_mutating_tool() -> None:
+    """Saved-read dispatches must not inherit even the vetted read dispatcher."""
+    front = _frontmatter(AGENT.with_name("magpie-gatherer-offline.md"))
+    fields = {
+        line.split(":", 1)[0]: line.split(":", 1)[1].strip()
+        for line in front
+        if line and not line.startswith(("#", " ")) and ":" in line
+    }
+    assert fields["name"] == "magpie-gatherer-offline"
+    assert fields["tools"].split(", ") == ["Read", "Grep", "Glob"]
+    assert not {"hooks", "mcpServers", "permissionMode", "model"} & fields.keys()
+
+
+@pytest.mark.parametrize("name", ["magpie-gatherer.md", "magpie-gatherer-offline.md"])
+def test_shipped_gatherer_matches_its_source(name: str) -> None:
+    """Install copies the protected plugin payload, not the writable checkout."""
+    root = AGENT.parents[3]
+    shipped = root / "plugins" / "magpie-security-tools" / "tools" / "agent-isolation" / "agents" / name
+    assert shipped.read_bytes() == AGENT.with_name(name).read_bytes()
+
+
 def test_the_model_follows_the_session() -> None:
     assert _field("model") is None
 
@@ -87,7 +108,7 @@ def test_the_only_hook_guards_bash() -> None:
     front = "\n".join(_frontmatter())
     assert front.count("matcher:") == 1
     assert '- matcher: "Bash"' in front
-    assert "permissionDecision\":\"allow" not in front
+    assert 'permissionDecision":"allow' not in front
     assert "mcpServers" not in front and "permissionMode" not in front
 
 
@@ -129,7 +150,9 @@ def test_anything_else_is_denied(command: str) -> None:
     ("stdin", "env"),
     [
         pytest.param("not json", WITH_LAUNCHER, id="malformed-input"),
-        pytest.param(json.dumps({"tool_input": {"command": "rm -rf ~"}}), {"PATH": "/nonexistent"}, id="no-launcher"),
+        pytest.param(
+            json.dumps({"tool_input": {"command": "rm -rf ~"}}), {"PATH": "/nonexistent"}, id="no-launcher"
+        ),
     ],
 )
 def test_a_guard_that_cannot_run_blocks(stdin: str, env: dict[str, str] | None) -> None:

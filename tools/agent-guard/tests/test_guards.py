@@ -20,6 +20,7 @@ mark-ready, security-language) are tested in test_skill_guards.py through the
 same discovery path a real adopter uses."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -257,7 +258,7 @@ def test_commit_attribution_follows_git_dash_c(tmp_path):
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / ".git").mkdir()
-    command = f'git -C {repo} commit -m "x\n\nCo-Authored-By: a <x@y.z>"'
+    command = f'git -C {repo.as_posix()} commit -m "x\n\nCo-Authored-By: a <x@y.z>"'
     assert dispatch(command, cwd=str(elsewhere)) is None
     assert dispatch(COAUTHOR_COMMIT, cwd=str(elsewhere)) is not None
 
@@ -279,7 +280,7 @@ def test_commit_coauthor_in_message_file_denied(tmp_path, flag):
     repo = _attribution_repo(tmp_path)
     msg = repo / "msg.txt"
     msg.write_text("subject\n\nbody\n\nCo-Authored-By: a <x@y.z>\n")
-    reason = dispatch(f"git commit {flag.format(path=msg)}", cwd=str(repo))
+    reason = dispatch(f"git commit {flag.format(path=msg.as_posix())}", cwd=str(repo))
     assert reason and "Co-Authored-By" in reason
 
 
@@ -288,7 +289,7 @@ def test_commit_message_file_relative_to_git_dash_c(tmp_path):
     (repo / "msg.txt").write_text("subject\n\nCo-authored-by: a <x@y.z>\n")
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    reason = dispatch(f"git -C {repo} commit -F msg.txt", cwd=str(elsewhere))
+    reason = dispatch(f"git -C {repo.as_posix()} commit -F msg.txt", cwd=str(elsewhere))
     assert reason and "Co-Authored-By" in reason
 
 
@@ -409,7 +410,11 @@ def _two_checkouts(monkeypatch, main="/repo", worktree="/wt"):
     def _stub(args, cwd=None):
         seen.append(cwd)
         if args[:3] == ["git", "rev-list", "--count"]:
-            return "3" if cwd == worktree else "0" if cwd == main else None
+            if cwd is not None and Path(cwd) == Path(worktree):
+                return "3"
+            if cwd is not None and Path(cwd) == Path(main):
+                return "0"
+            return None
         return _push_handler(None)(args)
 
     monkeypatch.setattr(agent_guard, "_run", _stub)
@@ -430,7 +435,7 @@ def test_empty_rebase_reads_the_repository_git_c_names(monkeypatch, command):
     # empty branch.
     seen = _two_checkouts(monkeypatch, main="/", worktree="/wt")
     assert dispatch(command, cwd="/") is None
-    assert set(seen) == {"/wt"}
+    assert set(seen) == {str(Path("/wt"))}
 
 
 def test_empty_rebase_still_denied_in_the_repository_git_c_names(monkeypatch):
@@ -610,6 +615,20 @@ _TRAILER_COMMIT = 'git commit -m "x\nCo-Authored-By: a"'
         f"echo $(case x in x) echo;; esac; {_TRAILER_COMMIT})",
         f"(case x in x) true;; esac; {_TRAILER_COMMIT})",
         f'echo "$(case x in x) echo;; esac; {_TRAILER_COMMIT})"',
+        # Every clause of a `case`, its subject's and patterns' substitutions,
+        # and the commands after its `esac`.
+        f"case $s in a) echo;; *) {_TRAILER_COMMIT};; esac",
+        f"case $s in a|b) echo;; (c) {_TRAILER_COMMIT};; esac",
+        f"case $s in a) echo;& b) echo;;& c) {_TRAILER_COMMIT};; esac",
+        f"case $s in\n  a)\n    echo\n    ;;\n  *)\n    {_TRAILER_COMMIT}\n    ;;\nesac",
+        f"case $s in a) {_TRAILER_COMMIT}\nesac",
+        f"case $s in a) case $t in b) echo;; esac;; *) {_TRAILER_COMMIT};; esac",
+        f"case $({_TRAILER_COMMIT}) in a) echo;; esac",
+        f"case $s in $({_TRAILER_COMMIT})) echo;; esac",
+        f"case $s in a) echo;; esac; {_TRAILER_COMMIT}",
+        f"case $s in a) echo;; esac\n{_TRAILER_COMMIT}",
+        f"case $s in a) echo;; esac | {_TRAILER_COMMIT}",
+        f"case $s in esac; {_TRAILER_COMMIT}",
         # A quoted or escaped `>` is no redirection: `&` / `|` still split.
         f"echo '>'&{_TRAILER_COMMIT}",
         f"echo \\>|{_TRAILER_COMMIT}",
@@ -890,6 +909,42 @@ def test_expanded_command_name_is_refused(command):
 )
 def test_expansion_outside_the_command_name_allows(command):
     assert dispatch(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # A `case` subject and its patterns are words, not command names.
+        'case "$s" in a) echo a;; *) echo b;; esac',
+        "case $s in a|b) echo a;; esac",
+        'case "$1" in *.py) echo py;; ?) echo one;; [ab]*) echo ab;; esac',
+        'for s in x y; do case "$s" in x) echo 1;; esac; done',
+        "case $s in\n  (a)\n    echo a\n    ;;\n  *)\n    echo b\n    ;;\nesac",
+        "case $s in a) case $t in b) echo;; esac;; *) echo c;; esac",
+        "case $s in a) echo;& b) echo;;& *) echo;; esac",
+        "case $s in esac",
+    ],
+)
+def test_case_subject_and_patterns_are_not_command_names(command):
+    assert dispatch(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "case $s in a) $CMD push --force;; esac",
+        "case $s in a) echo;; *) $CMD push --force;; esac",
+        "case $s in a) echo;; esac; $CMD push --force",
+        "case $s in a) echo;;\nesac\n$CMD push --force",
+        # Words the parser does not read as a `case` are still checked.
+        "x=1 case $s in a) $CMD push --force;; esac",
+        "case $s a) $CMD push --force;; esac",
+        "case $s in a) $CMD push --force",
+    ],
+)
+def test_expanded_command_name_inside_a_case_is_refused(command):
+    reason = dispatch(command)
+    assert reason and ("agent-guard[expansion]" in reason or "agent-guard[parse]" in reason)
 
 
 @pytest.mark.parametrize(
@@ -1186,7 +1241,10 @@ def _magpie_home(tmp_path, vetted_ops_target=None, *, copy=False):
         (magpie / "vetted-ops").mkdir()
     else:
         vetted_ops_target.mkdir(parents=True, exist_ok=True)
-        (magpie / "vetted-ops").symlink_to(vetted_ops_target)
+        try:
+            (magpie / "vetted-ops").symlink_to(vetted_ops_target)
+        except OSError as exc:
+            pytest.skip(f"symlinks not supported on this platform: {exc}")
     return home
 
 
@@ -1222,6 +1280,7 @@ def test_vetted_op_checks_and_other_commands_are_never_asked_about(tmp_path):
 def test_main_asks_for_vetted_ops_from_a_checkout(monkeypatch, capsys, tmp_path):
     home = _magpie_home(tmp_path, tmp_path / "code" / "magpie" / "tools" / "vetted-ops")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     event = {"tool_name": "Bash", "tool_input": {"command": READ}}
     monkeypatch.setattr("sys.stdin", _Stdin(json.dumps(event)))
     assert agent_guard.main() == 0
@@ -1398,6 +1457,33 @@ def test_vetted_ops_spelling_denies(command):
     assert "~/.claude/magpie/" in reason
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        # the bare spelling only inside a later quoted argument
+        (
+            'uv run --project "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view '
+            '"x --project ~/.claude/magpie/vetted-ops "'
+        ),
+        (
+            "uv run --project '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view "
+            "'x --project ~/.claude/magpie/vetted-ops '"
+        ),
+        (
+            'uvx --from "~/.claude/magpie/vetted-ops" vetted-op-read --caller x pr-view '
+            '"y --from ~/.claude/magpie/vetted-ops"'
+        ),
+        (
+            "uv run --project \\~/.claude/magpie/vetted-ops vetted-op-read --caller x pr-view "
+            '"--project ~/.claude/magpie/vetted-ops"'
+        ),
+    ],
+)
+def test_vetted_ops_spelling_reads_only_the_launch_words(command):
+    reason = agent_guard.dispatch(command)
+    assert reason and "agent-guard[vetted-ops-spelling]" in reason
+
+
 def test_vetted_ops_spelling_names_the_fix():
     reason = agent_guard.dispatch("uv run --project /Users/alice/.claude/magpie/vetted-ops vetted-op-read x")
     assert "`uv run --project ~/.claude/magpie/vetted-ops vetted-op-read …`" in reason
@@ -1534,7 +1620,10 @@ def test_vetted_ops_spelling_exempts_the_accounts_own_plugin_cache(monkeypatch, 
     cache.mkdir(parents=True)
     monkeypatch.setattr(agent_guard, "_account_home", lambda: str(home))
     monkeypatch.setattr(agent_guard, "_run", lambda args, cwd=None: str(home))
-    assert agent_guard.dispatch(f"uvx --from {cache} adversarial-review detect", cwd=str(home)) is None
+    assert (
+        agent_guard.dispatch(f"uvx --from {cache.as_posix()} adversarial-review detect", cwd=str(home))
+        is None
+    )
 
 
 def test_vetted_ops_spelling_refuses_an_absolute_checkout_path(monkeypatch, tmp_path):
@@ -1545,7 +1634,7 @@ def test_vetted_ops_spelling_refuses_an_absolute_checkout_path(monkeypatch, tmp_
         "_run",
         fake_run(lambda args: str(repo) if args[:3] == ["git", "rev-parse", "--show-toplevel"] else None),
     )
-    inside = f"uv run --project {repo}/tools/vetted-ops vetted-op-read pr-view 1"
+    inside = f"uv run --project {repo.as_posix()}/tools/vetted-ops vetted-op-read pr-view 1"
     reason = agent_guard.dispatch(inside, cwd=str(repo))
     assert reason and "agent-guard[vetted-ops-spelling]" in reason
     # A harness's own plugin directory outside the working tree is left alone.
@@ -1885,7 +1974,7 @@ def test_chained_exclusion_override():
 def test_an_absolute_stable_path_into_a_checkout_is_asked_about_too(tmp_path):
     """The expanded spelling Codex's rewrite hook produces must not slip past the check."""
     home = _magpie_home(tmp_path, tmp_path / "code" / "magpie" / "tools" / "vetted-ops")
-    command = f"uvx --from {home}/.claude/magpie/vetted-ops vetted-op-read --caller x viewer"
+    command = f"uvx --from {home.as_posix()}/.claude/magpie/vetted-ops vetted-op-read --caller x viewer"
     assert agent_guard.vetted_ops_ask(command, home=str(home))
 
 
@@ -1898,6 +1987,7 @@ def test_codex_refuses_what_claude_would_ask_about(monkeypatch, capsys, tmp_path
     """Codex does not honour `ask` from a hook, so the launch is denied there."""
     home = _magpie_home(tmp_path, tmp_path / "code" / "magpie" / "tools" / "vetted-ops")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     event = {"tool_name": "Bash", "tool_input": {"command": READ}}
     assert agent_guard._claude_event(event, "codex") == 0
     payload = json.loads(capsys.readouterr().out)
@@ -1908,6 +1998,7 @@ def test_codex_refuses_what_claude_would_ask_about(monkeypatch, capsys, tmp_path
 def test_guard_reason_refuses_a_checkout_launch_for_harnesses_that_cannot_ask(monkeypatch, tmp_path):
     home = _magpie_home(tmp_path, tmp_path / "code" / "magpie" / "tools" / "vetted-ops")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     reason = agent_guard.guard_reason(READ)
     assert reason and "vetted-ops-source" in reason and "MAGPIE_ALLOW_VETTED_PATH=1" in reason
     assert agent_guard.guard_reason("git status") is None
@@ -1916,6 +2007,7 @@ def test_guard_reason_refuses_a_checkout_launch_for_harnesses_that_cannot_ask(mo
 def test_opencode_refuses_a_checkout_launch(monkeypatch, capsys, tmp_path):
     home = _magpie_home(tmp_path, tmp_path / "code" / "magpie" / "tools" / "vetted-ops")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setattr("sys.stdin", _Stdin(json.dumps({"command": READ})))
     assert agent_guard.opencode_main() == agent_guard.DENY_EXIT
     assert "vetted-ops-source" in capsys.readouterr().out
@@ -1925,6 +2017,7 @@ def test_copilot_refuses_a_checkout_launch_it_would_otherwise_allow(monkeypatch,
     """Copilot's read-only allowlist lets vetted-op-read through without a prompt; not from a checkout."""
     home = _magpie_home(tmp_path, tmp_path / "code" / "magpie" / "tools" / "vetted-ops")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     event = {"tool_name": "bash", "tool_input": {"command": READ}}
     monkeypatch.setattr("sys.stdin", _Stdin(json.dumps(event)))
     assert agent_guard.cli(["--copilot"]) == 0
@@ -1938,6 +2031,7 @@ def test_copilot_still_allows_a_plugin_launch(monkeypatch, capsys, tmp_path):
     )
     home = _magpie_home(tmp_path, plugin / "tools" / "vetted-ops")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     event = {"tool_name": "bash", "tool_input": {"command": READ}}
     monkeypatch.setattr("sys.stdin", _Stdin(json.dumps(event)))
     assert agent_guard.cli(["--copilot"]) == 0

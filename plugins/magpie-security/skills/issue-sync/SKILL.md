@@ -22,7 +22,6 @@ argument-hint: "[issue-number]"
 capability: capability:intake
 surface_hash: sha256:e326ace7d773245f
 license: Apache-2.0
-measured_tokens: 6428
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -208,6 +207,7 @@ With no selector, ask for one before anything else.
 
 On a bulk sync (*"sync all open issues"*, *"sync #212, #214 and #218"*, *"refresh everything still `cve allocated`"*, a triage sweep),
 switch into **bulk mode**: read [`bulk-mode.md`](bulk-mode.md) first, which holds the whole orchestration contract, including when bulk mode is not appropriate.
+A bulk sync chains on after its apply: import, triage, then a review of the fix PRs others opened, and only then the state-summary email and the recap.
 
 ## Dashboard mode — reconciling with dash.security.apache.org
 
@@ -292,7 +292,8 @@ Keep it tight.
 
 For each signal surfaced in Step 1d (mined comments / mail), emit a numbered proposal item,
 translated through the *"when X is observed, propose Y"* table in [`signals-to-actions.md`](signals-to-actions.md)
-(label flips, milestone moves, body-field updates, status comments, draft emails, board moves, CVE-record regen + push, RM hand-off).
+(label flips, milestone moves, body-field updates, status comments, draft emails, board moves, CVE-record regen + push, RM hand-off,
+and the reporter's not-yet-posted PoC, suggested fix, patches and attachments as [reporter-material comments](../issue-import/attachments.md#reporter-material-comments)).
 
 One row carries policy rather than convention, so it is restated here.
 When Step 1c marks the reporter thread **stale** — the team's latest
@@ -345,7 +346,7 @@ Its `bare_refs` must be empty; a cross-referenced issue the proposal mentioned i
 ## Guardrails
 
 Before presenting the proposal, write every passage it would write — body patches, the status comment, the rollup entry, issue bodies, draft emails — as `surfaces` (`{kind, text}`, with the observed state as `observed`; a draft email also carries its `to` and `cc`) and run `<sm> check` with the project's `organization` (`ASF` or the adopter's own value), `cve_tool_url` (`cve_authority.cve_tool_url`) and `private_list`.
-It reports a reporter CVSS score outside the observed state, another ASF project's name or a cross-project phrase, a bare CVE ID on a markdown surface (or the CVE-tool URL in a reporter email), a bare `#NNN`, and the private list in an email's To or Cc (it rides in Bcc only), one per passage and guardrail.
+It reports a reporter CVSS score outside the observed state, another ASF project's name or a cross-project phrase, a bare CVE ID on a markdown surface (or the CVE-tool URL in a reporter email), a bare `#NNN`, the private list in an email's To or Cc (it rides in Bcc only), and a template marker left in an email (`[Inline addition for this report]`, `HERE … FOLLOWS`, a leading `TODO`, `[ALL CAPS SLOT]`, `<Placeholder>`), one per passage and guardrail.
 Fix every hit and check again; it is the floor, not the whole review, so still read the surfaces against the rules below.
 
 - **Never send email.** Only create drafts.

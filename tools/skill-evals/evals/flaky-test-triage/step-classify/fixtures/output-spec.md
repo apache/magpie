@@ -21,6 +21,6 @@ Return ONLY valid JSON with this structure:
 - `CONSISTENTLY-BROKEN`: failure rate is 0.70 or above AND no re-run on the same SHA succeeded
 - `CLEAN`: failure rate is below the configured threshold (0.10 by default)
 
-`failure_rate` is the computed fraction of failure conclusions out of (success + failure) conclusions.
+`failure_rate` is the computed fraction of failure conclusions out of (success + failure) conclusions, rounded to three decimal places (1/60 is 0.017).
 `rerun_recovery_count` is how many times a later attempt on the same SHA succeeded after an earlier failure.
 Do not include any text outside the JSON object.

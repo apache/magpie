@@ -25,7 +25,6 @@ when_to_use: |
 capability: capability:fix
 surface_hash: sha256:cdd7487f53514882
 license: Apache-2.0
-measured_tokens: 5939
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0

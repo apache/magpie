@@ -8,14 +8,27 @@ and the commit-and-push that shares a session's work with the team. All of
 it is scoped to the tracker root — nothing outside it is ever staged.
 """
 
+import contextlib
 import os
+import posixpath
 import re
 import shutil
+import stat
 import subprocess
+import sys
 import tempfile
+import unicodedata
 import urllib.parse
+import xml.etree.ElementTree as ET
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+
+if sys.platform != "win32":
+    import pwd
+else:
+    pwd = None  # type: ignore[assignment]
 
 
 class VcsError(RuntimeError):
@@ -79,6 +92,184 @@ _SAFE_LOCAL_KEY = re.compile(
 )
 
 
+def _windows_profile_dir() -> Path:
+    """The profile directory of the account this process runs as, from its
+    access token (``GetUserProfileDirectoryW``), never from ``USERPROFILE``."""
+    import ctypes.wintypes
+
+    win_dll = getattr(ctypes, "WinDLL", None)  # absent off Windows
+    if win_dll is None:
+        raise OSError("not on Windows")
+    advapi32 = win_dll("advapi32", use_last_error=True)
+    kernel32 = win_dll("kernel32", use_last_error=True)
+    userenv = win_dll("userenv", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = ctypes.wintypes.HANDLE
+    token_query = 0x0008
+    token = ctypes.wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), token_query, ctypes.byref(token)):
+        raise OSError("OpenProcessToken failed")
+    try:
+        size = ctypes.wintypes.DWORD(0)
+        userenv.GetUserProfileDirectoryW(token, None, ctypes.byref(size))
+        buffer = ctypes.create_unicode_buffer(size.value or 1)
+        if not userenv.GetUserProfileDirectoryW(token, buffer, ctypes.byref(size)) or not buffer.value:
+            raise OSError("GetUserProfileDirectoryW failed")
+        return Path(buffer.value)
+    finally:
+        kernel32.CloseHandle(token)
+
+
+def account_home() -> Path | None:
+    """The account's home directory, never `$HOME` (or `USERPROFILE`), which
+    whoever runs the command can set: from the password database, or on
+    Windows from the process's access token. None when the account has no
+    entry (a container uid without a passwd line) or the lookup fails."""
+    if sys.platform == "win32":
+        try:
+            home = _windows_profile_dir()
+        except OSError:
+            return None
+    else:
+        assert pwd is not None
+        try:
+            home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        except KeyError:
+            return None
+    # An empty entry reads as ".", which would put the global configuration in the working tree.
+    return home if home.is_absolute() else None
+
+
+@contextlib.contextmanager
+def _home_for_git() -> Generator[Path]:
+    """The account's home, or, when it cannot be found, an empty directory
+    made for this one call and removed after it: no global configuration."""
+    home = account_home()
+    if home is not None:
+        yield home
+        return
+    with tempfile.TemporaryDirectory(prefix="magpie-git-home-") as tmp:
+        yield Path(tmp)
+
+
+#: Variables that name a home or configuration directory; `git_env` pins HOME instead.
+_HOME_VARIABLES = frozenset({"HOME", "XDG_CONFIG_HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"})
+
+
+def git_env(environ: dict[str, str] | None = None, home: Path | None = None) -> dict[str, str]:
+    """The caller's environment, minus everything that would let it reconfigure git.
+
+    Every ``GIT_*`` variable is dropped (``GIT_DIR``, ``GIT_COMMON_DIR``,
+    ``GIT_WORK_TREE``, ``GIT_INDEX_FILE``, ``GIT_OBJECT_DIRECTORY``,
+    ``GIT_ALTERNATE_OBJECT_DIRECTORIES``, ``GIT_CONFIG_*``, ...), and the global
+    configuration is pinned to the account's own: ``HOME`` is ``home`` (by
+    default `account_home`), never the caller's, and ``XDG_CONFIG_HOME`` is
+    dropped, as are ``USERPROFILE``, ``HOMEDRIVE`` and ``HOMEPATH`` (which git
+    on Windows falls back to), so a configuration written somewhere the agent
+    can write is never read as the user's global one. What remains (``PATH``, ``LANG``,
+    ``SSH_AUTH_SOCK``, ...) is what the user's own git and ssh setup needs.
+
+    Replace refs and grafts are switched off: both live in the writable git
+    directory and would let the outgoing-commit checks see a history other
+    than the one a push sends (a graft file is also refused up front, with a
+    clearer message). ``GIT_TERMINAL_PROMPT=0``: nothing here can answer a
+    prompt.
+    """
+    source = os.environ if environ is None else environ
+    env = {
+        k: v
+        for k, v in source.items()
+        if not k.upper().startswith("GIT_") and k.upper() not in _HOME_VARIABLES
+    }
+    if home is None:
+        home = account_home()
+    if home is None:
+        raise VcsRefused("cannot find the account's home directory; run git through `run_git`")
+    env["HOME"] = str(home)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    env["GIT_GRAFT_FILE"] = os.devnull
+    return env
+
+
+#: The only variables a caller may add on top of `git_env`.
+_EXTRA_ENV_ALLOWED = frozenset({"GIT_ATTR_SOURCE"})
+
+
+def run_git(
+    args: Sequence[str], cwd: Path | None, *, text: bool = True, extra_env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[Any]:
+    """Run git with `git_env` (plus ``extra_env``), output captured, never raising on its exit code."""
+    if extra_env and set(extra_env) - _EXTRA_ENV_ALLOWED:
+        raise ValueError(f"run_git: extra_env may set only {sorted(_EXTRA_ENV_ALLOWED)}")
+    with _home_for_git() as home:
+        env = {**git_env(home=home), **(extra_env or {})}
+        return subprocess.run(list(args), cwd=cwd, capture_output=True, text=text, check=False, env=env)
+
+
+def _has_control_byte(data: bytes) -> bool:
+    return any(b < 0x20 or b == 0x7F for b in data)
+
+
+#: Files at the top of a git directory that git reads refs, configuration or
+#: the location of another git directory from, and writes through a link.
+_LINK_FREE_FILES = (
+    "HEAD",
+    "index",
+    "ORIG_HEAD",
+    "FETCH_HEAD",
+    "MERGE_HEAD",
+    "packed-refs",
+    "config",
+    "config.worktree",
+    "commondir",
+    "gitdir",
+    "shallow",
+)
+
+#: Directories of a git directory that git writes into, or reads the checks'
+#: files from, by name, following a symbolic link it finds there: loose objects
+#: and packs, loose refs, reflogs, reftable files, and `info` (grafts, excludes).
+_LINK_FREE_DIRS = ("objects", "refs", "logs", "reftable", "info")
+
+
+#: Windows marks junctions and other redirecting entries with this attribute; they are not S_ISLNK.
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+def _redirects(path: Path) -> bool:
+    """A symbolic link, or on Windows a junction or other reparse point."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & _REPARSE_POINT)
+
+
+def _refuse_links_in_git_dir(git_dir: Path) -> None:
+    """Refuse a symbolic link at `_LINK_FREE_FILES` of ``git_dir``, or anywhere under its
+    `_LINK_FREE_DIRS`, those directories included."""
+    pending = [git_dir / name for name in (*_LINK_FREE_FILES, *_LINK_FREE_DIRS)]
+    while pending:
+        here = pending.pop()
+        try:
+            st = os.lstat(here)
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & _REPARSE_POINT:
+            raise VcsRefused(
+                f"{str(here)!r} is a symbolic link or junction; git follows it when it reads or writes objects, refs, "
+                "reflogs or configuration, which would put them outside this git directory. Replace it with what it "
+                "points at and retry"
+            )
+        if stat.S_ISDIR(st.st_mode):
+            with os.scandir(here) as entries:
+                pending.extend(
+                    Path(entry.path)
+                    for entry in entries
+                    if entry.is_symlink() or entry.is_dir(follow_symlinks=False)
+                )
+
+
 #: The empty tree, per object format: attributes are read from it (see `_run`).
 _EMPTY_TREE = {
     "sha1": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
@@ -86,22 +277,79 @@ _EMPTY_TREE = {
 }
 
 
+def _svn_path(rel: str) -> str:
+    """A working-copy path for an svn argument: the trailing "@" ends it, so an
+    "@" inside a name is not read as a peg revision."""
+    return f"{rel}@"
+
+
+#: `svn status --xml` item values, as the one-letter codes of the text output.
+_SVN_ITEM_CODE = {
+    "added": "A",
+    "conflicted": "C",
+    "deleted": "D",
+    "external": "X",
+    "ignored": "I",
+    "incomplete": "!",
+    "merged": "G",
+    "missing": "!",
+    "modified": "M",
+    "obstructed": "~",
+    "replaced": "R",
+    "unversioned": "?",
+}
+
+
+@dataclass
+class _SvnEntry:
+    path: str
+    item: str
+    props: str
+    switched: bool
+    file_external: bool
+
+
+def _parse_svn_status_xml(out: str) -> list[_SvnEntry]:
+    """The entries of `svn status --xml`: names come from attributes, so no
+    character in a name (a line separator included) can split one in two."""
+    # svn never writes a document type declaration; with none, the parser has
+    # no entity to expand.
+    if "<!" in out:
+        raise VcsRefused("unexpected declaration in the output of svn status")
+    try:
+        doc = ET.fromstring(out)
+    except ET.ParseError as exc:
+        raise VcsRefused(f"cannot read the output of svn status: {exc}") from exc
+    entries = []
+    for entry in doc.iter("entry"):
+        status = entry.find("wc-status")
+        if status is None:
+            continue
+        entries.append(
+            _SvnEntry(
+                path=entry.get("path", ""),
+                item=status.get("item", ""),
+                props=status.get("props", ""),
+                switched=status.get("switched") == "true",
+                file_external=status.get("file-external") == "true",
+            )
+        )
+    return entries
+
+
 @dataclass
 class WorkingCopy:
     kind: str  # "git", "svn", or "none"
     top: Path
+    #: The repository root URL an SVN working copy must belong to before
+    #: anything is moved or committed in it (``--svn-repos-root``).
+    svn_repos_root: str = ""
     _empty_tree: str = field(default=_EMPTY_TREE["sha1"], repr=False)
 
     def _check_git_config(self) -> None:
         """Refuse a repository whose own config sets anything outside the
         known-safe keys (see `_SAFE_LOCAL_KEY`). Reading config runs nothing."""
-        proc = subprocess.run(
-            ["git", "config", "--list", "--show-scope", "--null"],
-            cwd=self.top,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        proc = run_git(["git", "config", "--list", "--show-scope", "--null"], self.top)
         if proc.returncode != 0:
             raise VcsRefused(f"cannot read the repository's git config: {proc.stderr.strip()}")
         risky = []
@@ -123,25 +371,197 @@ class WorkingCopy:
                 "remove it from .git/config, or run the git step by hand"
             )
 
+    def _rev_parse_path(self, option: str) -> Path:
+        """One directory from ``git rev-parse <option>``, absolute.
+
+        Asked one at a time and read as bytes, with only git's single
+        trailing newline removed, so a directory name that itself holds a
+        newline or carriage return cannot be split or shortened into another
+        path; a name holding any control byte is refused instead. A relative
+        answer (``--git-common-dir`` gives one) is resolved against the working
+        directory git ran in. ``--path-format`` is not used: git before 2.31
+        does not know it.
+        """
+        proc = run_git(["git", *_GIT_SAFE, "rev-parse", option], self.top, text=False)
+        raw = proc.stdout.removesuffix(b"\n")
+        if proc.returncode != 0 or not raw:
+            stderr = proc.stderr.decode("utf-8", "replace").strip()
+            raise VcsRefused(f"cannot locate the repository's git directory: {stderr}")
+        if _has_control_byte(raw):
+            raise VcsRefused(
+                f"the repository's git directory {raw!r} holds a control character; "
+                "move the repository to a plain path and retry"
+            )
+        path = Path(os.fsdecode(raw))
+        return path if path.is_absolute() else self.top / path
+
+    def _check_git_dirs(self) -> None:
+        """Refuse a repository that borrows objects or rewrites its history.
+
+        ``objects/info/alternates`` makes git read objects from another object
+        store, outside this working copy, and a push could send them;
+        ``info/grafts`` rewrites the parents git reports, so the outgoing-commit
+        checks could pass on a history other than the one a push sends. A
+        symbolic link anywhere under ``objects``, ``refs``, ``logs``,
+        ``reftable`` or ``info`` would put the object store, refs or the files
+        checked here somewhere else (see `_refuse_links_in_git_dir`).
+        Both the common git directory and a linked worktree's own are checked.
+        """
+        own = self._rev_parse_path("--absolute-git-dir")
+        common = self._rev_parse_path("--git-common-dir")
+        for linked in (self.top / ".git", own, common):
+            if _redirects(linked):
+                raise VcsRefused(
+                    f"{str(linked)!r} is a symbolic link or junction; git would use the repository it points at. "
+                    "Replace it with the directory it points at and retry"
+                )
+        for git_dir in dict.fromkeys((common, own)):
+            _refuse_links_in_git_dir(git_dir)
+            alternates = git_dir / "objects" / "info" / "alternates"
+            if os.path.lexists(alternates):
+                raise VcsRefused(
+                    f"{str(alternates)!r} exists; git would read objects from another object store, "
+                    "outside this working copy, and a push could send them. Copy them in with "
+                    "`git repack -a -d`, remove the file, and retry"
+                )
+            grafts = git_dir / "info" / "grafts"
+            if os.path.lexists(grafts):
+                raise VcsRefused(
+                    f"{str(grafts)!r} exists; grafts rewrite the history git reports, so the checks here "
+                    "could pass on a history other than the one a push sends. Remove the graft file "
+                    "and retry"
+                )
+
     def _run(self, *args: str, check: bool = True) -> str:
-        env = None
-        if args and args[0] == "git":
+        git = bool(args) and args[0] == "git"
+        if git:
             # Checked before *every* git command, not once: the window between
             # the check and the command is as small as it can be made.
             self._check_git_config()
+            self._check_git_dirs()
             args = ("git", *_GIT_SAFE, *args[1:])
             # And within that window, attributes come from the empty tree, not
             # the working tree the agent can write: no `.gitattributes` there can
             # switch on a filter, diff or merge driver whatever the config says
-            # by then. Git older than 2.42 ignores the variable.
-            env = {**os.environ, "GIT_ATTR_SOURCE": self._empty_tree}
+            # by then. Git older than 2.42 ignores the variable. No other GIT_*
+            # variable of the caller's reaches git (see `git_env`).
         try:
-            proc = subprocess.run(args, cwd=self.top, capture_output=True, text=True, check=False, env=env)
+            if git:
+                proc = run_git(args, self.top, extra_env={"GIT_ATTR_SOURCE": self._empty_tree})
+            else:
+                proc = subprocess.run(args, cwd=self.top, capture_output=True, text=True, check=False)
         except FileNotFoundError as exc:
             raise VcsError(f"{args[0]} not found on PATH") from exc
         if check and proc.returncode != 0:
             raise VcsError(f"{' '.join(args)} failed: {proc.stderr.strip() or proc.stdout.strip()}")
         return proc.stdout
+
+    def check_svn_root(self, *targets: Path) -> None:
+        """Refuse an SVN working copy whose repository root is not the expected one.
+
+        A move or commit changes the repository the working copy belongs to, so
+        that repository must be the one named in the configuration; with no root
+        configured there is nothing to compare against and the step is refused.
+        Each of ``targets`` (the paths the step adds, moves or commits under) is
+        checked as well: it must belong to the same repository root, and nothing
+        under it may be switched (``svn switch``) or come from an externals
+        definition, since a commit there would go to another location. Any svn
+        error refuses the step. Other working copies pass.
+        """
+        if self.kind != "svn":
+            return
+        # The targets file names paths from the working-copy root, one per line.
+        if any(unicodedata.category(c) == "Cc" for c in str(self.top.resolve())):
+            raise VcsRefused(
+                f"the working copy at {str(self.top)!r} has a line break or control character in its path; "
+                "move it to a path without one before moving or committing"
+            )
+        expected = self.svn_repos_root.strip().rstrip("/")
+        if not expected:
+            raise VcsRefused(
+                "an SVN tracker needs its expected repository root: set `svn_repos_root` in the "
+                "vetted-ops policy's [tracker] table (or pass --svn-repos-root) before moving or committing"
+            )
+        for rel in (".", *(self.rel(self._versioned_ancestor(t)) for t in targets)):
+            try:
+                actual = (
+                    self._run("svn", "info", "--show-item", "repos-root-url", _svn_path(rel))
+                    .strip()
+                    .rstrip("/")
+                )
+            except VcsError as exc:
+                raise VcsRefused(f"cannot read the repository root of {rel}: {exc}") from exc
+            if actual != expected:
+                where = self.top if rel == "." else self.top / rel
+                raise VcsRefused(
+                    f"the working copy at {where} belongs to {actual or 'an unknown repository'!r}, "
+                    f"not the configured repository root {expected!r}; refusing"
+                )
+        self._check_svn_locations(targets)
+        for target in targets:
+            # The same versioned folder the checks above read: a folder not yet
+            # under version control shows no switched or external items itself.
+            self._check_svn_tree(self.rel(self._versioned_ancestor(target)))
+
+    def _check_svn_locations(self, targets: tuple[Path, ...]) -> None:
+        """Refuse a target whose repository location is not the top's location
+        plus its path below the top: then a folder between the two is switched
+        (`svn status` marks a switch only on the switched folder itself)."""
+        if not targets:
+            return
+        top_url = self._svn_relative_url(".")
+        for target in targets:
+            rel = self.rel(self._versioned_ancestor(target))
+            if rel == ".":
+                continue
+            actual = self._svn_relative_url(rel)
+            expected = f"{top_url}/{rel}"
+            if actual != expected:
+                raise VcsRefused(
+                    f"{self.top / rel} is at {actual!r} in the repository, not at {expected!r}: "
+                    "a folder on the way there is switched (`svn switch`). Switch it back before "
+                    "moving or committing"
+                )
+
+    def _svn_relative_url(self, rel: str) -> str:
+        try:
+            out = self._run("svn", "info", "--show-item", "relative-url", _svn_path(rel))
+        except VcsError as exc:
+            raise VcsRefused(f"cannot read the repository location of {rel}: {exc}") from exc
+        # svn prints the URL percent-encoded; compare decoded paths.
+        return urllib.parse.unquote(out.strip()).rstrip("/")
+
+    def _versioned_ancestor(self, path: Path) -> Path:
+        """``path``, or its nearest ancestor under version control (a tracker
+        folder not yet added has no repository root of its own)."""
+        top = self.top.resolve()
+        path = path.resolve()
+        while path != top and top in path.parents and not self._tracked(path):
+            path = path.parent
+        return path
+
+    def _check_svn_tree(self, rel: str) -> None:
+        """Refuse when anything under ``rel`` is switched or an external.
+
+        `svn status` lists such items even when unmodified; in its XML form
+        they carry ``switched="true"``, ``file-external="true"`` or
+        ``item="external"``.
+        """
+        try:
+            out = self._run("svn", "status", "--xml", "--depth", "infinity", _svn_path(rel))
+        except VcsError as exc:
+            raise VcsRefused(f"cannot read the status of {rel}: {exc}") from exc
+        for entry in _parse_svn_status_xml(out):
+            if entry.switched:
+                raise VcsRefused(
+                    f"{entry.path!r} is switched to another repository location; a commit there would not go "
+                    "to the tracker's location. Switch it back (`svn switch`) before moving or committing"
+                )
+            if entry.item == "external" or entry.file_external:
+                raise VcsRefused(
+                    f"{entry.path!r} comes from an externals definition (svn:externals); remove it from the "
+                    "tracker folder before moving or committing"
+                )
 
     def rel(self, path: Path) -> str:
         return path.resolve().relative_to(self.top.resolve()).as_posix()
@@ -153,9 +573,12 @@ class WorkingCopy:
             out = self._run("git", "status", "--porcelain=v1", "--untracked-files=all", "--", self.rel(root))
             return [{"status": ln[:2].strip() or "?", "path": ln[3:]} for ln in out.splitlines() if ln]
         if self.kind == "svn":
-            out = self._run("svn", "status", self.rel(root))
+            out = self._run("svn", "status", "--xml", _svn_path(self.rel(root)))
+            # Items with a change in the first status column; changelists only group them.
             return [
-                {"status": ln[0], "path": ln[8:].strip()} for ln in out.splitlines() if ln and ln[0] != " "
+                {"status": _SVN_ITEM_CODE[e.item], "path": e.path}
+                for e in _parse_svn_status_xml(out)
+                if e.item in _SVN_ITEM_CODE
             ]
         return []
 
@@ -173,6 +596,8 @@ class WorkingCopy:
             if not ref:
                 return None
             self._run("git", "rev-parse", "--verify", "--quiet", ref)
+        except VcsRefused:
+            raise
         except VcsError:
             return None
         return ref
@@ -299,23 +724,81 @@ class WorkingCopy:
         if self.kind == "git":
             return bool(self._run("git", "ls-files", "--", self.rel(path), check=False).strip())
         if self.kind == "svn":
-            out = self._run("svn", "status", "--depth", "empty", self.rel(path), check=False)
+            out = self._run("svn", "status", "--depth", "empty", _svn_path(self.rel(path)), check=False)
             return not out.startswith("?")
         return False
+
+    def check_move(self, src: Path, dst: Path) -> None:
+        """Refuse a move `move` would refuse, before anything is written."""
+        if self.kind == "svn" and self._tracked(src):
+            # Both ends and everything between: the common directory.
+            self.check_svn_root(Path(os.path.commonpath([src.resolve(), dst.resolve()])))
 
     def move(self, src: Path, dst: Path) -> None:
         dst.parent.mkdir(parents=True, exist_ok=True)
         if self.kind == "git" and self._tracked(src):
             self._run("git", "mv", self.rel(src), self.rel(dst))
         elif self.kind == "svn" and self._tracked(src):
+            self.check_move(src, dst)
             self._run(
-                "svn", "add", "--parents", "--force", "--depth", "empty", self.rel(dst.parent), check=False
+                "svn",
+                "add",
+                "--parents",
+                "--force",
+                "--depth",
+                "empty",
+                _svn_path(self.rel(dst.parent)),
+                check=False,
             )
-            self._run("svn", "mv", self.rel(src), self.rel(dst))
+            # svn reads no peg revision in a destination: it is passed as it is.
+            self._run("svn", "mv", _svn_path(self.rel(src)), self.rel(dst))
         else:
             shutil.move(str(src), str(dst))
 
     # ------------------------------------------------------------ publish
+
+    def _svn_commit_targets(self, rel_root: str) -> list[str]:
+        """Every path under ``rel_root`` a commit of the whole folder would send.
+
+        A path counts when `svn status` shows it added, deleted, modified,
+        replaced or conflicted, or its properties modified or conflicted.
+        Below a deleted directory only the directory itself is listed: its
+        commit removes everything under it. A path outside ``rel_root``, or
+        one the targets file cannot hold on one line, refuses the publish.
+        """
+        paths: list[str] = []
+        deleted: list[str] = []
+        out = self._run("svn", "status", "--xml", _svn_path(rel_root))
+        for entry in _parse_svn_status_xml(out):
+            if entry.item not in (
+                "added",
+                "deleted",
+                "modified",
+                "replaced",
+                "conflicted",
+            ) and entry.props not in (
+                "modified",
+                "conflicted",
+            ):
+                continue
+            path = entry.path
+            # svn splits a targets file at line ends; a control character has no place there either.
+            if any(unicodedata.category(c) == "Cc" for c in path):
+                raise VcsRefused(
+                    f"refusing to commit {path!r}: its name holds a line break or control character"
+                )
+            norm = posixpath.normpath(path)
+            inside = rel_root in ("", ".") and not norm.startswith(("../", "/")) and norm != ".."
+            if not inside and norm != rel_root and not norm.startswith(rel_root.rstrip("/") + "/"):
+                raise VcsRefused(
+                    f"refusing to commit {path!r}: it is not inside the tracker folder {rel_root!r}"
+                )
+            if any(path.startswith(d + "/") for d in deleted):
+                continue
+            if entry.item == "deleted":
+                deleted.append(path)
+            paths.append(path)
+        return sorted(p for p in paths if not any(p.startswith(d + "/") for d in deleted))
 
     def publish(self, root: Path, message: str, trailers: list[str], push: bool) -> dict[str, object]:
         rel_root = self.rel(root)
@@ -356,19 +839,43 @@ class WorkingCopy:
                 pushed = True
             return {"committed": True, "pushed": pushed, "revision": revision}
         if self.kind == "svn":
+            self.check_svn_root(root)
             for entry in self.status(root):
                 if entry["status"] == "?":
-                    self._run("svn", "add", "--parents", "--force", entry["path"])
+                    self._run("svn", "add", "--parents", "--force", _svn_path(entry["path"]))
                 elif entry["status"] == "!":
-                    self._run("svn", "rm", "--force", entry["path"])
-            if not self.status(root):
+                    self._run("svn", "rm", "--force", _svn_path(entry["path"]))
+            # The commit targets, not status(): a change to properties alone counts.
+            if not self._svn_commit_targets(rel_root):
                 return {"committed": False, "pushed": False, "revision": None, "note": "nothing to commit"}
             full = message.rstrip("\n") + ("\n\n" + "\n".join(trailers) if trailers else "") + "\n"
             with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as fh:
                 fh.write(full)
                 msg_path = fh.name
             try:
-                out = self._run("svn", "commit", "-F", msg_path, rel_root)
+                # Checked again right before the commit, which names exactly the
+                # changed paths under the tracker root rather than the whole folder.
+                self.check_svn_root(root)
+                changed = self._svn_commit_targets(rel_root)
+                if not changed:
+                    # With no target named, `svn commit` would commit the
+                    # current directory: the whole working copy.
+                    return {
+                        "committed": False,
+                        "pushed": False,
+                        "revision": None,
+                        "note": "nothing to commit",
+                    }
+                with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as fh:
+                    # Absolute paths: svn trims leading spaces from each line of
+                    # a targets file, and every line here starts with "/".
+                    top = self.top.resolve()
+                    fh.write("".join(f"{_svn_path(str(top / path))}\n" for path in changed))
+                    targets_path = fh.name
+                try:
+                    out = self._run("svn", "commit", "-F", msg_path, "--targets", targets_path)
+                finally:
+                    Path(targets_path).unlink(missing_ok=True)
             finally:
                 Path(msg_path).unlink(missing_ok=True)
             m = re.search(r"Committed revision (\d+)", out)

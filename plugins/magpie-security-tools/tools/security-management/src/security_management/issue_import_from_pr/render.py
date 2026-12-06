@@ -156,19 +156,25 @@ def rollup(data: Mapping[str, Any]) -> dict[str, Any]:
     else:
         developer = code(developer)
     lines = [
-        f"**Imported from public PR {_pr_link(upstream, number)} on {one_line(data['date'])}** "
-        f"(scope: {code(scope)}, PR state: {code(data['state'])}).",
+        (
+            f"**Imported from public PR {_pr_link(upstream, number)} on {one_line(data['date'])}** "
+            f"(scope: {code(scope)}, PR state: {code(data['state'])})."
+        ),
         "",
-        "This tracker was deliberately opened by the security team for a public fix that did **not** arrive on "
-        f"`{one_line(data.get('security_list') or 'security@')}`. The validity assessment was made informally "
-        "before invocation; the tracker landed in the `Assessed` column accordingly.",
+        (
+            "This tracker was deliberately opened by the security team for a public fix that did **not** arrive on "
+            f"`{one_line(data.get('security_list') or 'security@')}`. The validity assessment was made informally "
+            "before invocation; the tracker landed in the `Assessed` column accordingly."
+        ),
         "",
         f"**Next:** allocate the CVE with the [`security-cve-allocate`]({CVE_ALLOCATE}) skill.",
         "",
         f"Provenance: public PR {url}, author {code('@' + one_line(data['author_login']))}.",
-        f"Extracted fields: scope={code(scope)}, *PR with the fix*={url}, *Remediation developer*={developer}, "
-        f"*Affected versions*={code(data.get('affected_versions') or '_No response_')}, "
-        f"Severity={code(data.get('severity') or 'Unknown')}.",
+        (
+            f"Extracted fields: scope={code(scope)}, *PR with the fix*={url}, *Remediation developer*={developer}, "
+            f"*Affected versions*={code(data.get('affected_versions') or '_No response_')}, "
+            f"Severity={code(data.get('severity') or 'Unknown')}."
+        ),
         "",
         (
             f"*Reporter credited as* set to {code(credit)} at confirmation — an override of the default blank, "

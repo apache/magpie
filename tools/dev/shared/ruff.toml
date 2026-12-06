@@ -46,6 +46,11 @@ select = [
   "SIM",
   "C4",
   "RUF",
+  # An implicit string concatenation in a list, tuple or set reads like a
+  # missing comma. A deliberate one goes in parentheses. The fix is marked
+  # unsafe, so `ruff check --fix` never adds the parentheses on its own:
+  # check whether a comma is missing first.
+  "ISC004",
   # Every function fully annotated, which the workspace's mypy config
   # (`disallow_untyped_defs`, `disallow_incomplete_defs`) required. ruff
   # carries it because ty, the type checker replacing mypy, has no such rule.

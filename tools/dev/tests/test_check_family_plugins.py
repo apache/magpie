@@ -587,6 +587,118 @@ def test_file_copy_passes_and_reports_drift(tree, monkeypatch):
     assert any("out of sync" in e for e in mod.check_substrate(NAME, SHARED))
 
 
+def _utilities_copy_tree(root: Path, monkeypatch) -> Path:
+    (root / "plugins" / "magpie-setup" / "bin").mkdir(parents=True)
+    (root / mod.LAUNCHER).write_text("#!/bin/sh\n# launcher\n", encoding="utf-8")
+    (root / "plugins" / "magpie-utilities" / "skills").mkdir(parents=True)
+    monkeypatch.chdir(root)
+    return root / "plugins" / "magpie-utilities" / "bin" / "magpie-python"
+
+
+def test_missing_family_copy_is_reported(tmp_path, monkeypatch):
+    launcher = _utilities_copy_tree(tmp_path, monkeypatch)
+
+    errors = mod.check_family_copies("magpie-utilities")
+
+    assert any(
+        str(launcher.relative_to(tmp_path)) in e and "missing" in e and "regenerate with --fix" in e
+        for e in errors
+    )
+    launcher.mkdir(parents=True)
+    mod.write_family_copies("magpie-utilities")
+    assert launcher.is_file()
+    launcher.unlink()
+    launcher.symlink_to(tmp_path / mod.LAUNCHER)
+    assert any("missing" in e for e in mod.check_family_copies("magpie-utilities"))
+    mod.write_family_copies("magpie-utilities")
+    assert launcher.is_file() and not launcher.is_symlink()
+
+
+def test_out_of_sync_family_copy_is_reported(tmp_path, monkeypatch):
+    launcher = _utilities_copy_tree(tmp_path, monkeypatch)
+    mod.write_family_copies("magpie-utilities")
+    launcher.write_text("#!/bin/sh\n# stale\n", encoding="utf-8")
+
+    errors = mod.check_family_copies("magpie-utilities")
+
+    assert any(
+        str(launcher.relative_to(tmp_path)) in e and "out of sync" in e and "regenerate with --fix" in e
+        for e in errors
+    )
+    mod.write_family_copies("magpie-utilities")
+    assert mod.check_family_copies("magpie-utilities") == []
+
+
+def test_in_sync_family_copy_passes(tmp_path, monkeypatch):
+    launcher = _utilities_copy_tree(tmp_path, monkeypatch)
+    mod.write_family_copies("magpie-utilities")
+
+    assert launcher.read_bytes() == (tmp_path / mod.LAUNCHER).read_bytes()
+    assert mod.check_family_copies("magpie-utilities") == []
+    assert mod.unowned_entries(tmp_path / "plugins" / "magpie-utilities") == []
+
+
+def test_family_copy_preserves_and_checks_executable_bits(tmp_path, monkeypatch):
+    launcher = _utilities_copy_tree(tmp_path, monkeypatch)
+    source = tmp_path / mod.LAUNCHER
+    source.chmod(0o755)
+
+    mod.write_family_copies("magpie-utilities")
+
+    assert launcher.stat().st_mode & 0o111 == source.stat().st_mode & 0o111
+    assert mod.check_family_copies("magpie-utilities") == []
+
+    launcher.chmod(0o711)
+    assert mod.check_family_copies("magpie-utilities") == []
+
+    launcher.chmod(0o644)
+    errors = mod.check_family_copies("magpie-utilities")
+    assert any("mode" in e and "regenerate with --fix" in e for e in errors)
+
+    mod.write_family_copies("magpie-utilities")
+    assert mod.check_family_copies("magpie-utilities") == []
+
+
+def test_family_copy_with_symlinked_parent_is_reported_and_repaired(tmp_path, monkeypatch):
+    launcher = _utilities_copy_tree(tmp_path, monkeypatch)
+    source = tmp_path / mod.LAUNCHER
+    source_bytes = source.read_bytes()
+    launcher.parent.symlink_to("../magpie-setup/bin")
+
+    errors = mod.check_family_copies("magpie-utilities")
+
+    assert any("symlink ancestor" in e and e.endswith("(regenerate with --fix)") for e in errors)
+    mod.write_family_copies("magpie-utilities")
+    assert source.read_bytes() == source_bytes
+    assert source.is_file() and not source.is_symlink()
+    assert launcher.parent.is_dir() and not launcher.parent.is_symlink()
+    assert launcher.is_file() and not launcher.is_symlink()
+    assert launcher.read_bytes() == source_bytes
+    assert mod.check_family_copies("magpie-utilities") == []
+
+
+def test_missing_family_copy_source_is_reported(tmp_path, monkeypatch):
+    launcher = _utilities_copy_tree(tmp_path, monkeypatch)
+    (tmp_path / mod.LAUNCHER).unlink()
+
+    errors = mod.check_family_copies("magpie-utilities")
+
+    assert any("source" in e and str(launcher.relative_to(tmp_path)) in e and "missing" in e for e in errors)
+
+
+def test_missing_family_copy_source_preserves_existing_destination(tmp_path, monkeypatch):
+    launcher = _utilities_copy_tree(tmp_path, monkeypatch)
+    mod.write_family_copies("magpie-utilities")
+    existing_bytes = launcher.read_bytes()
+    (tmp_path / mod.LAUNCHER).unlink()
+
+    mod.write_family_copies("magpie-utilities")
+
+    assert launcher.read_bytes() == existing_bytes
+    errors = mod.check_family_copies("magpie-utilities")
+    assert any("source" in e and str(launcher.relative_to(tmp_path)) in e and "missing" in e for e in errors)
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -1035,3 +1147,28 @@ def test_fix_fail_on_change_exits_nonzero_when_drift_was_repaired(monkeypatch, c
 
     monkeypatch.setattr(mod, "check", lambda fam: [])
     assert mod.main(["--fix", "--fail-on-change"]) == 0
+
+
+def test_fix_stops_before_writing_when_a_family_copy_source_is_missing(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    destination = tmp_path / "plugins/magpie-utilities/bin/magpie-python"
+    destination.parent.mkdir(parents=True)
+    destination.write_bytes(b"existing copy\n")
+    monkeypatch.setattr(
+        mod,
+        "FAMILY_COPIES",
+        {"magpie-utilities": {"bin/magpie-python": "plugins/magpie-setup/bin/magpie-python"}},
+    )
+    monkeypatch.setattr(
+        mod,
+        "write_substrate",
+        lambda *args, **kwargs: pytest.fail("fix mutated the tree before source preflight"),
+    )
+
+    errors = mod.family_copy_source_errors()
+    assert errors == [
+        "magpie-utilities: source plugins/magpie-setup/bin/magpie-python for bin/magpie-python is missing"
+    ]
+    assert mod.fix({"utilities": set()}) == 1
+    assert f"  - {errors[0]}" in capsys.readouterr().err
+    assert destination.read_bytes() == b"existing copy\n"

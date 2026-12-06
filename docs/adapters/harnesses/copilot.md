@@ -55,11 +55,11 @@ GitHub Copilot spans two distinct operational surfaces:
 |---|---|
 | Skill discovery | Discovers workflows via canonical `.agents/skills/` (universal) and relay `.github/skills/` paths. |
 | Repository instructions | Ingests `.github/copilot-instructions.md` and `AGENTS.md` (referencing adopter instructions from `<project-config>/`). |
-| Tool execution | Executes deterministic `tools/*` CLI bridges via local subshell with interactive operator confirmation. |
+| Tool execution | Executes local `tools/*` CLI bridges; authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
 | Model Context Protocol (MCP) | Supported natively in Copilot CLI via `~/.copilot/mcp-config.json`; Coding Agent configures MCP servers in repository Copilot settings. |
 | Human-in-the-loop (HITL) | Interactive CLI prompts before command execution; server-side Coding Agent operates exclusively under a **Draft Pull Request** boundary. |
 | Privacy & Security | Magpie policy restricts Coding Agent dispatch to public, non-embargoed issues. Copilot CLI routes prompts to GitHub-hosted models; adopters must opt in per `<project-config>/privacy-llm.md` before processing `<security-list>` content. |
-| Credential & environment isolation | `agent-iso copilot` launches local sessions with ambient cloud tokens stripped. |
+| Credential & environment isolation | Sourcing `agent-iso.sh` aliases `copilot` to the clean launcher, which strips ambient cloud tokens. |
 
 ## Invoke a Magpie skill
 
@@ -81,9 +81,12 @@ npm install -g @github/copilot
 Launch an interactive session under Magpie's clean-environment isolation wrapper:
 
 ```bash
-source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
-agent-iso copilot
+source ~/.config/apache-magpie/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
+copilot
 ```
+
+After sourcing the wrapper, `copilot` is the isolated launcher; the explicit
+`agent-iso copilot` form remains available for scripts and direct invocation.
 
 `<framework>` is a directory holding the framework's `tools/agent-isolation/`: a framework checkout or a pinned snapshot.
 The Claude Code and Codex marketplace plugins do not ship it; see [where the wrapper comes from](../../setup/secure-agent-setup.md#the-clean-env-wrapper).
@@ -104,7 +107,7 @@ For non-interactive triage sweeps or scripted runs, invoke the CLI headlessly us
 copilot --prompt "Run the magpie-list-skills skill and summarize available workflows."
 ```
 
-Keep permissive execution flags (`--allow-all`, `--yolo`) disabled during skill runs to guarantee that tool bridges and file mutations do not execute unconfirmed.
+Keep permissive execution flags (`--allow-all`, `--yolo`) disabled during skill runs. If a vetted operation is refused, report the refusal and extend the reviewed catalogue or caller policy; do not substitute a raw `gh` or shell command.
 
 ### GitHub Coding Agent (server-side PR author)
 
@@ -145,10 +148,10 @@ Per `AGENTS.md`, external issue descriptions, PR bodies, and reporter comments a
 
 ## Tool bridges and command execution
 
-Magpie skills execute deterministic operations via language-agnostic scripts under `tools/` (e.g. `tools/cve-tool-vulnogram/`, `tools/github/`, `tools/privacy-llm/`).
+Magpie skills use `vetted-op-read`, `vetted-op`, and `vetted-op-git` for their corresponding read, mutation, and publication effects.
 
 When executing tools via GitHub Copilot:
-- In the CLI, Copilot inspects the workflow and executes deterministic operations from `tools/github/operations.md` (e.g. `gh issue view <issue-number> --repo <tracker>`).
+- In the CLI, Copilot inspects the workflow and executes the matching vetted operation; raw `gh`, `curl`, and `git push` are not substitutes.
 - The human operator reviews the proposed command and confirms execution in the local terminal.
 - Deterministic scripts execute locally without transmitting tool source code to the model.
 
@@ -207,7 +210,7 @@ When using the Copilot CLI:
 To run the Copilot CLI under Magpie's standard credential isolation policy:
 
 ```bash
-source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
+source ~/.config/apache-magpie/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 agent-iso copilot
 ```
 
@@ -238,7 +241,7 @@ diff and applies it on a single confirmation:
 3. **Keep repository policy repository-safe.** `.github/copilot/settings.json`
    accepts only a fixed key set (`hooks`, `deniedUrls`, `disableAllHooks`, ...);
    it cannot carry tool allow rules, so nothing else is written there.
-4. **Launch.** `agent-iso copilot` (see above). Trust the folder yourself;
+4. **Launch.** `copilot` after sourcing `agent-iso.sh` (see above). Trust the folder yourself;
    repository content cannot grant its own trust, and setup never edits
    `trustedFolders`.
 
@@ -263,9 +266,10 @@ make that unforgeable.
 - Command hooks are fail-closed on a crash and fail-open on a timeout, so a
   verified denial after install is part of [Verify](#verify).
 - `allow` is emitted only for a single simple command: any shell metacharacter,
-  redirection, substitution, `-c` config override or write-shaped `gh api` flag
-  falls back to the prompt.
-- `agent-iso copilot` remains Layer 0 only (no push gate at the wrapper).
+  redirection, substitution, glob character (`*`, `?`, `[`), `-c` config override
+  or write-shaped `gh api` flag falls back to the prompt, and so does a
+  `vetted-op-read` launch whose `uvx --from` / `uv run --project` words are quoted.
+- `copilot` remains Layer 0 only (no push gate at the wrapper).
 
 ## Upgrade Magpie
 

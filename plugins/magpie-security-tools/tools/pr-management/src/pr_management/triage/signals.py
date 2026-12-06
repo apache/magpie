@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass, field
 
 from .. import ci, markers
-from ..config import Config
+from ..config import Config, upstream_github_url, upstream_pr_url
 from ..model import COLLABORATOR_ASSOCIATIONS, FIRST_TIME_ASSOCIATIONS, PR, Thread
 from ..people import Maintainers, is_bot, is_copilot
 
@@ -297,7 +297,10 @@ def copilot_review_stale(pr: PR, cfg: Config, now: dt.datetime) -> str | None:
             continue
         if markers.author_replied_after(pr, first.created):
             continue
-        return first.url or pr.url
+        return upstream_github_url(
+            cfg.upstream_repo,
+            first.url or upstream_pr_url(cfg.upstream_repo, pr.number, pr.url),
+        )
     return None
 
 

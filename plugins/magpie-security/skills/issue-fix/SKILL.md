@@ -23,7 +23,6 @@ capability:
   - capability:resolve
 surface_hash: sha256:2a75797e813d8c7e
 license: Apache-2.0
-measured_tokens: 6232
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -243,7 +242,8 @@ On the `patch-then-commit` flow it still stops.
 
 ## Step 1 — Sync the issue first
 
-Run [`security-issue-sync`](../issue-sync/SKILL.md) on the same issue number and apply the state corrections the user confirms there.
+Invoke [`security-issue-sync`](../issue-sync/SKILL.md) as a skill on the same issue number, and apply the state corrections the user confirms there.
+Under Claude Code, invoke it through the `Skill` tool as `magpie-security:issue-sync` (`magpie-security-issue-sync` on a pinned snapshot), and do not run sync's steps from its `SKILL.md` without that call: while the session shows only this skill running, agent-guard refuses sync's writes, which pass sync's own caller.
 **Do not attempt a fix before the sync has completed**: a fix PR may already be linked (Step 2 decides whether to adopt, supersede, or stop), the fix may be premature (still under triage, awaiting reporter input, or waiting on a wider-audience discussion per [process step 4](../../../../docs/security/process.md#step-4--escalate-stalled-discussions)), a closed / advisory-published issue needs an erratum, not a new PR, and the scope label, milestone, assignees and fix PR URL may be stale until the sync corrects them.
 
 Capture the sync's final state and next-step recommendation — they are inputs to Steps 2 and 3.

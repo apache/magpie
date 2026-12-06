@@ -78,13 +78,24 @@ An observed probe on Goose 1.56.0 (macOS) could not read `~/.ssh`, write under `
 a `--no-verify` commit, `curl`, a `load` of `~/.aws/credentials` and a write of Goose's `permission.yaml`.
 See `docs/adapters/harnesses/goose.md`.
 
+Junie CLI's Early Access `PreToolUse` hook invokes `agent-guard --junie` for `Bash`, `Read`, `Write`, `Edit` and `apply_patch`.
+The adapter fails closed on malformed events, applies the shared shell deny rules, and denies documented file-path operations on credential paths, `.env` files and Junie configuration, resolving symlinks before the check.
+Those path checks are not race-free OS restrictions and do not constrain unmatched operations.
+The host-side hook uses the trusted `~/.local/bin/magpie-python` launcher and a reviewed, versioned guard copy under `~/.local/share/apache-magpie/junie/agent-guard/`, protected by the global Junie sandbox's `denyWrite` rule; updates stage a new copy rather than overwrite the active one.
+The `agent-iso junie` launcher strips inherited credential-shaped variables and requires `~/.junie/sandbox.json` to deny credential reads without overlapping explicit `allowRead` exceptions, protect user/project configuration and staged guard writes, and set `network.unrestricted` to `false` without wildcard domains.
+It forces `junie --sandbox` on macOS and Linux.
+This is not whole-process isolation: Junie excludes hooks and MCP servers from its sandbox, native-read enforcement is unverified, and the adapter does not provide a Magpie confirmation gate for ordinary `git push`; keep Brave mode at `Off` and do not allowlist writes while an SSH agent is reachable.
+The standalone Junie IDE plugin is a separate runtime and is not covered.
+The isolated-setup install, update, verify and doctor skills route Junie CLI to its own lifecycle rather than the Claude-specific procedures.
+Install proposes user-scope merges for approval; update reports drift without applying it; verify and doctor distinguish static checks from live results and leave untested behavior unverified.
+See `docs/adapters/harnesses/junie.md`.
+
 ## Where it lives
 
 - `tools/agent-isolation/` — the harness (clean-env wrapper +
   sandbox profiles).
 - `tools/agent-isolation/agents/magpie-gatherer.md` — the read-only
-  Claude Code agent `pr-management-code-review`'s prefetch and
-  `pr-management-stack-review`'s layer readers fan out into where it is
+  Claude Code agent `pr-management-stack-review`'s layer readers fan out into where it is
   installed (the security bulk agents still need raw `gh`, Gmail and
   writes, so they stay `general-purpose`): no write tool, no MCP tool,
   `vetted-op-read` as its only Bash, enforced by a frontmatter `PreToolUse`
@@ -93,6 +104,8 @@ See `docs/adapters/harnesses/goose.md`.
   at user scope by install Step V.2 (a plugin agent's hooks are ignored)
   with `Edit(~/.claude/agents/**)` denied, kept read-only by verify check
   21, diffed by update; the secure-setup fingerprint counts its Markdown.
+- `tools/agent-isolation/agents/magpie-gatherer-offline.md` — code-review prefetch over parent-supplied reads, with only `Read`, `Grep` and `Glob`, no Bash, MCP, web, write or nested-agent tool and no hooks.
+  Install, verify and update cover this user-scope copy too; without the grant, prefetch stays in the parent (#2580).
 - `tools/agent-isolation/gpg-touch-overlay.sh` (+ the two window
   scripts) — the hardware-key touch overlay: a window on screen while a
   signing key or ssh authentication key with a touch policy blocks
@@ -495,6 +508,11 @@ See `docs/adapters/harnesses/goose.md`.
   repository's own hooks directory whatever the global `core.hooksPath`:
   `simple-git-hooks`, `cargo-husky`, `git-build-hook` and
   `git-code-format-maven-plugin` (#1838).
+  Husky uses the no-shim `session-start` strategy: the hook relocates only
+  `core.hooksPath=.husky/_` to `magpie.localHooksPath`, and the dispatcher
+  chains to the current worktree's `.husky/_/<hook>` wrapper (#1823).
+  Its descriptor-relative wrapper scan does not follow symlinks and refuses
+  relocation on any open, scan or close error without disclosing directory entries.
   overcommit's install action is a flag, so the shim finds it and its
   registry aliases (`-i`) anywhere in argv, not only first, including
   inside a bundle of short switches (`-fi`) and as any prefix of the
@@ -521,7 +539,9 @@ See `docs/adapters/harnesses/goose.md`.
   `-I -S` (#1769, #1791, #1794).
   It also removes the stale `~/.local/share/uv` write grant (#1788) and a
   repository-level `core.hooksPath` that would skip the whole-user
-  dispatcher (#1792).
+  dispatcher (#1792), except that husky's exact `.husky/_` value is safely
+  relocated for dispatcher chaining after its prerequisites are checked
+  (#1823).
   The full contract, including the isolation warning, is specified in
   [`adoption-and-setup.md`](adoption-and-setup.md).
 - `tools/egress-gateway/` — local HTTP(S) forward proxy for egress
@@ -585,12 +605,17 @@ See `docs/adapters/harnesses/goose.md`.
   The hooks file registers one `PreToolUse` hook on `run_command` that runs `agent_guard --antigravity`.
   `sandbox-lint --antigravity tools/agent-isolation/antigravity` checks the static templates;
   static checks do not establish what a live `agy` session enforces.
-- `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (guard via `agent_guard --pi`,
-  permission rules, sandboxed bash tool) and `policy.ts` (the decisions, derived from the Claude baseline,
+- `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (permission rules, sandboxed bash tool),
+  `guard.ts` (the agent-guard call) and `policy.ts` (the decisions, derived from the Claude baseline,
   tested with `node --test`). Loaded per user through the root `package.json`; never installed per project.
 - `tools/agent-isolation/goose/` — Magpie's Goose support: `hook.ts` (the plugin's `PreToolUse` hook),
   `settings.ts` (the sandbox-runtime settings) and `launch.ts` (runs Goose in the sandbox in approve mode,
-  called by `agent-iso goose`), sharing `pi/policy.ts`; tested with `node --test`.
+  called by `agent-iso goose`), sharing `pi/policy.ts` and `pi/guard.ts`; tested with `node --test`.
+- `pi/guard.ts` runs `magpie-python -m agent_guard --pi|--goose` with `PYTHONPATH` at the engine source
+  and the shell adapters' 30-second timeout, never the system `python3`, on which the 3.14 engine fails
+  to parse and the guard used to allow every command. It fails closed: a missing launcher (blocked with
+  the install hint), any other spawn failure, a timeout, a signal kill, exit 2 and exit 126 or 127 all
+  block (#2550).
 - Skills: `setup-isolated-setup-install`, `-update`, `-verify`,
   `-doctor`. The update skill establishes the agent-guard wiring before
   diffing anything: with the `magpie-agent-guard` plugin enabled, the
@@ -620,15 +645,28 @@ The reference model is four layers, layered:
    `AGENT_ISO_ALLOW` explicitly names additional variables required by runtime authentication or tooling.
    It replaces `CLAUDE_ISO_ALLOW` when set, including an empty value; the legacy name remains supported otherwise.
    Unlisted variables stay stripped and values are never printed by the wrapper.
+   The wrapper only rebuilds the environment: non-Claude CLIs (OpenCode, Kiro
+   and the like) get no `--settings` grant and no OS-level filesystem isolation
+   from Magpie unless the adopter runs a sandbox around the whole agent.
+   Junie (its forced CLI sandbox) and Goose (the sandbox runtime) are the
+   exceptions (#2616).
    Every harness page has the operator source the user-scope copy,
-   `~/.claude/agent-isolation/agent-iso.sh`, copied once from a checkout
+   `~/.config/apache-magpie/agent-iso.sh`, copied once from a checkout
    checked against upstream, never a framework checkout, snapshot or
    cache: the shell rc runs it outside every sandbox, and those trees are
    agent-writable (#2387).
-   `Edit(~/.claude/agent-isolation/**)` is in the user-scope deny list, the
+   `Edit(~/.config/apache-magpie/**)` is in the user-scope deny list, the
    framework's `.claude/settings.json` and sandbox-lint's baseline.
-   The sourced-mode flag that makes `claude-iso` and friends launch a
-   child rather than `exec` is a `local` inside each sourced entry point,
+   When sourced, the wrapper defines and aliases the supported harness
+   commands (`claude`, `opencode`, `grok`, `kiro`, `junie`, `codex`,
+   `cursor-agent`, `agy`, `pi`, `goose`, `aider` and `copilot`) to their
+   `*-iso` entry points
+   by default. `AGENT_ISO_EXCLUDE` and the per-harness
+   `AGENT_ISO_DISABLE_<HARNESS>` variables, set before sourcing, can
+   suppress selected normal-command aliases without removing explicit
+   `*-iso` entry points or the generic `agent-iso <harness>` launcher.
+   The sourced-mode flag that makes those entry points launch a child rather
+   than `exec` is a `local` inside each sourced entry point,
    not a global: Claude Code's Bash tool replays a snapshot of functions
    and aliases that drops plain variables, so under the documented
    `alias claude=claude-iso` an agent's `claude --version` used to take
@@ -793,10 +831,14 @@ The reference model is four layers, layered:
    selector from agy's own installed Magpie plugin
    (`~/.gemini/config/plugins/magpie/`, its real path inside that directory),
    whichever wrapper copy is sourced, with a stripped environment
-   and no site-packages, a `python3` whose real path is outside the checkout,
-   the launch directory and the directories above it (home, its parents and
-   system install locations aside), temporary directories and `~/.cache`
-   (never one from the checkout or an agent-writable cache), finds the
+   and no site-packages, on the Python 3.14 that `magpie-python` finds rather
+   than the often older `python3` on `PATH`, taking the launcher only when its
+   real path is outside the checkout, the launch directory and the directories
+   above it (home, its parents and system install locations aside), temporary
+   directories and `~/.cache` (never one from the checkout or an
+   agent-writable cache; the launcher itself refuses such a Python) and handing
+   it only the `PATH` directories outside them, since uv runs each Python it
+   meets on `PATH` while looking for one, finds the
    checkout root by the nearest `.git` without running `git`, accepts only
    the reviewed host list, fails
    closed on an unreadable user profile or a rule it cannot anchor, and passes

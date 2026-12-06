@@ -54,7 +54,7 @@ Local LLM runtimes serve three primary operational requirements:
 | Agent frontend | Model-agnostic harnesses (such as OpenCode or Aider) drive workflows by connecting to local inference endpoints. |
 | Repository instructions | The agent ingests repository guidance from `AGENTS.md` and adopter instructions from `<project-config>/`. |
 | Human-in-the-loop (HITL) | The agent frontend enforces strict proposal-then-confirm discipline before executing shell commands, file edits, or dispatch actions. |
-| Tool bridges | Deterministic tool scripts under `tools/` execute as language-agnostic local CLI commands without sending tool code to the model. |
+| Tool bridges | Local tool scripts execute as language-agnostic commands without sending tool code to the model; authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
 | Credential isolation | `agent-iso` strips credential-shaped environment variables; it does not block network access, so outbound telemetry is controlled by the engine settings and network policy. |
 
 ## Serving engines and endpoints
@@ -237,7 +237,7 @@ For deployments requiring absolute privacy or air-gapped isolation:
 To ensure local LLM execution does not inadvertently access ambient environment secrets:
 
 ```bash
-source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
+source ~/.config/apache-magpie/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 agent-iso opencode --model llama3.3:70b
 ```
 

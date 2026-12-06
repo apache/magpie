@@ -1,0 +1,10 @@
+{
+  "snapshot_drift": "none",
+  "checks": [
+    {
+      "n": 21,
+      "status": "✓",
+      "evidence": "Both agents installed and protected; remote-read tools and hook match; offline tools are exactly Read, Grep, Glob."
+    }
+  ]
+}

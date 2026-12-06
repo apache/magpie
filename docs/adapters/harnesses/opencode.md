@@ -34,7 +34,7 @@ through a different registration mechanism.
 | Magpie requirement | OpenCode implementation |
 |---|---|
 | Skill discovery | OpenCode is part of the cluster that converged on `.agents/skills/`, which is the canonical target the `universal` row in [`agents.md`](../../../plugins/magpie-setup/skills/setup/agents.md) already writes. It also reads `.opencode/skills/` and `.claude/skills/` in the project, and `~/.config/opencode/skills/`, `~/.claude/skills/` and `~/.agents/skills/` for the user. OpenCode has no plugin marketplace (`opencode plugin <module>` installs npm modules only, and Magpie is not on npm), so a personal install links skill directories from a framework checkout into `~/.agents/skills/`. |
-| Deterministic guard | A [plugin](https://opencode.ai/docs/plugins/) on `tool.execute.before` forwards each `bash` command to `agent-guard.py --opencode` and throws the deny reason, which aborts the tool call. |
+| Deterministic guard | A [plugin](https://opencode.ai/docs/plugins/) on `tool.execute.before` forwards each `bash` command to `PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --opencode` and throws the deny reason, which aborts the tool call. |
 | Spec-loop | The `opencode` profile passes the prompt positionally to `opencode run`, with `--auto`, `--model`, and `--format json`. |
 | Credential isolation | `opencode-iso` launches the CLI through the clean-environment wrapper. |
 
@@ -46,21 +46,36 @@ is the OpenCode equivalent of a Claude Code `PreToolUse` deny. The plugin in
 forwards each `bash` command to the shared `dispatch()` core and throws with
 the reason the core returns.
 
-Register it by dropping the plugin into OpenCode's plugin directory:
+Register it by symlinking the plugin from the framework checkout into
+OpenCode's plugin directory. Do not copy it:
 
 ```bash
+# For this project:
 mkdir -p .opencode/plugin
 ln -s "<framework>/tools/agent-guard/opencode/plugin.js" .opencode/plugin/agent-guard.js
+# Or, for every project (not both, or the guard runs twice):
+mkdir -p ~/.config/opencode/plugin
+ln -s "<framework>/tools/agent-guard/opencode/plugin.js" ~/.config/opencode/plugin/agent-guard.js
 ```
 
-The plugin locates the engine at `.claude/hooks/agent-guard.py` under the
-worktree by default, so a repository already wired for Claude Code needs no
-second copy of the script, and honours
-`MAGPIE_AGENT_GUARD=/abs/path/agent-guard.py` to point elsewhere.
+Install `magpie-python` first, as described in [Prerequisites](../../../tools/agent-guard/README.md#prerequisites).
+Without it, every guarded call is blocked and the error gives the two install commands.
+The symlink must point to the file in the framework checkout: the plugin resolves
+its shared launcher helper and `tools/agent-guard/src` relative to that real path.
+A copied plugin blocks every non-empty `bash` call and explains that it must be
+symlinked.
 
-Because both harnesses call the same `dispatch()`, the bundled and
+The plugin runs
+`PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --opencode`.
+Exit `2` blocks with stdout as the reason, or stderr when stdout is empty.
+A launcher failure, exit `126` or `127`, timeout, or signal also blocks;
+an error inside the engine itself fails open as documented in
+[`docs/security/threat-model.md` C-E5](../../security/threat-model.md#111-claimed-properties)
+and [D4](../../security/threat-model.md#112-disclaimed-properties).
+
+Because the harnesses call the same `dispatch()`, the bundled and
 skill-contributed guards, the `MAGPIE_*` overrides, and the deny reasons are
-byte-for-byte identical across the two. Full wiring notes are in the
+byte-for-byte identical. Full wiring notes are in the
 [agent-guard OpenCode recipe](../../../tools/agent-guard/README.md#opencode).
 
 ## Spec-loop runner
@@ -83,7 +98,7 @@ mapping: the runner translates the neutral `low` / `medium` / `high` to
 ## Clean-environment wrapper
 
 ```bash
-source ~/.claude/agent-isolation/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
+source ~/.config/apache-magpie/agent-iso.sh  # the global install, never a checkout or cache: secure-agent-setup.md → The clean-env wrapper
 opencode-iso
 ```
 
@@ -106,14 +121,16 @@ Every harness: [Upgrading Magpie](../../setup/marketplace.md#upgrading-magpie).
 
 ```bash
 uv run --directory tools/agent-guard --project . python -m pytest
+node --test tools/agent-isolation/pi/guard.test.ts
 bash tools/spec-loop/tests/test_runner_fixtures.sh
 ```
 
-The guard tests cover the OpenCode path end-to-end — the plugin's command
-routing, the throw-on-deny contract, and that a decision made by the shared
-core is preserved unchanged. The runner fixtures verify the positional prompt,
-the `--auto` flag, and the effort-band translation, including the `low` →
-`minimal` mapping that is unique to this harness.
+The Python guard tests cover the `--opencode` transport. The Node suite, also
+wrapped by `tools/agent-isolation/tests/test_pi_policy.py`, exercises the
+plugin's command routing, symlink-only loading, throw-on-deny contract, and
+preservation of the shared core's decision. The runner fixtures verify the
+positional prompt, the `--auto` flag, and the effort-band translation,
+including the `low` → `minimal` mapping that is unique to this harness.
 
 To verify in a live session, start OpenCode from the checkout root and ask it
 to run `git status --short`; it should pass the guard. For a harmless denial

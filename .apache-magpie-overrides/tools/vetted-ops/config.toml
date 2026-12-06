@@ -109,6 +109,8 @@ upstream_labels = [
     "substrate:setup",
 ]
 close_reasons = ["completed", "not planned"]
+labels = ["needs triage", "security issue", "cve allocated", "pr created", "fix released", "pr merged", "announced"]
+pmcs = ["magpie"]
 
 [callers]
 # The reads run through `vetted-op-read`, which refuses writes before it
@@ -198,6 +200,13 @@ close_reasons = ["completed", "not planned"]
     "pr-triage-comment-receipt",
     "pr-add-label",
     "upstream-label-list",
+    "pr-remove-label",
+    "pr-draft",
+    "pr-ready",
+    "pr-comment",
+    "pr-update-branch",
+    "run-rerun-failed",
+    "workflow-approve",
     "pr-list",
     "pr-view",
     "pr-checks",
@@ -643,5 +652,5 @@ close_reasons = ["completed", "not planned"]
 # step with the Edit() denies in .claude/settings.json (a test checks).
 harness_paths = [
     "tools/agent-isolation/claude-settings.local.template.json",
-    "plugins/magpie-setup/skills/setup/family-mcp-allows.json",
+    "plugins/magpie-setup/skills/setup/setup_preflight/family-mcp-allows.json",
 ]

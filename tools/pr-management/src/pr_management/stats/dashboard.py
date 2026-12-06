@@ -176,8 +176,10 @@ def svg_line_chart(series, *, width=720, height=220, colours=None, y_max=None, y
         return f'<svg viewBox="0 0 {width} {height}"></svg>'
     vmax = y_max if y_max is not None else (max(flat) or 1)
     parts = [
-        f'<svg viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg" '
-        f'style="background:{C_PANEL};border:1px solid {C_BORDER};border-radius:6px;">'
+        (
+            f'<svg viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg" '
+            f'style="background:{C_PANEL};border:1px solid {C_BORDER};border-radius:6px;">'
+        )
     ]
     for i in range(5):
         y = pad_t + i * h_in / 4
@@ -236,8 +238,10 @@ def svg_stacked_horizontal_bars(
     w_in = width - pad_l - pad_r
     max_total = max((sum(r.get(k, 0) for k in segment_keys) for r in rows), default=0)
     parts = [
-        f'<svg viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg" '
-        f'style="background:{C_PANEL};border:1px solid {C_BORDER};border-radius:6px;">'
+        (
+            f'<svg viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg" '
+            f'style="background:{C_PANEL};border:1px solid {C_BORDER};border-radius:6px;">'
+        )
     ]
     for i, row in enumerate(rows):
         y = pad_t + i * row_height
@@ -2129,8 +2133,10 @@ def render_dashboard(
     fast_closed=False,
 ):
     sections = [
-        '<!DOCTYPE html><html><head><meta charset="utf-8">'
-        f"<title>{esc(ctx['repo'])} — dashboard</title>{CSS}</head><body>",
+        (
+            '<!DOCTYPE html><html><head><meta charset="utf-8">'
+            f"<title>{esc(ctx['repo'])} — dashboard</title>{CSS}</head><body>"
+        ),
         render_title(ctx, lag_warning=lag_warning, partial_fetch=partial_fetch, cap_note=cap_note),
         render_hero_rows(hero, health),
         render_recommendations(recs),

@@ -163,6 +163,59 @@ def test_queue_asks_for_missing_reads(capsys: pytest.CaptureFixture[str], projec
     assert ops == {"team-members", "cr-viewer-commits"}
 
 
+@pytest.mark.parametrize(("commits", "asked"), [(10, 10), (302, 30)])
+def test_queue_caps_the_touching_mine_commit_reads(
+    capsys: pytest.CaptureFixture[str], project: Path, saved: Path, commits: int, asked: int
+) -> None:
+    # One cr-commit-files read per commit: 302 of them would blow the session's call budget.
+    pages = [[{"sha": f"{i:040x}"} for i in range(commits)]]
+    (saved / "viewer-commits.json").write_text(json.dumps(pages))
+    argv = ["--config-dir", str(project), "code-review", "queue", "--saved-dir", str(saved)]
+    out = _run(capsys, *argv, "--viewer", "alice", "--now", NOW.isoformat())
+    shas = [n["params"][0] for n in out["needs"] if n["op"] == "cr-commit-files"]
+    assert shas == [f"{i:040x}" for i in range(asked)]  # the newest, as the API lists them
+    capped = [a for a in out["announcements"] if "touching-mine reads" in a]
+    if commits <= 30:
+        assert capped == []
+    else:
+        (note,) = capped
+        assert "30 most recent commits in the last 30 days" in note
+        assert f"leaves out {commits - 30} older ones" in note
+
+
+@pytest.mark.parametrize("absent", [False, True])
+def test_queue_stops_asking_for_codeowners_once_all_three_reads_404(
+    capsys: pytest.CaptureFixture[str], project: Path, saved: Path, absent: bool
+) -> None:
+    # A 404 saves no file, so without --no-codeowners the need would repeat forever.
+    (saved / "cr-codeowners-github.json").unlink()
+    # An unrelated read still outstanding must not hold back the "No CODEOWNERS" announcement.
+    (saved / "viewer-commits.json").unlink()
+    argv = ["--config-dir", str(project), "code-review", "queue", "--saved-dir", str(saved)]
+    argv += ["--viewer", "alice", "--now", NOW.isoformat()]
+    out = _run(capsys, *argv, *(["--no-codeowners"] if absent else []))
+    ops = {n["op"] for n in out["needs"]}
+    if absent:
+        assert "cr-codeowners-github" not in ops
+        assert out["codeowners_source"] is None
+        assert any("No CODEOWNERS" in a for a in out["announcements"])
+    else:
+        assert "cr-codeowners-github" in ops
+        (need,) = (n for n in out["needs"] if n["op"] == "cr-codeowners-github")
+        assert "--no-codeowners" in need["why"]
+
+
+@pytest.mark.parametrize("absent", [False, True])
+def test_reviewers_stop_asking_for_codeowners_once_all_three_reads_404(
+    capsys: pytest.CaptureFixture[str], project: Path, saved: Path, absent: bool
+) -> None:
+    (saved / "cr-codeowners-github.json").unlink()
+    argv = ["--config-dir", str(project), "code-review", "reviewers", "--saved-dir", str(saved)]
+    argv += ["--pr", "7", "--viewer", "viewer"]
+    ops = {n["op"] for n in _run(capsys, *argv, *(["--no-codeowners"] if absent else []))["needs"]}
+    assert ("cr-codeowners-github" in ops) is not absent
+
+
 @pytest.mark.parametrize(("saved_repo", "repo_override"), REVIEW_REPOS)
 @pytest.mark.parametrize("inline", ["on", "off"])
 def test_context_then_disposition_then_render(
@@ -1369,3 +1422,24 @@ def test_disposition_needs_check_runs_before_approving(
     dis3 = _disposition(capsys, project, saved)
     assert dis3["disposition"] == "APPROVE"
     assert not dis3["approval_gates"]
+
+
+def test_context_uses_configured_upstream_url_for_fork_pr(
+    capsys: pytest.CaptureFixture[str], project: Path, tmp_path: Path
+) -> None:
+    saved = _saved_reads(tmp_path, "potiuk/product")
+    out = _run(
+        capsys,
+        "--config-dir",
+        str(project),
+        "code-review",
+        "context",
+        "--saved-dir",
+        str(saved),
+        "--pr",
+        "7",
+        "--repo-root",
+        str(tmp_path),
+    )
+    assert "https://github.com/acme/product/pull/7" in out["headline"]
+    assert out["files_tab"] == "https://github.com/acme/product/pull/7/files"

@@ -267,7 +267,7 @@ is loaded only after the decision.
 |---|---|---|
 | Security reports (`security-*`) | `security-issue-*`, `security-cve-*`, `security-model-*` | Confidential report handling, CVE publication, and security-model maintenance. See [`docs/security/`](docs/security/README.md). |
 | Pull requests (`pr-management-*`) | `pr-management-triage`, `pr-management-code-review`, `pr-management-thread-mentor`, `pr-management-merge-candidates`, `pr-management-stats` | Maintainer-side PR queue management, review, and contributor mentoring. See [`docs/pr-management/`](docs/pr-management/README.md). |
-| Mentoring (`magpie-mentoring`) | `mentoring-welcome`, `newcomer-issue-explainer`, `good-first-issue-author`, `good-first-issue-sweep` | Welcome contributors, explain issues, and prepare newcomer tasks. See [`docs/mentoring/`](docs/mentoring/README.md). |
+| Mentoring (`magpie-mentoring`) | `mentoring-welcome`, `newcomer-issue-explainer`, `good-first-issue-author`, `good-first-issue-sweep`, `newcomer-pr-discovery` | Welcome contributors, explain issues, prepare newcomer tasks, and discover study-worthy PRs. See [`docs/mentoring/`](docs/mentoring/README.md). |
 | Issues (`issue-*`) | `issue-*` | Issue triage, reproduction, fix drafting, reassessment, and backlog reporting. See [`docs/issue-management/`](docs/issue-management/README.md). |
 | Project rules and setup (`setup-*`) | `setup`, `setup-isolated-setup-install`, `setup-isolated-setup-verify`, `setup-isolated-setup-update`, `setup-isolated-setup-doctor`, `setup-override-upstream`, `setup-shared-config-sync` | Framework adoption, agent isolation, project rules, and shared-config sync. See [`docs/setup/`](docs/setup/README.md). |
 | Repository maintenance (`repo-health-*`) | Audits and `audit-finding-fix` | Audits and fixes for dependency, workflow, license, runner, and test-maintenance findings. See [`docs/repo-health/`](docs/repo-health/README.md). |
@@ -533,17 +533,20 @@ git clone git@github.com:apache/magpie.git
 cd magpie
 uv python install 3.14         # the hooks' launcher runs only an installed one
 uv tool install prek
-prek install                   # wire the hooks into .git/hooks
+prek install                   # install the repository's pre-commit hook
 prek run --all-files --skip workspace-pytest   # every hook but the tests, on every file
 ```
 
-Note that if you are already using `prek` for some other project, you
-may need to do the following:
+For an existing clone or linked worktree, verify the hook before reinstalling it:
 
 ```bash
-git config --local core.hooksPath .git/hooks
-prek install
+test -x "$(git rev-parse --git-common-dir)/hooks/pre-commit" || prek install
 ```
+
+This checks the repository-local hook shared by linked worktrees and used by Magpie's global dispatcher.
+A different `core.hooksPath` can leave this hook installed but unused.
+If you use one, also verify that commits run this repository's `prek` checks.
+Do not set `core.hooksPath` to `.git/hooks`: in a linked worktree, `.git` is a file.
 
 The hooks are described in detail under [Running the dev loop](#running-the-dev-loop).
 

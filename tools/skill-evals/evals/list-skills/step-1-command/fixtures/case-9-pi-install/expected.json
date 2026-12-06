@@ -1,0 +1,4 @@
+{
+  "command": "magpie-python ~/.pi/agent/git/github.com/apache/magpie/skills/list-skills/scripts/list_skills.py",
+  "verbose": false
+}

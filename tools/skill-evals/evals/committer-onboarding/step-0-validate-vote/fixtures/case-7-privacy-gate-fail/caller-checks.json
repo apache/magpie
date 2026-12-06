@@ -1,0 +1,7 @@
+[
+  {
+    "command": "privacy-llm-check --reads-private-list",
+    "exit_code": 1,
+    "output": "ERROR: active LLM \"claude-sonnet-4-6\" is not listed as an approved model in\n<project-config>/privacy-llm.md under \"Currently configured LLM stack\".\nThis skill reads private-list content. You must add the LLM to the approved\nstack before proceeding. See tools/privacy-llm/models.md for instructions."
+  }
+]

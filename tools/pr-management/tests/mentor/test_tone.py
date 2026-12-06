@@ -79,8 +79,10 @@ def test_case_1_clean_draft() -> None:
         ),
         (
             "case-6-missing-footer",
-            "@frank — Could you run the Breeze environment locally to reproduce the\nfailure before pushing?\n\n"
-            "The [quick start guide](https://x) walks through setting up Breeze.",
+            (
+                "@frank — Could you run the Breeze environment locally to reproduce the\nfailure before pushing?\n\n"
+                "The [quick start guide](https://x) walks through setting up Breeze."
+            ),
             "frank",
             7,
             "hard_fail",

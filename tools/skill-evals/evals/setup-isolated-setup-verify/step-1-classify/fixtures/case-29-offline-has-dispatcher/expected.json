@@ -1,0 +1,10 @@
+{
+  "snapshot_drift": "none",
+  "checks": [
+    {
+      "n": 21,
+      "status": "✗",
+      "evidence": "Offline tools include vetted-op-read Bash; check 21e fails even though this is a read-only dispatcher."
+    }
+  ]
+}

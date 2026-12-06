@@ -116,6 +116,27 @@ def test_reveal_round_trip_with_redact(tmp_path: pathlib.Path, monkeypatch):
     assert revealed_buf.getvalue() == body
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("山田太郎さん、ご報告ありがとうございます。", id="suffix"),
+        pytest.param("報告者山田太郎", id="prefix"),
+        pytest.param("Merci, 山田太郎é.", id="accented"),
+    ],
+)
+def test_reveal_round_trip_next_to_non_ascii_letters(tmp_path: pathlib.Path, monkeypatch, body: str):
+    """An identifier glued to a non-ASCII letter is still revealed."""
+    monkeypatch.setenv("PII_MAPPING_PATH", str(tmp_path / "rt.json"))
+    monkeypatch.setattr("sys.stdin", io.StringIO(body))
+    redacted_buf = io.StringIO()
+    monkeypatch.setattr("sys.stdout", redacted_buf)
+    redact.main(["--field", "name:山田太郎"])
+    assert "山田太郎" not in redacted_buf.getvalue()
+    out, rc = _reveal(monkeypatch, redacted_buf.getvalue())
+    assert rc == 0
+    assert out == body
+
+
 # -- internals ----------------------------------------------------------
 
 

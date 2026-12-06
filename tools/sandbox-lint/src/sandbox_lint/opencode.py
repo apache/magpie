@@ -99,8 +99,10 @@ def check_opencode_invariants(config: dict[str, Any]) -> list[str]:
 
     if permission == "allow":
         return [
-            'permission: must not be the blanket string "allow" — every tool '
-            "(bash included) would be auto-approved with no gate"
+            (
+                'permission: must not be the blanket string "allow" — every tool '
+                "(bash included) would be auto-approved with no gate"
+            )
         ]
 
     if isinstance(permission, str):

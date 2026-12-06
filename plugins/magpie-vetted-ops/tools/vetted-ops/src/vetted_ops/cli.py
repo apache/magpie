@@ -63,7 +63,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import batch as batch_mod
-from . import cve_tool, procedures, tracker_backends, wiki
+from . import cve_tool, procedures, tracker_backends, transient, trust, wiki
 from . import ops as ops_mod
 from .config import Config, ConfigError, approval_status, describe, load
 from .safe_read import unlink_regular_file
@@ -157,6 +157,8 @@ def _validate_params(
             resolved[name] = ops_mod.title(raw)
         elif name == "query":
             resolved[name] = ops_mod.query(raw)
+        elif name == "ids":
+            resolved[name] = ops_mod.literal_ids(raw)
         elif name == "attachment":
             resolved[name] = ops_mod.attachment_name(raw)
         elif name == "ghsa":
@@ -601,10 +603,15 @@ def _dispatch(
     if isinstance(command, tracker_backends.BackendCall):
         return _run_backend(command, body, dry_run=args.dry_run, save=args.save, config=config)
 
+    # A batch hands each entry a `transient.Retry`: its gh calls are retried when
+    # they fail before a request left this machine, and never otherwise.
+    retry: transient.Retry | None = getattr(args, "retry", None)
+
     if op.backend == "procedure":
         if not isinstance(command, procedures.Plan):
             raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed procedure plan")
-        return _run_procedure(op, command, body, dry_run=args.dry_run)
+        exec_fn = retry.wrap(procedures.subprocess_exec) if retry is not None and not args.dry_run else None
+        return _run_procedure(op, command, body, dry_run=args.dry_run, exec_fn=exec_fn)
 
     if op.backend == "wiki":
         if not isinstance(command, wiki.WikiPlan):
@@ -640,15 +647,25 @@ def _dispatch(
             raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
         # No shell. The argv list is passed through verbatim, and any body travels
         # on stdin as bytes we already read — `gh` opens no file of ours.
-        if args.save is not None:
+        trust_tagged = not op.writes and op.name in trust.TRUST_TAGGED_OPS
+        if trust_tagged or args.save is not None:
             captured = subprocess.run(command, check=False, input=body, stdout=subprocess.PIPE)
             if captured.returncode != EXIT_OK:
                 print(f"vetted-op: {op.name} failed (gh exit {captured.returncode})", file=sys.stderr)
                 return EXIT_COMMAND
-            return _save(args.save, captured.stdout, config)
-        completed = subprocess.run(command, check=False, input=body)
-        if completed.returncode != EXIT_OK:
-            print(f"vetted-op: {op.name} failed (gh exit {completed.returncode})", file=sys.stderr)
+            output = _annotate_gh_read(op.name, captured.stdout, config) if trust_tagged else captured.stdout
+            if args.save is not None:
+                return _save(args.save, output, config)
+            sys.stdout.buffer.write(output)
+            sys.stdout.buffer.flush()
+            return EXIT_OK
+        if retry is not None:
+            returncode, _, stderr = retry.exec(transient.passthrough_exec, command, body)
+            sys.stderr.write(stderr.decode("utf-8", "replace"))
+        else:
+            returncode = subprocess.run(command, check=False, input=body).returncode
+        if returncode != EXIT_OK:
+            print(f"vetted-op: {op.name} failed (gh exit {returncode})", file=sys.stderr)
             return EXIT_COMMAND
         return EXIT_OK
     elif op.backend == "http-read":
@@ -746,7 +763,14 @@ def _run_backend(
     return EXIT_COMMAND
 
 
-def _run_procedure(op: ops_mod.Op, plan: procedures.Plan, body: bytes | None, *, dry_run: bool) -> int:
+def _run_procedure(
+    op: ops_mod.Op,
+    plan: procedures.Plan,
+    body: bytes | None,
+    *,
+    dry_run: bool,
+    exec_fn: procedures.ExecFn | None = None,
+) -> int:
     """
     Execute a procedure plan through the tracker-only runner.
 
@@ -755,7 +779,7 @@ def _run_procedure(op: ops_mod.Op, plan: procedures.Plan, body: bytes | None, *,
     instead of run. Bodies are reported by size, never echoed, so a dry run does
     not bring the rollup or the issue body into the caller's context either.
     """
-    runner = procedures.Runner(plan.tracker, allow_writes=op.writes, dry_run=dry_run)
+    runner = procedures.Runner(plan.tracker, allow_writes=op.writes, dry_run=dry_run, exec_fn=exec_fn)
     if dry_run:
         print(f"dry-run: {plan.describe()}")
     try:
@@ -813,6 +837,18 @@ def _run_wiki(
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
             print(f"vetted-op: {op.name} failed: {exc}", file=sys.stderr)
             return EXIT_COMMAND
+
+
+def _annotate_gh_read(op_name: str, raw: bytes, config: Config) -> bytes:
+    """Attach deterministic ``magpie_trust`` metadata to authored GitHub read JSON."""
+    parsed = trust.parse_annotatable_json(raw)
+    if parsed is None:
+        return raw
+    repo = getattr(config, trust.TRUST_TAGGED_OPS[op_name], None)
+    collaborators, complete = trust.fetch_collaborators(
+        repo if isinstance(repo, str) else None,
+    )
+    return trust.annotate_parsed(parsed, collaborators, complete)
 
 
 def _save(name: str, data: bytes, config: Config) -> int:

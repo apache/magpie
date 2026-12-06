@@ -156,6 +156,8 @@ before entering any Claude-only settings flow.
 The same four skills route Antigravity to its [setup lifecycle](../adapters/harnesses/antigravity.md#setup-isolated-lifecycle), which configures the user's `~/.gemini/` files once and never asks for per-repository setup.
 They route Pi to its [setup lifecycle](../adapters/harnesses/pi.md#setup-isolated-lifecycle): one per-user package install carries the action guard, the permission rules and an OS sandbox for bash, all derived from the same Claude Code baseline.
 They route Goose to its [setup lifecycle](../adapters/harnesses/goose.md#setup-isolated-lifecycle): one per-user plugin install carries the guard hook and the baseline's deny rules, and `agent-iso goose` runs the whole Goose process in sandbox-runtime in approve mode.
+They route the Junie CLI to its [setup lifecycle](../adapters/harnesses/junie.md): the hook checks shell commands and selected native file paths, while `junie-iso` requires a restricted global sandbox policy and forces `--sandbox`.
+Junie's hooks and MCP servers remain outside that sandbox, so this is not whole-process isolation.
 
 ### Agent-guided (recommended)
 
@@ -234,7 +236,7 @@ npm install -g --no-save @anthropic-ai/claude-code@latest
 #    Section: "The framework's own .claude/settings.json" below.
 
 # 3. The clean-env wrapper. Copy `agent-iso.sh` once into
-#    `~/.claude/agent-isolation/` and source that copy from your rc
+#    `~/.config/apache-magpie/` and source that copy from your rc
 #    file (never a checkout or `~/.cache/apache-magpie/`, which agents
 #    can write), optionally alias `claude=claude-iso`. Section: "The
 #    clean-env wrapper" below.
@@ -790,6 +792,7 @@ The full block below is the two merged, annotated.
       "Edit(.apache-magpie-overrides/tools/vetted-ops/**)",
       "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",  // any directory discovery could start from, not only this project
       "Edit(~/.config/apache-magpie/vetted-ops/**)",  // the approved policies the write dispatchers act on
+      "Edit(~/.config/husky/**)",                     // husky init.sh sourced before repository hooks
       "Edit(//**/.git/**/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.svn/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.apache-magpie-local/tools/vetted-ops/**)",
@@ -797,7 +800,10 @@ The full block below is the two merged, annotated.
       // the code it runs must not be editable by the agent that calls it.
       "Edit(~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/**)",
       // Likewise cve-tool, run outside the sandbox from the plugin's tools/.
-      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)"
+      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)",
+      // The adopt merge runs outside the sandbox from this plugin's copy, so
+      // the agent that hands the command over must not be able to edit it.
+      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-setup/**)"
     ],
     "ask": [
       "Bash(git push *)",                        // including --force / --force-with-lease variants
@@ -1035,11 +1041,13 @@ Or, easier, from the checkout: `uvx --from ~/.claude/magpie/vetted-ops vetted-op
 The home directory comes from the password database, not `$HOME`, so `HOME=… vetted-op …` cannot move it.
 Both also stay in `ask`, so every write still prompts, and `sandbox-lint` fails an exclusion without its `ask`.
 
-**OpenCode parity.** OpenCode has no per-command sandbox exclusion — its
-isolation is the OS-level sandbox of the [clean-env wrapper](#the-clean-env-wrapper),
-which already runs `gh` with the host keyring, so there is no `excludedCommands`
-equivalent to add. The "always confirm" half carries over via OpenCode's own
-policy: `sandbox-lint --opencode` requires `permission.bash` to default to
+**OpenCode parity.** OpenCode has no per-command sandbox exclusion, and the
+[clean-env wrapper](#the-clean-env-wrapper) adds no OS-level filesystem
+isolation from Magpie: it only rebuilds the environment, and `gh` runs with the
+host keyring, so there is no `excludedCommands` equivalent to add. Filesystem
+isolation requires a sandbox the adopter runs around the whole agent. The
+"always confirm" half carries over via OpenCode's own policy:
+`sandbox-lint --opencode` requires `permission.bash` to default to
 `ask`/`deny` (never a blanket `allow`), so `gh` write subcommands prompt there
 by default. No `opencode.json` change is needed to match the Claude config.
 
@@ -1122,16 +1130,21 @@ Unprompted reads are safe in a background agent only if that agent cannot act on
 A general-purpose agent can: it has `Bash`, `Edit` and `Write`, and it reads private mail and tracker text written by outsiders, any of which may carry a prompt injection.
 For Claude Code the framework ships a narrower agent,
 [`tools/agent-isolation/agents/magpie-gatherer.md`](../../tools/agent-isolation/agents/magpie-gatherer.md).
-`pr-management-code-review`'s prefetch and `pr-management-stack-review`'s layer readers dispatch it where it is installed, and fall back to `general-purpose` where it is not.
+`pr-management-stack-review`'s layer readers dispatch it where it is installed, and fall back to `general-purpose` where it is not.
+`pr-management-code-review` prefetch instead uses
+[`magpie-gatherer-offline`](../../tools/agent-isolation/agents/magpie-gatherer-offline.md),
+whose only tools are `Read`, `Grep` and `Glob`; it has no hooks and cannot make dispatcher or other remote calls.
+If that local-read-only grant is unavailable, the parent assesses the saved reads with prefetch disabled.
+Install Step V.2, verify check 21 and the update inventory cover both user-scope files.
 The `security-issue-sync` and `security-issue-triage` bulk agents are not on it yet: they still run raw `gh`, Gmail reads and file writes, which it does not allow.
-The agent:
+The remote-read agent, `magpie-gatherer`:
 
 - **Tools:** `Read`, `Grep`, `Glob` and `Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)`; no MCP tool, nothing that writes.
   It runs on the session's model.
 - **Its own hook enforces the Bash limit:** the `tools:` line is not trusted alone, so a `PreToolUse` hook in the agent's frontmatter denies every Bash command except that exact read, with no chaining, redirection, `--config` (another policy) or `--save` (a file write).
   It fails closed: if the guard itself cannot run (no `python3`, unreadable input), it exits 2, the one exit code Claude Code treats as a block; any other failure would let the command through.
   `vetted-op-read` itself refuses every forge or tracker write before it reads the policy.
-- **No mail reads:** a list-wide search such as PonyMail's `search_list` stays behind the harness prompt ([`family-mcp-allows.json`](../../plugins/magpie-setup/skills/setup/family-mcp-allows.json)), which a background agent cannot answer, and the skills that use the agent read PRs, not mail.
+- **No mail reads:** a list-wide search such as PonyMail's `search_list` stays behind the harness prompt ([`family-mcp-allows.json`](../../plugins/magpie-setup/skills/setup/setup_preflight/family-mcp-allows.json)), which a background agent cannot answer, and the skills that use the agent read PRs, not mail.
 - **User scope, not a plugin:** Claude Code ignores a plugin agent's `hooks`, `mcpServers` and `permissionMode`, and a plugin-wide hook would have to match the agent's name, which any agent can take.
   So install Step V.2 copies it to `~/.claude/agents/` and proposes `Edit(~/.claude/agents/**)` in the user-scope deny list, since the hook runs outside the sandbox; verify check 21 checks the tools, the hook and that deny rule; update reports drift from the framework's copy.
 
@@ -1183,7 +1196,7 @@ The old `~/.cache/uv/` stays as the sandbox's cache; the host never reads it aga
 
 **prek has the same problem.** The git hooks of a commit you make in a terminal run prek outside the sandbox, from hook environments under its home: `~/.cache/prek/` by default, which the `~/.cache/` grant makes sandbox-writable. Nothing excluded from the sandbox runs prek, so the settings `env` (which only Claude Code's own commands see, never your terminal) does the split: `"PREK_HOME": "~/.cache/prek-sandbox"` gives sandboxed prek a home of its own, and `Edit(~/.cache/prek/**)` keeps sandboxed commands out of the terminal's. prek expands the `~`. The first sandboxed `prek run` after the switch rebuilds its hook environments there once. When the project uses prek (a prek config at its root, or an installed git hook that runs prek), `sandbox-lint` fails a settings file whose `PREK_HOME` is missing or overlaps `~/.cache/prek`; with no project to inspect, it assumes prek is in use. The same split applies to every hook manager with a home in the [hook-manager registry](../../tools/hook-manager/registry.json); see the [contract](../../tools/hook-manager/README.md#home).
 
-The `env` also reaches a command Claude Code runs *outside* the sandbox (an approved bypass, often a signed commit). The whole-user [git-hook dispatcher](#whole-user-with-the-per-repo-dispatcher) covers that: a hook it runs with no `SANDBOX_RUNTIME` in the environment gets `PREK_HOME=~/.local/share/prek-host` and a host-only `XDG_CACHE_HOME` (for the pip, go, npm and uv caches the hooks use), whatever the env said. It only runs when git reaches it: a repository-level `core.hooksPath` (some `prek install` runs set one) overrides the global one and skips the dispatcher. magpie-setup's session-start hook removes one that points at the repository's own `.git/hooks` (redundant, since the dispatcher chains there anyway) and says so; any other value is reported, and `setup-isolated-setup-verify` flags it. With per-project scope there is no dispatcher, so do not bypass the sandbox for a commit there.
+The `env` also reaches a command Claude Code runs *outside* the sandbox (an approved bypass, often a signed commit). The whole-user [git-hook dispatcher](#whole-user-with-the-per-repo-dispatcher) covers that: a hook it runs with no `SANDBOX_RUNTIME` in the environment gets `PREK_HOME=~/.local/share/prek-host` and a host-only `XDG_CACHE_HOME` (for the pip, go, npm and uv caches the hooks use), whatever the env said. It only runs when git reaches it: a repository-level `core.hooksPath` (some `prek install` runs set one) overrides the global one and skips the dispatcher. magpie-setup's session-start hook removes one that points at the repository's own `.git/hooks` (redundant, since the dispatcher chains there anyway), relocates husky v9's exact `.husky/_` value after checking its dispatcher chain, and says so; any other value is reported, and `setup-isolated-setup-verify` flags it. With per-project scope there is no dispatcher, so do not bypass the sandbox for a commit there.
 
 **pnpm gets a home of its own too, one per project.** pnpm keeps the pnpm versions it downloads and runs (`PNPM_HOME/.tools`), its metadata cache and its package store outside the project: under `~/Library/` on macOS, which the sandbox refuses, so a sandboxed `pnpm install` fails, and the cache under `~/.cache/pnpm/` on Linux, which the `~/.cache/` grant would hand to sandboxed commands while a host pnpm reads it. `Edit(~/.cache/pnpm/**)` keeps sandboxed commands out of the host cache in every project.
 
@@ -1566,6 +1579,8 @@ original argv + inherited stdin, so a failing local `pre-commit` /
 `pre-push` still aborts the git operation. A repo with **no** local
 hook is a clean no-op.
 
+At session start, magpie-setup moves husky v9's exact repository value `core.hooksPath=.husky/_` to `magpie.localHooksPath` after verifying the installed dispatcher, wrapper directory and hook-name symlinks; the dispatcher then chains to that worktree's `.husky/_/<name>` wrapper.
+
 **The hook-manager PATH shim.** prek, overcommit and CaptainHook honour
 `core.hooksPath`, so a bare install under whole-user scope would write its
 hook into the *shared* dir, not the repo. The framework ships a transparent
@@ -1613,10 +1628,11 @@ dispatchers + hook-manager shim):
 | prek shim in `.git/hooks/` (installed via the shim) | dispatcher → prek runs that repo's `.pre-commit-config.yaml` |
 | overcommit hook in `.git/hooks/` (installed via the shim) | dispatcher → overcommit runs that repo's `.overcommit.yml`; its self-check sees the repo's hooks path |
 | CaptainHook hook in `.git/hooks/` (installed via the shim) | dispatcher → CaptainHook runs that repo's `captainhook.json`; the shared dir keeps its dispatcher symlinks |
+| husky v9 with saved `.husky/_` | dispatcher → that worktree's `.husky/_/<name>` wrapper → `.husky/<name>`; a non-zero hook aborts git except `post-checkout`, whose failure the dispatcher ignores as for other local hooks |
 | local hook installed by a manager requiring no install fix (`simple-git-hooks`, `cargo-husky`, `git-code-format-maven-plugin`, `git-build-hook`) | dispatcher → local hook runs natively (installs straight to `.git/hooks/` ignoring global `core.hooksPath`) |
 | hand-written `.git/hooks/<name>`, or one a manager without an adapter put there | dispatcher → that hook runs (heterogeneous tooling coexists) |
 | none | dispatcher no-op; git operation proceeds cleanly |
-| local hook exits non-zero | exit code propagates; git operation aborts |
+| local hook exits non-zero | exit code propagates and the git operation aborts, except `post-checkout`, whose failure the dispatcher ignores |
 | `post-checkout` | framework sandbox sync **and** repo-local `post-checkout` both run |
 
 Managers using the `none` install strategy (`tools/hook-manager/README.md`) require no binary PATH shim because their installers already target the repository-local `.git/hooks/` directory directly regardless of global `core.hooksPath`:
@@ -1725,9 +1741,9 @@ the global install.** Your shell rc file sources the script outside every
 sandbox, at each login, so the copy it reads must be one no agent can
 change: a framework checkout, a pinned snapshot inside your tracker repo
 and `~/.cache/apache-magpie/framework/` are all writable to the agents
-you run there. The global copy sits in `~/.claude/agent-isolation/`,
+you run there. The global copy sits in `~/.config/apache-magpie/`,
 outside every workspace. Claude Code's sandboxed commands cannot write
-it, and the `Edit(~/.claude/agent-isolation/**)` deny rule keeps it out
+it, and the `Edit(~/.config/apache-magpie/**)` deny rule keeps it out
 of Claude Code's file tools. That rule is Claude Code's own: Codex,
 Goose, Antigravity, OpenCode and Kiro keep their writes inside the
 workspace with their own sandboxes, while Pi asks before a native write
@@ -1760,7 +1776,7 @@ source /path/to/magpie/tools/agent-isolation/agent-iso.sh
 ```
 
 **Global (user-scope) install** — copy the script into
-`~/.claude/agent-isolation/` and source from there. Survives
+`~/.config/apache-magpie/` and source from there. Survives
 branch / worktree / repo-path changes, travels with the rest of
 `~/.claude/` when you sync dotfiles between machines, and works
 regardless of whether the framework repo happens to be checked
@@ -1768,21 +1784,35 @@ out on a given host.
 
 ```bash
 # one-time install (re-run to pick up an upstream wrapper change)
-mkdir -p ~/.claude/agent-isolation
+mkdir -p ~/.config/apache-magpie
 cp /path/to/magpie/tools/agent-isolation/agent-iso.sh \
-    ~/.claude/agent-isolation/agent-iso.sh
+    ~/.config/apache-magpie/agent-iso.sh
 
 # ~/.bashrc or ~/.zshrc — guarded so it's a no-op until the file exists
-[ -f "$HOME/.claude/agent-isolation/agent-iso.sh" ] \
-    && . "$HOME/.claude/agent-isolation/agent-iso.sh"
+[ -f "$HOME/.config/apache-magpie/agent-iso.sh" ] \
+    && . "$HOME/.config/apache-magpie/agent-iso.sh"
 ```
 
 Trade-off: the global install decouples the wrapper from the
 repo's pinned copy. If a future framework release changes the
 wrapper (new passthrough vars, security fix), you need to
-re-`cp` it into `~/.claude/agent-isolation/` by hand. Diff the
+re-`cp` it into `~/.config/apache-magpie/` by hand. Diff the
 two paths periodically — or schedule it via `/schedule` — to
 surface drift.
+
+All harnesses are isolated by default. To leave selected normal
+commands unwrapped, set exclusions before sourcing the script:
+
+```bash
+export AGENT_ISO_EXCLUDE=claude,codex
+# Or use one explicit opt-out variable:
+export AGENT_ISO_DISABLE_CLAUDE=1
+source "$HOME/.config/apache-magpie/agent-iso.sh"
+```
+
+Exclusions affect only the normal-command aliases; explicit
+`claude-iso`, `codex-iso`, or `agent-iso <harness>` invocations remain
+available.
 
 Then use `claude-iso` instead of `claude` whenever you start a
 session in the tracker repo:
@@ -3612,7 +3642,7 @@ A minimal repo layout:
 │   ├── sandbox-bypass-warn.sh          # symlinked → ~/.claude/scripts/sandbox-bypass-warn.sh
 │   └── sandbox-status-line.sh          # symlinked → ~/.claude/scripts/sandbox-status-line.sh
 ├── agent-isolation/
-│   └── agent-iso.sh                   # symlinked → ~/.claude/agent-isolation/agent-iso.sh
+│   └── agent-iso.sh                   # symlinked → ~/.config/apache-magpie/agent-iso.sh
 ├── README.md                           # what's in the repo, install steps per machine
 └── sync.sh                             # the pull/commit/push helper
 ```
@@ -3642,9 +3672,9 @@ ln -sfn ~/.claude-config/scripts/sandbox-status-line.sh \
     ~/.claude/scripts/sandbox-status-line.sh
 
 # (Optional) global claude-iso wrapper — see the wrapper section
-mkdir -p ~/.claude/agent-isolation
+mkdir -p ~/.config/apache-magpie
 ln -sfn ~/.claude-config/agent-isolation/agent-iso.sh \
-    ~/.claude/agent-isolation/agent-iso.sh
+    ~/.config/apache-magpie/agent-iso.sh
 ```
 
 Then wire the per-machine bits one time, per the install snippets
@@ -3694,12 +3724,12 @@ the agent's own rules:
     "Edit(~/.claude/settings.json)", "Edit(~/.claude-config/settings.json)",
     "Edit(~/.claude/scripts/**)", "Edit(~/.claude-config/scripts/**)",
     "Edit(~/.claude/git-hooks/**)", "Edit(~/.claude-config/git-hooks/**)",
-    "Edit(~/.claude/agent-isolation/**)"
+    "Edit(~/.config/apache-magpie/**)"
   ]
 }
 ```
 
-`~/.claude/agent-isolation/` holds the global copy of the clean-env
+`~/.config/apache-magpie/` holds the global copy of the clean-env
 wrapper, which your shell rc file sources outside the sandbox.
 
 Name both the `~/.claude/` path and the sync-repo path it links to.
@@ -3954,7 +3984,7 @@ sub-section that follows.
 
 3. Make `claude-iso` available on your shell — either per-repo
    (sourcing the script from the framework snapshot) or globally
-   (copying the script to `~/.claude/agent-isolation/` and
+   (copying the script to `~/.config/apache-magpie/` and
    sourcing from there). Both options are documented in
    [The clean-env wrapper](#the-clean-env-wrapper). When the
    framework is consumed via the standard snapshot path, the
@@ -4521,7 +4551,7 @@ the wrapper / hook / status-line scripts under
 pinned sandbox primitives (`bubblewrap`, `socat`) plus the unpinned
 agent harness (`claude-code`, tracked at `@latest`), and
 any user-scope copies of helper scripts you installed under
-`~/.claude/scripts/` or `~/.claude/agent-isolation/`. Keeping them
+`~/.claude/scripts/` or `~/.config/apache-magpie/`. Keeping them
 synchronised is a periodic operation, not a one-time install.
 
 ### Automatic reminders from the pre-flight
@@ -4602,7 +4632,7 @@ The prompt after each plugin update tells you to run `/magpie-setup:upgrade`, wh
        /path/to/magpie/tools/agent-isolation/sandbox-bypass-warn.sh
    diff ~/.claude/scripts/sandbox-status-line.sh \
        /path/to/magpie/tools/agent-isolation/sandbox-status-line.sh
-   diff ~/.claude/agent-isolation/agent-iso.sh \
+   diff ~/.config/apache-magpie/agent-iso.sh \
        /path/to/magpie/tools/agent-isolation/agent-iso.sh
    ```
 
@@ -4650,7 +4680,7 @@ anything — I will decide what to apply:
    newer runtime exists (claude-code is unpinned, so the check
    script does not report it).
 3. Diff every user-scope copy under `~/.claude/scripts/` and (if
-   present) `~/.claude/agent-isolation/` against the framework
+   present) `~/.config/apache-magpie/` against the framework
    checkout. Report any drift, file by file.
 4. For any `ponymail` / `apache-projects` MCP server registered in
    my settings, resolve its `apache/comdev` checkout from the

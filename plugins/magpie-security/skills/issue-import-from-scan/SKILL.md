@@ -19,7 +19,6 @@ argument-hint: "[scan-source ...]  (one or more GitHub issues and/or report fold
 capability: capability:intake
 surface_hash: sha256:3996296e476c9519
 license: Apache-2.0
-measured_tokens: 6331
 ---
 
 <!-- Placeholder convention (see AGENTS.md#placeholder-convention-used-in-skill-files):
@@ -339,8 +338,8 @@ write `{"reply", "findings": [{"n", "bucket"}]}` to a file and run `<sm> parse-d
      Step 7 (one `Needs triage` tracker each) — the only tracker-creating path.
      Set *Security mailing list thread* to `N/A — imported from scan <scan-source>; no <security-list> thread.`:
      there is no reporter thread, and the sentinel makes `generate-cve-json` record the finding as `INTERNAL`.
-     For an email scan, every new tracker also gets one evidence comment, part of the same confirmed apply:
-     [`email-scan.md` → The evidence comment](email-scan.md#the-evidence-comment).
+     Each new tracker also gets its evidence comment in the same confirmed apply:
+     [email scans](email-scan.md#the-evidence-comment), [other sources](../issue-import/attachments.md#reporter-material-comments).
      When the approved vetted-ops policy sets `[approval] private_tracker_writes` to `batch` or `none`,
      batch the imports and evidence comments as [`batched-apply.md`](batched-apply.md) describes.
      Anything bound for the report store or a public surface (a gist, a scan-repository comment, the report-back PR) never goes in a batch;

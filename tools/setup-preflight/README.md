@@ -9,6 +9,7 @@
   - [Prerequisites](#prerequisites)
   - [Why it is installed into the project](#why-it-is-installed-into-the-project)
   - [Invocation](#invocation)
+  - [Derived wiring merge](#derived-wiring-merge)
   - [Output](#output)
     - [The scopes](#the-scopes)
   - [Two rules that are the reason this is code](#two-rules-that-are-the-reason-this-is-code)
@@ -144,6 +145,50 @@ In the framework checkout, the same thing through the workspace:
 ```bash
 uv run --directory tools/setup-preflight --project . setup-preflight --skill … --hash …
 ```
+
+## Derived wiring merge
+
+`setup adopt` Step 3 derives the marketplace entry, the `enabledPlugins`
+entries and the MCP allows from `.apache-magpie.lock`, and merges them into
+`.claude/settings.json` without touching anything else.
+That merge runs here too, so the step is a named operation instead of code
+the agent composes:
+
+```bash
+uv run --project tools/setup-preflight setup-settings-merge            # report only
+uv run --project tools/setup-preflight setup-settings-merge --write    # apply
+```
+
+The copied checker runs the same command as a module:
+
+```bash
+PYTHONPATH="<checker-dir>" magpie-python -P -m setup_preflight.settings_merge
+PYTHONPATH="<checker-dir>" magpie-python -P -m setup_preflight.settings_merge --write
+```
+
+`--settings`, `--lock` and `--registry` default to `.claude/settings.json`,
+`.apache-magpie.lock` and the `family-mcp-allows.json` shipped inside this
+package, so the default still resolves after `config` or `update` copies
+`setup_preflight/` to the per-user checker directory.
+The command adds the missing marketplace definition, the floor's missing
+plugin entries (plus `magpie-vetted-ops@apache-magpie` when an older lock
+omits it) and the derived `mcp__…` allows, in that order.
+It never removes an entry and never rewrites an existing `apache-magpie`
+marketplace definition, so a pinned one stays pinned.
+The report lists both `plugins_added` and `allows_added`; when no MCP allows
+are derived, it leaves an absent `permissions` block absent.
+A write preserves an existing file's mode and non-ASCII values, and a merge
+that adds nothing leaves the file byte for byte.
+The report also names the marketplace the lock's `url` derives as
+`marketplace_repo`. `url` is a security boundary, so any value other than
+`apache/magpie` is refused until `--accept-marketplace` confirms it.
+A file that does not parse, or a block of the wrong JSON type, is refused:
+the command prints the `refuse` report, exits non-zero and leaves the file
+alone.
+A `plugins:` entry the `apache/magpie` marketplace does not ship is refused
+too: the lock is a committed file anyone can edit, so the set of plugins the
+merge may enable is closed.
+Without `--write` nothing is written.
 
 ## Output
 
@@ -291,9 +336,13 @@ when the fingerprint of the secure-setup files differs from the one the
 last `setup-isolated-setup-update` run recorded, and
 `isolated-setup-update-due` when that run or its last reminder is older
 than `isolated_setup_update_interval_days` (default 7). The fingerprint
-is computed from the framework source when the checkout has it, and
-otherwise read from the generated `isolated_fingerprint.py`, which the
-`isolated-setup-fingerprint` prek hook keeps current.
+is computed on demand from the framework source, never committed:
+from the checkout when it has it, else from a full framework copy a harness
+keeps under the home directory (Claude Code's marketplace clone, Goose's
+plugin clone, `~/.cache/apache-magpie/framework`, then the harness plugin
+locations, newest first). Nothing in the environment steers it, so the
+pre-flight and the `record-*` commands agree on the tree. With none, there
+is no change report and only the timer applies.
 `magpie-python -m setup_preflight.isolated record-update | record-reminder`
 writes the stamp.
 

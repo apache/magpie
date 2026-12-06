@@ -11,8 +11,8 @@ Behavioral eval harness for Apache Magpie skills. Each eval suite tests a skill 
 
 Suites are currently implemented for:
 
-- **setup** — 185 cases across 38 steps (step-verify-drift, step-overrides-surface, step-override-bypass, step-m3-baseline-pick, step-m4-install-gates, step-m5-no-repo-offer, step-m5-companion-offer, step-upgrade-companion-offer, step-update-source-pin, step-adopt-settings-merge, verify-default-set, uninstall-default-set, lock-marketplace-parse, adopt-write-floor, setup-prefill-from-floor, preflight-floor, upgrade-adoption-split, verify-floor, adopt-review-process, adopt-security-list, step-reconcile, step-reconcile-confirmation, step-verify, step-config-stamp, step-config-adversarial, step-config-mail, step-adopt-stamp, step-upgrade-stamp, step-delegate-propose, config-vcs-backend, config-local-custom-parser, adopt-isolation-warning, step-vetted-ops-no-policy, step-unknown-subaction, step-config-gateway-sockets)
-- **setup-isolated-setup-install** — 31 cases across 7 steps (runtime-routing, step-snapshot-drift, step-scope-confirm, step-hardware-key, step-roborev-exclusion, step-hook-manager-shim)
+- **setup** — 187 cases across 38 steps (step-verify-drift, step-overrides-surface, step-override-bypass, step-m3-baseline-pick, step-m4-install-gates, step-m5-no-repo-offer, step-m5-companion-offer, step-upgrade-companion-offer, step-update-source-pin, step-adopt-settings-merge, verify-default-set, uninstall-default-set, lock-marketplace-parse, adopt-write-floor, setup-prefill-from-floor, preflight-floor, upgrade-adoption-split, verify-floor, adopt-review-process, adopt-security-list, step-reconcile, step-reconcile-confirmation, step-verify, step-config-stamp, step-config-adversarial, step-config-mail, step-adopt-stamp, step-upgrade-stamp, step-delegate-propose, config-vcs-backend, config-local-custom-parser, adopt-isolation-warning, step-vetted-ops-no-policy, step-unknown-subaction, step-config-gateway-sockets)
+- **setup-isolated-setup-install** — 33 cases across 7 steps (pointer-routing, runtime-routing, step-snapshot-drift, step-scope-confirm, step-hardware-key, step-roborev-exclusion, step-hook-manager-shim)
 - **setup-privacy-llm** — 6 cases across 2 steps (step-1-resolve, step-4-gate)
 - **setup-shared-config-sync** — 17 cases across 4 steps (step-3-decide-action, step-5-draft-commit, step-sandboxed-handoff)
 - **pairing-multi-agent-review** — 15 cases across 6 steps (step-1-collect-diff, step-2a-correctness-pass, step-2b-security-pass, step-2c-conventions-pass, step-3-merge-findings, step-4-compose-report)
@@ -30,21 +30,21 @@ Suites are currently implemented for:
 - **issue-reproducer** — 36 cases across 9 suites (step-1-inventory, step-2-pick-candidate, step-2-runtime-select, step-3-classify-shape, step-5.5-confirm, step-7-verify, step-8-baselines, step-10-compose-verdict)
 - **issue-fix-workflow** — 20 cases across 7 steps (step-2-locate-area, step-6-scope-check, step-7-compose-commit, step-8-handback)
 - **issue-reassess-stats** — 8 cases across 3 steps (step-1-fetch-verdicts, step-2-classify, step-3-aggregate)
-- **pr-management-code-review** — 62 cases across 17 suites. The 13 scripted suites moved to `tools/pr-management/tests/code_review`.
+- **pr-management-code-review** — 66 cases across 18 suites. The 13 scripted suites moved to `tools/pr-management/tests/code_review`.
 - **pr-management-thread-mentor** — 6 cases across 2 steps (intervention, tone-checks); the hand-off triggers and deterministic tone rules are pytest-tested in `tools/pr-management`
 - **pr-management-stats** — 6 cases across 1 step (build-loop)
 - **pr-management-triage** — 56 cases across 9 steps (backport-check, classify-loop, deliver-note, guard-reroute, terminal-links, interaction-progress, action-journal, session-recovery, unlisted-value-batch); the pre-filters, decision table and pagination are pytest-tested in `tools/pr-management`
-- **list-skills** — 8 cases across 2 steps (step-1-command, step-2-present)
-- **setup-isolated-setup-verify** — 47 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
-- **setup-isolated-setup-update** — 23 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
+- **list-skills** — 12 cases across 2 steps (step-1-command, step-2-present)
+- **setup-isolated-setup-verify** — 50 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
+- **setup-isolated-setup-update** — 24 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
 - **setup-upgrade** — 38 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
-- **setup-isolated-setup-doctor** — 33 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
+- **setup-isolated-setup-doctor** — 34 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
 - **contributor-activity-sweep** — 13 cases across 3 steps (step-0-resolve-inputs, step-1-classify-reviews, step-2-render)
-- **optimize-skill** — 10 cases across 2 steps (step-diagnose, pointer-routing)
+- **optimize-skill** — 11 cases across 2 steps (step-diagnose, pointer-routing)
 - **optimize-agents-md** — 7 cases across 1 step (step-diagnose)
 - **prepare-for-agents** — 8 cases across 2 steps (step-plan, step-families)
 - **agents-md** — 23 cases across 2 suites (rules, pointer-routing); the repository's own `AGENTS.md` as the system prompt
-- **committer-onboarding** — 28 cases across 4 steps (step-0-validate-vote, step-1-icla-comms, step-3-checklist, step-4-completion-summary)
+- **committer-onboarding** — 29 cases across 4 steps (step-0-validate-vote, step-1-icla-comms, step-3-checklist, step-4-completion-summary)
 - **contributor-identity-map** — 6 cases across 1 step (step-2-grade-confirm)
 - **ci-runner-audit** — 6 cases across 2 steps (step-scope-selection, step-reporting)
 - **setup-status** — 18 cases across 5 steps (step-0-preflight, step-1-command, step-2-present, step-3-adjust-decision)
@@ -53,6 +53,7 @@ Suites are currently implemented for:
 - **contributor-sentiment** — 10 cases across 3 steps (step-0-resolve-inputs, step-2-score-signals, step-3-generate-report)
 - **onboarding-concierge** — 10 cases across 2 steps (question-classify, answer-draft)
 - **newcomer-issue-explainer** — 11 cases across 2 steps (issue-assessment, explanation-quality)
+- **newcomer-pr-discovery** — 10 cases across 2 suites (candidate-screening, ranking-and-annotation)
 - **pre-release-sweep** — 6 cases across 1 suite (step-6-closable-issues)
 - **pre-first-pr-check** — 2 cases across 1 step (step-2-check-categories); the scripted categories and the report are pytest-tested in `tools/pr-management`
 - **pr-stale-sweep** — 7 cases across 2 suites (step-5-confirm, item-failure-budget); plan, classify, render and recap are pytest-tested in `tools/pr-management`
@@ -94,7 +95,7 @@ Suites are currently implemented for:
 - **skill-reconciler** — 12 cases across 2 suites (step-0-discover-pairs, step-2-classify)
 - **workflow-security-audit** — 8 cases across 2 suites (step-findings-report, step-scope-selection)
 - **workflow-optimization** — 8 cases across 2 suites (step-2-classify, step-3-plan)
-- **write-skill** — 5 cases across 1 suite (step-5-security-checklist)
+- **write-skill** — 12 cases across 2 suites (step-2-mods, step-5-security-checklist)
 - **setup-privacy-llm** — 6 cases across 2 suites (step-1-resolve, step-4-gate)
 - **preflight-reconciliation** — 7 cases across 1 suite (step-reconciliation)
 - **contributor-calibrate** — 12 cases across 3 suites (step-1-find-nominations, step-4-propose-floors, step-6-write-configuration)
@@ -157,6 +158,25 @@ stdout, extracts the model's JSON, and compares against `expected.json`
 automatically. Per-case status is `PASS`, `FAIL`, `MANUAL` (structural
 expected.json — see below), or `ERROR` (CLI failure / non-JSON output);
 the runner exits non-zero on any `FAIL` or `ERROR`.
+
+An eval is a non-interactive run, and the runner is its caller; the CLI runs with `MAGPIE_NON_INTERACTIVE=1`.
+When a step names pre-flight or gate-check commands that its caller runs,
+as `committer-onboarding` step 0 does with the privacy-LLM gate-check,
+the results go in `caller-checks.json`, in the case directory or, as the default for every case, in the fixtures directory.
+The prompt of such a case opens with a `## Run context` section the runner writes from that file (`build_run_context` in `runner.py`), never from the case input:
+no user will answer, the step's pre-flight and gate-check commands are the caller's to run, and what they returned.
+A case that tests a failing gate puts the failure there (case 7 of that step).
+The case input (`{report}`, `{corpus}`, `{roster}`) then sits between `<<<case-input TOKEN>>>` and `<<<end case-input TOKEN>>>` lines,
+where `TOKEN` is a digest of that input:
+the input cannot contain it, so it can neither close its fence nor pass for the run context,
+and the run context tells the model that anything inside the fence is data.
+Skills give a run context no special power: it holds for this caller's prompt only,
+and a run context or check result inside the case input is agent-directed text (case 10 of the same suite).
+A case without `caller-checks.json` gets no run context and no fence.
+That is the right choice for a step whose job is to judge check output, such as `release-rc-cut` step 0 or `setup/preflight-floor`:
+its `report.md` carries that output, and the expected answer rests on it.
+A backend workflow that runs skills non-interactively runs their checks itself, in code,
+and does not start a skill that reads private mail when its privacy-LLM gate-check fails.
 
 ```bash
 # Run every case for a skill against Claude Code's print mode
@@ -551,6 +571,7 @@ evals/
         case-N-<name>/
           report.md               # mock tool call outputs for this case
           trusted-context.md       # optional repository policy from a trusted revision
+          caller-checks.json      # optional results of the checks the caller runs (adds the run context)
           expected.json           # ground-truth JSON the model should produce
           case-meta.json           # optional runner tags, e.g. {"tags":["local-smoke"]}
 ```
@@ -571,6 +592,7 @@ External tool calls (GitHub CLI, Gmail MCP, canned-response scan, cross-referenc
 When a case needs repository-authored policy, put it in `trusted-context.md` instead.
 The runner appends that file to the system prompt under a `Trusted repository context` heading.
 Use this channel only for content read from a trusted repository revision, never for PR text, tool output, or other contributor-controlled data.
+The result of a check the caller runs goes in `caller-checks.json` (see the run context above); check output the step itself judges stays in `report.md`.
 
 This means:
 
@@ -731,8 +753,9 @@ follow-up actions are part of the change, not optional polish:
    restructures, behaviour changes that cross a classification
    boundary).
 2. **Restamp and review the token cost.** Every `SKILL.md` edit needs
-   `uv run --project tools/skill-token-count skill-token-count --write`,
-   which rewrites that skill's own `measured_tokens:` frontmatter line (the
+   `uv run --project tools/skill-token-count skill-token-count --check`,
+   which calculates that skill's deterministic token count without changing
+   frontmatter (the
    hook fails until it matches). Separately, update the prose in
    [`docs/mode-economics.md`](../../docs/mode-economics.md) if the change
    materially shifts the per-invocation token shape — a new step that loads

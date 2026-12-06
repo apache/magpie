@@ -785,8 +785,10 @@ The gateway logs every refusal as a `deny <method> <path>: <reason>` line in `<r
 
 Some workflows cannot pass the gateway, however the request is adjusted:
 
-- **BuildKit.** `docker buildx build`, and `docker build` wherever buildx is its default, talk to the builder over `POST /grpc` and `/session`, a gRPC stream the gateway cannot inspect, so it refuses both (`deny POST /grpc: unknown-endpoint`).
-  A buildx `docker-container` builder container is label-checked like any other resource and is refused when it does not carry the project label (`label-check on buildx_buildkit_default`).
+- **BuildKit, unless the gateway runs the builder.** `docker buildx build`, and `docker build` wherever buildx is its default, talk to the builder over `POST /grpc` and `/session`, a gRPC stream the gateway cannot inspect, so it refuses both (`deny POST /grpc: unknown-endpoint`).
+  A buildx `docker-container` builder the client starts itself is refused as well, whether its container exists without the project label (`label-check on buildx_buildkit_default`) or buildx asks to create it `--privileged`.
+  A gateway started with `--buildkit` runs a builder of its own that buildx's `docker-container` driver can use; [`tools/container-gateway/README.md` → BuildKit builder](../../tools/container-gateway/README.md#buildkit-builder) shows how to point buildx at it.
+  Without it, `DOCKER_BUILDKIT=0` selects the classic builder, which the gateway does serve, for Dockerfiles that need no BuildKit feature.
 - **The daemon socket inside a container.** A tool that bind-mounts `DOCKER_HOST`'s socket into its own container is refused, since the run directory is never a bind source.
 
 Apache Airflow's `breeze`, for example, runs into both.
@@ -1555,9 +1557,10 @@ dispatcher, and run CaptainHook's install through the shim once:
 ```bash
 # restore the dispatcher symlinks, then install into the repo's own hooks
 cd ~/.claude/git-hooks
-for h in post-checkout pre-commit prepare-commit-msg commit-msg \
-         post-commit pre-push post-merge post-rewrite \
-         pre-rebase pre-merge-commit; do
+for h in applypatch-msg pre-applypatch post-applypatch pre-commit \
+         pre-merge-commit prepare-commit-msg commit-msg post-commit \
+         pre-rebase post-checkout post-merge pre-push pre-auto-gc \
+         post-rewrite; do
   ln -sf git-hook-dispatcher.sh "$h"
 done
 ~/.claude/bin/captainhook install

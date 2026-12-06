@@ -33,13 +33,12 @@
 // {"decision": "block", "reason": ...} on stdout; an empty stdout allows.
 // hooks.json sets on_failure: block, so a crash here refuses the tool call.
 
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { runGuard } from "../pi/guard.ts";
 import { type Baseline, Policy } from "../pi/policy.ts";
 import { GOOSE_CONFIG_PATHS, GOOSE_SECRETS } from "./settings.ts";
 
-const ENGINE = fileURLToPath(new URL("../../agent-guard/src/agent_guard/__init__.py", import.meta.url));
 const BASELINE = fileURLToPath(new URL("../../sandbox-lint/expected.json", import.meta.url));
 
 // Goose's developer tools and the argument that names a path.
@@ -126,8 +125,7 @@ export function decide(event: GooseEvent, policy: Policy, approving: boolean, gu
 }
 
 function guard(command: string, cwd: string): string | null {
-	const result = spawnSync("python3", [ENGINE, "--goose"], { input: JSON.stringify({ command, cwd }), encoding: "utf8" });
-	return result.status === 2 ? result.stdout.trim() || "agent-guard denied this command" : null;
+	return runGuard("goose", command, cwd);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
