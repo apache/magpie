@@ -292,6 +292,7 @@ cost depends on contributor volume.
 | `pr-management-thread-mentor` | Single threaded reply | 6K–20K | Estimated; skill experimental | 28,907 |
 | `good-first-issue-author` | One candidate → one issue draft | 6K–18K | Estimated; reads one candidate + named source files, no full-thread history; skill experimental | 26,567 |
 | `newcomer-issue-explainer` | One issue → one beginner explanation draft | 4K–12K | Estimated; reads one issue body + a small set of named source files; read-only; skill experimental | Not measured |
+| `newcomer-pr-discovery` | One area/level query → one ranked PR reading list | 6K–18K | Estimated; bounded `gh pr list` / `gh pr view` reads; read-only; skill experimental | Not measured |
 | `mentoring-welcome` | One first-time contributor → one welcome draft | 4K–12K | Estimated; reads the triggering thread + contributing-guide pointers, no full-thread history; skill experimental | Not measured |
 | `onboarding-concierge` | One newcomer question → one grounded answer draft | 4K–12K | Estimated; reads `CONTRIBUTING.md` + the relevant doc excerpt; read-only; skill experimental | Not measured |
 | `contributor-to-committer` | Single contributor activity brief | 20K–70K | Estimated; reads the contributor's activity history against the adopter's thresholds, plus the conversations on up to 50 authored items, 50 comment threads and 20 reviews for the automated-contribution discount, and any project expectation documents; read-only; skill experimental | Not measured |

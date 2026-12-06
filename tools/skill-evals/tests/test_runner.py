@@ -517,6 +517,46 @@ def test_load_step_config_refuses_a_skill_md_path_escaping_the_repo(tmp_path: Pa
     assert "secret content" not in str(excinfo.value)
 
 
+@pytest.mark.parametrize(
+    ("name", "loader"),
+    [("grading-schema.json", load_grading_schema), ("assertions.json", load_assertions)],
+)
+def test_grading_files_symlinked_outside_the_eval_tree_are_refused(tmp_path: Path, name, loader):
+    """`grading-schema.json` and `assertions.json` follow the same containment rule as the other fixtures."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = outside / name
+    target.write_text(json.dumps({"prose_fields": ["outside_field"]}))
+
+    fixtures_dir = _make_fixtures_dir(tmp_path / "step")
+    (fixtures_dir / name).symlink_to(target)
+
+    with pytest.raises(ValueError, match="resolves outside"):
+        loader(fixtures_dir)
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "loader"),
+    [
+        ("grading-schema.json", {"prose_fields": ["why"]}, load_grading_schema),
+        (
+            "assertions.json",
+            {"has_x": {"field": "body", "type": "contains", "substring": "x"}},
+            load_assertions,
+        ),
+    ],
+)
+def test_grading_files_symlinked_inside_the_eval_tree_are_read(tmp_path: Path, name, content, loader):
+    """A grading file shared from elsewhere in the same fixtures dir still loads."""
+    fixtures_dir = _make_fixtures_dir(tmp_path / "step")
+    shared = fixtures_dir / "shared"
+    shared.mkdir()
+    (shared / name).write_text(json.dumps(content))
+    (fixtures_dir / name).symlink_to(shared / name)
+
+    assert loader(fixtures_dir)
+
+
 def test_load_step_config_follows_a_git_symlink_stub(tmp_path: Path):
     """A Windows clone without `core.symlinks` checks `skills/<name>` out as a
     text file holding the link target, so `skills/<name>/SKILL.md` is missing."""

@@ -195,8 +195,10 @@ Present all candidates as a single numbered proposal grouped by class:
 
 - **Reports defaulting to import** (class `Report`, or a forwarder-relayed candidate classified by the optional [`security-issue-import-via-forwarder`](../issue-import-via-forwarder/SKILL.md) sub-skill):
   for each, show the proposed title, the extracted body (with `_No response_` placeholders visible),
-  the receipt-of-confirmation reply preview, and a one-line
-  *"unless you say otherwise, this lands as a new tracker in `Needs triage` with the receipt-of-confirmation reply drafted to the reporter"*.
+  the receipt-of-confirmation reply preview,
+  the [reporter-material comments](attachments.md#reporter-material-comments) the tracker gets (the full report text, each attachment quoted or named, how many comments, what was redacted),
+  and a one-line
+  *"unless you say otherwise, this lands as a new tracker in `Needs triage` with the reporter's material posted on it and the receipt-of-confirmation reply drafted to the reporter"*.
   Surface inline any Step 2a fuzzy-duplicate matches (`STRONG`/`MEDIUM`/`WEAK`),
   the [Step 4a](#step-4a--preliminary-reject-class-triage) reject-class verdict
   (`reject-with-canned <pattern>` / `hold-for-human-review` / explicit no-match),

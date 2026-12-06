@@ -227,6 +227,10 @@ three tools:
 - `setup_credentials` — runs the one-time OAuth consent flow (the same flow
   as `oauth-draft-setup`) and writes the credentials file, so an agent can
   **authenticate through the MCP itself**, no separate shell step.
+  Its `client_secrets_path`, like every tool's `credentials_path`, is accepted
+  only as a `.json` file directly in `~/.config/apache-magpie/` (or in the directory of `$GMAIL_OAUTH_CREDENTIALS`), never through a symlink:
+  put the downloaded `client_secrets.json` there first.
+  The file must name Google's OAuth endpoints, `https://accounts.google.com/o/oauth2/auth` and `https://oauth2.googleapis.com/token`, as the files the Google Cloud Console issues do.
 - `check_auth` — exchanges the stored refresh token for an access token to
   confirm auth works before drafting.
 

@@ -27,7 +27,7 @@
 
 ## Status
 
-Experimental. Six skills shipped — five native to the family plus one
+Experimental. Seven skills shipped — five native to the family plus two
 cross-listed:
 
 | Skill | Purpose |
@@ -38,6 +38,7 @@ cross-listed:
 | [`contributor-to-committer`](../../plugins/magpie-contributor-growth/skills/contributor-to-committer/SKILL.md) | Read-only activity brief showing a contributor's GitHub activity next to the adopter's committer/PMC reference levels; no ranking or readiness verdict. (`family: contributor-growth` — cross-listed here for the mentoring path continuity.) |
 | [`good-first-issue-sweep`](../../plugins/magpie-mentoring/skills/good-first-issue-sweep/SKILL.md) | Sweep the open issue backlog for issues that could be labelled as good first issues, scoring each against the G1–G7 suitability rubric. |
 | [`newcomer-issue-explainer`](../../plugins/magpie-mentoring/skills/newcomer-issue-explainer/SKILL.md) | Explain an open good-first-issue in beginner terms and sketch a concrete approach (file pointers, done-definition, where to ask); an assessment gate declines closed, security-sensitive, or scope-unclear issues; nothing is posted without maintainer confirmation. |
+| [`newcomer-pr-discovery`](../../plugins/magpie-mentoring/skills/newcomer-pr-discovery/SKILL.md) | Discover merged or open pull requests worth studying for new contributors; returns a ranked, annotated list with learning value, code areas, links, and limited-evidence notes; read-only, never reviews or modifies PRs, and keeps open PRs study-only. |
 
 This document is the normative Agentic Mentoring spec: tone guide, hand-off
 protocol, and adopter contract. The skills implement these conventions;
@@ -218,7 +219,7 @@ fixed in the shipped implementations.
 - [`MISSION.md` § Agentic Mentoring](../../MISSION.md#technical-scope) —
   the mode definition + responsible-AI framing.
 - [`docs/modes.md` § Mentoring](../modes.md#mentoring) —
-  current implementation status (experimental, 7 skills shipped).
+  current implementation status (experimental, 8 skills shipped).
 - [`.claude/skills/pr-management triage render`](../../tools/pr-management/README.md#triage-render--the-contributor-facing-bodies) —
   tone-footer convention; `pr-management-thread-mentor` mirrors its
   format with a `mentoring` step token.

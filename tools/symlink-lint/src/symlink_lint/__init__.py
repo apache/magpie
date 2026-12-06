@@ -51,6 +51,7 @@ Exit 0 if clean, 1 otherwise (offenders on stderr).
 """
 
 import os
+import posixpath
 import subprocess
 import sys
 import tarfile
@@ -112,6 +113,19 @@ def repo_root() -> Path:
     return Path.cwd()
 
 
+def _resolve_symlink(link: Path) -> Path:
+    """Resolve ``link`` strictly, stepping hop-by-hop if Windows rejects ``/`` targets."""
+    try:
+        return link.resolve(strict=True)
+    except OSError:
+        current = link
+        for _ in range(40):
+            if not current.is_symlink():
+                return current.resolve(strict=True)
+            current = Path(os.path.normpath(os.path.join(current.parent, os.readlink(current))))
+        raise RuntimeError(f"Symlink loop: {link}") from None
+
+
 def find_cyclic_symlinks(root: Path, prune: frozenset[str] = PRUNE_DIR_NAMES) -> list[tuple[Path, Path]]:
     """Return `(link, resolved_target)` for every symlink under `root` that
     resolves to its own directory or an ancestor. Dangling / unresolvable
@@ -126,7 +140,7 @@ def find_cyclic_symlinks(root: Path, prune: frozenset[str] = PRUNE_DIR_NAMES) ->
             if not link.is_symlink():
                 continue
             try:
-                target = link.resolve(strict=True)
+                target = _resolve_symlink(link)
             except OSError, RuntimeError:
                 continue  # dangling / unresolvable -> out of scope
             link_dir = link.parent.resolve()
@@ -181,7 +195,7 @@ def canonical_target(root: Path, skill: str) -> str:
     """
     mirror = root / "skills" / skill
     if mirror.is_symlink():
-        return "../../" + os.path.normpath(os.path.join("skills", os.readlink(mirror)))
+        return "../../" + posixpath.normpath(posixpath.join("skills", os.readlink(mirror).replace("\\", "/")))
     return f"../../skills/{skill}"
 
 
@@ -296,8 +310,8 @@ def find_archive_symlink_problems(root: Path) -> list[tuple[str, str, str]]:
         for member in members:
             if not member.issym():
                 continue
-            link_dir = os.path.dirname(member.name)
-            target = os.path.normpath(os.path.join(link_dir, member.linkname))
+            link_dir = posixpath.dirname(member.name)
+            target = posixpath.normpath(posixpath.join(link_dir, member.linkname))
             resolved = by_path.get(target)
             if resolved is None:
                 problems.append((member.name, member.linkname, "dangling"))

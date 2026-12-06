@@ -78,7 +78,9 @@ reporter for that is a normal, courteous request.
 
 - **Reading** the attachment, quoting it into the tracker, or
   attaching it to the private tracker as evidence. The rule governs
-  execution, not analysis.
+  execution, not analysis. The security skills quote every text attachment
+  onto the private tracker by default, read in memory and never run
+  ([reporter-material comments](../../plugins/magpie-security/skills/issue-import/attachments.md#reporter-material-comments)).
 - The project's **own** reproducers — a test written by a maintainer
   against the project's own suite is not reporter-supplied code.
 - Fix verification in the normal development flow. Once a maintainer

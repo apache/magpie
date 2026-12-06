@@ -17,7 +17,9 @@
 
 """When the pre-flight proposes `setup-isolated-setup-update`, as tests."""
 
+import errno
 import json
+import os
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -756,12 +758,18 @@ def test_nothing_to_remove_keeps_the_plain_notice(tmp_path: Path, isolated_home:
 # --- the session start drops a repository-level core.hooksPath that hides the dispatcher ---
 
 
-def whole_user_dispatcher(home: Path) -> None:
+def whole_user_dispatcher(
+    home: Path, *, supports_husky: bool = False, hook_names: tuple[str, ...] = ()
+) -> None:
     """~/.claude/git-hooks with the dispatcher, wired as the global core.hooksPath."""
     hooks = home / ".claude" / "git-hooks"
     hooks.mkdir(parents=True)
-    (hooks / "git-hook-dispatcher.sh").write_text("#!/bin/sh\n")
+    marker = "# magpie.localHooksPath\n" if supports_husky else ""
+    (hooks / "git-hook-dispatcher.sh").write_text(f"#!/bin/sh\n{marker}")
+    (hooks / "git-hook-dispatcher.sh").chmod(0o755)
     (hooks / "post-checkout").symlink_to("git-hook-dispatcher.sh")
+    for name in hook_names:
+        (hooks / name).symlink_to("git-hook-dispatcher.sh")
     (home / ".gitconfig").write_text(f"[core]\n\thooksPath = {hooks}\n")
 
 
@@ -773,6 +781,25 @@ def local_hooks_path(repo: Path) -> str:
         check=False,
     )
     return done.stdout.strip()
+
+
+def husky_repo(repo: Path, *names: str) -> None:
+    wrappers = repo / ".husky" / "_"
+    wrappers.mkdir(parents=True)
+    for name in names:
+        (wrappers / name).write_text("#!/bin/sh\n")
+        (repo / ".husky" / name).write_text("echo hook\n")
+    subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", ".husky/_"], check=True)
+
+
+def config_values(repo: Path, key: str) -> list[str]:
+    done = subprocess.run(
+        ["git", "config", "--file", str(repo / ".git" / "config"), "--get-all", key],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.stdout.splitlines()
 
 
 def test_a_redundant_repository_hooks_path_is_removed(tmp_path: Path, isolated_home: Path) -> None:
@@ -794,6 +821,409 @@ def test_another_repository_hooks_path_is_only_reported(tmp_path: Path, isolated
     out = json.loads(isolated.session_start(repo, home=isolated_home))
     assert local_hooks_path(repo) == ".husky"
     assert "unset it unless you need it" in out["systemMessage"]
+
+
+def test_husky_hooks_path_is_relocated(tmp_path: Path, isolated_home: Path) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True, hook_names=("pre-commit",))
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo, "pre-commit")
+    out = json.loads(isolated.session_start(repo, home=isolated_home))
+    assert local_hooks_path(repo) == ""
+    assert config_values(repo, "magpie.localHooksPath") == [".husky/_"]
+    assert "dispatcher now runs .husky/_" in out["systemMessage"]
+
+
+def test_husky_relocation_ignores_non_hook_files(tmp_path: Path, isolated_home: Path) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True, hook_names=("pre-commit",))
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo, "pre-commit")
+    for name in (".gitignore", "h"):
+        (repo / ".husky" / name).write_text("ignored\n")
+        (repo / ".husky" / "_" / name).write_text("ignored\n")
+
+    isolated.session_start(repo, home=isolated_home)
+
+    assert local_hooks_path(repo) == ""
+    assert config_values(repo, "magpie.localHooksPath") == [".husky/_"]
+
+
+def test_husky_relocation_ignores_a_dotless_directory(tmp_path: Path, isolated_home: Path) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True, hook_names=("pre-commit",))
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo, "pre-commit")
+    (repo / ".husky" / "_" / "nested").mkdir()
+
+    isolated.session_start(repo, home=isolated_home)
+
+    assert local_hooks_path(repo) == ""
+    assert config_values(repo, "magpie.localHooksPath") == [".husky/_"]
+
+
+def test_husky_relocation_appends_after_an_existing_magpie_value(tmp_path: Path, isolated_home: Path) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True, hook_names=("pre-commit",))
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo, "pre-commit")
+    config = repo / ".git" / "config"
+    config.write_text(config.read_text() + "[magpie]\n\tlocalHooksPath = previous/hooks\n")
+
+    isolated.session_start(repo, home=isolated_home)
+
+    assert local_hooks_path(repo) == ""
+    assert config_values(repo, "magpie.localHooksPath") == ["previous/hooks", ".husky/_"]
+
+
+def test_husky_relocation_is_idempotent_after_another_install(tmp_path: Path, isolated_home: Path) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True, hook_names=("pre-commit",))
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo, "pre-commit")
+    isolated.session_start(repo, home=isolated_home)
+    subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", ".husky/_"], check=True)
+    isolated.session_start(repo, home=isolated_home)
+    assert local_hooks_path(repo) == ""
+    assert config_values(repo, "magpie.localHooksPath") == [".husky/_"]
+
+
+def test_husky_relocation_refuses_an_old_dispatcher(tmp_path: Path, isolated_home: Path) -> None:
+    whole_user_dispatcher(isolated_home, hook_names=("pre-commit",))
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo, "pre-commit")
+    before = (repo / ".git" / "config").read_text()
+    out = json.loads(isolated.session_start(repo, home=isolated_home))
+    assert (repo / ".git" / "config").read_text() == before
+    assert "dispatcher is too old" in out["systemMessage"]
+
+
+def test_husky_relocation_refuses_a_non_utf8_dispatcher(tmp_path: Path, isolated_home: Path) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True, hook_names=("pre-commit",))
+    dispatcher = isolated_home / ".claude" / "git-hooks" / "git-hook-dispatcher.sh"
+    dispatcher.write_bytes(b"\xff")
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo, "pre-commit")
+    config = repo / ".git" / "config"
+    before = config.read_text()
+
+    out = json.loads(isolated.session_start(repo, home=isolated_home))
+
+    assert config.read_text() == before
+    assert "dispatcher is too old" in out["systemMessage"]
+
+
+def test_husky_relocation_refuses_a_non_executable_dispatcher(tmp_path: Path, isolated_home: Path) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True, hook_names=("pre-commit",))
+    dispatcher = isolated_home / ".claude" / "git-hooks" / "git-hook-dispatcher.sh"
+    dispatcher.chmod(0o644)
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo, "pre-commit")
+    config = repo / ".git" / "config"
+    before = config.read_text()
+
+    out = json.loads(isolated.session_start(repo, home=isolated_home))
+
+    assert config.read_text() == before
+    assert "dispatcher is not executable" in out["systemMessage"]
+
+
+def test_husky_relocation_refuses_a_missing_husky_directory(tmp_path: Path, isolated_home: Path) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    repo = git_repo(tmp_path / "repo")
+    subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", ".husky/_"], check=True)
+    before = (repo / ".git" / "config").read_text()
+    out = json.loads(isolated.session_start(repo, home=isolated_home))
+    assert (repo / ".git" / "config").read_text() == before
+    assert "run the repository's husky install" in out["systemMessage"]
+
+
+def test_husky_relocation_refuses_a_missing_wrapper_directory(tmp_path: Path, isolated_home: Path) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    repo = git_repo(tmp_path / "repo")
+    (repo / ".husky").mkdir()
+    subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", ".husky/_"], check=True)
+    config = repo / ".git" / "config"
+    before = config.read_text()
+
+    out = json.loads(isolated.session_start(repo, home=isolated_home))
+
+    assert config.read_text() == before
+    assert "run the repository's husky install" in out["systemMessage"]
+
+
+def test_husky_relocation_refuses_a_symlinked_wrapper_directory_without_name_leaks(
+    tmp_path: Path, isolated_home: Path
+) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    repo = git_repo(tmp_path / "repo")
+    outside = tmp_path / "outside-wrappers"
+    outside.mkdir()
+    secret_name = "private-pre-push"
+    (outside / secret_name).write_text("#!/bin/sh\n")
+    (repo / ".husky").mkdir()
+    (repo / ".husky" / "_").symlink_to(outside, target_is_directory=True)
+    subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", ".husky/_"], check=True)
+
+    out = json.loads(isolated.session_start(repo, home=isolated_home))
+
+    assert local_hooks_path(repo) == ".husky/_"
+    assert "could not be safely inspected" in out["systemMessage"]
+    assert secret_name not in out["systemMessage"]
+
+
+def test_husky_relocation_refuses_a_symlinked_husky_directory_without_name_leaks(
+    tmp_path: Path, isolated_home: Path
+) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    repo = git_repo(tmp_path / "repo")
+    outside = tmp_path / "outside-husky"
+    wrappers = outside / "_"
+    wrappers.mkdir(parents=True)
+    secret_name = "private-commit-msg"
+    (wrappers / secret_name).write_text("#!/bin/sh\n")
+    (repo / ".husky").symlink_to(outside, target_is_directory=True)
+    subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", ".husky/_"], check=True)
+
+    out = json.loads(isolated.session_start(repo, home=isolated_home))
+
+    assert local_hooks_path(repo) == ".husky/_"
+    assert "could not be safely inspected" in out["systemMessage"]
+    assert secret_name not in out["systemMessage"]
+
+
+def test_husky_relocation_refuses_a_dotless_symlink_without_name_leaks(
+    tmp_path: Path, isolated_home: Path
+) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo)
+    outside = tmp_path / "outside-hook"
+    outside.write_text("#!/bin/sh\n")
+    secret_name = "private-pre-rebase"
+    (repo / ".husky" / "_" / secret_name).symlink_to(outside)
+
+    out = json.loads(isolated.session_start(repo, home=isolated_home))
+
+    assert local_hooks_path(repo) == ".husky/_"
+    assert "could not be safely inspected" in out["systemMessage"]
+    assert secret_name not in out["systemMessage"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a mode-000 directory")
+def test_husky_relocation_unreadable_wrapper_directory_preserves_session_notices(
+    tmp_path: Path, isolated_home: Path
+) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo)
+    wrappers = repo / ".husky" / "_"
+    original_mode = wrappers.stat().st_mode
+    wrappers.chmod(0)
+    try:
+        out = json.loads(isolated.session_start(repo, "plugin notice", home=isolated_home))
+    finally:
+        wrappers.chmod(original_mode)
+
+    assert local_hooks_path(repo) == ".husky/_"
+    assert "could not be safely inspected" in out["systemMessage"]
+    assert out["hookSpecificOutput"]["additionalContext"].startswith("plugin notice\n\n")
+
+
+def test_husky_relocation_scandir_failure_preserves_session_notices(
+    tmp_path: Path, isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo)
+    config = repo / ".git" / "config"
+    before = config.read_text()
+    real_scandir = isolated.os.scandir
+
+    def fail_wrapper_fd(path: int | str | bytes | os.PathLike[str] | os.PathLike[bytes]):
+        if isinstance(path, int):
+            raise OSError(errno.EIO, "wrapper directory scan failed")
+        return real_scandir(path)
+
+    monkeypatch.setattr(isolated.os, "scandir", fail_wrapper_fd)
+
+    out = json.loads(isolated.session_start(repo, "plugin notice", home=isolated_home))
+
+    assert config.read_text() == before
+    assert "could not be safely inspected" in out["systemMessage"]
+    assert "an unreadable entry" in out["systemMessage"]
+    assert out["hookSpecificOutput"]["additionalContext"].startswith("plugin notice\n\n")
+
+
+@pytest.mark.parametrize(
+    ("scan_outcome", "failed_role"),
+    [
+        ("success", "wfd"),
+        ("success", "hfd"),
+        ("success", "cfd"),
+        ("missing_husky", "cfd"),
+        ("missing_wrappers", "hfd"),
+        ("missing_wrappers", "cfd"),
+        ("symlink_entry", "wfd"),
+    ],
+)
+def test_husky_relocation_close_failure_refuses_and_preserves_session_notices(
+    tmp_path: Path,
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    scan_outcome: str,
+    failed_role: str,
+) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    repo = git_repo(tmp_path / "repo")
+    if scan_outcome == "missing_husky":
+        subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", ".husky/_"], check=True)
+    else:
+        (repo / ".husky").mkdir()
+        if scan_outcome != "missing_wrappers":
+            (repo / ".husky" / "_").mkdir()
+        if scan_outcome == "symlink_entry":
+            outside = tmp_path / "outside-hook"
+            outside.write_text("#!/bin/sh\n")
+            (repo / ".husky" / "_" / "private-pre-rebase").symlink_to(outside)
+        subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", ".husky/_"], check=True)
+    config = repo / ".git" / "config"
+    before = config.read_text()
+    real_open = isolated.os.open
+    real_close = isolated.os.close
+    scan_fds: dict[int, str] = {}
+    close_failure_injected = False
+
+    def track_scan_fds(
+        path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+        flags: int,
+        mode: int = 0o600,
+        *,
+        dir_fd: int | None = None,
+    ) -> int:
+        if path == ".husky":
+            assert dir_fd is not None
+            scan_fds[dir_fd] = "cfd"
+        fd = real_open(path, flags, mode, dir_fd=dir_fd)
+        if path == ".husky":
+            scan_fds[fd] = "hfd"
+        elif path == "_" and scan_fds:
+            scan_fds[fd] = "wfd"
+        return fd
+
+    def close_then_fail(fd: int) -> None:
+        nonlocal close_failure_injected
+        real_close(fd)
+        role = scan_fds.pop(fd, None)
+        if role == failed_role:
+            close_failure_injected = True
+            raise OSError(errno.EIO, "descriptor close failed")
+
+    monkeypatch.setattr(isolated.os, "open", track_scan_fds)
+    monkeypatch.setattr(isolated.os, "close", close_then_fail)
+
+    out = json.loads(isolated.session_start(repo, "plugin notice", home=isolated_home))
+
+    assert close_failure_injected
+    assert scan_fds == {}
+    assert config.read_text() == before
+    assert local_hooks_path(repo) == ".husky/_"
+    assert "could not be safely inspected" in out["systemMessage"]
+    assert out["hookSpecificOutput"]["additionalContext"].startswith("plugin notice\n\n")
+
+
+def test_husky_relocation_refuses_when_the_checkout_cannot_be_opened(
+    tmp_path: Path, isolated_home: Path
+) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    checkout = tmp_path / "missing-checkout"
+    config = checkout / ".git" / "config"
+
+    refusal = isolated._husky_relocation_refusal(checkout, isolated_home, config)
+
+    assert refusal is not None
+    assert "could not be safely inspected" in refusal
+    assert "run the repository's husky install" not in refusal
+
+
+def test_husky_relocation_refuses_a_hook_without_a_dispatcher_symlink(
+    tmp_path: Path, isolated_home: Path
+) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo, "pre-commit")
+    before = (repo / ".git" / "config").read_text()
+    out = json.loads(isolated.session_start(repo, home=isolated_home))
+    assert (repo / ".git" / "config").read_text() == before
+    assert "'pre-commit'" in out["systemMessage"]
+    assert "install those dispatcher symlinks" in out["systemMessage"]
+
+
+def test_husky_relocation_refuses_a_wrapper_without_a_hook_file_or_dispatcher_symlink(
+    tmp_path: Path, isolated_home: Path
+) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    repo = git_repo(tmp_path / "repo")
+    wrappers = repo / ".husky" / "_"
+    wrappers.mkdir(parents=True)
+    (wrappers / "pre-push").write_text("#!/bin/sh\n")
+    subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", ".husky/_"], check=True)
+    before = (repo / ".git" / "config").read_text()
+
+    out = json.loads(isolated.session_start(repo, home=isolated_home))
+
+    assert (repo / ".git" / "config").read_text() == before
+    assert "'pre-push'" in out["systemMessage"]
+    assert "every husky wrapper" in out["systemMessage"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write to a read-only directory")
+def test_husky_relocation_write_failure_keeps_the_config(tmp_path: Path, isolated_home: Path) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True, hook_names=("pre-commit",))
+    repo = git_repo(tmp_path / "repo")
+    husky_repo(repo, "pre-commit")
+    git_dir = repo / ".git"
+    config = git_dir / "config"
+    before = config.read_text()
+    original_mode = git_dir.stat().st_mode
+    git_dir.chmod(0o500)
+    try:
+        out = json.loads(isolated.session_start(repo, home=isolated_home))
+    finally:
+        git_dir.chmod(original_mode)
+
+    assert config.read_text() == before
+    assert "could not be rewritten" in out["systemMessage"]
+    assert "fix the cause and start a new session" in out["systemMessage"]
+    assert "unset it by hand" not in out["systemMessage"]
+
+
+def test_husky_relocation_handles_a_config_without_a_trailing_newline(
+    tmp_path: Path, isolated_home: Path
+) -> None:
+    whole_user_dispatcher(isolated_home, supports_husky=True)
+    repo = git_repo(tmp_path / "repo")
+    (repo / ".husky" / "_").mkdir(parents=True)
+    config = repo / ".git" / "config"
+    config.write_text(
+        config.read_text().rstrip("\n") + "\n[core]\n\thooksPath = .husky/_\n[user]\n\tname = t"
+    )
+    isolated.session_start(repo, home=isolated_home)
+    assert local_hooks_path(repo) == ""
+    assert (
+        subprocess.run(
+            ["git", "config", "--file", str(config), "--get", "user.name"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        == "t"
+    )
+    assert (
+        subprocess.run(
+            ["git", "config", "--file", str(config), "--get", "magpie.localHooksPath"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        == ".husky/_"
+    )
+    assert config.read_text().endswith("localHooksPath = .husky/_\n")
 
 
 def test_without_the_dispatcher_a_repository_hooks_path_is_left_alone(

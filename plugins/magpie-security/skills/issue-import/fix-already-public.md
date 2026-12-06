@@ -61,6 +61,18 @@ candidate as a potential `fix-already-public`):
    uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import repo-pr-search '<cleaned keywords>'
    ```
 
+   To place a code pointer the report names only by identifier, and to see whether that file changed recently,
+   the same caller has the upstream code search (paths only), the path's last 30 commits (author, date, SHA)
+   and the file itself at a ref, decoded (`repo-file` returns the same file base64-encoded):
+
+   ```bash
+   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import repo-code-search '<cleaned identifier>'
+   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import cr-path-commits <repo-path>
+   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import repo-file-text <repo-path> <ref>
+   ```
+
+   A commit on the path since the reported version is a lead for this signal, not a match: find its PR with `repo-pr-search '<sha>'` and grade that PR as above.
+
 3. **GHSA cross-reference.** If the body contains a `GHSA-…` ID
    that Step 2a did *not* match against an existing tracker,
    search `<upstream>` for a PR that references that GHSA — some

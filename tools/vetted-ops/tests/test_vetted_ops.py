@@ -127,6 +127,7 @@ def test_every_op_declares_validators_for_all_its_params() -> None:
         "cursor",
         "board_field",
         "name",
+        "ids",
     }
     for op in ops.OPS.values():
         for param in op.params:
@@ -156,6 +157,7 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
         "title": "A tracker title",
         "labels": '["needs triage"]',
         "query": "path traversal",
+        "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
         "attachment": "cve.json",
         "label": "needs triage",
         "milestone": "1.2.3",
@@ -873,6 +875,7 @@ def test_no_read_operation_sends_fields_without_an_explicit_get(policy: config.C
         "product": "Apache Foo",
         "board_field": "area",
         "query": "pr-liveness",
+        "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
         "body": "unused",
     }
     body = policy.workspace / "shape.md"
@@ -954,6 +957,76 @@ def test_board_item_reads_the_tracker_issue_on_the_configured_board(policy: conf
     assert 'select(.project.id == "PVT_proj")' in jq
 
 
+def _graphql_document(query: str) -> dict[str, str]:
+    """Check ``query`` is one complete GraphQL operation; return each field's (outermost) selection set by name.
+
+    A delimiter-level parse, enough for the documents the builders write: every
+    `(`/`{` closes in order outside string literals, no selection set is empty,
+    and the operation's closing brace is the last character. A document cut
+    short is what gh's parser reports as `Expected NAME, actual: (none)`: at the
+    end of the text it is still inside a selection set, waiting for a field name.
+    """
+    stack: list[tuple[str, int]] = []
+    sets: dict[str, str] = {}
+    in_string = False
+    pairs = {")": "(", "}": "{"}
+    for i, ch in enumerate(query):
+        if ch == '"':
+            in_string = not in_string
+        elif in_string:
+            continue
+        elif ch in "({":
+            stack.append((ch, i))
+        elif ch in ")}":
+            assert stack and stack[-1][0] == pairs[ch], f"unbalanced {ch!r} at {i}: {query[: i + 1]!r}"
+            _, start = stack.pop()
+            if ch == "}":
+                body = query[start + 1 : i].strip()
+                assert body, f"empty selection set at {start}"
+                head = query[:start].rstrip()
+                if head.endswith(")"):  # field(args){...}: name the field, not its arguments
+                    depth, j = 0, len(head) - 1
+                    while j >= 0:
+                        depth += {")": 1, "(": -1}.get(head[j], 0)
+                        if depth == 0:
+                            break
+                        j -= 1
+                    head = head[:j]
+                name = head.split()[-1].split("{")[-1] if head.split() else ""
+                sets[name] = body  # the outermost of a repeated name closes last
+            if not stack and ch == "}":
+                assert query[i + 1 :].strip() == "", f"text after the operation: {query[i + 1 :]!r}"
+    assert not in_string, "unterminated string"
+    assert not stack, (
+        f"{len(stack)} unclosed {[c for c, _ in stack]}: gh would fail with `Expected NAME, actual: (none)`"
+    )
+    return sets
+
+
+@pytest.mark.parametrize("lanes", [True, False], ids=["with-lane-fields", "status-only"])
+@pytest.mark.parametrize(("name", "args"), [("board-item", ["12"]), ("board-items", [])])
+def test_board_reads_send_a_complete_graphql_document(
+    policy: config.Config, name: str, args: list[str], lanes: bool
+) -> None:
+    """Regression: board-items' query lacked its final `}`, so gh refused it before sending."""
+    cfg = policy if lanes else _without_areas(policy)
+    op = ops.resolve(name)
+    argv = cli.build_argv(op, cli._validate_params(op, args, cfg)[0], cfg)
+    assert isinstance(argv, list)
+    query = next(a for a in argv if a.startswith("query=")).removeprefix("query=")
+    _graphql_document(query)
+    assert ("fieldValues(first:30)" in query) is lanes
+
+
+def test_the_graphql_check_catches_a_document_cut_short() -> None:
+    with pytest.raises(AssertionError, match="Expected NAME"):
+        _graphql_document("query($a:ID!){node(id:$a){id}")
+    with pytest.raises(AssertionError, match="empty selection set"):
+        _graphql_document("query{viewer{}}")
+    with pytest.raises(AssertionError, match="text after"):
+        _graphql_document("query{viewer{login}}}")
+
+
 def test_board_items_lists_the_configured_board_on_every_page(policy: config.Config) -> None:
     op = ops.resolve("board-items")
     assert not op.writes
@@ -962,9 +1035,28 @@ def test_board_items_lists_the_configured_board_on_every_page(policy: config.Con
     assert isinstance(argv, list)
     assert argv[:4] == ["gh", "api", "graphql", "--paginate"]
     assert "board=PVT_proj" in argv
-    query = next(a for a in argv if a.startswith("query="))
-    assert "$endCursor" in query and "pageInfo" in query and "mutation" not in query
+    query = next(a for a in argv if a.startswith("query=")).removeprefix("query=")
+    assert "mutation" not in query
     assert "select(.isArchived | not)" in argv[argv.index("--jq") + 1]
+    # gh --paginate fills `$endCursor` itself, from `pageInfo{hasNextPage endCursor}`
+    # of the connection it is passed to: the variable is declared nullable (the
+    # first page has none), handed to `after:`, and never set on the command line.
+    assert query.startswith("query($board:ID!,$endCursor:String)")
+    assert "items(first:100,after:$endCursor)" in query
+    assert not any(a.startswith(("endCursor=", "after=")) for a in argv)
+    sets = _graphql_document(query)
+    assert sets["pageInfo"] == "hasNextPage endCursor"
+    assert sets["items"].startswith("pageInfo{hasNextPage endCursor} nodes{")
+    assert "content{" in sets["nodes"] and 'fieldValueByName(name:"Status")' in sets["nodes"]
+
+
+def test_board_items_jq_reads_every_page_the_same_way(policy: config.Config) -> None:
+    """gh applies --jq to each page on its own, so the filter must stand on one page's response."""
+    argv = cli.build_argv(ops.resolve("board-items"), {}, policy)
+    assert isinstance(argv, list)
+    jq = argv[argv.index("--jq") + 1]
+    assert jq.startswith(".data.node.items.nodes[] | ")
+    assert "pageInfo" not in jq
 
 
 def test_board_item_refuses_a_non_number(policy: config.Config) -> None:
@@ -1384,6 +1476,7 @@ def test_tracker_and_upstream_operations_never_cross(policy: config.Config) -> N
         "title": "A tracker title",
         "labels": '["needs triage"]',
         "query": "path traversal",
+        "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
         "attachment": "cve.json",
         "label": "needs triage",
         "milestone": "1.2.3",
@@ -1489,6 +1582,7 @@ def test_no_operation_interpolates_a_traversing_ref(policy: config.Config) -> No
         "title": "A tracker title",
         "labels": '["needs triage"]',
         "query": "path traversal",
+        "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
         "attachment": "cve.json",
         "body": "unused",
         "board_field": "area",
@@ -1947,6 +2041,7 @@ def test_every_tracker_operation_refuses_rather_than_retargeting(
             "title": "A tracker title",
             "labels": '["needs triage"]',
             "query": "path traversal",
+            "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
             "attachment": "cve.json",
             "board_field": "area",
         }

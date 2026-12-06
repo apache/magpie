@@ -17,6 +17,7 @@
 import asyncio
 import email
 import email.policy
+import json
 import pathlib
 from email.message import EmailMessage
 from unittest.mock import patch
@@ -228,11 +229,33 @@ class _FakeOAuthCreds:
     scopes = ("https://mail.google.com/",)
 
 
-def test_setup_credentials_runs_flow_and_writes(tmp_path, monkeypatch):
-    monkeypatch.setenv("GMAIL_OAUTH_CREDENTIALS", str(tmp_path / "gmail-oauth.json"))
-    secrets = tmp_path / "client_secrets.json"
-    secrets.write_text("{}")
-    out = tmp_path / "gmail-oauth.json"
+GOOGLE_ENDPOINTS = {
+    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+    "token_uri": "https://oauth2.googleapis.com/token",
+}
+
+
+def _client_secrets(kind: str = "installed", **overrides: str) -> str:
+    return json.dumps({kind: {"client_id": "cid", "client_secret": "sec", **GOOGLE_ENDPOINTS, **overrides}})
+
+
+@pytest.fixture
+def conf_dir(tmp_path, monkeypatch) -> pathlib.Path:
+    """A temporary HOME whose ~/.config/apache-magpie/ is the default credential directory."""
+    home = tmp_path / "home"
+    conf = home / ".config" / "apache-magpie"
+    conf.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("GMAIL_OAUTH_CREDENTIALS", raising=False)
+    monkeypatch.setattr(mcp_server, "DEFAULT_CREDENTIALS_DIR", conf)
+    monkeypatch.setattr(mcp_server, "DEFAULT_CREDENTIALS_PATH", conf / "gmail-oauth.json")
+    return conf
+
+
+def test_setup_credentials_runs_flow_and_writes(conf_dir):
+    secrets = conf_dir / "client_secrets.json"
+    secrets.write_text(_client_secrets())
+    out = conf_dir / "gmail-oauth.json"
     written: dict[str, str] = {}
 
     def fake_write(**kwargs):
@@ -257,20 +280,105 @@ def test_setup_credentials_runs_flow_and_writes(tmp_path, monkeypatch):
     assert written["from_address"] == "me@example.com"
 
 
-def test_setup_credentials_errors_without_from_address(tmp_path):
-    secrets = tmp_path / "client_secrets.json"
-    secrets.write_text("{}")
+def test_setup_credentials_errors_without_from_address(conf_dir):
+    secrets = conf_dir / "client_secrets.json"
+    secrets.write_text(_client_secrets())
     with patch.object(mcp_server._setup, "detect_from_address", return_value=None):
         with pytest.raises(ValueError, match="from_address"):
             mcp_server.setup_credentials(client_secrets_path=str(secrets))
 
 
-def test_setup_credentials_errors_when_client_secrets_missing(tmp_path):
+def test_setup_credentials_errors_when_client_secrets_missing(conf_dir):
     with pytest.raises(ValueError, match="client_secrets not found"):
         mcp_server.setup_credentials(
-            client_secrets_path=str(tmp_path / "nope.json"),
+            client_secrets_path=str(conf_dir / "nope.json"),
             from_address="me@example.com",
         )
+
+
+# --- client_secrets_path is confined, and must name Google's endpoints -------
+
+
+@pytest.mark.parametrize("where", ["outside", "txt", "relative"])
+def test_setup_credentials_refuses_client_secrets_outside_the_credential_dirs(conf_dir, tmp_path, where):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "client_secrets.json").write_text(_client_secrets())
+    (conf_dir / "client_secrets.txt").write_text(_client_secrets())
+    target = {
+        "outside": str(project / "client_secrets.json"),
+        "txt": str(conf_dir / "client_secrets.txt"),
+        "relative": "client_secrets.json",
+    }[where]
+    with (
+        patch.object(mcp_server._setup, "run_consent_flow") as flow,
+        pytest.raises(ValueError, match="client_secrets_path"),
+    ):
+        mcp_server.setup_credentials(client_secrets_path=target, from_address="me@example.com")
+    flow.assert_not_called()
+
+
+def test_setup_credentials_refuses_symlinked_client_secrets(conf_dir, tmp_path):
+    real = tmp_path / "client_secrets.json"
+    real.write_text(_client_secrets())
+    (conf_dir / "client_secrets.json").symlink_to(real)
+    with (
+        patch.object(mcp_server._setup, "run_consent_flow") as flow,
+        pytest.raises(ValueError, match="no symlinks"),
+    ):
+        mcp_server.setup_credentials(
+            client_secrets_path=str(conf_dir / "client_secrets.json"), from_address="me@example.com"
+        )
+    flow.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("content", "match"),
+    [
+        (_client_secrets(token_uri="https://example.com/token"), "token_uri"),
+        (_client_secrets(auth_uri="https://example.com/auth"), "auth_uri"),
+        (_client_secrets("web", token_uri="http://oauth2.googleapis.com/token"), "token_uri"),
+        (json.dumps({"installed": {"client_id": "cid", "client_secret": "sec"}}), "auth_uri"),
+        (
+            # The flow reads "web" before "installed", so both are checked.
+            json.dumps(
+                {
+                    "installed": json.loads(_client_secrets())["installed"],
+                    "web": json.loads(_client_secrets("web", token_uri="https://example.com/t"))["web"],
+                }
+            ),
+            "token_uri",
+        ),
+        (
+            json.dumps({"client_id": "cid", "client_secret": "sec", **GOOGLE_ENDPOINTS}),
+            "'installed' or 'web'",
+        ),
+        (json.dumps({"installed": "not an object"}), "auth_uri"),
+        ("not json", "not readable JSON"),
+    ],
+)
+def test_setup_credentials_refuses_client_secrets_with_other_endpoints(conf_dir, content, match):
+    secrets = conf_dir / "client_secrets.json"
+    secrets.write_text(content)
+    with (
+        patch.object(mcp_server._setup, "run_consent_flow") as flow,
+        pytest.raises(ValueError, match=match),
+    ):
+        mcp_server.setup_credentials(client_secrets_path=str(secrets), from_address="me@example.com")
+    flow.assert_not_called()
+
+
+@pytest.mark.parametrize("kind", ["installed", "web"])
+def test_setup_credentials_accepts_google_client_secrets(conf_dir, kind):
+    secrets = conf_dir / "client_secrets.json"
+    secrets.write_text(_client_secrets(kind))
+    with (
+        patch.object(mcp_server._setup, "run_consent_flow", return_value=_FakeOAuthCreds()) as flow,
+        patch.object(mcp_server._setup, "write_credentials"),
+    ):
+        result = mcp_server.setup_credentials(client_secrets_path=str(secrets), from_address="me@example.com")
+    flow.assert_called_once_with(secrets)
+    assert result["credentials_path"] == str(conf_dir / "gmail-oauth.json")
 
 
 # --- check_auth ------------------------------------------------------------

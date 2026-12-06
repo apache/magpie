@@ -33,10 +33,15 @@ sends.
 
 import json
 import os
-import pwd
 import re
 import shlex
 import sys
+from pathlib import Path
+
+if sys.platform != "win32":
+    import pwd
+else:
+    pwd = None  # type: ignore[assignment]
 
 STABLE_SUFFIX = ".claude/magpie/vetted-ops"
 # One whole command: a launcher, the `~` stable path, the read entry point, then
@@ -50,6 +55,9 @@ _LONE_READ = re.compile(
 
 def stable_path() -> str:
     """The installed stable path under the account's home from passwd."""
+    if sys.platform == "win32":
+        return os.path.join(str(Path.home()), STABLE_SUFFIX)
+    assert pwd is not None
     return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, STABLE_SUFFIX)
 
 

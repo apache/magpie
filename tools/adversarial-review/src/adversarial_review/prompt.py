@@ -27,6 +27,7 @@ the privacy-llm gate on that condition alone. Keep it that way:
 """
 
 import json
+import os
 import re
 import subprocess
 from collections.abc import Mapping
@@ -117,6 +118,49 @@ def _run(tool: str, repo_dir: Path, args: list[str], env: Mapping[str, str] | No
     if proc.returncode != 0:
         raise InputError(f"{tool} {' '.join(args[:2])} failed: {first_line(proc.stderr) or proc.returncode}")
     return proc.stdout
+
+
+def without_git_variables(env: Mapping[str, str]) -> dict[str, str]:
+    """env without GIT_DIR, GIT_WORK_TREE, GIT_CEILING_DIRECTORIES and the other
+    GIT_* variables, so git finds the repository from its working directory alone."""
+    return {k: v for k, v in env.items() if not k.startswith("GIT_")}
+
+
+#: git's exit code and message when no repository holds the directory.
+# git's repository-discovery failure, the whole first line of stderr: the
+# parent-directory form, or the filesystem-boundary form. Other exit-128
+# errors (dubious ownership, a stale linked-worktree gitdir) do not match.
+_NOT_A_REPOSITORY = re.compile(
+    r"fatal: not a git repository \(or any (?:of the parent directories|parent up to mount point .+)\)(?:: \.git)?"
+)
+
+
+def work_tree_root(repo_dir: Path, env: Mapping[str, str] | None = None) -> Path | None:
+    """The top of the git work tree that holds repo_dir, or None when git reports
+    that no repository holds it. Any other git failure is an InputError.
+
+    The GIT_* variables are left out, so git looks only at repo_dir and its
+    parents, and git's messages are read in the C locale."""
+    base = os.environ if env is None else env
+    clean = {**without_git_variables(base), "LC_ALL": "C", "LANGUAGE": ""}
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--show-toplevel"],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            env=clean,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise InputError("git is not on PATH") from None
+    except OSError as exc:
+        raise InputError(f"cannot run git: {exc}") from None
+    if proc.returncode == 128 and _NOT_A_REPOSITORY.fullmatch(first_line(proc.stderr) or ""):
+        return None
+    if proc.returncode != 0:
+        raise InputError(f"git rev-parse failed: {first_line(proc.stderr) or proc.returncode}")
+    return Path(proc.stdout.strip()).resolve()
 
 
 def diff_for_branch(repo_dir: Path, base: str, env: Mapping[str, str] | None = None) -> str:
