@@ -320,7 +320,10 @@ def test_an_approved_copy_that_is_a_symlink_does_not_count(tmp_path):
     elsewhere.write_text(POLICY + GIT_TABLE)
     ps = agent_guard.policy_source
     own = ps.approved_dir(home) / ps.approved_copy_name(Path(os.path.realpath(root)))
-    own.symlink_to(elsewhere)  # under the checkout's own name, so only the symlink refusal stops it
+    try:
+        own.symlink_to(elsewhere)  # under the checkout's own name, so only the symlink refusal stops it
+    except OSError as exc:
+        pytest.skip(f"symlinks not supported on this platform: {exc}")
     assert ask(root, home, "git rebase upstream/main") is None
     own.unlink()
     own.write_text(POLICY + GIT_TABLE)
@@ -352,6 +355,7 @@ class _Stdin:
 
 def _hook(monkeypatch, capsys, root, home, command, harness_main=None):
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(root))
     monkeypatch.setattr(agent_guard, "CLAUDE_MANAGED_DIRS", ())
     event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(root)}

@@ -391,6 +391,11 @@ Run the orphan-issue path with the new issue's `node_id`, then set `Status` to `
 
 ### 5d — Post the status-rollup comment
 
+First, when the findings file ships companion files for this finding (a patch, a reproducer, a log, a PoC the finding names next to the markdown file), post them, unasked and listed in the Step 4 proposal,
+as [reporter-material comments](../issue-import/attachments.md#reporter-material-comments) (`kind: scan` for tool output, `reporter` for a person's findings):
+`render-material`, then `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import-from-md issue-comment <new-issue-number> <workspace>/<file>` per comment, and say so in the rollup entry.
+The finding's own sections are already in the body.
+
 Write the Step 3e `text` to `<workspace>/import-md-<basename>-<index>-rollup.md` with the Write tool, then:
 
 ```bash

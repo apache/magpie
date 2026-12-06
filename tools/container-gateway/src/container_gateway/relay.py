@@ -50,6 +50,8 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from .builder import BuilderManager, builder_action_deny, is_reserved_name, looks_like_builder, volume_name
+from .canonical import dumps, loads
 from .decisions import Allow, Request, decide
 from .http import Head, HttpError, error_response, parse_request_line, pipe, pump, read_body, read_head
 from .labels import LABEL_KEY, has_label
@@ -76,6 +78,8 @@ _BUFFERED_ACTIONS = frozenset(
         "wait",
     }
 )
+
+_UNDECLARED_BODY = "malformed: a request body here must be sent as Content-Type: application/json"
 
 # A resource identifier read back out of a daemon inspect payload, before it
 # is spliced into the forwarded request target. Digests (``sha256:...``) and
@@ -119,8 +123,12 @@ class Relay:
         backend_label: str = "",
         json_limit: int = 8 * 1024 * 1024,
         backend_timeout: float | None = None,
+        builder: BuilderManager | None = None,
     ) -> None:
         self.connect = connect
+        # The gateway-owned BuildKit builder (``--buildkit``), or None when
+        # it is off; shared by every relay on the same backend.
+        self.builder = builder
         self.ctx = ctx
         self.backend_label = backend_label
         self.json_limit = json_limit
@@ -151,7 +159,7 @@ class Relay:
         return await asyncio.wait_for(read_head(backend_reader), self.backend_timeout)
 
     async def _request_json(
-        self, method: str, target: str, payload: Any | None = None
+        self, method: str, target: str, payload: Any | None = None, timeout: float | None = None
     ) -> tuple[int | None, Any]:
         """One short JSON call the relay makes on its own behalf (never the client's).
 
@@ -188,10 +196,11 @@ class Relay:
             raw = await read_body(reader, resp, self.json_limit) if framed else await reader.read()
             return status, (json.loads(raw) if raw else None)
 
+        limit = timeout if timeout is not None else self.backend_timeout
         try:
-            if self.backend_timeout is None:
+            if limit is None:
                 return await _round_trip()
-            return await asyncio.wait_for(_round_trip(), self.backend_timeout)
+            return await asyncio.wait_for(_round_trip(), limit)
         except (HttpError, OSError, ValueError, asyncio.IncompleteReadError) as exc:
             # TimeoutError is a subclass of OSError (since Python 3.11 it is
             # also what ``asyncio.wait_for`` raises), so it is caught here
@@ -201,6 +210,12 @@ class Relay:
         finally:
             writer.close()
 
+    async def backend_call(
+        self, method: str, target: str, payload: Any | None, timeout: float | None
+    ) -> tuple[int | None, Any]:
+        """The gateway's own JSON call to the backend, for the builder manager."""
+        return await self._request_json(method, target, payload, timeout)
+
     async def resource_id_if_labelled(self, route: Route, name: str) -> tuple[str | None, bool]:
         """The resource's ID when it carries this project's label, and whether the backend answered.
 
@@ -209,19 +224,141 @@ class Relay:
         when the backend gave neither a 2xx nor a 404, so that an outage is
         never reported to the client as "not found".
         """
+        ident, answered, _ = await self._resolve(route, name)
+        return ident, answered
+
+    async def _resolve(self, route: Route, name: str) -> tuple[str | None, bool, Any]:
+        """``resource_id_if_labelled``, plus the owning container's inspect payload.
+
+        For an exec instance the payload is the container it runs in, so the
+        managed-builder rule can tell an exec into the builder from any other.
+        """
         if route.family is Family.EXEC:
             status, info = await self._request_json("GET", _inspect_target(Family.EXEC, name, route.libpod))
             answered = _answered(status)
             cid = info.get("ContainerID") if isinstance(info, dict) and _ok(status) else None
             if not isinstance(cid, str) or not _IDENT_RE.fullmatch(cid):
-                return None, answered
+                return None, answered, None
             owner = await self._request_json("GET", _inspect_target(Family.CONTAINERS, cid, route.libpod))
-            return (name if self._owned(*owner) else None), _answered(owner[0])
+            if not self._owned(*owner):
+                return None, _answered(owner[0]), None
+            return name, True, owner[1]
         status, info = await self._request_json("GET", _inspect_target(route.family, name, route.libpod))
         if not self._owned(status, info):
-            return None, _answered(status)
+            return None, _answered(status), None
         ident = str(info.get("Id") or info.get("ID") or info.get("Name") or name)
-        return (ident if _IDENT_RE.fullmatch(ident) else name), True
+        return (ident if _IDENT_RE.fullmatch(ident) else name), True, info
+
+    async def _start_builder_for(self, allow: Allow) -> bytes | None:
+        """Start the managed builder when a client looks it up by name; a 403 when that fails.
+
+        buildx's ``docker-container`` driver inspects its builder container
+        by name before anything else, so that inspect is the on-demand
+        trigger. Only this project's own builder name starts anything.
+        """
+        route = allow.route
+        if (
+            self.builder is None
+            or route.family is not Family.CONTAINERS
+            or route.action not in ("inspect", "exists", "exec")
+            or allow.label_check != self.builder.name
+        ):
+            return None
+        why = await self.builder.ensure()
+        if why is None:
+            return None
+        log.warning("BuildKit builder %s unavailable: %s", self.builder.name, why)
+        return _denial(f"managed-builder: the BuildKit builder could not be started: {why}")
+
+    def _builder_denial(self, allow: Allow, info: Any) -> bytes | None:
+        """The narrow rule set for a container that is, or claims to be, a managed builder."""
+        route = allow.route
+        if route.family not in (Family.CONTAINERS, Family.EXEC):
+            return None
+        known = self.builder.known_ids() if self.builder is not None else frozenset()
+        if not looks_like_builder(info, known):
+            return None
+        if route.family is not Family.EXEC:
+            denied = builder_action_deny(route.action, allow.request.body)
+            if denied is not None:
+                return _denial(denied.reason)
+        # An exec into a builder -- creating one, or starting, inspecting,
+        # resizing or removing an existing one -- only while the builder is
+        # the one this gateway started and saw become ready. An exec created
+        # before a restart belongs to a container this process did not start.
+        if route.action in ("exec", *_EXEC_ACTIONS) and (
+            self.builder is None or not self.builder.dialable(_ident_of(info))
+        ):
+            return _denial(
+                "managed-builder: this builder was not started and confirmed ready by the running gateway "
+                "(start it with --buildkit, not under --egress require)"
+            )
+        return None
+
+    async def _network_attach_denial(self, allow: Allow) -> bytes | None:
+        """Refuse attaching a builder, any project's, to a network or detaching it from one.
+
+        ``POST /networks/<id>/connect`` / ``disconnect`` name the container
+        in the body; the label check covers only the network.
+        """
+        route = allow.route
+        if route.family is not Family.NETWORKS or route.action not in ("connect", "disconnect"):
+            return None
+        body = allow.request.body
+        if not isinstance(body, dict) or not any(str(k).casefold() == "container" for k in body):
+            return None
+        refused = _denial(
+            "managed-builder: the gateway's BuildKit builder cannot be connected or disconnected"
+        )
+        pinned: dict[Any, str] = {}
+        for key, value in body.items():
+            if str(key).casefold() != "container":
+                continue
+            if not isinstance(value, str) or not _IDENT_RE.fullmatch(value):
+                return _denial("malformed: network connect needs a container name or ID")
+            if is_reserved_name(value):
+                return refused
+            status, info = await self._request_json(
+                "GET", _inspect_target(Family.CONTAINERS, value, route.libpod)
+            )
+            if status == 404:
+                continue
+            if not _ok(status):
+                return _denial(f"label-check: container {value} could not be checked")
+            known = self.builder.known_ids() if self.builder is not None else frozenset()
+            if looks_like_builder(info, known):
+                return refused
+            # The container just checked, by its full ID, so the daemon
+            # acts on that one and not on whatever holds the name by then.
+            ident = info.get("Id") or info.get("ID") if isinstance(info, dict) else None
+            if not isinstance(ident, str) or not _IDENT_RE.fullmatch(ident):
+                return _denial(f"label-check: container {value} could not be checked")
+            pinned[key] = ident
+        body.update(pinned)
+        return None
+
+    async def _volume_prune_denial(self, allow: Allow) -> bytes | None:
+        """Refuse a volume prune while a builder is held or starting, or its state volume exists.
+
+        A prune skips volumes in use, but a builder being started has its
+        state volume before its container: a prune in between would delete
+        it, and the container create would then make it again without the
+        gateway's labels. So prune is refused while the manager holds or is
+        starting a builder, and whenever this project's state volume
+        exists; remove other volumes one by one instead.
+        """
+        route = allow.route
+        if (route.family, route.action) != (Family.VOLUMES, "prune"):
+            return None
+        refused = _denial(_PRUNE_REFUSED)
+        # Called with the manager's lock held (see `_forward`), so no start
+        # can create the state volume between this check and the prune.
+        if self.builder is not None and self.builder.known_ids():
+            return refused
+        status, _ = await self._request_json(
+            "GET", _inspect_target(Family.VOLUMES, volume_name(self.ctx.slug), route.libpod)
+        )
+        return None if status == 404 else refused
 
     async def _resource_denial(self, allow: Allow) -> bytes | None:
         """403 payload for a named volume / network this project does not own.
@@ -334,9 +471,17 @@ class Relay:
         if buffered:
             await _continue_if_expected(head, writer)
             raw_body = await read_body(reader, head, self.json_limit)
+        if buffered and raw_body.strip() and _content_type(head) != "application/json":
+            # The policy reads these bodies only when they are declared JSON,
+            # but Podman decodes a body whatever its Content-Type: one sent
+            # under another type would reach the daemon unexamined (a
+            # network connect naming the builder, say). Refused, as a
+            # container create without a JSON body already is.
+            log.info("deny %s %s: body not declared application/json", method, path)
+            return await _refuse(writer, _denial(_UNDECLARED_BODY, 400))
         if buffered and raw_body and _content_type(head) == "application/json":
             try:
-                req.body = json.loads(raw_body)
+                req.body = loads(raw_body)
             except json.JSONDecodeError as exc:
                 raise HttpError(f"invalid JSON body: {exc}") from exc
 
@@ -364,6 +509,32 @@ class Relay:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> bool:
+        """Serialise a volume prune with the builder's start, then forward under the policy.
+
+        The prune takes the manager's lock -- the one ensure() holds for a
+        whole start -- and keeps it until the daemon has answered, so the
+        state volume cannot appear between the prune's check and the prune.
+        A prune that arrives while a start is under way is refused rather
+        than left waiting on an image pull.
+        """
+        route = allow.route
+        if (route.family, route.action) == (Family.VOLUMES, "prune") and self.builder is not None:
+            if self.builder.holds_builder():
+                log.info("deny %s %s: managed builder volume", allow.request.method, allow.request.path)
+                return await _refuse(writer, _denial(_PRUNE_REFUSED))
+            async with self.builder.lock:
+                return await self._forward_checked(allow, head, raw_body, buffered, reader, writer)
+        return await self._forward_checked(allow, head, raw_body, buffered, reader, writer)
+
+    async def _forward_checked(
+        self,
+        allow: Allow,
+        head: Head,
+        raw_body: bytes,
+        buffered: bool,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> bool:
         req = allow.request
         if allow.label_check is not None:
             name = allow.label_check
@@ -372,13 +543,21 @@ class Relay:
                 # front of it. Nothing to inspect, so nothing to authorise.
                 log.info("deny %s %s: empty resource name", req.method, req.path)
                 return await _refuse(writer, _denial("label-check: empty resource name"))
-            ident, answered = await self.resource_id_if_labelled(allow.route, name)
+            started = await self._start_builder_for(allow)
+            if started is not None:
+                log.info("deny %s %s: managed builder unavailable", req.method, req.path)
+                return await _refuse(writer, started)
+            ident, answered, info = await self._resolve(allow.route, name)
             if ident is None:
                 log.info("deny %s %s: label-check on %s", req.method, req.path, name)
                 status = 404 if answered and allow.route.action == "inspect" else 403
                 return await _refuse(
                     writer, _denial(f"label-check: {name} does not belong to this project", status)
                 )
+            builder_denied = self._builder_denial(allow, info)
+            if builder_denied is not None:
+                log.info("deny %s %s: managed builder", req.method, req.path)
+                return await _refuse(writer, builder_denied)
             if allow.name_in_query is not None:
                 # The name came out of the query (compat
                 # `POST /commit?container=<id>`), so the resolved id goes
@@ -392,6 +571,14 @@ class Relay:
                     )
                     return await _refuse(writer, _denial("label-check: cannot rewrite request target"))
                 req.path = rewritten
+        pruned = await self._volume_prune_denial(allow)
+        if pruned is not None:
+            log.info("deny %s %s: managed builder volume", req.method, req.path)
+            return await _refuse(writer, pruned)
+        attached = await self._network_attach_denial(allow)
+        if attached is not None:
+            log.info("deny %s %s: managed builder network attach", req.method, req.path)
+            return await _refuse(writer, attached)
         denial = await self._resource_denial(allow)
         if denial is not None:
             log.info("deny %s %s: label-check on a named resource", req.method, req.path)
@@ -433,7 +620,8 @@ class Relay:
         # second interim head that nobody is waiting for.
         out_head.remove("Expect")
         if buffered:
-            body = json.dumps(req.body).encode() if req.body is not None else raw_body
+            # The parsed body, re-serialised: never the client's own bytes.
+            body = dumps(req.body).encode() if req.body is not None else raw_body
             out_head.remove("Transfer-Encoding")
             out_head.set("Content-Length", str(len(body)))
             backend_writer.write(out_head.encode() + body)
@@ -490,6 +678,20 @@ class Relay:
             if eof_framed:
                 return False
         return (resp.get("connection") or "").lower() != "close"
+
+
+_PRUNE_REFUSED = (
+    "managed-builder: volume prune is refused while the gateway's BuildKit builder or its "
+    "state volume exists; remove volumes by name instead"
+)
+
+# Exec-instance actions (``/exec/<id>/...``), checked against the container the exec runs in.
+_EXEC_ACTIONS = ("exec_start", "exec_inspect", "exec_resize", "exec_remove")
+
+
+def _ident_of(info: Any) -> str | None:
+    ident = info.get("Id") or info.get("ID") if isinstance(info, dict) else None
+    return ident if isinstance(ident, str) else None
 
 
 def _inspect_target(family: Family, name: str, libpod: bool) -> str:

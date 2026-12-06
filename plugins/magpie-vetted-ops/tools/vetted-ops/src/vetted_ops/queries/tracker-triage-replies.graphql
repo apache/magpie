@@ -1,0 +1,43 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+# security-issue-triage: the open tracker issues carrying one label, each with
+# its last 100 comments (author, date, body), so the triage skill can find its
+# own latest proposal and every reply after it without a per-issue read.
+# Every page, for `--paginate`; the issues connection carries the document's
+# only pageInfo.
+#
+# $owner / $repo are the policy's tracker, supplied by the dispatcher, and
+# $label is a policy-listed label, so this query cannot be pointed at another
+# repository.
+query($owner: String!, $repo: String!, $label: String!, $endCursor: String) {
+  repository(owner: $owner, name: $repo) {
+    issues(states: OPEN, labels: [$label], first: 50, after: $endCursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        title
+        url
+        updatedAt
+        comments(last: 100) {
+          totalCount
+          nodes { author { login } authorAssociation createdAt url body }
+        }
+      }
+    }
+  }
+}

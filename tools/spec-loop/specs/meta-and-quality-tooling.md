@@ -299,7 +299,11 @@ trustworthy as it grows.
   marketplace cache when it is running from a plugin install, and the copy's
   own `skills/` when it is running from an Antigravity plugin install, each
   named `/<plugin>:<name>` after its frontmatter `name:`, as Antigravity
-  offers it. It must never
+  offers it. On a marketplace install the script runs through the plugin's
+  own launcher, `sh <plugin dir>/bin/magpie-python`, with the plugin
+  directory derived from the reported base directory and no `..` in the
+  path, never a bare `python3`, which on macOS is 3.9 and cannot parse it
+  (#2627). It must never
   derive the skill set from its own location: under a per-family plugin
   install that is one family, not the install.
 - **Declared family, never inferred.** Grouping uses each skill's `family:`
@@ -346,6 +350,10 @@ trustworthy as it grows.
   prompt on every run — byte-identical; placeholder-bearing command
   templates are instructions, not programs, and stay inline (#1335,
   #1338).
+  The mod pass (#2622) flags deterministic or presentational work a Claude
+  Code mod could take out of the model's turn, then only proposes an
+  additive mod per `docs/when-to-use-mods.md`; the skill keeps working
+  end-to-end without it.
   The target's eval suite runs before the first pass and after the last;
   a case that flips on an unchanged tree is reported as such to the
   maintainer rather than read as a verdict, and a skill with no suite

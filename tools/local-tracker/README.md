@@ -189,6 +189,9 @@ Every operation writes to the working copy only.
   Other staged or unstaged work in the repository is left alone, and a push is refused (exit `4`) when the branch also carries unpushed commits that touch anything outside the tracker folder: publishing never sends someone else's work.
   A commit that was made but not pushed is reported by `pending` and pushed by the next `publish --push`.
 - **SVN:** `svn add` for new files, `svn rm` for missing ones, then `svn commit -F <message> <root>` — which is already the push.
+  Before that, and before an `svn mv`, the working copy's repository root (`svn info --show-item repos-root-url`) must equal `--svn-repos-root`;
+  the step is refused (exit `4`) on a mismatch or when the option is missing.
+  Through vetted-ops the value comes from the policy's `[tracker] svn_repos_root`.
 
 Skills run `publish` only after the user confirmed the proposal at the end of the session,
 as the contract's [publishing section](../security-tracker/contract.md#publishing-local-changes) describes.
@@ -200,6 +203,9 @@ and any git step is refused when the repository's own config sets a key outside 
 That check runs before every git command, and git reads attributes from the empty tree (`GIT_ATTR_SOURCE`, git 2.42 and later), never from the working tree,
 so no `.gitattributes` can switch on a filter, diff or merge driver, even one configured after the check.
 Automatic `gc` and maintenance are off, only the `https` and `ssh` transports are allowed, and `publish` pushes only to an `https://` / `ssh://` remote: a local-path remote would run that repository's receive hooks here.
+Git runs with none of the caller's `GIT_*` variables (`GIT_DIR`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_CONFIG_*`, …) and without `XDG_CONFIG_HOME`, `USERPROFILE`, `HOMEDRIVE` or `HOMEPATH`, with `HOME` set to the account's home (from the password database, or on Windows the process token's profile directory; an empty directory made for the call when the account has none), and with replace refs and grafts switched off,
+so the environment cannot point it at another repository or object store, add configuration, or change the history the checks read.
+A git step is also refused when the repository's common git directory or a linked worktree's own has `objects/info/alternates` (objects borrowed from another store) or `info/grafts`, has a symbolic link at `packed-refs`, `HEAD`, `config` or another ref or location file at its top, or anywhere under `objects`, `refs`, `logs`, `reftable` or `info`, or has a path holding a control character; like the config check, this runs before every git command.
 The config check runs before every git command; a process that rewrites `.git/config` in the instant between the check and the command is the one window left, which only running the step sandboxed closes.
 
 Two people allocating an ID at the same time get the same number.

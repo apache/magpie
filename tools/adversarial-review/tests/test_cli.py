@@ -384,3 +384,287 @@ def test_allow_tracker_checkout_runs_and_still_warns(stub_bin, git_repo, tmp_pat
     )
     report = json.loads(capsys.readouterr().out)
     assert code == 0 and any("acme/tracker" in w for w in report["warnings"])
+
+
+def _run_on(
+    repo_dir: Path, tmp_path: Path, home: Path | None = None, extra: dict[str, str] | None = None
+) -> int:
+    """`run` over a one-line diff file with no reviewers configured."""
+    diff = tmp_path / "change.diff"
+    diff.write_text("diff --git a/x b/x\n+x\n", encoding="utf-8")
+    env = {"PATH": os.environ["PATH"], **({"HOME": str(home)} if home else {}), **(extra or {})}
+    return main(
+        ["run", "--target", f"diff:{diff}", "--project-root", str(tmp_path), "--repo-dir", str(repo_dir)],
+        env=env,
+    )
+
+
+def _outside_temp(monkeypatch) -> None:
+    """Check --repo-dir as if it were outside the temporary directory; input files stay accepted there."""
+    from adversarial_review import cli
+
+    roots = cli._temp_roots()
+    monkeypatch.setattr(cli, "_input_roots", lambda repo_dir: [repo_dir.resolve(), *roots])
+    monkeypatch.setattr(cli, "_temp_roots", lambda: [])
+
+
+@pytest.mark.parametrize("which", ["home", "parent"])
+def test_repo_dir_at_or_above_home_is_refused(tmp_path, capsys, which):
+    home = tmp_path / "users" / "me"
+    (home / "notes").mkdir(parents=True)
+    repo_dir = home if which == "home" else home.parent
+    assert _run_on(repo_dir, tmp_path, home) == 2
+    assert "home directory or a directory above it" in capsys.readouterr().err
+
+
+def test_repo_dir_that_is_neither_a_work_tree_nor_temporary_is_refused(tmp_path, capsys, monkeypatch):
+    _outside_temp(monkeypatch)
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "app.py").write_text("x = 1\n", encoding="utf-8")
+    assert _run_on(plain, tmp_path) == 2
+    assert "neither a git work tree nor a directory under the temporary directory" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("outside_temp", [False, True])
+def test_repo_dir_in_a_work_tree_rooted_at_home_is_refused(
+    git_repo, tmp_path, capsys, monkeypatch, outside_temp
+):
+    if outside_temp:
+        _outside_temp(monkeypatch)
+    sub = git_repo / "sub"
+    sub.mkdir()
+    assert _run_on(sub, tmp_path, home=git_repo) == 2
+    assert f"is in the git work tree {git_repo.resolve()}" in capsys.readouterr().err
+
+
+def test_temp_dir_inside_a_work_tree_rooted_at_home_is_refused(tmp_path, capsys, monkeypatch):
+    """A temporary directory under a home that is itself a work tree (TMPDIR=$HOME/tmp)."""
+    import subprocess
+
+    from adversarial_review import cli
+
+    home = tmp_path / "home"
+    export = home / "tmp" / "export"
+    export.mkdir(parents=True)
+    (export / "app.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(home)], check=True)
+    monkeypatch.setattr(cli, "_temp_roots", lambda: [(home / "tmp").resolve()])
+    assert _run_on(export, tmp_path, home=home) == 2
+    assert f"is in the git work tree {home.resolve()}" in capsys.readouterr().err
+
+
+def test_git_variables_do_not_choose_the_work_tree(git_repo, tmp_path, capsys):
+    """GIT_DIR / GIT_WORK_TREE naming another repository do not change which work tree is checked."""
+    import subprocess
+
+    home = tmp_path / "home"
+    sub = home / "sub"
+    sub.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(home)], check=True)
+    extra = {
+        "GIT_DIR": str(git_repo / ".git"),
+        "GIT_WORK_TREE": str(git_repo),
+        "GIT_CEILING_DIRECTORIES": str(home),
+    }
+    assert _run_on(sub, tmp_path, home=home, extra=extra) == 2
+    assert f"is in the git work tree {home.resolve()}" in capsys.readouterr().err
+
+
+def test_reviewers_run_in_the_checked_real_path(stub_bin, git_repo, tmp_path, capsys):
+    """A --repo-dir given through a symlink is checked and used as its real path."""
+    bin_dir, make = stub_bin
+    seen = tmp_path / "seen"
+    make(
+        "codex",
+        "import json, os, sys\na = sys.argv\n"
+        f"open({str(seen)!r}, 'w').write(os.getcwd() + '\\n' + a[a.index('-C') + 1])\n"
+        "open(a[a.index('-o') + 1], 'w').write(json.dumps({'findings': []}))\n",
+    )
+    link = tmp_path / "link"
+    link.symlink_to(git_repo, target_is_directory=True)
+    code = main(
+        [
+            "run",
+            "--reviewers",
+            "codex",
+            "--project-root",
+            str(tmp_path),
+            "--repo-dir",
+            str(link),
+            "--base",
+            "main",
+        ],
+        env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+    )
+    assert code == 0, capsys.readouterr().err
+    real = str(git_repo.resolve())
+    assert seen.read_text(encoding="utf-8").splitlines() == [real, real]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="no password database")
+def test_account_home_is_refused_when_home_points_elsewhere(tmp_path, capsys, monkeypatch):
+    import pwd
+    import types
+
+    account = tmp_path / "account"
+    (account / "notes").mkdir(parents=True)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.setenv("HOME", str(elsewhere))
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: types.SimpleNamespace(pw_dir=str(account)))
+    assert _run_on(account, tmp_path, home=elsewhere) == 2
+    assert "home directory or a directory above it" in capsys.readouterr().err
+
+
+def test_missing_repo_dir_is_refused(tmp_path, capsys):
+    assert _run_on(tmp_path / "absent", tmp_path) == 2
+    assert "is not a directory" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("outside_temp", [False, True])
+def test_linked_worktree_is_accepted(git_repo, tmp_path, capsys, monkeypatch, outside_temp):
+    import subprocess
+
+    if outside_temp:
+        _outside_temp(monkeypatch)
+    worktree = tmp_path / "linked"
+    subprocess.run(
+        ["git", "-C", str(git_repo), "worktree", "add", "-q", str(worktree), "main"],
+        check=True,
+        capture_output=True,
+    )
+    assert _run_on(worktree, tmp_path) == 0
+    assert "no reviewers configured" in capsys.readouterr().out
+
+
+def test_git_archive_export_is_accepted(git_repo, tmp_path, capsys):
+    import subprocess
+    import tarfile
+
+    archive = tmp_path / "head.tar"
+    subprocess.run(
+        ["git", "-C", str(git_repo), "archive", "--format=tar", "-o", str(archive), "change"], check=True
+    )
+    export = tmp_path / "export"
+    export.mkdir()
+    with tarfile.open(archive) as tar:
+        tar.extractall(export, filter="data")
+    assert _run_on(export, tmp_path) == 0
+    assert "no reviewers configured" in capsys.readouterr().out
+
+
+def _other_repo(tmp_path: Path) -> Path:
+    """A second repo on branch ``change``, one commit ahead of ``main``, touching other.py."""
+    import subprocess
+
+    other = tmp_path / "other"
+    other.mkdir()
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(other), *args], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@example.org")
+    git("config", "user.name", "T")
+    git("config", "commit.gpgsign", "false")
+    (other / "other.py").write_text("a = 1\n", encoding="utf-8")
+    git("add", "other.py")
+    git("commit", "-q", "-m", "base")
+    git("checkout", "-q", "-b", "change")
+    (other / "other.py").write_text("a = 2\n", encoding="utf-8")
+    git("commit", "-q", "-am", "change")
+    return other
+
+
+def test_git_variables_reach_neither_the_diff_nor_the_reviewers(stub_bin, git_repo, tmp_path, capsys):
+    """With GIT_DIR / GIT_WORK_TREE naming another repo, the diff still comes from --repo-dir."""
+    bin_dir, make = stub_bin
+    seen = tmp_path / "seen-env"
+    make(
+        "codex",
+        "import json, os, sys\na = sys.argv\n"
+        f"open({str(seen)!r}, 'w').write(','.join(sorted(k for k in os.environ if k.startswith('GIT_'))))\n"
+        "open(a[a.index('-o') + 1], 'w').write(json.dumps({'findings': []}))\n",
+    )
+    other = _other_repo(tmp_path)
+    code = main(
+        [
+            "run",
+            "--reviewers",
+            "codex",
+            "--project-root",
+            str(tmp_path),
+            "--repo-dir",
+            str(git_repo),
+            "--base",
+            "main",
+        ],
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "GIT_DIR": str(other / ".git"),
+            "GIT_WORK_TREE": str(other),
+        },
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert report["files"] == ["app.py"]
+    assert seen.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize(("reviewer", "expected"), [("antigravity", 2), ("codex", 0)])
+def test_antigravity_is_refused_on_a_subdirectory_of_a_work_tree(
+    stub_bin, git_repo, tmp_path, capsys, reviewer, expected
+):
+    bin_dir, make = stub_bin
+    make(
+        "codex",
+        "import json, sys\na = sys.argv\nopen(a[a.index('-o') + 1], 'w').write(json.dumps({'findings': []}))\n",
+    )
+    sub = git_repo / "sub"
+    sub.mkdir()
+    (sub / "x.py").write_text("x = 1\n", encoding="utf-8")
+    code = main(
+        [
+            "run",
+            "--reviewers",
+            reviewer,
+            "--project-root",
+            str(tmp_path),
+            "--repo-dir",
+            str(sub),
+            "--base",
+            "main",
+        ],
+        env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+    )
+    err = capsys.readouterr().err
+    assert code == expected, err
+    assert ("refusing to run antigravity" in err) is (expected == 2)
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "message"),
+    [
+        (1, "boom"),
+        (128, "fatal: unsafe repository"),
+        (128, "fatal: detected dubious ownership in repository at '/tmp/not a git repository/review'"),
+        (128, "fatal: not a git repository: /src/.git/worktrees/gone"),
+        (1, "fatal: not a git repository (or any of the parent directories): .git"),
+    ],
+)
+def test_a_git_failure_is_not_read_as_no_work_tree(stub_bin, tmp_path, capsys, exit_code, message):
+    """Only git's own "not a git repository" means there is no work tree; other failures refuse."""
+    bin_dir, make = stub_bin
+    make("git", f"import sys\nsys.stderr.write({message!r} + '\\n')\nsys.exit({exit_code})\n")
+    export = tmp_path / "export"
+    export.mkdir()
+    (export / "app.py").write_text("x = 1\n", encoding="utf-8")
+    diff = tmp_path / "change.diff"
+    diff.write_text("diff --git a/x b/x\n+x\n", encoding="utf-8")
+    code = main(
+        ["run", "--target", f"diff:{diff}", "--project-root", str(tmp_path), "--repo-dir", str(export)],
+        env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+    )
+    assert code == 2
+    assert "cannot tell whether --repo-dir" in capsys.readouterr().err

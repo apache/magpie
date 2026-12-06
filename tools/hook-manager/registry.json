@@ -58,6 +58,18 @@
         "strategy": "none"
       }
     },
+    "husky": {
+      "language": "JavaScript",
+      "upstream": "https://github.com/typicode/husky",
+      "detect": {
+        "config_files": [],
+        "nested": false,
+        "hook_marker": ".husky"
+      },
+      "install": {
+        "strategy": "session-start"
+      }
+    },
     "lefthook": {
       "language": "Go",
       "upstream": "https://github.com/evilmartians/lefthook",

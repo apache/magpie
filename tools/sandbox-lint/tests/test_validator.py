@@ -805,6 +805,7 @@ def test_invariant_allow_write_does_not_resolve_parent_segments(
         "Read(~/.aws/**)",
         "Read(~/.ssh/**)",
         "Read(~/.netrc)",
+        "Edit(~/.config/husky/**)",
         "Bash(curl *)",
         "Bash(wget *)",
         "Bash(aws *)",

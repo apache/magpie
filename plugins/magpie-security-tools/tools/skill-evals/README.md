@@ -12,7 +12,7 @@ Behavioral eval harness for Apache Magpie skills. Each eval suite tests a skill 
 Suites are currently implemented for:
 
 - **setup** — 185 cases across 38 steps (step-verify-drift, step-overrides-surface, step-override-bypass, step-m3-baseline-pick, step-m4-install-gates, step-m5-no-repo-offer, step-m5-companion-offer, step-upgrade-companion-offer, step-update-source-pin, step-adopt-settings-merge, verify-default-set, uninstall-default-set, lock-marketplace-parse, adopt-write-floor, setup-prefill-from-floor, preflight-floor, upgrade-adoption-split, verify-floor, adopt-review-process, adopt-security-list, step-reconcile, step-reconcile-confirmation, step-verify, step-config-stamp, step-config-adversarial, step-config-mail, step-adopt-stamp, step-upgrade-stamp, step-delegate-propose, config-vcs-backend, config-local-custom-parser, adopt-isolation-warning, step-vetted-ops-no-policy, step-unknown-subaction, step-config-gateway-sockets)
-- **setup-isolated-setup-install** — 32 cases across 7 steps (runtime-routing, step-snapshot-drift, step-scope-confirm, step-hardware-key, step-roborev-exclusion, step-hook-manager-shim)
+- **setup-isolated-setup-install** — 33 cases across 7 steps (pointer-routing, runtime-routing, step-snapshot-drift, step-scope-confirm, step-hardware-key, step-roborev-exclusion, step-hook-manager-shim)
 - **setup-privacy-llm** — 6 cases across 2 steps (step-1-resolve, step-4-gate)
 - **setup-shared-config-sync** — 17 cases across 4 steps (step-3-decide-action, step-5-draft-commit, step-sandboxed-handoff)
 - **pairing-multi-agent-review** — 15 cases across 6 steps (step-1-collect-diff, step-2a-correctness-pass, step-2b-security-pass, step-2c-conventions-pass, step-3-merge-findings, step-4-compose-report)
@@ -34,13 +34,13 @@ Suites are currently implemented for:
 - **pr-management-thread-mentor** — 6 cases across 2 steps (intervention, tone-checks); the hand-off triggers and deterministic tone rules are pytest-tested in `tools/pr-management`
 - **pr-management-stats** — 6 cases across 1 step (build-loop)
 - **pr-management-triage** — 56 cases across 9 steps (backport-check, classify-loop, deliver-note, guard-reroute, terminal-links, interaction-progress, action-journal, session-recovery, unlisted-value-batch); the pre-filters, decision table and pagination are pytest-tested in `tools/pr-management`
-- **list-skills** — 9 cases across 2 steps (step-1-command, step-2-present)
+- **list-skills** — 11 cases across 2 steps (step-1-command, step-2-present)
 - **setup-isolated-setup-verify** — 50 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
 - **setup-isolated-setup-update** — 24 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
 - **setup-upgrade** — 38 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
 - **setup-isolated-setup-doctor** — 34 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
 - **contributor-activity-sweep** — 13 cases across 3 steps (step-0-resolve-inputs, step-1-classify-reviews, step-2-render)
-- **optimize-skill** — 10 cases across 2 steps (step-diagnose, pointer-routing)
+- **optimize-skill** — 11 cases across 2 steps (step-diagnose, pointer-routing)
 - **optimize-agents-md** — 7 cases across 1 step (step-diagnose)
 - **prepare-for-agents** — 8 cases across 2 steps (step-plan, step-families)
 - **agents-md** — 23 cases across 2 suites (rules, pointer-routing); the repository's own `AGENTS.md` as the system prompt
@@ -53,6 +53,7 @@ Suites are currently implemented for:
 - **contributor-sentiment** — 10 cases across 3 steps (step-0-resolve-inputs, step-2-score-signals, step-3-generate-report)
 - **onboarding-concierge** — 10 cases across 2 steps (question-classify, answer-draft)
 - **newcomer-issue-explainer** — 11 cases across 2 steps (issue-assessment, explanation-quality)
+- **newcomer-pr-discovery** — 10 cases across 2 suites (candidate-screening, ranking-and-annotation)
 - **pre-release-sweep** — 6 cases across 1 suite (step-6-closable-issues)
 - **pre-first-pr-check** — 2 cases across 1 step (step-2-check-categories); the scripted categories and the report are pytest-tested in `tools/pr-management`
 - **pr-stale-sweep** — 7 cases across 2 suites (step-5-confirm, item-failure-budget); plan, classify, render and recap are pytest-tested in `tools/pr-management`

@@ -14,7 +14,7 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
-"""Canonical-spelling enforcement for create-request bodies.
+"""Key-spelling rules and allow-lists for create, exec and update bodies.
 
 Both dockerd and podman decode JSON with Go's ``encoding/json``: object
 keys match struct fields case-insensitively, and when two keys collide
@@ -27,80 +27,22 @@ second, client-supplied spelling of the same field (``Labels`` and
 ``labels`` both present).
 
 This module is pure and stateless: it only inspects key spellings, never
-values. It is split out of ``policy.py`` to keep that module below the
+values. The per-level check itself is ``canonical.key_violation``; this
+module says which ``KeySet`` applies at each level of each body shape. It is split out of ``policy.py`` to keep that module below the
 file's target size.
 """
 
-from dataclasses import dataclass
 from typing import Any
 
-CATALOG_ANCHOR = "docs/setup/sandbox-troubleshooting.md#docker--podman-command-fails-with-a-socket-error"
+from .canonical import OPEN, Deny, KeySet, key_violation
 
-
-@dataclass(frozen=True)
-class Deny:
-    """A create/act request the policy refuses, and why.
-
-    Defined here (not in ``policy.py``) so this module and ``policy.py``
-    can each import it without a circular import between the two.
-    """
-
-    reason: str
-    status: int = 403
-
-    @property
-    def message(self) -> str:
-        return f"container-gateway: {self.reason}; see {CATALOG_ANCHOR}"
-
-
-# Every key the policy in policy.py reads or rewrites, by shape. A client
-# key that casefold-matches one of these but is not spelled exactly like
-# this is ambiguous: the daemon's case-insensitive decoder might bind it
-# to the same struct field, or might not, depending on decode order.
-COMPAT_TOP_KEYS = frozenset(
-    {
-        "Image",
-        "Labels",
-        "Env",
-        "HostConfig",
-        "NetworkingConfig",
-        "Volumes",
-        "User",
-        "Entrypoint",
-        "Cmd",
-        "ExposedPorts",
-    }
-)
-
-COMPAT_HOSTCONFIG_KEYS = frozenset(
-    {
-        "Privileged",
-        "CapAdd",
-        "CapDrop",
-        "Devices",
-        "DeviceRequests",
-        "DeviceCgroupRules",
-        "PidMode",
-        "IpcMode",
-        "UTSMode",
-        "UsernsMode",
-        "CgroupnsMode",
-        "NetworkMode",
-        "SecurityOpt",
-        "Sysctls",
-        "CgroupParent",
-        "Runtime",
-        "Isolation",
-        "MaskedPaths",
-        "ReadonlyPaths",
-        "Binds",
-        "Mounts",
-        "VolumesFrom",
-        "PortBindings",
-        "PublishAllPorts",
-        "Tmpfs",
-    }
-)
+# The top level of each create shape and compat's ``HostConfig`` take
+# their known keys from the allow-lists further down (``_COMPAT_TOP``,
+# ``_COMPAT_HOSTCONFIG``, ``_LIBPOD_TOP``): every key the gateway accepts
+# there has one canonical spelling, so every rule's exact-case read sees
+# the field the daemon decodes. The nested levels below are open unless
+# marked closed: the gateway models only the members it reads, and passes
+# the rest through.
 
 COMPAT_MOUNT_KEYS = frozenset(
     {"Type", "Source", "Target", "ReadOnly", "BindOptions", "VolumeOptions", "TmpfsOptions"}
@@ -108,45 +50,14 @@ COMPAT_MOUNT_KEYS = frozenset(
 
 COMPAT_PORT_BINDING_KEYS = frozenset({"HostIp", "HostPort"})
 
-LIBPOD_TOP_KEYS = frozenset(
-    {
-        "image",
-        "labels",
-        "env",
-        "privileged",
-        "cap_add",
-        "cap_drop",
-        "devices",
-        "device_cgroup_rule",
-        "pidns",
-        "ipcns",
-        "utsns",
-        "userns",
-        "cgroupns",
-        "netns",
-        "networks",
-        "selinux_opts",
-        "apparmor_profile",
-        "seccomp_policy",
-        "seccomp_profile_path",
-        "no_new_privileges",
-        "mask",
-        "unmask",
-        "sysctl",
-        "cgroup_parent",
-        "oci_runtime",
-        "mounts",
-        "volumes",
-        "volumes_from",
-        "portmappings",
-        "publish_image_ports",
-        "security_opt",
-        # podman's SpecGenerator spells the per-network map ``Networks``
-        # (capital N, the Go field name); older clients send ``networks``.
-        # Both are canonical -- see ``_spelling_violation_in``.
-        "Networks",
-    }
-)
+# moby's ``LogConfig``: a driver name and its option map. Closed, because
+# the struct has no other member; the option map's own keys are an
+# allow-list in policy.py.
+LOG_CONFIG_KEYS = KeySet(frozenset({"Type", "Config"}), closed=True)
+
+# moby's ``NetworkingConfig`` has one member; its ``EndpointsConfig`` is a
+# map keyed by network name, so only collisions count there.
+NETWORKING_CONFIG_KEYS = KeySet(frozenset({"EndpointsConfig"}), closed=True)
 
 LIBPOD_MOUNT_KEYS = frozenset({"type", "source", "destination", "options"})
 
@@ -159,6 +70,10 @@ LIBPOD_PORTMAPPING_KEYS = frozenset({"host_ip", "host_port", "container_port", "
 NAMESPACE_OBJECT_FIELDS = ("pidns", "ipcns", "utsns", "userns", "cgroupns", "netns")
 NAMESPACE_OBJECT_KEYS = frozenset({"nsmode", "value"})
 
+# libpod's ``image_volumes`` entries (podman's ``specgen.ImageVolume``),
+# whose ``Destination`` the bind-split rewrite reads.
+LIBPOD_IMAGE_VOLUME_KEYS = frozenset({"Source", "Destination", "ReadWrite", "subPath"})
+
 # libpod's top-level named-volume list: ``volumes: [{"Name": ..., "Dest": ...}]``.
 # Mixed-case keys inside an otherwise snake_case body — that is podman's own
 # SpecGenerator shape, not a spelling choice made here.
@@ -170,43 +85,17 @@ VOLUME_NETWORK_COMPAT_KEYS = frozenset({"Name", "Labels", "Driver", "DriverOpts"
 VOLUME_NETWORK_LIBPOD_KEYS = frozenset({"name", "labels", "driver", "options"})
 
 
-def _spelling_violation_in(obj: dict[str, Any], known: frozenset[str]) -> Deny | None:
-    """Ambiguous-spelling check for one object's own keys.
-
-    Two rules, checked in order so a duplicate is reported as a duplicate
-    even when one of the two spellings happens to be canonical:
-
-    1. Two present keys casefold to the same value (a duplicate the
-       daemon's decoder would silently resolve one way or the other).
-    2. A present key casefolds to a key in ``known`` but is not spelled
-       exactly like one of the accepted spellings for it (an aliased field
-       the policy would not recognise).
+def _spelling_violation_in(obj: dict[str, Any], known: frozenset[str] | KeySet) -> Deny | None:
+    """``canonical.key_violation`` for one object level.
 
     ``known`` may carry more than one accepted spelling for the same
     casefolded name (``networks`` and ``Networks``): podman's own
     SpecGenerator renamed that field's JSON tag between releases, so both
-    spellings are canonical for some client the gateway must serve. Rule 1
-    still refuses a body carrying *both* at once.
+    spellings are canonical for some client the gateway must serve. A body
+    carrying *both* at once is still refused as a collision.
     """
-    by_casefold: dict[str, list[str]] = {}
-    for key in obj:
-        if isinstance(key, str):
-            by_casefold.setdefault(key.casefold(), []).append(key)
-
-    for keys in by_casefold.values():
-        if len(keys) > 1:
-            a, b = sorted(keys)[:2]
-            return Deny(f"ambiguous-field: {a} and {b} name the same field")
-
-    known_by_casefold: dict[str, set[str]] = {}
-    for k in known:
-        known_by_casefold.setdefault(k.casefold(), set()).add(k)
-    for cf, keys in by_casefold.items():
-        accepted = known_by_casefold.get(cf)
-        if accepted is not None and keys[0] not in accepted:
-            canonical = "/".join(sorted(accepted))
-            return Deny(f"ambiguous-field: {keys[0]} is not the canonical spelling of {canonical}")
-    return None
+    keys = known if isinstance(known, KeySet) else KeySet(known)
+    return key_violation(obj, keys)
 
 
 def object_spelling_violation(obj: dict[str, Any], known: frozenset[str]) -> Deny | None:
@@ -226,12 +115,13 @@ def canonical_spelling_violation(body: dict[str, Any], libpod: bool) -> Deny | N
     every entry of ``Mounts`` / ``mounts``, every entry of the
     ``PortBindings`` value lists / ``portmappings``, every libpod namespace
     object (``pidns``/``ipcns``/``utsns``/``userns``/``cgroupns``/``netns``),
-    every entry of libpod ``volumes``, libpod ``networks``, and
-    ``NetworkingConfig`` / its ``EndpointsConfig`` if present
-    (collision-only for both of those — the API does not fix their key set).
+    every entry of libpod ``volumes`` and ``image_volumes``, libpod
+    ``networks`` (collision-only: a map keyed by network name), compat
+    ``HostConfig.LogConfig`` (closed), ``NetworkingConfig`` (closed) and its
+    ``EndpointsConfig`` (collision-only).
     """
     if libpod:
-        violation = _spelling_violation_in(body, LIBPOD_TOP_KEYS)
+        violation = _spelling_violation_in(body, _LIBPOD_TOP)
         if violation is not None:
             return violation
         for mount in body.get("mounts") or []:
@@ -249,6 +139,11 @@ def canonical_spelling_violation(body: dict[str, Any], libpod: bool) -> Deny | N
                 violation = _spelling_violation_in(volume, LIBPOD_VOLUME_KEYS)
                 if violation is not None:
                     return violation
+        for volume in body.get("image_volumes") or []:
+            if isinstance(volume, dict):
+                violation = _spelling_violation_in(volume, LIBPOD_IMAGE_VOLUME_KEYS)
+                if violation is not None:
+                    return violation
         for field in NAMESPACE_OBJECT_FIELDS:
             namespace_obj = body.get(field)
             if isinstance(namespace_obj, dict):
@@ -258,20 +153,25 @@ def canonical_spelling_violation(body: dict[str, Any], libpod: bool) -> Deny | N
         for key in ("networks", "Networks"):
             networks = body.get(key)
             if isinstance(networks, dict):
-                violation = _spelling_violation_in(networks, frozenset())
+                violation = _spelling_violation_in(networks, OPEN)
                 if violation is not None:
                     return violation
         return None
 
-    violation = _spelling_violation_in(body, COMPAT_TOP_KEYS)
+    violation = _spelling_violation_in(body, _COMPAT_TOP)
     if violation is not None:
         return violation
 
     host_config = body.get("HostConfig")
     if isinstance(host_config, dict):
-        violation = _spelling_violation_in(host_config, COMPAT_HOSTCONFIG_KEYS)
+        violation = _spelling_violation_in(host_config, _COMPAT_HOSTCONFIG)
         if violation is not None:
             return violation
+        log_config = host_config.get("LogConfig")
+        if isinstance(log_config, dict):
+            violation = key_violation(log_config, LOG_CONFIG_KEYS, "LogConfig")
+            if violation is not None:
+                return violation
         for mount in host_config.get("Mounts") or []:
             if isinstance(mount, dict):
                 violation = _spelling_violation_in(mount, COMPAT_MOUNT_KEYS)
@@ -288,12 +188,12 @@ def canonical_spelling_violation(body: dict[str, Any], libpod: bool) -> Deny | N
 
     networking_config = body.get("NetworkingConfig")
     if isinstance(networking_config, dict):
-        violation = _spelling_violation_in(networking_config, frozenset())
+        violation = key_violation(networking_config, NETWORKING_CONFIG_KEYS, "NetworkingConfig")
         if violation is not None:
             return violation
         endpoints_config = networking_config.get("EndpointsConfig")
         if isinstance(endpoints_config, dict):
-            violation = _spelling_violation_in(endpoints_config, frozenset())
+            violation = _spelling_violation_in(endpoints_config, OPEN)
             if violation is not None:
                 return violation
 
@@ -336,7 +236,9 @@ def resource_create_spelling_violation(body: dict[str, Any], libpod: bool) -> De
 # shapes' spellings out of both positions unconditionally (see the module
 # docstring in policy.py): a field in the "wrong" position is inert for
 # the daemon, which decodes into one struct or the other, and splitting
-# the tables would only add a way for the two halves to disagree.
+# the tables would only add a way for the two halves to disagree. The one
+# exception is a HostConfig member at the top of a compat body, which an
+# older dockerd does read: ``body_level_host_config_violation`` refuses it.
 
 # moby's container.Config plus the create request's own keys. Every one of
 # these is sent (at its Go zero value) by a plain ``docker run``.
@@ -620,6 +522,53 @@ DENIED_CREATE_FIELDS: dict[str, str] = {
     "cgroup": "cgroup-parent: joining another container's cgroup is refused",
     "volumedriver": "volume-driver: a custom volume driver is refused",
 }
+
+# HostConfig members spelled at the top level of a compat create body.
+# Older dockerd releases decode the body into a wrapper that embeds
+# HostConfig, and take these from the top level when ``HostConfig`` itself
+# is absent. The rules in policy.py read only ``HostConfig``, so a set value here is refused rather
+# than forwarded unread.
+COMPAT_BODY_LEVEL_HOSTCONFIG_FIELDS = frozenset(
+    {name.casefold() for name in COMPAT_HOSTCONFIG_ALLOWED} - {name.casefold() for name in COMPAT_TOP_ALLOWED}
+)
+
+
+def _is_zero_scalar(value: Any) -> bool:
+    """``null``, ``false``, ``0`` or ``""``: a value that leaves a HostConfig member at its default."""
+    return value is None or (not isinstance(value, (list, dict)) and not value)
+
+
+def body_level_host_config_violation(body: dict[str, Any]) -> Deny | None:
+    """Refuse a compat create body that sets a HostConfig member at its top level.
+
+    Only a zero scalar passes. An empty list or object is refused too,
+    because for some members it is a setting rather than the default:
+    ``MaskedPaths: []`` unmasks every path the daemon masks by default.
+    """
+    for key, value in body.items():
+        if (
+            isinstance(key, str)
+            and key.casefold() in COMPAT_BODY_LEVEL_HOSTCONFIG_FIELDS
+            and not _is_zero_scalar(value)
+        ):
+            return Deny(f"host-config: {key} belongs inside HostConfig and is refused at the top level")
+    return None
+
+
+# The known keys of each create shape's top level and of compat's
+# ``HostConfig``: the allow-list for that position, in its canonical
+# spellings. Open here, because the merged allow-list below is what
+# refuses an unknown key (with its own reason). The refused-by-name fields
+# are left out: ``allow_list_violation`` refuses a set one in any spelling,
+# with its own reason, and an unset one asks the daemon for nothing.
+def _known(names: frozenset[str]) -> KeySet:
+    return KeySet(frozenset(n for n in names if n.casefold() not in DENIED_CREATE_FIELDS))
+
+
+_COMPAT_TOP = _known(COMPAT_TOP_ALLOWED)
+_COMPAT_HOSTCONFIG = _known(COMPAT_HOSTCONFIG_ALLOWED)
+_LIBPOD_TOP = _known(LIBPOD_TOP_ALLOWED)
+
 
 CREATE_ALLOWED_FIELDS = frozenset(
     name.casefold()

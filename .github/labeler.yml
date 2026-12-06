@@ -163,6 +163,7 @@ capability:review:
           - 'plugins/magpie-mentoring/skills/good-first-issue-author/**'
           - 'plugins/magpie-mentoring/skills/good-first-issue-sweep/**'
           - 'plugins/magpie-mentoring/skills/newcomer-issue-explainer/**'
+          - 'plugins/magpie-mentoring/skills/newcomer-pr-discovery/**'
           - 'plugins/magpie-mentoring/skills/welcome/**'
           - 'plugins/magpie-pairing/skills/multi-agent-review/**'
           - 'plugins/magpie-pairing/skills/self-review/**'
@@ -177,6 +178,7 @@ capability:review:
           - 'tools/skill-evals/evals/good-first-issue-sweep/**'
           - 'tools/skill-evals/evals/mentoring-welcome/**'
           - 'tools/skill-evals/evals/newcomer-issue-explainer/**'
+          - 'tools/skill-evals/evals/newcomer-pr-discovery/**'
           - 'tools/skill-evals/evals/onboarding-concierge/**'
           - 'tools/skill-evals/evals/pairing-multi-agent-review/**'
           - 'tools/skill-evals/evals/pairing-self-review/**'
@@ -331,6 +333,7 @@ family:mentoring:
           - 'tools/skill-evals/evals/good-first-issue-sweep/**'
           - 'tools/skill-evals/evals/mentoring-welcome/**'
           - 'tools/skill-evals/evals/newcomer-issue-explainer/**'
+          - 'tools/skill-evals/evals/newcomer-pr-discovery/**'
 
 family:pairing:
   - changed-files:

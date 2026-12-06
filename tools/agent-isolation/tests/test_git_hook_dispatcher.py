@@ -26,6 +26,21 @@ import pytest
 DISPATCHER = Path(__file__).parent.parent / "git-hook-dispatcher.sh"
 
 
+@pytest.fixture(autouse=True)
+def _isolated_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test in this module reads the user's real git configuration."""
+    global_config = tmp_path / "global.gitconfig"
+    global_config.write_text("")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
+    for key in tuple(os.environ):
+        if key.startswith("GIT_CONFIG_") and key not in (
+            "GIT_CONFIG_GLOBAL",
+            "GIT_CONFIG_SYSTEM",
+        ):
+            monkeypatch.delenv(key, raising=False)
+
+
 def _repo_with_local_hook(
     tmp_path: Path,
     config: str | None = ".pre-commit-config.yaml",
@@ -73,6 +88,203 @@ def _run(repo: Path, hook: Path, env_extra: dict[str, str]) -> None:
     }
     env.update(env_extra)
     subprocess.run(["bash", str(hook)], cwd=repo, env=env, check=True)
+
+
+def _git_env(tmp_path: Path) -> dict[str, str]:
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    global_config = tmp_path / "e2e.gitconfig"
+    global_config.write_text("")
+    return {
+        **os.environ,
+        "HOME": str(home),
+        "GIT_CONFIG_GLOBAL": str(global_config),
+        "GIT_CONFIG_SYSTEM": os.devnull,
+    }
+
+
+def _shared_dispatcher(tmp_path: Path, env: dict[str, str], *names: str) -> Path:
+    hooks = tmp_path / "shared-hooks"
+    hooks.mkdir()
+    assert DISPATCHER.is_file()
+    for name in names:
+        (hooks / name).symlink_to(DISPATCHER)
+    subprocess.run(["git", "config", "--global", "core.hooksPath", str(hooks)], env=env, check=True)
+    return hooks
+
+
+def _init_repo(path: Path, env: dict[str, str]) -> Path:
+    subprocess.run(["git", "init", "-q", str(path)], env=env, check=True)
+    subprocess.run(["git", "-C", str(path), "config", "user.name", "Test"], env=env, check=True)
+    subprocess.run(
+        ["git", "-C", str(path), "config", "user.email", "test@example.invalid"],
+        env=env,
+        check=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(path), "config", "commit.gpgsign", "false"],
+        env=env,
+        check=True,
+    )
+    return path
+
+
+def _husky_wrapper(repo: Path, name: str) -> Path:
+    wrapper = repo / ".husky" / "_" / name
+    wrapper.parent.mkdir(parents=True, exist_ok=True)
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        'name="$(basename "$0")"\n'
+        'root="$(cd "$(dirname "$0")/../.." && pwd -P)"\n'
+        'test ! -f "$root/.husky/$name" || exec sh -e "$root/.husky/$name" "$@"\n'
+    )
+    wrapper.chmod(0o755)
+    return wrapper
+
+
+def _commit(repo: Path, env: dict[str, str], message: str) -> subprocess.CompletedProcess[str]:
+    subprocess.run(["git", "-C", str(repo), "add", "tracked"], env=env, check=True)
+    return subprocess.run(
+        ["git", "-C", str(repo), "commit", "-q", "-m", message],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_husky_saved_path_chains_through_real_git_and_preserves_failure(
+    tmp_path: Path,
+) -> None:
+    env = _git_env(tmp_path)
+    hooks = _shared_dispatcher(tmp_path, env, "pre-commit", "pre-push")
+    assert hooks.is_dir()
+    repo = _init_repo(tmp_path / "repo", env)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "magpie.localHooksPath", ".husky/_"],
+        env=env,
+        check=True,
+    )
+    seen = tmp_path / "pre-commit-seen"
+    _husky_wrapper(repo, "pre-commit")
+    (repo / ".husky" / "pre-commit").write_text(f"printf ran > {seen}\n")
+    (repo / "tracked").write_text("one\n")
+    assert _commit(repo, env, "passes").returncode == 0
+    assert seen.is_file() and seen.read_text() == "ran"
+
+    (repo / ".husky" / "pre-commit").write_text("exit 7\n")
+    (repo / "tracked").write_text("two\n")
+    failed = _commit(repo, env, "fails")
+    assert failed.returncode != 0
+    count = subprocess.run(
+        ["git", "-C", str(repo), "rev-list", "--count", "HEAD"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert count.stdout.strip() == "1"
+
+    args_seen = tmp_path / "args-seen"
+    stdin_seen = tmp_path / "stdin-seen"
+    pre_push = _husky_wrapper(repo, "pre-push")
+    (repo / ".husky" / "pre-push").write_text(f'printf "%s\\n" "$@" > {args_seen}\ncat > {stdin_seen}\n')
+    done = subprocess.run(
+        [str(hooks / "pre-push"), "origin", "example"],
+        cwd=repo,
+        env=env,
+        input="local remote refs\n",
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0 and pre_push.is_file()
+    assert args_seen.read_text().splitlines() == ["origin", "example"]
+    assert stdin_seen.read_text() == "local remote refs\n"
+
+
+def test_a_different_saved_path_is_ignored(tmp_path: Path) -> None:
+    env = _git_env(tmp_path)
+    _shared_dispatcher(tmp_path, env, "pre-commit")
+    repo = _init_repo(tmp_path / "repo", env)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "config",
+            "magpie.localHooksPath",
+            "frontend/.husky/_",
+        ],
+        env=env,
+        check=True,
+    )
+    husky_seen = tmp_path / "husky-seen"
+    local_seen = tmp_path / "local-seen"
+    _husky_wrapper(repo, "pre-commit")
+    (repo / ".husky" / "pre-commit").write_text(f"touch {husky_seen}\n")
+    local = repo / ".git" / "hooks" / "pre-commit"
+    assert local.parent.is_dir()
+    local.write_text(f"#!/bin/sh\ntouch {local_seen}\n")
+    local.chmod(0o755)
+    (repo / "tracked").write_text("one\n")
+    assert _commit(repo, env, "local").returncode == 0
+    assert local_seen.is_file() and not husky_seen.exists()
+
+
+def test_a_missing_husky_wrapper_directory_falls_back_to_git_hooks(
+    tmp_path: Path,
+) -> None:
+    env = _git_env(tmp_path)
+    _shared_dispatcher(tmp_path, env, "pre-commit")
+    repo = _init_repo(tmp_path / "repo", env)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "magpie.localHooksPath", ".husky/_"],
+        env=env,
+        check=True,
+    )
+    seen = tmp_path / "fallback-seen"
+    local = repo / ".git" / "hooks" / "pre-commit"
+    assert local.parent.is_dir()
+    local.write_text(f"#!/bin/sh\ntouch {seen}\n")
+    local.chmod(0o755)
+    (repo / "tracked").write_text("one\n")
+    assert _commit(repo, env, "fallback").returncode == 0
+    assert seen.is_file()
+
+
+def test_a_linked_worktree_uses_its_own_husky_wrappers(tmp_path: Path) -> None:
+    env = _git_env(tmp_path)
+    _shared_dispatcher(tmp_path, env, "pre-commit")
+    main = _init_repo(tmp_path / "main", env)
+    (main / "tracked").write_text("one\n")
+    assert _commit(main, env, "initial").returncode == 0
+    subprocess.run(
+        ["git", "-C", str(main), "config", "magpie.localHooksPath", ".husky/_"],
+        env=env,
+        check=True,
+    )
+    worktree = tmp_path / "linked"
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(main),
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "linked",
+            str(worktree),
+        ],
+        env=env,
+        check=True,
+    )
+    seen = tmp_path / "linked-seen"
+    _husky_wrapper(worktree, "pre-commit")
+    (worktree / ".husky" / "pre-commit").write_text(f"touch {seen}\n")
+    (worktree / "tracked").write_text("two\n")
+    assert _commit(worktree, env, "linked").returncode == 0
+    assert seen.is_file()
 
 
 HOST_HOME = "{home}/.local/share/prek-host"

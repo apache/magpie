@@ -6,8 +6,8 @@ method: local
 source: skills/
 
 reconciled:
-  version: 0.9.0.dev202612031137
-  at:      2026-12-03
+  version: 0.9.0.dev202612050625
+  at:      2026-12-05
   skills:
     activity-sweep:             sha256:a39919af92a37e2d
     announce-draft:             sha256:edffafcd9d9948ab
@@ -30,7 +30,7 @@ reconciled:
     good-first-issue-sweep:     sha256:aa2a37038ff2896f
     identity-map:               sha256:78eccfcead182fca
     isolated-setup-doctor:      sha256:cd9060f872e88f60
-    isolated-setup-install:     sha256:c311b3e3fb82c31d
+    isolated-setup-install:     sha256:d7446af2e74dfbd7
     isolated-setup-update:      sha256:30516ee122f1b6d3
     isolated-setup-verify:      sha256:4a0aefab07a59e51
     issue-fix:                  sha256:2a75797e813d8c7e
@@ -48,7 +48,7 @@ reconciled:
     nomination:                 sha256:27a90529f978d235
     onboarding-concierge:       sha256:4105a6571bcb70c2
     optimize-agents-md:         sha256:74d98bb87dcced60
-    optimize-skill:             sha256:be9968c266788028
+    optimize-skill:             sha256:bea9b58317740396
     override-upstream:          sha256:648571f721f7d32d
     pr-stale-sweep:             sha256:086e859fb8751476
     pr-triage:                  sha256:7dd4ad7a778a646b

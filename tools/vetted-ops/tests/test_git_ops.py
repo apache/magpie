@@ -776,7 +776,9 @@ def test_missing_worktree_root_is_refused(tmp_path: Path) -> None:
 
 
 def test_clean_env_drops_git_variables() -> None:
-    env = git_ops.clean_env({"PATH": "/bin", "GIT_SSH_COMMAND": "evil", "GIT_DIR": "/x"})
+    env = git_ops.clean_env(
+        {"PATH": "/bin", "GIT_SSH_COMMAND": "evil", "GIT_DIR": "/x", "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/y"}
+    )
     assert env == {"PATH": "/bin", "HOME": str(account_home()), "GIT_TERMINAL_PROMPT": "0"}
 
 
@@ -1768,6 +1770,161 @@ def test_a_repository_with_grafts_is_refused(git: Git, policy: LocalPolicy, repo
         _push(git, policy, repo, "topic", "fork", "topic", "new")
 
 
+def test_a_repository_borrowing_objects_through_alternates_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    _git(other, "init", "-q")
+    (repo / ".git" / "objects" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "objects" / "info" / "alternates").write_text(f"{other / '.git' / 'objects'}\n")
+    _git(repo, "branch", "topic")
+    with pytest.raises(GitRefused, match="alternates"):
+        _push(git, policy, repo, "topic", "fork", "topic", "new")
+    assert not _git(Path(policy.push_url("me/project")), "for-each-ref")
+
+
+def _object_store_with_a_blob(tmp_path: Path) -> tuple[Path, str]:
+    """Another repository's object store, holding a blob this checkout does not have."""
+    other = Path(os.path.realpath(tmp_path)) / "other"
+    other.mkdir()
+    _git(other, "init", "-q")
+    (other / "secret.txt").write_text("not in this checkout")
+    blob = _git(other, "hash-object", "-w", "secret.txt")
+    return other / ".git" / "objects", blob
+
+
+def test_a_linked_worktree_borrowing_objects_through_the_common_alternates_is_refused(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, tmp_path: Path
+) -> None:
+    """A linked worktree has no object store of its own: the common directory's alternates apply to it."""
+    wt = _linked(git, wpolicy, repo)
+    objects, blob = _object_store_with_a_blob(tmp_path)
+    (repo / ".git" / "objects" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "objects" / "info" / "alternates").write_text(f"{objects}\n")
+    # Git does read the other store from the linked worktree.
+    _git(wt, "cat-file", "-e", blob)
+    worktree = git_ops.resolve_worktree(git, str(wt), wpolicy)
+    with pytest.raises(GitRefused, match="alternates"):
+        git_ops.check_repository_config(git, worktree)
+    (wt / "new.txt").write_text("new")
+    paths = _file(workspace, "p", "new.txt\n")
+    _checked(wt, paths)
+    with pytest.raises(GitRefused, match="alternates"):
+        _stage(git, wpolicy, wt, paths)
+    assert _git(wt, "diff", "--cached", "--name-only") == ""
+
+
+def test_alternates_in_a_linked_worktrees_own_git_directory_are_ignored_by_git(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, tmp_path: Path
+) -> None:
+    """Git looks up objects only in the common directory; a stray per-worktree alternates is never read."""
+    wt = _linked(git, wpolicy, repo)
+    objects, blob = _object_store_with_a_blob(tmp_path)
+    worktree = git_ops.resolve_worktree(git, str(wt), wpolicy)
+    assert worktree.git_dir != repo / ".git"
+    stray = worktree.git_dir / "objects" / "info" / "alternates"
+    stray.parent.mkdir(parents=True)
+    stray.write_text(f"{objects}\n")
+    # Git resolves the object directory, and its alternates file, to the common directory.
+    common = repo / ".git" / "objects"
+    assert Path(_git(wt, "rev-parse", "--path-format=absolute", "--git-path", "objects")) == common
+    alternates = _git(wt, "rev-parse", "--path-format=absolute", "--git-path", "objects/info/alternates")
+    assert Path(alternates) == common / "info" / "alternates"
+    # So the other store's blob is not visible from the linked worktree.
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(wt, "cat-file", "-e", blob)
+    # The check passes, and the operations proceed on the checkout's own objects.
+    git_ops.check_repository_config(git, worktree)
+    (wt / "new.txt").write_text("new")
+    paths = _file(workspace, "p", "new.txt\n")
+    _checked(wt, paths)
+    _stage(git, wpolicy, wt, paths)
+    _commit_op(git, wpolicy, wt, workspace)
+    assert _git(wt, "log", "-1", "--format=%s") == "msg"
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(wt, "cat-file", "-e", blob)
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "refs/heads",
+        "refs/heads/topic",
+        "objects/pack",
+        "logs/refs/heads/topic",
+    ],
+)
+def test_a_symbolic_link_in_the_git_directory_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path, link: str
+) -> None:
+    """Git writes objects, refs and reflogs through such a link, to wherever it points."""
+    _git(repo, "branch", "topic")
+    path = repo / ".git" / link
+    target = tmp_path / "elsewhere"
+    shutil.move(path, target)
+    path.symlink_to(target)
+    with pytest.raises(GitRefused, match="symbolic link"):
+        _push(git, policy, repo, "topic", "fork", "topic", "new")
+
+
+def test_a_symbolic_link_in_a_linked_worktrees_git_directory_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    path = policy.worktree_roots[0] / "wt"
+    _git(repo, "worktree", "add", "-q", "-b", "topic", str(path))
+    logs = repo / ".git" / "worktrees" / "wt" / "logs"
+    target = tmp_path / "elsewhere"
+    shutil.move(logs, target)
+    logs.symlink_to(target)
+    with pytest.raises(GitRefused, match="symbolic link"):
+        _push(git, policy, path, "topic", "fork", "topic", "new")
+
+
+def _reftable_checkout(tmp_path: Path) -> tuple[Path, LocalPolicy]:
+    """A checkout whose refs are stored as reftables, with a linked worktree `wt` on `topic`."""
+    root = Path(os.path.realpath(tmp_path))
+    checkout = root / "reftable-checkout"
+    checkout.mkdir()
+    try:
+        _git(checkout, "init", "-q", "--ref-format=reftable", "-b", "main")
+    except subprocess.CalledProcessError:
+        pytest.skip("this git cannot create a reftable repository")
+    _commit(checkout, "one")
+    (root / "reftable-worktrees").mkdir()
+    _git(checkout, "worktree", "add", "-q", "-b", "topic", str(root / "reftable-worktrees" / "wt"))
+    policy = LocalPolicy(
+        checkouts=(checkout,),
+        upstream_repo="acme/project",
+        fork_repo="me/project",
+        worktree_roots=(root / "reftable-worktrees",),
+        remotes=root / "remotes",
+    )
+    return checkout, policy
+
+
+@pytest.mark.parametrize("linked", [None, ".git/reftable", ".git/worktrees/wt/reftable"])
+def test_a_reftable_repository_is_checked_for_a_linked_reftable_directory(
+    git: Git, tmp_path: Path, linked: str | None
+) -> None:
+    """A plain reftable repository is accepted; a link in place of either reftable directory is not."""
+    checkout, policy = _reftable_checkout(tmp_path)
+    assert (checkout / ".git" / "reftable").is_dir()
+    assert (checkout / ".git" / "worktrees" / "wt" / "reftable").is_dir()
+    if linked is not None:
+        path = checkout / linked
+        target = tmp_path / "elsewhere"
+        shutil.move(path, target)
+        path.symlink_to(target)
+    for where in (checkout, policy.worktree_roots[0] / "wt"):
+        worktree = git_ops.resolve_worktree(git, str(where), policy)
+        if linked is None:
+            git_ops.check_repository_config(git, worktree)
+        elif linked.startswith(".git/reftable") or where != checkout:
+            with pytest.raises(GitRefused, match="symbolic link"):
+                git_ops.check_repository_config(git, worktree)
+
+
 def test_push_pr_head_refuses_more_than_a_fixup(git: Git, policy: LocalPolicy, repo: Path) -> None:
     fake, head, _ = _contributor_pr(policy, repo)
     git.gh_runner = fake
@@ -1904,6 +2061,15 @@ def test_switch_takes_an_older_branch_that_left_harness_files_alone(
         (".apache-magpie-overrides/tools/vetted-ops/config.toml", True),
         ("nested/.apache-magpie-overrides/tools/vetted-ops/config.toml", True),
         (".claude-plugin/marketplace.json", True),
+        (".vscode/tasks.json", True),
+        (".vscode/mcp.json", True),
+        (".vscode", True),
+        ("sub/.vscode/tasks.json", True),
+        (".idea/runConfigurations/Run.xml", True),
+        (".cursor/mcp.json", True),
+        (".cursor/rules/x.mdc", True),
+        (".vscode/extensions.json", False),
+        (".idea/codeStyles/Project.xml", False),
         (".github/workflows/ci.yml", False),
         ("docs/claude.md", False),
         (".claudette/x", False),
@@ -2285,6 +2451,55 @@ def test_rebase_refuses_a_base_upstream_does_not_have(git: Git, policy: LocalPol
     _git(repo, "checkout", "-q", "topic")
     with pytest.raises(GitRefused, match="is not on acme/project main"):
         _rebase(git, policy, repo, local, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def _forge_upstream_parent(repo: Path, onto: str, parent: str) -> None:
+    """Store the upstream commit ``onto`` again, as a child of ``parent``, under its own name."""
+    tree = _git(repo, "rev-parse", f"{onto}^{{tree}}")
+    forged = f"tree {tree}\nparent {parent}\nauthor t <t@example.org> 0 +0000\ncommitter t <t@example.org> 0 +0000\n\nx\n"
+    _forge_loose_object(repo, onto, "commit", forged.encode())
+
+
+@pytest.mark.parametrize("operation", ["rebase", "merge"])
+def test_an_onto_upstream_reaches_only_through_a_forged_commit_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, operation: str
+) -> None:
+    """A forged upstream commit naming the agent's own commit as its parent would put it on upstream."""
+    tip, onto = _diverged(repo)
+    _git(repo, "checkout", "-q", "-b", "local-only", "main")
+    local = _commit(repo, "local")
+    _git(repo, "checkout", "-q", "topic")
+    _forge_upstream_parent(repo, onto, local)
+    with pytest.raises(GitRefused, match="tampered with"):
+        if operation == "rebase":
+            _rebase(git, policy, repo, local, tip)
+        else:
+            _merge(git, policy, repo, local, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+@pytest.mark.parametrize("operation", ["rebase", "merge"])
+def test_an_onto_stored_with_other_content_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, operation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Upstream really reaches ``onto``, but the repository holds other content under its name.
+
+    Current git re-hashes the commit when `resolve_commit` peels it; that lookup
+    is stubbed out here, so the verified walk alone has to catch it.
+    """
+    monkeypatch.setattr(git_ops, "resolve_commit", lambda _git, _dir, commit, _name: commit)
+    tip, onto = _diverged(repo)
+    _upstream_moves_on(policy, repo, "topic")
+    parent = _git(repo, "rev-parse", f"{onto}^")
+    tree = _git(repo, "rev-parse", "topic^{tree}")
+    other = f"tree {tree}\nparent {parent}\nauthor t <t@example.org> 0 +0000\ncommitter t <t@example.org> 0 +0000\n\nx\n"
+    _forge_loose_object(repo, onto, "commit", other.encode())
+    with pytest.raises(GitRefused, match="tampered with"):
+        if operation == "rebase":
+            _rebase(git, policy, repo, onto, tip)
+        else:
+            _merge(git, policy, repo, onto, tip)
     assert _git(repo, "rev-parse", "HEAD") == tip
 
 
