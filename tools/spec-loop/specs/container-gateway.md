@@ -446,7 +446,8 @@ destination, an `isolation` other than the default OCI one (buildah's
 `chroot` has no network namespace of its own) — are refused, and
 anything not enumerated is refused as `denied-build-parameter`. The
 JSON-valued `nsoptions`, `idmappingoptions` and
-`additionalbuildcontexts` entries are closed key sets. A build whose
+`additionalbuildcontexts` entries are closed key sets, and an `IsURL`
+build context is refused like `remote`. A build whose
 `nsoptions` names no network namespace gets
 `{"Name":"network","Host":false,"Path":""}` appended (a private
 one): podman gives a build sent without `nsoptions` the host network,

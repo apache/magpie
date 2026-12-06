@@ -294,7 +294,8 @@ _AUTO_USERNS_KEYS = KeySet(
 
 # One entry of a build's `additionalbuildcontexts` map (buildah's
 # `AdditionalBuildContext`). `DownloadedCache` is a path the daemon fills in
-# itself and is refused when a client sets it.
+# itself and is refused when a client sets it; an `IsURL` context is refused
+# like a `remote` one, since the daemon fetches it outside the egress proxy.
 _BUILD_CONTEXT_KEYS = KeySet(frozenset({"IsURL", "IsImage", "Value", "DownloadedCache"}), closed=True)
 
 # An exporter entry of a build `output` / `outputs` JSON value. Both case
@@ -459,6 +460,10 @@ def _build_contexts_deny(raw: str) -> Deny | None:
             return spelling
         if entry.get("DownloadedCache"):
             return Deny(f"denied-build-parameter: a DownloadedCache for build context {name} is refused")
+        if entry.get("IsURL"):
+            # The daemon downloads the URL itself, outside the egress proxy,
+            # as it would a `remote` build context.
+            return Deny(f"denied-build-parameter: build context {name} from a URL is refused")
     return None
 
 
