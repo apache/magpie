@@ -53,6 +53,7 @@ from .policy import (
     apply_create_rewrites,
     check_create,
     check_exec_create,
+    check_network_create,
     check_update,
     check_volume_create,
     named_volumes,
@@ -264,6 +265,38 @@ _NSOPTION_HOST_ALLOWED = frozenset({"user"})
 # buildah's `NamespaceOption`, which has exactly these three members.
 _NSOPTION_KEYS = KeySet(frozenset({"Name", "Host", "Path"}), closed=True)
 
+# The network namespace entry the gateway adds to a build that names none.
+# podman gives a build without `nsoptions` the host's network namespace
+# (and remote podman's own `nsoptions` carries only the user namespace), so
+# the gateway always names a private one: what `podman build --network
+# private` sends.
+_NSOPTION_PRIVATE_NETWORK = {"Name": "network", "Host": False, "Path": ""}
+
+# A build's `isolation`: only the values that keep `RUN` in an OCI runtime
+# container, as the create path's `Isolation` rule allows only the default.
+# buildah's integers are 0 default, 1 oci, 2 chroot, 3 oci-rootless; `chroot`
+# runs a step without its own network namespace. Docker's compat value is
+# `default` (Linux has no other).
+_BUILD_ISOLATION_ALLOWED = frozenset({"", "0", "1", "3", "default", "oci", "rootless"})
+
+# buildah's `IDMappingOptions` and its `AutoUserNsOpts`: closed, so a member
+# neither struct has is refused rather than forwarded unread.
+_IDMAPPING_KEYS = KeySet(
+    frozenset({"HostUIDMapping", "HostGIDMapping", "UIDMap", "GIDMap", "AutoUserNs", "AutoUserNsOpts"}),
+    closed=True,
+)
+_AUTO_USERNS_KEYS = KeySet(
+    frozenset(
+        {"Size", "InitialSize", "PasswdFile", "GroupFile", "AdditionalUIDMappings", "AdditionalGIDMappings"}
+    ),
+    closed=True,
+)
+
+# One entry of a build's `additionalbuildcontexts` map (buildah's
+# `AdditionalBuildContext`). `DownloadedCache` is a path the daemon fills in
+# itself and is refused when a client sets it.
+_BUILD_CONTEXT_KEYS = KeySet(frozenset({"IsURL", "IsImage", "Value", "DownloadedCache"}), closed=True)
+
 # An exporter entry of a build `output` / `outputs` JSON value. Both case
 # spellings of its two members are accepted (buildkit's struct and the
 # docker CLI's JSON tags differ); any other member is an attribute.
@@ -273,7 +306,15 @@ _BUILD_OUTPUT_ENTRY_KEYS = KeySet(frozenset({"Type", "type", "Attrs", "attrs"}))
 # parameter by its exact name and takes the first value; podman matches the
 # name case-insensitively and takes the last value. Each of these must
 # therefore arrive spelled exactly so, once (see `canonical.query_violation`).
-_SINGLE_VALUE_QUERY_PARAMS = ("buildargs", "container", "filters", "httpproxy", "labels", "tlsVerify")
+_SINGLE_VALUE_QUERY_PARAMS = (
+    "buildargs",
+    "container",
+    "filters",
+    "httpproxy",
+    "labels",
+    "nsoptions",
+    "tlsVerify",
+)
 
 # Exporter types that always write to a host path, regardless of what other
 # attributes accompany them -- buildkit's `local` and `tar` exporters. `image`
@@ -293,6 +334,32 @@ _BUILD_OUTPUT_DEST_KEYS = frozenset({"dest", "output"})
 # dot-relative, a Windows path, or `-` (stdout). An image reference can carry
 # slashes (`quay.io/me/img`) but never starts with one.
 _BUILD_OUTPUT_PATH_PREFIXES = ("/", "~", ".", "\\")
+
+# The query parameters of an image pull / import / load: allow-lists, like
+# the build query's, compared casefolded (podman reads names in any case).
+# Compat `POST /images/create` is both a pull (`fromImage`) and an import
+# (`fromSrc`); libpod's pull is `POST /libpod/images/pull`, its load
+# `POST /libpod/images/load`.
+_IMAGE_CREATE_ALLOWED_PARAMS = frozenset(
+    n.casefold() for n in ("fromImage", "fromSrc", "repo", "tag", "message", "changes", "platform")
+)
+_LIBPOD_PULL_ALLOWED_PARAMS = frozenset(
+    n.casefold()
+    for n in (
+        "reference",
+        "allTags",
+        "arch",
+        "os",
+        "variant",
+        "policy",
+        "quiet",
+        "compatMode",
+        "tlsVerify",
+        "retry",
+        "retryDelay",
+    )
+)
+_IMAGE_LOAD_ALLOWED_PARAMS = frozenset({"quiet", "platform", "reference"})
 
 
 def _first(query: dict[str, list[str]], key: str) -> str | None:
@@ -345,6 +412,83 @@ def _nsoptions_deny(raw: str) -> Deny | None:
             return Deny(
                 f"denied-build-parameter: joining the {name or 'unnamed'} namespace by path is refused"
             )
+    return None
+
+
+def _json_param(name: str, raw: str) -> tuple[Any, Deny | None]:
+    try:
+        return loads(raw), None
+    except _json.JSONDecodeError as exc:
+        return None, Deny(f"malformed: build {name} is not valid JSON: {exc}")
+
+
+def _idmapping_deny(raw: str) -> Deny | None:
+    """Refuse an ``idmappingoptions`` member buildah's struct does not have."""
+    if _is_empty_value(raw):
+        return None
+    parsed, malformed = _json_param("idmappingoptions", raw)
+    if malformed is not None:
+        return malformed
+    if not isinstance(parsed, dict):
+        return Deny("malformed: build idmappingoptions must be a JSON object")
+    spelling = key_violation(parsed, _IDMAPPING_KEYS, "idmappingoptions")
+    if spelling is not None:
+        return spelling
+    auto = parsed.get("AutoUserNsOpts")
+    if auto is not None:
+        if not isinstance(auto, dict):
+            return Deny("malformed: build idmappingoptions.AutoUserNsOpts must be a JSON object")
+        return key_violation(auto, _AUTO_USERNS_KEYS, "idmappingoptions.AutoUserNsOpts")
+    return None
+
+
+def _build_contexts_deny(raw: str) -> Deny | None:
+    """Refuse an ``additionalbuildcontexts`` entry with a member buildah does not have."""
+    if _is_empty_value(raw):
+        return None
+    parsed, malformed = _json_param("additionalbuildcontexts", raw)
+    if malformed is not None:
+        return malformed
+    if not isinstance(parsed, dict):
+        return Deny("malformed: build additionalbuildcontexts must be a JSON object")
+    for name, entry in parsed.items():
+        if not isinstance(entry, dict):
+            return Deny("malformed: build additionalbuildcontexts entries must be objects")
+        spelling = key_violation(entry, _BUILD_CONTEXT_KEYS, "additionalbuildcontexts")
+        if spelling is not None:
+            return spelling
+        if entry.get("DownloadedCache"):
+            return Deny(f"denied-build-parameter: a DownloadedCache for build context {name} is refused")
+    return None
+
+
+def _ensure_build_network(query: dict[str, list[str]]) -> None:
+    """Make every build name its network namespace (see ``_NSOPTION_PRIVATE_NETWORK``).
+
+    Runs after ``_build_query_deny`` and the query-spelling check: any
+    ``nsoptions`` here is a single, exactly-spelled JSON array whose
+    entries passed ``_nsoptions_deny``, so a network entry already in it is
+    a private one and is kept as sent.
+    """
+    raw = _first(query, "nsoptions")
+    entries = loads(raw) if raw else []
+    # Exact name: buildah matches a namespace name exactly, so a `NETWORK`
+    # entry would leave its default in place and still gets ours beside it.
+    if any(entry.get("Name") == "network" for entry in entries):
+        return
+    entries.append(dict(_NSOPTION_PRIVATE_NETWORK))
+    query["nsoptions"] = [_json.dumps(entries, separators=(",", ":"))]
+
+
+def _image_query_deny(query: dict[str, list[str]], allowed: frozenset[str]) -> Deny | None:
+    """Allow-list an image pull / import / load query."""
+    for key, values in query.items():
+        if key.casefold() not in allowed:
+            return Deny(f"denied-image-parameter: {key} is not accepted by the gateway")
+        if key.casefold() == "fromsrc" and any(v not in ("", "-") for v in values):
+            # `fromSrc=<url>` has the daemon fetch the URL itself, outside
+            # the egress proxy; `-` imports the request body.
+            return Deny("denied-image-parameter: importing from a URL is refused; import a local file")
     return None
 
 
@@ -449,6 +593,25 @@ def _build_query_deny(query: dict[str, list[str]]) -> Deny | None:
         if casefolded in ("output", "outputs"):
             for value in values:
                 denial = _build_output_deny(value)
+                if denial is not None:
+                    return denial
+            continue
+        if casefolded == "isolation":
+            for value in values:
+                if value.casefold() not in _BUILD_ISOLATION_ALLOWED:
+                    return Deny(
+                        f"isolation: build isolation={value} is refused; only the default OCI isolation is allowed"
+                    )
+            continue
+        if casefolded == "idmappingoptions":
+            for value in values:
+                denial = _idmapping_deny(value)
+                if denial is not None:
+                    return denial
+            continue
+        if casefolded == "additionalbuildcontexts":
+            for value in values:
+                denial = _build_contexts_deny(value)
                 if denial is not None:
                     return denial
             continue
@@ -624,15 +787,19 @@ def _decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
     if key in ((Family.VOLUMES, "create"), (Family.NETWORKS, "create")):
         if not isinstance(req.body, dict):
             return Deny("malformed: request body must be a JSON object")
-        spelling_violation = resource_create_spelling_violation(req.body, r.libpod)
+        network = r.family is Family.NETWORKS
+        spelling_violation = resource_create_spelling_violation(req.body, r.libpod, network=network)
         if spelling_violation is not None:
             return spelling_violation
-        if r.family is Family.VOLUMES:
-            driver_denied = check_volume_create(req.body, libpod=r.libpod)
-            if driver_denied is not None:
-                return driver_denied
+        check = check_network_create if network else check_volume_create
+        driver_denied = check(req.body, libpod=r.libpod)
+        if driver_denied is not None:
+            return driver_denied
         body = dict(req.body)
-        k = "labels" if r.libpod else "Labels"
+        # The label goes into the spelling the client used (remote podman
+        # sends `Labels` to the libpod volume route), so the body never
+        # carries two spellings of it.
+        k = next((key for key in body if key.casefold() == "labels"), "labels" if r.libpod else "Labels")
         body[k] = with_label(body.get(k), ctx.slug)
         req.body = body
         return Allow(req, r)
@@ -648,6 +815,7 @@ def _decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
         build_denied = _build_query_deny(req.query)
         if build_denied is not None:
             return build_denied
+        _ensure_build_network(req.query)
         label_denied = _label_build(req, ctx, libpod=r.libpod)
         if label_denied is not None:
             return label_denied
@@ -675,6 +843,16 @@ def _decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
         if not container:
             return Deny("malformed: commit needs a container")
         return Allow(req, r, label_check=container, name_in_query="container")
+    if key == (Family.IMAGES, "pull"):
+        image_denied = _image_query_deny(
+            req.query, _LIBPOD_PULL_ALLOWED_PARAMS if r.libpod else _IMAGE_CREATE_ALLOWED_PARAMS
+        )
+        if image_denied is not None:
+            return image_denied
+    if key == (Family.IMAGES, "load"):
+        image_denied = _image_query_deny(req.query, _IMAGE_LOAD_ALLOWED_PARAMS)
+        if image_denied is not None:
+            return image_denied
     if key == (Family.IMAGES, "pull") and r.libpod:
         # libpod lets the client turn registry TLS verification off for one
         # pull; Docker leaves that to the daemon's own configuration.

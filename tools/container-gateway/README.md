@@ -105,7 +105,7 @@ It never writes the Linux `allowAllUnixSockets` widening, which is the operator'
 The policy is a pure function over the parsed request (method, normalised path, query, JSON body), applied identically to the compat and libpod path families.
 Every container and pod is labelled with the project slug, and every list / act call is filtered to that label.
 
-**The create body, the exec body, the update body and the build query are allow-lists.**
+**The create body, the exec body, the update body, the volume and network create bodies, and the build, pull, import and load queries are allow-lists.**
 A create body may carry only the fields the gateway has learned — the ones it reasons about, plus the inert ones a real `docker run` / `podman run` sends — and any other key, at the top level or under `HostConfig`, comes back as `unknown-field`.
 The fields that turn a container into host access on their own (`rootfs`, `overlay_volumes`, `env_host`, `log_configuration`, `secret_env` / `secrets`, `cni_networks`, compat `Links` / `Cgroup` / `ContainerIDFile` / `VolumeDriver`) are refused with a reason of their own, and only when they carry a value: both CLIs send the zero value of every field on every create.
 
@@ -113,8 +113,8 @@ The fields that turn a container into host access on their own (`rootfs`, `overl
 Both daemons decode JSON keys case-insensitively, the last of two colliding keys winning, and podman matches query parameter names case-insensitively too.
 A request whose body the policy reads (creates, exec, update, rename, network connect and disconnect, pull, commit, wait) has that body read as JSON whatever its `Content-Type`, since podman decodes it whatever its type and remote `podman` sends its create body with none; the checked body is forwarded as `application/json`, and a non-empty body that is not JSON is refused.
 So before any rule runs, a JSON body or JSON-valued query parameter that repeats a key exactly is refused, and so is an object that spells one key two ways, or spells a field the gateway reads other than canonically.
-The levels the gateway models completely (the create top level and `HostConfig`, `LogConfig`, `NetworkingConfig`, a build's `nsoptions` entries, the exec and update bodies) also refuse keys they do not have; the rest (mount and port-binding entries, label and network maps) are checked for spelling only and passed through.
-A query parameter spelled two ways is refused, and `container`, `filters`, `labels`, `buildargs` and `httpproxy` must arrive spelled exactly so, once.
+The levels the gateway models completely (the create top level and `HostConfig`, `LogConfig`, `NetworkingConfig`, the volume and network create bodies with a network's IPAM and subnet entries, a build's `nsoptions`, `idmappingoptions` and `additionalbuildcontexts` entries, the exec and update bodies) also refuse keys they do not have; the rest (mount and port-binding entries, label and network maps) are checked for spelling only and passed through.
+A query parameter spelled two ways is refused, and `container`, `filters`, `labels`, `buildargs`, `httpproxy` and `nsoptions` must arrive spelled exactly so, once.
 What is forwarded is the parsed request re-serialised, never the client's original bytes.
 
 The create-time rules below apply to containers and pods (the same fields under `HostConfig` in compat and at top level in libpod):
@@ -164,8 +164,12 @@ In practice: `-v "$PWD":/src` is split (the container can write `src/`, `build/`
 The split does not mask protected paths with overlay mounts, which would have to cover paths that do not exist yet and could be undone by renaming an unmasked parent such as `.claude/` or `.git/`. It keeps the checkout root itself read-only instead, so nothing can be created, renamed or removed directly under it, and only children that cover no protected path become writable. A mount the request itself names below the split's target wins over the generated ones, and a child whose name holds a `:` is mounted through a structured `Mounts` entry (or, with relabelling options a structured mount cannot carry, left read-only).
 
 `POST /build` gets the same treatment: `volume`, `remote`, `securityopt`, `cgroupparent`, `ulimits`, `devices`, `secrets`, `ssh`, `session`, podman's `addcaps` / `labelopts` / `extrahosts`, a `networkmode` outside the keyword set above, an `nsoptions` entry joining a host namespace other than `user`, and an `output` / `outputs` that names a filesystem destination — a path-shaped bare value, a `local` / `tar` / `oci` exporter, any `dest=` attribute, anything but `type=image` / `type=registry` in the JSON or comma form — are all refused, as is any parameter the gateway has not learned.
+An `isolation` other than the default OCI one is refused, as the create path refuses `Isolation`: buildah's `chroot` isolation runs `RUN` without a network namespace of its own.
+A build that names no network namespace gets a private one added to its `nsoptions` (`{"Name":"network","Host":false}`, what `podman build --network private` sends): podman gives a build without `nsoptions` the host's network, and remote podman's own `nsoptions` names only the user namespace.
 A build also gets the egress proxy merged into its `buildargs`, so `RUN` obeys the same allow-list a container does.
 A volume create gets the project label and is refused when it names a driver other than `local` or carries any driver options (compat `DriverOpts`, libpod `options`), for the same reason as the mount rule above: a labelled volume can then be mounted by name.
+A network create is refused unless it makes a plain bridge: any driver but `bridge` (`macvlan` and `ipvlan` attach to a host interface), a libpod `network_interface`, a driver option other than the MTU, `isolate`, `metric` and inter-container settings, an IPAM driver other than the built-in one, and a swarm or config-only network.
+An image pull, import or load query is allow-listed to the parameters the CLIs send; a compat import from a URL (`fromSrc=<url>`), which the daemon fetches outside the egress proxy, is refused.
 An exec body is allow-listed to the exec fields, with `Privileged: true` refused; an update body to resource limits and the restart policy.
 
 A denial comes back as `403` with a one-line reason both CLIs print verbatim.

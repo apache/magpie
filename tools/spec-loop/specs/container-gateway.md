@@ -442,8 +442,16 @@ Parameters that reach the host — `volume`, `remote`, `securityopt`,
 podman's `addcaps` / `labelopts` / `extrahosts`, a `networkmode` outside
 the create path's keyword set, an `nsoptions` entry joining a host
 namespace other than `user`, an `output` naming a filesystem
-destination — are refused, and anything not enumerated is refused as
-`denied-build-parameter`. When the egress mode is not `off` and a proxy
+destination, an `isolation` other than the default OCI one (buildah's
+`chroot` has no network namespace of its own) — are refused, and
+anything not enumerated is refused as `denied-build-parameter`. The
+JSON-valued `nsoptions`, `idmappingoptions` and
+`additionalbuildcontexts` entries are closed key sets. A build whose
+`nsoptions` names no network namespace gets
+`{"Name":"network","Host":false,"Path":""}` appended (a private
+one): podman gives a build sent without `nsoptions` the host network,
+and remote podman's own `nsoptions` names only the user namespace.
+`nsoptions` must therefore arrive spelled exactly so, once. When the egress mode is not `off` and a proxy
 is resolved, `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` are merged into
 `buildargs` (client-supplied values for those names dropped first) and
 podman's own `httpproxy` is turned off, so property 3 covers builds.
@@ -492,7 +500,24 @@ able to name a host resource: the create is refused when it names a driver
 other than `local` or carries any driver options (compat `DriverOpts`, libpod
 `options`), since `local` with `type=none,device=/,o=bind` is a host-root
 bind. Empty options and the `local` driver, which both CLIs send on every
-plain create, pass.
+plain create, pass. Both volume create bodies are closed key sets: moby's
+`CreateOptions` (a `ClusterVolumeSpec` refused), and podman's
+`VolumeCreateOptions`, which remote podman sends under its Go field
+names (`Name`, `Labels`, ...; the lowercase spellings are accepted too,
+never both, and a `Label` value is refused). The project label goes into
+the spelling of `labels` the client used.
+
+A network create (compat or libpod) is a closed key set too, with its
+IPAM / subnet entries, and makes only a plain bridge: any driver but
+`bridge`, a libpod `network_interface`, a driver option outside the
+MTU / `isolate` / `metric` / inter-container set, an IPAM driver other
+than the built-in one, IPAM options, and a swarm-scope, ingress or
+config-only network are refused.
+
+Image pull, import and load queries are allow-lists of the parameters
+the CLIs send (`denied-image-parameter` otherwise); a compat import
+from a URL (`fromSrc` other than `-`), which the daemon fetches outside
+the egress proxy, is refused.
 
 Rewrites are logged at debug level; denials are returned as
 `403 {"message": "container-gateway: <rule> — <what to change>; see
