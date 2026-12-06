@@ -666,8 +666,10 @@ def test_step0_target_check_not_run_blocks() -> None:
         out = render.verdict(preflight(), vote_passed=True, target=target)
         assert out["verdict"] == "blocked"
         assert out["blockers"] == [
-            "target URL check result unknown: list dist/release/airflow/2.11.0/ "
-            "(svn list / gh release view / aws s3 ls) and pass --target empty or --target populated"
+            (
+                "target URL check result unknown: list dist/release/airflow/2.11.0/ "
+                "(svn list / gh release view / aws s3 ls) and pass --target empty or --target populated"
+            )
         ]
         assert out["read"] == []
 

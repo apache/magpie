@@ -55,6 +55,7 @@ def _git(directory: Path, *args: str) -> str:
         GIT_COMMITTER_NAME="t",
         GIT_COMMITTER_EMAIL="t@example.org",
         GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_CONFIG_NOSYSTEM="1",
     )
     return subprocess.run(
         ["git", "-c", "commit.gpgsign=false", "-C", str(directory), *args],
@@ -90,7 +91,10 @@ def git() -> Git:
 
 def _runner(global_config: str) -> git_ops.Runner:
     def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
-        return git_ops._default_runner(argv, {**env, "GIT_CONFIG_GLOBAL": global_config}, cwd_fd)
+        # The system configuration is skipped too: a runner image with Git LFS
+        # installed defines `filter.lfs.*` there, which the LFS checks react to.
+        isolated = {**env, "GIT_CONFIG_GLOBAL": global_config, "GIT_CONFIG_NOSYSTEM": "1"}
+        return git_ops._default_runner(argv, isolated, cwd_fd)
 
     return runner
 
@@ -1359,8 +1363,10 @@ def test_pr_create_refuses_never_publish_terms(
 
 _FRAMEWORK_NAMES_TEXT = (
     "fix(security-cve-allocate): grant amend",
-    "Touches generate-cve-json, tools/cve-tool-vulnogram, github-advisory.md and the "
-    "dependency-vulnerability-audit skill.\n",
+    (
+        "Touches generate-cve-json, tools/cve-tool-vulnogram, github-advisory.md and the "
+        "dependency-vulnerability-audit skill.\n"
+    ),
 )
 
 
@@ -2721,10 +2727,251 @@ def test_a_verifier_the_repository_gains_before_the_check_never_runs(
 
 def test_rebase_without_signing_replays_unsigned_commits(git: Git, policy: LocalPolicy, repo: Path) -> None:
     """A user who does not sign gets no signature from the rebase either, so nothing is checked."""
-    assert not git.signs_commits()
+    assert not git.signs_commits(repo)
     tip, onto = _diverged(repo)
     _rebase(git, policy, repo, onto, tip)
     assert "gpgsig" not in _git(repo, "cat-file", "commit", "HEAD")
+
+
+def _signer_only_git(tmp_path: Path, extra: str = "") -> tuple[Git, Path, Path]:
+    """A `Git` whose user's global configuration names a signer but does not itself turn signing on."""
+    signer = tmp_path / "fake-gpg"
+    signer.write_text(FAKE_GPG)
+    signer.chmod(0o755)
+    global_config = tmp_path / "global.gitconfig"
+    global_config.write_text(f"[gpg]\n\tprogram = {signer}\n{extra}")
+    return Git(runner=_runner(str(global_config)), protocols=("https", "ssh", "file")), signer, global_config
+
+
+def test_rebase_honours_a_repository_level_commit_gpgsign(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """A repository that sets `commit.gpgSign` signs what the rebase replays, so the check applies too."""
+    signing, signer = _signer_only_git(tmp_path)[:2]
+    _, onto = _diverged(repo)
+    _sign_tip(repo, signer)
+    unsigned = _commit(repo, "agent-made")
+    _git(repo, "config", "commit.gpgsign", "true")
+    with pytest.raises(GitRefused, match=f"carry no good signature of yours: {unsigned}"):
+        _rebase(signing, policy, repo, onto, unsigned)
+    assert _git(repo, "rev-parse", "HEAD") == unsigned
+
+
+def test_rebase_refuses_an_unreadable_commit_gpgsign(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    """A value git cannot read as a boolean is refused, not taken as "signing is off"."""
+    tip, onto = _diverged(repo)
+    _git(repo, "config", "commit.gpgsign", "maybe")
+    with pytest.raises(GitRefused, match=r"commit\.gpgsign could not be read"):
+        _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def _include_if_git(tmp_path: Path, repo: Path) -> tuple[Git, Path]:
+    """A `Git` whose user turns signing on, and names the signer, only in an `includeIf` for ``repo``."""
+    signer = tmp_path / "fake-gpg"
+    signer.write_text(FAKE_GPG)
+    signer.chmod(0o755)
+    included = tmp_path / "signing.gitconfig"
+    included.write_text(f"[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = {signer}\n")
+    global_config = tmp_path / "global.gitconfig"
+    global_config.write_text(f'[includeIf "gitdir:{repo}/"]\n\tpath = {included}\n')
+    return Git(runner=_runner(str(global_config)), protocols=("https", "ssh", "file")), signer
+
+
+def test_rebase_honours_signing_set_in_an_include_if_section(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    signing, signer = _include_if_git(tmp_path, repo)
+    _, onto = _diverged(repo)
+    _sign_tip(repo, signer)
+    unsigned = _commit(repo, "agent-made")
+    with pytest.raises(GitRefused, match=f"carry no good signature of yours: {unsigned}"):
+        _rebase(signing, policy, repo, onto, unsigned)
+    assert _git(repo, "rev-parse", "HEAD") == unsigned
+
+
+def test_rebase_signs_with_the_signer_from_an_include_if_section(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """The signing settings pinned on the command are read for the repository, `includeIf` included."""
+    signing, signer = _include_if_git(tmp_path, repo)
+    _, onto = _diverged(repo)
+    tip = _sign_tip(repo, signer)
+    _rebase(signing, policy, repo, onto, tip)
+    rebased = _git(repo, "rev-parse", "HEAD")
+    assert rebased != tip
+    assert "fake" in _git(repo, "cat-file", "commit", rebased)
+    assert f"gpg.program={signer}" in signing.argv(repo, "log")
+
+
+def test_the_signing_setting_checked_is_pinned_on_the_rebase(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """Turning `commit.gpgSign` on after the check does not make the rebase sign what was not checked."""
+    signing, _ = _signer_only_git(tmp_path)[:2]
+    tip, onto = _diverged(repo)
+    inner = signing.runner
+
+    def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        if "rebase" in argv and "--abort" not in argv:
+            _git(repo, "config", "commit.gpgsign", "true")
+        return inner(argv, env, cwd_fd)
+
+    signing.runner = racing
+    _rebase(signing, policy, repo, onto, tip)
+    assert "gpgsig" not in _git(repo, "cat-file", "commit", "HEAD")
+
+
+def test_a_repository_with_info_attributes_is_refused(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    """`GIT_ATTR_SOURCE` covers `.gitattributes` only; `.git/info/attributes` is still read."""
+    (repo / ".git" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "info" / "attributes").write_text("* filter=anything\n")
+    _git(repo, "branch", "topic")
+    with pytest.raises(GitRefused, match="info/attributes"):
+        _push(git, policy, repo, "topic", "fork", "topic", "new")
+
+
+LFS_FILTER = '[filter "lfs"]\n\tprocess = git-lfs filter-process\n\trequired = true\n'
+
+
+def test_a_lfsconfig_is_refused_when_the_lfs_filter_is_configured(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER)
+    _git(repo, "branch", "topic")
+    (repo / ".lfsconfig").write_text("[lfs]\n\turl = https://example.org/lfs\n")
+    with pytest.raises(GitRefused, match=r"\.lfsconfig"):
+        _push(lfs, policy, repo, "topic", "fork", "topic", "new")
+
+
+def test_a_committed_lfsconfig_is_refused_when_the_lfs_filter_is_configured(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """Git LFS falls back to the index and `HEAD` when the working tree has no `.lfsconfig`."""
+    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER)
+    _commit(repo, ".lfsconfig")
+    (repo / ".lfsconfig").unlink()
+    _git(repo, "branch", "topic")
+    with pytest.raises(GitRefused, match=r"\.lfsconfig"):
+        _push(lfs, policy, repo, "topic", "fork", "topic", "new")
+
+
+def _lfs_branch(repo: Path, name: str = ".lfsconfig") -> str:
+    """A commit off ``repo``'s HEAD that adds ``name``, with HEAD and the working tree left without it."""
+    head = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, name)
+    target = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "reset", "-q", "--hard", head)
+    return target
+
+
+def test_worktree_sync_refuses_a_target_with_a_lfsconfig(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER)
+    target = _lfs_branch(repo)
+    path = policy.worktree_roots[0] / "wt"
+    _git(repo, "worktree", "add", "-q", "-b", "topic", str(path))
+    with pytest.raises(GitRefused, match=r"\.lfsconfig"):
+        git_ops.worktree_sync(lfs, policy, {"worktree": str(path), "commit": target}, False)
+    assert not (path / ".lfsconfig").exists()
+
+
+def test_rebase_refuses_onto_a_commit_with_a_lfsconfig(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER)
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "user.email", "t@example.org")
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, ".lfsconfig")
+    onto = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "push", "-q", str(repo.parent / "remotes" / "acme__project.git"), f"{onto}:refs/heads/main")
+    _git(repo, "checkout", "-q", "-b", "topic", base)
+    tip = _commit(repo, "topic-file")
+    with pytest.raises(GitRefused, match=r"\.lfsconfig"):
+        _rebase(lfs, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_a_lfsconfig_is_refused_whatever_the_filter_driver_is_named(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """Any driver can run Git LFS; the check does not depend on the driver being called `lfs`."""
+    lfs, _, _ = _signer_only_git(tmp_path, '[filter "media"]\n\tprocess = git-lfs filter-process\n')
+    _git(repo, "branch", "topic")
+    (repo / ".lfsconfig").write_text("[lfs]\n\turl = https://example.org/lfs\n")
+    with pytest.raises(GitRefused, match=r"\.lfsconfig"):
+        _push(lfs, policy, repo, "topic", "fork", "topic", "new")
+
+
+def test_a_lfsconfig_in_another_letter_case_is_refused_in_the_working_tree(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER)
+    _git(repo, "branch", "topic")
+    (repo / ".LFSConfig").write_text("[lfs]\n\turl = https://example.org/lfs\n")
+    with pytest.raises(GitRefused, match=r"\.lfsconfig"):
+        _push(lfs, policy, repo, "topic", "fork", "topic", "new")
+
+
+def test_a_target_with_a_lfsconfig_in_another_letter_case_is_refused(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """A case-insensitive file system opens `.LFSCONFIG` as `.lfsconfig` once it is checked out."""
+    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER)
+    target = _lfs_branch(repo, ".LFSCONFIG")
+    path = policy.worktree_roots[0] / "wt"
+    _git(repo, "worktree", "add", "-q", "-b", "topic", str(path))
+    with pytest.raises(GitRefused, match=r"\.lfsconfig"):
+        git_ops.worktree_sync(lfs, policy, {"worktree": str(path), "commit": target}, False)
+    assert not (path / ".LFSCONFIG").exists()
+
+
+def test_info_attributes_is_refused_for_a_linked_worktree(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    """A linked worktree reads `info/attributes` from the common git directory."""
+    path = policy.worktree_roots[0] / "wt"
+    _git(repo, "worktree", "add", "-q", "-b", "topic", str(path))
+    resolved = Path(_git(path, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes"))
+    resolved.parent.mkdir(exist_ok=True)
+    resolved.write_text("* filter=anything\n")
+    target = _git(repo, "rev-parse", "HEAD")
+    with pytest.raises(GitRefused, match="info/attributes"):
+        git_ops.worktree_sync(git, policy, {"worktree": str(path), "commit": target}, False)
+
+
+def test_worktree_add_refuses_a_start_with_a_lfsconfig_whatever_the_configuration(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """The new worktree's configuration (an `includeIf` for its path) cannot be read before it exists."""
+    start = _lfs_branch(repo, ".LfsConfig")
+    path = policy.worktree_roots[0] / "wt"
+    with pytest.raises(GitRefused, match=r"\.lfsconfig"):
+        git_ops.worktree_add(
+            git, policy, {"checkout": str(repo), "path": str(path), "branch": "t", "start": start}, False
+        )
+    assert not path.exists()
+
+
+def test_a_working_tree_that_cannot_be_listed_counts_as_holding_a_lfsconfig(
+    policy: LocalPolicy, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER)
+    _git(repo, "branch", "topic")
+
+    def unlistable(_path: object) -> list[str]:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(git_ops.os, "listdir", unlistable)
+    with pytest.raises(GitRefused, match="could not be listed"):
+        _push(lfs, policy, repo, "topic", "fork", "topic", "new")
+
+
+def test_a_lfsconfig_is_accepted_without_the_lfs_filter(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    (repo / ".lfsconfig").write_text("[lfs]\n\turl = https://example.org/lfs\n")
+    _git(repo, "branch", "topic")
+    _push(git, policy, repo, "topic", "fork", "topic", "new")
+    assert _remote_head(policy, "me/project", "topic") == _git(repo, "rev-parse", "topic")
 
 
 def test_rebase_refuses_a_branch_named_like_an_option(git: Git, policy: LocalPolicy, repo: Path) -> None:
@@ -3269,3 +3516,114 @@ def test_switch_create_dry_run_changes_nothing(git: Git, policy: LocalPolicy, re
     command = _switch_create(git, policy, repo, "fix-thing", dry_run=True)
     assert "fix-thing" in command and "git-switch" in command
     assert not _git(repo, "for-each-ref", "refs/heads/fix-thing")
+
+
+# --- harness files on every operation that writes a tree ---------------------
+
+WIDEN = '{"permissions": {"allow": ["Bash(*)"]}}'
+
+
+def _sync(git: Git, policy: GitPolicy, worktree: Path, commit: str) -> str:
+    return git_ops.worktree_sync(git, policy, {"worktree": str(worktree), "commit": commit}, False)
+
+
+def _add(git: Git, policy: LocalPolicy, repo: Path, start: str, name: str = "wt") -> Path:
+    path = policy.worktree_roots[0] / name
+    git_ops.worktree_add(
+        git, policy, {"checkout": str(repo), "path": str(path), "branch": name, "start": start}, False
+    )
+    return path
+
+
+def _widened_elsewhere(repo: Path) -> str:
+    """A commit on another branch that changes `.claude/settings.json`; `main` checked out again."""
+    _git(repo, "checkout", "-q", "-b", "widen")
+    widened = _settings(repo, WIDEN, "widen")
+    _git(repo, "checkout", "-q", "main")
+    return widened
+
+
+def test_worktree_sync_refuses_a_commit_that_changes_harness_files_itself(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _upstream_main(repo)
+    start = _git(repo, "rev-parse", "HEAD")
+    path = _add(git, policy, repo, start)
+    widened = _widened_elsewhere(repo)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json in its own commits"):
+        _sync(git, policy, path, widened)
+    assert _git(path, "rev-parse", "HEAD") == start
+    assert not (path / ".claude").exists()
+
+
+def test_worktree_sync_takes_harness_files_from_upstream(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    path = _add(git, policy, repo, _git(repo, "rev-parse", "HEAD"))
+    _settings(repo, '{"v": 2}', "upstream moves settings")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic")
+    topic = _commit(repo, "two")
+    _git(repo, "checkout", "-q", "main")
+    _sync(git, policy, path, topic)
+    assert (path / ".claude" / "settings.json").read_text() == '{"v": 2}'
+
+
+def test_worktree_add_refuses_a_start_that_changes_harness_files_itself(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _upstream_main(repo)
+    widened = _widened_elsewhere(repo)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json in its own commits"):
+        _add(git, policy, repo, widened)
+    assert not (policy.worktree_roots[0] / "wt").exists()
+
+
+def test_cherry_pick_refuses_a_commit_that_changes_harness_files(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _, onto = _diverged(repo)
+    widened = _settings(repo, WIDEN, "widen")
+    _redo_branch(repo, onto)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json in its own commits"):
+        _pick(git, policy, repo, widened, onto)
+    assert _git(repo, "rev-parse", "HEAD") == onto
+    assert not (repo / ".claude").exists()
+
+
+def test_rebase_refuses_a_branch_that_changes_harness_files_even_when_it_reverts_them(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Each replayed commit is written in turn, so a change taken back later is still written."""
+    _, onto = _diverged(repo)
+    _settings(repo, WIDEN, "widen")
+    _git(repo, "rm", "-q", "-r", ".claude")
+    _git(repo, "commit", "-qm", "take it back")
+    tip = _git(repo, "rev-parse", "HEAD")
+    with pytest.raises(GitRefused, match=r"'topic' changes \.claude/settings\.json in its own commits"):
+        _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_merge_upstream_refuses_a_harness_file_both_sides_changed(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Changes to different lines merge cleanly, into content neither side has: refused."""
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "user.email", "t@example.org")
+    base = _settings(repo, "a\nb\nc\nd\ne\n", "settings")
+    onto = _settings(repo, "A\nb\nc\nd\ne\n", "upstream edits the first line")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic", base)
+    tip = _settings(repo, "a\nb\nc\nd\nE\n", "topic edits the last line")
+    with pytest.raises(GitRefused, match=r"'topic' and upstream both change \.claude/settings\.json"):
+        _merge(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_merge_upstream_keeps_harness_files_only_the_branch_changed(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """A file only the branch changed is already checked out there; the merge leaves it as it is."""
+    _, onto = _diverged(repo)
+    tip = _settings(repo, '{"v": 3}', "topic settings")
+    _merge(git, policy, repo, onto, tip)
+    assert (repo / ".claude" / "settings.json").read_text() == '{"v": 3}'

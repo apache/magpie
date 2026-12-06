@@ -126,6 +126,7 @@ Being precise, because a security tool that overstates itself is worse than none
   another repository.
 - **A parameter can never become a URL path traversal.**
 For HTTP operations, URLs are built from closed templates and injected parameters are strictly validated to refuse `..` and shell characters.
+A repository path (`path`, as in `repo-file`) is `/`-separated names: a name may start with a dot (`.github/CODEOWNERS`), and an empty, `.` or `..` segment is refused.
 - **HTTP operations are read-only by construction.**
 The backend `"http-read"` implies `writes=False`, enforced by the dispatcher.
 - **No `curl` or `wget` is involved.**
@@ -842,7 +843,7 @@ vetted-op-read --caller security-issue-import repo-file-text docs/security.md ma
 | `issue-body-contains` | read | `ids` | `{scanned, complete, matches}`: the tracker issues, open and closed (up to 1000), whose body holds any of the ids, each `{number, title, state, url, matched}`; never the bodies. `complete` is false when 1000 issues were read. |
 | `issue-comments-contain` | read | `number ids` | one JSON line per comment of one tracker issue holding any of the ids: `{id, url, author, created_at, body, matched}`, every page. |
 | `issue-triage-replies` | read | `label` (policy `labels`) | one JSON line per open tracker issue carrying the label, every page: its latest comment whose first non-blank line is `**Triage proposal**` and which has a line beginning `**Proposed disposition: ` (or `null`), and every comment after it, each `{author, author_association, created_at, url, body}`. Reads each issue's last 100 comments; `comments_total` above `comments_read` says some were not read. |
-| `repo-file-text` | read | `path ref` | one upstream file at a ref, decoded; `repo-file` returns it base64-encoded, as the contents API does. A directory, or a file too large for the contents API to encode, is refused. |
+| `repo-file-text` | read | `path ref` | one upstream file at a ref, decoded; `repo-file` returns it base64-encoded, as the contents API does. Both refuse a directory (list it with `repo-tree`) or a file too large for the contents API to encode. |
 
 `ids` is one comma-separated parameter of 1 to 50 literal identifiers: a GHSA id, or 8 to 200 characters of
 letters, digits and `._@+=-`, starting with a letter or digit and holding at least one digit
@@ -1338,6 +1339,18 @@ command, and every step is still confirmed by the user:
 | `git-commit` | `worktree message_file` | Commits what is staged on the current branch (never a protected one, never `--amend`), message from `message_file` (a workspace file), with `--no-verify`. Signing follows the user's global git configuration. Refused unless `vetted-op-checks` passed every staged path, with the content it is staged with, in the sandbox: no hook runs out here, and nothing goes in unchecked. |
 | `git-fetch` | `checkout branch` | Fetches upstream `branch` into `refs/remotes/<upstream_remote>/<branch>` from the URL built from the policy, never from a remote the repository configures; no tags, no submodules. |
 | `git-pr-create` | `checkout branch title body_file` | Opens a pull request from `<fork owner>:<branch>` against `pr_base` of the upstream repository (`gh api … /pulls`). The `title` is a command-line parameter, so the confirmation the user approves shows the exact title that will be published; the body comes from a workspace file. Refuses a protected head branch, and any title or body holding a term the publication guard never lets out before disclosure (the list is generated from `magpie_vcs.publication.DEFAULT_TERMS`), except those the policy's `[git] published_terms` names: only a published record's identifier (`CVE id`, `CVE`), in a site repository's policy, and only when the forge's compare of the pushed branch against `pr_base` (`gh api …/compare/<pr_base>...<fork owner>:<branch>`, its head the local branch's commit) lists every changed file under `[git] published_paths`; otherwise the normal scan applies. When the policy's upstream is the framework repository itself (`apache/magpie`), the framework's own skill, tool and file names (`FRAMEWORK_IDENTIFIERS`, such as `generate-cve-json`) are cut out before the scan; a CVE id and security-fix framing are still refused. |
+
+Every operation that writes a tree applies `git-switch`'s harness-file check through the same code,
+since what it writes lands outside the sandbox.
+`git-worktree-sync` and `git-worktree-add` take a commit whose harness files are the ones already checked out
+(in the worktree, or in the main checkout for a new worktree) or upstream's where the commit left `pr_base`,
+asked of the policy's URL as for `git-switch`; a commit that changed them in its own history is refused.
+`git-cherry-pick` refuses a commit that changes a harness file, and `git-rebase` a branch any of whose replayed commits does,
+even one a later commit takes back, since each replayed commit is written in turn.
+`git-merge-upstream` refuses only a harness file both the branch and upstream changed:
+the merge would write it with content neither side has; a file only one side changed ends up as that side has it.
+After the command, the index's harness entries must be the verified ones, and the files written are hashed again
+and put back where they differ (for a new worktree, which is reached only through its descriptor, the index is checked).
 
 From a change to an open pull request, then, with each step confirmed:
 `git-worktree-add` (or `git-fetch` + `git-worktree-sync` to refresh one, or

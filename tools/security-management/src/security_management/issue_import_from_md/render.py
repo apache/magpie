@@ -123,8 +123,10 @@ def rollup(data: Mapping[str, Any], k: int, n: int) -> dict[str, Any]:
     severity = finding.get("severity") or "UNKNOWN"
     location = one_line(finding.get("location_url")) or "none given"
     lines = [
-        f"**Imported from markdown file {code(basename)} on {one_line(data['date'])}** "
-        f"(severity: {code(severity)}, category: {code(finding.get('category') or 'none')}).",
+        (
+            f"**Imported from markdown file {code(basename)} on {one_line(data['date'])}** "
+            f"(severity: {code(severity)}, category: {code(finding.get('category') or 'none')})."
+        ),
         "",
         "This tracker was deliberately opened by the security team from a batch findings file. "
         + "The validity of the report has **not** been assessed yet — the tracker landed in the "
@@ -133,8 +135,10 @@ def rollup(data: Mapping[str, Any], k: int, n: int) -> dict[str, Any]:
         f"**Source:** {code(basename)} (finding `{k}` of `{n}` in the file).",
         f"**Location reference:** {code(location)}",
         f"**Severity (from source):** {code(severity)} (informational; CVSS scoring happens at allocation).",
-        f"**Category (from source):** {code(finding.get('category') or 'none')} "
-        "(informational; CWE assignment happens at allocation).",
+        (
+            f"**Category (from source):** {code(finding.get('category') or 'none')} "
+            "(informational; CWE assignment happens at allocation)."
+        ),
     ]
     return {
         "ok": True,
@@ -212,8 +216,10 @@ def recap(data: Mapping[str, Any]) -> dict[str, Any]:
         ]
     lines += [
         "",
-        "> Next: triage each new tracker per Step 3 of the handling process. "
-        f"Run [`security-issue-sync`]({SYNC}) on each once the validity discussion progresses.",
+        (
+            "> Next: triage each new tracker per Step 3 of the handling process. "
+            f"Run [`security-issue-sync`]({SYNC}) on each once the validity discussion progresses."
+        ),
     ]
     text = "\n".join(lines) + "\n"
     if platform == "github":

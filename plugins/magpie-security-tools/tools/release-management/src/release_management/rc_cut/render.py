@@ -220,8 +220,10 @@ def _source_block(cut: RcCut) -> list[str]:
             f"printf 'commit %s\\n' \"$(git rev-parse {dq(cut.tag + '^{commit}')})\"",
             "printf 'SOURCE_DATE_EPOCH %s\\n' \"$SOURCE_DATE_EPOCH\"",
             f"printf 'sha512 %s\\n' \"$(sha512sum {dq(cut.source_artefact)} | cut -d ' ' -f 1)\"",
-            f"{cut.repro} swhid {dq(cut.source_artefact)} --ref {dq(cut.tag)} "
-            f"--origin {dq('https://github.com/' + cut.upstream)}",
+            (
+                f"{cut.repro} swhid {dq(cut.source_artefact)} --ref {dq(cut.tag)} "
+                f"--origin {dq('https://github.com/' + cut.upstream)}"
+            ),
         ]
         return [*lines, "(\nset -e\n" + "\n".join(build_and_record) + "\n)"]
     lines += [
@@ -532,8 +534,10 @@ def step3(
                 "release_dist_backend is svnpubsub but no ASF id was given: pass --asf-id <the RM's ASF id>"
             )
         staging = [
-            f"svn import {dq(local_dir.rstrip('/') + '/')} \\\n  {w(url.rstrip('/') + '/')} \\\n  --username {w(asf_id)} \\\n"
-            f"  -m {dq(f'Release {cut.project} {cut.version} {cut.rc}')}"
+            (
+                f"svn import {dq(local_dir.rstrip('/') + '/')} \\\n  {w(url.rstrip('/') + '/')} \\\n  --username {w(asf_id)} \\\n"
+                f"  -m {dq(f'Release {cut.project} {cut.version} {cut.rc}')}"
+            )
         ]
     elif backend == "github-releases":
         files = " ".join(

@@ -167,6 +167,8 @@ def check_antigravity_hooks(hooks: dict[str, Any]) -> list[str]:
     if guards == 1:
         return []
     return [
-        f"hooks.json: expected exactly one enabled PreToolUse guard on run_command "
-        f"running agent_guard/__init__.py --antigravity, found {guards}"
+        (
+            f"hooks.json: expected exactly one enabled PreToolUse guard on run_command "
+            f"running agent_guard/__init__.py --antigravity, found {guards}"
+        )
     ]

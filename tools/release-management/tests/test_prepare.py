@@ -1192,8 +1192,10 @@ def test_signing_only_where_the_organization_offers_it() -> None:
     out = signing.eligibility(load, verify_rc_identical=True)
     assert out["eligible"] is False
     assert out["missing_conditions"] == [
-        "automated release signing is not offered: release_process.automated_signing is not set "
-        "for this project's organization (independent)"
+        (
+            "automated release signing is not offered: release_process.automated_signing is not set "
+            "for this project's organization (independent)"
+        )
     ]
     asf_unset = signing.eligibility(
         _signing_load(derived__automated_signing_offered=False), verify_rc_identical=True

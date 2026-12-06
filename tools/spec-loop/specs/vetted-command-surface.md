@@ -543,7 +543,7 @@ when the user signs, the commits it vouches for must carry their signature:
 on their own branch every commit not on upstream, on a pull request's branch
 only those on top of the head the forge reports; a conflict aborts and names
 the paths, and a merge onto a moved branch is taken back off),
-`git-switch` (a clean working tree to an existing local branch, only when
+(`git-worktree-add`, `git-cherry-pick`, `git-rebase` and `git-merge-upstream` apply the same harness-file check, through the same code: a new worktree's start as for `git-worktree-sync`, no picked or replayed commit changing a harness file, no harness file changed by both the branch and upstream in a merge, and the written entries verified after the command), `git-switch` (a clean working tree to an existing local branch, only when
 the branch's own commits leave its files that steer the agent harness,
 plus the policy's `harness_paths`, as upstream's `pr_base` had them where
 the branch left it: that commit asked of the policy's URL during the
@@ -553,7 +553,7 @@ and every harness file written hashed again after the checkout),
 `pr_base` as the policy's URL reports it during the call, then `git-switch`
 to it; a branch it could not switch to is deleted again),
 `git-worktree-sync` (`reset --keep` of a
-clean linked worktree), `git-rebase` (a clean, non-protected topic branch with no
+clean linked worktree, to a commit whose harness files are those checked out there or upstream's where it left `pr_base`, as for `git-switch`), `git-rebase` (a clean, non-protected topic branch with no
 merge commits onto a full SHA of the upstream `pr_base`, which the operation
 fetches itself from the policy URL and checks against that fetch's own result;
 refused unless the branch is at the caller's expected SHA, and put back if it
@@ -759,6 +759,18 @@ Source changes to runtime code, hooks, metadata or README trigger the packaging
 consistency hook in diff-scoped PR CI as well as whole-tree runs.
 Packaged README links to shipped files stay local; links to framework files
 outside the installed package point to their public source.
+
+## Deterministic collaborator-trust tagging on reads
+
+Read-only `gh` operations that return authored GitHub JSON (`issue-view`,
+`issue-comments`, `pr-view`, `pr-view-with-body`, `pr-comments`, `pr-reviews`)
+are annotated in `vetted-op-read` with a `magpie_trust` object
+(`{"collaborator": bool, "roster_complete": bool}`) on single-object payloads,
+list elements, and nested `comments` entries (#2661). The collaborator roster is
+fetched from the policy's tracker or upstream repository through the same lookup
+helper that tracker procedures use; missing repositories or collaborator-API
+failures fail closed (`collaborator: false`, `roster_complete: false`), and
+empty or non-JSON outputs pass through unchanged.
 
 ## Non-goals
 

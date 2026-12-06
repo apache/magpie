@@ -117,8 +117,10 @@ def check_model_quotes(summary: str, data: Mapping[str, Any]) -> tuple[str | Non
     path = str(data.get("model_file") or "").strip()
     if not path:
         return (
-            "the summary cites the Security Model; pass `model_file`, the copy of the model this run "
-            "fetched (Step 2.5), so every quote can be checked against it",
+            (
+                "the summary cites the Security Model; pass `model_file`, the copy of the model this run "
+                "fetched (Step 2.5), so every quote can be checked against it"
+            ),
             [],
         )
     try:
@@ -148,9 +150,11 @@ def check_model_quotes(summary: str, data: Mapping[str, Any]) -> tuple[str | Non
         missing = missing_fragment(document, quote)
         if missing is not None:
             return (
-                f"Security Model quote not found verbatim in the model: {missing!r}; "
-                "quote the model's own words from model_file (never a quote copied from a tracker "
-                "comment) or drop the quotation marks and paraphrase without presenting it as the model",
+                (
+                    f"Security Model quote not found verbatim in the model: {missing!r}; "
+                    "quote the model's own words from model_file (never a quote copied from a tracker "
+                    "comment) or drop the quotation marks and paraphrase without presenting it as the model"
+                ),
                 [],
             )
     return None, cited
@@ -260,8 +264,10 @@ def proposed_labels(data: Mapping[str, Any]) -> tuple[str | None, str]:
         want = _colour(colours.get(kind))
         if not want or existing[label] != want:
             return (
-                f"{label!r} is not coloured as a {kind} label (`board_swimlanes.label_colors.{kind}`): "
-                "fix the label's colour first",
+                (
+                    f"{label!r} is not coloured as a {kind} label (`board_swimlanes.label_colors.{kind}`): "
+                    "fix the label's colour first"
+                ),
                 "",
             )
         rendered.append(f"{kind} `{label}` ({mapped})")

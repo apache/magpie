@@ -376,8 +376,10 @@ def render_markdown(built: dict[str, Any], ctx: dict[str, Any]) -> str:
     lines = [
         f"# {ctx['repo']} — Maintainer dashboard",
         "",
-        f"{ctx['now'].strftime('%A, %B %d, %Y · %H:%M UTC')} · viewer @{ctx['viewer']} · "
-        f"6-week window since {ctx['cutoff'].date()}",
+        (
+            f"{ctx['now'].strftime('%A, %B %d, %Y · %H:%M UTC')} · viewer @{ctx['viewer']} · "
+            f"6-week window since {ctx['cutoff'].date()}"
+        ),
         "",
     ]
     if built["intermediates"].get("cap_note"):

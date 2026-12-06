@@ -314,6 +314,57 @@ def test_hostile_vuln_ids_are_refused(hostile: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "path",
+    [
+        ".github/CODEOWNERS",
+        ".asf.yaml",
+        "docs/.vale.ini",
+        "a.b/c",
+        "content/security/json/a.json",
+        "README.md",
+        "x..y/z",
+    ],
+)
+def test_repo_paths_with_dots_in_names_are_accepted(path: str) -> None:
+    assert ops.repo_path(path) == path
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        "..",
+        "../x",
+        "a/../b",
+        "a/..",
+        ".",
+        "./a",
+        "a/./b",
+        "a/.../b",
+        "/etc/passwd",
+        "a//b",
+        "a/",
+        "-x",
+        "",
+        "a\nb",
+        "a b",
+        "a?b",
+        "a%2e%2e/b",
+    ],
+)
+def test_hostile_repo_paths_are_refused(hostile: str) -> None:
+    with pytest.raises(ops.ParamError):
+        ops.repo_path(hostile)
+
+
+def test_repo_file_reads_a_dot_directory(policy: config.Config) -> None:
+    op = ops.resolve("repo-file")
+    params, _ = cli._validate_params(op, [".github/dependabot.yml", "main"], policy)
+    argv = cli.build_argv(op, params, policy)
+    assert isinstance(argv, list)
+    assert "repos/acme/product/contents/.github/dependabot.yml" in argv
+
+
+@pytest.mark.parametrize(
     "valid_pkg",
     [
         "jinja2",

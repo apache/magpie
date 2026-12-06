@@ -66,7 +66,9 @@ What makes running git outside the sandbox safe here, beyond the closed shapes:
   ``core.sshCommand`` set to the user's global value, the signing and
   verification settings (`SIGNING_KEYS`) set to the user's own, hooks off where
   they are not wanted). Attributes come from the empty tree, so no ``.gitattributes``
-  can switch on a filter. ``GIT_ALLOW_PROTOCOL`` limits transports whatever
+  can switch on a filter; a repository with ``.git/info/attributes`` is refused,
+  and so is a ``.lfsconfig`` when the user's configuration defines the Git LFS
+  filter. ``GIT_ALLOW_PROTOCOL`` limits transports whatever
   the configuration says. Validated directories are opened without following
   a symlink and git runs inside them by descriptor, so a directory swapped for
   a symlink after the checks cannot redirect it. Git itself still finds a
@@ -749,6 +751,9 @@ class Git:
     _ssh_command: str | None = field(default=None, repr=False)
     #: The user's signing and verification settings, pinned on every call (see `signing_pins`).
     _signing_pins: list[str] | None = field(default=None, repr=False)
+    #: The validated working tree the user's configuration is read for (see
+    #: `_user_config`), so an ``includeIf`` section that matches it applies.
+    config_root: Path | None = None
     #: Set once the object format is known (see `check_repository_config`).
     attr_source: str | None = None
     #: The repository's object format (`sha1` or `sha256`), set with `attr_source`.
@@ -798,16 +803,61 @@ class Git:
             self._ssh_command = value if value and "\n" not in value else "ssh"
         return self._ssh_command
 
-    def signs_commits(self) -> bool:
-        """Whether the user's own configuration signs commits (``commit.gpgsign``)."""
-        argv = ["git", "-C", "/", "config", "--bool", "--get", "commit.gpgsign"]
-        found = self.runner(argv, clean_env(), None)
-        return found.returncode == 0 and found.stdout.strip() == "true"
+    def signs_commits(self, directory: Path) -> bool:
+        """Whether a commit git writes in ``directory`` is signed (``commit.gpgSign``).
+
+        Read in that repository, as the command that writes the commit reads it:
+        the repository's own setting and an ``includeIf`` section of the user's
+        configuration that matches the repository count, not only the global value.
+        """
+        _, found = self._call(directory, "config", "--bool", "--get", "commit.gpgsign")
+        value = (found.stdout or "").strip()
+        if found.returncode == 0 and value in ("true", "false"):
+            return value == "true"
+        # Exit 1 with no output: the key is not set anywhere.
+        if found.returncode == 1 and not value:
+            return False
+        raise GitRefused(
+            f"commit.gpgsign could not be read in {str(directory)!r}: "
+            f"{(found.stderr or '').strip() or 'git config exited ' + str(found.returncode)}. "
+            "Fix the value (true or false) and retry"
+        )
+
+    def read_user_config_for(self, directory: Path) -> None:
+        """Read the user's configuration for the validated ``directory`` from now on (see `_user_config`)."""
+        if self.config_root != directory:
+            self.config_root = directory
+            self._signing_pins = None
+
+    def _where(self, directory: Path) -> list[str]:
+        """How a command names ``directory``: by descriptor when anchored, and its git directory when known."""
+        where = [] if directory in self.anchors else ["-C", str(directory)]
+        if directory in self.git_dirs:
+            where += [f"--git-dir={self.git_dirs[directory]}", "--work-tree=."]
+        return where
 
     def _user_config(self, key: str) -> str | None:
-        """``key`` from the user's own (system and global) configuration, never a repository's."""
-        found = self.runner(["git", "-C", "/", "config", "--get", key], clean_env(), None)
-        value = found.stdout.strip() if found.returncode == 0 else ""
+        """``key`` from the user's own (system and global) configuration, never a repository's.
+
+        Once `read_user_config_for` names a validated working tree, the value is
+        read in that repository, so the ``includeIf`` sections of the user's
+        configuration that match it apply; values from the repository's own
+        files are still ignored.
+        """
+        if self.config_root is None:
+            found = self.runner(["git", "-C", "/", "config", "--get", key], clean_env(), None)
+            value = found.stdout.strip() if found.returncode == 0 else ""
+            return value if value and "\n" not in value else None
+        root = self.config_root
+        argv = ["git", *self._where(root), "config", "--show-scope", "--includes", "-z", "--get-all", key]
+        found = self.runner(argv, clean_env(), self.anchors.get(root))
+        fields = (found.stdout or "").split("\0") if found.returncode == 0 else []
+        values = [
+            value.strip()
+            for scope, value in zip(fields[0::2], fields[1::2], strict=False)
+            if scope in ("system", "global")
+        ]
+        value = values[-1] if values else ""
         return value if value and "\n" not in value else None
 
     def signing_pins(self) -> list[str]:
@@ -851,10 +901,7 @@ class Git:
         pins.extend(self.signing_pins())
         if not hooks:
             pins.append("core.hooksPath=/dev/null")
-        where = [] if directory in self.anchors else ["-C", str(directory)]
-        if directory in self.git_dirs:
-            where += [f"--git-dir={self.git_dirs[directory]}", "--work-tree=."]
-        return ["git", *(arg for pin in pins for arg in ("-c", pin)), *where, *args]
+        return ["git", *(arg for pin in pins for arg in ("-c", pin)), *self._where(directory), *args]
 
     def _env(self) -> dict[str, str]:
         env = clean_env()
@@ -1056,13 +1103,18 @@ def parse_config_scopes(output: str) -> list[tuple[str, str]]:
     return pairs
 
 
-def check_repository_config(git: Git, worktree: Worktree) -> None:
+def check_repository_config(git: Git, worktree: Worktree, targets: Sequence[str] = ()) -> None:
     """Refuse a repository whose own configuration holds a key outside `SAFE_LOCAL_KEY`.
 
     Checked in every working tree an operation runs git in (a linked worktree
     has its own ``config.worktree``), and again right before the command that
     acts, so a key added after the first check is still caught; what cannot
-    be re-checked in between is pinned by `PINNED_CONFIG`.
+    be re-checked in between is pinned by `PINNED_CONFIG`. ``targets`` are
+    the commits the operation is about to check out (see `_check_lfs_config`).
+
+    ``.git/info/attributes`` and ``.git/info/grafts`` are checked here, not
+    pinned: git has no setting that skips them, so a file created between this
+    check and the command still applies, as with ``.git/config``.
     """
     git.check_version()
     if git_dir_identity(worktree.checkout) != worktree.git_dir_id:
@@ -1087,6 +1139,21 @@ def check_repository_config(git: Git, worktree: Worktree) -> None:
             "git reports, so the checks here could pass on a history other than the one a push sends. "
             "Remove the file (or convert it with `git replace --convert-graft-file`) and retry"
         )
+    # `GIT_ATTR_SOURCE` replaces the working tree's `.gitattributes` only; git
+    # still reads this file, which can name a filter, diff or merge driver.
+    # Where git looks for it is asked of git itself (a linked worktree reads
+    # the common directory's); the main checkout's is checked as well.
+    resolved = git.run(worktree.path, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes")
+    for attributes in dict.fromkeys(
+        (Path(resolved.strip()), worktree.checkout / ".git" / "info" / "attributes")
+    ):
+        if not os.path.lexists(attributes):
+            continue
+        raise GitRefused(
+            f"{str(attributes)!r} exists; git runs outside the sandbox here, and that file can switch on a "
+            "filter or driver for any path. Remove it (or move its rules to your global core.attributesFile) "
+            "and retry"
+        )
     alternates = worktree.checkout / ".git" / "objects" / "info" / "alternates"
     if os.path.lexists(alternates):
         raise GitRefused(
@@ -1098,11 +1165,79 @@ def check_repository_config(git: Git, worktree: Worktree) -> None:
         _refuse_links_in_git_dir(directory)
     for directory in dict.fromkeys((worktree.path, worktree.checkout)):
         _check_config_in(git, directory)
+    _check_lfs_config(git, worktree, targets)
     object_format = git.run(worktree.path, "rev-parse", "--show-object-format").strip()
     if object_format not in EMPTY_TREE:
         raise GitRefused(f"unsupported object format {object_format!r}")
     git.attr_source = EMPTY_TREE[object_format]
     git.object_format = object_format
+    git.read_user_config_for(worktree.path)
+
+
+#: A filter driver's command keys: any of them can start Git LFS, whatever the driver is named.
+_FILTER_COMMAND = re.compile(r"^filter\..+\.(?:clean|smudge|process)$")
+_LFSCONFIG = ".lfsconfig"
+
+
+def _check_lfs_config(git: Git, worktree: Worktree, targets: Sequence[str] = ()) -> None:
+    """Refuse a repository ``.lfsconfig`` when the user's configuration defines any filter driver.
+
+    Git LFS reads ``.lfsconfig`` from the working tree, or from the index or
+    ``HEAD`` when the working tree has none, and takes the server it talks to
+    (with the user's credentials) from it. The file is content of the
+    repository, so a filter run outside the sandbox must not follow it. Which
+    program a driver runs cannot be told from its name or command (a wrapper
+    script can start Git LFS), so any configured filter driver counts. The
+    commits in ``targets`` are checked too: an operation that checks one out
+    writes its ``.lfsconfig`` into the working tree while the filter runs.
+    Names are compared case-insensitively, as a case-insensitive file system
+    opens them.
+    """
+    _, found = git._call(worktree.path, "config", "--name-only", "--list", "-z")
+    keys = [key for key in (found.stdout or "").split("\0") if key] if found.returncode == 0 else []
+    if not any(_FILTER_COMMAND.fullmatch(key.lower()) for key in keys):
+        return
+    where = _lfsconfig_in(git, worktree, targets)
+    if where:
+        raise GitRefused(
+            f"{where} has a .lfsconfig and your git configuration defines a filter driver; git runs outside "
+            "the sandbox here, and Git LFS, if a driver runs it, would take its server from that file. Remove "
+            "the file (or the filter driver from your configuration) and retry"
+        )
+
+
+def _lfsconfig_in(git: Git, worktree: Worktree, targets: Sequence[str]) -> str | None:
+    """Where a ``.lfsconfig`` (in any letter case) is: the working tree, the index, ``HEAD`` or a target."""
+    try:
+        names = os.listdir(git.anchors.get(worktree.path, worktree.path))
+    except OSError as exc:
+        # Not knowing is not the same as not having one.
+        return (
+            f"the working tree of {str(worktree.path)!r} (it could not be listed: {exc.strerror}, so it may)"
+        )
+    if any(name.casefold() == _LFSCONFIG for name in names):
+        return f"the working tree of {str(worktree.path)!r}"
+    _, staged = git._call(worktree.path, "ls-files", "-z", "--", f":(icase){_LFSCONFIG}")
+    if staged.returncode != 0 or any(path for path in (staged.stdout or "").split("\0")):
+        return f"the index of {str(worktree.path)!r}"
+    head = git._call(worktree.path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")[1]
+    # An unborn branch has no tree yet.
+    revisions = ["HEAD"] if head.returncode == 0 else []
+    return _lfsconfig_in_commits(git, worktree.path, [*revisions, *targets])
+
+
+def _lfsconfig_in_commits(git: Git, directory: Path, revisions: Sequence[str]) -> str | None:
+    """The first of ``revisions`` whose top-level tree holds a ``.lfsconfig`` in any letter case.
+
+    A commit whose tree cannot be listed counts as holding one.
+    """
+    for revision in revisions:
+        _, listed = git._call(directory, "ls-tree", "-z", "--name-only", revision)
+        if listed.returncode != 0 or any(
+            name.casefold() == _LFSCONFIG for name in (listed.stdout or "").split("\0")
+        ):
+            return "HEAD" if revision == "HEAD" else f"commit {revision}"
+    return None
 
 
 #: Directories of a git directory that git writes into by name, following a
@@ -1480,11 +1615,31 @@ def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
         raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
     previous = git.run(worktree.path, "rev-parse", "HEAD").strip()
     args = ["reset", "--keep", commit]
+    # The reset writes the commit's harness files outside the sandbox: they must
+    # be the ones checked out now, or upstream's where the commit left it.
+    objects = _VerifiedObjects(git, worktree.path)
+    current = objects.harness_entries(previous, policy.harness_paths)
+    found = _harness_from_upstream(
+        git,
+        policy,
+        worktree,
+        objects,
+        commit,
+        commit,
+        "move a worktree to it",
+        fetch=not dry_run,
+        known=current,
+    )
+    if found is None:
+        return " ".join(git.argv(worktree.path, *args)) + f"  # after fetching {policy.pr_base}"
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
-    check_repository_config(git, worktree)
+    check_repository_config(git, worktree, [commit])
     git.run(worktree.path, *args)
-    return f"moved {branch} in {worktree.path} from {previous} to {commit}"
+    note = _verify_harness_written(
+        git, policy, worktree, found, objects, f"moved {branch} in {worktree.path} to {commit}"
+    )
+    return f"moved {branch} in {worktree.path} from {previous} to {commit}{note}"
 
 
 #: Pinned on a rebase on top of `PINNED_CONFIG`: no recorded conflict
@@ -1521,7 +1676,7 @@ CHERRY_PICK_CONFIG = (
 )
 
 
-def require_signed(git: Git, worktree: Worktree, revisions: str | Sequence[str], operation: str) -> None:
+def require_signed(git: Git, worktree: Worktree, revisions: str | Sequence[str], operation: str) -> list[str]:
     """Refuse to re-sign a commit that does not already carry the user's good signature.
 
     An operation that replays commits (a rebase, a cherry-pick, a merge) signs
@@ -1534,9 +1689,16 @@ def require_signed(git: Git, worktree: Worktree, revisions: str | Sequence[str],
     outside the sandbox, because the allowed-signers file and keyring are
     out of its reach. When the user does not sign, nothing is signed here
     either, and there is no signature to protect.
+
+    Whether commits are signed is read in the repository, as the replaying
+    command reads it (its own ``commit.gpgSign`` and a matching ``includeIf``
+    section count). Returns the ``-c commit.gpgSign=...`` pin for that command,
+    so the setting it acts on is the one checked here.
     """
-    if not git.signs_commits():
-        return
+    signs = git.signs_commits(worktree.path)
+    pin = ["-c", f"commit.gpgSign={'true' if signs else 'false'}"]
+    if not signs:
+        return pin
     spec = [revisions] if isinstance(revisions, str) else list(revisions)
     output = git.run(worktree.path, "log", "--format=%H %G?", *spec)
     unsigned = [fields[0] for fields in (line.split() for line in output.splitlines()) if fields[1:] != ["G"]]
@@ -1547,6 +1709,7 @@ def require_signed(git: Git, worktree: Worktree, revisions: str | Sequence[str],
             "git-commit, or sign those commits yourself, and retry. Signatures are checked against your global "
             "gpg configuration (for ssh signing, gpg.ssh.allowedSignersFile)"
         )
+    return pin
 
 
 def _fetch_base(git: Git, worktree: Worktree, policy: GitPolicy) -> str:
@@ -1653,11 +1816,30 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             f"{branch!r} has merge commits over {onto}; a rebase would flatten them and could drop what "
             "they resolved. Rebase it in the sandbox instead"
         )
-    check_repository_config(git, worktree)
+    replayed = git.run(worktree.path, "rev-list", f"{onto}..{previous}").split()
+    # Each replayed commit is written outside the sandbox, one after another; none
+    # may change a harness file, so the result carries upstream's (`onto`'s).
+    objects = _VerifiedObjects(git, worktree.path)
+    objects.read(replayed)
+    own: set[str] = set()
+    for commit in replayed:
+        parents = objects.parents(commit)
+        if len(parents) != 1:
+            raise GitRefused(f"{commit} has {len(parents)} parents; only plain commits are replayed")
+        own.update(
+            _changed_harness(
+                objects.harness_entries(parents[0], policy.harness_paths),
+                objects.harness_entries(commit, policy.harness_paths),
+            )
+        )
+    _refuse_harness_changes(sorted(own), repr(branch), "rebase it")
+    harness = objects.harness_entries(onto, policy.harness_paths)
+    objects.read([oid for mode, oid in harness.values() if mode in _FILE_MODES])
+    check_repository_config(git, worktree, [onto, *replayed])
     # After the last configuration check; verifying runs with the user's own
     # signing settings pinned (`Git.signing_pins`).
-    require_signed(git, worktree, f"{onto}..{previous}", "rebase")
-    argv, completed = git._call(worktree.path, *args)
+    signing = require_signed(git, worktree, f"{onto}..{previous}", "rebase")
+    argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
         conflicts = git._call(worktree.path, "diff", "--name-only", "--diff-filter=U", "-z")[1].stdout or ""
         aborted = git._call(worktree.path, "rebase", "--abort")[1].returncode == 0
@@ -1687,7 +1869,10 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             f"it is back at {started}, unrebased. Look at it again"
         )
     count = git.run(worktree.path, "rev-list", "--count", f"{onto}..{rebased}").strip()
-    return f"rebased {branch} in {worktree.path} onto {onto}: {previous} -> {rebased} ({count} commits)"
+    note = _verify_harness_written(
+        git, policy, worktree, harness, objects, f"rebased {branch} in {worktree.path} onto {onto}"
+    )
+    return f"rebased {branch} in {worktree.path} onto {onto}: {previous} -> {rebased} ({count} commits){note}"
 
 
 def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
@@ -1724,6 +1909,23 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
         )
     if git.ok(worktree.path, "merge-base", "--is-ancestor", commit, previous):
         return f"{branch} in {worktree.path} already contains {commit}; nothing to replay"
+    # The pick writes the commit's changes outside the sandbox: it may not change
+    # a harness file, so the branch keeps the ones it has.
+    objects = _VerifiedObjects(git, worktree.path)
+    if objects.parents(commit) != parents:
+        raise GitRefused(
+            f"{commit}'s parents are not the ones git reports; the object store has been tampered with"
+        )
+    _refuse_harness_changes(
+        _changed_harness(
+            objects.harness_entries(parents[0], policy.harness_paths),
+            objects.harness_entries(commit, policy.harness_paths),
+        ),
+        commit,
+        "replay it",
+    )
+    harness = objects.harness_entries(previous, policy.harness_paths)
+    objects.read([oid for mode, oid in harness.values() if mode in _FILE_MODES])
     pins = [arg for pin in CHERRY_PICK_CONFIG for arg in ("-c", pin)]
     args = [
         *pins,
@@ -1736,9 +1938,9 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     ]
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
-    check_repository_config(git, worktree)
-    require_signed(git, worktree, f"{commit}^!", "cherry-pick")
-    argv, completed = git._call(worktree.path, *args)
+    check_repository_config(git, worktree, [commit])
+    signing = require_signed(git, worktree, f"{commit}^!", "cherry-pick")
+    argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
         conflicts = git._call(worktree.path, "diff", "--name-only", "--diff-filter=U", "-z")[1].stdout or ""
         aborted = git._call(worktree.path, "cherry-pick", "--abort")[1].returncode == 0
@@ -1765,7 +1967,10 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             f"the cherry-pick landed on {now or 'a detached HEAD'} at {landed[0]}, not on {branch!r} at the "
             f"approved {expected}; it was taken back off. Look at the branch again"
         )
-    return f"replayed {commit} onto {branch} in {worktree.path}: {previous} -> {picked}"
+    note = _verify_harness_written(
+        git, policy, worktree, harness, objects, f"replayed {commit} onto {branch} in {worktree.path}"
+    )
+    return f"replayed {commit} onto {branch} in {worktree.path}: {previous} -> {picked}{note}"
 
 
 def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
@@ -1843,9 +2048,36 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
                 "and build on its head"
             )
         vouched.append(f"^{head_sha}")
-    check_repository_config(git, worktree)
-    require_signed(git, worktree, vouched, "merge")
-    argv, completed = git._call(worktree.path, *args)
+    # The merge writes upstream's harness files and keeps the branch's: a file
+    # both sides changed would be written as content neither of them has.
+    objects = _VerifiedObjects(git, worktree.path)
+    fork = git._call(worktree.path, "merge-base", onto, previous)[1]
+    if fork.returncode != 0:
+        raise GitRefused(f"{branch!r} shares no history with upstream {policy.pr_base}")
+    ours, theirs, common = (
+        objects.harness_entries(commit, policy.harness_paths)
+        for commit in (previous, onto, fork.stdout.strip())
+    )
+    both = [
+        path
+        for path in sorted(set(_changed_harness(common, ours)) & set(_changed_harness(common, theirs)))
+        if ours.get(path) != theirs.get(path)
+    ]
+    if both:
+        shown = ", ".join(both[:10]) + (" …" if len(both) > 10 else "")
+        raise GitRefused(
+            f"{branch!r} and upstream both change {shown}; the merge would write those files, which steer the "
+            "agent harness, with content neither side has, outside the sandbox, so only you may merge them"
+        )
+    harness: dict[str, tuple[str, str]] = {}
+    for path in ours.keys() | theirs.keys():
+        entry = theirs.get(path) if ours.get(path) == common.get(path) else ours.get(path)
+        if entry is not None:
+            harness[path] = entry
+    objects.read([oid for mode, oid in harness.values() if mode in _FILE_MODES])
+    check_repository_config(git, worktree, [onto])
+    signing = require_signed(git, worktree, vouched, "merge")
+    argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
         conflicts = git._call(worktree.path, "diff", "--name-only", "--diff-filter=U", "-z")[1].stdout or ""
         aborted = git._call(worktree.path, "merge", "--abort")[1].returncode == 0
@@ -1874,7 +2106,13 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
             f"the merge landed on {now or 'a detached HEAD'} at {parents[0]}, not on {branch!r} at the approved "
             f"{expected}; it was taken back off. Look at the branch again"
         )
-    return f"merged {policy.upstream_repo} {policy.pr_base} {onto} into {branch} in {worktree.path}: {previous} -> {merged}"
+    note = _verify_harness_written(
+        git, policy, worktree, harness, objects, f"merged {onto} into {branch} in {worktree.path}"
+    )
+    return (
+        f"merged {policy.upstream_repo} {policy.pr_base} {onto} into {branch} in {worktree.path}: "
+        f"{previous} -> {merged}{note}"
+    )
 
 
 #: Tracked paths that steer an agent harness, an editor or this dispatcher:
@@ -2162,6 +2400,115 @@ def _index_harness_entries(git: Git, worktree: Worktree, extra: Sequence[str]) -
     return entries
 
 
+def _changed_harness(before: dict[str, tuple[str, str]], after: dict[str, tuple[str, str]]) -> list[str]:
+    """The harness paths whose entry differs between two trees' `harness_entries`."""
+    return sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+
+
+def _refuse_harness_changes(changed: Sequence[str], subject: str, action: str) -> None:
+    """Refuse an operation that would write harness files ``subject`` changed itself."""
+    if changed:
+        shown = ", ".join(changed[:10]) + (" …" if len(changed) > 10 else "")
+        raise GitRefused(
+            f"{subject} changes {shown} in its own commits; those files steer the agent harness "
+            f"outside the sandbox, so only you may {action}"
+        )
+
+
+def _fork_point(
+    git: Git,
+    policy: GitPolicy,
+    worktree: Worktree,
+    objects: _VerifiedObjects,
+    target: str,
+    name: str,
+    fetch: bool,
+) -> str | None:
+    """Where ``target`` left upstream's ``pr_base``, reached from upstream through verified parent links.
+
+    Upstream is asked of the policy's URL now (`_upstream_base`), never a local
+    ref. None in a dry run that would have to fetch it first.
+    """
+    base = _upstream_base(git, policy, worktree, fetch=fetch)
+    if base is None:
+        return None
+    merge_base = git._call(worktree.path, "merge-base", target, base)[1]
+    if merge_base.returncode != 0:
+        raise GitRefused(f"{name} shares no history with upstream {policy.pr_base}")
+    fork_point = merge_base.stdout.strip()
+    between = git.run(worktree.path, "rev-list", f"{base}", f"^{fork_point}").split()
+    if not objects.is_ancestor(fork_point, base, between):
+        raise GitRefused(
+            f"{fork_point}, where git says {name} left {policy.pr_base}, is not in upstream's history; "
+            "the repository's history has been tampered with"
+        )
+    return fork_point
+
+
+def _harness_from_upstream(
+    git: Git,
+    policy: GitPolicy,
+    worktree: Worktree,
+    objects: _VerifiedObjects,
+    target: str,
+    name: str,
+    action: str,
+    *,
+    fetch: bool,
+    known: dict[str, tuple[str, str]] | None = None,
+) -> dict[str, tuple[str, str]] | None:
+    """``target``'s harness entries, refused unless they are upstream's where it left upstream.
+
+    The check `git-switch` makes, for every operation that checks a commit out:
+    the commit's own history must not change a harness file. ``known`` are the
+    entries already checked out there; a target with exactly those writes no
+    harness file, so it needs no upstream. The file contents are read ahead,
+    for `_verify_harness_written`. None in a dry run that would have to fetch
+    upstream first.
+    """
+    found = objects.harness_entries(target, policy.harness_paths)
+    if known is None or found != known:
+        fork_point = _fork_point(git, policy, worktree, objects, target, name, fetch)
+        if fork_point is None:
+            return None
+        expected = objects.harness_entries(fork_point, policy.harness_paths)
+        _refuse_harness_changes(_changed_harness(expected, found), name, action)
+    objects.read([oid for mode, oid in found.values() if mode in _FILE_MODES])
+    return found
+
+
+def _verify_harness_written(
+    git: Git,
+    policy: GitPolicy,
+    worktree: Worktree,
+    expected: dict[str, tuple[str, str]],
+    objects: _VerifiedObjects,
+    done: str,
+) -> str:
+    """After git wrote a tree: its harness entries must be ``expected``, and each file is re-hashed.
+
+    A file that differs from the verified content is put back. Returns a note
+    naming what was put back; any other mismatch is refused, saying ``done``.
+    """
+    try:
+        written = _index_harness_entries(git, worktree, policy.harness_paths)
+        if written != expected:
+            other = sorted(
+                path for path in written.keys() | expected.keys() if written.get(path) != expected.get(path)
+            )
+            raise GitRefused(
+                "the checkout wrote harness entries other than the verified ones"
+                + (f" ({', '.join(other[:10])})" if other else "")
+            )
+        restored = _restore_written(worktree, expected, objects)
+    except (GitRefused, OSError) as exc:
+        raise GitRefused(
+            f"{done}, but its harness files could not be verified ({exc}); check them by hand before "
+            "running anything there"
+        ) from None
+    return f"; put back the verified content of {', '.join(restored)}" if restored else ""
+
+
 def _checked_out_elsewhere(git: Git, worktree: Worktree, branch: str) -> str | None:
     """The other working tree that has ``branch`` checked out, if any."""
     current = None
@@ -2215,51 +2562,20 @@ def switch_branch(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
     if git.run(worktree.path, "status", "--porcelain", "--untracked-files=no").strip():
         raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
     args = ["switch", "--detach", "--no-recurse-submodules", target]
-    base = _upstream_base(git, policy, worktree, fetch=not dry_run)
-    if base is None:
-        return " ".join(git.argv(worktree.path, *args)) + f"  # after fetching {policy.pr_base}"
-    merge_base = git._call(worktree.path, "merge-base", target, base)[1]
-    if merge_base.returncode != 0:
-        raise GitRefused(f"{branch!r} shares no history with upstream {policy.pr_base}")
-    fork_point = merge_base.stdout.strip()
     objects = _VerifiedObjects(git, worktree.path)
-    between = git.run(worktree.path, "rev-list", f"{base}", f"^{fork_point}").split()
-    if not objects.is_ancestor(fork_point, base, between):
-        raise GitRefused(
-            f"{fork_point}, where git says {branch!r} left {policy.pr_base}, is not in upstream's history; "
-            "the repository's history has been tampered with"
-        )
-    expected = objects.harness_entries(fork_point, policy.harness_paths)
-    found = objects.harness_entries(target, policy.harness_paths)
-    own = sorted(path for path in expected.keys() | found.keys() if expected.get(path) != found.get(path))
-    if own:
-        shown = ", ".join(own[:10]) + (" …" if len(own) > 10 else "")
-        raise GitRefused(
-            f"{branch!r} changes {shown} in its own commits; those files steer the agent harness "
-            "outside the sandbox, so only you may switch to it"
-        )
-    # Read now, so the restore below needs nothing from the store after the checkout.
-    objects.read([oid for mode, oid in found.values() if mode in _FILE_MODES])
+    found = _harness_from_upstream(
+        git, policy, worktree, objects, target, repr(branch), "switch to it", fetch=not dry_run
+    )
+    if found is None:
+        return " ".join(git.argv(worktree.path, *args)) + f"  # after fetching {policy.pr_base}"
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
-    check_repository_config(git, worktree)
+    check_repository_config(git, worktree, [target])
     previous = git.run(worktree.path, "rev-parse", "--abbrev-ref", "HEAD").strip()
     git.run(worktree.path, *args)
-    try:
-        written = _index_harness_entries(git, worktree, policy.harness_paths)
-        if written != found:
-            extra_paths = sorted(set(written) - set(found))
-            raise GitRefused(
-                "the checkout wrote harness entries other than the verified ones"
-                + (f" ({', '.join(extra_paths[:10])})" if extra_paths else "")
-            )
-        restored = _restore_written(worktree, found, objects)
-    except (GitRefused, OSError) as exc:
-        raise GitRefused(
-            f"checked out {target} in {worktree.path} with a detached HEAD, but its harness files could not "
-            f"be verified ({exc}); check them by hand before running anything there"
-        ) from None
-    note = f"; put back the verified content of {', '.join(restored)}" if restored else ""
+    note = _verify_harness_written(
+        git, policy, worktree, found, objects, f"checked out {target} in {worktree.path} with a detached HEAD"
+    )
     git.run(worktree.path, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
     # Attached only to the commit that was checked: a branch moved meanwhile leaves HEAD detached there.
     if git.run(worktree.path, "rev-parse", "--verify", "HEAD^{commit}").strip() != target:
@@ -2330,9 +2646,40 @@ def worktree_add(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) 
     if git.ok(checkout.path, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"):
         raise GitRefused(f"branch {branch!r} already exists; worktree-add creates a new one")
     start = resolve_commit(git, checkout.path, sha(p["start"], "start"), "start")
-    if dry_run:
-        return " ".join(git.argv(checkout.path, "worktree", "add", "-b", branch, str(path), start))
-    check_repository_config(git, checkout)
+    # The new worktree gets the start's harness files, written outside the
+    # sandbox: they must be the ones the checkout has, or upstream's where the
+    # start left it.
+    objects = _VerifiedObjects(git, checkout.path)
+    head = git._call(checkout.path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")[1]
+    known = (
+        objects.harness_entries(head.stdout.strip(), policy.harness_paths) if head.returncode == 0 else None
+    )
+    found = _harness_from_upstream(
+        git,
+        policy,
+        checkout,
+        objects,
+        start,
+        f"start {start}",
+        "start a worktree there",
+        fetch=not dry_run,
+        known=known,
+    )
+    if dry_run or found is None:
+        return " ".join(git.argv(checkout.path, "worktree", "add", "-b", branch, str(path), start)) + (
+            f"  # after fetching {policy.pr_base}" if found is None else ""
+        )
+    check_repository_config(git, checkout, [start])
+    # The new worktree's configuration can differ from the checkout's (an
+    # `includeIf "gitdir:…"` can match the new path only), so whether a filter
+    # driver runs there cannot be told from here: a start commit carrying a
+    # `.lfsconfig` is refused whatever the configuration.
+    if _lfsconfig_in_commits(git, checkout.path, [start]):
+        raise GitRefused(
+            f"start {start} has a .lfsconfig; git runs outside the sandbox here, and the new worktree's "
+            "configuration, which this check cannot read before it exists, could run Git LFS, which takes its "
+            "server from that file. Start it from a commit without one, or create it yourself"
+        )
     # Created through the root's descriptor and entered by descriptor, then
     # added as `.`: a root swapped for a symlink after the checks above still
     # cannot make git write anywhere but this new, empty directory. (Git names
@@ -2351,7 +2698,20 @@ def worktree_add(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) 
             raise
     finally:
         os.close(root_fd)
-    return f"created {path} on new branch {branch} at {start}"
+    created = f"created {path} on new branch {branch} at {start}"
+    # The new worktree is reached only through its descriptor (its root may have
+    # been swapped since), so its index is checked; its files are not rewritten
+    # by path here.
+    written = _index_harness_entries(
+        git, Worktree(path=path, checkout=checkout.checkout), policy.harness_paths
+    )
+    if written != found:
+        other = sorted(n for n in written.keys() | found.keys() if written.get(n) != found.get(n))
+        raise GitRefused(
+            f"{created}, but it wrote harness entries other than the verified ones ({', '.join(other[:10])}); "
+            "check them by hand before running anything there"
+        )
+    return created
 
 
 def worktree_remove(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
@@ -2657,7 +3017,8 @@ OPS: dict[str, GitOp] = {
         GitOp(
             "git-worktree-sync",
             ("worktree", "commit"),
-            "move a clean linked worktree's branch to <commit> (reset --keep)",
+            "move a clean linked worktree's branch to <commit> (reset --keep); refused when <commit> "
+            "changes a file that steers the agent harness in its own commits, as for git-switch",
             worktree_sync,
         ),
         GitOp(
@@ -2665,7 +3026,8 @@ OPS: dict[str, GitOp] = {
             ("worktree", "onto", "expected"),
             "rebase the clean topic branch checked out in <worktree> onto <onto>, a full SHA on a "
             "branch git-fetch brought in; <expected> is the branch's current full SHA. Re-signs per "
-            "the user's global git config; on a conflict, aborts and names the conflicting paths",
+            "the user's global git config; refused when a replayed commit changes a file that steers "
+            "the agent harness; on a conflict, aborts and names the conflicting paths",
             rebase_onto,
         ),
         GitOp(
@@ -2673,7 +3035,8 @@ OPS: dict[str, GitOp] = {
             ("worktree", "commit", "expected"),
             "replay one plain <commit> onto the clean topic branch checked out in <worktree>; <expected> is "
             "the branch's current full SHA. Signs per the user's global git config, and when that signs, "
-            "<commit> must already carry the user's signature; on a conflict, aborts and names the paths",
+            "<commit> must already carry the user's signature; refused when <commit> changes a file that "
+            "steers the agent harness; on a conflict, aborts and names the paths",
             cherry_pick,
         ),
         GitOp(
@@ -2683,7 +3046,8 @@ OPS: dict[str, GitOp] = {
             "topic branch checked out in <worktree>; <expected> is the branch's current full SHA, <pr> the "
             "pull request whose branch it is ('none' for your own). A signed merge commit with a fixed "
             "message; when you sign, only your commits (on top of the pull request's head) must carry "
-            "your signature. On a conflict, aborts and names the conflicting paths",
+            "your signature. Refused when the branch and upstream both change a file that steers the agent "
+            "harness. On a conflict, aborts and names the conflicting paths",
             merge_upstream,
         ),
         GitOp(
@@ -2703,7 +3067,8 @@ OPS: dict[str, GitOp] = {
         GitOp(
             "git-worktree-add",
             ("checkout", "path", "branch", "start"),
-            "create a linked worktree at <path> on a new <branch> starting at <start>",
+            "create a linked worktree at <path> on a new <branch> starting at <start>; refused when "
+            "<start> changes a file that steers the agent harness in its own commits, as for git-switch",
             worktree_add,
         ),
         GitOp(

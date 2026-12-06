@@ -18,6 +18,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -200,6 +201,44 @@ class NestTest(unittest.TestCase):
         self.assertIn("### Tool READMEs\n\nUse the template.", nested)
         self.assertNotIn("Writing tools", after)
         self.assertIn("## Other", after)
+
+    def test_apply_keeps_fenced_text_and_ignores_its_headings_for_links(self) -> None:
+        for heading in ("##", "###"):
+            for fence in ("```", "~~~"):
+                with self.subTest(heading=heading, fence=fence), tempfile.TemporaryDirectory() as tmp:
+                    root = self.make_repo(tmp)
+                    agents = root / "AGENTS.md"
+                    example = f"{fence}text\n# Reference\n\n  [sample](docs/x.md)  \n{fence}\n"
+                    agents.write_text(
+                        f"# Root\n\n## Reference\n\n{heading} Build\n\n{example}\n{heading}# Detail\n\n"
+                        "[root](#reference) [local](#detail)\n\n## Next\n",
+                        encoding="utf-8",
+                    )
+                    nest.apply(agents, "Build", "tools", pointer=False, dry_run=False)
+                    moved = (root / "tools/AGENTS.md").read_bytes()
+                    expected = f"## Build\n\n{example}\n### Detail\n".replace("\n", os.linesep)
+                    self.assertIn(expected.encode(), moved)
+                    self.assertIn(
+                        "[root](../AGENTS.md#reference) [local](#detail)", moved.decode().replace(os.sep, "/")
+                    )
+                    self.assertEqual(
+                        agents.read_text(encoding="utf-8"), "# Root\n\n## Reference\n\n## Next\n"
+                    )
+
+    def test_apply_requires_a_matching_closing_fence(self) -> None:
+        example = (
+            "````markdown\n```\n## Short\n~~~\n## Other\n"
+            "```` with text\n## Still inside\n````\u00a0\n[inside](docs/x.md)\n````` \t\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.make_repo(tmp)
+            agents = root / "AGENTS.md"
+            agents.write_text(f"# Root\n\n### Build\n\n{example}\n#### Detail\n\n## Next\n", encoding="utf-8")
+            nest.apply(agents, "Build", "tools", pointer=False, dry_run=False)
+            self.assertIn(
+                f"## Build\n\n{example}\n### Detail\n", (root / "tools/AGENTS.md").read_text(encoding="utf-8")
+            )
+            self.assertEqual(agents.read_text(encoding="utf-8"), "# Root\n\n## Next\n")
 
     def test_link_through_a_symlink_keeps_its_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

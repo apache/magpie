@@ -227,9 +227,11 @@ def result_draft(
         [
             f"To: {vote_list}\nSubject: {subject}",
             f"The vote has {outcome}.",
-            "Binding votes:\n"
-            f"  +1: {tally.get('binding_plus1', 0)}  (binding committer / PMC member votes)\n"
-            f"  -1: {tally.get('binding_minus1', 0)}",
+            (
+                "Binding votes:\n"
+                f"  +1: {tally.get('binding_plus1', 0)}  (binding committer / PMC member votes)\n"
+                f"  -1: {tally.get('binding_minus1', 0)}"
+            ),
             f"Non-binding votes:\n  +1: {tally.get('nonbinding_plus1', 0)}\n  -1: {tally.get('nonbinding_minus1', 0)}",
             "\n".join(next_lines),
             "Vote details:\n" + ("\n".join(rows) if rows else "  (no votes)"),

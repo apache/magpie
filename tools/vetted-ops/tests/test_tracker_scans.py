@@ -356,6 +356,25 @@ def test_repo_file_text_decodes_a_wrapped_file_and_refuses_a_directory(policy: c
     assert refused.returncode != 0 and "repo-file-text" in refused.stderr
 
 
+@needs_jq
+def test_repo_file_prints_a_file_and_refuses_a_directory_by_name(policy: config.Config) -> None:
+    program = _jq_program(_argv(policy, "repo-file", "content/security/json", "main"))
+    wrapped = base64.encodebytes(b'{"a": 1}\n').decode()
+    (content,) = _jq(program, {"type": "file", "encoding": "base64", "content": wrapped})
+    assert content == wrapped  # still base64, exactly as the contents API returns it
+    assert JQ is not None
+    for answer in (
+        '[{"type": "file", "name": "a.json"}]',  # a directory
+        '{"type": "file", "encoding": "none", "content": ""}',  # too large for the contents API
+        '{"type": "submodule", "name": "lib"}',
+    ):
+        refused = subprocess.run([JQ, program], input=answer, capture_output=True, text=True)
+        assert refused.returncode != 0, answer
+        assert "repo-file: not a file" in refused.stderr and "repo-tree" in refused.stderr
+        assert "Cannot index" not in refused.stderr
+        assert refused.stdout == ""
+
+
 # --- docs ------------------------------------------------------------------------
 
 

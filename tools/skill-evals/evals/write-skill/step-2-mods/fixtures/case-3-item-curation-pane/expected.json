@@ -1,0 +1,1 @@
+{"propose_mod": true, "mod_kind": "pane", "fallback_kept": true, "rationale": "Repeated accept, skip, or edit choices are a presentational curation pane opportunity. Explicit maintainer decisions and the sequential prompt fallback remain in the skill."}
