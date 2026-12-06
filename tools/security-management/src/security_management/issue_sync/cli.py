@@ -70,6 +70,7 @@ COMMANDS = {
     "release-vote": "Step 1h: an open [VOTE] thread matching the fix-PR milestone",
     "advisory-archive": "Step 1d: whether an archive URL is the advisory itself on the public advisory list",
     "render-recap": "Step 6: the recap",
+    "model-update-offer": "Step 6 (bulk): the model-update offer for the decisions the run recorded",
 }
 
 
@@ -124,6 +125,7 @@ def dispatch(args: argparse.Namespace) -> int:
         "release-vote": state.release_vote,
         "advisory-archive": state.advisory_archive,
         "render-recap": render.recap,
+        "model-update-offer": render.offer,
     }
     result = handlers[args.command](data)
     if result.get("ok") is False:

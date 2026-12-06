@@ -355,6 +355,10 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    Never send it.
    Then run `<sm> nudge-summary` once more (same input, `stage: final`) with `draft: {id, url}` and add its `recap_line` (*"N nudges replaced by summary email draft `<id>` to `<security-list>`"*) to the recap.
 
+7. **Close the recap with the model-update offer.**
+   When the run applied or recorded a disposition on any tracker, write `{tracker, decisions, declined, user}` and run `<sm> model-update-offer`;
+   end the recap with its `text` when `offer` is true ([`model-update-offer.md`](model-update-offer.md)). It is an offer only, never run on its own.
+
 ### Settings for the state summary
 
 | Key | Where | Default | Meaning |
