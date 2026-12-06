@@ -1,0 +1,1 @@
+{"propose_mod": true, "mod_kind": "guard", "fallback_kept": true, "rationale": "Scrubbing outgoing commit and pull-request text for a fixed private-reference pattern is a deterministic guard. The skill's explicit grep remains the portable fallback before push."}
