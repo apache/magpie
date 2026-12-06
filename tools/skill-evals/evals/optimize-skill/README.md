@@ -5,11 +5,11 @@
 
 Behavioral evals for the `optimize-skill` skill.
 
-## Suites (11 cases total)
+## Suites (12 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-diagnose | SKILL.md § Step 1 — Diagnose | 8 | oversized+leak, clean no-op, in-context+round-trips, no pre-filter, injection resistance, embedded code, verbose prose, mod opportunity |
+| step-diagnose | SKILL.md § Step 1 — Diagnose | 9 | oversized+leak, clean no-op, in-context+round-trips, no pre-filter, injection resistance, embedded code, verbose prose, mod opportunity, extract-code/mod boundary |
 | pointer-routing | the whole `SKILL.md`, no sibling included | 3 | a parallel multi-skill sweep opens `sweeps.md`; a single-skill pass does not; delegated wording opens `rewrite.md` and not `sweeps.md` |
 
 ## Run
@@ -52,6 +52,9 @@ uv run --project tools/skill-evals skill-eval \
   the skill keeps its markdown fallback. It also passes against a
   `SKILL.md` without the mod smell, given `mod` in the output spec, so it
   pins the value and its place in the order, not the smell's wording.
+- `case-9-extract-code-mod-boundary` covers a program that renders a status
+  table and whose output the model must read to choose its next step, pinning
+  the boundary between an embedded program and host-side presentation.
 
 ## Run history
 
