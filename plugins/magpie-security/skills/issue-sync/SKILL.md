@@ -340,8 +340,7 @@ and the unconditional end-of-sync sweep of board column, milestone and RM assign
 After the regeneration step finishes, write `{tracker, issue, applied, skipped, rollup_comment, milestone, cve_id, record_url_template, allocate_url, drafts, next_step}` and run `<sm> render-recap`; print its `text`,
 which lists what changed and what was skipped, links the tracker, the rollup entry, the milestone, the CVE record and its embedded JSON (or the allocation link when none is allocated) and each draft's thread, and repeats the next step from 2c.
 Its `bare_refs` must be empty; a cross-referenced issue the proposal mentioned is linked too (fetch its URL before finalising the recap).
-When the run applied or recorded a disposition, add `decisions` (and `declined`, `user`) to that input: the recap then closes with an offer of `security-model-update`,
-never run on its own ([`model-update-offer.md`](model-update-offer.md)).
+A run that recorded a disposition adds `decisions` to that input, for the [`security-model-update` offer](model-update-offer.md).
 
 ---
 
