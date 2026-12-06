@@ -8,6 +8,7 @@
 - [Authoring an adapter](#authoring-an-adapter)
   - [Three homes for an adapter](#three-homes-for-an-adapter)
   - [Authoring a tool adapter](#authoring-a-tool-adapter)
+    - [Choosing an implementation](#choosing-an-implementation)
   - [Authoring an organization](#authoring-an-organization)
   - [After authoring](#after-authoring)
 
@@ -51,25 +52,88 @@ A tool adapter fulfils a capability *contract* for one backend.
    for a CNA tool, [`tools/mail-archive/`](../../tools/mail-archive/) for
    an archive). Its README enumerates the methods/verbs your adapter must
    provide. If no contract exists for the capability, propose one first.
-2. **Create the adapter directory** — `tools/<contract>-<backend>/` (in
+2. **Choose an implementation** for the required operations using the
+   [criteria below](#choosing-an-implementation).
+3. **Create the adapter directory** — `tools/<contract>-<backend>/` (in
    tree) or a directory in your own repo (external). Implement the
    contract's operations.
-3. **Declare the metadata** the validator requires (see
+4. **Declare the metadata** the validator requires (see
    [`tools/AGENTS.md`](../../tools/AGENTS.md)):
    - a `**Capability:** contract:NAME` (or `substrate:NAME`) line in the README;
    - a `## Prerequisites` section (runtime, CLIs, credentials, network);
    - optionally an `**Organization:** <org>` line if the adapter belongs
      to a specific organization.
-4. **Wire it in.** Point your `<project-config>/project.md` *Tools
+5. **Wire it in.** Point your `<project-config>/project.md` *Tools
    enabled* manifest (or the relevant capability key, e.g.
    `cve_authority.tool`) at the adapter. Skill bodies never change.
-5. **Add an eval** ([§9](../../PRINCIPLES.md#9-eval-is-a-release-blocking-discipline))
+6. **Add an eval** ([§9](../../PRINCIPLES.md#9-eval-is-a-release-blocking-discipline))
    under `tools/skill-evals/evals/` so the adapter's behaviour is graded,
    not just demoed.
 
 The [`write-skill`](../../plugins/magpie-utilities/skills/write-skill/SKILL.md) flow and
 [`CONTRIBUTING.md`](../../CONTRIBUTING.md) walk the conventions in detail;
 `skill-and-tool-validate` enforces the capability + prerequisites lines.
+
+### Choosing an implementation
+
+Use the steps below to choose an implementation for the operations your adapter needs to support.
+Compare an existing CLI, SDK, or MCP integration with a custom client, and record the decision in the adapter's README.
+
+#### Before you start
+
+Before comparing options, read the [vetted-operation execution routes](harnesses/vetted-operations.md) and [their guarantees and limits](../../tools/vetted-ops/README.md#what-it-actually-guarantees).
+`vetted-ops` limits calls to defined operations and validates their inputs.
+The agent harness, such as Codex or Claude Code, handles the required user confirmation.
+These requirements apply whether the adapter uses an existing tool or its own client.
+
+#### 1. Define the required features and scope
+
+List the required operations and their expected inputs and outputs.
+Define their scope, such as the resource types and read or write actions the adapter must support.
+Use the same scope to compare each implementation option.
+
+For each operation, identify what it reads, changes, executes, or sends locally and remotely.
+Consider whether the data is sensitive and whether an unwanted change can be undone.
+
+**Example: Git operations.**
+`git log` can read commit history already available locally.
+Fetching from a remote server with `git fetch` reads data over the network and updates local objects and references.
+
+#### 2. Identify authentication and access requirements
+
+Identify how each operation authenticates, how credentials are supplied, and which permissions it needs.
+Define the permitted resources and actions and any required user approval.
+Check how the implementation, sandbox, and vetted operations enforce these limits and protect credentials.
+
+**Example: reading private issues.**
+If credentials used to read issues also permit updates, that permission does not by itself authorize the agent to make those updates.
+Check whether credential permissions can be reduced to what is needed and whether the execution path can restrict the agent to permitted operations through controls such as `vetted-ops`.
+
+#### 3. Compare costs: existing tools and libraries versus custom implementation
+
+Among options that meet the functional and access requirements, compare the total work needed to implement, test, operate, and maintain the adapter.
+
+- **Custom client.** For a small set of operations, it can avoid an additional CLI or SDK dependency and give direct control over requests and outputs.
+  Account for the pagination, error handling, and API compatibility you would need to implement, test, and maintain.
+- **Existing tool, library, or integration.** Check which required features it already provides and the implementation and testing work this saves.
+  Consider whether you need capabilities that a custom client cannot readily provide.
+  Include the work to integrate it, test the adapter, and maintain compatibility with dependency updates.
+
+For either option, include the ongoing work to manage dependencies and troubleshoot failures in the supported environment.
+As required features grow in scope or complexity, reassess how much code and test coverage each option leaves Magpie responsible for.
+
+#### 4. Verify installation and execution in the supported environment
+
+List the required runtimes, executables, and packages, including supported platforms and versions.
+Confirm where the operation runs and that its dependencies are available in that environment.
+Test the required operations there, including how the adapter handles successful results and failures.
+State what unit tests or mocks cover and what has been tested in the supported agent environment.
+
+#### Record the decision
+
+Base the choice on the required features, access requirements, and total implementation and ongoing costs.
+In the adapter's README, record the choice, its main trade-offs, and any setup or integration that still needs verification.
+Revisit the choice when required operations or execution routes change.
 
 ## Authoring an organization
 
