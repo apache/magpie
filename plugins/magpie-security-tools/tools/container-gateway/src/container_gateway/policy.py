@@ -1094,6 +1094,8 @@ def check_network_create(body: dict[str, Any], *, libpod: bool) -> Deny | None:
     if libpod:
         if _field(body, "network_interface"):
             return Deny("network-driver: network_interface names a host interface and is refused")
+        if _field(body, "routes"):
+            return Deny("network-driver: static network routes are refused; create a plain bridge network")
         ipam = _field(body, "ipam_options")
         if ipam is not None and not isinstance(ipam, dict):
             return Deny("malformed: network ipam_options must be a JSON object")

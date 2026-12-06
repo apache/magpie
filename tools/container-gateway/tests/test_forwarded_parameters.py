@@ -250,6 +250,10 @@ def test_bridge_network_create_passes(ctx: PolicyContext, path: str, body: dict[
         ("/v1.45/networks/create", {"Name": "n", "DriverOpts": {"a": "b"}}),
         ("/v6.2.1/libpod/networks/create", {"name": "n", "driver": "macvlan", "network_interface": "eth0"}),
         ("/v6.2.1/libpod/networks/create", {"name": "n", "network_interface": "podman0"}),
+        (
+            "/v6.2.1/libpod/networks/create",
+            {"name": "n", "routes": [{"destination": "0.0.0.0/0", "gateway": "10.89.0.254"}]},
+        ),
         ("/v6.2.1/libpod/networks/create", {"name": "n", "options": {"mode": "passthru"}}),
         ("/v6.2.1/libpod/networks/create", {"name": "n", "ipam_options": {"driver": "dhcp"}}),
         ("/v6.2.1/libpod/networks/create", {"name": "n", "subnets": [{"subnet": "10.0.0.0/8", "x": 1}]}),
