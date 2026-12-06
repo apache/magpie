@@ -66,7 +66,9 @@ What makes running git outside the sandbox safe here, beyond the closed shapes:
   ``core.sshCommand`` set to the user's global value, the signing and
   verification settings (`SIGNING_KEYS`) set to the user's own, hooks off where
   they are not wanted). Attributes come from the empty tree, so no ``.gitattributes``
-  can switch on a filter. ``GIT_ALLOW_PROTOCOL`` limits transports whatever
+  can switch on a filter; a repository with ``.git/info/attributes`` is refused,
+  and so is a ``.lfsconfig`` when the user's configuration defines the Git LFS
+  filter. ``GIT_ALLOW_PROTOCOL`` limits transports whatever
   the configuration says. Validated directories are opened without following
   a symlink and git runs inside them by descriptor, so a directory swapped for
   a symlink after the checks cannot redirect it. Git itself still finds a
@@ -749,6 +751,9 @@ class Git:
     _ssh_command: str | None = field(default=None, repr=False)
     #: The user's signing and verification settings, pinned on every call (see `signing_pins`).
     _signing_pins: list[str] | None = field(default=None, repr=False)
+    #: The validated working tree the user's configuration is read for (see
+    #: `_user_config`), so an ``includeIf`` section that matches it applies.
+    config_root: Path | None = None
     #: Set once the object format is known (see `check_repository_config`).
     attr_source: str | None = None
     #: The repository's object format (`sha1` or `sha256`), set with `attr_source`.
@@ -798,16 +803,61 @@ class Git:
             self._ssh_command = value if value and "\n" not in value else "ssh"
         return self._ssh_command
 
-    def signs_commits(self) -> bool:
-        """Whether the user's own configuration signs commits (``commit.gpgsign``)."""
-        argv = ["git", "-C", "/", "config", "--bool", "--get", "commit.gpgsign"]
-        found = self.runner(argv, clean_env(), None)
-        return found.returncode == 0 and found.stdout.strip() == "true"
+    def signs_commits(self, directory: Path) -> bool:
+        """Whether a commit git writes in ``directory`` is signed (``commit.gpgSign``).
+
+        Read in that repository, as the command that writes the commit reads it:
+        the repository's own setting and an ``includeIf`` section of the user's
+        configuration that matches the repository count, not only the global value.
+        """
+        _, found = self._call(directory, "config", "--bool", "--get", "commit.gpgsign")
+        value = (found.stdout or "").strip()
+        if found.returncode == 0 and value in ("true", "false"):
+            return value == "true"
+        # Exit 1 with no output: the key is not set anywhere.
+        if found.returncode == 1 and not value:
+            return False
+        raise GitRefused(
+            f"commit.gpgsign could not be read in {str(directory)!r}: "
+            f"{(found.stderr or '').strip() or 'git config exited ' + str(found.returncode)}. "
+            "Fix the value (true or false) and retry"
+        )
+
+    def read_user_config_for(self, directory: Path) -> None:
+        """Read the user's configuration for the validated ``directory`` from now on (see `_user_config`)."""
+        if self.config_root != directory:
+            self.config_root = directory
+            self._signing_pins = None
+
+    def _where(self, directory: Path) -> list[str]:
+        """How a command names ``directory``: by descriptor when anchored, and its git directory when known."""
+        where = [] if directory in self.anchors else ["-C", str(directory)]
+        if directory in self.git_dirs:
+            where += [f"--git-dir={self.git_dirs[directory]}", "--work-tree=."]
+        return where
 
     def _user_config(self, key: str) -> str | None:
-        """``key`` from the user's own (system and global) configuration, never a repository's."""
-        found = self.runner(["git", "-C", "/", "config", "--get", key], clean_env(), None)
-        value = found.stdout.strip() if found.returncode == 0 else ""
+        """``key`` from the user's own (system and global) configuration, never a repository's.
+
+        Once `read_user_config_for` names a validated working tree, the value is
+        read in that repository, so the ``includeIf`` sections of the user's
+        configuration that match it apply; values from the repository's own
+        files are still ignored.
+        """
+        if self.config_root is None:
+            found = self.runner(["git", "-C", "/", "config", "--get", key], clean_env(), None)
+            value = found.stdout.strip() if found.returncode == 0 else ""
+            return value if value and "\n" not in value else None
+        root = self.config_root
+        argv = ["git", *self._where(root), "config", "--show-scope", "--includes", "-z", "--get-all", key]
+        found = self.runner(argv, clean_env(), self.anchors.get(root))
+        fields = (found.stdout or "").split("\0") if found.returncode == 0 else []
+        values = [
+            value.strip()
+            for scope, value in zip(fields[0::2], fields[1::2], strict=False)
+            if scope in ("system", "global")
+        ]
+        value = values[-1] if values else ""
         return value if value and "\n" not in value else None
 
     def signing_pins(self) -> list[str]:
@@ -851,10 +901,7 @@ class Git:
         pins.extend(self.signing_pins())
         if not hooks:
             pins.append("core.hooksPath=/dev/null")
-        where = [] if directory in self.anchors else ["-C", str(directory)]
-        if directory in self.git_dirs:
-            where += [f"--git-dir={self.git_dirs[directory]}", "--work-tree=."]
-        return ["git", *(arg for pin in pins for arg in ("-c", pin)), *where, *args]
+        return ["git", *(arg for pin in pins for arg in ("-c", pin)), *self._where(directory), *args]
 
     def _env(self) -> dict[str, str]:
         env = clean_env()
@@ -1056,13 +1103,18 @@ def parse_config_scopes(output: str) -> list[tuple[str, str]]:
     return pairs
 
 
-def check_repository_config(git: Git, worktree: Worktree) -> None:
+def check_repository_config(git: Git, worktree: Worktree, targets: Sequence[str] = ()) -> None:
     """Refuse a repository whose own configuration holds a key outside `SAFE_LOCAL_KEY`.
 
     Checked in every working tree an operation runs git in (a linked worktree
     has its own ``config.worktree``), and again right before the command that
     acts, so a key added after the first check is still caught; what cannot
-    be re-checked in between is pinned by `PINNED_CONFIG`.
+    be re-checked in between is pinned by `PINNED_CONFIG`. ``targets`` are
+    the commits the operation is about to check out (see `_check_lfs_config`).
+
+    ``.git/info/attributes`` and ``.git/info/grafts`` are checked here, not
+    pinned: git has no setting that skips them, so a file created between this
+    check and the command still applies, as with ``.git/config``.
     """
     git.check_version()
     if git_dir_identity(worktree.checkout) != worktree.git_dir_id:
@@ -1087,6 +1139,21 @@ def check_repository_config(git: Git, worktree: Worktree) -> None:
             "git reports, so the checks here could pass on a history other than the one a push sends. "
             "Remove the file (or convert it with `git replace --convert-graft-file`) and retry"
         )
+    # `GIT_ATTR_SOURCE` replaces the working tree's `.gitattributes` only; git
+    # still reads this file, which can name a filter, diff or merge driver.
+    # Where git looks for it is asked of git itself (a linked worktree reads
+    # the common directory's); the main checkout's is checked as well.
+    resolved = git.run(worktree.path, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes")
+    for attributes in dict.fromkeys(
+        (Path(resolved.strip()), worktree.checkout / ".git" / "info" / "attributes")
+    ):
+        if not os.path.lexists(attributes):
+            continue
+        raise GitRefused(
+            f"{str(attributes)!r} exists; git runs outside the sandbox here, and that file can switch on a "
+            "filter or driver for any path. Remove it (or move its rules to your global core.attributesFile) "
+            "and retry"
+        )
     alternates = worktree.checkout / ".git" / "objects" / "info" / "alternates"
     if os.path.lexists(alternates):
         raise GitRefused(
@@ -1098,11 +1165,79 @@ def check_repository_config(git: Git, worktree: Worktree) -> None:
         _refuse_links_in_git_dir(directory)
     for directory in dict.fromkeys((worktree.path, worktree.checkout)):
         _check_config_in(git, directory)
+    _check_lfs_config(git, worktree, targets)
     object_format = git.run(worktree.path, "rev-parse", "--show-object-format").strip()
     if object_format not in EMPTY_TREE:
         raise GitRefused(f"unsupported object format {object_format!r}")
     git.attr_source = EMPTY_TREE[object_format]
     git.object_format = object_format
+    git.read_user_config_for(worktree.path)
+
+
+#: A filter driver's command keys: any of them can start Git LFS, whatever the driver is named.
+_FILTER_COMMAND = re.compile(r"^filter\..+\.(?:clean|smudge|process)$")
+_LFSCONFIG = ".lfsconfig"
+
+
+def _check_lfs_config(git: Git, worktree: Worktree, targets: Sequence[str] = ()) -> None:
+    """Refuse a repository ``.lfsconfig`` when the user's configuration defines any filter driver.
+
+    Git LFS reads ``.lfsconfig`` from the working tree, or from the index or
+    ``HEAD`` when the working tree has none, and takes the server it talks to
+    (with the user's credentials) from it. The file is content of the
+    repository, so a filter run outside the sandbox must not follow it. Which
+    program a driver runs cannot be told from its name or command (a wrapper
+    script can start Git LFS), so any configured filter driver counts. The
+    commits in ``targets`` are checked too: an operation that checks one out
+    writes its ``.lfsconfig`` into the working tree while the filter runs.
+    Names are compared case-insensitively, as a case-insensitive file system
+    opens them.
+    """
+    _, found = git._call(worktree.path, "config", "--name-only", "--list", "-z")
+    keys = [key for key in (found.stdout or "").split("\0") if key] if found.returncode == 0 else []
+    if not any(_FILTER_COMMAND.fullmatch(key.lower()) for key in keys):
+        return
+    where = _lfsconfig_in(git, worktree, targets)
+    if where:
+        raise GitRefused(
+            f"{where} has a .lfsconfig and your git configuration defines a filter driver; git runs outside "
+            "the sandbox here, and Git LFS, if a driver runs it, would take its server from that file. Remove "
+            "the file (or the filter driver from your configuration) and retry"
+        )
+
+
+def _lfsconfig_in(git: Git, worktree: Worktree, targets: Sequence[str]) -> str | None:
+    """Where a ``.lfsconfig`` (in any letter case) is: the working tree, the index, ``HEAD`` or a target."""
+    try:
+        names = os.listdir(git.anchors.get(worktree.path, worktree.path))
+    except OSError as exc:
+        # Not knowing is not the same as not having one.
+        return (
+            f"the working tree of {str(worktree.path)!r} (it could not be listed: {exc.strerror}, so it may)"
+        )
+    if any(name.casefold() == _LFSCONFIG for name in names):
+        return f"the working tree of {str(worktree.path)!r}"
+    _, staged = git._call(worktree.path, "ls-files", "-z", "--", f":(icase){_LFSCONFIG}")
+    if staged.returncode != 0 or any(path for path in (staged.stdout or "").split("\0")):
+        return f"the index of {str(worktree.path)!r}"
+    head = git._call(worktree.path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")[1]
+    # An unborn branch has no tree yet.
+    revisions = ["HEAD"] if head.returncode == 0 else []
+    return _lfsconfig_in_commits(git, worktree.path, [*revisions, *targets])
+
+
+def _lfsconfig_in_commits(git: Git, directory: Path, revisions: Sequence[str]) -> str | None:
+    """The first of ``revisions`` whose top-level tree holds a ``.lfsconfig`` in any letter case.
+
+    A commit whose tree cannot be listed counts as holding one.
+    """
+    for revision in revisions:
+        _, listed = git._call(directory, "ls-tree", "-z", "--name-only", revision)
+        if listed.returncode != 0 or any(
+            name.casefold() == _LFSCONFIG for name in (listed.stdout or "").split("\0")
+        ):
+            return "HEAD" if revision == "HEAD" else f"commit {revision}"
+    return None
 
 
 #: Directories of a git directory that git writes into by name, following a
@@ -1482,7 +1617,7 @@ def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
     args = ["reset", "--keep", commit]
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
-    check_repository_config(git, worktree)
+    check_repository_config(git, worktree, [commit])
     git.run(worktree.path, *args)
     return f"moved {branch} in {worktree.path} from {previous} to {commit}"
 
@@ -1521,7 +1656,7 @@ CHERRY_PICK_CONFIG = (
 )
 
 
-def require_signed(git: Git, worktree: Worktree, revisions: str | Sequence[str], operation: str) -> None:
+def require_signed(git: Git, worktree: Worktree, revisions: str | Sequence[str], operation: str) -> list[str]:
     """Refuse to re-sign a commit that does not already carry the user's good signature.
 
     An operation that replays commits (a rebase, a cherry-pick, a merge) signs
@@ -1534,9 +1669,16 @@ def require_signed(git: Git, worktree: Worktree, revisions: str | Sequence[str],
     outside the sandbox, because the allowed-signers file and keyring are
     out of its reach. When the user does not sign, nothing is signed here
     either, and there is no signature to protect.
+
+    Whether commits are signed is read in the repository, as the replaying
+    command reads it (its own ``commit.gpgSign`` and a matching ``includeIf``
+    section count). Returns the ``-c commit.gpgSign=...`` pin for that command,
+    so the setting it acts on is the one checked here.
     """
-    if not git.signs_commits():
-        return
+    signs = git.signs_commits(worktree.path)
+    pin = ["-c", f"commit.gpgSign={'true' if signs else 'false'}"]
+    if not signs:
+        return pin
     spec = [revisions] if isinstance(revisions, str) else list(revisions)
     output = git.run(worktree.path, "log", "--format=%H %G?", *spec)
     unsigned = [fields[0] for fields in (line.split() for line in output.splitlines()) if fields[1:] != ["G"]]
@@ -1547,6 +1689,7 @@ def require_signed(git: Git, worktree: Worktree, revisions: str | Sequence[str],
             "git-commit, or sign those commits yourself, and retry. Signatures are checked against your global "
             "gpg configuration (for ssh signing, gpg.ssh.allowedSignersFile)"
         )
+    return pin
 
 
 def _fetch_base(git: Git, worktree: Worktree, policy: GitPolicy) -> str:
@@ -1653,11 +1796,12 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             f"{branch!r} has merge commits over {onto}; a rebase would flatten them and could drop what "
             "they resolved. Rebase it in the sandbox instead"
         )
-    check_repository_config(git, worktree)
+    replayed = git.run(worktree.path, "rev-list", f"{onto}..{previous}").split()
+    check_repository_config(git, worktree, [onto, *replayed])
     # After the last configuration check; verifying runs with the user's own
     # signing settings pinned (`Git.signing_pins`).
-    require_signed(git, worktree, f"{onto}..{previous}", "rebase")
-    argv, completed = git._call(worktree.path, *args)
+    signing = require_signed(git, worktree, f"{onto}..{previous}", "rebase")
+    argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
         conflicts = git._call(worktree.path, "diff", "--name-only", "--diff-filter=U", "-z")[1].stdout or ""
         aborted = git._call(worktree.path, "rebase", "--abort")[1].returncode == 0
@@ -1736,9 +1880,9 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     ]
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
-    check_repository_config(git, worktree)
-    require_signed(git, worktree, f"{commit}^!", "cherry-pick")
-    argv, completed = git._call(worktree.path, *args)
+    check_repository_config(git, worktree, [commit])
+    signing = require_signed(git, worktree, f"{commit}^!", "cherry-pick")
+    argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
         conflicts = git._call(worktree.path, "diff", "--name-only", "--diff-filter=U", "-z")[1].stdout or ""
         aborted = git._call(worktree.path, "cherry-pick", "--abort")[1].returncode == 0
@@ -1843,9 +1987,9 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
                 "and build on its head"
             )
         vouched.append(f"^{head_sha}")
-    check_repository_config(git, worktree)
-    require_signed(git, worktree, vouched, "merge")
-    argv, completed = git._call(worktree.path, *args)
+    check_repository_config(git, worktree, [onto])
+    signing = require_signed(git, worktree, vouched, "merge")
+    argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
         conflicts = git._call(worktree.path, "diff", "--name-only", "--diff-filter=U", "-z")[1].stdout or ""
         aborted = git._call(worktree.path, "merge", "--abort")[1].returncode == 0
@@ -2242,7 +2386,7 @@ def switch_branch(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
     objects.read([oid for mode, oid in found.values() if mode in _FILE_MODES])
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
-    check_repository_config(git, worktree)
+    check_repository_config(git, worktree, [target])
     previous = git.run(worktree.path, "rev-parse", "--abbrev-ref", "HEAD").strip()
     git.run(worktree.path, *args)
     try:
@@ -2332,7 +2476,17 @@ def worktree_add(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) 
     start = resolve_commit(git, checkout.path, sha(p["start"], "start"), "start")
     if dry_run:
         return " ".join(git.argv(checkout.path, "worktree", "add", "-b", branch, str(path), start))
-    check_repository_config(git, checkout)
+    check_repository_config(git, checkout, [start])
+    # The new worktree's configuration can differ from the checkout's (an
+    # `includeIf "gitdir:…"` can match the new path only), so whether a filter
+    # driver runs there cannot be told from here: a start commit carrying a
+    # `.lfsconfig` is refused whatever the configuration.
+    if _lfsconfig_in_commits(git, checkout.path, [start]):
+        raise GitRefused(
+            f"start {start} has a .lfsconfig; git runs outside the sandbox here, and the new worktree's "
+            "configuration, which this check cannot read before it exists, could run Git LFS, which takes its "
+            "server from that file. Start it from a commit without one, or create it yourself"
+        )
     # Created through the root's descriptor and entered by descriptor, then
     # added as `.`: a root swapped for a symlink after the checks above still
     # cannot make git write anywhere but this new, empty directory. (Git names
