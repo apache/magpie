@@ -59,13 +59,14 @@ in short:
 
 ```text
 mcp__ponymail__search_list(
-  list: "security",
-  domain: "<project>.apache.org",
+  list: "<security-list local part>",
+  domain: "<security-list domain>",
   query: "<keyword-1> <keyword-2>",
   timespan: "lte=24M"
 )
 ```
 
+`list` and `domain` are the configured `<security-list>` split at the `@`, as in [Step 1](candidate-listing.md#step-1--list-candidate-threads-from-gmail).
 The two-year lookback is the default because precedent-shape reports recur over a long window.
 Gmail is the fallback when (a) PonyMail is not enabled / not authenticated,
 (b) the private list is not in the allowlist,
