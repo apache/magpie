@@ -24,6 +24,7 @@ magpie-setup status).  Change them together.
 """
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -361,6 +362,17 @@ def test_the_module_reports_the_main_checkout_fallback(tmp_path: Path, capsys) -
 REPO_ROOT = Path(__file__).resolve().parents[3]
 #: The in-repo launcher on PATH, standing in for the installed ~/.local/bin/magpie-python.
 LAUNCHER_PATH = f"{REPO_ROOT / 'plugins/magpie-setup/bin'}:"
+
+
+def _temp_env() -> dict[str, str]:
+    """The caller's `TMPDIR`, if any: `uv`, which the launcher runs, writes its temporary files there.
+
+    Without it uv falls back to the platform's default, which a sandboxed run
+    (an agent's, say) may not be allowed to write.
+    """
+    return {"TMPDIR": os.environ["TMPDIR"]} if "TMPDIR" in os.environ else {}
+
+
 COPIES = (
     "tools/release-config/src/release_config/layers.py",
     "tools/pr-management/src/pr_management/layers.py",
@@ -474,6 +486,7 @@ def _run_block(root: Path, tmp_path: Path, module: str) -> subprocess.CompletedP
     env = {
         "PATH": LAUNCHER_PATH + os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": str(tmp_path),
+        **_temp_env(),
         # Never let `git` find a repository above the test project.
         "GIT_CEILING_DIRECTORIES": str(tmp_path),
     }
@@ -513,7 +526,11 @@ def _block_dir(root: Path, home: Path) -> str:
     done = subprocess.run(
         ["sh", "-c", f'PYTHONPATH={_documented_pythonpath()}; printf %s "$PYTHONPATH"'],
         cwd=root,
-        env={"PATH": LAUNCHER_PATH + os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home)},
+        env={
+            "PATH": LAUNCHER_PATH + os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": str(home),
+            **_temp_env(),
+        },
         capture_output=True,
         text=True,
         check=True,
@@ -760,6 +777,7 @@ def test_config_install_command_agrees_with_layers(
             "PATH": LAUNCHER_PATH + os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": str(home),
             "source_dir": str(source),
+            **_temp_env(),
         },
         capture_output=True,
         text=True,
