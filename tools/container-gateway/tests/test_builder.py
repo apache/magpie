@@ -816,3 +816,77 @@ def test_a_daemon_error_message_reaches_the_reason_and_the_log(
     assert reason.endswith("...") and "\n" not in reason
     assert len(reason.split("(500): ", 1)[1]) == 303  # 300 characters and the ellipsis
     assert reason in caplog.text
+
+
+class HangingCreateDaemon(FakeDaemon):
+    """The daemon makes the container, but its answer to the create never arrives."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.created = asyncio.Event()
+
+    async def __call__(
+        self, method: str, target: str, payload: Any | None, timeout: float | None
+    ) -> tuple[int | None, Any]:
+        if target.startswith("/containers/create"):
+            await super().__call__(method, target, payload, timeout)
+            self.created.set()
+            await asyncio.Event().wait()  # cancelled here, answer lost
+        return await super().__call__(method, target, payload, timeout)
+
+
+def test_shutdown_removes_a_builder_whose_create_answer_was_cancelled() -> None:
+    async def scenario() -> tuple[HangingCreateDaemon, BuilderManager]:
+        daemon = HangingCreateDaemon()
+        m = manager(daemon)
+        start = asyncio.create_task(m.ensure())
+        await asyncio.wait_for(daemon.created.wait(), 5)
+        start.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await start
+        assert m.container_id is None  # the ID never came back
+        await m.shutdown()
+        return daemon, m
+
+    daemon, m = run(scenario())
+    assert container_name(SLUG) not in daemon.containers
+    assert _deletes(daemon, "builder1") == 1 and m.unremoved == set()
+
+
+def test_shutdown_leaves_a_same_named_container_without_the_gateway_labels() -> None:
+    async def scenario() -> HangingCreateDaemon:
+        daemon = HangingCreateDaemon()
+        m = manager(daemon)
+        start = asyncio.create_task(m.ensure())
+        await asyncio.wait_for(daemon.created.wait(), 5)
+        start.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await start
+        daemon.containers[container_name(SLUG)]["Config"]["Labels"] = {LABEL_KEY: "-other"}
+        await m.shutdown()
+        return daemon
+
+    daemon = run(scenario())
+    assert container_name(SLUG) in daemon.containers
+    assert _deletes(daemon, "builder1") == 0
+
+
+def test_the_next_ensure_replaces_a_builder_whose_create_answer_was_lost() -> None:
+    async def scenario() -> tuple[HangingCreateDaemon, BuilderManager]:
+        daemon = HangingCreateDaemon()
+        m = manager(daemon)
+        start = asyncio.create_task(m.ensure())
+        await asyncio.wait_for(daemon.created.wait(), 5)
+        start.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await start
+        return daemon, m
+
+    daemon, m = run(scenario())
+    plain = FakeDaemon()
+    plain.containers = daemon.containers
+    plain.volumes = daemon.volumes
+    plain.image = True
+    m.call = plain
+    assert run(m.ensure()) is None
+    assert _deletes(plain, container_name(SLUG)) == 1  # the orphan, by its fixed name, before the new create

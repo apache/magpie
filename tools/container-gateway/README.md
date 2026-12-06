@@ -111,6 +111,7 @@ The fields that turn a container into host access on their own (`rootfs`, `overl
 
 **Every rule reads keys in one canonical form.**
 Both daemons decode JSON keys case-insensitively, the last of two colliding keys winning, and podman matches query parameter names case-insensitively too.
+A request whose body the policy reads (creates, exec, update, rename, network connect and disconnect, pull, commit, wait) must declare that body `Content-Type: application/json`; a non-empty body under any other type, or none, is refused, because podman decodes such a body whatever its type.
 So before any rule runs, a JSON body or JSON-valued query parameter that repeats a key exactly is refused, and so is an object that spells one key two ways, or spells a field the gateway reads other than canonically.
 The levels the gateway models completely (the create top level and `HostConfig`, `LogConfig`, `NetworkingConfig`, a build's `nsoptions` entries, the exec and update bodies) also refuse keys they do not have; the rest (mount and port-binding entries, label and network maps) are checked for spelling only and passed through.
 A query parameter spelled two ways is refused, and `container`, `filters`, `labels`, `buildargs` and `httpproxy` must arrive spelled exactly so, once.
@@ -231,9 +232,9 @@ A client may act on the builder only by `inspect`, `logs`, and an exec of exactl
 Every other exec and every other action (start, stop, remove, rename, update, attach, archive, export, commit) is refused; exec into the project's other containers is unchanged.
 The `dial-stdio` exec reaches only the container the running gateway created and saw become ready, by name or by ID, and so does starting, inspecting or resizing an exec in a builder.
 A builder left behind by an earlier gateway, one this gateway did not start, a gateway running without `--buildkit`, and `--egress require` all refuse both, so an exec created before a restart cannot be started after it.
-Connecting a builder, any project's, to a network or disconnecting it from one is refused too.
+Connecting a builder, any project's, to a network or disconnecting it from one is refused too; any other container a connect or disconnect names is forwarded by the full ID the gateway inspected, so the daemon acts on the container that was checked.
 The gateway trusts only the container it created itself.
-So that nothing a client creates can pass for it, clients are refused a builder name (`buildx_buildkit_magpie-*`, for any project) for a container or volume, a rename to one, a mount of a builder's state volume, and any label under `org.apache.magpie.` other than the project label.
+So that nothing a client creates can pass for it, clients are refused a builder name (`buildx_buildkit_magpie-*`, for any project) for a container, pod, pod infra container (libpod's `infra_name`) or volume, a rename to one, a mount of a builder's state volume, and any label under `org.apache.magpie.` other than the project label.
 A builder's state volume cannot be removed by a client, with or without `--force` (podman's forced remove would take the builder with it), and volume prune is refused while the gateway holds or is starting a builder and whenever the project's state volume exists; remove volumes by name instead.
 A prune takes the same lock a builder start holds and keeps it until the daemon has answered, so a start cannot create the state volume between the prune's check and the prune.
 Another project's builder carries another project's label and is out of reach like any other foreign resource.

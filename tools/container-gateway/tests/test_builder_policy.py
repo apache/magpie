@@ -594,3 +594,79 @@ def test_a_client_cannot_update_the_builder_limits(tmp_path: Path) -> None:
         )
         assert status == 403 and b"managed-builder" in body
     assert not [t for _, t, _ in backend.seen if "/update" in t]
+
+
+# ------------------------------------------------------------ ninth round
+def raw_post(path: str, payload: Any, content_type: str | None) -> bytes:
+    body = json.dumps(payload).encode()
+    ctype = f"Content-Type: {content_type}\r\n" if content_type is not None else ""
+    return (f"POST {path} HTTP/1.1\r\nHost: x\r\n{ctype}Content-Length: {len(body)}\r\n\r\n").encode() + body
+
+
+@pytest.mark.parametrize("prefix", ["/v1.45", "/v4.0.0/libpod"])
+@pytest.mark.parametrize("verb", ["connect", "disconnect"])
+@pytest.mark.parametrize("content_type", [None, "text/plain", "application/x-www-form-urlencoded"])
+def test_a_network_attach_body_not_declared_json_is_refused(
+    tmp_path: Path, prefix: str, verb: str, content_type: str | None
+) -> None:
+    """Podman decodes the body whatever its type, so an undeclared one must not slip past the check."""
+    backend, relay = stack(tmp_path)
+    key = "container" if "libpod" in prefix else "Container"
+    raw = raw_post(f"{prefix}/networks/mynet/{verb}", {key: OURS.replace("magpie-", "MAGPIE-")}, content_type)
+    status, body = run(call(relay, raw))
+    assert status == 400 and b"application/json" in body
+    assert not [t for m, t, _ in backend.seen if m == "POST" and t.endswith(f"/{verb}")]
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/v1.45/containers/create", "/v4.0.0/libpod/containers/create", "/v1.45/containers/app1/exec"],
+)
+def test_other_buffered_bodies_not_declared_json_are_refused(tmp_path: Path, path: str) -> None:
+    backend, relay = stack(tmp_path)
+    status, body = run(call(relay, raw_post(path, {"Image": "alpine"}, None)))
+    assert status in (400, 403) and b"container-gateway" in body
+    assert not [t for m, t, _ in backend.seen if m == "POST" and t.startswith(path)]
+
+
+def test_a_json_body_with_parameters_in_its_type_is_still_read(tmp_path: Path) -> None:
+    backend, relay = stack(tmp_path)
+    raw = raw_post("/v1.45/networks/mynet/connect", {"Container": "bk1"}, "application/json; charset=utf-8")
+    status, body = run(call(relay, raw))
+    assert status == 403 and b"managed-builder" in body
+    assert not forwarded(backend, "/connect")
+
+
+@pytest.mark.parametrize(
+    ("prefix", "key"), [("/v1.45", "Container"), ("/v4.0.0/libpod", "container"), ("/v1.45", "container")]
+)
+def test_the_forwarded_network_attach_names_the_inspected_container_by_id(
+    tmp_path: Path, prefix: str, key: str
+) -> None:
+    backend, relay = stack(tmp_path)
+    status, _ = run(call(relay, post(f"{prefix}/networks/mynet/connect", {key: "app"})))
+    assert status != 403
+    [sent] = [b for m, t, b in backend.seen if m == "POST" and t.endswith("/connect")]
+    assert sent == {key: "app1"}
+
+
+@pytest.mark.parametrize("infra", [OURS, THEIRS, OURS.upper(), "/" + OURS])
+@pytest.mark.parametrize("key", ["infra_name", "Infra_Name"])
+def test_a_pod_infra_container_named_like_a_builder_is_refused(
+    ctx: PolicyContext, infra: str, key: str
+) -> None:
+    body = {"name": "mypod", key: infra}
+    verdict = decide(req("POST", "/v4.0.0/libpod/pods/create", {}, body), ctx)
+    assert isinstance(verdict, Deny) and "reserved" in verdict.reason
+
+
+def test_a_pod_with_an_ordinary_infra_name_passes_the_reservation(ctx: PolicyContext) -> None:
+    body = {"name": "mypod", "infra_name": "mypod-infra"}
+    verdict = decide(req("POST", "/v4.0.0/libpod/pods/create", {}, body), ctx)
+    assert not (isinstance(verdict, Deny) and "reserved" in verdict.reason)
+
+
+@pytest.mark.parametrize("path", ["/v1.45/containers/app/rename", "/v4.0.0/libpod/containers/app/rename"])
+def test_renaming_to_a_builder_name_is_refused_on_both_apis(ctx: PolicyContext, path: str) -> None:
+    verdict = decide(req("POST", path, {"name": [THEIRS]}), ctx)
+    assert isinstance(verdict, Deny) and "reserved" in verdict.reason

@@ -447,6 +447,10 @@ class BuilderManager:
         # (anything but a 2xx or a 404): retried by the next ensure() and
         # by shutdown, and still recognised as builders meanwhile.
         self.unremoved: set[str] = set()
+        # Set once a create has been sent: a create whose answer never
+        # arrived (cancelled by shutdown) can still have made the container,
+        # so shutdown then also looks the builder up by its fixed name.
+        self._create_sent = False
         self._lock = asyncio.Lock()
 
     @property
@@ -541,6 +545,7 @@ class BuilderManager:
         body = create_body(
             self.slug, self.proxy_env, memory=self.memory, pids=self.pids, backend_kind=self.backend_kind
         )
+        self._create_sent = True
         status, created = await self.call("POST", f"/containers/create?name={name}", body, None)
         ident = created.get("Id") if isinstance(created, dict) else None
         if not _ok(status) or not isinstance(ident, str) or not ident:
@@ -653,3 +658,23 @@ class BuilderManager:
             with contextlib.suppress(Exception):
                 if await self._remove(ident):
                     log.info("BuildKit builder %s removed", self.name)
+        if self._create_sent:
+            # A create cancelled before its answer: the container may exist
+            # under the fixed name with no ID recorded. Removed only when it
+            # carries both of this project's gateway labels. (The next
+            # ensure() does the same through _start_fresh.)
+            with contextlib.suppress(Exception):
+                status, info = await self.call(
+                    "GET", f"/containers/{quote(self.name, safe='')}/json", None, None
+                )
+                ident = info.get("Id") if isinstance(info, dict) else None
+                if (
+                    _ok(status)
+                    and _gateway_made(info, self.slug)
+                    and isinstance(ident, str)
+                    and ident
+                    and ident not in idents
+                ):
+                    self.unremoved.add(ident)
+                    if await self._remove(ident):
+                        log.info("BuildKit builder %s removed", self.name)

@@ -543,6 +543,13 @@ def _reserved_deny(req: Request, r: Route) -> Deny | None:
             denied = reserved_name_deny(name, r.family.value.rstrip("s"))
             if denied is not None:
                 return denied
+        # A pod create names its infra container too (libpod's
+        # PodSpecGenerator ``infra_name``).
+        for k, v in body.items():
+            if str(k).casefold() == "infra_name":
+                denied = reserved_name_deny(v, "container")
+                if denied is not None:
+                    return denied
     if key == (Family.VOLUMES, "remove"):
         # podman's `volume rm --force` also removes every container using the
         # volume, the builder among them.

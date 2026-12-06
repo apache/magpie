@@ -79,6 +79,8 @@ _BUFFERED_ACTIONS = frozenset(
     }
 )
 
+_UNDECLARED_BODY = "malformed: a request body here must be sent as Content-Type: application/json"
+
 # A resource identifier read back out of a daemon inspect payload, before it
 # is spliced into the forwarded request target. Digests (``sha256:...``) and
 # fully-qualified image references are legal here; a path separator, a space
@@ -303,15 +305,15 @@ class Relay:
         if route.family is not Family.NETWORKS or route.action not in ("connect", "disconnect"):
             return None
         body = allow.request.body
-        values = (
-            [v for k, v in body.items() if str(k).casefold() == "container"] if isinstance(body, dict) else []
-        )
-        if not values:
+        if not isinstance(body, dict) or not any(str(k).casefold() == "container" for k in body):
             return None
         refused = _denial(
             "managed-builder: the gateway's BuildKit builder cannot be connected or disconnected"
         )
-        for value in values:
+        pinned: dict[Any, str] = {}
+        for key, value in body.items():
+            if str(key).casefold() != "container":
+                continue
             if not isinstance(value, str) or not _IDENT_RE.fullmatch(value):
                 return _denial("malformed: network connect needs a container name or ID")
             if is_reserved_name(value):
@@ -326,6 +328,13 @@ class Relay:
             known = self.builder.known_ids() if self.builder is not None else frozenset()
             if looks_like_builder(info, known):
                 return refused
+            # The container just checked, by its full ID, so the daemon
+            # acts on that one and not on whatever holds the name by then.
+            ident = info.get("Id") or info.get("ID") if isinstance(info, dict) else None
+            if not isinstance(ident, str) or not _IDENT_RE.fullmatch(ident):
+                return _denial(f"label-check: container {value} could not be checked")
+            pinned[key] = ident
+        body.update(pinned)
         return None
 
     async def _volume_prune_denial(self, allow: Allow) -> bytes | None:
@@ -462,6 +471,14 @@ class Relay:
         if buffered:
             await _continue_if_expected(head, writer)
             raw_body = await read_body(reader, head, self.json_limit)
+        if buffered and raw_body.strip() and _content_type(head) != "application/json":
+            # The policy reads these bodies only when they are declared JSON,
+            # but Podman decodes a body whatever its Content-Type: one sent
+            # under another type would reach the daemon unexamined (a
+            # network connect naming the builder, say). Refused, as a
+            # container create without a JSON body already is.
+            log.info("deny %s %s: body not declared application/json", method, path)
+            return await _refuse(writer, _denial(_UNDECLARED_BODY, 400))
         if buffered and raw_body and _content_type(head) == "application/json":
             try:
                 req.body = loads(raw_body)

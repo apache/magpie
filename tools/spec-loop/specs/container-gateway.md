@@ -612,7 +612,11 @@ is the ready one, so an exec created before a restart cannot be started
 after it. Exec into the project's other containers is unchanged.
 `POST /networks/<id>/connect` and `disconnect` are refused when the
 body's container resolves to a builder of any project (by ID, name or
-managed label). A client may not remove a `buildx_buildkit_magpie-*`
+managed label); otherwise the forwarded body names the container by the
+full ID the gateway inspected. A non-empty body on a buffered route
+(create, exec, update, rename, connect, disconnect, pull, commit, wait)
+that is not declared `application/json` is refused with a 400, since
+podman decodes it regardless and the policy would not have read it. A client may not remove a `buildx_buildkit_magpie-*`
 volume (podman's `--force` would remove the builder with it), and
 volume prune is refused while the gateway holds or is starting a
 builder, from the first step of a start (the state volume exists
@@ -622,7 +626,7 @@ whole start and keeps it until the daemon has answered, so a start
 cannot create the state volume between the prune's check and the
 prune. Clients are
 refused a `buildx_buildkit_magpie-*` name on a container, pod or volume
-create (query or body, any case), a rename to one, a mount of such a
+create (query or body, any case), as a pod's `infra_name`, a rename to one, a mount of such a
 volume, and any label key under `org.apache.magpie.` other than the
 project label on a create or build. `--load` returns the image through
 `POST /images/load`, the shared image path.
