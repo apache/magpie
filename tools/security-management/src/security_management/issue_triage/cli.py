@@ -36,6 +36,7 @@ from security_management.issue_triage import (
     routing,
     selector,
 )
+from security_management.shared import released
 
 FAMILY = "issue-triage"
 
@@ -43,6 +44,7 @@ COMMANDS = {
     "selector": "Step 1: the selector as a query and its gh command (JSON: invocation, tracker, scope_labels)",
     "queue": "Step 1: stop cases, the echo line and the Step 2 item 1 GraphQL batches",
     "preflight": "Step 2: the pre-flight skip (JSON: trackers or responses, roster, mail, flags)",
+    "released": "Step 2 item 7: was the affected code ever in a final release (JSON: releases, evidence)",
     "precedent-signal": "Step 2.6: the precedent signal from the rated precedents",
     "mentions": "Step 4: pick 1-3 @-handles from the routing candidates",
     "render-proposal": "Step 4: the proposal comment, its checks and the post command",
@@ -78,6 +80,12 @@ def dispatch(args: argparse.Namespace) -> int:
         if not rendered.get("ok"):
             return refuse(str(rendered["refused"]))
         emit(rendered)
+        return 0
+    if command == "released":
+        verdict = released.decide(data)
+        if verdict.get("ok") is False:
+            return refuse(str(verdict["refused"]))
+        emit(verdict)
         return 0
     if command == "scrub":
         emit(proposal.scrub(str(data["text"]), data.get("names") or {}, str(data["tracker"])))

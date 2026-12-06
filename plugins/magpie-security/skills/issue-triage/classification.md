@@ -28,6 +28,10 @@ Propose when **all** of:
   premise is even correct (technical claims have been verified
   against the cited code by the triager or a subagent in
   Step 2).
+- The [release check](release-check.md) is not `never-released`:
+  the affected code is in a final release (`released`, whose
+  `affected_releases` seed *Affected versions*), or the check
+  was not done (`unknown`, said so in the proposal).
 
 #### `DEFENSE-IN-DEPTH`
 
@@ -42,6 +46,13 @@ Propose when **all** of:
   project doesn't formally support.
 - A public-PR hardening is still desirable on quality grounds
   (e.g. file modes, race windows, scheme allowlists).
+
+Also propose it, instead of `VALID`, when the report would otherwise be
+`VALID` but the [release check](release-check.md) verdict is
+`never-released`: the affected code is in no final release, so it is
+hardening to fix before the first release that would contain it, not
+a CVE. Quote the verdict's `rationale` and cite its
+`checked_releases`. An `unknown` verdict never moves a class.
 
 The propose-disposition comment should say so explicitly:
 *"defense-in-depth fix is welcome via public PR; not a CVE."*

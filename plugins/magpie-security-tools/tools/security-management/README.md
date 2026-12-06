@@ -96,6 +96,7 @@ Every command prints one JSON object; rendered text is in its `text` field.
 | `keyword` | The `tr -cd` allowlist for search keywords, read from a file, never starting with `-`. |
 | `fields` | `read`: template fields of an existing tracker body through github-body-field (`normalise`, then `extract_field`); a field it will not decide on is `undecided`, never guessed or read as empty. |
 | `threads` | `classify`: the *Security mailing list thread* field as an import path (archive URL, Gmail-only, PR or markdown sentinel, indeterminate), the primary thread by the `tools/gmail/threading.md` relay signals, and the root `Message-ID`. |
+| `released` | `decide`: whether the affected code was ever in a final release, from the release tags and the per-tag evidence the agent gathered in the `<upstream>` clone; `verdict_of` checks a verdict another command is handed. |
 | `dispositions` | The six triage classes, the two proposal markers (`**Triage proposal**`, `**Proposed disposition: `) and `parse_time`. |
 | `numbered` | `parse`: the numbered-proposal reply of `cve-allocate` and `issue-deduplicate` — `all`, a list (with a comment after a dash only when it names other items to hold them back), `cancel`; anything else is an edit, and nothing applies by default. |
 | `rollup.notification_line` | The *Reporter notification* line (`notified`, `team_member`, `draft_pending` only once the draft is checked to be in Drafts, `omitted`). |
@@ -185,6 +186,7 @@ Every command takes `--input F`, a JSON file.
 | `selector` | `action` (`list_query`, `verbatim`, `cve_search`; `error` exits `2`), `issue_numbers`, `scope_label`, `cve_token`, `retriage`, `no_preflight`, `fast_track`, `explicit`, and the plain `gh` `command` (`--limit 1000`; `--retriage` drops the `needs triage` filter). |
 | `queue` | `stop` (`empty`, `limit` at 1000, `ask` for a CVE on several trackers, `confirm` for `--retriage` over 50 unless `confirmed`), `echo`, `numbers`, and `batches` of at most 20 aliased issues (`query`, `file`, `command` as `-F query=@file`). |
 | `preflight` | The four-rule skip over `trackers` or raw `responses`: `kept`, `skipped` (date, class, rule), `mail_checks` (rule 4 still to read), `explicit_notes`, `missing_numbers`, `all_skipped`, `disabled`. |
+| `released` | `verdict` (`never-released`, `released`, `unknown`), `affected_releases`, `checked_releases`, `unchecked_releases`, `ignored_tags`, `release_tag_pattern`, and a fixed `rationale`. Only tags matching `release_tag_pattern` count (default `^v?\d+(\.\d+){1,2}$`, so release candidates do not); `never-released` needs every one checked with neither the path nor the commit present, any `true` is `released`, and a missing or `null` check, or no final release at all, is `unknown`. An invalid pattern, a non-boolean check, or a check with no path or commit to check exits `2`. |
 | `precedent-signal` | `disposition_signal` from the rated precedents, `budget_exhausted`, `trust_boundary_load_bearing`, the *Direct precedent* `citations`. |
 | `mentions` | `handles` (PR author, reviewer, topic owners, scope default only as fallback; cap 3; roster only; never the viewer), `dropped`, `routing_fallback`, `fallback_note`. |
 | `render-proposal` | The comment `text` (markers, class line, severity, fix shape, class additions incl. the FIX-ALREADY-PUBLIC reply draft, action items, mention line, names scrubbed, references linked), `file`, `command`, `unlinked_cves`; refuses an unknown class, a CVSS severity, more than 3 handles or one off the roster, an INFO-ONLY heading not in the list, a PROBABLE-DUP without kept tracker. |
@@ -220,7 +222,7 @@ Every command takes `--input F`, a JSON file.
 | Command | Prints |
 |---|---|
 | `selector` | `issue`, `cve_override`, `resume_step` (`4` with an override) and the Step 1 `commands`; a malformed CVE token, two CVE IDs, two trackers or another repository exits `2`. |
-| `blockers` | `verdict` (`proceed`, `blocked`), `blockers`, `warnings` (`needs triage`, only when no hard blocker fired), `existing_cve`, `already_wired`, `scope_label`; empty `scope_labels` exits `2`. |
+| `blockers` | `verdict` (`proceed`, `blocked`), `blockers`, `warnings` (`needs triage`, and a `never-released` release check with `explicit_confirmation`, only when no hard blocker fired), `soft_warnings` (an `unknown` release check), `affected_releases`, `existing_cve`, `already_wired`, `scope_label`; empty `scope_labels`, or a `released` that is not the `issue-triage released` output, exits `2`. The release check never blocks. |
 | `preflight` | `path` (`api`, `recipe`, or `null` with the next check `command`), `reason`, `offer_setup`, `setup_command`. |
 | `title` | `original_title`, `normalized_title`, `word_count`, `changed`, `over_strip_warning` (fewer than 3 words). |
 | `recipe` | `path` (`api`, `recipe`, `relay`), `text`, the `cve-tool allocate` `command` with the title shell-quoted, `bare_refs`; an unanswered authorisation question exits `2`. |

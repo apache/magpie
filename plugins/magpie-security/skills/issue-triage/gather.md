@@ -38,7 +38,7 @@ the remaining items are per-tracker. Each tracker gets:
    Apply the redact-after-fetch protocol on the body and comment
    bodies before passing them to the classifier.
    As soon as a chunk returns, apply the [pre-flight skip](#pre-flight-skip--trackers-awaiting-reaction) to its trackers;
-   items 2–6 run only for the trackers it keeps.
+   items 2–7 run only for the trackers it keeps.
 
 2. **Scope label** — extract from the `labels` field; classify as
    one of the project's scope labels declared in
@@ -115,6 +115,17 @@ the remaining items are per-tracker. Each tracker gets:
    STRONG match against a closed advisory or a sibling tracker
    is the most direct route to a `PROBABLE-DUP` proposal.
 
+7. **Release check** — for a tracker whose report is plausibly correct, whether the affected code was ever in a final release:
+   list the upstream release tags, check each in the local `<upstream>` clone, and run `<sm> released`
+   ([procedure](release-check.md)). The tag list comes from this skill's vetted read, never the clone:
+
+   ```bash
+   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage tags <prefix>
+   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage release-list
+   ```
+
+   Step 3 reads the verdict; without a clone or a path to name, the verdict is `unknown` and changes nothing.
+
 **Bulk mode for N > 5** — when more than 5 trackers survive the
 pre-flight skip, follow the same subagent-fanout pattern as
 [`security-issue-sync`](../issue-sync/SKILL.md#bulk-mode--syncing-many-issues-in-parallel):
@@ -122,7 +133,7 @@ one `general-purpose` subagent per tracker, all spawned in a
 single message, each returning a structured per-tracker report
 that the orchestrator aggregates into one proposal.
 The orchestrator runs the item 1 batched read first and hands each subagent its tracker's redacted slice,
-so subagents run only the genuinely per-tracker calls (the item 3 searches, the item 4 mail thread, the item 6 cross-reference search) and never `gh issue view`.
+so subagents run only the genuinely per-tracker calls (the item 3 searches, the item 4 mail thread, the item 6 cross-reference search, the item 7 release check) and never `gh issue view`.
 
 A subagent limited to vetted reads (or any read on a non-GitHub tracker) makes those searches under this skill's own caller:
 
@@ -196,7 +207,7 @@ It reads the *Security mailing list thread* field through github-body-field, so 
 A tracker passing rules 1–3 with a Gmail thread comes back in `mail_checks` with its `thread_id`:
 make that one MINIMAL read and run the command again with `mail: {"<N>": {"newest": <date>}}` (or `{"error": true}` when Gmail is unreachable).
 It prints `kept`, `skipped` (number, proposal date, proposed class, rule), `explicit_notes` (Step 5's *"already carries an unanswered proposal"* line), `missing_numbers` (aliases that came back `null`) and `all_skipped`.
-Items 2–6, Steps 2.5 / 2.6 / 3 / 4, and the bulk-mode subagent are all skipped for it.
+Items 2–7, Steps 2.5 / 2.6 / 3 / 4, and the bulk-mode subagent are all skipped for it.
 
 **Hard rules.**
 

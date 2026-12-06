@@ -21,7 +21,7 @@ when_to_use: |
   queue", or after an import. Once the team has decided, go straight
   to cve-allocate, invalidate or deduplicate.
 capability: capability:triage
-surface_hash: sha256:714662da1ed3c2d5
+surface_hash: sha256:0f7cc3dab8f5a15a
 license: Apache-2.0
 ---
 
@@ -163,7 +163,7 @@ Propose exactly one class per tracker; a two-class proposal stalls the discussio
 | Class | When to propose | Sibling skill to invoke after team consensus |
 |---|---|---|
 | `VALID` | Clear Security Model violation; in-scope attack vector | [`security-cve-allocate`](../cve-allocate/SKILL.md) |
-| `DEFENSE-IN-DEPTH` | Real issue, but outside the Security Model boundary (local-user attacks on an operator-trusted worker; old-browser-only XSS) | [`security-issue-invalidate <N> as defense-in-depth`](../issue-invalidate/SKILL.md), then file the public hardening PR |
+| `DEFENSE-IN-DEPTH` | Real issue, but outside the Security Model boundary (local-user attacks on an operator-trusted worker; old-browser-only XSS), or in code no final release ever shipped | [`security-issue-invalidate <N> as defense-in-depth`](../issue-invalidate/SKILL.md), then file the public hardening PR |
 | `INFO-ONLY` | Fact-correct but violates nothing; a canned-response shape covers it (educational reply) | [`security-issue-invalidate <N> as info-only`](../issue-invalidate/SKILL.md) (reporter reply via the named canned response) |
 | `INVALID` | Misframed, circular, by-design, or out-of-scope per the canned-responses precedents | [`security-issue-invalidate`](../issue-invalidate/SKILL.md) |
 | `PROBABLE-DUP` | Same root cause as an existing tracker or closed advisory, or a sibling vector with the same fix shape | [`security-issue-deduplicate`](../issue-deduplicate/SKILL.md) |
@@ -298,6 +298,11 @@ For each tracker, choose **exactly one** class from the Golden rule 4 table, fro
 The output is `(class, severity-guess, rationale, action-items, model_citations, precedent_citations)`.
 
 A proposal without a Security Model citation matching the trust-boundary class (Step 2.5) is malformed: re-run Step 2.5.
+
+**Release check before `VALID`.** Apply the Step 2 item 7 verdict of `<sm> released` ([procedure](release-check.md)), which needs the `tags` and `release-list` grants for `security-issue-triage`:
+`never-released` proposes `DEFENSE-IN-DEPTH` instead of `VALID`, quoting its `rationale` and citing the `checked_releases`;
+`released` keeps the class and lists the `affected_releases` as the seed for *Affected versions*;
+`unknown` keeps the class and says the release check was not done.
 
 Class-by-class decision criteria, confidence and edge cases, and severity guesses: [`classification.md`](classification.md).
 With `--fast-track`, also mark the eligible fast-track candidates ([`fast-track.md`](fast-track.md)).
