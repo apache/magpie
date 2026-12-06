@@ -49,13 +49,14 @@ import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from .builder import BuilderManager, builder_action_deny, is_reserved_name, looks_like_builder, volume_name
 from .canonical import dumps, loads
 from .decisions import Allow, Request, decide
 from .http import Head, HttpError, error_response, parse_request_line, pipe, pump, read_body, read_head
-from .labels import LABEL_KEY, has_label
-from .policy import Deny, PolicyContext, named_networks, named_volumes
+from .labels import LABEL_KEY, has_label, label_filter_value
+from .policy import Deny, PolicyContext, named_containers, named_networks, named_pods, named_volumes
 from .routes import Family, Route, name_span
 from .routes import route as route_of
 
@@ -84,6 +85,24 @@ _BUFFERED_ACTIONS = frozenset(
 )
 
 _NOT_JSON_BODY = "malformed: a request body here must be JSON"
+
+# List responses the relay filters to the project label itself, on top of
+# the label filter `decide()` puts in the query: a daemon that ignores a
+# filter (both ignore it on `system/df`), or matches a second label value
+# with OR, must not hand the client another project's resources. Images
+# are shared across projects by design and are not filtered.
+_FILTERED_LISTS = frozenset(
+    {
+        (Family.CONTAINERS, "list"),
+        (Family.PODS, "list"),
+        (Family.VOLUMES, "list"),
+        (Family.NETWORKS, "list"),
+        (Family.SYSTEM, "df"),
+    }
+)
+
+# The largest list response the relay buffers to filter.
+_LIST_LIMIT = 64 * 1024 * 1024
 
 # A resource identifier read back out of a daemon inspect payload, before it
 # is spliced into the forwarded request target. Digests (``sha256:...``) and
@@ -305,10 +324,13 @@ class Relay:
         return None
 
     async def _network_attach_denial(self, allow: Allow) -> bytes | None:
-        """Refuse attaching a builder, any project's, to a network or detaching it from one.
+        """Label-check the container a network connect / disconnect names in its body.
 
         ``POST /networks/<id>/connect`` / ``disconnect`` name the container
-        in the body; the label check covers only the network.
+        in the body; ``label_check`` covers only the network. The container
+        must carry this project's label (a missing one gets the same
+        refusal as a foreign one), must not be a managed builder of any
+        project, and is pinned by its full ID.
         """
         route = allow.route
         if route.family is not Family.NETWORKS or route.action not in ("connect", "disconnect"):
@@ -331,12 +353,14 @@ class Relay:
                 "GET", _inspect_target(Family.CONTAINERS, value, route.libpod)
             )
             if status == 404:
-                continue
+                return _label_denial("container", value)
             if not _ok(status):
                 return _denial(f"label-check: container {value} could not be checked")
             known = self.builder.known_ids() if self.builder is not None else frozenset()
             if looks_like_builder(info, known):
                 return refused
+            if not self._owned(status, info):
+                return _label_denial("container", value)
             # The container just checked, by its full ID, so the daemon
             # acts on that one and not on whatever holds the name by then.
             ident = info.get("Id") or info.get("ID") if isinstance(info, dict) else None
@@ -370,11 +394,13 @@ class Relay:
         return None if status == 404 else refused
 
     async def _resource_denial(self, allow: Allow) -> bytes | None:
-        """403 payload for a named volume / network this project does not own.
+        """403 payload for a named volume / network / pod / container this project does not own.
 
-        Only container and pod create bodies reference resources by name
-        without naming them in the path, so only those need this second
-        pass; ``label_check`` covers every act-by-name route.
+        Container and pod create bodies reference resources by name without
+        naming them in the path, so they need this second pass;
+        ``label_check`` covers every act-by-name route, and
+        ``_network_attach_denial`` the container a network connect names.
+        A pod or container the body names is pinned by its ID.
         """
         route = allow.route
         if (route.family, route.action) not in ((Family.CONTAINERS, "create"), (Family.PODS, "create")):
@@ -389,10 +415,58 @@ class Relay:
             denial = await self._network_denial(name, route.libpod)
             if denial is not None:
                 return denial
+        # Pods and containers next: like networks they are never created on
+        # the caller's behalf, so they too go before the volume pass.
+        denial = await self._pin_named(body, route.libpod)
+        if denial is not None:
+            return denial
         for name in named_volumes(body, route.libpod):
             denial = await self._volume_denial(name, route.libpod)
             if denial is not None:
                 return denial
+        return None
+
+    async def _owned_ident(self, family: Family, name: Any, libpod: bool) -> str | None:
+        """``name``'s full ID when it is this project's, else ``None`` (missing and foreign alike).
+
+        A container that is, or claims to be, a managed builder of any
+        project counts as not owned: naming it in a create body would have
+        the daemon start it or tie it to the new container, which the
+        builder's narrow action set does not allow.
+        """
+        if not isinstance(name, str) or not _IDENT_RE.fullmatch(name) or is_reserved_name(name):
+            return None
+        status, info = await self._request_json("GET", _inspect_target(family, name, libpod))
+        if not self._owned(status, info):
+            return None
+        known = self.builder.known_ids() if self.builder is not None else frozenset()
+        if family is Family.CONTAINERS and looks_like_builder(info, known):
+            return None
+        ident = _ident_of(info)
+        return ident if ident is not None and _IDENT_RE.fullmatch(ident) else None
+
+    async def _pin_named(self, body: dict[str, Any], libpod: bool) -> bytes | None:
+        """Label-check the pod and containers a create body names, and pin each by its ID."""
+        for pod in named_pods(body):
+            # Pods exist only in libpod, whatever URL the body came in on.
+            ident = await self._owned_ident(Family.PODS, pod, True)
+            if ident is None:
+                return _label_denial("pod", str(pod))
+            body["pod"] = ident
+        pinned: dict[str, str] = {}
+        for name in named_containers(body):
+            ident = await self._owned_ident(Family.CONTAINERS, name, libpod)
+            if ident is None:
+                return _label_denial("container", str(name))
+            pinned[name] = ident
+        dependencies = body.get("dependencyContainers")
+        if isinstance(dependencies, list):
+            body["dependencyContainers"] = [pinned[name] for name in dependencies]
+        elif dependencies:
+            return _denial("malformed: dependencyContainers must be a list")
+        service = body.get("serviceContainerID")
+        if service:
+            body["serviceContainerID"] = pinned[service]
         return None
 
     def _owned(self, status: int | None, info: Any) -> bool:
@@ -603,13 +677,14 @@ class Relay:
             )
         try:
             return await self._exchange(
-                req, head, raw_body, buffered, reader, writer, backend_reader, backend_writer
+                allow.route, req, head, raw_body, buffered, reader, writer, backend_reader, backend_writer
             )
         finally:
             backend_writer.close()
 
     async def _exchange(
         self,
+        route: Route,
         req: Request,
         head: Head,
         raw_body: bytes,
@@ -665,10 +740,12 @@ class Relay:
             return await _refuse(
                 writer, error_response(502, "container-gateway: backend closed without a response")
             )
+        status = resp.start_line.split(" ")[1]
+        if (route.family, route.action) in _FILTERED_LISTS and status == "200" and not resp.upgrade:
+            return await self._relay_filtered_list(route, resp, backend_reader, writer)
         writer.write(resp.encode())
         await writer.drain()
 
-        status = resp.start_line.split(" ")[1]
         if status == "101" or resp.upgrade:
             try:
                 await pipe(reader, backend_writer, backend_reader, writer)
@@ -688,6 +765,101 @@ class Relay:
             if eof_framed:
                 return False
         return (resp.get("connection") or "").lower() != "close"
+
+    async def _relay_filtered_list(
+        self, route: Route, resp: Head, backend_reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> bool:
+        """Send the client a list response holding only this project's resources.
+
+        Fails closed: a body that cannot be read or parsed, or a libpod
+        ``system df`` whose owned set cannot be looked up, is a 502 rather
+        than the unfiltered list.
+        """
+        try:
+            framed = resp.content_length is not None or resp.chunked
+            raw = (
+                await read_body(backend_reader, resp, _LIST_LIMIT)
+                if framed
+                else await _read_to_eof(backend_reader)
+            )
+            payload = loads(raw) if raw.strip() else None
+            filtered = await self._filter_listing(route, payload)
+        except (HttpError, OSError, ValueError, asyncio.IncompleteReadError) as exc:
+            log.info(
+                "list response for %s %s could not be filtered: %s", route.family.value, route.action, exc
+            )
+            return await _refuse(
+                writer, error_response(502, "container-gateway: list response could not be filtered")
+            )
+        body = dumps(filtered).encode()
+        out = Head(resp.start_line, list(resp.headers))
+        out.remove("Transfer-Encoding")
+        out.set("Content-Type", "application/json")
+        out.set("Content-Length", str(len(body)))
+        writer.write(out.encode() + body)
+        await writer.drain()
+        return framed and (resp.get("connection") or "").lower() != "close"
+
+    async def _filter_listing(self, route: Route, payload: Any) -> Any:
+        """Keep the entries carrying this project's label; raise ``ValueError`` on an unknown shape."""
+        mine = self._owned_entries
+        if route.family is Family.VOLUMES and isinstance(payload, dict):
+            # Compat: `{"Volumes": [...], "Warnings": [...]}`.
+            return {**payload, "Volumes": mine(payload.get("Volumes"))}
+        if route.family is not Family.SYSTEM:
+            return mine(payload)
+        if not isinstance(payload, dict):
+            raise ValueError("system df response is not an object")
+        # df entries need not carry labels (libpod's never do, nor do
+        # podman's compat ones): keep those this project owns, by the IDs /
+        # names a label-filtered list returns. Images and build cache are
+        # shared across projects, as image lists are.
+        ids = await self._owned_names(Family.CONTAINERS, "Id", route.libpod)
+        names = await self._owned_names(Family.VOLUMES, "Name", route.libpod)
+        id_key, name_key = ("ContainerID", "VolumeName") if route.libpod else ("Id", "Name")
+        containers = payload.get("Containers") or []
+        volumes = payload.get("Volumes") or []
+        if not isinstance(containers, list) or not isinstance(volumes, list):
+            raise ValueError("system df entries are not lists")
+        return {
+            **payload,
+            "Containers": [c for c in containers if isinstance(c, dict) and c.get(id_key) in ids],
+            "Volumes": [v for v in volumes if isinstance(v, dict) and v.get(name_key) in names],
+        }
+
+    def _owned_entries(self, entries: Any) -> list[Any]:
+        if entries is None:
+            return []
+        if not isinstance(entries, list):
+            raise ValueError("list response is not a list")
+        return [e for e in entries if has_label(_labels_of(e), self.ctx.slug)]
+
+    async def _owned_names(self, family: Family, key: str, libpod: bool) -> set[str]:
+        """The ``key`` of every ``family`` resource carrying this project's label."""
+        filters = quote(json.dumps({"label": [label_filter_value(self.ctx.slug)]}), safe="")
+        if libpod:
+            target = f"/libpod/{family.value}/json?all=true&filters={filters}"
+        elif family is Family.CONTAINERS:
+            target = f"/containers/json?all=1&filters={filters}"
+        else:
+            target = f"/{family.value}?filters={filters}"
+        status, listing = await self._request_json("GET", target)
+        if not _ok(status):
+            raise ValueError(f"listing this project's {family.value} failed")
+        if isinstance(listing, dict):  # compat volumes: {"Volumes": [...]}
+            listing = listing.get("Volumes")
+        return {str(e.get(key)) for e in self._owned_entries(listing) if isinstance(e, dict)}
+
+
+async def _read_to_eof(reader: asyncio.StreamReader) -> bytes:
+    """An EOF-delimited body, refused past ``_LIST_LIMIT`` like a framed one."""
+    data = b""
+    while len(data) <= _LIST_LIMIT:
+        more = await reader.read(_LIST_LIMIT + 1 - len(data))
+        if not more:
+            return data
+        data += more
+    raise HttpError("body too large")
 
 
 _PRUNE_REFUSED = (
