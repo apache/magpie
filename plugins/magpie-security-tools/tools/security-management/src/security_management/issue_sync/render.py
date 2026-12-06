@@ -244,10 +244,12 @@ def model_update_offer(data: Mapping[str, Any]) -> dict[str, Any]:
     ]  # fmt: skip
     lines = [
         f"- Decisions recorded: {listed}.",
-        "- Offer: run `security-model-update` over the decisions made since the model's last revision date,"
-        " to propose model entries from them. Nothing runs unless you ask;"
-        " `no` skips it for this session, and `security_issue_sync.suggest_model_update: false`"
-        " in your `user.md` turns the offer off.",
+        (
+            "- Offer: run `security-model-update` over the decisions made since the model's last revision date,"
+            " to propose model entries from them. Nothing runs unless you ask;"
+            " `no` skips it for this session, and `security_issue_sync.suggest_model_update: false`"
+            " in your `user.md` turns the offer off."
+        ),
         "- VALID decisions are not proposed as model entries; each joins the update's regression check"
         " only once its announcement is published"
         + (f"; still waiting: {', '.join(waiting)}." if waiting else "."),
