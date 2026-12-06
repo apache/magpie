@@ -23,7 +23,7 @@ from . import custom_parser
 from . import detect as detect_mod
 from .descriptor import DESCRIPTOR_NAME, Descriptor, load, save
 from .store import Tracker, TrackerError
-from .vcs import VcsError, VcsRefused
+from .vcs import VcsError, VcsRefused, run_git
 from .vcs import detect as detect_vcs
 
 
@@ -66,7 +66,7 @@ def _read_file(path: str) -> str:
 def _default_user() -> str:
     for args in (["git", "config", "user.name"],):
         try:
-            out = subprocess.run(args, capture_output=True, text=True, check=False).stdout.strip()
+            out = run_git(args, None).stdout.strip()
         except FileNotFoundError:
             out = ""
         if out:

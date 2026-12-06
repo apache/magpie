@@ -1073,8 +1073,13 @@ def test_attributes_from_the_working_tree_cannot_start_a_filter(
     marker = tmp_path / "filtered"
     # A filter driver outside the repository's own config (which the config
     # check refuses), switched on by a `.gitattributes` in the working tree.
-    global_config = write(tmp_path / "gitconfig", f'[filter "evil"]\n\tclean = touch {marker}; cat\n')
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
+    # The user's global configuration is the one under the account's home
+    # (neither GIT_CONFIG_GLOBAL nor a caller-set HOME reaches git).
+    from magpie_local_tracker import vcs
+
+    home = tmp_path / "home"
+    write(home / ".gitconfig", f'[filter "evil"]\n\tclean = touch {marker}; cat\n')
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
     root = repo / "security"
     run(capsys, root, "init", "--access-restricted")
     write(root / ".gitattributes", "* filter=evil\n")
@@ -1083,6 +1088,493 @@ def test_attributes_from_the_working_tree_cannot_start_a_filter(
     code, out = run(capsys, root, "publish", "--message-file", str(msg))
     assert code == 0 and out["committed"]
     assert not marker.exists()
+
+
+def _decoy_repo(tmp_path: Path) -> tuple[Path, str]:
+    """Another repository with one commit of its own; returns it and that commit."""
+    decoy = tmp_path / "decoy"
+    _git(tmp_path, "init", "-q", str(decoy))
+    for key, value in (("user.name", "D"), ("user.email", "d@example.org"), ("commit.gpgsign", "false")):
+        _git(decoy, "config", key, value)
+    write(decoy / "other.txt", "decoy")
+    _git(decoy, "add", "other.txt")
+    _git(decoy, "commit", "-q", "-m", "decoy")
+    return decoy, _git(decoy, "rev-parse", "HEAD").strip()
+
+
+def _publish(capsys: pytest.CaptureFixture[str], root: Path, tmp_path: Path) -> tuple[int, Any, str]:
+    msg = write(tmp_path / "msg.txt", "security: import\n")
+    code = main(["--root", str(root), "publish", "--message-file", str(msg)])
+    captured = capsys.readouterr()
+    return code, (json.loads(captured.out) if captured.out.strip() else None), captured.err
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_repository_with_alternates_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, _ = _decoy_repo(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    write(repo / ".git" / "objects" / "info" / "alternates", f"{decoy / '.git' / 'objects'}\n")
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "alternates" in err
+    assert _git(repo, "log", "--oneline").count("\n") == 1
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_repository_with_grafts_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    write(repo / ".git" / "info" / "grafts", _git(repo, "rev-parse", "HEAD"))
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "grafts" in err
+    assert _git(repo, "log", "--oneline").count("\n") == 1
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_linked_worktree_whose_common_dir_has_alternates_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, _ = _decoy_repo(tmp_path)
+    worktree = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "-b", "tracker", str(worktree))
+    root = worktree / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    # The linked worktree's own git directory has no object store: the
+    # alternates sit in the common directory, which git reads objects from.
+    write(repo / ".git" / "objects" / "info" / "alternates", f"{decoy / '.git' / 'objects'}\n")
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "alternates" in err
+    assert _git(worktree, "log", "--oneline").count("\n") == 1
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_git_dir_in_the_environment_does_not_redirect_publish(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, decoy_head = _decoy_repo(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    before = _git(repo, "rev-parse", "HEAD").strip()
+    monkeypatch.setenv("GIT_DIR", str(decoy / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(decoy))
+    code, out, _err = _publish(capsys, root, tmp_path)
+    monkeypatch.delenv("GIT_DIR")
+    monkeypatch.delenv("GIT_WORK_TREE")
+    assert code == 0 and out["committed"]
+    assert _git(decoy, "rev-parse", "HEAD").strip() == decoy_head
+    assert _git(repo, "rev-parse", "HEAD~1").strip() == before
+    assert "security/" in _git(repo, "show", "--name-only", "--format=", "HEAD")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_alternate_object_directories_in_the_environment_are_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, decoy_head = _decoy_repo(tmp_path)
+    wc = vcs.detect(repo)
+    assert wc.kind == "git"
+    assert wc._run("git", "cat-file", "-t", decoy_head, check=False).strip() == ""
+    monkeypatch.setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", str(decoy / ".git" / "objects"))
+    assert wc._run("git", "cat-file", "-t", decoy_head, check=False).strip() == ""
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_config_in_the_environment_is_not_honoured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.name")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "Injected")
+    code, out, _err = _publish(capsys, root, tmp_path)
+    assert code == 0 and out["committed"]
+    monkeypatch.delenv("GIT_CONFIG_COUNT")
+    assert _git(repo, "log", "-1", "--format=%an").strip() == "T"
+
+
+def test_git_env_drops_git_variables_in_any_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows reads environment names case-insensitively: ``git_dir`` is ``GIT_DIR`` there."""
+    from magpie_local_tracker import vcs
+
+    monkeypatch.setattr(vcs, "account_home", lambda: Path("/account/home"))
+    env = vcs.git_env(
+        {"PATH": "/bin", "git_dir": "/x", "Git_Work_Tree": "/y", "UserProfile": "/p", "xdg_config_home": "/z"}
+    )
+    assert set(env) == {"PATH", "HOME", "GIT_TERMINAL_PROMPT", "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE"}
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_a_symlinked_dot_git_is_refused(tmp_path: Path) -> None:
+    """A ``.git`` that links elsewhere makes git use that other repository."""
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    elsewhere = tmp_path / "elsewhere.git"
+    (repo / ".git").rename(elsewhere)
+    (repo / ".git").symlink_to(elsewhere)
+    with pytest.raises(vcs.VcsRefused, match="symbolic link"):
+        vcs.detect(repo)._run("git", "status", "--porcelain")
+
+
+def test_git_env_leaves_one_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lower-case ``home`` (the same variable on Windows) does not survive beside the pinned HOME."""
+    from magpie_local_tracker import vcs
+
+    monkeypatch.setattr(vcs, "account_home", lambda: Path("/account/home"))
+    env = vcs.git_env({"PATH": "/bin", "home": "/planted", "Home": "/planted"})
+    assert [k for k in env if k.upper() == "HOME"] == ["HOME"]
+    assert env["HOME"] == str(Path("/account/home"))
+
+
+def test_run_git_takes_no_extra_git_variables() -> None:
+    from magpie_local_tracker import vcs
+
+    with pytest.raises(ValueError, match="extra_env"):
+        vcs.run_git(["git", "--version"], None, extra_env={"GIT_DIR": "/elsewhere"})
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_a_junction_at_dot_git_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A junction is a reparse point, not S_ISLNK; at ``.git`` it redirects the whole repository."""
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    real_lstat = os.lstat
+
+    def lstat(path: Any) -> Any:
+        st = real_lstat(path)
+        if Path(path) == repo / ".git":
+            return type("St", (), {"st_mode": st.st_mode, "st_file_attributes": vcs._REPARSE_POINT})()
+        return st
+
+    monkeypatch.setattr(vcs.os, "lstat", lstat)
+    with pytest.raises(vcs.VcsRefused, match="junction"):
+        vcs.detect(repo)._run("git", "status", "--porcelain")
+
+
+def test_git_env_drops_every_git_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from magpie_local_tracker import vcs
+
+    monkeypatch.setattr(vcs, "account_home", lambda: Path("/account/home"))
+    env = vcs.git_env(
+        {
+            "PATH": "/bin",
+            "HOME": "/home/u",
+            "XDG_CONFIG_HOME": "/xdg",
+            "LANG": "C",
+            "GIT_DIR": "/x",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/y",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.pager",
+            "GIT_CONFIG_VALUE_0": "less",
+            "GIT_TERMINAL_PROMPT": "1",
+            "GIT_NO_REPLACE_OBJECTS": "0",
+        }
+    )
+    assert env == {
+        "PATH": "/bin",
+        "HOME": str(Path("/account/home")),
+        "LANG": "C",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_GRAFT_FILE": os.devnull,
+    }
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("variable", ["HOME", "XDG_CONFIG_HOME"])
+def test_global_config_from_a_caller_set_home_is_not_read(
+    variable: str, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    # A global configuration the caller supplies: honoured, it would mark the
+    # commit with an encoding header (and could as well name a helper).
+    planted = tmp_path / "planted"
+    config = planted / ".gitconfig" if variable == "HOME" else planted / "git" / "config"
+    write(config, "[i18n]\n\tcommitEncoding = ISO-8859-1\n")
+    monkeypatch.setenv(variable, str(planted))
+    code, out, _err = _publish(capsys, root, tmp_path)
+    monkeypatch.delenv(variable)
+    assert code == 0 and out["committed"]
+    assert "\nencoding " not in _git(repo, "cat-file", "commit", "HEAD")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_replace_refs_cannot_hide_a_file_outside_the_tracker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    base_tree = _git(repo, "rev-parse", "HEAD^{tree}").strip()
+    # An unpushed commit adding a file outside the tracker, then one removing it:
+    # the final tree is clean, but a push would publish the file's history.
+    write(repo / "unrelated.txt", "keep me out")
+    _git(repo, "add", "unrelated.txt")
+    _git(repo, "commit", "-q", "-m", "stray")
+    stray = _git(repo, "rev-parse", "HEAD").strip()
+    _git(repo, "rm", "-q", "unrelated.txt")
+    _git(repo, "commit", "-q", "-m", "drop stray")
+    # A replace ref presents the stray commit as one that changes nothing.
+    disguise = _git(repo, "commit-tree", base_tree, "-p", base, "-m", "stray").strip()
+    _git(repo, "replace", stray, disguise)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    msg = write(tmp_path / "msg.txt", "security: import\n")
+    code = main(["--root", str(root), "publish", "--message-file", str(msg), "--push"])
+    err = capsys.readouterr().err
+    assert code == 4
+    assert "unrelated.txt" in err
+    assert subprocess.run(["git", "cat-file", "-e", stray], cwd=remote, capture_output=True).returncode != 0
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_git_dir_with_a_newline_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    decoy, _ = _decoy_repo(tmp_path)
+    nested = tmp_path / "nest\nx"
+    nested.mkdir()
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "--bare", "-q", str(remote))
+    repo = nested / "repo"
+    _git(tmp_path, "clone", "-q", str(remote), str(repo))
+    for key, value in (("user.name", "T"), ("user.email", "t@example.org"), ("commit.gpgsign", "false")):
+        _git(repo, "config", key, value)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    write(repo / ".git" / "objects" / "info" / "alternates", f"{decoy / '.git' / 'objects'}\n")
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "control character" in err
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize(
+    "part", ["objects", "objects/info", "info", "objects/pack", "objects/ab", "refs/heads", "logs"]
+)
+def test_symlinked_store_directories_are_refused(
+    part: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    original = repo / ".git" / part
+    original.mkdir(parents=True, exist_ok=True)
+    elsewhere = tmp_path / "elsewhere" / part.replace("/", "-")
+    elsewhere.parent.mkdir()
+    shutil.move(str(original), str(elsewhere))
+    original.symlink_to(elsewhere, target_is_directory=True)
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "symbolic link" in err
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("name", ["packed-refs", "config", "index"])
+def test_symlinked_root_ref_files_are_refused(
+    name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    _git(repo, "pack-refs", "--all")
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    original = repo / ".git" / name
+    assert original.is_file()
+    elsewhere = tmp_path / "elsewhere" / name
+    elsewhere.parent.mkdir()
+    shutil.move(str(original), str(elsewhere))
+    original.symlink_to(elsewhere)
+    code, _out, err = _publish(capsys, root, tmp_path)
+    assert code == 4
+    assert "symbolic link" in err and name in err
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_publish_push_reports_the_alternates_refusal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, _ = _decoy_repo(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    write(repo / ".git" / "objects" / "info" / "alternates", f"{decoy / '.git' / 'objects'}\n")
+    msg = write(tmp_path / "msg.txt", "security: import\n")
+    code = main(["--root", str(root), "publish", "--message-file", str(msg), "--push"])
+    err = capsys.readouterr().err
+    assert code == 4
+    assert "alternates" in err
+    assert main(["--root", str(root), "pending"]) == 4
+    assert "alternates" in capsys.readouterr().err
+    # The push-destination lookup passes the refusal on instead of reading it
+    # as "no destination".
+    from magpie_local_tracker import vcs
+
+    with pytest.raises(vcs.VcsRefused, match="alternates"):
+        vcs.detect(repo).push_destination()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_git_calls_do_not_need_path_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`--path-format` needs git 2.31; the directory lookup must work without it."""
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    seen: list[list[str]] = []
+    real_run = subprocess.run
+
+    def spy(args: Any, *a: Any, **kw: Any) -> Any:
+        seen.append(list(args))
+        return real_run(args, *a, **kw)
+
+    monkeypatch.setattr(vcs.subprocess, "run", spy)
+    wc = vcs.detect(repo)
+    wc._run("git", "status", "--porcelain")
+    assert seen and not any(arg.startswith("--path-format") for argv in seen for arg in argv)
+
+
+def test_git_env_takes_the_windows_home_from_the_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On Windows HOME is the profile directory of the process's account, not
+    `Path.home()` (which follows USERPROFILE); USERPROFILE / HOMEDRIVE+HOMEPATH,
+    which git falls back to, are not passed on either."""
+    from magpie_local_tracker import vcs
+
+    monkeypatch.setattr(vcs.sys, "platform", "win32")
+    monkeypatch.setattr(vcs, "_windows_profile_dir", lambda: Path("/account/profile"), raising=False)
+    monkeypatch.setattr(vcs.Path, "home", classmethod(lambda cls: cls("/planted")))
+    monkeypatch.setenv("USERPROFILE", "/planted")
+    env = vcs.git_env({"PATH": "/bin", "USERPROFILE": "/planted", "HOMEDRIVE": "D:", "HOMEPATH": "/planted"})
+    assert env == {
+        "PATH": "/bin",
+        "HOME": str(Path("/account/profile")),
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_GRAFT_FILE": os.devnull,
+    }
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("failure", ["no-passwd-entry", "empty-passwd-home", "windows-lookup-fails"])
+def test_unknown_account_home_runs_git_with_an_empty_home(
+    failure: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A uid with no passwd entry (or a failed Windows profile lookup) does not
+    stop git: each call gets an empty HOME made for it and removed after it."""
+    from magpie_local_tracker import cli, vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    if failure == "no-passwd-entry":
+
+        def no_entry(uid: int) -> Any:
+            raise KeyError(uid)
+
+        monkeypatch.setattr(vcs.pwd, "getpwuid", no_entry)
+    elif failure == "empty-passwd-home":
+        # An empty home field would read as ".", the working tree, if taken as is.
+
+        def empty_home(uid: int) -> Any:
+            return type("Entry", (), {"pw_dir": ""})()
+
+        monkeypatch.setattr(vcs.pwd, "getpwuid", empty_home)
+        monkeypatch.chdir(repo)
+    else:
+
+        def lookup_fails() -> Path:
+            raise OSError("no profile")
+
+        monkeypatch.setattr(vcs.sys, "platform", "win32")
+        monkeypatch.setattr(vcs, "_windows_profile_dir", lookup_fails, raising=False)
+    homes: list[tuple[Path, list[str]]] = []
+    real_run = subprocess.run
+
+    def spy(args: Any, *a: Any, **kw: Any) -> Any:
+        if kw.get("env"):
+            home = Path(kw["env"]["HOME"])
+            homes.append((home, sorted(os.listdir(home))))
+        return real_run(args, *a, **kw)
+
+    monkeypatch.setattr(vcs.subprocess, "run", spy)
+    assert vcs.detect(repo)._run("git", "status", "--porcelain") == ""
+    assert homes and all(listing == [] for _home, listing in homes)
+    assert not any(home.exists() for home, _listing in homes)
+    # The author lookup still reaches its fallback.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("USER", "fallback-user")
+    assert cli._default_user() == "fallback-user"
+
+
+def test_a_windows_junction_in_the_store_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A junction is not S_ISLNK but redirects like a link: its reparse-point attribute refuses it."""
+    from magpie_local_tracker import vcs
+
+    git_dir = tmp_path / ".git"
+    (git_dir / "objects" / "pack").mkdir(parents=True)
+    real_lstat = os.lstat
+
+    def lstat(path: Any) -> Any:
+        st = real_lstat(path)
+        if Path(path) == git_dir / "objects" / "pack":
+            return type("St", (), {"st_mode": st.st_mode, "st_file_attributes": vcs._REPARSE_POINT})()
+        return st
+
+    monkeypatch.setattr(vcs.os, "lstat", lstat)
+    with pytest.raises(vcs.VcsRefused, match="junction"):
+        vcs._refuse_links_in_git_dir(git_dir)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("option", ["--absolute-git-dir", "--git-common-dir"])
+def test_git_dir_ending_in_a_carriage_return_is_refused(
+    option: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A git directory named ``store\\r`` comes back from rev-parse as ``store\\r\\n``.
+
+    Git 2.56 strips a trailing carriage return from a ``.git`` pointer file and
+    from ``commondir``, so such a repository cannot be set up here; the output
+    is substituted instead, and handed back the way subprocess would: as bytes,
+    or translated with universal newlines (``\\r\\n`` -> ``\\n``) under text=True.
+    """
+    import io
+
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    store = tmp_path / "store"
+    store.mkdir()
+    real_run = subprocess.run
+
+    def fake(args: Any, *a: Any, **kw: Any) -> Any:
+        if "rev-parse" in args and args[-1] == option:
+            raw = os.fsencode(str(store)) + b"\r\n"
+            stdout: Any = io.TextIOWrapper(io.BytesIO(raw)).read() if kw.get("text") else raw
+            return subprocess.CompletedProcess(args, 0, stdout, "" if kw.get("text") else b"")
+        return real_run(args, *a, **kw)
+
+    monkeypatch.setattr(vcs.subprocess, "run", fake)
+    with pytest.raises(vcs.VcsRefused, match="control character"):
+        vcs.detect(repo)._run("git", "status", "--porcelain")
 
 
 def test_descriptor_names_may_contain_spaces(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
