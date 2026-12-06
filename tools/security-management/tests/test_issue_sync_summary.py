@@ -561,3 +561,57 @@ def test_bad_fix_pr_review_refused(capsys, tmp_path, entry, why):
     assert code == 2 and why in out["refused"]
     code, out = run(capsys, tmp_path, "nudge-summary", base(stale(5), fix_pr_reviews={"pr": "x"}))
     assert code == 2 and "must be a list" in out["refused"]
+
+
+# --- fast-tracked triage decisions (bulk chain) --------------------------------
+
+
+def test_fast_tracked_block_is_absent_without_entries(capsys, tmp_path):
+    body = ok(capsys, tmp_path, base(stale(5), fast_tracked=[]))["draft"]["body"]
+    assert "fast-track" not in body
+
+
+def test_fast_tracked_decisions_lead_the_summary(capsys, tmp_path):
+    decided = [
+        {
+            "tracker": 104,
+            "class": "invalid",
+            "basis": f"same shape as a closed-invalid precedent, @alice see {RECORD} and #42",
+            "precedents": [42],
+        },
+        {
+            "tracker": "101",
+            "class": "PROBABLE-DUP",
+            "basis": "same root cause and fix shape as the kept tracker",
+        },
+    ]
+    data = base(stale(5), stage="final", collapsed=[100, 101, 102, 103, 104], fast_tracked=decided)
+    draft = ok(capsys, tmp_path, data)["draft"]
+    body = draft["body"]
+    assert draft["clean"] is True, draft["violations"]
+    block = body.split("Decided by fast-track in this run: 2\n", 1)[1]
+    assert body.index("Decided by fast-track") < body.index("1. Needs a decision")
+    assert "If you disagree with one, reply on its tracker: it is reopened and re-triaged." in block
+    assert block.index("/issues/101") < block.index("/issues/104")
+    assert "  Decided: PROBABLE-DUP; basis: same root cause and fix shape as the kept tracker\n" in block
+    assert "  Decided: INVALID; basis: same shape as a closed-invalid precedent, alice see and\n" in block
+    assert f"  Precedent: https://github.com/{TRACKER}/issues/42\n" in block
+    assert RECORD not in body
+
+
+@pytest.mark.parametrize(
+    ("entry", "why"),
+    [
+        ({"tracker": 100, "class": "VALID", "basis": "x"}, "is not one of"),
+        ({"tracker": 100, "class": "FIX-ALREADY-PUBLIC", "basis": "x"}, "is not one of"),
+        ({"tracker": "abc", "class": "INVALID", "basis": "x"}, "issue number"),
+        ({"tracker": 100, "class": "INVALID", "basis": " "}, "basis"),
+        ({"tracker": 100, "class": "INVALID", "basis": "x", "precedents": ["#4"]}, "issue number"),
+        ("not an object", "object"),
+    ],
+)
+def test_bad_fast_tracked_entry_refused(capsys, tmp_path, entry, why):
+    code, out = run(capsys, tmp_path, "nudge-summary", base(stale(5), fast_tracked=[entry]))
+    assert code == 2 and why in out["refused"]
+    code, out = run(capsys, tmp_path, "nudge-summary", base(stale(5), fast_tracked={"tracker": 1}))
+    assert code == 2 and "must be a list" in out["refused"]
