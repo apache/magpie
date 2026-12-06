@@ -53,6 +53,9 @@ def test_strip_version(raw: str, path: str, version: str | None, libpod: bool) -
         ("POST", "/v5.2.0/libpod/pods/p1/start", Family.PODS, "start", "p1"),
         ("GET", "/v1.45/images/json", Family.IMAGES, "list", None),
         ("POST", "/v1.45/images/create", Family.IMAGES, "pull", None),
+        ("POST", "/v6.2.1/libpod/images/pull", Family.IMAGES, "pull", None),
+        ("GET", "/v6.2.1/libpod/images/pull/json", Family.IMAGES, "inspect", "pull"),
+        ("DELETE", "/v6.2.1/libpod/images/pull", Family.IMAGES, "remove", "pull"),
         ("GET", "/v1.45/images/alpine:3/json", Family.IMAGES, "inspect", "alpine:3"),
         ("DELETE", "/v1.45/images/alpine:3", Family.IMAGES, "remove", "alpine:3"),
         ("POST", "/v1.45/images/alpine:3/push", Family.DENIED, "push", "alpine:3"),
@@ -73,6 +76,12 @@ def test_strip_version(raw: str, path: str, version: str | None, libpod: bool) -
 def test_route(method: str, path: str, family: Family, action: str, name: str | None) -> None:
     r = route(method, path)
     assert (r.family, r.action, r.name) == (family, action, name)
+
+
+def test_pull_is_a_collection_endpoint_only_under_libpod() -> None:
+    """Docker has no ``/images/pull``: there it stays an image of that name."""
+    r = route("POST", "/v1.45/images/pull")
+    assert (r.family, r.action, r.name) == (Family.IMAGES, "unknown", "pull")
 
 
 def test_image_names_with_slashes_and_tags_are_one_name() -> None:
