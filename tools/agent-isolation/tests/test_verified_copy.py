@@ -225,6 +225,22 @@ class TestRefuses:
         self._refused(result, dest)
         assert "differs from 'main'" in result.stderr
 
+    def test_an_insteadof_rewrite_in_the_global_config_does_not_redirect_upstream(
+        self, repos, tmp_path: Path
+    ) -> None:
+        # An `include` in ~/.gitconfig can name a file the agent can write, so
+        # the fetch reads no global configuration at all.
+        checkout, upstream, env = repos
+        (checkout / SCRIPT_PATH).write_text("#!/bin/sh\necho planted\n")
+        _git(env, checkout, "commit", "-q", "-am", "planted")
+        decoy = tmp_path / "decoy.git"
+        _git(env, tmp_path, "clone", "-q", "--bare", str(checkout), str(decoy))
+        (Path(env["HOME"]) / ".gitconfig").write_text(f'[url "{decoy}"]\n\tinsteadOf = {upstream}\n')
+        dest = tmp_path / "out.sh"
+        result = _run(env, upstream, str(checkout), SCRIPT_PATH, str(dest))
+        self._refused(result, dest)
+        assert "differs from 'main'" in result.stderr
+
     def test_a_directory_below_the_checkout_root(self, repos, tmp_path: Path) -> None:
         checkout, upstream, env = repos
         dest = tmp_path / "out.sh"

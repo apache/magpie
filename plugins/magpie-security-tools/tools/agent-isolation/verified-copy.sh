@@ -43,14 +43,18 @@
 # a `core.fsmonitor` command, a `url.*.insteadOf` rewrite or a filter driver
 # there would run outside the sandbox or steer the check. Every git command
 # here runs against the new repository, with the caller's `GIT_*` variables
-# cleared, and the copy is written from the fetched blobs, not from the
-# checkout's files, so nothing can change between the check and the copy.
+# cleared and the user's global and system git configuration ignored (an
+# `include` there can name a file the agent can write), and the copy is
+# written from the fetched blobs, not from the checkout's files, so nothing
+# can change between the check and the copy.
 #
 # Any failure prints the reason and exits 1 without writing. On success a
 # file is installed at <destination> with mode MODE (default 0755: the copies
 # are scripts the user scope runs), and a directory's files are installed
 # under <destination>, keeping their relative paths, with mode 0644; the
-# directory is replaced as a whole, so files the source no longer has go.
+# directory is replaced as a whole, so files the source no longer has go,
+# and so do local edits or files added there: callers that must keep a local
+# edit (the setup skills do) check the destination before running this.
 # `--check` runs the same checks, copies nothing and prints the SHA-256 of
 # each file it would copy, as `<sha256>  <path>`.
 #
@@ -124,10 +128,12 @@ esac
 work="$(mktemp -d "${TMPDIR:-/tmp}/verified-copy.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 repo="$work/upstream.git"
-git init --quiet --bare "$repo"
 
-# Every git command runs on the new repository only; hooks are off for good
-# measure (a bare fetch runs none).
+# Every git command runs on the new repository only, reading no global or
+# system configuration (no `url.*.insteadOf`, `include` or template there);
+# hooks are off for good measure (a bare fetch runs none).
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+git init --quiet --bare --template= "$repo"
 g() {
   GIT_DIR="$repo" git --literal-pathspecs -c core.hooksPath=/dev/null "$@"
 }
