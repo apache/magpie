@@ -10,6 +10,14 @@ re-`cp` — is in the body.
 
 ## Plain content diffs
 
+Every framework source in this table also ships in the
+`magpie-security-tools` plugin, at the same path under its `tools/`.
+Where the plugin is installed, `tools/agent-isolation/<file>` is
+therefore also at `~/.claude/magpie/security-tools/agent-isolation/<file>`,
+the link the plugin's `SessionStart` hook keeps on the plugin cache.
+`tools/dev/check-family-plugins.py` keeps those copies in sync, and its
+tests fail when a source listed here is not shipped.
+
 | user-scope copy | framework source |
 |---|---|
 | `~/.claude/scripts/sandbox-bypass-warn.sh` | `tools/agent-isolation/` |
