@@ -295,7 +295,8 @@ _AUTO_USERNS_KEYS = KeySet(
 # One entry of a build's `additionalbuildcontexts` map (buildah's
 # `AdditionalBuildContext`). `DownloadedCache` is a path the daemon fills in
 # itself and is refused when a client sets it; an `IsURL` context is refused
-# like a `remote` one, since the daemon fetches it outside the egress proxy.
+# like a `remote` one, since the daemon fetches it outside the egress proxy,
+# and a local one names a host path. Only an image context passes.
 _BUILD_CONTEXT_KEYS = KeySet(frozenset({"IsURL", "IsImage", "Value", "DownloadedCache"}), closed=True)
 
 # An exporter entry of a build `output` / `outputs` JSON value. Both case
@@ -464,6 +465,11 @@ def _build_contexts_deny(raw: str) -> Deny | None:
             # The daemon downloads the URL itself, outside the egress proxy,
             # as it would a `remote` build context.
             return Deny(f"denied-build-parameter: build context {name} from a URL is refused")
+        if not entry.get("IsImage"):
+            # A local context names a path on the daemon's host. Remote
+            # podman uploads a local `--build-context` inside the build
+            # tarball and never names one here.
+            return Deny(f"denied-build-parameter: build context {name} from a host path is refused")
     return None
 
 
