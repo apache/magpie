@@ -423,6 +423,12 @@ committed version with drift detection.
   its rules propose `/magpie-setup:upgrade` and never write the launcher;
   when the launcher is missing the pre-flight command cannot start at all,
   and the block's rules send the user to `/magpie-setup:upgrade` (#2477).
+  The shipped launcher is version 6 (`LAUNCHER_VERSION` in
+  `python_runtime.py`, kept equal to the script's
+  `MAGPIE_PYTHON_LAUNCHER_VERSION` by a test): it asks uv with
+  `--no-config --no-cache`, and when `uv python list` itself fails it prints
+  uv's own error and exits 2 rather than reporting Python 3.14 as not
+  installed (#2656).
   Hard lines, never crossed even with approval: never write the vetted-ops
   policy; never edit a committed file (`.claude/settings.json`, `.gitignore`,
   `.apache-magpie.lock`, `.apache-magpie-overrides/**`); never weaken a deny

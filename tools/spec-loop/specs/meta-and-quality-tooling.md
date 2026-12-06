@@ -65,7 +65,10 @@ trustworthy as it grows.
   target against `tools/skill-evals/evals` and the runner resolves every path
   it reads — `report.md`, `step-config.json`'s `skill_md` — rejecting a
   symlink or a `..` walk that leads out, while symlinks that stay inside the
-  tree keep working (#1315). A prose-field verdict the grader drops from a
+  tree keep working (#1315).
+  `grading-schema.json` and `assertions.json` are read the same way, contained
+  to their fixtures directory, so a symlink in their place that resolves
+  elsewhere raises an error (#2694). A prose-field verdict the grader drops from a
   batched rubric is re-asked once, and only silence that survives the retry
   is reported; a verdict the grader actually gave is never re-asked, so a NO
   cannot become a YES by asking twice (#1341).
@@ -96,6 +99,8 @@ trustworthy as it grows.
   match its journal and, with `--against <ref>`, on a committed record that
   was edited or removed; `import-readme` migrates a pre-journal table into
   `legacy: true` records (#1626).
+  Repository-relative paths in a run record and in the journal's `git show`
+  lookups are written in POSIX form on every platform (#2712).
   The model comes from the best evidence available, and `model_source` says
   which: `--journal-model`, a `--model` flag in the `--cli` string, then for a
   `claude` CLI `ANTHROPIC_MODEL` and the `model` key of its settings files, so
@@ -137,6 +142,9 @@ trustworthy as it grows.
   `.git` (`.worktrees/<name>/` is the usual one), whatever it is called;
   symlinks stay in the walk and are still checked, so a link back to the repo
   root is still caught as a cycle (#2084).
+  On Windows, where resolving a link whose target uses `/` can fail, it
+  resolves the link hop by hop (giving up after 40 hops as a loop), and it
+  joins relay and archive link targets as POSIX paths (#2711).
 - `tools/dashboard-generator/` — read-only HTML dashboards over campaign
   artefacts.
 - `tools/probe-templates/` — reusable probes.
@@ -213,7 +221,7 @@ trustworthy as it grows.
 - Skills: `write-skill` (author/update a skill; its Step 7 runs
   `optimize-skill` on every new skill before it ships, unconditionally;
   Step 2 proposes an additive mod for deterministic or presentational work
-  per `docs/when-to-use-mods.md`, and Step 6 runs the mod checks (#2622)),
+  per `docs/when-to-use-mods.md`, and Step 6 runs the mod checks (#2622, #2689)),
   `optimize-skill` (restructure an existing skill or sweep a set: split
   oversized `SKILL.md`, lift project-specific values into placeholders,
   harden prompt-injection defences, extract embedded code, and — in a
@@ -222,7 +230,9 @@ trustworthy as it grows.
   (make an agent-instruction file such as `AGENTS.md` or `CLAUDE.md` cheaper
   to load without losing a rule: measure its always-on cost with
   `scripts/measure.py`, keep pinned sections in place, move subtree-only
-  sections into a nested `<dir>/AGENTS.md` by default with `scripts/nest.py`,
+  sections into a nested `<dir>/AGENTS.md` by default with `scripts/nest.py`
+  (which leaves fenced examples untouched, matching each closing fence to its
+  opening run, when it finds sections, promotes headings and relocates links, #2686),
   move task-only sections behind triggered pointers, and prove each pass
   with `scripts/rule_inventory.py` and the file's own eval suite),
   `prepare-for-agents` (walk a maintainer through preparing a
@@ -488,8 +498,9 @@ trustworthy as it grows.
   Growth past a cap is still reported, with that cap in the report, and an
   exception never lifts the 200-token always-on budget; a test keeps every
   entry a real skill with room above its current body.
-  At this sync every one of the 87 skills is within its cap and its
-  always-on budget.
+  At this sync 87 of the 88 skills are within their caps and every one is
+  within its always-on budget; `magpie-issue`'s `deduplicate` measures 5,057
+  body tokens against the default 5,000 and has no exception.
 - **CI runs the prek hooks in two shapes.** On a pull request the hooks
   see only the PR's own diff (`--from-ref` / `--to-ref`); on a push to
   `main` they run `--all-files`. The lychee link check is exempt from the
@@ -569,7 +580,10 @@ trustworthy as it grows.
 - **Members share their static-check settings; ty type-checks the workspace.**
   Every member's ruff config `extend`s `tools/dev/shared/ruff.toml` (line
   length, target, rule selection including the `ANN` rules that require
-  every function to be annotated) and keeps only its path-based settings,
+  every function to be annotated, and `ISC004`, which flags an implicit string
+  concatenation inside a list, tuple or set as a possible missing comma, the
+  check CodeQL would otherwise raise only after a push (#2725)) and keeps only
+  its path-based settings,
   which ruff would resolve against the base's directory; tests are exempt
   from `ANN`.
   Every member and the root require Python 3.14 (`requires-python = ">=3.14"`
@@ -787,8 +801,8 @@ uv run --project tools/dev pytest tools/dev/tests/test_ci_pytest_batches.py tool
 - **The 500-line cap is advisory.** `skill-line-limit` is a SOFT check, so
   nothing blocks a `SKILL.md` growing past it. Six are over it at this sync,
   per `skill-and-tool-validate`'s `skill-line-limit` warnings:
-  `issue-triage` (534), `issue-stale-sweep` (528), `issue-reassess` (523),
-  `issue-reproducer` (515), `audit-finding-fix` (507) and
-  `issue-deduplicate` (505); `release-verify-rc` dropped under it when it was
+  `issue-deduplicate` (549), `issue-triage` (533), `issue-stale-sweep` (527),
+  `issue-reassess` (522), `issue-reproducer` (514) and
+  `audit-finding-fix` (506); `release-verify-rc` dropped under it when it was
   split (#2441).
   <!-- gap-closes-when: none (narrative) -->

@@ -419,6 +419,13 @@ per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
    under a strict pattern (a GHSA id, or 8-200 of `[A-Za-z0-9._@+=-]` with a
    digit), matched as literal substrings by `gh`'s `--jq`, so `issue-search`'s
    refusal of `OR` stands. `repo-file-text` is `repo-file` decoded.
+   Both refuse a directory (list it with `repo-tree`) or a file the contents
+   API does not return base64-encoded, by name rather than with jq's error
+   (#2722).
+   A repository `path` (`repo-file`, `repo-file-text`, `commits-by-path`,
+   `cr-path-commits`) is checked segment by segment: a segment may start with
+   a dot (`.github/CODEOWNERS`, `.asf.yaml`), while an empty segment and one
+   made only of dots (`.`, `..`) are refused (#2721).
    `security-issue-import` gains those two id scans, `issue-list-label` (the
    ledger lookup) and the upstream reads `repo-code-search`, `cr-path-commits`,
    `repo-file` and `repo-file-text`; `security-issue-triage` gains
@@ -545,6 +552,8 @@ only those on top of the head the forge reports; a conflict aborts and names
 the paths, and a merge onto a moved branch is taken back off),
 (`git-worktree-add`, `git-cherry-pick`, `git-rebase` and `git-merge-upstream` apply the same harness-file check, through the same code: a new worktree's start as for `git-worktree-sync`, no picked or replayed commit changing a harness file, no harness file changed by both the branch and upstream in a merge, and the written entries verified after the command), `git-switch` (a clean working tree to an existing local branch, only when
 the branch's own commits leave its files that steer the agent harness,
+editor task, run and MCP configurations included (`.vscode/tasks.json`,
+`.vscode/mcp.json`, `.idea/runConfigurations`, `.cursor`, #2687),
 plus the policy's `harness_paths`, as upstream's `pr_base` had them where
 the branch left it: that commit asked of the policy's URL during the
 call, both trees walked through objects re-hashed against their names,
@@ -557,7 +566,9 @@ clean linked worktree, to a commit whose harness files are those checked out the
 merge commits onto a full SHA of the upstream `pr_base`, which the operation
 fetches itself from the policy URL and checks against that fetch's own result;
 refused unless the branch is at the caller's expected SHA, and put back if it
-moves while the rebase starts; re-signs per the global config, and when that
+moves while the rebase starts; re-signs as `commit.gpgSign` reads in that
+repository (its own value or a matching `includeIf` section, pinned on the
+replaying command; a value git cannot read as a boolean refuses), and when that
 signs commits, refuses any replayed commit without the user's good signature,
 so a commit the agent made unsigned in the sandbox is never signed; with `rerere`,
 autostash, `updateRefs`, editors and hooks pinned off; a conflict aborts and
@@ -570,7 +581,7 @@ pick onto a moved branch is taken back off), `git-worktree-add` and
 (never `--force`), and the publishing steps (#2224): `git-stage` (exactly the
 relative paths listed in a workspace file, as literal pathspecs inside the
 worktree), `git-commit` (what is staged, on a non-protected branch, message from
-a workspace file, signed per the user's global config), `git-fetch` (one upstream
+a workspace file, signed as `commit.gpgSign` reads in that repository), `git-fetch` (one upstream
 branch from the policy's URL into `refs/remotes/<upstream_remote>/<branch>`) and
 `git-pr-create` (a pull request from `<fork>:<branch>` against `pr_base`, the
 title on the command line so the confirmation shows it, the body from a
@@ -613,11 +624,24 @@ admits `gh-stack.remote`, which `gh stack link` writes and git never reads,
 #2263); the signing and verification settings (`gpg.format`, the gpg programs,
 the allowed-signers and revocation files, the default-key command, the minimum
 trust level, `user.signingKey`) pinned to the user's own values on every call
-(#2282); pinned
+(#2282), read for the validated repository from system and global scope only,
+so a signer set in a matching `includeIf` section is kept (#2716);
+refusal of a repository with `.git/info/grafts`, `.git/objects/info/alternates`
+or a symbolic link anywhere under the `objects`, `refs`, `logs` or `reftable`
+directory of its git directory, the main one and a linked worktree's own,
+checked with the configuration check (#2687);
+refusal of a repository with `.git/info/attributes`, which git reads even with
+the working tree's attributes off, and, when the user's configuration defines
+any filter driver, of a `.lfsconfig` in any letter case in the working tree,
+the index, `HEAD` or a commit the operation checks out, since Git LFS takes its
+server from it (`git-worktree-add` refuses a start commit holding one whatever
+the configuration) (#2716); pinned
 config (no fsmonitor/gc, `https`/`ssh` only, attributes read from the empty
 tree, hooks never run, `--no-verify`); validated directories held by
 descriptor and git given the validated git directory; and every `GIT_*`
-variable dropped with `HOME` taken from the password database.
+variable dropped with `HOME` taken from the password database
+(`Path.home()` on Windows, where the workspace's POSIX owner and mode checks
+are skipped; #2678, #2684).
 Git 2.42 or newer is required.
 The `pre-push` checks run in the sandbox first. The pre-commit checks are
 enforced: `vetted-op-checks`, the one vetted-ops command that runs inside the

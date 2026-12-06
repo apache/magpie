@@ -101,6 +101,14 @@ machine and the other on shared cloud infrastructure.
   `git push`. Branch protection and keeping the permissive flags off are
   what actually hold. Stripping local environment variables also does
   nothing to the cloud inference boundary above.
+- **Reads allowed without a prompt are matched exactly.** The
+  `--copilot` hook answers allow only for one simple read-only command and
+  leaves any line with a shell metacharacter, a glob character (`*`, `?`,
+  `[`) or a write-shaped `gh api` flag to Copilot's prompt; `vetted-op-read`
+  is allowed only in its two exact launch forms
+  (`uvx --from` / `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <name> <operation>`,
+  optionally `--save <file>` or `--dry-run` before the operation, no option
+  after it) with the launch words unquoted (#2718).
 - **The sourced launcher is the default command.** Sourcing
   `agent-iso.sh` defines `copilot-iso` and aliases `copilot` to it, so
   interactive sessions use the clean launcher without a second command.

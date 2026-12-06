@@ -405,11 +405,19 @@ tree) and:
 - for every by-name or by-id call, inspects the resource first through
   the backend, checks the label, and re-issues the call by ID, so a name
   that is re-bound between the check and the act cannot escape;
+  the relay's own libpod calls (these inspects, a volume pre-create)
+  name the `v4.0.0` prefix, because Podman answers an unversioned
+  `/libpod/...` path with a 404 that the label check would read as
+  "not this project's";
 - treats images differently: pull, list, inspect, history, save and
   build are allowed on any image; remove and tag are allowed only on
   images that carry the label (i.e. built or tagged through the
   gateway); image prune is restricted to dangling images carrying the
   label; load is allowed and the loaded image is not labelled.
+  Podman's `POST /libpod/images/pull` maps to the same pull action as
+  Docker's `POST /images/create`; its `tlsVerify` query parameter must be
+  spelled exactly and given once, and any value other than `true` / `1`
+  is refused, so a client cannot turn registry TLS verification off.
 
 **The create body is an allow-list.** A container or pod create body
 may carry only the fields the gateway has learned — the ones it reasons
