@@ -1037,9 +1037,11 @@ def test_blockers_never_released_needs_explicit_confirmation_but_never_blocks(ca
     assert out["blockers"] == []
     assert out["explicit_confirmation"] is True
     assert out["warnings"] == [
-        "The affected code is in no final release (checked: v1.0.0, v1.1.0) — this is hardening to fix "
-        "before the first release that would contain it, not a CVE; allocate only if the user "
-        "explicitly confirms a CVE is still wanted"
+        (
+            "The affected code is in no final release (checked: v1.0.0, v1.1.0) — this is hardening to fix "
+            "before the first release that would contain it, not a CVE; allocate only if the user "
+            "explicitly confirms a CVE is still wanted"
+        )
     ]
 
 
