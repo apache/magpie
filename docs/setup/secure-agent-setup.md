@@ -1141,7 +1141,7 @@ The remote-read agent, `magpie-gatherer`:
 
 - **Tools:** `Read`, `Grep`, `Glob` and `Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)`; no MCP tool, nothing that writes.
   It runs on the session's model.
-- **Its own hook enforces the Bash limit:** the `tools:` line is not trusted alone, so a `PreToolUse` hook in the agent's frontmatter denies every Bash command except that exact read, with no chaining, redirection or `--config` (another policy), each parameter a plain word or one quoted phrase.
+- **Its own hook enforces the Bash limit:** the `tools:` line is not trusted alone, so a `PreToolUse` hook in the agent's frontmatter denies every Bash command except that exact read, with no chaining, redirection, `--config` or `--policy-from` (another policy), each parameter a plain word or one quoted phrase.
   It allows `--save`, which `vetted-op-read` writes only into the policy workspace's `saved/` directory, and only once that directory exists and holds its `.vetted-ops-save` marker.
   It fails closed: if the guard itself cannot run (no `python3`, unreadable input), it exits 2, the one exit code Claude Code treats as a block; any other failure would let the command through.
   `vetted-op-read` itself refuses every forge or tracker write before it reads the policy.

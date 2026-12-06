@@ -99,7 +99,8 @@ See `docs/adapters/harnesses/junie.md`.
   installed (the security bulk agents still need raw `gh`, Gmail and
   writes, so they stay `general-purpose`): no write tool, no MCP tool,
   `vetted-op-read` as its only Bash, enforced by a frontmatter `PreToolUse`
-  hook that denies any other command, chaining, redirection and `--config`,
+  hook that denies any other command, chaining, redirection, `--config` and
+  `--policy-from`,
   and admits `--save` and quoted phrases as `vetted-op-read` does
   (`tools/agent-isolation/tests/test_gatherer_agent.py`). Installed
   at user scope by install Step V.2 (a plugin agent's hooks are ignored)
