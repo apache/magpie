@@ -137,15 +137,23 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
     **What pre-flight does NOT do.** It does **not** decide *what action* a tracker needs — only whether a subagent is worth spawning.
     A `dispatch` tracker still runs the full Step 1 (gather) → Step 2 (proposal) flow in its subagent.
 
-2. **Spawn one subagent per issue, in a single message.** Use the `general-purpose` subagent type
-   and send every `Agent` call in the **same assistant message** so they run concurrently (20 surviving issues = 20 parallel calls in one turn).
+2. **Spawn one subagent per issue, in a single message.** Dispatch each as the `magpie-gatherer` agent where it is installed
+   (Claude Code, [`setup-isolated-setup-install`](../../../magpie-setup/skills/isolated-setup-install/SKILL.md) Step V.2), which has no write, mail or MCP tool;
+   elsewhere use `general-purpose` under the same rules.
+   Send every `Agent` call in the **same assistant message** so they run concurrently (20 surviving issues = 20 parallel calls in one turn).
    `skip-noop` trackers are **not** dispatched; they appear only under *"Pre-flight skipped"*.
+
+   **The orchestrator reads the mail first.** Subagents make no Gmail or PonyMail read.
+   Before the dispatch, the orchestrator reads each tracker's `<security-list>` thread (Step 1c) and,
+   for a `cve allocated` tracker, searches the `<users-list>` archive for the CVE ID and runs `<sm> advisory-archive` on the hits.
+   It inlines the thread's messages (sender, date, body) and the accepted archive hit, or *none found*, in that tracker's prompt,
+   marked as external content.
 
    Each subagent prompt is self-contained and instructs the subagent to:
 
    - Do **only Step 1** (gather state) — no confirmations, edits, draft emails, label changes, milestone creation or comments.
      The subagent is a read-only assessor.
-   - Read the issue, its closing-PR references, the fixing PR's state and milestone, and the originating Gmail thread,
+   - Read the issue, its closing-PR references, the fixing PR's state and milestone, and the mail the orchestrator inlined,
      and mine comments and mail for the signals in the Step 1d table.
    - Report an unanswered team question as `pending_team_question`, never as a proposed comment:
      the newest triage proposal, or question put to named team members, that none of them has answered since.
@@ -154,9 +162,8 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    - Report the disposition the team agreed as `disposition`, even while `needs triage` is still on:
      the summary groups a tracker by its settled state, never as untriaged once a disposition, a fix PR or a post-triage label shows it was decided.
    - **Determine advisory-shipped state from the authoritative source, never the tracker body.**
-     For any `cve allocated` tracker, search the public `<users-list>` archive for the CVE ID
-     (PonyMail `search_list`, per [`tools/ponymail/`](../../../../tools/ponymail/); Gmail fallback)
-     and cross-check cve.org publication state (per [`tools/cve-org/`](../../../../tools/cve-org/)).
+     For any `cve allocated` tracker, take the `<users-list>` archive result the orchestrator inlined
+     and cross-check cve.org publication state with the `cve-check-published` read (per [`tools/cve-org/`](../../../../tools/cve-org/)).
      A `<users-list>` hit is the advisory-shipped signal only when `<sm> advisory-archive` accepts it (the thread is on `<users-list>`, its root subject is the advisory's own `<CVE-ID>: <description>`, not a reply or a post that merely mentions the ID, and its root message is from a release manager or security-team member);
      its `<mail-archive-url>/thread/<id>` permalink is then the *proposed* *Public advisory URL*, which the orchestrator shows with its list and subject and records only on the user's explicit confirmation.
      The body's *Public advisory URL* field and `announced` label are a **lagging mirror**, written only on the *next* sync after the out-of-band send:
@@ -167,6 +174,8 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
      Pass `--caller security-issue-sync`, exactly as [`gather.md`](gather.md) writes it, never a caller named for the subagent:
      agent-guard reads the running skill from the parent session and refuses a caller this skill's files do not name,
      and `vetted-op-read` refuses every write whatever the caller, so a separate read-only caller would only add a grant to every policy.
+     A `magpie-gatherer` subagent spells every read `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read …`, the only form its hook admits,
+     and uses `issue-view`, `issue-comments`, `pr-view`, `repo-pr-search` and `cve-check-published` in place of the `gh` commands Step 1 shows.
      Leave the working directory at the tracker checkout, where the dispatcher finds the tracker's policy, and pass no `--policy-from`:
      that option is for the orchestrator to reach another repository's policy (the advisory-records site),
      and it needs the operator's `operator-git.toml` under `~/.config/apache-magpie`, which a sandboxed command cannot read.

@@ -95,9 +95,10 @@ See `docs/adapters/harnesses/junie.md`.
 - `tools/agent-isolation/` — the harness (clean-env wrapper +
   sandbox profiles).
 - `tools/agent-isolation/agents/magpie-gatherer.md` — the read-only
-  Claude Code agent `pr-management-stack-review`'s layer readers fan out into where it is
-  installed (the security bulk agents still need raw `gh`, Gmail and
-  writes, so they stay `general-purpose`): no write tool, no MCP tool,
+  Claude Code agent `pr-management-stack-review`'s layer readers and the
+  `security-issue-sync` / `security-issue-triage` bulk-mode subagents fan out
+  into where it is installed (the orchestrator reads the mail and runs the
+  local-clone checks first and inlines them): no write tool, no MCP tool,
   `vetted-op-read` as its only Bash, enforced by a frontmatter `PreToolUse`
   hook that denies any other command, chaining, redirection, `--config` and
   `--policy-from`,

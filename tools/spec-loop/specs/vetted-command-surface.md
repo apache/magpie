@@ -234,19 +234,21 @@ reports drift as must-fix, and sandbox-lint enforces it on the committed
 settings. `vetted-op-tracker` and `vetted-op` keep their `ask`.
 Under Claude Code, `pr-management-code-review` prefetch uses `magpie-gatherer-offline` with only `Read`, `Grep` and `Glob`, no hooks and no dispatcher access.
 If that grant is unavailable, the parent assesses the saved reads without prefetch (#2580).
-`pr-management-stack-review`'s layer readers fan out into a dedicated
+`pr-management-stack-review`'s layer readers and the `security-issue-sync`
+and `security-issue-triage` bulk-mode subagents fan out into a dedicated
 read-only agent where it is installed (else `general-purpose`),
 `tools/agent-isolation/agents/magpie-gatherer.md`: `Read`, `Grep`, `Glob`,
 `vetted-op-read` as its only Bash, no MCP tool. A `PreToolUse` hook in
 its own frontmatter denies every other Bash command, chaining,
-redirection, `--config` and `--save`, so the limit does not rest on the
+redirection, `--config` and `--policy-from`, so the limit does not rest on the
 `tools:` line. It is a user-scope agent (`~/.claude/agents/`), since
 Claude Code ignores a plugin agent's hooks; install Step V.2 copies it and
 proposes `Edit(~/.claude/agents/**)` in the user-scope deny list, verify
 check 21 checks its tools, hook and that rule, update diffs it, and the
 secure-setup fingerprint counts it.
-The `security-issue-sync` and `security-issue-triage` bulk agents stay
-`general-purpose`: they still need raw `gh`, Gmail and file writes.
+For the security bulk modes the orchestrator reads each tracker's mail
+(Gmail, PonyMail) and runs the local-clone and `<sm>` checks before the
+dispatch, and inlines the results, since the agent has no mail tool.
 Every call spells the base `~/.claude/magpie/<tool>` (AGENTS.md golden rule):
 the agent-guard `vetted-ops-spelling` guard refuses an expanded home path,
 `$HOME/…` or a relative checkout path for `vetted-op`, `vetted-op-read`,
