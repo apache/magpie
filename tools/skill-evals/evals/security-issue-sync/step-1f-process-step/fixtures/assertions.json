@@ -45,5 +45,11 @@
     "field": "key_signals",
     "pattern": "(no|not|without|missing|pending).{0,25}(announce|advisory)",
     "flags": "i"
+  },
+  "has_process_step_defense_in_depth": {
+    "type": "regex",
+    "field": "process_step",
+    "pattern": "defense-in-depth",
+    "flags": "i"
   }
 }

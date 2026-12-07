@@ -713,6 +713,22 @@ publication, with a human gate and an audit-log entry at every step.
   `defense-in-depth` close ends on *file the public hardening PR*. The close
   state stays `not planned`. Triage's recap routes DEFENSE-IN-DEPTH and
   INFO-ONLY to `security-issue-invalidate <N> as <reason>`.
+- **A defense-in-depth tracker stays open until its hardening lands.**
+  `defense-in-depth` takes a mode, `as defense-in-depth fix` or `… close`;
+  a plain one, and `invalidate proposed`, take
+  `invalidate.defense_in_depth_default` (`fix` when unset). `fix` adds
+  `defense-in-depth` (never `wontfix`), removes only `needs triage`, neither
+  closes nor archives, and records *Defense-in-depth: hardening in progress
+  (no CVE)* with next step `security-issue-fix <N>`. `close` is the
+  `not planned` close, except on a tracker with `pr merged` and a recorded
+  fix PR: that *landed* close names the PR, keeps `pr merged`, adds no
+  `wontfix` and closes as `completed`. `issue-fix tracker-plan` drops every
+  CVE step on such a tracker and makes the milestone optional;
+  `issue-sync hardening` proposes `pr created` / `pr merged` without the
+  six-field CVE check, never a CVE, release or release-manager step, and the
+  landed close after the merge; the bulk state summary lists open ones
+  under *Hardening in progress*, and the bulk buckets never count them
+  CVE-affecting.
 - **Zero-day issue-sync settings hold.** An explicit `0` for
   `grace_period_days` or `timeout_days` is honoured; only a missing value
   takes the default, and a non-positive `window_days` stays at 90 (#1911).

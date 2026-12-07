@@ -513,7 +513,7 @@ def test_fix_pr_reviews_group_is_absent_without_the_key(capsys, tmp_path):
 def test_fix_pr_reviews_empty_list_renders_none(capsys, tmp_path):
     data = base(stale(5), stage="final", collapsed=[100, 101, 102, 103, 104], fix_pr_reviews=[])
     body = ok(capsys, tmp_path, data)["draft"]["body"]
-    assert "6. Fix PRs reviewed in this run: 0\n\nNone.\n" in body
+    assert "7. Fix PRs reviewed in this run: 0\n\nNone.\n" in body
 
 
 def test_fix_pr_reviews_are_listed_under_their_tracker(capsys, tmp_path):
@@ -531,8 +531,8 @@ def test_fix_pr_reviews_are_listed_under_their_tracker(capsys, tmp_path):
     draft = ok(capsys, tmp_path, data)["draft"]
     body = draft["body"]
     assert draft["clean"] is True, draft["violations"]
-    assert "6. Fix PRs reviewed in this run: 3" in body
-    section = body.split("6. Fix PRs reviewed in this run: 3", 1)[1]
+    assert "7. Fix PRs reviewed in this run: 3" in body
+    section = body.split("7. Fix PRs reviewed in this run: 3", 1)[1]
     assert section.index("/issues/101") < section.index("/issues/104") < section.index("/issues/999")
     assert (
         f"- Path traversal in the file reader (101)\n  https://github.com/{TRACKER}/issues/101\n"
@@ -561,6 +561,45 @@ def test_bad_fix_pr_review_refused(capsys, tmp_path, entry, why):
     assert code == 2 and why in out["refused"]
     code, out = run(capsys, tmp_path, "nudge-summary", base(stale(5), fix_pr_reviews={"pr": "x"}))
     assert code == 2 and "must be a list" in out["refused"]
+
+
+def test_open_defense_in_depth_trackers_list_as_hardening_in_progress(capsys, tmp_path):
+    reports = [
+        *stale(5),
+        {  # open DiD with its PR open
+            "issue": 310,
+            "title": "Harden the log viewer",
+            "current_labels": ["defense-in-depth", "airflow", "pr created"],
+            "disposition": "defense-in-depth",
+            "fix_pr": {"url": "https://github.com/example/example/pull/11", "state": "open"},
+        },
+        {  # open DiD, PR merged
+            "issue": 311,
+            "title": "Tighten the cookie flags",
+            "current_labels": ["defense-in-depth", "pr merged"],
+        },
+        {"issue": 312, "title": "No PR yet", "current_labels": ["defense-in-depth"]},
+        {  # closed DiD: drops
+            "issue": 313,
+            "state": "closed",
+            "current_labels": ["defense-in-depth", "pr merged"],
+        },
+        {  # the old close mode: wontfix drops even when open
+            "issue": 314,
+            "current_labels": ["defense-in-depth", "wontfix"],
+        },
+    ]
+    body = ok(capsys, tmp_path, base(reports))["draft"]["body"]
+    assert "5. Hardening in progress (defense-in-depth, no CVE): 3" in body
+    assert (
+        f"- Harden the log viewer\n  https://github.com/{TRACKER}/issues/310\n  hardening PR open; no CVE\n"
+        in body
+    )
+    assert "hardening PR merged; ready for the landed close" in body
+    assert "no hardening PR yet; no CVE" in body
+    assert "/issues/313" not in body and "/issues/314" not in body
+    assert "6. Upcoming deadlines" in body
+    assert "3. In flight (fix PR open or merged, awaiting release): 0" in body
 
 
 # --- fast-tracked triage decisions (bulk chain) --------------------------------

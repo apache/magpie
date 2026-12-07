@@ -36,8 +36,8 @@ threshold is not recounted, and only applied state is read (`current_*`
 values; every `proposed_*` value is ignored). The preview reads a report's
 `proposed_label_add` / `proposed_label_remove` over its `current_labels`.
 
-The body has five groups, every open tracker in at most one of the first
-four, terminal state checked first (a closing disposition such as
+The body has six groups, every open tracker in at most one of the first
+five, terminal state checked first (a closing disposition such as
 `invalid` / `duplicate` / `wontfix` / `not CVE worthy`, or an `announced`
 label, lists nowhere):
 
@@ -50,7 +50,10 @@ label, lists nowhere):
    release not shipped (release train, its date);
 4. *Waiting on the release manager* — `fix released`, or a shipped release,
    with the advisory not sent (the release manager, days since the release);
-5. *Upcoming deadlines* — disclosure-window ends and, for groups 2 and 3,
+5. *Hardening in progress* — open and labelled `defense-in-depth`: no-CVE
+   hardening kept open until its public PR lands (the PR's state); a closed
+   one lists nowhere;
+6. *Upcoming deadlines* — disclosure-window ends and, for groups 2 and 3,
    release dates, within `deadline_horizon_days` (default 14) or overdue.
 
 A pending question may carry a `deadline` (ISO date-time, UTC when no
@@ -63,7 +66,7 @@ proposed by this sync.
 
 Given `fix_pr_reviews` (`[{pr, tracker, outcome, note}]`: the open fix PRs
 others authored that the bulk chain reviewed before the final render), a
-sixth group, *Fix PRs reviewed*, lists each under its tracker with the PR's
+seventh group, *Fix PRs reviewed*, lists each under its tracker with the PR's
 URL, the review `outcome` (`approved`, `changes requested`, `commented` or
 `not reviewed`) and an optional one-line `note`, scrubbed like a question.
 Without the key the group is left out; an empty list renders *None.* A
@@ -123,6 +126,8 @@ CLOSING_DISPOSITIONS = frozenset(
 )
 # Labels a tracker carries only once the team has moved it past triage.
 SETTLED_LABELS = frozenset({"pr created", "pr merged", "cve allocated", "fix released"})
+# An open tracker with this label is no-CVE hardening kept open until its PR lands.
+HARDENING = "defense-in-depth"
 ANNOUNCED = frozenset({"announced", "announced - emails sent"})
 _RECORD_ID = re.compile(r"\b(?:CVE-\d{4}-\d{4,7}|GHSA(?:-[0-9a-z]{4}){3})\b", re.IGNORECASE)
 _REF = re.compile(r"(?<![\w/])(?:[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+)?#\d{1,7}\b")
@@ -307,6 +312,8 @@ def _group(report: Mapping[str, Any], final: bool = True) -> str | None:
         return None
     if _question(report):
         return "decision"
+    if HARDENING in labels:
+        return "hardening"
     if _disposition(report) in CLOSING_DISPOSITIONS:
         return None
     if _untriaged(report, labels):
@@ -433,6 +440,7 @@ def _render(
         "release_manager": [],
         "in_flight": [],
         "fix_work": [],
+        "hardening": [],
     }
     deadlines: list[tuple[date, int, str]] = []
     decide_by: dict[datetime, list[tuple[Mapping[str, Any], str, str]]] = {}
@@ -493,6 +501,16 @@ def _render(
         elif group == "fix_work":
             target = f"target {release}, cut {_when(due)}" if release else "no target release set"
             groups[group].append((report, f"  {target}"))
+        elif group == "hardening":
+            state = _pr_state(report)
+            labels = _labels(report, final)
+            if not state:
+                state = "merged" if "pr merged" in labels else "open" if "pr created" in labels else ""
+            line = {
+                "open": "hardening PR open; no CVE",
+                "merged": "hardening PR merged; ready for the landed close",
+            }.get(state, "no hardening PR yet; no CVE")
+            groups[group].append((report, f"  {line}"))
         else:
             unlisted += 1
             continue
@@ -551,6 +569,7 @@ def _render(
         ("fix_work", "Fix work needed (valid, no fix PR yet)"),
         ("in_flight", "In flight (fix PR open or merged, awaiting release)"),
         ("release_manager", "Waiting on the release manager (released, advisory not sent)"),
+        ("hardening", "Hardening in progress (defense-in-depth, no CVE)"),
     )
     for index, (key, label) in enumerate(headings, start=1):
         entries = groups[key]
@@ -559,7 +578,7 @@ def _render(
             lines += ["None.", ""]
         for report, detail in entries:
             lines += [*heading(report), detail, ""]
-    lines += [f"5. Upcoming deadlines (next {horizon} days, and overdue)", ""]
+    lines += [f"{len(headings) + 1}. Upcoming deadlines (next {horizon} days, and overdue)", ""]
     if not deadlines:
         lines += ["None.", ""]
     by_issue = {int(r["issue"]): r for r in reports}
@@ -568,7 +587,7 @@ def _render(
         flag = f" (OVERDUE by {late} days)" if late > 0 else ""
         lines += [*heading(by_issue[issue], f"{due.isoformat()}: {what}{flag}: "), ""]
     if reviews is not None:
-        lines += [f"6. Fix PRs reviewed in this run: {len(reviews)}", ""]
+        lines += [f"{len(headings) + 2}. Fix PRs reviewed in this run: {len(reviews)}", ""]
         if not reviews:
             lines += ["None.", ""]
         for review in reviews:

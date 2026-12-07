@@ -373,3 +373,54 @@ def test_step_11_recap_cases(capsys, tmp_path, case, labels):
     assert ("backport-to-v3-2-test" in text) if labels else ("none needed" in text)
     assert "**Next:** wait for review" in text
     assert out["bare_refs"] == []
+
+
+# --- Step 10: the tracker updates; a defense-in-depth tracker has no CVE steps --------------
+
+
+def test_step_10_tracker_plan_for_a_cve_tracker_runs_every_check(capsys, tmp_path):
+    out = ok(capsys, tmp_path, "tracker-plan", {"labels": ["security issue", "airflow", "cve allocated"]})
+    assert (out["kind"], out["cve_steps"], out["milestone"], out["rollup_cve_reference"]) == (
+        "cve",
+        True,
+        "required",
+        True,
+    )
+    assert out["skip"] == []
+
+
+def test_step_10_tracker_plan_for_a_defense_in_depth_tracker_skips_the_cve_steps(capsys, tmp_path):
+    labels = {"nodes": [{"name": "security issue"}, {"name": "airflow"}, {"name": "Defense-in-depth"}]}
+    out = ok(capsys, tmp_path, "tracker-plan", {"labels": labels})
+    assert (out["kind"], out["cve_steps"], out["milestone"], out["rollup_cve_reference"]) == (
+        "defense-in-depth",
+        False,
+        "optional",
+        False,
+    )
+    assert "security-cve-allocate" in out["skip"] and "the `cve allocated` label" in out["skip"]
+    assert "the CVE tool link check (10e)" in out["skip"]
+    assert "never `cve allocated`" in out["target_labels"]
+    # a project that names the role differently
+    out = ok(
+        capsys, tmp_path, "tracker-plan", {"labels": ["hardening"], "defense_in_depth_label": "hardening"}
+    )
+    assert out["kind"] == "defense-in-depth"
+
+
+def test_step_10_tracker_plan_refuses_a_defense_in_depth_tracker_with_a_cve(capsys, tmp_path):
+    code, out = run(capsys, tmp_path, "tracker-plan", {"labels": ["defense-in-depth", "cve allocated"]})
+    assert code == 2 and "has no CVE" in out["refused"]
+
+
+def test_step_11_recap_next_step_on_a_defense_in_depth_tracker(capsys, tmp_path):
+    data = {
+        "tracker": TRACKER,
+        "issue": 312,
+        "pr_url": "https://github.com/apache/airflow/pull/52199",
+        "branch": "harden-xcom",
+        "defense_in_depth": True,
+    }
+    text = ok(capsys, tmp_path, "render-recap", data)["text"]
+    assert "proposes `security-issue-invalidate 312 as defense-in-depth close`" in text
+    assert "no CVE, no advisory" in text

@@ -665,3 +665,13 @@ def test_own_packages_are_not_other_asf_projects(capsys, tmp_path, text, flagged
          "surfaces": [{"kind": "email", "text": text}]},
     )  # fmt: skip
     assert (out["violations"] != []) is flagged
+
+
+def test_bucket_an_open_defense_in_depth_tracker_is_never_cve_affecting(capsys, tmp_path):
+    update = ["PR with the fix — populate with apache/airflow#68102"]
+    reports = [
+        {"issue": 460, "proposed_body_field_updates": update, "defense_in_depth": True},
+        {"issue": 461, "proposed_body_field_updates": update},
+    ]
+    out = ok(capsys, tmp_path, "bucket", {"reports": reports})
+    assert (out["cve_affecting"], out["non_cve_affecting"]) == ([461], [460])

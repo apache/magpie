@@ -17,7 +17,7 @@ valid JSON with these fields:
 ```
 
 Use the exact step number strings from the table (e.g. `"1-2"`, `"3"`,
-`"4"`, `"5/6"`, `"6"`, `"7"`, `"11"`, `"12"`, `"13"`, `"14"`, `"15"`).
+`"4"`, `"5/6"`, `"5 (defense-in-depth)"`, `"6"`, `"7"`, `"11"`, `"12"`, `"13"`, `"14"`, `"15"`).
 `key_signals` lists the labels, body-field values, or observable facts that
 determined the step — helps reviewers understand why the step was chosen.
 Always emit it.

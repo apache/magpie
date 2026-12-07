@@ -18,18 +18,22 @@
 
 - `selector`: `invalidate N` / `#N` / `<tracker>#N` / the issue URL (single),
   a list or range (bulk), each with an optional trailing `as <reason>`
-  (`invalid` by default, `defense-in-depth`, `info-only`), or
-  `invalidate proposed` (bulk, with the list command and its 1000 cap); for
-  bulk, the aliased GraphQL read of `bulk.md` in chunks of 20.
+  (`invalid` by default, `defense-in-depth`, `info-only`; `defense-in-depth`
+  may end in its mode, `fix` or `close`, else `defense_in_depth_default`
+  decides, `fix` when unset), or `invalidate proposed` (bulk, with the list
+  command and its 1000 cap); for bulk, the aliased GraphQL read of
+  `bulk.md` in chunks of 20.
 - `consensus`: which `invalidate proposed` matches carry a team-consensus
   marker on their latest roster triage proposal, when it proposes INVALID,
   DEFENSE-IN-DEPTH or INFO-ONLY (a thumbs-up from another roster member, or a
   later roster comment with an acknowledgement keyword), and the close
-  `reason` that proposal's class maps to.
+  `reason` that proposal's class maps to (with `defense_in_depth_default`
+  as a DEFENSE-IN-DEPTH tracker's `did_mode`).
 - `hard_stops`: the Step 0 table as a function of state, labels, the *CVE
   tool link* field and the CVE tool's generic state.
 - `import_path`: the *Security mailing list thread* field as the Step 2 row,
-  with the rollup-provenance `threadId` fallback.
+  with the rollup-provenance `threadId` fallback, and the first PR URL of
+  the *PR with the fix* field as `fix_pr`.
 
 Every body field is read through github-body-field (`shared.fields`); a field
 it will not decide on stops the run instead of reading as empty.
@@ -50,6 +54,7 @@ CHUNK = 20
 ACK = re.compile(r"(?<![\w+])(?:agree[sd]?|concur(?:s|red)?|\+1|confirmed|lgtm)(?![\w])", re.IGNORECASE)
 ADVISORY_LABELS = ("fix released", "announced - emails sent", "announced")
 _CVE_ID = re.compile(r"CVE-\d{4}-\d{4,7}")
+_PULL_URL = re.compile(r"https://[^\s<>()\[\]`]+/pull/\d+")
 _PROVENANCE_THREAD = re.compile(r"thread\s+`([A-Za-z0-9_-]{6,})`", re.IGNORECASE)
 
 
@@ -61,12 +66,14 @@ def selector(data: Mapping[str, Any]) -> dict[str, Any]:
     rest = " ".join(words).strip()
     named = _AS_REASON.search(rest)
     reason = None
+    named_mode = None
     if named:
         rest = rest[: named.start()].strip()
         try:
-            reason = reasons.normalise(named.group(1))
+            reason, named_mode = reasons.split_mode(named.group(1))
         except ValueError as exc:
             return {"ok": False, "refused": str(exc)}
+    default_mode = data.get("defense_in_depth_default")
     needs_triage = str(data.get("needs_triage_label") or "needs triage")
     if rest.lower() == "proposed":
         if reason:
@@ -83,18 +90,31 @@ def selector(data: Mapping[str, Any]) -> dict[str, Any]:
             f'startswith("{dispositions.PROPOSAL_HEADER}") and ({marks})'
             ")) | .number]}'"
         )
+        try:
+            reasons.mode(reasons.DEFENSE_IN_DEPTH, None, default_mode)
+        except ValueError as exc:
+            return {"ok": False, "refused": f"invalidate.defense_in_depth_default: {exc}"}
         return {"ok": True, "mode": "proposed", "numbers": None, "reason": None, "command": command}
     try:
         numbers = selectors.issue_numbers(rest, tracker)
     except ValueError as exc:
         return {"ok": False, "refused": str(exc)}
     single = len(numbers) == 1
+    try:
+        did_mode = reasons.mode(reason or reasons.INVALID, named_mode, default_mode)
+    except ValueError as exc:
+        return {"ok": False, "refused": f"invalidate.defense_in_depth_default: {exc}"}
+    did_source = None
+    if did_mode is not None:
+        did_source = "selector" if named_mode else "config" if str(default_mode or "").strip() else "default"
     out: dict[str, Any] = {
         "ok": True,
         "mode": "single" if single else "bulk",
         "numbers": numbers,
         "reason": reason or reasons.INVALID,
         "reason_source": "selector" if reason else "default",
+        "did_mode": did_mode,
+        "did_mode_source": did_source,
     }
     out["command"] = (
         f"gh issue view {numbers[0]} --repo {w(tracker)} --json "
@@ -170,6 +190,7 @@ def issues_of(data: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[str]]
 def consensus(data: Mapping[str, Any]) -> dict[str, Any]:
     tracker = str(data["tracker"])
     roster = {str(r).lower().lstrip("@") for r in data.get("roster") or []}
+    did_mode = reasons.mode(reasons.DEFENSE_IN_DEPTH, None, data.get("defense_in_depth_default"))
     if not roster:
         raise ValueError("roster is empty: the consensus check needs the security-team roster")
     if int(data.get("fetched") or 0) >= LIMIT:
@@ -211,8 +232,10 @@ def consensus(data: Mapping[str, Any]) -> dict[str, Any]:
                 if _login(c) in roster and _login(c) != author and ACK.search(str(c.get("body") or ""))
             ]
             if voters or later:
+                reason = reasons.FROM_CLASS[klass]
                 marker = {
-                    "reason": reasons.FROM_CLASS[klass],
+                    "reason": reason,
+                    "did_mode": did_mode if reason == reasons.DEFENSE_IN_DEPTH else None,
                     "proposed_class": klass,
                     "proposal_author": author,
                     "thumbs_up": voters,
@@ -318,4 +341,11 @@ def import_path(data: Mapping[str, Any]) -> dict[str, Any]:
             out["thread_source"] = "subject-search"
     out["ok"] = True
     out["reporter_credit"] = read["values"].get("reporter_credit") or None
+    out["fix_pr"] = _fix_pr(read["values"].get("pr_with_fix"))
     return out
+
+
+def _fix_pr(value: object) -> str | None:
+    """The first PR URL of the *PR with the fix* field (what a landed `defense-in-depth` close names)."""
+    match = _PULL_URL.search(str(value or ""))
+    return match.group(0) if match else None

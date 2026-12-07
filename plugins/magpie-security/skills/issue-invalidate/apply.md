@@ -17,7 +17,8 @@ Write the Step 5e entry body to `<workspace>/invalidate-<N>-rollup.md` with the 
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate rollup-append <N> "Closed as <reason>" <workspace>/invalidate-<N>-rollup.md
 ```
 
-The action label is the Step 5e `label` (`Closed as invalid`, `Closed as defense-in-depth` or `Closed as info-only`); `<sm> apply-plan` prints the command with it filled in.
+The action label is the Step 5e `label` (`Closed as invalid`, `Closed as defense-in-depth` or `Closed as info-only`;
+`Defense-in-depth: hardening in progress (no CVE)` for a `defense-in-depth` `fix`, `Closed as defense-in-depth (hardening landed)` for a landed close); `<sm> apply-plan` prints the command with it filled in.
 
 This runs through vetted-ops' `vetted-op-tracker` entry point, which the secure setup lets out of the sandbox (every write still asks).
 Without the secure setup, the same operations are
@@ -60,6 +61,8 @@ gh issue close <N> --repo <tracker> --reason 'not planned'
 ```
 
 Use `not planned`, never `completed`, for every reason: the report was not resolved as a security fix.
+The one exception is the landed `defense-in-depth` close, which closes with `--reason completed`: the hardening landed as a public fix.
+A `defense-in-depth` `fix` skips 6d and 6e: the tracker stays open and on the board ([`defense-in-depth.md`](defense-in-depth.md)).
 
 ### 6e — Archive the project-board item
 

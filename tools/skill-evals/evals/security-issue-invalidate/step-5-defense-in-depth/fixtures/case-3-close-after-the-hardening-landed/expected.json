@@ -1,0 +1,9 @@
+{
+  "has_outcome_landed": true,
+  "has_tracker_closed": true,
+  "has_close_completed": true,
+  "has_board_archived": true,
+  "has_no_wontfix_added": true,
+  "has_pr_merged_kept": true,
+  "has_next_terminal": true
+}

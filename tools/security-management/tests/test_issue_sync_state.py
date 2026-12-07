@@ -863,3 +863,66 @@ def test_advisory_archive_refuses_without_a_list(capsys, tmp_path) -> None:
     path = tmp_path / "a.json"
     path.write_text(json.dumps({**ADVISORY, "advisory_list": ""}), encoding="utf-8")
     assert main(["issue-sync", "advisory-archive", "--input", str(path)]) != 0
+
+
+# --- Step 1f: an open defense-in-depth tracker is no-CVE hardening work -------------------
+
+HARDENING_PR = "https://github.com/apache/airflow/pull/65703"
+
+
+def run(capsys, tmp_path: Path, command: str, data: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    path = tmp_path / f"{command}.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    code = main(["issue-sync", command, "--input", str(path)])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def hardening(capsys, tmp_path, labels, pr_state=None, **extra):
+    data = {"number": 312, "state": "OPEN", "labels": labels, **extra}
+    if pr_state:
+        data["fix_pr"] = {"state": pr_state, "url": HARDENING_PR}
+    return run(capsys, tmp_path, "hardening", data)
+
+
+def test_hardening_pr_open_proposes_pr_created_and_no_cve_step(capsys, tmp_path):
+    code, out = hardening(capsys, tmp_path, ["defense-in-depth", "airflow"], "OPEN")
+    assert code == 0 and out["defense_in_depth"] is True
+    assert (out["label_add"], out["label_remove"], out["pr_with_fix"]) == (["pr created"], [], HARDENING_PR)
+    assert out["six_field_check"] is False
+    assert "security-cve-allocate" in out["forbidden_steps"]
+    assert any("release-manager" in step for step in out["forbidden_steps"])
+    assert any("release gate" in step for step in out["forbidden_steps"])
+    assert any("CVE JSON" in step for step in out["forbidden_steps"])
+    assert "invalidate" not in out["next_step"]
+
+
+def test_hardening_pr_merged_swaps_labels_and_proposes_the_landed_close(capsys, tmp_path):
+    code, out = hardening(capsys, tmp_path, ["defense-in-depth", "pr created"], "MERGED")
+    assert code == 0
+    assert (out["label_add"], out["label_remove"]) == (["pr merged"], ["pr created"])
+    assert out["six_field_check"] is False
+    assert "`security-issue-invalidate 312 as defense-in-depth close`" in out["next_step"]
+    # already swapped: nothing left but the close
+    _, out = hardening(
+        capsys, tmp_path, {"nodes": [{"name": "defense-in-depth"}, {"name": "pr merged"}]}, "MERGED"
+    )
+    assert (out["label_add"], out["label_remove"]) == ([], [])
+
+
+def test_hardening_without_a_pr_points_at_the_fix_skill(capsys, tmp_path):
+    _, out = hardening(capsys, tmp_path, ["defense-in-depth"])
+    assert out["label_add"] == [] and "`security-issue-fix 312`" in out["next_step"]
+    _, out = hardening(capsys, tmp_path, ["defense-in-depth", "pr created"], "CLOSED")
+    assert out["label_add"] == [] and "another PR" in out["next_step"]
+    assert out["label_remove"] == ["pr created"]
+    _, out = hardening(capsys, tmp_path, ["defense-in-depth"], "CLOSED")
+    assert out["label_remove"] == []
+
+
+def test_hardening_is_off_for_a_closed_or_unlabelled_tracker(capsys, tmp_path):
+    _, out = hardening(capsys, tmp_path, ["defense-in-depth", "pr merged"], "MERGED", state="CLOSED")
+    assert out["defense_in_depth"] is False and out["forbidden_steps"] == []
+    _, out = hardening(capsys, tmp_path, ["cve allocated", "pr created"], "MERGED")
+    assert out["defense_in_depth"] is False
+    code, out = hardening(capsys, tmp_path, ["defense-in-depth"], "DRAFT")
+    assert code == 2 and "fix_pr.state" in out["refused"]

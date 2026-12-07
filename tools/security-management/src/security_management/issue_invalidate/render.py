@@ -20,6 +20,11 @@ Each takes the close `reason` (`invalid` by default, `defense-in-depth`,
 `info-only`): it names the reason in the closing comment, the rollup action
 label `Closed as <reason>` and the recap, and a `defense-in-depth` close ends
 on the next step *file the public hardening PR* instead of a terminal one.
+A `defense-in-depth` request also takes its `outcome` (from `labels` /
+`apply-plan`): `fix` records the disposition on a tracker that stays open
+(rollup label *Defense-in-depth: hardening in progress (no CVE)*, next step
+`security-issue-fix <N>`, no terminal hand-off), and `landed` closes it as
+`completed`, naming the fix PR (`fix_pr`) the hardening landed in.
 
 The closing comment is brief and process-shaped: it links the deciding
 comment (with `fast_tracked: true`, a triage fast-track decision rather
@@ -54,6 +59,20 @@ HANDOFF = (
     "> deserves a fresh discussion)."
 )
 HARDENING = "The hardening is welcome as a public PR; it is not a CVE."
+FIX_FIRST = (
+    "Recording as `defense-in-depth` {basis}. "
+    "The hardening goes in through a public PR, with no CVE and no advisory; "
+    "this tracker stays open until that PR lands."
+)
+LANDED_FIRST = (
+    "Closing as `defense-in-depth` {basis}. The hardening landed in {pr}; there is no CVE and no advisory."
+)
+FIX_HANDOFF = (
+    "> Kept open as no-CVE hardening work. `security-issue-fix {number}` writes the\n"
+    "> public PR, `security-issue-sync {number}` follows it, and once it merges\n"
+    "> sync proposes `security-issue-invalidate {number} as defense-in-depth close`."
+)
+_PULL = re.compile(r"^https://github\.com/([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+)/pull/(\d+)/?$")
 
 
 def _close_phrase(reason: str) -> str:
@@ -70,6 +89,22 @@ def comment_id(value: object) -> str:
     return match.group(1)
 
 
+def pr_link(value: object) -> str:
+    """The recorded fix PR as a link: `[owner/repo#N](url)` for a GitHub PR, else the URL as given."""
+    url = one_line(value)
+    if not url.startswith("https://"):
+        raise ValueError(f"{value!r} is not a fix PR URL")
+    match = _PULL.match(url)
+    return f"[{match.group(1)}#{match.group(2)}]({url})" if match else url
+
+
+def _outcome(data: Mapping[str, Any], reason: str) -> str:
+    result = reasons.checked_outcome(reason, data.get("outcome"))
+    if result == reasons.LANDED and not one_line(data.get("fix_pr")):
+        raise ValueError("a landed close names the fix PR it landed in: pass `fix_pr`")
+    return result
+
+
 def _where(backend: object) -> str:
     return "the Maildir drafts" if str(backend or "") == "maildir" else "Gmail"
 
@@ -81,14 +116,18 @@ def close_comment(data: Mapping[str, Any]) -> dict[str, Any]:
     reason = reasons.normalise(data.get("reason"))
     if data.get("fast_tracked") is True:
         # The deciding comment is triage's `--fast-track` decision, not a team consensus.
-        first = (
-            f"Closing as `{reason}` per the fast-tracked triage decision in [this comment](#issuecomment-{decided}); "
-            "reply there to object."
-        )
+        basis = f"per the fast-tracked triage decision in [this comment](#issuecomment-{decided}); reply there to object"
     else:
-        first = f"Closing as `{reason}` per team consensus in [this discussion](#issuecomment-{decided})."
-    if reason == reasons.DEFENSE_IN_DEPTH:
-        first += f" {HARDENING}"
+        basis = f"per team consensus in [this discussion](#issuecomment-{decided})"
+    result = _outcome(data, reason)
+    if result == reasons.FIX:
+        first = FIX_FIRST.format(basis=basis)
+    elif result == reasons.LANDED:
+        first = LANDED_FIRST.format(basis=basis, pr=pr_link(data["fix_pr"]))
+    else:
+        first = f"Closing as `{reason}` {basis}."
+        if reason == reasons.DEFENSE_IN_DEPTH:
+            first += f" {HARDENING}"
     summary = f"Reasoning summary in the [status rollup](#issuecomment-{rollup_id})"
     if case.startswith(("direct", "via_forwarder", "ghsa_forwarder")):
         who = "the reporter" if case.startswith("direct") else "the forwarder"
@@ -101,7 +140,7 @@ def close_comment(data: Mapping[str, Any]) -> dict[str, Any]:
         second = f"{summary}; no reporter notification (internal audit finding)."
     else:
         second = f"{summary}."
-    return {"ok": True, "reason": reason, "text": f"{first}\n\n{second}\n"}
+    return {"ok": True, "reason": reason, "outcome": result, "text": f"{first}\n\n{second}\n"}
 
 
 def _anchor(heading: str) -> str:
@@ -156,7 +195,8 @@ def _notification(n: Mapping[str, Any], upstream: str) -> str | None:
 def rollup_entry(data: Mapping[str, Any]) -> dict[str, Any]:
     tracker = str(data["tracker"])
     reason = reasons.normalise(data.get("reason"))
-    label = reasons.action_label(reason)
+    result = _outcome(data, reason)
+    label = reasons.action_label(reason, result)
     note = _notification(data.get("notification") or {}, str(data.get("upstream") or "<upstream>"))
     if note is None:
         return {
@@ -175,11 +215,18 @@ def rollup_entry(data: Mapping[str, Any]) -> dict[str, Any]:
     branch = one_line(data.get("tracker_default_branch") or "main")
     config = one_line(data.get("project_config") or ".apache-magpie-overrides").strip("/")
     canned_url = f"https://github.com/{tracker}/blob/{branch}/{config}/canned-responses.md#{_anchor(canned)}"
+    decided = f"(decided in [comment](#issuecomment-{comment_id(data['decision_comment'])}))."
+    if result == reasons.FIX:
+        headline = f"**{reasons.FIX_ACTION} on {one_line(data['date'])}** {decided}"
+    elif result == reasons.LANDED:
+        headline = (
+            f"**Closed as `{reason}` on {one_line(data['date'])}: the hardening landed in "
+            f"{pr_link(data['fix_pr'])}** {decided}"
+        )
+    else:
+        headline = f"**Closed as `{reason}` on {one_line(data['date'])}** {decided}"
     lines = [
-        (
-            f"**Closed as `{reason}` on {one_line(data['date'])}** (decided in "
-            f"[comment](#issuecomment-{comment_id(data['decision_comment'])}))."
-        ),
+        headline,
         "",
         "**Reasoning** (verbatim from the team's discussion, capped at ~5 quotes):",
         "",
@@ -191,11 +238,12 @@ def rollup_entry(data: Mapping[str, Any]) -> dict[str, Any]:
             f"([source](#issuecomment-{comment_id(quote['comment'])}))"
         )
     board = data.get("board") or {}
-    board_line = (
-        f"archived (item {code(board['item_id'])})."
-        if board.get("archived") and board.get("item_id")
-        else "not on the board (already removed or never added) — nothing archived."
-    )
+    if result == reasons.FIX:
+        board_line = "stays on the board: the tracker is open until the hardening lands."
+    elif board.get("archived") and board.get("item_id"):
+        board_line = f"archived (item {code(board['item_id'])})."
+    else:
+        board_line = "not on the board (already removed or never added) — nothing archived."
     lines += [
         "",
         f"**Canned response selected:** *{canned}* in [`canned-responses.md`]({canned_url}).",
@@ -204,13 +252,14 @@ def rollup_entry(data: Mapping[str, Any]) -> dict[str, Any]:
         "",
         f"**Project board:** {board_line}",
         "",
-        f"**Next:** {reasons.NEXT[reason]}",
+        f"**Next:** {reasons.next_step(reason, result, data.get('number'))}",
     ]
     text = rollup.column_zero(refs.linkify("\n".join(lines), tracker)) + "\n"
     notification = data.get("notification") or {}
     return {
         "ok": True,
         "reason": reason,
+        "outcome": result,
         "label": label,
         "label_shell": dq(label),
         "text": text,
@@ -227,19 +276,31 @@ def recap(data: Mapping[str, Any]) -> dict[str, Any]:
     for item in data.get("closed") or []:
         number = int(item["number"])
         reason = reasons.normalise(item.get("reason") or data.get("reason"))
-        added = item.get("labels_added") or list(reasons.DEFAULT_LABELS[reason])
+        result = reasons.checked_outcome(reason, item.get("outcome"))
+        added = item.get("labels_added") or [
+            lbl for lbl in reasons.DEFAULT_LABELS[reason] if result == reasons.CLOSE or lbl != reasons.WONTFIX
+        ]
         board = item.get("board") or {}
         draft = item.get("draft") or {}
+        link = refs.tracker_link(tracker, number)
+        if result == reasons.FIX:
+            head = f"**Kept open as {reason}:** {link} — state stays `open`; hardening in progress (no CVE)."
+            board_line = "- Project board: stays on the board (open)"
+        else:
+            state = "closed - completed" if result == reasons.LANDED else "closed - not planned"
+            head = f"**Closed as {reason}:** {link} — new state `{state}`."
+            board_line = "- Project board: " + (
+                f"archived (item {code(board['item_id'])})" if board.get("archived") else "not on board"
+            )
         lines += [
-            f"**Closed as {reason}:** {refs.tracker_link(tracker, number)} — new state `closed - not planned`.",
+            head,
             (
                 f"- Labels: added {', '.join(code(x) for x in added)}; "
                 f"removed {', '.join(code(x) for x in item.get('labels_removed') or []) or 'none'}."
             ),
             f"- Rollup entry: [permalink]({one_line(item['rollup_url'])})",
-            f"- Closing comment: [permalink]({one_line(item['close_url'])})",
-            "- Project board: "
-            + (f"archived (item {code(board['item_id'])})" if board.get("archived") else "not on board"),
+            f"- {'Tracker' if result == reasons.FIX else 'Closing'} comment: [permalink]({one_line(item['close_url'])})",
+            board_line,
             "- Reporter draft: "
             + (
                 f"{code(draft['id'])}" + (f" — {one_line(draft['url'])}" if draft.get("url") else "")
@@ -247,9 +308,13 @@ def recap(data: Mapping[str, Any]) -> dict[str, Any]:
                 else f"none — {one_line(draft.get('reason') or 'no draft owed')}"
             ),
         ]
-        if reasons.NEXT[reason] != reasons.TERMINAL:
-            lines.append(f"- Next: {reasons.NEXT[reason]}")
-        lines += ["", HANDOFF.format(tracker=tracker, number=number, close=_close_phrase(reason)), ""]
+        following = reasons.next_step(reason, result, number)
+        if following != reasons.TERMINAL:
+            lines.append(f"- Next: {following}")
+        if result == reasons.FIX:
+            lines += ["", FIX_HANDOFF.format(number=number), ""]
+        else:
+            lines += ["", HANDOFF.format(tracker=tracker, number=number, close=_close_phrase(reason)), ""]
     for item in data.get("awaiting") or []:
         lines.append(f"- {refs.tracker_link(tracker, item['number'])}: awaiting consensus — skipped.")
     failed = data.get("failed")

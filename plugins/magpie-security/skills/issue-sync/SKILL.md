@@ -20,7 +20,7 @@ when_to_use: |
   reconciles the tracker with dash.security.apache.org.
 argument-hint: "[issue-number]"
 capability: capability:intake
-surface_hash: sha256:e326ace7d773245f
+surface_hash: sha256:9e306a148fdc6ffd
 license: Apache-2.0
 ---
 

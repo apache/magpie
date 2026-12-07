@@ -15,6 +15,8 @@ Reasoning summary in the [status rollup](#issuecomment-<rollup-id>); a draft rep
 
 The first line names the close reason: `invalid`, `defense-in-depth` or `info-only`.
 A `defense-in-depth` close adds *"The hardening is welcome as a public PR; it is not a CVE."* to it.
+A `defense-in-depth` `fix` records the disposition instead (*"Recording as `defense-in-depth` … The hardening goes in through a public PR, with no CVE and no advisory; this tracker stays open until that PR lands."*),
+and a landed close says *"The hardening landed in <fix PR>; there is no CVE and no advisory."*
 
 For PR-imported trackers, replace *"a draft reply to the reporter
 is in Gmail awaiting review"* with *"no reporter notification

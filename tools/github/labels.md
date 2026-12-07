@@ -42,12 +42,14 @@ lifecycle lives in [`../../README.md`](../../README.md).
 | `pr merged` | The fix PR has merged upstream; no release carrying the fix has shipped yet. | 11 | 12 (replaced by `fix released` when the release ships) |
 | `fix released` | A release carrying the fix has shipped to users; advisory has not been sent yet. | 12 | 13 (replaced by `announced - emails sent`) |
 | `announced - emails sent` | The public advisory has been sent to the project's `announce` / `users` mailing lists. The issue **stays open** after this label is applied; closing is gated on the RM completing Step 15. | 13 | never (stays on the issue after closing for audit history) |
+| `defense-in-depth` | No-CVE hardening: the team agreed the report is outside the Security Model but worth a public fix, and the tracker stays open until that PR lands (`pr created` → `pr merged`, never a CVE or advisory step). Create it with colour `c2e0c6`. | 5 (`security-issue-invalidate <N> as defense-in-depth`, `fix` mode) | never (stays on the issue after the landed close, `completed`) |
 | `announced` | The public advisory URL has been captured in the tracking issue's *Public advisory URL* body field and the attached CVE JSON has been regenerated so its `references[]` now carries the `vendor-advisory` URL. | 14 | never (stays on the issue after closing) |
 
 ## Closing-disposition labels
 
 Applied when a tracker leaves the lifecycle without producing a CVE.
-These are mutually exclusive — a tracker closes with exactly one of:
+These are mutually exclusive — a tracker closes with exactly one of
+(a `defense-in-depth` close without a fix also adds `wontfix`):
 
 | Label | Meaning |
 |---|---|
@@ -55,6 +57,8 @@ These are mutually exclusive — a tracker closes with exactly one of:
 | `not CVE worthy` | Reproducible but not severe / scoped enough to warrant a CVE (e.g. self-XSS, DoS by authenticated admin). |
 | `duplicate` | Root-cause-equivalent to another tracker; kept tracker carries the CVE. See the `security-issue-deduplicate` skill. |
 | `wontfix` | Will not be fixed (e.g. feature-not-bug, deprecated surface being removed in the next release). |
+| `defense-in-depth` | Hardening outside the Security Model, no CVE. Closed as `completed` once its public PR landed, or as `not planned` with `wontfix` when the team does not fix it here. Colour `c2e0c6`. |
+| `info-only` | Fact-correct but violates nothing; the reporter got an educational reply. See the `security-issue-invalidate` skill. |
 
 ## Secondary labels
 
