@@ -26,6 +26,9 @@ tests fail when a source listed here is not shipped.
 | `~/.claude/scripts/sandbox-add-project-root.sh` (the issue-#197 project-root helper) | `tools/agent-isolation/` |
 | `~/.claude/scripts/gpg-touch-overlay.sh`, with `gpg-touch-overlay-window.py` and `gpg-touch-overlay-window-macos.py` | `tools/agent-isolation/` |
 | `~/.claude/scripts/container-gateway-hook.sh` | `tools/agent-isolation/container-gateway-hook.sh` |
+| `~/.claude/scripts/claude-term-bg.sh` | `tools/agent-isolation/claude-term-bg.sh` |
+| `~/.claude/scripts/sandbox-error-hint.sh` | `tools/agent-isolation/sandbox-error-hint.sh` |
+| `~/.claude/bin/<tool>` (hook-manager shims) | `tools/agent-isolation/hook-manager-shim.sh` |
 | `~/.claude/agents/magpie-gatherer.md` (install Step V.2, Claude Code; a change to its `tools:` line or hook widens or narrows what the bulk fan-out can do, so show that part first) | `tools/agent-isolation/agents/magpie-gatherer.md` |
 | `~/.claude/agents/magpie-gatherer-offline.md` (install Step V.2, Claude Code; local reads only, so show any tool or hook drift first) | `tools/agent-isolation/agents/magpie-gatherer-offline.md` |
 
@@ -87,7 +90,7 @@ older runner than the tree's.
 detected by `git config --global --get core.hooksPath` resolving to it.
 Its shape depends on the flavour Step P.3 installed: the **simple**
 flavour puts a copy of `git-global-post-checkout.sh` at `post-checkout`;
-the **dispatcher** flavour installs `git-hook-dispatcher.sh` there and
+the **dispatcher** flavour installs `~/.claude/git-hooks/git-hook-dispatcher.sh` there and
 symlinks every hook name to it, superseding the standalone
 post-checkout script. Diff whichever script is present against its own
 source, and read the hook-name symlinks as the installed shape rather
