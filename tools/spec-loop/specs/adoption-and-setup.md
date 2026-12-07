@@ -598,10 +598,24 @@ committed version with drift detection.
   project hook, `.grok/hooks/magpie-agent-guard.json`, derived from
   `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, which starts
   the guard as `PYTHONPATH=… magpie-python -m agent_guard --grok` and blocks
-  with exit 2 when the launcher is missing (#2488); for a pinned snapshot only
-  its two framework paths change, the engine's `PYTHONPATH` and the launcher
-  copy its missing-launcher message compares against, to sit under
-  `$GROK_WORKSPACE_ROOT/.apache-magpie/`.
+  with exit 2 when the launcher is missing (#2488); a pinned snapshot uses
+  the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json` instead.
+- **Staged guard engine on snapshot installs.** Every snapshot-install guard
+  registration (the Claude Code `settings.local.json` hook, Codex, Copilot
+  CLI, Grok) is an entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`: it reads
+  the snapshot's version from `.apache-magpie/pyproject.toml` and starts the
+  read-only copy under
+  `~/.local/share/apache-magpie/<harness>/agent-guard/<version>/`, never the
+  snapshot's own engine, and blocks every shell command with exit 2 when that
+  copy is missing. The operator stages it in their own terminal by running
+  `tools/agent-guard/stage-engine.sh` from a fresh download of the pinned
+  version (`docs/setup/staged-guard-engine.md`), which copies the engine and
+  every skill-owned guard. `install` and `update` print that command before
+  wiring or refreshing (update stages the new version before deleting the old
+  snapshot); `verify`, `setup-upgrade` and `setup-isolated-setup-update`
+  report a missing or writable copy, a hook still loading the snapshot's
+  engine, and copies of other versions. Plugin installs and the framework
+  checkout keep their own registrations.
   `install`, `update` and `uninstall` touch only that file, surface a diff
   before replacing or removing a hand-edited copy, leave every other
   `.grok/hooks/*` file and `.grok/config.toml` alone, and never grant or

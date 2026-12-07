@@ -461,21 +461,25 @@ a guard that never loads does not raise — it silently stops denying.
    - ⚠ if no agent-guard install of any kind is found: print
      `/plugin install magpie-agent-guard@apache-magpie`.
 2. **Snapshot install** — `<repo-root>/.claude/settings.local.json`
-   has a `hooks.PreToolUse` entry (matcher `Bash`) whose command
-   runs the engine, and that command's path resolves.
-   - ✗ if the entry names a path that does not exist. In
-     particular, an entry still pointing at the retired
-     per-repository copy
-     (`$CLAUDE_PROJECT_DIR/.claude/hooks/agent-guard.py`) fails in
-     every worktree that has no copy — **and breaks every `Bash`
-     call there**, since Claude Code surfaces a missing hook script
-     as a tool error. Rewrite it to the snapshot wiring
-     (`PYTHONPATH="$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src" magpie-python -m agent_guard`);
-     `settings.local.json` is gitignored and agent-writable, unlike
-     the committed `settings.json`, so no operator prompt is needed.
+   has a `hooks.PreToolUse` entry (matcher `Bash`) whose command is
+   the `claude` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`,
+   and the [staged guard engine](../../../../docs/setup/staged-guard-engine.md) for the snapshot's version
+   (`.apache-magpie/pyproject.toml`) exists at
+   `~/.local/share/apache-magpie/claude/agent-guard/<version>/tools/agent-guard/src/agent_guard/__init__.py`.
+   - ✗ if the entry loads the engine from the project
+     (`.apache-magpie/tools/agent-guard/src`, or the retired
+     per-repository copy `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-guard.py`,
+     which **breaks every `Bash` call** in a worktree without it).
+     Remediation: replace the entry with the template's `claude` entry;
+     the agent proposes the edit and the operator confirms it.
+   - ✗ if the staged copy for the snapshot's version is missing: the hook
+     blocks every `Bash` call. Print the staging command for this project
+     ([the staged guard engine](../../../../docs/setup/staged-guard-engine.md#stage-a-version)) for the operator to run in their own terminal.
    - Leftover `<repo-root>/.claude/hooks/agent-guard.py` and
-     `guards.d/` from an older install are inert once the wiring
-     points at the snapshot; report them as removable, do not fail.
+     `guards.d/` from an older install are inert; report them as removable, do not fail.
+   - Staged copies of other versions, for this or any other harness, are
+     reported as removable, with the command from
+     [After an update](../../../../docs/setup/staged-guard-engine.md#after-an-update); do not fail.
 3. **User-scope secure setup** — `~/.claude/scripts/agent-guard.py`
    wired from `~/.claude/settings.json`
    ([`setup-isolated-setup-install`](../isolated-setup-install/SKILL.md)).
@@ -900,8 +904,10 @@ With neither, report 8g as **unchecked — no framework checkout**, not ✗.
 
 - ✓ on a clean pass.
 - ✗ on any invariant violation (sandbox mode, workspace network
-  access, approval policy, or missing exec-policy coverage) — surface
-  the violations for review. A conflicting adopter value is never
+  access, approval policy, missing exec-policy coverage, or on a snapshot
+  install a guard hook that does not load the [staged guard engine](../../../../docs/setup/staged-guard-engine.md)
+  or a staged copy missing for the snapshot's version) — surface
+  the violations for review; for a missing copy, print its staging command. A conflicting adopter value is never
   silently weakened; the remediation is `setup` (adopt or
   upgrade), which shows the diff and asks.
 
@@ -922,7 +928,10 @@ A static pass does not replace live verification in Antigravity.
 
 When Grok is a selected runtime, distinguish marketplace/plugin wiring from a source or pinned-snapshot project hook.
 For a marketplace install, confirm that `magpie-agent-guard` is installed and enabled and that no duplicate `.grok/hooks/magpie-agent-guard.json` was added merely to reach the executable.
-For a source or pinned snapshot, confirm that `.grok/hooks/magpie-agent-guard.json` exists, uses the `Bash` matcher, starts `magpie-python -m agent_guard --grok`, and has a `PYTHONPATH` holding an existing `agent_guard` package.
+For a framework checkout, confirm that `.grok/hooks/magpie-agent-guard.json` exists, uses the `Bash` matcher, starts `magpie-python -m agent_guard --grok`, and has a `PYTHONPATH` holding an existing `agent_guard` package.
+For a pinned snapshot, confirm that its `PreToolUse` group is the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
+and that the [staged guard engine](../../../../docs/setup/staged-guard-engine.md) for the snapshot's version exists under `~/.local/share/apache-magpie/grok/agent-guard/`;
+print the staging command when it does not.
 
 Run `grok inspect --json` and report the loaded Magpie hook source.
 Warn when no Magpie guard is active or when more than one Magpie guard would inspect the same shell command.

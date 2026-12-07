@@ -99,9 +99,12 @@ It resolves the guard through `GROK_WORKSPACE_ROOT` and invokes `--grok`.
 
 ### Pinned snapshot
 
-A snapshot adopter may install the same single Magpie-owned project hook.
-Its executable path points through
-`$GROK_WORKSPACE_ROOT/.apache-magpie/tools/agent-guard/`.
+A snapshot adopter may install the same single Magpie-owned project hook,
+with the `grok` entry of
+[`snapshot-agent-guard-hooks.json`](../../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json) as its `PreToolUse` group.
+It loads the [staged guard engine](../../setup/staged-guard-engine.md) for the snapshot's version
+from `~/.local/share/apache-magpie/grok/agent-guard/<version>/`, never from `$GROK_WORKSPACE_ROOT/.apache-magpie/`,
+and blocks every shell call (exit 2) while that copy is missing.
 
 Magpie owns only that exact hook file.
 It does not own `.grok/hooks/`, `.grok/config.toml`, unrelated hooks, or project trust.
@@ -173,8 +176,10 @@ Marketplace installations follow the plugin manager lifecycle.
 Updating the plugin updates its bundled guard implementation.
 
 Source and snapshot installs compare only
-`.grok/hooks/magpie-agent-guard.json` with the expected shape from
-`plugins/magpie-setup/templates/grok-agent-guard-hook.json`.
+`.grok/hooks/magpie-agent-guard.json` with the expected shape:
+`plugins/magpie-setup/templates/grok-agent-guard-hook.json` for a framework checkout,
+the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json` for a snapshot install.
+A snapshot install also needs the staged copy for the snapshot's new version; `setup update` prints its staging command.
 A stock stale copy may be refreshed.
 A hand-edited copy must be shown for review before replacement or removal.
 

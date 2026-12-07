@@ -93,8 +93,10 @@ repository instructions; `SKILL.md` remains the workflow source.
 ## Install
 
 Prefer the installed `magpie-agent-guard` plugin for routine adopter sessions: its engine lives outside workspace-writable roots.
-The project registration below supports framework development and snapshot installations, but its in-repository engine is writable by the agent; hook-definition trust does not protect that file’s contents.
-Report this tamper-protection gap explicitly during verification.
+A snapshot install registers a project hook that loads the [staged guard engine](../../setup/staged-guard-engine.md),
+a read-only copy you stage per version under `~/.local/share/apache-magpie/codex/agent-guard/<version>/`.
+The framework checkout's own registration loads the checkout's engine, which the agent can write; trusting the hook definition does not cover that file's contents.
+Report that limitation explicitly when verifying a framework checkout.
 
 Run `$magpie-setup` from Codex and select adopt or upgrade. The setup
 lifecycle:
@@ -104,14 +106,16 @@ lifecycle:
    project settings. Conflicting sandbox or approval values are surfaced to the
    maintainer; they are never silently weakened.
 3. Registers the synchronous Bash `PreToolUse` guard from `.codex/config.toml`.
-   The stock command resolves the git root, selects the engine source `.apache-magpie/tools/agent-guard/src` when the snapshot holds the engine, and otherwise uses the framework’s `tools/agent-guard/src`.
-   It starts that engine as `PYTHONPATH=<source> magpie-python -m agent_guard --codex`, so the same registration works in source checkouts and snapshot adopters without rewriting.
+   On a snapshot install the command is the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`.
+   It resolves the git root, reads the snapshot's version from `.apache-magpie/pyproject.toml`, and starts the staged copy for that version as `PYTHONPATH=<staged>/tools/agent-guard/src magpie-python -m agent_guard --codex`.
+   With no staged copy of that version, it blocks every command (exit 2) and names the version and path; stage it as [the staged guard engine](../../setup/staged-guard-engine.md) describes.
+   The framework checkout's own `.codex/config.toml` starts the checkout's `tools/agent-guard/src` instead.
    When `magpie-python` is not installed, the hook blocks the command (exit 2) and prints the two install commands.
    Resolve the git root at invocation time so launching from a subdirectory works.
    For marketplace installs, enable `magpie-agent-guard` instead: its existing Claude-compatible plugin hook uses the same native event and denial schema in Codex.
    Keep one guard registration; do not add a repository hook alongside the plugin hook.
 4. Runs `sandbox-lint --codex .codex` on the project profile.
-   Static lint checks that the registered engine exists in the source checkout or snapshot.
+   Static lint checks that the registered engine exists in the framework checkout; on a snapshot install it checks that the hook loads the staged copy and that the copy for the snapshot's version is staged on this machine.
    A marketplace adopter that keeps a project profile uses `sandbox-lint --codex .codex --guard-from-plugin` instead.
    This mode checks sandbox and exec-policy invariants while explicitly reporting that plugin registration and trust still need separate verification.
    Do not copy the project guard hook when using that plugin mode.
@@ -292,8 +296,8 @@ Also verify:
 
 - `/skills` lists `magpie-setup` and a representative workflow skill.
 - `/hooks` lists the guard and shows the current definition as trusted; hooks are enabled.
-- Identify the engine location: prefer installed plugin or user-scope code outside writable roots.
-  Report a source or snapshot engine under the writable workspace as a tamper-protection gap; static lint and hook trust do not close it.
+- Identify the engine location: the installed plugin, or on a snapshot install the staged copy for the snapshot's version under `~/.local/share/apache-magpie/codex/agent-guard/`.
+  Report a framework-checkout engine under the writable workspace as a known limitation; static lint and hook trust do not change it.
 - Feed synthetic native `PreToolUse` events for `git status` (silent success) and `git commit --no-verify -m test` (JSON deny) to the registered command.
   These are input to the hook, never commands to execute.
 - For vetted operations, verify stable-path provenance, all six generated native decisions, an authenticated permitted read, and the read dispatcher’s write refusal.
@@ -348,7 +352,7 @@ The Claude checklist is [the verification skill](../../../plugins/magpie-setup/s
 | Live denials | Native rule-classification tests are offline evidence. Actual file-read and network denials require separate live probes; a rule result does not prove OS enforcement. |
 | Project root and worktrees | Codex uses its own workspace roots. Claude’s absolute-path helper and global hook dispatcher are not Codex requirements; test each worktree’s effective roots. |
 | Vetted reads and writes | Fixed installed paths and generated native rules replace Claude allow/ask/exclusion entries; verify authentication, read refusal of writes, and hook trust. |
-| Guard engine tamper protection | **Gap for project hooks:** source and snapshot engines are workspace-writable; changing their code does not renew hook trust. Prefer the plugin-owned or user-scope engine outside writable roots. |
+| Guard engine tamper protection | Plugin installs load the plugin's engine and snapshot installs the staged read-only copy, both outside writable roots. **Gap for the framework checkout:** its own engine is workspace-writable; changing it does not renew hook trust. |
 | Vetted tamper protection | Installed plugin code is outside writable roots. **Gap:** no equivalent to Claude’s tool-level `Edit` denies for the repository policy. Both profiles leave shell writes to in-repo policy possible. |
 | Hardware signing and touch overlay | Shared git/gpg configuration may work, but the Codex branch does not verify the signing key, socket or overlay. |
 | GitHub outside sandbox | Native read-prefix approval plus escalation; verified with a read request such as `gh pr view`; `gh auth status` prompts. Claude’s exclusion syntax does not apply. |

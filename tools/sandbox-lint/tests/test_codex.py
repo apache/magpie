@@ -17,6 +17,7 @@
 
 """Tests for the Codex project-profile invariants of sandbox-lint."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -262,15 +263,84 @@ def test_missing_registered_engine_is_a_failure(tmp_path: Path) -> None:
     assert any("engine is missing" in e for e in errors)
 
 
-def test_snapshot_engine_is_found(tmp_path: Path) -> None:
-    import tomllib
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
-    root = Path(__file__).resolve().parents[3]
-    config = tomllib.loads((root / ".codex/config.toml").read_text())
-    engine = tmp_path / ".apache-magpie/tools/agent-guard/src/agent_guard/__init__.py"
+
+def _snapshot_root(tmp_path: Path, version: str = "1.2.3") -> Path:
+    """An adopter root whose snapshot is ``version`` and also carries an engine."""
+    root = tmp_path / "adopter"
+    engine = root / ".apache-magpie/tools/agent-guard/src/agent_guard/__init__.py"
     engine.parent.mkdir(parents=True)
     engine.write_text("# snapshot engine\n")
-    assert check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path) == []
+    (root / ".apache-magpie/pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
+    return root
+
+
+def _snapshot_template_config() -> dict[str, Any]:
+    template = json.loads(
+        (REPO_ROOT / "plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json").read_text()
+    )
+    return {**SAFE_CONFIG, "hooks": {"PreToolUse": [template["codex"]]}}
+
+
+def _stage(home: Path, version: str) -> None:
+    engine = (
+        home / f".local/share/apache-magpie/codex/agent-guard/{version}/tools/agent-guard/src/agent_guard"
+    )
+    engine.mkdir(parents=True)
+    (engine / "__init__.py").write_text("# staged engine\n")
+
+
+def test_snapshot_install_loads_the_staged_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    _stage(home, "1.2.3")
+    root = _snapshot_root(tmp_path)
+    assert check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root) == []
+
+
+@pytest.mark.parametrize("staged", [None, "1.2.2"])
+def test_snapshot_install_without_the_staged_version_fails(
+    staged: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    if staged:
+        _stage(home, staged)
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root)
+    assert any("no staged agent-guard engine for snapshot version 1.2.3" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'PYTHONPATH="$root/.apache-magpie/tools/agent-guard/src" exec magpie-python -m agent_guard --codex',
+        'PYTHONPATH="$root/tools/agent-guard/src" exec magpie-python -m agent_guard --codex',
+    ],
+)
+def test_snapshot_install_never_loads_an_engine_from_the_project(
+    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    _stage(home, "1.2.3")
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_launched(command), SAFE_RULES, repo_root=root)
+    assert any("must load agent-guard from the user-staged copy" in e for e in errors)
+
+
+def test_framework_profile_is_not_a_snapshot_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tomllib
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    _stage(home, "1.2.3")
+    config = tomllib.loads((REPO_ROOT / ".codex/config.toml").read_text())
+    errors = check_codex_invariants(config, SAFE_RULES, repo_root=_snapshot_root(tmp_path))
+    assert any("must load agent-guard from the user-staged copy" in e for e in errors)
 
 
 def test_plugin_mode_avoids_duplicate_registration(

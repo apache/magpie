@@ -166,6 +166,8 @@ Walk each:
 
    Only when the plugin is **not** enabled does the user-scope wiring apply; diff it like any other script, per [`script-inventory.md`](script-inventory.md).
 
+   On a snapshot install, also report [staged guard engine drift](staged-engine-drift.md).
+
    **Either way, confirm the guard actually denies.**
    A `git commit --no-verify --dry-run` is the cheap canary: the bundled `no-verify` guard blocks it before the commit runs, so a command that goes through means the hook is not firing, whatever the files and settings say.
    (Not a `Co-Authored-By:` trailer: the `commit-trailer` guard allows it under a `co-authored-by` [commit-attribution convention](../../../../docs/setup/commit-attribution.md).)

@@ -1,0 +1,38 @@
+{
+  "claude": {
+    "matcher": "Bash",
+    "hooks": [
+      {
+        "type": "command",
+        "command": "root=\"$CLAUDE_PROJECT_DIR\"; version=$(sed -n 's/^version = \"\\([0-9][0-9A-Za-z.+-]*\\)\"$/\\1/p' \"$root/.apache-magpie/pyproject.toml\" 2>/dev/null | head -n 1); src=\"$HOME/.local/share/apache-magpie/claude/agent-guard/$version/tools/agent-guard/src\"; [ -n \"$version\" ] && [ -f \"$src/agent_guard/__init__.py\" ] || { printf 'agent-guard: blocked, no staged guard engine for this Magpie snapshot (version %s) at %s. Stage it in your own terminal as .apache-magpie/docs/setup/staged-guard-engine.md describes, then retry.\\n' \"${version:-unknown}\" \"$src\" >&2; exit 2; }; command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    t=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/apache/magpie/main/plugins/magpie-setup/bin/magpie-python -o \"$t\" && cmp \"$t\" \"%s\" && install -m 0755 \"$t\" ~/.local/bin/magpie-python\\n' \"$root/.apache-magpie/plugins/magpie-setup/bin/magpie-python\" >&2; exit 2; }; PYTHONPATH=\"$src\" exec magpie-python -m agent_guard",
+        "timeout": 30
+      }
+    ]
+  },
+  "codex": {
+    "matcher": "^Bash$",
+    "hooks": [
+      {
+        "type": "command",
+        "command": "root=\"$(git rev-parse --show-toplevel)\"; version=$(sed -n 's/^version = \"\\([0-9][0-9A-Za-z.+-]*\\)\"$/\\1/p' \"$root/.apache-magpie/pyproject.toml\" 2>/dev/null | head -n 1); src=\"$HOME/.local/share/apache-magpie/codex/agent-guard/$version/tools/agent-guard/src\"; [ -n \"$version\" ] && [ -f \"$src/agent_guard/__init__.py\" ] || { printf 'agent-guard: blocked, no staged guard engine for this Magpie snapshot (version %s) at %s. Stage it in your own terminal as .apache-magpie/docs/setup/staged-guard-engine.md describes, then retry.\\n' \"${version:-unknown}\" \"$src\" >&2; exit 2; }; command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    t=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/apache/magpie/main/plugins/magpie-setup/bin/magpie-python -o \"$t\" && cmp \"$t\" \"%s\" && install -m 0755 \"$t\" ~/.local/bin/magpie-python\\n' \"$root/.apache-magpie/plugins/magpie-setup/bin/magpie-python\" >&2; exit 2; }; PYTHONPATH=\"$src\" exec magpie-python -m agent_guard --codex",
+        "timeout": 30,
+        "statusMessage": "Checking Magpie command guards"
+      }
+    ]
+  },
+  "copilot": {
+    "type": "command",
+    "bash": "root=\"$(git rev-parse --show-toplevel)\"; version=$(sed -n 's/^version = \"\\([0-9][0-9A-Za-z.+-]*\\)\"$/\\1/p' \"$root/.apache-magpie/pyproject.toml\" 2>/dev/null | head -n 1); src=\"$HOME/.local/share/apache-magpie/copilot/agent-guard/$version/tools/agent-guard/src\"; [ -n \"$version\" ] && [ -f \"$src/agent_guard/__init__.py\" ] || { printf 'agent-guard: blocked, no staged guard engine for this Magpie snapshot (version %s) at %s. Stage it in your own terminal as .apache-magpie/docs/setup/staged-guard-engine.md describes, then retry.\\n' \"${version:-unknown}\" \"$src\" >&2; exit 2; }; command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    t=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/apache/magpie/main/plugins/magpie-setup/bin/magpie-python -o \"$t\" && cmp \"$t\" \"%s\" && install -m 0755 \"$t\" ~/.local/bin/magpie-python\\n' \"$root/.apache-magpie/plugins/magpie-setup/bin/magpie-python\" >&2; exit 2; }; PYTHONPATH=\"$src\" exec magpie-python -m agent_guard --copilot",
+    "timeoutSec": 10
+  },
+  "grok": {
+    "matcher": "Bash",
+    "hooks": [
+      {
+        "type": "command",
+        "command": "root=\"$GROK_WORKSPACE_ROOT\"; version=$(sed -n 's/^version = \"\\([0-9][0-9A-Za-z.+-]*\\)\"$/\\1/p' \"$root/.apache-magpie/pyproject.toml\" 2>/dev/null | head -n 1); src=\"$HOME/.local/share/apache-magpie/grok/agent-guard/$version/tools/agent-guard/src\"; [ -n \"$version\" ] && [ -f \"$src/agent_guard/__init__.py\" ] || { printf 'agent-guard: blocked, no staged guard engine for this Magpie snapshot (version %s) at %s. Stage it in your own terminal as .apache-magpie/docs/setup/staged-guard-engine.md describes, then retry.\\n' \"${version:-unknown}\" \"$src\" >&2; exit 2; }; command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    t=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/apache/magpie/main/plugins/magpie-setup/bin/magpie-python -o \"$t\" && cmp \"$t\" \"%s\" && install -m 0755 \"$t\" ~/.local/bin/magpie-python\\n' \"$root/.apache-magpie/plugins/magpie-setup/bin/magpie-python\" >&2; exit 2; }; PYTHONPATH=\"$src\" exec magpie-python -m agent_guard --grok",
+        "timeout": 30
+      }
+    ]
+  }
+}

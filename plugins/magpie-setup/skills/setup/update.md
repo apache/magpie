@@ -251,6 +251,35 @@ For each kind of drift, present:
 Ask for explicit confirmation before deleting and re-
 installing.
 
+## Step 2b — Stage the new version's guard engine
+
+On a snapshot install, every harness's agent-guard hook loads a
+[staged guard engine](../../../../docs/setup/staged-guard-engine.md) for the snapshot's version and blocks every
+shell command (exit 2) while that copy is missing. The refresh below moves
+the version, so stage the new version **before** deleting the old snapshot,
+or the rest of this update cannot run a shell command.
+
+1. List the harnesses whose snapshot hook this project wires: `claude`
+   (`.claude/settings.local.json`), `codex` (`.codex/config.toml`),
+   `copilot` (`.github/hooks/magpie.json`), `grok`
+   (`.grok/hooks/magpie-agent-guard.json`) — each that registers an
+   agent-guard command, including an older one that still loads
+   `.apache-magpie/tools/agent-guard/src` (Step 6b replaces it).
+2. Print the staging command for the committed lock's method
+   ([Stage a version](../../../../docs/setup/staged-guard-engine.md#stage-a-version)), filled in with its `url` /
+   `ref` / `commit` / `sha512` and those harnesses. On `git-tag` and
+   `svn-zip` pass `--version <committed ref>`; on `git-branch` the new
+   version is not known before the fetch, so leave `--version` out.
+   When the lock's `url` is not the `apache/magpie` repository or its
+   release area, say so above the command.
+3. Ask the operator to run it in their own terminal and confirm. The
+   sandbox cannot write there.
+
+After Step 4, compare `.apache-magpie/pyproject.toml`'s version with the
+staged copies. A mismatch (a `git-branch` pin that moved between the two
+fetches) leaves every shell command blocked: print the command again with
+`--version <snapshot version>` and stop until the operator has run it.
+
 ## Step 3 — Delete the old snapshot
 
 ```bash
@@ -863,18 +892,23 @@ rather than pulls in via symlink. Examples:
   line) is re-installed to the current template by this drift
   sync.
 - The `settings.local.json` `hooks.PreToolUse` wiring for the
-  deterministic guard ([`tools/agent-guard`](../../../../tools/agent-guard/README.md)).
-  The engine itself is **not** copied anywhere: the wiring resolves
-  it inside the snapshot, so `update` refreshing the snapshot
-  refreshes the engine and every skill-owned guard with it. An
-  adopter whose entry still names the retired per-repository copy
-  (`$CLAUDE_PROJECT_DIR/.claude/hooks/agent-guard.py`) is rewritten
-  to the snapshot path — that stale entry breaks every `Bash` call
-  in any worktree that has no copy. Any leftover
+  deterministic guard ([`tools/agent-guard`](../../../../tools/agent-guard/README.md)):
+  the `claude` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`, which loads the
+  [staged guard engine](../../../../docs/setup/staged-guard-engine.md) staged in Step 2b. An adopter whose entry
+  still loads the engine from the project — the snapshot path
+  `.apache-magpie/tools/agent-guard/src`, or the retired per-repository
+  copy `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-guard.py`, which breaks
+  every `Bash` call in any worktree that has no copy — gets the
+  template's entry, after Step 2b's copy for this harness exists. Any leftover
   `<repo-root>/.claude/hooks/agent-guard.py` and `guards.d/` are
-  reported as removable.
+  reported as removable. Staged copies of earlier versions are
+  reported as removable, with the command from
+  [After an update](../../../../docs/setup/staged-guard-engine.md#after-an-update).
 - The committed `.codex/config.toml` and `.codex/rules/magpie.rules`:
-  compare them with the current snapshot policy. Preserve unrelated
+  compare them with the current snapshot policy, whose guard hook is
+  the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
+  (an older entry loading `.apache-magpie/tools/agent-guard/src` is
+  replaced with it). Preserve unrelated
   Codex settings; surface conflicts and hand edits rather than
   overwriting them. Run `sandbox-lint --codex .codex` after the merge
   and never modify Codex project trust.

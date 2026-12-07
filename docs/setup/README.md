@@ -124,6 +124,10 @@ for the complete rule.
 - [**`uninstall.md`**](uninstall.md) — counterpart to `install-recipes.md`:
   remove the framework artefacts the install flow installed. One
   path, full plan surfaced before any write.
+- [**`staged-guard-engine.md`**](staged-guard-engine.md) — on a
+  pinned-snapshot install, the read-only agent-guard engine copy you stage
+  per version under `~/.local/share/apache-magpie/`, the command that stages
+  it, and when the hook blocks without it.
 - [**`sandbox-troubleshooting.md`**](sandbox-troubleshooting.md) —
   catalog of known sandbox-shaped failure modes (SSH agent /
   Yubikey unreachable, test port-bind blocked, docker/podman

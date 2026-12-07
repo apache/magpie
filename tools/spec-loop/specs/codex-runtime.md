@@ -82,17 +82,24 @@ tool adapters, and uses its own sandbox, rules, and approvals.
 
 10. The native Bash PreToolUse adapter uses Codex's canonical event and JSON
     deny schema, including unified exec. Ordinary commands never receive an
-    implicit hook approval. Source and snapshot project registrations resolve
-    the engine source from the git root (`.apache-magpie/tools/agent-guard/src`
-    when the snapshot holds it, else `tools/agent-guard/src`) and start it as
-    `PYTHONPATH=<source> magpie-python -m agent_guard --codex`; with no
+    implicit hook approval. The framework checkout's registration starts
+    `tools/agent-guard/src` from the git root as
+    `PYTHONPATH=<source> magpie-python -m agent_guard --codex`. A snapshot
+    install registers the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`,
+    which reads the snapshot's version from `.apache-magpie/pyproject.toml` and
+    starts the user-staged read-only copy
+    `~/.local/share/apache-magpie/codex/agent-guard/<version>/tools/agent-guard/src`
+    (staged by `tools/agent-guard/stage-engine.sh` from a fresh download,
+    `docs/setup/staged-guard-engine.md`); with no copy of that version it
+    blocks with exit 2, never falling back to the snapshot's engine. With no
     `magpie-python` installed the hook blocks with exit 2 and prints the two
-    install commands (#2488). Plugin-owned or user-scope engines outside
-    writable roots are preferred for routine adopters.
+    install commands (#2488). The plugin-owned engine is preferred for routine adopters.
 11. Project trust and /hooks definition trust are independent operator decisions.
     Hook errors can fail open, interactive write_stdin input is not rechecked,
     and editing a workspace-owned engine does not renew definition trust.
-12. Static lint checks the project engine's existence, accepts absolute
+12. Static lint checks the project engine's existence (on a snapshot install,
+    that the hook loads the staged copy and that the copy of the snapshot's
+    version is staged), accepts absolute
     user-scope paths and the `magpie-python -m agent_guard` launcher form
     beside the older engine-path form (#2488), and offers --guard-from-plugin
     for separately verified plugin registration and trust without a
