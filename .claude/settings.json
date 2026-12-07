@@ -142,6 +142,7 @@
       "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",
       "Edit(~/.config/apache-magpie/vetted-ops/**)",
       "Edit(~/.config/husky/**)",
+      "Edit(~/.local/share/apache-magpie/**)",
       "Edit(//**/.git/**/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.svn/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.apache-magpie-local/tools/vetted-ops/**)",

@@ -3,7 +3,7 @@
 
 # Staged guard engine drift on a snapshot install
 
-Read from [What to check](SKILL.md#what-to-check), item 3, when the project is a pinned-snapshot install.
+Read from [`script-inventory.md`](script-inventory.md), when the agent-guard plugin is not enabled and the project is a pinned-snapshot install.
 
 Each harness hook the project wires for a snapshot (Claude Code, Codex, Copilot CLI, Grok) loads a [staged guard engine](../../../../docs/setup/staged-guard-engine.md) under `~/.local/share/apache-magpie/<harness>/agent-guard/`.
 Report as drift:

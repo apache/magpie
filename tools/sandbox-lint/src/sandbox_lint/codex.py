@@ -141,8 +141,10 @@ def _snapshot_engine_errors(commands: list[str], repo_root: Path) -> list[str]:
         f"src={STAGED_ENGINE_SOURCE}" in command and STAGED_ENGINE_CURRENT in command for command in commands
     ):
         return [
-            "config.toml: a snapshot install must load agent-guard from the user-staged copy; "
-            f'register the "codex" command from {template}'
+            (
+                "config.toml: a snapshot install must load agent-guard from the user-staged copy; "
+                f'register the "codex" command from {template}'
+            )
         ]
     try:
         text = (repo_root / ".apache-magpie" / "pyproject.toml").read_text(encoding="utf-8")
@@ -156,8 +158,10 @@ def _snapshot_engine_errors(commands: list[str], repo_root: Path) -> list[str]:
     engine = staged / "tools/agent-guard/src/agent_guard/__init__.py"
     if not engine.is_file() or not os.access(engine, os.R_OK):
         return [
-            f"config.toml: no readable staged agent-guard engine for snapshot version {version} at {staged}; "
-            "stage it as docs/setup/staged-guard-engine.md describes"
+            (
+                f"config.toml: no readable staged agent-guard engine for snapshot version {version} at {staged}; "
+                "stage it as docs/setup/staged-guard-engine.md describes"
+            )
         ]
     try:
         current = (staged.parent / "current").read_text(encoding="utf-8").splitlines()[0].strip()
@@ -165,8 +169,10 @@ def _snapshot_engine_errors(commands: list[str], repo_root: Path) -> list[str]:
         current = ""
     if current != version:
         return [
-            f"config.toml: the current staged agent-guard engine is {current or 'none'}, "
-            f"not the snapshot version {version}; stage {version} as docs/setup/staged-guard-engine.md describes"
+            (
+                f"config.toml: the current staged agent-guard engine is {current or 'none'}, "
+                f"not the snapshot version {version}; stage {version} as docs/setup/staged-guard-engine.md describes"
+            )
         ]
     return _staged_tree_errors(staged)
 
@@ -223,8 +229,10 @@ def _checkout_engine_errors(commands: list[str], repo_root: Path) -> list[str]:
         )
     if not candidates:
         return [
-            "config.toml: unrecognized agent-guard engine path; "
-            "use a reviewed git-root form or an absolute engine path and verify manually"
+            (
+                "config.toml: unrecognized agent-guard engine path; "
+                "use a reviewed git-root form or an absolute engine path and verify manually"
+            )
         ]
     if not any(path.is_file() for path in candidates):
         return [

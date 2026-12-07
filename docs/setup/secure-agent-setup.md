@@ -797,6 +797,7 @@ The full block below is the two merged, annotated.
       "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",  // any directory discovery could start from, not only this project
       "Edit(~/.config/apache-magpie/vetted-ops/**)",  // the approved policies the dispatchers act on
       "Edit(~/.config/husky/**)",                     // husky init.sh sourced before repository hooks
+      "Edit(~/.local/share/apache-magpie/**)",        // staged agent-guard engines and their `current` pointers (snapshot installs)
       "Edit(//**/.git/**/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.svn/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.apache-magpie-local/tools/vetted-ops/**)",
