@@ -677,6 +677,12 @@ repos:
         entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-doc-sync.py
         files: ^(skills/[^/]+/SKILL\.md|plugins/magpie-[^/]+/skills/[^/]+/SKILL\.md|tools/spec-loop/specs/.*\.md|tools/skill-evals/.*|README\.md|docs/modes\.md|docs/setup/marketplace\.md|tools/dev/.*)$
         pass_filenames: false
+      - id: check-script-inventory
+        name: check-script-inventory (install user-scope copies vs script-inventory.md)
+        language: system
+        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-script-inventory.py
+        files: ^(plugins/magpie-setup/skills/isolated-setup-install/.*|plugins/magpie-setup/skills/isolated-setup-update/script-inventory\.md|docs/setup/secure-agent-setup\.md|tools/dev/check-script-inventory\.py)$
+        pass_filenames: false
   # Workspace-membership guard. The single source of truth for
   # which Python projects get pre-commit hooks + the CI pytest
   # matrix is the `[tool.uv.workspace] members` array in the root
