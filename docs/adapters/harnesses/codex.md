@@ -155,6 +155,7 @@ Networked bridges such as `gh`, `jira`, Gmail, PonyMail, and CVE tooling
 therefore cannot silently use network access from the workspace sandbox. The
 exec-policy file allows narrowly scoped read-only commands, prompts known
 mutations, and forbids `gh auth token` and credential refresh operations.
+`gh auth status` prompts with any arguments: a prefix rule also matches `gh auth status --show-token`, which prints the credential.
 Commands not matched by an allow rule still follow the native on-request
 approval path.
 
@@ -271,9 +272,13 @@ codex execpolicy check --pretty \
 codex execpolicy check --pretty \
   --rules .codex/rules/magpie.rules \
   -- gh auth token
+
+codex execpolicy check --pretty \
+  --rules .codex/rules/magpie.rules \
+  -- gh auth status
 ~~~
 
-The expected strictest decisions are `allow`, `prompt`, and `forbidden`,
+The expected strictest decisions are `allow`, `prompt`, `forbidden`, and `prompt`,
 respectively.
 
 Also verify:
@@ -339,7 +344,7 @@ The Claude checklist is [the verification skill](../../../plugins/magpie-setup/s
 | Guard engine tamper protection | **Gap for project hooks:** source and snapshot engines are workspace-writable; changing their code does not renew hook trust. Prefer the plugin-owned or user-scope engine outside writable roots. |
 | Vetted tamper protection | Installed plugin code is outside writable roots. **Gap:** no equivalent to Claude’s tool-level `Edit` denies for the repository policy. Both profiles leave shell writes to in-repo policy possible. |
 | Hardware signing and touch overlay | Shared git/gpg configuration may work, but the Codex branch does not verify the signing key, socket or overlay. |
-| GitHub outside sandbox | Native read-prefix approval plus escalation; verified with `gh auth status` and a read request. Claude’s exclusion syntax does not apply. |
+| GitHub outside sandbox | Native read-prefix approval plus escalation; verified with a read request such as `gh pr view`; `gh auth status` prompts. Claude’s exclusion syntax does not apply. |
 | Container gateway | **Gap:** the Codex profile does not register Claude’s container-gateway pre-tool hook. |
 | Eval and adversarial-review exclusions | **Gap:** no fixed installed-prefix Codex rules supplied for these optional tools. Do not allowlist general `uv` to compensate. |
 | Read-only operations never prompt | Generated `vetted-op-read` rules provide the native allow decision. Verify active user rules and that no stricter native rule still prompts or forbids the command. |

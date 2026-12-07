@@ -24,7 +24,6 @@
       "command(gh cache list)",
       "command(gh search)",
       "command(gh browse)",
-      "command(gh auth status)",
       "command(zizmor)",
       "read_url(github.com)",
       "read_url(api.github.com)",
@@ -52,6 +51,7 @@
     ],
     "ask": [
       "command(git push)",
+      "command(gh auth status)",
       "command(regex:^gh api( .*)? (-X|-f|-F|--method|--field|--raw-field|--input))",
       "command(gh pr create)",
       "command(gh pr comment)",

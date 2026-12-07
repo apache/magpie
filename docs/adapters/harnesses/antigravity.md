@@ -159,6 +159,7 @@ The shipped `read_file(...)` deny rules cover the credential directories the Cla
 A `command(...)` allow rule runs the matching command without a prompt, inside or outside the sandbox.
 The shipped allow list is limited to the read-only `gh` commands of the Claude reference, so `gh pr view` reaches the network and `gh`'s own credentials, while the agent's native and sandboxed reads of `~/.config/gh` stay denied.
 Mutating commands fail inside the sandbox for lack of network, and the request to run them outside asks first; the shipped `ask` rules make that explicit for `git push` and every mutating `gh` command.
+`gh auth status` is an `ask` rule, not an allow rule: command rules match as a literal prefix, so an allow would also run `gh auth status --show-token`, which prints the credential, without a prompt.
 
 ### What asks and what denies
 
@@ -171,7 +172,7 @@ Rules apply with **Deny > Ask > Allow** precedence, on top of the account's perm
 | Shell command that works inside the sandbox | Runs without a prompt, sandboxed. |
 | Shell command that needs to leave the sandbox | Ask. |
 | Listed read-only `gh` commands, such as `gh pr view` | Run without a prompt, outside the sandbox. |
-| `git push`, mutating `gh` commands, `gh api` with a method or field flag | Ask. |
+| `git push`, mutating `gh` commands, `gh api` with a method or field flag, `gh auth status` | Ask. |
 | Listed credential and export commands, such as `curl`, `gh auth token`, cloud CLIs | Deny. |
 | Credential directories (`~/.ssh`, `~/.aws`, `~/.config/gh`, …) and `.env` files | Deny for native tools and the sandbox. |
 | Writes to Antigravity's settings, hooks, MCP, global skills and rules, or `.agents/hooks.json` (and the legacy `.agent/` spellings) | Deny. |
