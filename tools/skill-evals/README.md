@@ -406,20 +406,20 @@ longer than that fail there with this wrapper.
 
 #### Pi
 
-`pi -p` reads the prompt from stdin, so it needs no wrapper, and its tools
-can stay on: a step's pre-flight and gate-check results come in the run
-context (see Automated mode above), so Pi answers instead of running them.
+`pi -p` reads the prompt from stdin, so it needs no wrapper.
+Pass `--no-tools`: the fixtures stand in for tool output, so an eval needs no tools, and with them Pi may run a command a step names instead of answering.
+Only a step that ships `caller-checks.json`, today `committer-onboarding` step 0, gets its check results in the run context.
 Use an empty `--cli-cwd`, as for any agent CLI:
 
 ```bash
 PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
-    --cli "pi -p --no-session" --cli-cwd "$(mktemp -d)" \
+    --cli "pi -p --no-session --no-tools" --cli-cwd "$(mktemp -d)" \
     --tag local-smoke \
     tools/skill-evals/evals/
 ```
 
-`--no-session` keeps the runs out of Pi's session history; add
-`--model <provider/id>` to choose the model.
+`--no-session` keeps the runs out of Pi's session history.
+Add `--model <provider/id>` to choose the model.
 
 ### Field-aware grading (default in `--cli` mode)
 
