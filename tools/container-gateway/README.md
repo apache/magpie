@@ -266,7 +266,7 @@ docker buildx build --load -t myimage:dev .
 ```
 
 `buildx create` only writes to `BUILDX_CONFIG`; it never asks the daemon to create anything.
-`--load` returns the image through `POST /images/load`, the same path as `docker load`: the gateway snapshots image IDs before the load and records newly loaded, unlabelled IDs in a per-project ledger under the operator's `~/.claude/magpie-gateway/loaded-images/`, so the project can retag, remove, or prune its own dangling loaded images without widening access to pre-existing host images or other projects' images.
+`--load` returns the image through `POST /images/load`, the same path as `docker load`: the gateway snapshots image IDs before the load, verifies loaded image config digests against the uploaded tar stream, and records newly loaded, unlabelled IDs in a per-project ledger under the operator's `~/.claude/magpie-gateway/loaded-images/` before finishing the response, so the project can retag, remove (`noprune=1`), or prune its own dangling loaded images without claiming pre-existing host images, foreign images, or unowned parent layers.
 `docker buildx rm` and `docker buildx stop` are refused, since the builder is the gateway's.
 
 With `--egress require` the builder is refused: build steps run on the builder's network, and the gateway cannot put the egress proxy into a gRPC build session the way it injects `buildargs` into a classic build.

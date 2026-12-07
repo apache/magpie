@@ -56,7 +56,12 @@ from .canonical import dumps, loads
 from .decisions import Allow, Request, decide
 from .http import Head, HttpError, error_response, parse_request_line, pipe, pump, read_body, read_head
 from .labels import LABEL_KEY, has_label, label_filter_value
-from .ledger import ImageLedger, parse_load_refs
+from .ledger import (
+    ImageLedger,
+    LoadArchiveInspector,
+    LoadResponseParser,
+    is_immutable_image_id,
+)
 from .policy import Deny, PolicyContext, named_containers, named_networks, named_pods, named_volumes
 from .routes import Family, Route, name_span
 from .routes import route as route_of
@@ -256,7 +261,7 @@ class Relay:
         when the backend gave neither a 2xx nor a 404, so that an outage is
         never reported to the client as "not found".
         """
-        ident, answered, _ = await self._resolve(route, name)
+        ident, answered, _, _ = await self._resolve(route, name)
         return ident, answered
 
     def _owned_image(self, family: Family, status: int | None, info: Any) -> bool:
@@ -293,29 +298,63 @@ class Relay:
                 ids.add(ident)
         return ids
 
-    async def _record_loaded_images(self, raw: bytes, before_ids: set[str], libpod: bool) -> None:
-        """Inspect refs emitted by ``POST /images/load`` and record newly loaded image IDs."""
+    async def _record_loaded_images(
+        self,
+        parser: LoadResponseParser,
+        archive: LoadArchiveInspector,
+        before_ids: set[str],
+        libpod: bool,
+    ) -> None:
+        """Verify loaded refs against the uploaded archive and record newly loaded IDs."""
         if self.ledger is None:
             return
+        verified_ids = archive.verified_image_ids
         new_ids: list[str] = []
-        for ref in parse_load_refs(raw):
-            status, info = await self._request_json("GET", _inspect_target(Family.IMAGES, ref, libpod))
+        seen: set[str] = set()
+
+        async def _try_claim(target_ref: str, allowed: frozenset[str] | None) -> bool:
+            status, info = await self._request_json("GET", _inspect_target(Family.IMAGES, target_ref, libpod))
             if not _ok(status) or not isinstance(info, dict):
-                continue
+                return False
             ident = _ident_of(info)
             if not ident or not _IDENT_RE.fullmatch(ident):
-                continue
+                return False
+            if allowed is not None and ident not in allowed:
+                return False
             if ident in before_ids:
-                continue
+                return False
             labels = _labels_of(info)
             if labels is not None and LABEL_KEY in labels and labels[LABEL_KEY] != self.ctx.slug:
+                return False
+            if ident not in seen:
+                seen.add(ident)
+                new_ids.append(ident)
+            return True
+
+        for ref in parser.refs:
+            if is_immutable_image_id(ref):
+                if archive.saw_archive and ref not in verified_ids:
+                    continue
+                await _try_claim(ref, frozenset({ref}))
                 continue
-            new_ids.append(ident)
+            expected_for_tag = archive.tag_to_ids.get(ref)
+            allowed = expected_for_tag if expected_for_tag is not None else verified_ids
+            if not allowed:
+                # Never trust a mutable tag when no image config digest could be
+                # verified from the uploaded archive.
+                continue
+            if not await _try_claim(ref, allowed) and expected_for_tag:
+                # The mutable tag may have been overwritten concurrently; verify our
+                # own archive-authenticated immutable ID directly instead.
+                for own_id in sorted(expected_for_tag):
+                    await _try_claim(own_id, frozenset({own_id}))
+
         if new_ids:
             self.ledger.record(new_ids)
 
-    async def _resolve(self, route: Route, name: str) -> tuple[str | None, bool, Any]:
-        """``resource_id_if_labelled``, plus the owning container's inspect payload.
+    async def _resolve(self, route: Route, name: str) -> tuple[str | None, bool, Any, bool]:
+        """``resource_id_if_labelled``, owning inspect payload, and whether
+        authorization came from the loaded-image ledger rather than a project label.
 
         For an exec instance the payload is the container it runs in, so the
         managed-builder rule can tell an exec into the builder from any other.
@@ -325,18 +364,22 @@ class Relay:
             answered = _answered(status)
             cid = info.get("ContainerID") if isinstance(info, dict) and _ok(status) else None
             if not isinstance(cid, str) or not _IDENT_RE.fullmatch(cid):
-                return None, answered, None
+                return None, answered, None, False
             owner = await self._request_json("GET", _inspect_target(Family.CONTAINERS, cid, route.libpod))
             if not self._owned(*owner):
-                return None, _answered(owner[0]), None
-            return name, True, owner[1]
+                return None, _answered(owner[0]), None, False
+            return name, True, owner[1], False
         status, info = await self._request_json("GET", _inspect_target(route.family, name, route.libpod))
-        if not self._owned(status, info) and not self._owned_image(route.family, status, info):
-            if route.family is Family.IMAGES and status == 404 and self.ledger is not None:
-                self.ledger.discard(name)
-            return None, _answered(status), None
+        via_ledger = False
+        if not self._owned(status, info):
+            if self._owned_image(route.family, status, info):
+                via_ledger = True
+            else:
+                if route.family is Family.IMAGES and status == 404 and self.ledger is not None:
+                    self.ledger.discard(name)
+                return None, _answered(status), None, False
         ident = str(info.get("Id") or info.get("ID") or info.get("Name") or name)
-        return (ident if _IDENT_RE.fullmatch(ident) else name), True, info
+        return (ident if _IDENT_RE.fullmatch(ident) else name), True, info, via_ledger
 
     async def _start_builder_for(self, allow: Allow) -> bytes | None:
         """Start the managed builder when a client looks it up by name; a 403 when that fails.
@@ -683,6 +726,7 @@ class Relay:
     ) -> bool:
         req = allow.request
         resolved_ident: str | None = None
+        via_ledger = False
         if allow.label_check is not None:
             name = allow.label_check
             if not name:
@@ -694,7 +738,7 @@ class Relay:
             if started is not None:
                 log.info("deny %s %s: managed builder unavailable", req.method, req.path)
                 return await _refuse(writer, started)
-            ident, answered, info = await self._resolve(allow.route, name)
+            ident, answered, info, via_ledger = await self._resolve(allow.route, name)
             if ident is None:
                 log.info("deny %s %s: label-check on %s", req.method, req.path, name)
                 status = 404 if answered and allow.route.action == "inspect" else 403
@@ -719,6 +763,16 @@ class Relay:
                     )
                     return await _refuse(writer, _denial("label-check: cannot rewrite request target"))
                 req.path = rewritten
+            if (
+                via_ledger
+                and (allow.route.family, allow.route.action) == (Family.IMAGES, "remove")
+                and not allow.route.libpod
+            ):
+                # Ledger ownership applies only to the target image itself: stop
+                # classic Docker image deletion from auto-pruning unlabelled parents.
+                for key in [k for k in req.query if k.casefold() == "noprune"]:
+                    del req.query[key]
+                req.query["noprune"] = ["1"]
         pruned = await self._volume_prune_denial(allow)
         if pruned is not None:
             log.info("deny %s %s: managed builder volume", req.method, req.path)
@@ -785,6 +839,8 @@ class Relay:
         # `_continue_if_expected`), so the daemon must not be asked for a
         # second interim head that nobody is waiting for.
         out_head.remove("Expect")
+        track_load = (route.family, route.action) == (Family.IMAGES, "load") and before_ids is not None
+        archive_inspector = LoadArchiveInspector() if track_load else None
         if buffered:
             # The parsed body, re-serialised: never the client's own bytes.
             body = dumps(req.body).encode() if req.body is not None else raw_body
@@ -802,7 +858,12 @@ class Relay:
                 # On a truncated client body this raises HttpError; the
                 # `finally` in _forward closes the half-written backend
                 # connection rather than leaving the daemon mid-request.
-                await pump(reader, backend_writer, head)
+                await pump(
+                    reader,
+                    backend_writer,
+                    head,
+                    on_chunk=archive_inspector.feed if archive_inspector is not None else None,
+                )
 
         try:
             resp = await self._read_first_head(backend_reader)
@@ -848,29 +909,31 @@ class Relay:
             # Neither Content-Length nor chunked means the body is delimited
             # by EOF, so nothing can follow it on this connection.
             eof_framed = resp.content_length is None and not resp.chunked
-            capture_load = (
-                (route.family, route.action) == (Family.IMAGES, "load")
-                and status == "200"
-                and before_ids is not None
-            )
-            captured = bytearray()
+            commit_load = track_load and archive_inspector is not None and status == "200"
+            response_parser = LoadResponseParser() if commit_load else None
 
-            def _capture(chunk: bytes) -> None:
-                if len(captured) < _LOAD_RESPONSE_LIMIT:
-                    captured.extend(chunk[: _LOAD_RESPONSE_LIMIT - len(captured)])
+            async def _commit_loaded() -> None:
+                assert archive_inspector is not None
+                assert response_parser is not None
+                assert before_ids is not None
+                response_parser.finish()
+                archive_inspector.finish()
+                if not response_parser.has_error:
+                    await self._record_loaded_images(
+                        response_parser, archive_inspector, before_ids, route.libpod
+                    )
 
             try:
                 await pump(
                     backend_reader,
                     writer,
                     resp,
-                    on_chunk=_capture if capture_load else None,
+                    on_chunk=response_parser.feed if response_parser is not None else None,
+                    before_finish=_commit_loaded if commit_load else None,
                 )
             except HttpError as exc:
                 log.info("backend response body truncated: %s", exc)
                 return False
-            if capture_load and before_ids is not None:
-                await self._record_loaded_images(bytes(captured), before_ids, route.libpod)
             if (
                 (route.family, route.action) == (Family.IMAGES, "remove")
                 and self.ledger is not None
@@ -940,7 +1003,7 @@ class Relay:
                 continue
             if not _is_dangling_image(info):
                 continue
-            del_target = f"/libpod/images/{ident}" if route.libpod else f"/images/{ident}"
+            del_target = f"/libpod/images/{ident}" if route.libpod else f"/images/{ident}?noprune=1"
             del_status, del_body = await self._request_json("DELETE", del_target)
             if del_status == 404:
                 self.ledger.discard(ident)
@@ -1056,8 +1119,6 @@ async def _read_to_eof(reader: asyncio.StreamReader) -> bytes:
         data += more
     raise HttpError("body too large")
 
-
-_LOAD_RESPONSE_LIMIT = 1024 * 1024
 
 _PRUNE_REFUSED = (
     "managed-builder: volume prune is refused while the gateway's BuildKit builder or its "

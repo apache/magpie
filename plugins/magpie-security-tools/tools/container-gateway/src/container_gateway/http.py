@@ -31,7 +31,7 @@ has exactly one exception type to catch and answer with ``error_response``.
 import asyncio
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, urlsplit
 
@@ -252,6 +252,7 @@ async def _read_chunked(
     limit: int,
     *,
     on_chunk: Callable[[bytes], None] | None = None,
+    before_finish: Callable[[], Awaitable[None]] | None = None,
 ) -> bytes:
     out = bytearray()
     while True:
@@ -275,27 +276,30 @@ async def _read_chunked(
                 raise HttpError("truncated chunk data") from exc
             if chunk[-2:] != b"\r\n":
                 raise HttpError("bad chunk terminator")
-        if sink is not None:
-            sink.write(size_line + chunk)
-            await sink.drain()
-            if size and on_chunk is not None:
-                on_chunk(chunk[:-2])
-        else:
-            out += chunk[:-2] if chunk else b""
         if size == 0:
             # trailers, if any, end with an empty line
+            tail = bytearray(size_line)
             while True:
                 try:
                     line = await reader.readuntil(b"\r\n")
                 except (asyncio.IncompleteReadError, asyncio.LimitOverrunError) as exc:
                     raise HttpError("bad chunk trailer") from exc
-                if sink is not None:
-                    sink.write(line)
+                tail.extend(line)
                 if line == b"\r\n":
                     break
             if sink is not None:
+                if before_finish is not None:
+                    await before_finish()
+                sink.write(bytes(tail))
                 await sink.drain()
             return bytes(out)
+        if sink is not None:
+            sink.write(size_line + chunk)
+            await sink.drain()
+            if on_chunk is not None:
+                on_chunk(chunk[:-2])
+        else:
+            out += chunk[:-2] if chunk else b""
 
 
 async def read_body(reader: asyncio.StreamReader, head: Head, limit: int) -> bytes:
@@ -318,10 +322,11 @@ async def pump(
     head: Head,
     *,
     on_chunk: Callable[[bytes], None] | None = None,
+    before_finish: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
     """Stream a body from ``reader`` to ``writer`` exactly as framed by ``head``."""
     if head.chunked:
-        await _read_chunked(reader, writer, 0, on_chunk=on_chunk)
+        await _read_chunked(reader, writer, 0, on_chunk=on_chunk, before_finish=before_finish)
         return
     n = head.content_length
     if n is None:
@@ -330,16 +335,30 @@ async def pump(
             await writer.drain()
             if on_chunk is not None:
                 on_chunk(chunk)
+        if before_finish is not None:
+            await before_finish()
+        return
+    if n == 0:
+        if before_finish is not None:
+            await before_finish()
         return
     while n > 0:
         chunk = await reader.read(min(65536, n))
         if not chunk:
             raise HttpError("body truncated")
         n -= len(chunk)
-        writer.write(chunk)
-        await writer.drain()
-        if on_chunk is not None:
-            on_chunk(chunk)
+        if n == 0:
+            if on_chunk is not None:
+                on_chunk(chunk)
+            if before_finish is not None:
+                await before_finish()
+            writer.write(chunk)
+            await writer.drain()
+        else:
+            writer.write(chunk)
+            await writer.drain()
+            if on_chunk is not None:
+                on_chunk(chunk)
 
 
 def _try_write_eof(writer: asyncio.StreamWriter) -> None:

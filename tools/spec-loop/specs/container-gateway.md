@@ -917,8 +917,10 @@ PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 - An image loaded from the builder carries no project label, so the
   gateway tracks newly loaded, unlabelled image IDs from
   `POST /images/load` in a per-project ledger under the operator's
-  `~/.claude/magpie-gateway/loaded-images/` (snapshot-verified so
-  pre-existing or foreign-labelled images cannot be claimed) to permit
+  `~/.claude/magpie-gateway/loaded-images/` (snapshot-verified and
+  cryptographically matched against the uploaded load archive before
+  closing the response, refusing pre-existing or foreign-labelled
+  images and passing `noprune=1` on Docker deletes) to permit
   retagging, deletion, and dangling `image prune`.
   <!-- gap-closes-when: none (narrative) -->
 - `podman compose` shells out to an external compose provider whose

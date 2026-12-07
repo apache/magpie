@@ -424,6 +424,58 @@ def test_pump_on_chunk_captures_decoded_body_across_all_framings() -> None:
     run(scenario())
 
 
+def test_pump_before_finish_runs_before_response_terminates() -> None:
+    async def scenario() -> None:
+        # 1. Chunked: intermediate chunks flush before before_finish; 0\r\n\r\n flushes after.
+        events: list[str] = []
+        writer = _FakeWriter()
+        chead = await read_head(reader_of(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"))
+        assert chead is not None
+
+        async def _chunked_before_finish() -> None:
+            events.append("before_finish")
+            assert b"5\r\nhello\r\n" in writer.written
+            assert b"0\r\n\r\n" not in writer.written
+
+        await pump(
+            reader_of(b"5\r\nhello\r\n0\r\n\r\n"),
+            writer,
+            chead,
+            before_finish=_chunked_before_finish,
+        )
+        assert events == ["before_finish"]
+        assert bytes(writer.written).endswith(b"0\r\n\r\n")
+
+        # 2. Content-Length: final chunk written only after before_finish awaits.
+        events_cl: list[str] = []
+        writer_cl = _FakeWriter()
+        lhead = await read_head(reader_of(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n"))
+        assert lhead is not None
+
+        async def _cl_before_finish() -> None:
+            events_cl.append("before_finish")
+            assert len(writer_cl.written) == 0
+
+        await pump(reader_of(b"abcde"), writer_cl, lhead, before_finish=_cl_before_finish)
+        assert events_cl == ["before_finish"]
+        assert bytes(writer_cl.written) == b"abcde"
+
+        # 3. EOF-framed: before_finish runs after all chunks flush, before returning.
+        events_eof: list[str] = []
+        writer_eof = _FakeWriter()
+        ehead = await read_head(reader_of(b"HTTP/1.1 200 OK\r\n\r\n"))
+        assert ehead is not None
+
+        async def _eof_before_finish() -> None:
+            events_eof.append("before_finish")
+            assert bytes(writer_eof.written) == b"done"
+
+        await pump(reader_of(b"done"), writer_eof, ehead, before_finish=_eof_before_finish)
+        assert events_eof == ["before_finish"]
+
+    run(scenario())
+
+
 def test_all_framing_failures_surface_as_http_error() -> None:
     async def scenario() -> None:
         head = await read_head(reader_of(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"))

@@ -26,6 +26,7 @@ code path it uses for a real daemon socket in production.
 """
 
 import asyncio
+import inspect
 import json
 import re
 import socket
@@ -49,6 +50,7 @@ class FakeBackend:
     pods: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
     strict_images: bool = False
     load_handler: Any = None
+    inspect_hook: Any = None
     prune_body: Any = None
     keep_image_ids_on_delete: set[str] = field(default_factory=set)
     list_body: bytes | None = None  # answer every list call with these raw bytes instead
@@ -78,14 +80,25 @@ class FakeBackend:
         *,
         size: int = 100,
         repo_tags: list[str] | None = None,
+        parent: str | None = None,
     ) -> None:
         tags = [name] if repo_tags is None else list(repo_tags)
-        self.images[name] = {
+        entry: dict[str, Any] = {
             "Id": image_id,
             "RepoTags": tags,
             "Labels": dict(labels),
             "Size": size,
         }
+        if parent is not None:
+            entry["Parent"] = parent
+        self.images[name] = entry
+
+    def _has_child_image(self, parent_id: str) -> bool:
+        return any(entry.get("Parent") == parent_id for entry in self.images.values())
+
+    def _is_untagged_image(self, image: dict[str, Any]) -> bool:
+        tags = image.get("RepoTags") or []
+        return all(not tag or tag == "<none>:<none>" for tag in tags if isinstance(tag, str))
 
     def _lookup_image(self, ref: str) -> dict[str, Any] | None:
         if ref in self.images:
@@ -114,6 +127,8 @@ class FakeBackend:
         """One fresh connection to the fake: the connector ``Relay`` is built with."""
         loop = asyncio.get_running_loop()
         server_sock, client_sock = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        server_sock.setblocking(False)
+        client_sock.setblocking(False)
         reader = asyncio.StreamReader()
         protocol = asyncio.StreamReaderProtocol(reader, self._handle)
         transport, _ = await loop.connect_accepted_socket(lambda: protocol, server_sock)
@@ -292,7 +307,10 @@ class FakeBackend:
             writer.write(_json(200, list(by_id.values())))
         elif parts == ["images", "load"] and method == "POST":
             if self.load_handler is not None:
-                writer.write(self.load_handler(self, body, query, libpod_path))
+                raw_load = self.load_handler(self, body, query, libpod_path)
+                for off in range(0, len(raw_load), 65536):
+                    writer.write(raw_load[off : off + 65536])
+                    await writer.drain()
             else:
                 writer.write(_json(200, {"stream": "Loaded image: fake:latest\n"}))
         elif parts == ["images", "prune"] and method == "POST":
@@ -314,7 +332,12 @@ class FakeBackend:
                 self.images[full] = image
                 writer.write(b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n")
         elif parts[:1] == ["images"] and parts[-1] == "json":
-            image = self._lookup_image("/".join(parts[1:-1]))
+            ref = "/".join(parts[1:-1])
+            if self.inspect_hook is not None:
+                res = self.inspect_hook(self, ref)
+                if inspect.isawaitable(res):
+                    await res
+            image = self._lookup_image(ref)
             writer.write(_json(200, image) if image else error_response(404, "no such image"))
         elif parts[:1] == ["images"] and method == "DELETE":
             ref = "/".join(parts[1:])
@@ -324,10 +347,37 @@ class FakeBackend:
                     writer.write(error_response(404, "no such image"))
                 else:
                     ident = image["Id"]
+                    noprune = any(
+                        val.strip().lower() in ("1", "true")
+                        for key, vals in query.items()
+                        if key.casefold() == "noprune"
+                        for val in vals
+                    )
+                    deleted_entries: list[dict[str, str]] = []
                     if ident not in self.keep_image_ids_on_delete:
+                        parent_id = image.get("Parent")
                         for k in [k for k, v in self.images.items() if k == ref or v.get("Id") == ident]:
                             del self.images[k]
-                    writer.write(_json(200, [{"Deleted": ref}]))
+                        deleted_entries.append({"Deleted": ident})
+                        # Simulate classic Docker image deletion cascading into unlabelled
+                        # untagged parent layers unless `noprune=1` was sent.
+                        while (
+                            not libpod_path
+                            and not noprune
+                            and isinstance(parent_id, str)
+                            and not self._has_child_image(parent_id)
+                        ):
+                            parent_img = self._lookup_image(parent_id)
+                            if parent_img is None or not self._is_untagged_image(parent_img):
+                                break
+                            next_parent = parent_img.get("Parent")
+                            for k in [k for k, v in self.images.items() if v.get("Id") == parent_id]:
+                                del self.images[k]
+                            deleted_entries.append({"Deleted": parent_id})
+                            parent_id = next_parent
+                    else:
+                        deleted_entries.append({"Untagged": ref})
+                    writer.write(_json(200, deleted_entries))
             else:
                 writer.write(_json(200, [{"Deleted": ref}]))
         elif parts[:1] == ["networks"] and method == "GET" and len(parts) == 2:
@@ -356,6 +406,7 @@ async def socket_pair() -> tuple[
     sock_a, sock_b = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
 
     async def wrap(sock: socket.socket) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        sock.setblocking(False)
         reader = asyncio.StreamReader()
         protocol = asyncio.StreamReaderProtocol(reader)
         transport, _ = await loop.connect_accepted_socket(lambda: protocol, sock)
