@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -52,9 +53,124 @@ _INVENTORY_SECTIONS = (
     "## The four that are not a plain content diff",
 )
 
+# A user-scope directory a copy command can name as its destination.
+_USER_DIR_RE = re.compile(
+    r"(?:~|\$HOME)/(?:\.claude/(?:scripts|agents|bin|git-hooks)|\.config/apache-magpie)(?:/[A-Za-z0-9_.-]+)*/?"
+)
+_COPY_COMMANDS = frozenset({"cp", "install", "ln", "rsync"})
+# Options of those commands that take the next word as their value.
+_VALUE_OPTIONS = frozenset({"-m", "-o", "-g", "-S", "-e", "--mode", "--owner", "--group", "--suffix"})
+_COMMAND_SEPARATORS = frozenset({"&&", "||", ";", "|", "&", "(", ")"})
+# Only these split words: `<` and `>` stay inside a word, so a `<magpie>/a.sh`
+# placeholder is one source, and redirections are dropped by `_REDIRECTION_RE`.
+_PUNCTUATION = ";&|()"
+# `>file`, `2>/dev/null`, `2>&1`, `<file`, and a bare operator whose target is the next word.
+_REDIRECTION_RE = re.compile(r"^[0-9]*(?:>>?|<(?![A-Za-z0-9_-]+>)|>&|&>)")
+
+
+def _is_user_dir(word: str, *, known_dir: bool = False) -> bool:
+    """A destination naming a user-scope directory.
+
+    A trailing slash or a bare base directory says so; `known_dir` is set when
+    `-t` or several sources already make the destination a directory.
+    """
+    if not _USER_DIR_RE.fullmatch(word):
+        return False
+    # `~/.claude/scripts` and `~/.config/apache-magpie` are directories without a slash.
+    return known_dir or word.endswith("/") or word.removeprefix("$HOME").removeprefix("~").count("/") <= 2
+
+
+def _copy_sources_and_destination(name: str, arguments: list[str]) -> tuple[list[str], str | None, bool]:
+    """The sources and destination of one copy command, and whether the destination must be a directory.
+
+    `-t DIR` names the destination except for rsync, where `-t` keeps times.
+    """
+    sources: list[str] = []
+    target: str | None = None
+    words = iter(arguments)
+    for word in words:
+        if word == "--":
+            sources.extend(words)
+            break
+        if _REDIRECTION_RE.match(word):
+            if _REDIRECTION_RE.fullmatch(word):
+                next(words, None)  # a bare operator: the next word is its target
+            continue
+        if name != "rsync" and word in ("-t", "--target-directory"):
+            target = next(words, "")
+        elif name != "rsync" and word.startswith("--target-directory="):
+            target = word.partition("=")[2]
+        elif word in _VALUE_OPTIONS:
+            next(words, None)
+        elif name == "install" and word in ("-d", "--directory"):
+            return [], None, False  # `install -d` creates directories and copies nothing
+        elif not word.startswith("-"):
+            sources.append(word)
+    if target is not None:
+        return sources, target, True
+    if len(sources) < 2:
+        return [], None, False
+    return sources[:-1], sources[-1], len(sources) > 2
+
+
+def _command_lines(text: str) -> list[str]:
+    """The command text of each line: inside a ``` fence the whole line, elsewhere its code spans."""
+    chunks: list[str] = []
+    in_fence = False
+    for line in re.sub(r"\\\n[ \t]*", " ", text).splitlines():  # shell line continuations
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            chunks.append(line)
+        else:
+            chunks.extend(line.split("`")[1::2] if "`" in line else [line])
+    return chunks
+
+
+def _directory_copy_targets(text: str) -> set[str]:
+    """`<dir>/<name>` for each file a copy command copies into a user-scope directory.
+
+    `cp src ~/.claude/scripts/` names no file after the slash, so the path
+    regex alone never sees what lands there.
+    """
+    targets: set[str] = set()
+    for chunk in _command_lines(text):
+        lexer = shlex.shlex(chunk, posix=True, punctuation_chars=_PUNCTUATION)
+        lexer.whitespace_split = True
+        lexer.commenters = "#"
+        try:
+            words = list(lexer)
+        except ValueError:
+            continue
+        commands: list[list[str]] = [[]]
+        for word in words:
+            if word in _COMMAND_SEPARATORS:
+                commands.append([])
+            else:
+                commands[-1].append(word)
+        for command in commands:
+            if command[:1] == ["sudo"]:
+                command = command[1:]
+            if not command or command[0] not in _COPY_COMMANDS:
+                continue
+            sources, destination, known_dir = _copy_sources_and_destination(command[0], command[1:])
+            if destination is None or not _is_user_dir(destination, known_dir=known_dir):
+                continue
+            directory = "~/" + destination.rstrip("/").removeprefix("~/").removeprefix("$HOME/")
+            for source in sources:
+                name = source.rstrip("/").rsplit("/", 1)[-1]
+                if name and "$" not in name and "*" not in name:
+                    targets.add(f"{directory}/{name}")
+    return targets
+
 
 def extract_install_copy_targets(repo_root: Path) -> set[str]:
-    """Return every concrete user-scope copy target named in install docs."""
+    """Return every concrete user-scope copy target named in install docs.
+
+    A target counts when the docs name its full path, or when a copy command
+    copies a file into a user-scope directory (`cp a.sh ~/.claude/scripts/`).
+    """
     sources: list[Path] = []
     install_dir = repo_root / INSTALL_DIR_REL
     if install_dir.is_dir():
@@ -65,8 +181,8 @@ def extract_install_copy_targets(repo_root: Path) -> set[str]:
     targets: set[str] = set()
     for md_file in sources:
         text = md_file.read_text(encoding="utf-8")
-        for match in _COPY_TARGET_RE.findall(text):
-            normalized = "~/" + match.removeprefix("~/").removeprefix("$HOME/")
+        named = {"~/" + m.removeprefix("~/").removeprefix("$HOME/") for m in _COPY_TARGET_RE.findall(text)}
+        for normalized in named | _directory_copy_targets(text):
             if normalized in _IGNORED_TARGETS or normalized.endswith((".json", ".toml")):
                 continue
             targets.add(normalized)
@@ -79,10 +195,16 @@ def _inventory_body(inventory_text: str) -> str:
     in_section = False
     for line in inventory_text.splitlines():
         if line.startswith("## "):
-            in_section = any(line.startswith(h) for h in _INVENTORY_SECTIONS)
+            in_section = line.rstrip() in _INVENTORY_SECTIONS
         if in_section:
             lines.append(line)
-    return "\n".join(lines) if lines else inventory_text
+    return "\n".join(lines)
+
+
+def _missing_sections(inventory_text: str) -> list[str]:
+    """The expected section headings ``script-inventory.md`` no longer has, matched exactly."""
+    headings = {line.rstrip() for line in inventory_text.splitlines() if line.startswith("## ")}
+    return [h for h in _INVENTORY_SECTIONS if h not in headings]
 
 
 def find_missing_inventory_entries(repo_root: Path) -> list[str]:
@@ -90,7 +212,12 @@ def find_missing_inventory_entries(repo_root: Path) -> list[str]:
     inventory_path = repo_root / INVENTORY_REL
     if not inventory_path.is_file():
         return [f"{INVENTORY_REL.as_posix()}: missing"]
-    inventory_body = _inventory_body(inventory_path.read_text(encoding="utf-8"))
+    inventory_text = inventory_path.read_text(encoding="utf-8")
+    absent = _missing_sections(inventory_text)
+    if absent:
+        # Reading the whole file instead would count prose mentions as entries.
+        return [f"{INVENTORY_REL.as_posix()}: missing section {heading!r}" for heading in absent]
+    inventory_body = _inventory_body(inventory_text)
     has_bin_wildcard = "~/.claude/bin/<tool>" in inventory_body
     errors: list[str] = []
     for target in sorted(extract_install_copy_targets(repo_root)):
