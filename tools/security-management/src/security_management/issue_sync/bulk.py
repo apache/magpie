@@ -74,7 +74,7 @@ def bucket(data: Mapping[str, Any]) -> dict[str, Any]:
         affecting = not report.get("defense_in_depth") and any(cve_affecting(u) for u in updates)
         (cve if affecting else plain).append(number)
         adds = {str(x) for x in report.get("proposed_label_add") or []}
-        if "fix released" in adds and report.get("cve_id"):
+        if "fix released" in adds and report.get("cve_id") and not report.get("defense_in_depth"):
             pushes.append(number)
     return {
         "ok": True,
