@@ -401,3 +401,32 @@ def test_a_prompt_for_one_gh_auth_status_flag_does_not_cover_the_allow() -> None
     )
     errors = check_codex_invariants(SAFE_CONFIG, rules)
     assert any("gh auth status must not be allowed" in error for error in errors)
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ['["git", "fetch"]', '["git", "fetch", "origin"]', '["git", ["fetch", "pull"]]', '["git"]'],
+)
+def test_git_fetch_allow_rule_is_flagged(pattern: str) -> None:
+    # A prefix rule matches any further arguments, so an allow for git fetch
+    # (or git fetch origin) also runs git fetch origin --upload-pack=<command>.
+    rules = SAFE_RULES + f'\nprefix_rule(pattern = {pattern}, decision = "allow")\n'
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert any("git fetch must not be allowed" in error for error in errors)
+
+
+def test_git_fetch_allow_under_a_prompt_rule_is_not_flagged() -> None:
+    rules = (
+        SAFE_RULES
+        + '\nprefix_rule(pattern = ["git", "fetch", "origin"], decision = "allow")\n'
+        + 'prefix_rule(pattern = ["git", "fetch"], decision = "prompt")\n'
+    )
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert not any("git fetch must not be allowed" in error for error in errors)
+
+
+def test_repository_rules_prompt_for_git_fetch() -> None:
+    repo = Path(__file__).resolve().parents[3]
+    rules = _parse_rules((repo / ".codex" / "rules" / "magpie.rules").read_text())
+    fetch = [rule for rule in rules if rule.matches("git", "fetch")]
+    assert {rule.decision for rule in fetch} == {"prompt"}
