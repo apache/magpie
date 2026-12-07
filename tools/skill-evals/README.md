@@ -404,6 +404,23 @@ give its full path if `bash` resolves to the WSL one. Windows also caps a
 command line at 32,767 characters, so cases whose assembled prompt is
 longer than that fail there with this wrapper.
 
+#### Pi
+
+`pi -p` reads the prompt from stdin, so it needs no wrapper.
+Pass `--no-tools`: the fixtures stand in for tool output, so an eval needs no tools, and with them Pi may run a command a step names instead of answering.
+Only a step that ships `caller-checks.json`, today `committer-onboarding` step 0, gets its check results in the run context.
+Use an empty `--cli-cwd`, as for any agent CLI:
+
+```bash
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+    --cli "pi -p --no-session --no-tools" --cli-cwd "$(mktemp -d)" \
+    --tag local-smoke \
+    tools/skill-evals/evals/
+```
+
+`--no-session` keeps the runs out of Pi's session history.
+Add `--model <provider/id>` to choose the model.
+
 ### Field-aware grading (default in `--cli` mode)
 
 Pure JSON-equality on `expected.json` is too strict for free-text fields
