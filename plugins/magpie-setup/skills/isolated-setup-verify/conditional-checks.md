@@ -698,4 +698,4 @@ reading this file; read the section for a check whose condition holds.
 
 ## Additive Claude Code Mod Inspection
 
-When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls. On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/bin/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.
+When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls. On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/launcher/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.

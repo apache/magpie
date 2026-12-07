@@ -46,7 +46,7 @@ cases 1-4 pin that. Case 5 pins the exception: a marketplace
 install writes nothing into the repository, so
 `.claude/skills/magpie-list-skills/` does not exist and the command must
 be built from the skill's own reported base directory in the plugin
-cache. It runs the plugin's own `bin/magpie-python` launcher, whose path
+cache. It runs the plugin's own `launcher/magpie-python` launcher, whose path
 is built from the base directory as reported, with no `..` segments.
 Case 6 pins the same exception for an Antigravity plugin install,
 whose base directory is in the copy of the repository under

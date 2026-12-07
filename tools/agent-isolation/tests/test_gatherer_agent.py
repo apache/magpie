@@ -30,7 +30,7 @@ import pytest
 
 AGENT = Path(__file__).resolve().parents[1] / "agents" / "magpie-gatherer.md"
 #: The in-repo launcher, standing in for the installed `~/.local/bin/magpie-python`.
-LAUNCHER_DIR = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "bin"
+LAUNCHER_DIR = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "launcher"
 WITH_LAUNCHER = {**os.environ, "PATH": f"{LAUNCHER_DIR}{os.pathsep}{os.environ.get('PATH', '')}"}
 READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
 
@@ -200,7 +200,7 @@ def test_a_missing_launcher_prints_the_commands_that_install_it(tmp_path: Path) 
     """The fix must not depend on the agent: a blocked hook blocks the agent too."""
     cache = tmp_path / ".claude" / "plugins" / "cache" / "magpie"
     for version in ("0.9.0", "0.10.0"):
-        launcher = cache / "magpie-setup" / version / "bin" / "magpie-python"
+        launcher = cache / "magpie-setup" / version / "launcher" / "magpie-python"
         launcher.parent.mkdir(parents=True)
         launcher.write_text("#!/bin/sh\n", encoding="utf-8")
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
@@ -213,7 +213,7 @@ def test_a_missing_launcher_prints_the_commands_that_install_it(tmp_path: Path) 
     )
     assert result.returncode == 2
     assert "uv python install 3.14" in result.stderr
-    newest = cache / "magpie-setup" / "0.10.0" / "bin" / "magpie-python"
+    newest = cache / "magpie-setup" / "0.10.0" / "launcher" / "magpie-python"
     assert f'install -m 0755 "{newest}" ~/.local/bin/magpie-python' in result.stderr
     assert "/magpie-setup:upgrade" not in result.stderr
 
@@ -225,4 +225,4 @@ def test_with_no_plugin_copy_the_message_still_names_both_steps(tmp_path: Path) 
     )
     assert result.returncode == 2
     assert "uv python install 3.14" in result.stderr
-    assert "<the magpie-setup plugin>/bin/magpie-python" in result.stderr
+    assert "<the magpie-setup plugin>/launcher/magpie-python" in result.stderr

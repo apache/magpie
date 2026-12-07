@@ -37,7 +37,7 @@ export interface PythonCommandOptions {
 
 /**
  * Executes a Python 3.14 skill script through the plugin's own launcher
- * (`sh <plugin>/bin/magpie-python`) with `--format md|json` support.
+ * (`sh <plugin>/launcher/magpie-python`) with `--format md|json` support.
  */
 export async function executeMagpiePythonCommand(
   runProcess: ProcessRunner,
@@ -88,7 +88,7 @@ export async function executeMagpiePythonCommand(
 
 /**
  * Executes collect_status.py through the plugin's own launcher
- * (`sh <plugin>/bin/magpie-python`), the Python 3.14 every Magpie tool runs on.
+ * (`sh <plugin>/launcher/magpie-python`), the Python 3.14 every Magpie tool runs on.
  * A bare `python3` from PATH can be older, and the collector uses 3.14 syntax.
  */
 export async function executeMagpieStatus(
@@ -101,7 +101,7 @@ export async function executeMagpieStatus(
   return executeMagpiePythonCommand(runProcess, launcherPath, scriptPath, workspaceDir, rawArgs, {
     scriptLabel: 'deterministic status collector (`collect_status.py`)',
     fallbackHint:
-      'The collector runs on Python 3.14 through the plugin\'s `bin/magpie-python` launcher: run `uv python install 3.14` if the error names no interpreter, or invoke the full workflow via `/magpie-setup:status`.',
+      'The collector runs on Python 3.14 through the plugin\'s `launcher/magpie-python` launcher: run `uv python install 3.14` if the error names no interpreter, or invoke the full workflow via `/magpie-setup:status`.',
   });
 }
 

@@ -43,7 +43,7 @@ import { GUARD_TIMEOUT_MS, LAUNCHER_MISSING, runGuard } from "./guard.ts";
 
 const ORIGINAL_PATH = process.env.PATH;
 const GUARD_SRC = fileURLToPath(new URL("../../agent-guard/src", import.meta.url));
-const LAUNCHER = fileURLToPath(new URL("../../../plugins/magpie-setup/bin/magpie-python", import.meta.url));
+const LAUNCHER = fileURLToPath(new URL("../../../plugins/magpie-setup/launcher/magpie-python", import.meta.url));
 const HOOK = fileURLToPath(new URL("../goose/hook.ts", import.meta.url));
 const OPENCODE_PLUGIN = fileURLToPath(new URL("../../agent-guard/opencode/plugin.js", import.meta.url));
 // Only the type-stripping flag (older Node needs it); not the test runner's own flags.

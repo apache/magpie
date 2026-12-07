@@ -48,7 +48,7 @@ def test_the_entry_point_parses_on_an_old_grammar() -> None:
 
 
 BLOCK = Path(__file__).resolve().parents[2] / "dev" / "preflight-block.md"
-LAUNCHER = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "bin" / "magpie-python"
+LAUNCHER = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "launcher" / "magpie-python"
 
 
 def _temp_env() -> dict[str, str]:

@@ -257,7 +257,7 @@ adopter-facing page.
   agent_guard` and, when the launcher is not on `PATH`, blocks with exit 2 and
   prints `uv python install 3.14` and the install command (#2488);
   `magpie-agent-guard` and `magpie-vetted-ops` each carry
-  `bin/magpie-python`, a copy of `plugins/magpie-setup/bin/magpie-python`, for
+  `launcher/magpie-python`, a copy of `plugins/magpie-setup/launcher/magpie-python`, for
   that message to name (vetted-ops' session hook also runs through it);
   `check-family-plugins.py` generates the guard's command and requires the
   guard plugin's copy to resolve.

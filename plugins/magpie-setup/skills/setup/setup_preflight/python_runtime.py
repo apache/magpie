@@ -17,7 +17,7 @@
 """Whether the installed `magpie-python` launcher is the one this Magpie ships.
 
 Every tool, skill step and hook starts Python through `magpie-python`
-(`plugins/magpie-setup/bin/magpie-python`), installed once to `~/.local/bin`
+(`plugins/magpie-setup/launcher/magpie-python`), installed once to `~/.local/bin`
 from a terminal, outside the sandbox that may not write there. When it is
 missing the pre-flight command itself cannot start, and the pre-flight block's
 rules send the user to `/magpie-setup:upgrade`. When it is there but older than

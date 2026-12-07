@@ -645,7 +645,7 @@ export function register(on: any): void {
 
       return await executeMagpieStatus(
         (argv, init) => $.process.run(argv, init),
-        joinPath(pluginDir, 'bin', 'magpie-python'),
+        joinPath(pluginDir, 'launcher', 'magpie-python'),
         scriptPath,
         workspaceDir,
         e.args
@@ -672,7 +672,7 @@ export function register(on: any): void {
 
       return await executeMagpieModDoctor(
         (argv, init) => $.process.run(argv, init),
-        joinPath(pluginDir, 'bin', 'magpie-python'),
+        joinPath(pluginDir, 'launcher', 'magpie-python'),
         scriptPath,
         workspaceDir,
         e.args

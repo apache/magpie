@@ -18,9 +18,9 @@
 """Refuse framework Python started other than through `magpie-python`.
 
 Every start of the framework's Python goes through the launcher
-`plugins/magpie-setup/bin/magpie-python`: installed as `magpie-python` on
+`plugins/magpie-setup/launcher/magpie-python`: installed as `magpie-python` on
 PATH for skills, tools and hooks, run in place as
-`sh plugins/magpie-setup/bin/magpie-python` by this repository's prek and CI.
+`sh plugins/magpie-setup/launcher/magpie-python` by this repository's prek and CI.
 It runs an installed Python 3.14 found by `uv python find --no-config
 --system`: never the machine's own `python3` (macOS's is 3.9), never a
 working-directory `.venv` or uv config, never anything from uv's cache.
@@ -180,7 +180,7 @@ def main(argv: list[str]) -> int:
     if found:
         print(
             f"\n{len(found)} start(s) bypass the launcher. Use `magpie-python …` "
-            "(`sh plugins/magpie-setup/bin/magpie-python …` in this repository's prek and CI), "
+            "(`sh plugins/magpie-setup/launcher/magpie-python …` in this repository's prek and CI), "
             "or list the file in ALLOWED with the reason.",
             file=sys.stderr,
         )

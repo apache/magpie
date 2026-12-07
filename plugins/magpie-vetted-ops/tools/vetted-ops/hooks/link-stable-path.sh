@@ -138,7 +138,7 @@ if [ ! -e "$target" ]; then
     # rename(2), never `mv`: it does not follow a symlink planted at the name, and it
     # refuses anything already there instead of moving the copy into it. Python
     # starts through the launcher, which only runs an interpreter the sandbox cannot write.
-    command -v magpie-python >/dev/null 2>&1 || { printf 'magpie-vetted-ops: not copying, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then start a new session:\n    uv python install 3.14\n    install -m 0755 %s ~/.local/bin/magpie-python\n' "$root/bin/magpie-python" >&2; exit 2; }
+    command -v magpie-python >/dev/null 2>&1 || { printf 'magpie-vetted-ops: not copying, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then start a new session:\n    uv python install 3.14\n    install -m 0755 %s ~/.local/bin/magpie-python\n' "$root/launcher/magpie-python" >&2; exit 2; }
     if magpie-python -I -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$staging" "$target" 2>/dev/null; then
       staging=""
     else

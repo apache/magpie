@@ -98,7 +98,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
 # member: "<check>\t<path>" — with the `<check>` filter already
 # applied based on (a) the presence of the relevant `[tool.*]`
 # section and (b) the member's `[tool.magpie.checks] skip` list.
-applicable=$(sh plugins/magpie-setup/bin/magpie-python - "$CHECK_KEY" <<'PY'
+applicable=$(sh plugins/magpie-setup/launcher/magpie-python - "$CHECK_KEY" <<'PY'
 import sys
 import tomllib
 
@@ -170,7 +170,7 @@ fi
 if [ "$CHECK_KEY" = "pytest" ] && [ "$#" -gt 0 ]; then
   # The list goes through stdin, not a temp file: a sandboxed agent may
   # not be able to write the system temp directory.
-  applicable=$(printf '%s\n' "$@" | sh plugins/magpie-setup/bin/magpie-python tools/dev/ci-pytest-batches.py --changed-file - --paths | tr -d '\r')
+  applicable=$(printf '%s\n' "$@" | sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py --changed-file - --paths | tr -d '\r')
   status=$?
   if [ "$status" -ne 0 ]; then
     exit "$status"
@@ -189,7 +189,7 @@ fi
 # the loop, and appended after any arguments the caller passed.
 TY_FLAGS=()
 if [ "$CHECK_KEY" = "ty" ]; then
-  flags=$(sh plugins/magpie-setup/bin/magpie-python - tools/dev/shared/ty.toml <<'PY'
+  flags=$(sh plugins/magpie-setup/launcher/magpie-python - tools/dev/shared/ty.toml <<'PY'
 import sys
 import tomllib
 

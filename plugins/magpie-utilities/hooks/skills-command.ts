@@ -67,7 +67,7 @@ export function joinPath(...segments: string[]): string {
 
 /**
  * Executes list_skills.py through the plugin's own launcher
- * (`sh <plugin>/bin/magpie-python`), the Python 3.14 every Magpie tool runs on.
+ * (`sh <plugin>/launcher/magpie-python`), the Python 3.14 every Magpie tool runs on.
  * A bare `python3` from PATH can be older, and list_skills.py requires 3.14.
  */
 export async function executeMagpieSkills(
@@ -126,7 +126,7 @@ export async function executeMagpieSkills(
     errorLines.push(`Error: ${executionError.message}`);
   }
   errorLines.push(
-    'The indexer runs on Python 3.14 through the plugin\'s `bin/magpie-python` launcher: ' +
+    'The indexer runs on Python 3.14 through the plugin\'s `launcher/magpie-python` launcher: ' +
       'run `uv python install 3.14` if the error names no interpreter, or invoke the full ' +
       'workflow via `/magpie-utilities list-skills`.'
   );
@@ -161,7 +161,7 @@ export function register(on: any, options: Record<string, unknown> = {}): void {
     try {
       const workspaceDir = await $.session.root();
       const pluginDir = $.plugin.root;
-      const launcherPath = joinPath(pluginDir, 'bin', 'magpie-python');
+      const launcherPath = joinPath(pluginDir, 'launcher', 'magpie-python');
       const scriptPath = joinPath(
         pluginDir,
         'skills',
