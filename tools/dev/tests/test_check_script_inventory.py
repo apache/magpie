@@ -21,6 +21,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 _SCRIPT = Path(__file__).resolve().parents[1] / "check-script-inventory.py"
 _SPEC = importlib.util.spec_from_file_location("check_script_inventory", _SCRIPT)
 assert _SPEC is not None and _SPEC.loader is not None
@@ -156,5 +158,33 @@ def test_a_renamed_section_heading_fails_instead_of_reading_the_whole_file(tmp_p
 
     errors = mod.find_missing_inventory_entries(tmp_path)
     assert errors == [
-        f"{mod.INVENTORY_REL.as_posix()}: missing section '## The four that are not a plain content diff'"
+        f"{mod.INVENTORY_REL.as_posix()}: missing section '## Plain content diffs'",
+        f"{mod.INVENTORY_REL.as_posix()}: missing section '## The four that are not a plain content diff'",
     ]
+
+
+@pytest.mark.parametrize(
+    ("line", "missing"),
+    [
+        # `-d` keeps links for cp; only `install -d` copies nothing.
+        ("`cp -d a.sh ~/.claude/scripts/`", "~/.claude/scripts/a.sh"),
+        # `-t` makes a subdirectory without a trailing slash a destination directory.
+        ("`install -m 0755 a.sh -t ~/.claude/scripts/shims`", "~/.claude/scripts/shims/a.sh"),
+        # Several sources make the last word a directory.
+        ("`cp a.py b.py ~/.claude/scripts/guards.d`", "~/.claude/scripts/guards.d/a.py"),
+        # A redirection is not the destination.
+        ("`cp a.sh ~/.claude/scripts/ 2>/dev/null`", "~/.claude/scripts/a.sh"),
+        ("`cp a.sh ~/.claude/scripts/ > /dev/null 2>&1`", "~/.claude/scripts/a.sh"),
+        # A `<placeholder>` path is one source.
+        ("`cp <magpie>/tools/agent-isolation/a.sh ~/.claude/scripts/`", "~/.claude/scripts/a.sh"),
+        # Inside a fence the whole line counts, even with a backtick in its comment.
+        ("```bash\ncp a.sh ~/.claude/scripts/  # then `chmod +x`\n```", "~/.claude/scripts/a.sh"),
+    ],
+)
+def test_copy_command_forms_name_the_copied_file(tmp_path: Path, line: str, missing: str) -> None:
+    _write_install_step(tmp_path, line + "\n")
+    _write_inventory(tmp_path, "")
+
+    errors = mod.find_missing_inventory_entries(tmp_path)
+    assert any(repr(missing) in e for e in errors), errors
+    assert not any("'<'" in e or "magpie'" in e or "/dev/null" in e for e in errors), errors
