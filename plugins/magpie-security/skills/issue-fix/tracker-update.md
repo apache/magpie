@@ -7,6 +7,7 @@
 
 Now that a public PR exists, update the private tracking issue.
 When an assignee, milestone or label write below exits `5`, follow [unlisted-value-ask.md](unlisted-value-ask.md) for that write.
+First write `{labels}` and run `<sm> tracker-plan`: on `kind: defense-in-depth`, read [Defense-in-depth trackers](#defense-in-depth-trackers--hardening-without-a-cve) below before any update.
 
 1. **Append a `Fix PR` entry to the tracker's status-rollup comment** — not a new top-level comment.
    The rollup recipe (detection, append, zero-whitespace rules) lives in [`tools/github/status-rollup.md`](../../../../tools/github/status-rollup.md).
@@ -18,7 +19,7 @@ When an assignee, milestone or label write below exits `5`, follow [unlisted-val
 
    The tool adds the `<YYYY-MM-DD> · @<author-handle> · Fix PR (<upstream>#<PR>)` `<details>` envelope, so the file holds the body only.
    The entry body announces the new PR, the branch name, and the intended backport (if any), with the issue, PR and CVE references as clickable links per [`AGENTS.md` § *Linking CVEs*](../../../../AGENTS.md#linking-cves) and [§ *Linking tracker issues and PRs*](../../../../AGENTS.md#linking-tracker-issues-and-prs).
-   The rollup is private, so it may contain the `<upstream>` PR URL, the branch name, and the CVE reference.
+   The rollup is private, so it may contain the `<upstream>` PR URL, the branch name, and the CVE reference (none on a `defense-in-depth` tracker).
 
    If the tracker has no rollup yet (a legacy tracker), `rollup-append` creates it; first propose folding any pre-existing bot comments into it (the fold-legacy sub-step in [`security-issue-sync`](../issue-sync/SKILL.md)), one call per accepted comment, oldest first:
    `uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-fix rollup-fold <N> <comment-id> "<Action>"`.
@@ -54,6 +55,19 @@ When an assignee, milestone or label write below exits `5`, follow [unlisted-val
 
 5. **Status update to the reporter** — if the `<tracker>` issue has an identified external reporter who has not yet been told about the fix PR, re-run `security-issue-sync` as a skill (under Claude Code, through the `Skill` tool), as in [Step 1](SKILL.md#step-1--sync-the-issue-first), with a pointer to the new PR (its "Status update to the reporter" category).
    Do **not** draft the reporter email in this skill.
+
+### Defense-in-depth trackers — hardening without a CVE
+
+A tracker labelled `defense-in-depth` was kept open by [`security-issue-invalidate`](../issue-invalidate/defense-in-depth.md) as no-CVE hardening work (`tracker-plan` prints `kind: defense-in-depth`).
+It has no CVE and gets no advisory, so on it:
+
+- **No CVE is needed.** Never propose `security-cve-allocate`, the `cve allocated` label, the CVE body fields, the CVE JSON or any advisory step, and skip the `cve allocated` / *CVE tool link* checks of 10c and 10e.
+- **The rollup entry carries no CVE reference**: it names the PR, the branch and the backport, nothing more.
+- **The release milestone is optional**: offer the 10a / 10b milestone as a choice the user may decline, never as a required step or a 10e inconsistency.
+- **The labels are** `defense-in-depth`, one scope label and `pr created`, with `needs triage` removed.
+- Items 1–3 and 5 above (the `Fix PR` rollup entry, the *PR with the fix* field, the assignee, the reporter update), the public-text scrub of Steps 5c and 9, and the Step 11 recap run as written; pass `defense_in_depth: true` to `render-recap`, whose next step then names the landed close sync proposes after the merge.
+
+`tracker-plan` refuses a tracker carrying both `defense-in-depth` and `cve allocated`: surface the contradiction and stop.
 
 ### Maintaining milestones and labels on `<tracker>`
 
@@ -137,7 +151,7 @@ gh label list --repo <tracker> --limit 100 \
 For a post-triage, pre-merge fix, the target label set is:
 
 - **one** scope label: `<scope-a>` | `<scope-b>` | `<scope-c>`;
-- `cve allocated` if a CVE has been allocated;
+- `cve allocated` if a CVE has been allocated (never on a `defense-in-depth` tracker, which keeps its `defense-in-depth` label instead);
 - `needs triage` **removed** (if still present after triage);
 - `pr created` once the public PR is open;
 - **not** `pr merged` or `fix released` (post-merge / post-release states, applied by `security-issue-sync` on later runs);
@@ -180,7 +194,7 @@ Before leaving the tracking issue, verify:
 - exactly one scope label is set (`<scope-a>` **xor** `<scope-b>` **xor** `<scope-c>`);
 - the milestone matches the current default from `<project-config>/release-trains.md`, or the user has explicitly confirmed a different one;
 - the issue body "PR with the fix" field points at the newly-opened public PR;
-- the `cve allocated` label is present if the issue body contains a CVE tool link, and absent if it does not (read both fields with `body-field-get`, never the whole body);
+- the `cve allocated` label is present if the issue body contains a CVE tool link, and absent if it does not (read both fields with `body-field-get`, never the whole body); skipped on a `defense-in-depth` tracker, where the milestone check is skipped too unless the user chose one;
 - `needs triage` is gone.
 
 Surface any remaining inconsistency in the Step 11 recap.

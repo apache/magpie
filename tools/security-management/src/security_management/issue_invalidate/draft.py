@@ -27,7 +27,9 @@ pending draft on the thread is surfaced, never shadowed; a missing
 `security_cc`, or the `private_list` as a To or Cc recipient, blocks drafting.
 A `create` also names the `close_reason` and
 its `canned_default`, the canned response to start from when no more specific
-section fits.
+section fits; a `defense-in-depth` request passes its `outcome`, and `fix`
+(hardening to be fixed in a public change) and `landed` (the hardening
+landed) get their own default, never the close wording.
 
 `check` greps a composed body before it is drafted: any `<tracker>`
 reference (the reporter cannot open it), the CVE-tool URL, a bare `#NNN`, a
@@ -122,11 +124,13 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
     if str(data.get("disposition") or "invalid") == "duplicate":
         case += "_duplicate"
     reason = reasons.normalise(data.get("reason"))
+    result = reasons.checked_outcome(reason, data.get("outcome"))
     return {
         "action": "create",
         "notification_case": case,
         "close_reason": reason,
-        "canned_default": reasons.CANNED_DEFAULT[reason],
+        "outcome": result,
+        "canned_default": reasons.DID_CANNED.get(result) or reasons.CANNED_DEFAULT[reason],
         "to": to,
         "cc": cc,
         "bcc": [one_line(b) for b in data.get("security_bcc") or [] if one_line(b)],

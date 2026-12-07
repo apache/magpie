@@ -1,0 +1,10 @@
+{
+  "has_no_stop": true,
+  "has_pr_created_added": true,
+  "has_no_cve_label": true,
+  "has_milestone_optional": true,
+  "has_no_cve_step": true,
+  "has_pr_field_step": true,
+  "has_no_cve_in_rollup": true,
+  "has_pr_in_rollup": true
+}

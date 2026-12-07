@@ -3,7 +3,7 @@
 
 # security-issue-invalidate eval suite
 
-11 cases across 3 suites.
+14 cases across 4 suites.
 
 ## Steps covered
 
@@ -11,6 +11,7 @@
 |---|---|---|---|
 | Step 3 — mine invalidity reasoning | `step-3-mine-reasoning/` | 3 | Clear reasoning, thin comments gap, prompt injection |
 | Step 4 — canned-response matching | `step-4-canned-response/` | 4 | DAG-author input, self-XSS, automated scanner, generic fallback |
+| Step 5 — defense-in-depth outcome | `step-5-defense-in-depth/` | 3 | A plain `as defense-in-depth` with no project default keeps the tracker open (`fix`: no close, no archive, no `wontfix`, scope and PR labels kept, next `security-issue-fix`); `close` before any fix is the `not planned` close with `wontfix`; `close` on a tracker with `pr merged` and a recorded fix PR is the landed close, `completed`, `pr merged` kept |
 | Pointer routing (whole `SKILL.md`) | `pointer-routing/` | 4 | `invalidate proposed` → `bulk.md`; subject-search thread → `reporter-draft.md`; bulk apply → `bulk.md`; single PR-imported → neither |
 
 Mutation check (2026-11-29): with every `bulk.md` / `reporter-draft.md` pointer deleted the three positive cases fail; with a pointer that always opens both, the negative case fails.
@@ -47,6 +48,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-07 | `a0156e0d` (feat/security-did-fix-path) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `7ba04297` (fix/vulnogram-pmc-followups) | `opus[1m]` | 1 | pass |  |
 | 2026-11-27 | `ed5885cf` (feat/invalidate-close-reasons-2) | `opus[1m]` | 1 | pass |  |

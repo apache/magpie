@@ -213,7 +213,8 @@ tracker  = "acme/tracker"   # optional — see below
 upstream = "acme/product"
 
 [values]
-labels        = ["needs triage", "security issue", "cve allocated", "pr merged"]
+labels        = ["needs triage", "security issue", "cve allocated", "pr merged",
+                 "defense-in-depth"]
 # Issues *and* PRs. List every label a skill may set, by name: a publishing
 # skill labels the pull request it opened with pr-add-label, one per call.
 # `pr-management-triage` adds three of these by name: mark-ready and

@@ -19,7 +19,9 @@
 The public PR URL, the branch in the user's fork, the files changed, each
 local check with its result, the comment posted on the tracker, the backport
 label (or that none was needed), and the next step — by default, wait for
-review and re-run `security-issue-sync` once the PR merges.
+review and re-run `security-issue-sync` once the PR merges; on a
+`defense_in_depth` tracker, that sync proposes the landed close instead of a
+release.
 """
 
 from collections.abc import Mapping
@@ -31,6 +33,10 @@ from security_management.shared.rollup import code, one_line
 NEXT_STEP = (
     "wait for review; re-run `security-issue-sync` after the PR merges to move the tracker from "
     "`pr created` to `pr merged` and update the milestone."
+)
+DID_NEXT_STEP = (
+    "wait for review; re-run `security-issue-sync` after the PR merges: it moves the tracker to `pr merged` "
+    "and proposes `security-issue-invalidate {issue} as defense-in-depth close` (no CVE, no advisory)."
 )
 
 
@@ -57,6 +63,7 @@ def recap(data: Mapping[str, Any]) -> dict[str, Any]:
         f"- Tracker comment: [posted]({comment})" if comment else "- Tracker comment: not posted yet"
     )
     lines.append("- Backport label: " + (", ".join(code(x) for x in labels) if labels else "none needed"))
-    lines += ["", f"**Next:** {one_line(data.get('next_step') or NEXT_STEP)}"]
+    default = DID_NEXT_STEP.format(issue=data["issue"]) if data.get("defense_in_depth") else NEXT_STEP
+    lines += ["", f"**Next:** {one_line(data.get('next_step') or default)}"]
     text = refs.linkify("\n".join(lines), tracker) + "\n"
     return {"ok": True, "text": text, "bare_refs": refs.bare_refs(text)}

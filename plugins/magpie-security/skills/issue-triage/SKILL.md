@@ -163,7 +163,7 @@ Propose exactly one class per tracker; a two-class proposal stalls the discussio
 | Class | When to propose | Sibling skill to invoke after team consensus |
 |---|---|---|
 | `VALID` | Clear Security Model violation; in-scope attack vector | [`security-cve-allocate`](../cve-allocate/SKILL.md) |
-| `DEFENSE-IN-DEPTH` | Real issue, but outside the Security Model boundary (local-user attacks on an operator-trusted worker; old-browser-only XSS), or in never-released code ([release check](release-check.md)) | [`security-issue-invalidate <N> as defense-in-depth`](../issue-invalidate/SKILL.md), then file the public hardening PR |
+| `DEFENSE-IN-DEPTH` | Real issue, but outside the Security Model boundary (local-user attacks on an operator-trusted worker; old-browser-only XSS), or in never-released code ([release check](release-check.md)) | [`security-issue-invalidate <N> as defense-in-depth`](../issue-invalidate/SKILL.md), then `security-issue-fix` |
 | `INFO-ONLY` | Fact-correct but violates nothing; a canned-response shape covers it (educational reply) | [`security-issue-invalidate <N> as info-only`](../issue-invalidate/SKILL.md) (reporter reply via the named canned response) |
 | `INVALID` | Misframed, circular, by-design, or out-of-scope per the canned-responses precedents | [`security-issue-invalidate`](../issue-invalidate/SKILL.md) |
 | `PROBABLE-DUP` | Same root cause as an existing tracker or closed advisory, or a sibling vector with the same fix shape | [`security-issue-deduplicate`](../issue-deduplicate/SKILL.md) |
