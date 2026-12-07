@@ -3215,10 +3215,13 @@ that merely looked like one — raises the window again. `MAGPIE_GPG_TOUCH_DEBUG
 watcher log to `$XDG_RUNTIME_DIR/magpie-gpg-touch/watcher.log`
 (`~/.cache/magpie-gpg-touch/` on macOS, which sets no
 `XDG_RUNTIME_DIR`; `$XDG_CACHE_HOME` is honoured when set).
-So does a marker file, `touch $XDG_RUNTIME_DIR/magpie-gpg-touch/debug`
-— the way to get a log out of the watcher the *hook* spawns, whose
-environment is the harness's own and takes no variable from your
-terminal. Export `SHELLOPTS=xtrace` alongside the variable (terminal
+The variable is the only switch.
+The watcher the *hook* spawns runs with the harness's own environment and takes no variable from your terminal,
+so to get a log out of it, set the variable where the harness's environment is configured
+(for Claude Code, the `env` block of `settings.json`) and start a new session.
+The log records a fixed list of environment variables: the display and session ones the window depends on,
+and `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_SESSION_ID`.
+Export `SHELLOPTS=xtrace` alongside the variable (terminal
 runs only) for a full trace.
 
 ### From your own terminal — git's program config
