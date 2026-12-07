@@ -24,7 +24,7 @@ tests fail when a source listed here is not shipped.
 | `~/.claude/scripts/sandbox-status-line.sh`, or whatever the user's `statusLine` command actually resolves to | `tools/agent-isolation/` |
 | `~/.config/apache-magpie/agent-iso.sh` (global wrapper install) | `tools/agent-isolation/agent-iso.sh` |
 | `~/.claude/scripts/sandbox-add-project-root.sh` (the issue-#197 project-root helper) | `tools/agent-isolation/` |
-| `~/.claude/scripts/gpg-touch-overlay.sh`, with `gpg-touch-overlay-window.py` and `gpg-touch-overlay-window-macos.py` | `tools/agent-isolation/` |
+| `~/.claude/scripts/gpg-touch-overlay.sh`, with `~/.claude/scripts/gpg-touch-overlay-window.py` and `~/.claude/scripts/gpg-touch-overlay-window-macos.py` | `tools/agent-isolation/` |
 | `~/.claude/scripts/container-gateway-hook.sh` | `tools/agent-isolation/container-gateway-hook.sh` |
 | `~/.claude/scripts/claude-term-bg.sh` | `tools/agent-isolation/claude-term-bg.sh` |
 | `~/.claude/scripts/sandbox-error-hint.sh` | `tools/agent-isolation/sandbox-error-hint.sh` |

@@ -42,7 +42,10 @@ def test_missing_inventory_entry_is_reported(tmp_path: Path) -> None:
     )
     inv = tmp_path / mod.INVENTORY_REL
     inv.parent.mkdir(parents=True)
-    inv.write_text("# What to diff against what\n", encoding="utf-8")
+    inv.write_text(
+        "## Plain content diffs\n\n## The four that are not a plain content diff\n",
+        encoding="utf-8",
+    )
 
     errors = mod.find_missing_inventory_entries(tmp_path)
     assert len(errors) == 1
@@ -59,7 +62,10 @@ def test_non_copy_globs_and_settings_are_ignored(tmp_path: Path) -> None:
     )
     inv = tmp_path / mod.INVENTORY_REL
     inv.parent.mkdir(parents=True)
-    inv.write_text("# What to diff against what\n", encoding="utf-8")
+    inv.write_text(
+        "## Plain content diffs\n\n## The four that are not a plain content diff\n",
+        encoding="utf-8",
+    )
 
     assert mod.find_missing_inventory_entries(tmp_path) == []
 
@@ -73,7 +79,10 @@ def test_prose_only_mention_and_home_var_are_caught(tmp_path: Path) -> None:
     )
     inv = tmp_path / mod.INVENTORY_REL
     inv.parent.mkdir(parents=True)
-    inv.write_text("# What to diff against what\n", encoding="utf-8")
+    inv.write_text(
+        "## Plain content diffs\n\n## The four that are not a plain content diff\n",
+        encoding="utf-8",
+    )
 
     errors = mod.find_missing_inventory_entries(tmp_path)
     assert len(errors) == 1
@@ -87,10 +96,65 @@ def test_secure_setup_doc_and_prefix_boundary_are_enforced(tmp_path: Path) -> No
     inv = tmp_path / mod.INVENTORY_REL
     inv.parent.mkdir(parents=True)
     inv.write_text(
-        "## Plain content diffs\n\n| `~/.claude/scripts/container-gateway-hook.sh` | x |\n",
+        "## Plain content diffs\n\n| `~/.claude/scripts/container-gateway-hook.sh` | x |\n"
+        "## The four that are not a plain content diff\n",
         encoding="utf-8",
     )
 
     errors = mod.find_missing_inventory_entries(tmp_path)
     assert len(errors) == 1
     assert "~/.claude/scripts/container-gateway" in errors[0]
+
+
+def _write_inventory(tmp_path: Path, body: str) -> None:
+    inv = tmp_path / mod.INVENTORY_REL
+    inv.parent.mkdir(parents=True, exist_ok=True)
+    inv.write_text(
+        "## Plain content diffs\n\n" + body + "\n## The four that are not a plain content diff\n",
+        encoding="utf-8",
+    )
+
+
+def _write_install_step(tmp_path: Path, text: str) -> None:
+    install_dir = tmp_path / mod.INSTALL_DIR_REL
+    install_dir.mkdir(parents=True, exist_ok=True)
+    (install_dir / "step-x.md").write_text(text, encoding="utf-8")
+
+
+def test_files_copied_into_a_directory_are_checked(tmp_path: Path) -> None:
+    _write_install_step(
+        tmp_path,
+        "```bash\ncp tools/agent-isolation/a.sh tools/agent-isolation/b.py \\\n   ~/.claude/scripts/\n```\n"
+        "Then `install -m 0755 c.sh -t ~/.claude/scripts` and `mkdir -p ~/.claude/agents && cp d.md ~/.claude/agents/`.\n",
+    )
+    _write_inventory(tmp_path, "| `~/.claude/scripts/a.sh` | x |\n| `~/.claude/agents/d.md` | x |\n")
+
+    errors = mod.find_missing_inventory_entries(tmp_path)
+    assert len(errors) == 2
+    assert "~/.claude/scripts/b.py" in errors[0]
+    assert "~/.claude/scripts/c.sh" in errors[1]
+
+
+def test_copies_that_land_no_named_file_are_ignored(tmp_path: Path) -> None:
+    _write_install_step(
+        tmp_path,
+        '`install -d ~/.claude/scripts/` and `cp "$f" ~/.claude/scripts/`.\n',
+    )
+    _write_inventory(tmp_path, "")
+
+    assert mod.find_missing_inventory_entries(tmp_path) == []
+
+
+def test_a_renamed_section_heading_fails_instead_of_reading_the_whole_file(tmp_path: Path) -> None:
+    _write_install_step(tmp_path, "Install `~/.claude/scripts/a.sh`.\n")
+    inv = tmp_path / mod.INVENTORY_REL
+    inv.parent.mkdir(parents=True)
+    inv.write_text(
+        "## Plain content diffs (renamed)\n\n| `~/.claude/scripts/a.sh` | x |\n## Something else\n",
+        encoding="utf-8",
+    )
+
+    errors = mod.find_missing_inventory_entries(tmp_path)
+    assert errors == [
+        f"{mod.INVENTORY_REL.as_posix()}: missing section '## The four that are not a plain content diff'"
+    ]
