@@ -589,7 +589,10 @@ The full block below is the two merged, annotated.
     // `*.crates.io`/`static.rust-lang.org` entries below); only its
     // *runtime* network use is eliminated.
     "filesystem": {
-      "denyRead": ["~/"],          // default-deny the entire home dir for Bash subprocesses
+      "denyRead": [
+        "~/",                         // default-deny the entire home dir for Bash subprocesses
+        "~/.gnupg/private-keys-v1.d"  // gpg's secret keys stay denied under the ~/.gnupg/ read below; signing goes through gpg-agent, which reads them itself
+      ],
       "allowRead": [
         ".",                          // the project tree (cwd)
         "~/.gitconfig",               // git's user.name / user.email
@@ -770,6 +773,7 @@ The full block below is the two merged, annotated.
       "Edit(~/.config/uv/**)",
       "Edit(~/.cache/ponymail-attachments/**)",  // PonyMail save_attachments root: readable in the sandbox, written only by the MCP server
       "Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.*.local)",
+      "Read(~/.gnupg/private-keys-v1.d/**)",   // gpg's secret keys, for the agent's own file tools (denyRead above covers Bash)
       "Bash(curl *)", "Bash(wget *)",           // network egress via Bash bypasses the sandbox proxy
       "Bash(aws *)", "Bash(gcloud *)", "Bash(az *)", "Bash(kubectl *)",
       "Bash(docker login *)", "Bash(npm publish *)",
@@ -803,7 +807,9 @@ The full block below is the two merged, annotated.
       "Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)",
       // The adopt merge runs outside the sandbox from this plugin's copy, so
       // the agent that hands the command over must not be able to edit it.
-      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-setup/**)"
+      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-setup/**)",
+      // And every other Magpie plugin: their hooks run outside the sandbox too.
+      "Edit(~/.claude/plugins/cache/apache-magpie/**)"
     ],
     "ask": [
       "Bash(git push *)",                        // including --force / --force-with-lease variants
@@ -3530,6 +3536,10 @@ Each one is a way out of the sandbox:
 | `/run/docker.sock`, `/var/run/docker.sock` | Drive the Docker daemon: root-equivalent when you are in the `docker` group |
 | `/run/docker-cli.sock` | The same, through Docker Desktop's CLI socket |
 | `/run/podman` | Drive rootful Podman's daemon (`podman.sock`) |
+| `/run/containerd` | Drive containerd (`containerd.sock`), which runs containers as root |
+| `/run/libvirt` | Drive libvirt's system daemons (`libvirt-sock`, `virtqemud-sock`): root-equivalent when you are in the `libvirt` group |
+| `/var/lib/lxd`, `/var/snap/lxd/common/lxd` | Drive LXD (`unix.socket`, deb or snap install): root-equivalent when you are in the `lxd` group |
+| `/var/lib/incus` | Drive Incus (`unix.socket`): root-equivalent when you are in the `incus-admin` group |
 | `/run/user/<uid>` | Run commands outside the sandbox through the systemd user manager, over the user D-Bus (`bus`) or its own `systemd/private` socket (`systemd-run --user`); drive rootless Podman (`podman/podman.sock`); reach editor askpass sockets (`vscode-git-*.sock`) and systemd's ssh agent |
 | `/run/dbus` | Talk to the system D-Bus |
 | `/tmp/.X11-unix` | Inject keystrokes into your X11 session |
@@ -3547,6 +3557,8 @@ One channel stays open whatever `denyRead` says: on Linux the flag also unblocks
     "filesystem": {
       "denyRead": [
         "/run/docker.sock", "/var/run/docker.sock", "/run/docker-cli.sock", "/run/podman",
+        "/run/containerd", "/run/libvirt",
+        "/var/lib/lxd", "/var/snap/lxd/common/lxd", "/var/lib/incus",
         "/run/user/<uid>", "/run/dbus", "/tmp/.X11-unix",
         "/run/WSL", "/mnt/wslg"   // WSL only
       ]
@@ -4447,8 +4459,9 @@ never delete it:
     may be set only for ssh-agent signing): on Linux, when any scope
     sets `sandbox.network.allowAllUnixSockets: true`, each of
     `/run/docker.sock`, `/var/run/docker.sock`, `/run/docker-cli.sock`,
-    `/run/podman`, `/run/user/<uid>`, `/run/dbus`, `/tmp/.X11-unix`,
-    `/run/WSL` and `/mnt/wslg` that exists on this host must be
+    `/run/podman`, `/run/containerd`, `/run/libvirt`, `/var/lib/lxd`,
+    `/var/snap/lxd/common/lxd`, `/var/lib/incus`, `/run/user/<uid>`,
+    `/run/dbus`, `/tmp/.X11-unix`, `/run/WSL` and `/mnt/wslg` that exists on this host must be
     covered by a `sandbox.filesystem.denyRead` entry (the path or a
     directory above it) in some scope; each one that is not is ✗,
     naming the path (see

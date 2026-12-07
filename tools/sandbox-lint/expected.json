@@ -25,7 +25,8 @@
     ],
     "filesystem": {
       "denyRead": [
-        "~/"
+        "~/",
+        "~/.gnupg/private-keys-v1.d"
       ],
       "allowRead": [
         ".",
@@ -145,6 +146,7 @@
       "Read(//**/.env)",
       "Read(//**/.env.local)",
       "Read(//**/.env.*.local)",
+      "Read(~/.gnupg/private-keys-v1.d/**)",
       "Edit(.claude/settings.json)",
       "Edit(.claude/settings.local.json)",
       "Edit(tools/agent-isolation/claude-settings.local.template.json)",
@@ -166,6 +168,7 @@
       "Edit(~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/**)",
       "Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)",
       "Edit(~/.claude/plugins/cache/apache-magpie/magpie-setup/**)",
+      "Edit(~/.claude/plugins/cache/apache-magpie/**)",
       "Edit(~/.claude/scripts/**)",
       "Edit(~/.config/apache-magpie/**)",
       "Bash(curl *)",
