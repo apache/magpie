@@ -101,7 +101,7 @@ run `setup update` again.
 it stages the new version, from the ref the update fetched, and then swaps the snapshots, only if staging succeeded:
 
 ```bash
-cd <project root> && { [ ! -e .apache-magpie ] || { rm -rf .apache-magpie.prev && mv .apache-magpie .apache-magpie.prev; }; } && mv .apache-magpie.next .apache-magpie
+cd <project root> && rm -rf .apache-magpie.prev && { [ ! -e .apache-magpie ] || mv .apache-magpie .apache-magpie.prev; } && mv .apache-magpie.next .apache-magpie
 ```
 
 The old snapshot stays in place until then; the swap also works when there is no old snapshot.
@@ -111,8 +111,10 @@ Earlier versions stay staged.
 `setup-upgrade` and `setup-isolated-setup-update` list them; remove one with:
 
 ```bash
-chmod -R u+w ~/.local/share/apache-magpie/<harness>/agent-guard/<old-version> && rm -rf ~/.local/share/apache-magpie/<harness>/agent-guard/<old-version>
+b=~/.local/share/apache-magpie/<harness>/agent-guard && chmod u+w "$b" && chmod -R u+w "$b/<old-version>" && rm -rf "$b/<old-version>"; chmod a-w "$b"
 ```
+
+The staging script leaves each harness's `agent-guard` directory, its version directories and `current` read-only.
 
 ## Linked worktrees
 

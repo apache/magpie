@@ -2178,9 +2178,10 @@ Four passes, in this order:
    - **Stage the engine first.** For each harness this pass wires
      (`claude`, and `codex` / `grok` when selected below; `copilot` is
      wired by `setup-isolated-setup-install` and staged the same way),
-     check `~/.local/share/apache-magpie/<harness>/agent-guard/<version>/tools/agent-guard/src/agent_guard/__init__.py`,
-     with `<version>` from `.apache-magpie/pyproject.toml`.
-     When any is missing, print the staging command for this project's
+     check `~/.local/share/apache-magpie/<harness>/agent-guard/<version>/tools/agent-guard/src/agent_guard/__init__.py`
+     and that `~/.local/share/apache-magpie/<harness>/agent-guard/current` names `<version>`
+     (another project may have staged another version), with `<version>` from `.apache-magpie/pyproject.toml`.
+     When either fails for any harness, print the staging command for this project's
      lock method ([Stage a version](../../../../docs/setup/staged-guard-engine.md#stage-a-version)), filled in
      with the committed lock's `url` / `ref` / `commit` / `sha512`, the
      version and the missing harnesses, and ask the operator to run it

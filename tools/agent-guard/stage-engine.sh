@@ -33,8 +33,10 @@
 #
 #   ~/.local/share/apache-magpie/<harness>/agent-guard/current
 #
-# at that version. A snapshot install's hook loads only the version named
-# there, and only while the project's snapshot is that same version.
+# at that version, only once every named harness's copy is in place. A
+# snapshot install's hook loads only the version named there, and only while
+# the project's snapshot is that same version. The agent-guard directory, its
+# version directories and `current` are left read-only.
 # With --version, the copy must be exactly that version.
 set -eu
 
@@ -74,11 +76,32 @@ if [ -n "$expected" ] && [ "$expected" != "$version" ]; then
 fi
 commit=$(git -C "$framework" rev-parse HEAD 2>/dev/null || printf 'none (not a git checkout)')
 
+# Each harness's agent-guard directory, its version directories and its
+# `current` file stay read-only between runs. This run makes the directory
+# writable only while it works, and the EXIT trap makes it read-only again
+# and removes unfinished copies, whatever happens.
+lock() {
+  for h in "$@"; do
+    b="$HOME/.local/share/apache-magpie/$h/agent-guard"
+    [ -d "$b" ] || continue
+    for leftover in "$b/$version.partial.$$" "$b/current.$$"; do
+      if [ -e "$leftover" ]; then
+        chmod -R u+w "$leftover"
+        rm -rf "$leftover"
+      fi
+    done
+    [ ! -e "$b/current" ] || chmod a-w "$b/current"
+    chmod a-w "$b"
+  done
+}
+trap 'lock "$@"' EXIT
+
+# 1. Build every harness's copy beside the live ones.
 for harness in "$@"; do
   base="$HOME/.local/share/apache-magpie/$harness/agent-guard"
-  dest="$base/$version"
-  work="$dest.partial.$$"
-  old="$dest.old.$$"
+  mkdir -p "$base"
+  chmod u+w "$base"
+  work="$base/$version.partial.$$"
   mkdir -p "$work/tools/agent-guard/src"
   cp -R "$engine" "$work/tools/agent-guard/src/"
   # Every plugin's skills, whole: the engine reads their guards and their
@@ -98,19 +121,40 @@ for harness in "$@"; do
     "$version" "$framework" "$commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$work/STAGED"
   chmod -R a-w "$work"
   chmod u+w "$work"
-  # Replace an existing copy of this version: move it aside, move the new one
-  # in, then remove the old one.
+done
+
+# 2. Move each copy into place. An existing copy of this version is moved
+# aside first and put back if the new one cannot be moved in.
+for harness in "$@"; do
+  base="$HOME/.local/share/apache-magpie/$harness/agent-guard"
+  dest="$base/$version"
+  work="$dest.partial.$$"
+  old="$dest.old.$$"
   if [ -e "$dest" ]; then
     chmod u+w "$dest"
     mv "$dest" "$old"
   fi
-  mv "$work" "$dest"
+  if ! mv "$work" "$dest"; then
+    if [ -e "$old" ]; then
+      mv "$old" "$dest"
+      chmod a-w "$dest"
+    fi
+    printf 'stage-engine: could not move the new copy into %s; the previous copy is unchanged\n' "$dest" >&2
+    exit 2
+  fi
   chmod a-w "$dest"
   if [ -e "$old" ]; then
     chmod -R u+w "$old"
     rm -rf "$old"
   fi
-  printf '%s\n' "$version" >"$base/current.$$"
+done
+
+# 3. Only once every copy is in place, point every harness at this version.
+for harness in "$@"; do
+  printf '%s\n' "$version" >"$HOME/.local/share/apache-magpie/$harness/agent-guard/current.$$"
+done
+for harness in "$@"; do
+  base="$HOME/.local/share/apache-magpie/$harness/agent-guard"
   mv "$base/current.$$" "$base/current"
-  printf 'stage-engine: staged %s for %s at %s (current)\n' "$version" "$harness" "$dest"
+  printf 'stage-engine: staged %s for %s at %s (current)\n' "$version" "$harness" "$base/$version"
 done

@@ -62,10 +62,13 @@ def _framework(tmp_path: Path, version: str) -> Path:
     return root
 
 
-def _stage(framework: Path, home: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _stage(
+    framework: Path, home: Path, *args: str, bin_dir: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    path = "/usr/bin:/bin" if bin_dir is None else f"{bin_dir}:/usr/bin:/bin"
     return subprocess.run(
         ["/bin/sh", str(framework / "tools" / "agent-guard" / "stage-engine.sh"), *args],
-        env={"PATH": "/usr/bin:/bin", "HOME": str(home)},
+        env={"PATH": path, "HOME": str(home)},
         capture_output=True,
         text=True,
         check=False,
@@ -118,6 +121,50 @@ def test_stage_replaces_a_same_version_copy_and_records_it(tmp_path: Path) -> No
     assert "version: 1.2.3\n" in staged
     assert f"source: {framework}\n" in staged
     assert "commit: " in staged
+
+
+def test_stage_leaves_the_agent_guard_directory_and_current_read_only(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp_path / "a", "1.2.2"), home, "claude").returncode == 0
+    second = _stage(_framework(tmp_path / "b", "1.2.3"), home, "claude")
+    assert second.returncode == 0, second.stderr
+    base = home / ".local/share/apache-magpie/claude/agent-guard"
+    for path in (base, base / "current", base / "1.2.2", base / "1.2.3"):
+        assert not _writable(path), path
+    assert sorted(p.name for p in base.iterdir()) == ["1.2.2", "1.2.3", "current"]
+
+
+def test_stage_puts_the_previous_copy_back_when_the_new_one_cannot_move_in(tmp_path: Path) -> None:
+    framework = _framework(tmp_path, "1.2.3")
+    home = tmp_path / "home"
+    assert _stage(framework, home, "codex").returncode == 0
+    (framework / "tools/agent-guard/src/agent_guard/__init__.py").write_text("# changed\n")
+    bin_dir = tmp_path / "failing-mv"
+    bin_dir.mkdir()
+    # `mv` refuses only to move a new copy into place.
+    (bin_dir / "mv").write_text('#!/bin/sh\ncase "$1" in *.partial.*) exit 1;; esac\nexec /bin/mv "$@"\n')
+    (bin_dir / "mv").chmod(0o755)
+    result = _stage(framework, home, "codex", bin_dir=bin_dir)
+    assert result.returncode != 0
+    base = home / ".local/share/apache-magpie/codex/agent-guard"
+    assert (base / "1.2.3/tools/agent-guard/src/agent_guard/__init__.py").read_text() == "# engine\n"
+    assert (base / "current").read_text() == "1.2.3\n"
+    assert sorted(p.name for p in base.iterdir()) == ["1.2.3", "current"]
+    assert not _writable(base)
+
+
+def test_stage_points_no_harness_at_the_new_version_unless_every_copy_is_staged(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp_path / "a", "1.2.2"), home, "codex").returncode == 0
+    # grok's copy cannot be built: its agent-guard path is a file.
+    (home / ".local/share/apache-magpie/grok").mkdir(parents=True)
+    (home / ".local/share/apache-magpie/grok/agent-guard").write_text("")
+    result = _stage(_framework(tmp_path / "b", "1.2.3"), home, "codex", "grok")
+    assert result.returncode != 0
+    base = home / ".local/share/apache-magpie/codex/agent-guard"
+    assert (base / "current").read_text() == "1.2.2\n"
+    assert not [p for p in base.iterdir() if ".partial." in p.name]
+    assert not _writable(base)
 
 
 def test_stage_points_current_at_the_version_staged_last(tmp_path: Path) -> None:
@@ -189,6 +236,8 @@ def _swap_line() -> str:
         {".apache-magpie": "old", ".apache-magpie.next": "new", ".apache-magpie.prev": "older"},
         # a retry after the first move of an interrupted swap
         {".apache-magpie.prev": "old", ".apache-magpie.next": "new"},
+        # no old snapshot, but a leftover from an earlier update
+        {".apache-magpie.prev": "older", ".apache-magpie.next": "new"},
     ],
 )
 def test_update_swap_leaves_the_new_snapshot_in_place(before: dict[str, str], tmp_path: Path) -> None:
@@ -201,6 +250,25 @@ def test_update_swap_leaves_the_new_snapshot_in_place(before: dict[str, str], tm
     assert result.returncode == 0, result.stderr
     assert (tmp_path / ".apache-magpie/marker").read_text() == "new"
     assert not (tmp_path / ".apache-magpie.next").exists()
+    prev = tmp_path / ".apache-magpie.prev"
+    if ".apache-magpie" in before:
+        assert (prev / "marker").read_text() == "old"
+    else:
+        assert not prev.exists()
+
+
+def test_update_swaps_without_staging_when_no_snapshot_hook_is_wired() -> None:
+    update = UPDATE.read_text(encoding="utf-8")
+    assert "When item 2 lists no harness" in update
+    assert "nothing to stage: print only `cd <project root> && ` followed by the swap" in update
+
+
+def test_install_restages_when_another_version_is_current() -> None:
+    install = (REPO_ROOT / "plugins/magpie-setup/skills/setup/install.md").read_text(encoding="utf-8")
+    assert (
+        "and that `~/.local/share/apache-magpie/<harness>/agent-guard/current` names `<version>`" in install
+    )
+    assert "When either fails for any harness, print the staging command" in install
 
 
 def _project(tmp_path: Path, version: str | None, *, git: bool = True, snapshot: bool = True) -> Path:

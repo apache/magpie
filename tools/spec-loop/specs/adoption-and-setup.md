@@ -618,7 +618,10 @@ committed version with drift detection.
   command; the swap handles a missing old snapshot and a leftover
   `.apache-magpie.prev/`). Staging always replaces a copy of the same version,
   records its provenance in `STAGED`, and points the harness's user-scope
-  `current` file at it; the hook loads only that version, and only while the
+  `current` file at it, flipping every named harness only after all their
+  copies are in place and putting a replaced copy back if the new one cannot
+  move in; it leaves the agent-guard directory, its versions and `current`
+  read-only; the hook loads only that version, and only while the
   snapshot is the same version, so the workspace cannot select an older
   staged copy; each
   failure path answers with the harness's own blocking form (Claude exit 2,

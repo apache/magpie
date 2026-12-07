@@ -315,18 +315,23 @@ does neither.
    path:
 
    ```bash
-   && cd <project root> && { [ ! -e .apache-magpie ] || { rm -rf .apache-magpie.prev && mv .apache-magpie .apache-magpie.prev; }; } && mv .apache-magpie.next .apache-magpie
+   && cd <project root> && rm -rf .apache-magpie.prev && { [ ! -e .apache-magpie ] || mv .apache-magpie .apache-magpie.prev; } && mv .apache-magpie.next .apache-magpie
    ```
 
    The swap works with or without an old snapshot (a recover-snapshot run
-   from Step 0, or a retry after an interrupted swap) and replaces a leftover
-   `.apache-magpie.prev/`. Staging always replaces a copy of the same version,
+   from Step 0, or a retry after an interrupted swap) and always removes a
+   leftover `.apache-magpie.prev/` first. Staging always replaces a copy of the same version,
    so a branch or dev version that moved is picked up.
    When the lock's `url` is not the `apache/magpie` repository or its
    release area, say so above the command. Ask the operator to run it and
    confirm; the sandbox cannot write either place. A `git-branch` pin that
    moved between the two fetches makes the script refuse the version before
    the swap: fetch again from Step 3.
+
+   When item 2 lists no harness (the guard comes from the
+   `magpie-agent-guard` plugin, or no snapshot hook is wired), there is
+   nothing to stage: print only `cd <project root> && ` followed by the swap
+   line, for the operator to run the same way.
 4. **Recovery.** If `.apache-magpie/` is missing afterwards, the swap stopped
    half-way: the operator runs the same swap line again. If the staging
    failed, nothing moved and the old snapshot still matches its staged copy.
