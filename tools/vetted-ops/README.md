@@ -268,8 +268,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Advisory close-out: close the announced tracker and, when
                            # it was the last open one, its milestone.
                            "issue-close", "milestone-close",
-                           # Step 1b: upstream PRs that mention the tracker.
-                           "repo-pr-search"]
+                           # Step 1b: upstream PRs that mention the tracker, and the
+                           # fixing PR's state and milestone.
+                           "repo-pr-search", "pr-view"]
 "security-cve-allocate" = ["issue-view", "issue-add-label", "comment-update",
                            "collaborators", "issue-edit-body", "issue-edit-title",
                            "rollup-append", "rollup-amend-latest", "rollup-fold",

@@ -240,7 +240,7 @@ read-only agent where it is installed (else `general-purpose`),
 `tools/agent-isolation/agents/magpie-gatherer.md`: `Read`, `Grep`, `Glob`,
 `vetted-op-read` as its only Bash, no MCP tool. A `PreToolUse` hook in
 its own frontmatter denies every other Bash command, chaining,
-redirection, `--config` and `--save`, so the limit does not rest on the
+redirection, `--config` and `--policy-from`, so the limit does not rest on the
 `tools:` line. It is a user-scope agent (`~/.claude/agents/`), since
 Claude Code ignores a plugin agent's hooks; install Step V.2 copies it and
 proposes `Edit(~/.claude/agents/**)` in the user-scope deny list, verify
