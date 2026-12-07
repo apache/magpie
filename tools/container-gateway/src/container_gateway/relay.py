@@ -56,6 +56,7 @@ from .canonical import dumps, loads
 from .decisions import Allow, Request, decide
 from .http import Head, HttpError, error_response, parse_request_line, pipe, pump, read_body, read_head
 from .labels import LABEL_KEY, has_label, label_filter_value
+from .ledger import ImageLedger, parse_load_refs
 from .policy import Deny, PolicyContext, named_containers, named_networks, named_pods, named_volumes
 from .routes import Family, Route, name_span
 from .routes import route as route_of
@@ -147,11 +148,14 @@ class Relay:
         json_limit: int = 8 * 1024 * 1024,
         backend_timeout: float | None = None,
         builder: BuilderManager | None = None,
+        ledger: ImageLedger | None = None,
     ) -> None:
         self.connect = connect
         # The gateway-owned BuildKit builder (``--buildkit``), or None when
         # it is off; shared by every relay on the same backend.
         self.builder = builder
+        # Per-project ledger of image IDs loaded via ``POST /images/load``.
+        self.ledger = ledger
         self.ctx = ctx
         self.backend_label = backend_label
         self.json_limit = json_limit
@@ -255,6 +259,61 @@ class Relay:
         ident, answered, _ = await self._resolve(route, name)
         return ident, answered
 
+    def _owned_image(self, family: Family, status: int | None, info: Any) -> bool:
+        """Whether ``info`` describes an image in this project's loaded-image ledger.
+
+        Refuses any image that carries another project's ``LABEL_KEY``, even if
+        its ID somehow appears in the ledger.
+        """
+        if (
+            family is not Family.IMAGES
+            or self.ledger is None
+            or not _ok(status)
+            or not isinstance(info, dict)
+        ):
+            return False
+        labels = _labels_of(info)
+        if labels is not None and LABEL_KEY in labels and labels[LABEL_KEY] != self.ctx.slug:
+            return False
+        ident = _ident_of(info)
+        if not ident or not _IDENT_RE.fullmatch(ident):
+            return False
+        return self.ledger.contains(ident)
+
+    async def _list_image_ids(self, libpod: bool) -> set[str] | None:
+        """Snapshot all image IDs on the backend before ``POST /images/load``."""
+        target = "/libpod/images/json?all=true" if libpod else "/images/json?all=1"
+        status, listing = await self._request_json("GET", target)
+        if not _ok(status) or not isinstance(listing, list):
+            return None
+        ids: set[str] = set()
+        for entry in listing:
+            ident = _ident_of(entry)
+            if ident:
+                ids.add(ident)
+        return ids
+
+    async def _record_loaded_images(self, raw: bytes, before_ids: set[str], libpod: bool) -> None:
+        """Inspect refs emitted by ``POST /images/load`` and record newly loaded image IDs."""
+        if self.ledger is None:
+            return
+        new_ids: list[str] = []
+        for ref in parse_load_refs(raw):
+            status, info = await self._request_json("GET", _inspect_target(Family.IMAGES, ref, libpod))
+            if not _ok(status) or not isinstance(info, dict):
+                continue
+            ident = _ident_of(info)
+            if not ident or not _IDENT_RE.fullmatch(ident):
+                continue
+            if ident in before_ids:
+                continue
+            labels = _labels_of(info)
+            if labels is not None and LABEL_KEY in labels and labels[LABEL_KEY] != self.ctx.slug:
+                continue
+            new_ids.append(ident)
+        if new_ids:
+            self.ledger.record(new_ids)
+
     async def _resolve(self, route: Route, name: str) -> tuple[str | None, bool, Any]:
         """``resource_id_if_labelled``, plus the owning container's inspect payload.
 
@@ -272,7 +331,9 @@ class Relay:
                 return None, _answered(owner[0]), None
             return name, True, owner[1]
         status, info = await self._request_json("GET", _inspect_target(route.family, name, route.libpod))
-        if not self._owned(status, info):
+        if not self._owned(status, info) and not self._owned_image(route.family, status, info):
+            if route.family is Family.IMAGES and status == 404 and self.ledger is not None:
+                self.ledger.discard(name)
             return None, _answered(status), None
         ident = str(info.get("Id") or info.get("ID") or info.get("Name") or name)
         return (ident if _IDENT_RE.fullmatch(ident) else name), True, info
@@ -606,6 +667,9 @@ class Relay:
                 return await _refuse(writer, _denial(_PRUNE_REFUSED))
             async with self.builder.lock:
                 return await self._forward_checked(allow, head, raw_body, buffered, reader, writer)
+        if (route.family, route.action) == (Family.IMAGES, "load") and self.ledger is not None:
+            async with self.ledger.load_lock:
+                return await self._forward_checked(allow, head, raw_body, buffered, reader, writer)
         return await self._forward_checked(allow, head, raw_body, buffered, reader, writer)
 
     async def _forward_checked(
@@ -618,6 +682,7 @@ class Relay:
         writer: asyncio.StreamWriter,
     ) -> bool:
         req = allow.request
+        resolved_ident: str | None = None
         if allow.label_check is not None:
             name = allow.label_check
             if not name:
@@ -640,6 +705,7 @@ class Relay:
             if builder_denied is not None:
                 log.info("deny %s %s: managed builder", req.method, req.path)
                 return await _refuse(writer, builder_denied)
+            resolved_ident = ident
             if allow.name_in_query is not None:
                 # The name came out of the query (compat
                 # `POST /commit?container=<id>`), so the resolved id goes
@@ -666,6 +732,10 @@ class Relay:
             log.info("deny %s %s: label-check on a named resource", req.method, req.path)
             return await _refuse(writer, denial)
 
+        before_ids: set[str] | None = None
+        if (allow.route.family, allow.route.action) == (Family.IMAGES, "load") and self.ledger is not None:
+            before_ids = await self._list_image_ids(allow.route.libpod)
+
         try:
             backend_reader, backend_writer = await self._connect()
         except TimeoutError:
@@ -677,7 +747,17 @@ class Relay:
             )
         try:
             return await self._exchange(
-                allow.route, req, head, raw_body, buffered, reader, writer, backend_reader, backend_writer
+                allow.route,
+                req,
+                head,
+                raw_body,
+                buffered,
+                reader,
+                writer,
+                backend_reader,
+                backend_writer,
+                before_ids=before_ids,
+                resolved_ident=resolved_ident,
             )
         finally:
             backend_writer.close()
@@ -693,6 +773,9 @@ class Relay:
         writer: asyncio.StreamWriter,
         backend_reader: asyncio.StreamReader,
         backend_writer: asyncio.StreamWriter,
+        *,
+        before_ids: set[str] | None = None,
+        resolved_ident: str | None = None,
     ) -> bool:
         """Write the approved request to the backend and relay the response back."""
         out_head = Head(f"{req.method} {req.raw_target()} HTTP/1.1", list(head.headers))
@@ -743,6 +826,14 @@ class Relay:
         status = resp.start_line.split(" ")[1]
         if (route.family, route.action) in _FILTERED_LISTS and status == "200" and not resp.upgrade:
             return await self._relay_filtered_list(route, resp, backend_reader, writer)
+        if (
+            (route.family, route.action) == (Family.IMAGES, "prune")
+            and self.ledger is not None
+            and status == "200"
+            and not resp.upgrade
+            and self._only_gateway_prune_filters(req.query)
+        ):
+            return await self._relay_pruned_images(route, resp, backend_reader, writer)
         writer.write(resp.encode())
         await writer.drain()
 
@@ -757,14 +848,118 @@ class Relay:
             # Neither Content-Length nor chunked means the body is delimited
             # by EOF, so nothing can follow it on this connection.
             eof_framed = resp.content_length is None and not resp.chunked
+            capture_load = (
+                (route.family, route.action) == (Family.IMAGES, "load")
+                and status == "200"
+                and before_ids is not None
+            )
+            captured = bytearray()
+
+            def _capture(chunk: bytes) -> None:
+                if len(captured) < _LOAD_RESPONSE_LIMIT:
+                    captured.extend(chunk[: _LOAD_RESPONSE_LIMIT - len(captured)])
+
             try:
-                await pump(backend_reader, writer, resp)
+                await pump(
+                    backend_reader,
+                    writer,
+                    resp,
+                    on_chunk=_capture if capture_load else None,
+                )
             except HttpError as exc:
                 log.info("backend response body truncated: %s", exc)
                 return False
+            if capture_load and before_ids is not None:
+                await self._record_loaded_images(bytes(captured), before_ids, route.libpod)
+            if (
+                (route.family, route.action) == (Family.IMAGES, "remove")
+                and self.ledger is not None
+                and resolved_ident is not None
+            ):
+                if status == "404":
+                    self.ledger.discard(resolved_ident)
+                elif status.isdigit() and 200 <= int(status) < 300:
+                    recheck_status, _ = await self._request_json(
+                        "GET", _inspect_target(Family.IMAGES, resolved_ident, route.libpod)
+                    )
+                    if recheck_status == 404:
+                        self.ledger.discard(resolved_ident)
             if eof_framed:
                 return False
         return (resp.get("connection") or "").lower() != "close"
+
+    def _only_gateway_prune_filters(self, query: dict[str, list[str]]) -> bool:
+        """Whether ``POST /images/prune`` carries no client filters beyond the
+        gateway's own ``label`` and ``dangling`` entries."""
+        if set(query) - {"filters"}:
+            return False
+        raw = query.get("filters")
+        if not raw or len(raw) != 1:
+            return False
+        try:
+            parsed = loads(raw[0].encode("utf-8"))
+        except ValueError:
+            return False
+        if not isinstance(parsed, dict):
+            return False
+        if not set(parsed) <= {"label", "dangling"}:
+            return False
+        return parsed.get("label") == [label_filter_value(self.ctx.slug)]
+
+    async def _relay_pruned_images(
+        self, route: Route, resp: Head, backend_reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> bool:
+        """Merge dangling loaded-image deletions into a ``POST /images/prune`` response."""
+        assert self.ledger is not None
+        try:
+            framed = resp.content_length is not None or resp.chunked
+            raw = (
+                await read_body(backend_reader, resp, _LIST_LIMIT)
+                if framed
+                else await _read_to_eof(backend_reader)
+            )
+            payload = loads(raw) if raw.strip() else ({} if not route.libpod else [])
+        except (HttpError, OSError, ValueError, asyncio.IncompleteReadError) as exc:
+            log.info("image prune response could not be read: %s", exc)
+            return await _refuse(
+                writer, error_response(502, "container-gateway: image prune response could not be read")
+            )
+
+        pruned_extra: list[tuple[str, int, Any]] = []
+        for ident in sorted(self.ledger.ids()):
+            inspect_status, info = await self._request_json(
+                "GET", _inspect_target(Family.IMAGES, ident, route.libpod)
+            )
+            if inspect_status == 404:
+                self.ledger.discard(ident)
+                continue
+            if not _ok(inspect_status) or not isinstance(info, dict):
+                continue
+            labels = _labels_of(info)
+            if labels is not None and LABEL_KEY in labels and labels[LABEL_KEY] != self.ctx.slug:
+                continue
+            if not _is_dangling_image(info):
+                continue
+            del_target = f"/libpod/images/{ident}" if route.libpod else f"/images/{ident}"
+            del_status, del_body = await self._request_json("DELETE", del_target)
+            if del_status == 404:
+                self.ledger.discard(ident)
+                continue
+            if _ok(del_status):
+                self.ledger.discard(ident)
+                raw_size = info.get("Size")
+                size = raw_size if isinstance(raw_size, int) else 0
+                pruned_extra.append((ident, size, del_body))
+
+        merged = _merge_prune_payload(payload, pruned_extra, route.libpod)
+        body = dumps(merged).encode()
+        out = Head(resp.start_line, list(resp.headers))
+        out.remove("Transfer-Encoding")
+        out.set("Content-Type", "application/json")
+        out.set("Content-Length", str(len(body)))
+        writer.write(out.encode() + body)
+        await writer.drain()
+        return framed and (resp.get("connection") or "").lower() != "close"
 
     async def _relay_filtered_list(
         self, route: Route, resp: Head, backend_reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -862,6 +1057,8 @@ async def _read_to_eof(reader: asyncio.StreamReader) -> bytes:
     raise HttpError("body too large")
 
 
+_LOAD_RESPONSE_LIMIT = 1024 * 1024
+
 _PRUNE_REFUSED = (
     "managed-builder: volume prune is refused while the gateway's BuildKit builder or its "
     "state volume exists; remove volumes by name instead"
@@ -880,6 +1077,53 @@ def _str_in(value: Any, owned: set[str]) -> bool:
 def _ident_of(info: Any) -> str | None:
     ident = info.get("Id") or info.get("ID") if isinstance(info, dict) else None
     return ident if isinstance(ident, str) else None
+
+
+def _is_dangling_image(info: dict[str, Any]) -> bool:
+    tags = info.get("RepoTags")
+    if not tags:
+        return True
+    if isinstance(tags, list):
+        return all(not t or t == "<none>:<none>" for t in tags if isinstance(t, str))
+    return False
+
+
+def _merge_prune_payload(payload: Any, extra: list[tuple[str, int, Any]], libpod: bool) -> Any:
+    if not extra:
+        return payload
+    if libpod and isinstance(payload, list):
+        existing = {entry.get("Id") for entry in payload if isinstance(entry, dict)}
+        out = list(payload)
+        for ident, size, _ in extra:
+            if ident not in existing:
+                out.append({"Id": ident, "Size": size})
+                existing.add(ident)
+        return out
+    if isinstance(payload, dict):
+        deleted = list(payload.get("ImagesDeleted") or [])
+        seen_deleted = {
+            entry.get("Deleted") for entry in deleted if isinstance(entry, dict) and entry.get("Deleted")
+        }
+        reclaimed = payload.get("SpaceReclaimed")
+        total_reclaimed = reclaimed if isinstance(reclaimed, int) else 0
+        for ident, size, del_body in extra:
+            added_from_body = False
+            if isinstance(del_body, list):
+                for item in del_body:
+                    if isinstance(item, dict):
+                        val = item.get("Deleted")
+                        if isinstance(val, str) and val in seen_deleted:
+                            continue
+                        if isinstance(val, str):
+                            seen_deleted.add(val)
+                        deleted.append(item)
+                        added_from_body = True
+            if not added_from_body and ident not in seen_deleted:
+                deleted.append({"Deleted": ident})
+                seen_deleted.add(ident)
+            total_reclaimed += size
+        return {**payload, "ImagesDeleted": deleted, "SpaceReclaimed": total_reclaimed}
+    return payload
 
 
 def _inspect_target(family: Family, name: str, libpod: bool) -> str:

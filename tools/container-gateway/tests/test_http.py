@@ -392,6 +392,38 @@ def test_i6_pump_raises_on_early_eof() -> None:
     run(scenario())
 
 
+def test_pump_on_chunk_captures_decoded_body_across_all_framings() -> None:
+    async def scenario() -> None:
+        # 1. Chunked transfer encoding
+        seen_chunked: list[bytes] = []
+        chead = await read_head(reader_of(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"))
+        assert chead is not None
+        writer = _FakeWriter()
+        await pump(
+            reader_of(b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"),
+            writer,
+            chead,
+            on_chunk=seen_chunked.append,
+        )
+        assert b"".join(seen_chunked) == b"hello world"
+
+        # 2. Content-Length framed
+        seen_cl: list[bytes] = []
+        lhead = await read_head(reader_of(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n"))
+        assert lhead is not None
+        await pump(reader_of(b"hello world"), _FakeWriter(), lhead, on_chunk=seen_cl.append)
+        assert b"".join(seen_cl) == b"hello world"
+
+        # 3. EOF-delimited
+        seen_eof: list[bytes] = []
+        ehead = await read_head(reader_of(b"HTTP/1.1 200 OK\r\n\r\n"))
+        assert ehead is not None
+        await pump(reader_of(b"eof-payload"), _FakeWriter(), ehead, on_chunk=seen_eof.append)
+        assert b"".join(seen_eof) == b"eof-payload"
+
+    run(scenario())
+
+
 def test_all_framing_failures_surface_as_http_error() -> None:
     async def scenario() -> None:
         head = await read_head(reader_of(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"))

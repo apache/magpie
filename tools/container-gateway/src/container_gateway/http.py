@@ -31,6 +31,7 @@ has exactly one exception type to catch and answer with ``error_response``.
 import asyncio
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, urlsplit
 
@@ -245,7 +246,13 @@ def parse_request_line(line: str) -> tuple[str, str, dict[str, list[str]]]:
     return parts[0], url.path or "/", parse_qs(url.query, keep_blank_values=True)
 
 
-async def _read_chunked(reader: asyncio.StreamReader, sink: asyncio.StreamWriter | None, limit: int) -> bytes:
+async def _read_chunked(
+    reader: asyncio.StreamReader,
+    sink: asyncio.StreamWriter | None,
+    limit: int,
+    *,
+    on_chunk: Callable[[bytes], None] | None = None,
+) -> bytes:
     out = bytearray()
     while True:
         try:
@@ -271,6 +278,8 @@ async def _read_chunked(reader: asyncio.StreamReader, sink: asyncio.StreamWriter
         if sink is not None:
             sink.write(size_line + chunk)
             await sink.drain()
+            if size and on_chunk is not None:
+                on_chunk(chunk[:-2])
         else:
             out += chunk[:-2] if chunk else b""
         if size == 0:
@@ -303,16 +312,24 @@ async def read_body(reader: asyncio.StreamReader, head: Head, limit: int) -> byt
         raise HttpError("body truncated") from exc
 
 
-async def pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, head: Head) -> None:
+async def pump(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    head: Head,
+    *,
+    on_chunk: Callable[[bytes], None] | None = None,
+) -> None:
     """Stream a body from ``reader`` to ``writer`` exactly as framed by ``head``."""
     if head.chunked:
-        await _read_chunked(reader, writer, 0)
+        await _read_chunked(reader, writer, 0, on_chunk=on_chunk)
         return
     n = head.content_length
     if n is None:
         while chunk := await reader.read(65536):
             writer.write(chunk)
             await writer.drain()
+            if on_chunk is not None:
+                on_chunk(chunk)
         return
     while n > 0:
         chunk = await reader.read(min(65536, n))
@@ -321,6 +338,8 @@ async def pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, head:
         n -= len(chunk)
         writer.write(chunk)
         await writer.drain()
+        if on_chunk is not None:
+            on_chunk(chunk)
 
 
 def _try_write_eof(writer: asyncio.StreamWriter) -> None:

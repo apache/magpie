@@ -47,6 +47,10 @@ class FakeBackend:
     volumes: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
     networks: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
     pods: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
+    strict_images: bool = False
+    load_handler: Any = None
+    prune_body: Any = None
+    keep_image_ids_on_delete: set[str] = field(default_factory=set)
     list_body: bytes | None = None  # answer every list call with these raw bytes instead
     list_unframed: bool = False  # send list_body delimited by EOF, not Content-Length
     execs: dict[str, str] = field(default_factory=dict)  # exec id -> container id
@@ -66,8 +70,30 @@ class FakeBackend:
     def add_container(self, cid: str, name: str, labels: dict[str, str]) -> None:
         self.containers[cid] = {"Id": cid, "Name": f"/{name}", "Config": {"Labels": dict(labels)}}
 
-    def add_image(self, name: str, image_id: str, labels: dict[str, str]) -> None:
-        self.images[name] = {"Id": image_id, "RepoTags": [name], "Labels": dict(labels)}
+    def add_image(
+        self,
+        name: str,
+        image_id: str,
+        labels: dict[str, str],
+        *,
+        size: int = 100,
+        repo_tags: list[str] | None = None,
+    ) -> None:
+        tags = [name] if repo_tags is None else list(repo_tags)
+        self.images[name] = {
+            "Id": image_id,
+            "RepoTags": tags,
+            "Labels": dict(labels),
+            "Size": size,
+        }
+
+    def _lookup_image(self, ref: str) -> dict[str, Any] | None:
+        if ref in self.images:
+            return self.images[ref]
+        for entry in self.images.values():
+            if entry.get("Id") == ref:
+                return entry
+        return None
 
     def add_volume(self, name: str, labels: dict[str, str]) -> None:
         self.volumes[name] = {"Name": name, "Labels": dict(labels)}
@@ -259,11 +285,51 @@ class FakeBackend:
         elif parts[:1] == ["volumes"] and method == "GET" and len(parts) == 2:
             volume = self.volumes.get(parts[1])
             writer.write(_json(200, volume) if volume else error_response(404, "no such volume"))
+        elif parts == ["images", "json"] and method == "GET":
+            by_id: dict[str, dict[str, Any]] = {}
+            for entry in self.images.values():
+                by_id.setdefault(entry["Id"], entry)
+            writer.write(_json(200, list(by_id.values())))
+        elif parts == ["images", "load"] and method == "POST":
+            if self.load_handler is not None:
+                writer.write(self.load_handler(self, body, query, libpod_path))
+            else:
+                writer.write(_json(200, {"stream": "Loaded image: fake:latest\n"}))
+        elif parts == ["images", "prune"] and method == "POST":
+            default_prune: Any = [] if libpod_path else {"ImagesDeleted": None, "SpaceReclaimed": 0}
+            writer.write(_json(200, default_prune if self.prune_body is None else self.prune_body))
+        elif parts[:1] == ["images"] and parts[-1] == "tag" and method == "POST" and len(parts) >= 3:
+            ref = "/".join(parts[1:-1])
+            image = self._lookup_image(ref)
+            if image is None:
+                writer.write(error_response(404, "no such image"))
+            else:
+                repo = (query.get("repo") or ["tagged"])[0]
+                tag = (query.get("tag") or ["latest"])[0]
+                full = f"{repo}:{tag}"
+                tags = list(image.get("RepoTags") or [])
+                if full not in tags:
+                    tags.append(full)
+                image["RepoTags"] = tags
+                self.images[full] = image
+                writer.write(b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n")
         elif parts[:1] == ["images"] and parts[-1] == "json":
-            image = self.images.get("/".join(parts[1:-1]))
+            image = self._lookup_image("/".join(parts[1:-1]))
             writer.write(_json(200, image) if image else error_response(404, "no such image"))
         elif parts[:1] == ["images"] and method == "DELETE":
-            writer.write(_json(200, [{"Deleted": "/".join(parts[1:])}]))
+            ref = "/".join(parts[1:])
+            if self.strict_images:
+                image = self._lookup_image(ref)
+                if image is None:
+                    writer.write(error_response(404, "no such image"))
+                else:
+                    ident = image["Id"]
+                    if ident not in self.keep_image_ids_on_delete:
+                        for k in [k for k, v in self.images.items() if k == ref or v.get("Id") == ident]:
+                            del self.images[k]
+                    writer.write(_json(200, [{"Deleted": ref}]))
+            else:
+                writer.write(_json(200, [{"Deleted": ref}]))
         elif parts[:1] == ["networks"] and method == "GET" and len(parts) == 2:
             network = self.networks.get(parts[1])
             writer.write(_json(200, network) if network else error_response(404, "no such network"))

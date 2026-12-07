@@ -229,6 +229,9 @@ def test_a_buildkit_build_through_the_managed_builder_succeeds(stack: Stack, tmp
     done = _build(stack, tmp_path, f"FROM {BASE}\nRUN echo magpie-buildkit-ok\n", "--load", "-t", tag)
     assert done.returncode == 0, done.stdout + done.stderr
     assert stack.direct("image", "inspect", tag).returncode == 0
+    rm = stack.docker_cli("image", "rm", tag)
+    assert rm.returncode == 0, rm.stdout + rm.stderr
+    assert stack.direct("image", "inspect", tag).returncode != 0
 
 
 def test_the_builder_container_runs_with_the_fixed_settings(stack: Stack, tmp_path: Path) -> None:
