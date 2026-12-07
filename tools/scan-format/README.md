@@ -32,7 +32,7 @@
 **Vendor:** agnostic
 
 A **scan-format adapter** teaches
-[`security-issue-import-from-scan`](../../skills/security-issue-import-from-scan/SKILL.md)
+[`security-issue-import-from-scan`](../../plugins/magpie-security/skills/issue-import-from-scan/SKILL.md)
 how to read one security scanner's report layout. The skill is
 scanner-agnostic; everything format-specific — how to recognise a scan
 folder, how to enumerate findings, how to pull a finding's evidence, and
@@ -230,12 +230,12 @@ every adapter listed there is available, and nothing in `<project-config>/projec
 ## What this contract does NOT cover
 
 - **Classification.** Disposition is the triage skill's job
-  ([`security-issue-triage`](../../skills/security-issue-triage/SKILL.md));
+  ([`security-issue-triage`](../../plugins/magpie-security/skills/issue-triage/SKILL.md));
   the adapter only *reads* findings, it never decides them.
 - **Where the report lands.** Gist / per-source comment / report-back PR
   routing is the skill's Step F, not the adapter's.
 
 ## Cross-references
 
-- [`security-issue-import-from-scan`](../../skills/security-issue-import-from-scan/SKILL.md) — the consumer.
+- [`security-issue-import-from-scan`](../../plugins/magpie-security/skills/issue-import-from-scan/SKILL.md) — the consumer.
 - [`tools/forwarder-relay/README.md`](../forwarder-relay/README.md) — a sibling pluggable-adapter contract this one mirrors.

@@ -28,7 +28,7 @@ the single place the rationale lives; the module, the prek hook, and the
 error output all point back here.
 
 The framework's wiring is **one-directional** (see
-[`skills/setup/agents.md`](../../skills/setup/agents.md)): the canonical
+[`skills/setup/agents.md`](../../plugins/magpie-setup/skills/setup/agents.md)): the canonical
 link lives under `.agents/skills/` and points *into* the source tree, and
 every other agent dir (`.claude/`, `.github/`, `.windsurf/`, `.goose/`,
 `.kiro/`, …) carries a thin relay that points at the canonical entry.
