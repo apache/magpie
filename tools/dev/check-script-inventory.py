@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 INSTALL_DIR_REL = Path("plugins/magpie-setup/skills/isolated-setup-install")
+SECURE_SETUP_DOC_REL = Path("docs/setup/secure-agent-setup.md")
 INVENTORY_REL = Path("plugins/magpie-setup/skills/isolated-setup-update/script-inventory.md")
 
 # Concrete user-scope copy targets under ~/.claude/ or ~/.config/apache-magpie/ (or $HOME/...).
@@ -31,15 +32,18 @@ _COPY_TARGET_RE = re.compile(
     r"(?:<tool>|[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)"
 )
 
-# Pre-rename legacy name explicitly documented under Rename migration, not an active install target.
 _IGNORED_TARGETS = frozenset(
     {
+        # Pre-rename legacy name explicitly documented under Rename migration, not an active install target.
         "~/.config/apache-magpie/claude-iso.sh",
+        # Directory path for the vetted-ops link/config, not a copied script.
         "~/.config/apache-magpie/vetted-ops",
-        "~/.claude/scripts/shims",
+        # Python venv interpreter symlink inside the container-gateway directory, not a copied script.
         "~/.claude/scripts/container-gateway/python",
+        # Covered by the `gpg-touch-wrap-*` wildcard entry in script-inventory.md.
         "~/.claude/scripts/gpg-touch-wrap-ssh-keygen",
-        "~/.claude/git-hooks/post-checkout",
+        # Extensionless reference in secure-agent-setup.md; covered by `gpg-touch-overlay.sh`.
+        "~/.claude/scripts/gpg-touch-overlay",
     }
 )
 
@@ -49,12 +53,17 @@ _INVENTORY_SECTIONS = (
 )
 
 
-def extract_install_copy_targets(install_dir: Path) -> set[str]:
-    """Return every concrete user-scope copy target named in ``install_dir/*.md``."""
+def extract_install_copy_targets(repo_root: Path) -> set[str]:
+    """Return every concrete user-scope copy target named in install docs."""
+    sources: list[Path] = []
+    install_dir = repo_root / INSTALL_DIR_REL
+    if install_dir.is_dir():
+        sources.extend(sorted(install_dir.glob("*.md")))
+    secure_doc = repo_root / SECURE_SETUP_DOC_REL
+    if secure_doc.is_file():
+        sources.append(secure_doc)
     targets: set[str] = set()
-    if not install_dir.is_dir():
-        return targets
-    for md_file in sorted(install_dir.glob("*.md")):
+    for md_file in sources:
         text = md_file.read_text(encoding="utf-8")
         for match in _COPY_TARGET_RE.findall(text):
             normalized = "~/" + match.removeprefix("~/").removeprefix("$HOME/")
@@ -78,20 +87,19 @@ def _inventory_body(inventory_text: str) -> str:
 
 def find_missing_inventory_entries(repo_root: Path) -> list[str]:
     """Return sorted error strings for install copy targets absent from ``script-inventory.md``."""
-    install_dir = repo_root / INSTALL_DIR_REL
     inventory_path = repo_root / INVENTORY_REL
     if not inventory_path.is_file():
         return [f"{INVENTORY_REL.as_posix()}: missing"]
     inventory_body = _inventory_body(inventory_path.read_text(encoding="utf-8"))
     has_bin_wildcard = "~/.claude/bin/<tool>" in inventory_body
     errors: list[str] = []
-    for target in sorted(extract_install_copy_targets(install_dir)):
+    for target in sorted(extract_install_copy_targets(repo_root)):
         if target.startswith("~/.claude/bin/") and has_bin_wildcard:
             continue
-        if target not in inventory_body:
+        if not re.search(re.escape(target) + r"(?![A-Za-z0-9_.-])", inventory_body):
             errors.append(
                 f"{INVENTORY_REL.as_posix()}: missing user-scope copy {target!r} "
-                f"(referenced in {INSTALL_DIR_REL.as_posix()})"
+                f"(referenced in {INSTALL_DIR_REL.as_posix()} or {SECURE_SETUP_DOC_REL.as_posix()})"
             )
     return errors
 

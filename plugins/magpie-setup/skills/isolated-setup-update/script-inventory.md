@@ -89,7 +89,7 @@ older runner than the tree's.
 **`~/.claude/git-hooks/` only when whole-user scope is in effect**,
 detected by `git config --global --get core.hooksPath` resolving to it.
 Its shape depends on the flavour Step P.3 installed: the **simple**
-flavour puts a copy of `git-global-post-checkout.sh` at `post-checkout`;
+flavour puts a copy of `git-global-post-checkout.sh` at `~/.claude/git-hooks/post-checkout`;
 the **dispatcher** flavour installs `~/.claude/git-hooks/git-hook-dispatcher.sh` there and
 symlinks every hook name to it, superseding the standalone
 post-checkout script. Diff whichever script is present against its own

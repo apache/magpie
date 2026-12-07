@@ -78,3 +78,19 @@ def test_prose_only_mention_and_home_var_are_caught(tmp_path: Path) -> None:
     errors = mod.find_missing_inventory_entries(tmp_path)
     assert len(errors) == 1
     assert "~/.claude/scripts/helper.sh" in errors[0]
+
+
+def test_secure_setup_doc_and_prefix_boundary_are_enforced(tmp_path: Path) -> None:
+    doc = tmp_path / mod.SECURE_SETUP_DOC_REL
+    doc.parent.mkdir(parents=True)
+    doc.write_text("Copy `~/.claude/scripts/container-gateway`.\n", encoding="utf-8")
+    inv = tmp_path / mod.INVENTORY_REL
+    inv.parent.mkdir(parents=True)
+    inv.write_text(
+        "## Plain content diffs\n\n| `~/.claude/scripts/container-gateway-hook.sh` | x |\n",
+        encoding="utf-8",
+    )
+
+    errors = mod.find_missing_inventory_entries(tmp_path)
+    assert len(errors) == 1
+    assert "~/.claude/scripts/container-gateway" in errors[0]
