@@ -16,7 +16,7 @@ when_to_use: >-
   upgrade that changes the secure-setup files, and weekly otherwise.
   Cheap and never destructive.
 capability: capability:platform
-surface_hash: sha256:30516ee122f1b6d3
+surface_hash: sha256:b3232802d473e43e
 license: Apache-2.0
 ---
 
@@ -58,7 +58,7 @@ Use the operator's explicitly requested runtime when supplied; otherwise use the
 An installed executable or configuration directory alone does not select a runtime.
 For the routing below, treat that selection as the active harness.
 
-When it is Codex, Antigravity, Pi, Goose, Copilot CLI or Junie CLI, follow that harness's paragraph in [`runtime-routing.md`](runtime-routing.md).
+When it is Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI or Grok, follow its paragraph in [`runtime-routing.md`](runtime-routing.md).
 
 When the harness is Claude Code, continue below.
 If the harness cannot be determined, ask once.
@@ -118,7 +118,7 @@ Drift severity:
   Recommend `npm install -g --no-save @anthropic-ai/claude-code@latest` whenever a newer build exists, and treat a runtime below the manifest's `min_version` floor as a hard problem to fix, not a deferrable bump (see `setup-isolated-setup-verify` check 5).
 - **Distinguish framework changes from local drift.**
   "The framework's `tools/agent-isolation/agent-iso.sh` has new comments" is a *framework update* (resolved by `git pull`).
-  "The user's `~/.config/apache-magpie/agent-iso.sh` no longer matches the framework's copy" is *local drift* (resolved by re-`cp` or, for sync-repo users, by syncing the framework changes into the configured Magpie scripts directory).
+  "The user's `~/.config/apache-magpie/agent-iso.sh` no longer matches the framework's copy" is *local drift* (resolved by re-installing it or, for sync-repo users, by syncing the framework changes into the configured Magpie scripts directory).
   Report each separately.
 - **Re-verify after surfacing the drift.**
   Run the same denial checks `setup-isolated-setup-verify` runs (one Bash invocation per command, not chained), so a deny that turned into an allow shows up in the update report.
@@ -130,8 +130,8 @@ The canonical step list is in [docs/setup/secure-agent-setup.md → Keeping the 
 Walk each:
 
 0. **Neutral wrapper migration and bypass defaults.**
-   Propose copying `tools/agent-isolation/agent-iso.sh` to
-   `~/.config/apache-magpie/agent-iso.sh` and update the rc source line.
+   Propose installing `agent-iso.sh` at
+   `~/.config/apache-magpie/agent-iso.sh` from [a verified source](script-inventory.md#where-a-copy-is-installed-from) and updating the rc source line.
    If `~/.claude/agent-isolation/agent-iso.sh` matches the new copy,
    propose removing it; otherwise report the conflict. If identical:
 
@@ -263,7 +263,7 @@ If something is out-of-date or has drifted, name the concrete follow-up:
 - Pinned-tool (`bubblewrap` / `socat`) upgrade candidate worth adopting → manifest bump PR per [Bumping a pinned version](../../../../docs/setup/secure-agent-setup.md#bumping-a-pinned-version).
 - `claude-code` newer build available, or below the `min_version` floor → `npm install -g --no-save @anthropic-ai/claude-code@latest` (unpinned, so no manifest bump).
 - comdev MCP checkout behind `origin/main`, on the wrong branch, or from another remote → [`comdev-mcp.md` → After the report](comdev-mcp.md#after-the-report).
-- User-scope script drift → re-`cp` from the framework checkout, or, for a script in `~/.claude-config/` the other machines should get, invoke `setup-shared-config-sync` to commit + push.
+- User-scope script drift → `/magpie-setup:upgrade` ([where it installs from](script-inventory.md#where-a-copy-is-installed-from)), never a plain `cp`; or, for a script in `~/.claude-config/` the other machines should get, invoke `setup-shared-config-sync` to commit + push.
 - A `vetted-op-read` form that would prompt, or a missing vetted-ops `Edit` deny rule → must-fix; `setup-isolated-setup-install` Step V.1 proposes the edit and the user applies it.
 - Settings.json shape drift → the user merges the new framework block into their tracker's `.claude/settings.json` by hand, from [The framework's own `.claude/settings.json`](../../../../docs/setup/secure-agent-setup.md#the-frameworks-own-claudesettingsjson).
 - A previously-blocked denial command now succeeds → stop and surface as a regression, not a routine update; the user should investigate before bumping anything.

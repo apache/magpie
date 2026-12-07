@@ -436,6 +436,14 @@ same directory; the behaviour is unchanged.
   --author`, CODEOWNERS team ownership checks team membership rather than
   organisation membership, and `maintain` permission gets the maintainer
   footer (#1585).
+  "Touching mine" reads the files of the viewer's 30 most recent commits in
+  the window at most (`MAX_TOUCHING_MINE_COMMITS`) and announces how many
+  older ones it left out, since one read per commit could exceed the
+  session's call budget (#2668).
+  A CODEOWNERS read that 404s saves no file, so once `cr-codeowners-github`,
+  `-root` and `-docs` have all 404'd, `code-review queue --no-codeowners`
+  and `code-review reviewers --no-codeowners` stop asking for them, and the
+  missing-CODEOWNERS announcement waits only on those three reads (#2667).
   CODEOWNERS patterns match as GitHub documents them, in one module, `code_review/codeowners.py`:
   a pattern whose last segment is a wildcard (`docs/*`) owns only files directly in that directory,
   an unanchored directory (`apps/`) matches below the root, and `**/logs` matches at the root (#2206).

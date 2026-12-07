@@ -178,7 +178,8 @@ publication, with a human gate and an audit-log entry at every step.
   import-as-tracker bucket creates a tracker, renders the per-scan and
   cross-scan triage report, parses the operator's decision and lists the
   scrub hits of a public report without rewriting it; bucketing and its
-  grounding stay with the model.
+  grounding stay with the model. An otherwise import-as-tracker finding
+  whose release check is `never-released` goes to defense-in-depth.
   For `security-issue-triage` it resolves the selector into its `gh`
   query (CVE token, undeclared scope label and bare `--retriage` are
   hard errors), applies the Step 1 stop cases (empty, the 1000 cap, a
@@ -186,7 +187,13 @@ publication, with a human gate and an audit-log entry at every step.
   GraphQL batches, decides the four-rule pre-flight skip (the mail
   rule in a second pass, the thread field read through
   github-body-field), turns rated precedents into the Step 2.6 signal,
-  picks at most 3 roster handles by the routing priorities, renders
+  picks at most 3 roster handles by the routing priorities, decides the
+  release check (`released`: from the upstream release tags matching
+  `release_tag_pattern`, default `^v?\d+(\.\d+){1,2}$`, and the per-tag
+  path and commit evidence the agent read in the local clone,
+  `never-released` only when every final release was checked and holds
+  neither, `released` when any holds either, otherwise `unknown`, so no
+  final release at all is `unknown`), renders
   the proposal (its two markers, the DEFENSE-IN-DEPTH sentence, the
   FIX-ALREADY-PUBLIC reply draft; a CVSS severity, an off-roster handle
   or an unknown canned heading refused), replaces bare names, parses the
@@ -215,7 +222,10 @@ publication, with a human gate and an audit-log entry at every step.
   Step 1 blockers (closed, a CVE in the field or the `cve allocated`
   label unless it is the override already wired in, `duplicate`, not
   exactly one scope label, an undecided field; `needs triage` warns only
-  when nothing blocks), strips the title by the project's names and
+  when nothing blocks, and so does the release check: a `never-released`
+  verdict passed as `released` is a warning that needs the user's explicit
+  confirmation that a CVE is still wanted, `unknown` a soft warning that
+  the check was not done, and it never blocks), strips the title by the project's names and
   tracker prefixes (an over-strip warning under 3 words, and a length
   warning over the title's budget: 100 characters, less when the CVE tool's
   product prefix leaves less of the record's 256), maps the API
@@ -356,7 +366,10 @@ publication, with a human gate and an audit-log entry at every step.
   confirmation per batch; an import runs two batches (the creates, then
   board moves and rollup entries on the new numbers). Gmail drafts, CVE-tool
   pushes, advisory comments and public comments stay one confirmation each,
-  and the batch entry point refuses them by name. With the default `each`
+  and the batch entry point refuses them by name.
+  A batch that stops mid-way keeps its manifest as
+  `<name>.stopped-at-<N>.json` and resumes with `--start-at` under the same
+  `--expect` digest, so no entry runs twice (#2676). With the default `each`
   the skills write one call at a time, as before (see
   [vetted-command-surface.md](vetted-command-surface.md)).
 - Tools: `tools/cve-tool-vulnogram/generate-cve-json` (CVE 5.x JSON),
@@ -392,7 +405,8 @@ publication, with a human gate and an audit-log entry at every step.
 ## Behaviour & contract
 
 - **Confirm-before-apply at every step.** Imports create trackers only
-  after confirmation; triage posts proposal comments and never decides;
+  after confirmation; triage posts proposal comments and never decides
+  (except an opt-in fast-track the operator confirms per tracker, below);
   allocation is PMC-gated; fixes draft PRs the human opens.
 - **Confidentiality (three layers, see `AGENTS.md`):** tracker URLs and
   `#NNN` are public-safe identifiers; tracker *contents* are private;
@@ -582,6 +596,17 @@ publication, with a human gate and an audit-log entry at every step.
   and the output lists `model_quotes_verified`.
   Subagents return section names, never quotes, and a sentence an earlier proposal or tracker comment
   attributed to the model is never a source.
+- **Triage can fast-track a settled disposition, opt-in (#2704).**
+  `security-issue-triage --fast-track` (`issue-triage/fast-track.md`) offers a tracker as a fast-track only when its class is
+  INVALID, INFO-ONLY, DEFENSE-IN-DEPTH or PROBABLE-DUP (never VALID or FIX-ALREADY-PUBLIC), its basis is decided
+  (a STRONG precedent closed the same way, a standing decision quoted verbatim from the Security Model or canned responses, or a STRONG dedup match),
+  nobody is discussing it and it has not moved past triage; any doubt gives an ordinary proposal.
+  Each needs its own `NN:fast-track` in the Step 5 reply (`all` never fast-tracks, `NN:propose` downgrades);
+  `issue-triage render-fast-track` renders the `**Triage decision (fast-tracked)**` comment and refuses an ineligible class, a basis that is not STRONG or an unaffirmed check,
+  and the sibling skill (`security-issue-invalidate`, whose `render-close` takes `fast_tracked: true`, or `security-issue-deduplicate`) then runs under its own confirmations.
+  Standalone triage keeps it off; `security-issue-sync`'s bulk chain turns it on for its first triage pass unless `triage_fast_track: off`,
+  and a team reply disagreeing with a fast-track makes the tracker a reopen proposal and a `--retriage` candidate.
+  A fast-track never counts as the team's decision for later steps.
 - **Private-tracker comments go through vetted-ops (#2217).**
   `security-issue-triage` posts each confirmed proposal, and `security-issue-import` its rejections-ledger
   record, with `vetted-op --caller <skill> issue-comment <N> <file>`, the body written to the vetted-ops
@@ -634,6 +659,13 @@ publication, with a human gate and an audit-log entry at every step.
   cannot attach.
   The server now returns a tool's failure text (a Gmail API error, a rejected `Message-ID`) to the
   caller instead of a bare crash.
+- **No reporter draft carries an unfilled template slot (#2675).**
+  `shared.drafting` strips the `[Inline addition for this report]` reviewer label (keeping the augmentation text)
+  and reports a `template-marker` hit for an unfilled slot (`HERE … FOLLOWS`, a leading `TODO`, `[ALL CAPS SLOT]`, `<Placeholder>`),
+  narrow enough that markdown links, addresses, URLs and HTML tags do not match.
+  `security-issue-import` runs `issue-import check-draft` before every draft and creates it from the returned `body`, never the composed text;
+  `security-issue-invalidate`'s `check-draft` strips the label the same way, `security-cve-allocate`'s `check-draft` reports the marker,
+  and `security-issue-sync`'s Guardrails `check` flags one left in an email surface.
 - **Import dedup searches follow a provisional class.**
   `security-issue-import` Steps 2a and 2c skip their searches for a
   candidate whose provisional class, read from the root message, is
@@ -700,6 +732,13 @@ publication, with a human gate and an audit-log entry at every step.
   of open trackers, the collaborator list and the rejections-ledger number
   are fetched once per run, and thread-id dedup searches carry up to 6 ids
   per query.
+  Under the secure setup the import's body scan for thread and GHSA ids
+  (`issue-body-contains`, up to 50 literal ids, open and closed, no bodies
+  returned) and its rejections-ledger check (`issue-comments-contain`) are
+  one vetted read each, and triage reads every open `needs triage`
+  tracker's latest proposal and the replies after it with one
+  `issue-triage-replies` read (#2674; see
+  [vetted-command-surface.md](vetted-command-surface.md)).
   `security-issue-triage` gathers body, comments and linked PRs with one
   aliased GraphQL query per chunk of up to 20 trackers, and
   `security-issue-invalidate`'s `invalidate proposed` fetches reactions
@@ -806,6 +845,13 @@ publication, with a human gate and an audit-log entry at every step.
   It counts pre-flight-skipped trackers from their pre-flight data, lists no closed, announced or closing-disposition tracker, scrubs record IDs, bare references and `@` from titles and questions, uses only the tracker's own URLs, and is never created while its check is not clean.
   The single-tracker nudge is a standalone comment behind a `team-nudge` marker, posted at most once per question.
   The recap reports how many nudges the draft replaced.
+  Every open decision carries a `deadline` and a `default` (both or neither, else the command exits `2`):
+  the email opens with a *Decisions needed by* block saying the default applies if nobody objects on the tracker by then,
+  both are recorded in the tracker's rollup entry, and a later sync that finds a passed deadline with no objection proposes the default under the normal confirmation (#2672).
+  A `needs triage` tracker with an agreed `disposition`, a fix PR or a post-triage label is grouped by that settled state, never as untriaged,
+  and the Guardrails `check` takes `own_packages` (the `packageName` values of `scope-labels.md`), so a project name inside one of the project's own package identifiers is not flagged as another ASF project.
+  The command renders every summary; a manual edit is re-checked with `check` before drafting.
+  Trackers the chained triage pass fast-tracked open the body in their own block (`fast_tracked`).
   The threshold and `nudge_after_days` live in the `security-issue-sync.md` override file
   ([design](../../../docs/designs/2026-11-26-issue-sync-bulk-summary-email.md)).
 - **Bulk sync subagents read under the skill's own caller, on a search budget.**
@@ -1018,6 +1064,14 @@ publication, with a human gate and an audit-log entry at every step.
    before disclosure (#1786). When the mail ships an encrypted archive,
    triage reads the archive's full reports, and nothing in the archive
    is ever executed.
+10. The release check moves a report away from a CVE only on complete
+    evidence: triage proposes DEFENSE-IN-DEPTH instead of VALID, and scan
+    bucketing defense-in-depth instead of import-as-tracker, only on a
+    `never-released` verdict, which needs at least one final release, every
+    one from the upstream tag list (never the clone's own tags) checked and
+    none holding the affected path or commit. A check that could not run is
+    `unknown` and moves no class; CVE allocation asks for explicit
+    confirmation on `never-released` and never blocks on the check.
 
 ## Validation
 

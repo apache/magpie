@@ -11,6 +11,7 @@ Each area names the question, where to look, and the PR that set the pattern; re
 List the commits since, and for each say which spec it changes or that it has none (a version bump, an actions bump, a PR that updated its own spec).
 Update the specs, bump `.last-sync`, and run `spec-validate`.
 Pattern: #2088. This is the last PR of the sweep.
+Run alone as `areas:A`, it is the spec sync [`CONTRIBUTING.md`](../../../../CONTRIBUTING.md#bumping-the-dev-version) asks for before a dev-version bump: one PR, published like any other row.
 
 ## B — Docs that describe a repository that no longer exists
 

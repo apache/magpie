@@ -609,7 +609,7 @@ def test_batch_check_on_the_read_entry_point_runs_no_write(
 def test_batch_check_refuses_an_explicit_config(workspace: Path, capsys: Any) -> None:
     assert (
         cli.main_read(["--caller", "x", "--config", "/tmp/p.toml", "batch-check", str(workspace / "m.json")])
-        == 2
+        == cli.EXIT_POLICY
     )
     assert "--config" in capsys.readouterr().err
 

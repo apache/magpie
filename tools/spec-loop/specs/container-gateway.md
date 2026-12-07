@@ -56,8 +56,11 @@ acceptance:
     (`canonical.py`): a JSON object repeating a key, or spelling one
     key two ways, is refused; a key the gateway reads must be spelled
     canonically; the fully-modelled levels refuse unknown keys; a query
-    parameter spelled two ways, or a single-value one the gateway reads
-    given twice or in another spelling, is refused; and the relay
+    parameter spelled two ways, unless each spelling carries one value and
+    the same one, or a single-value one the gateway reads given twice or
+    in another spelling, is refused (one shared value reads alike on both
+    daemons, and remote podman's attach sends `detachKeys` and
+    `detachkeys` so); and the relay
     forwards the parsed body re-serialised, never the client's bytes.
   - Containers created through the gateway receive `HTTP_PROXY` /
     `HTTPS_PROXY` / `NO_PROXY` pointing at the egress gateway when it
@@ -399,14 +402,29 @@ tree) and:
   the client's own `label` values (any case spelling of the key) are
   replaced rather than merged, because podman matches an event against
   any one value of a filter key;
+- filters the response of every container, pod, volume and network
+  list, and the `Containers` / `Volumes` of `system df`, to entries
+  carrying the label, because the daemons ignore the label filter on
+  `system df` (df entries need not carry labels, and libpod's never do,
+  so they are matched against a label-filtered container and volume
+  list); a list response
+  that cannot be parsed is a `502`, never the unfiltered body;
 - for every by-name or by-id call, inspects the resource first through
   the backend, checks the label, and re-issues the call by ID, so a name
   that is re-bound between the check and the act cannot escape;
+  the relay's own libpod calls (these inspects, a volume pre-create)
+  name the `v4.0.0` prefix, because Podman answers an unversioned
+  `/libpod/...` path with a 404 that the label check would read as
+  "not this project's";
 - treats images differently: pull, list, inspect, history, save and
   build are allowed on any image; remove and tag are allowed only on
   images that carry the label (i.e. built or tagged through the
   gateway); image prune is restricted to dangling images carrying the
   label; load is allowed and the loaded image is not labelled.
+  Podman's `POST /libpod/images/pull` maps to the same pull action as
+  Docker's `POST /images/create`; its `tlsVerify` query parameter must be
+  spelled exactly and given once, and any value other than `true` / `1`
+  is refused, so a client cannot turn registry TLS verification off.
 
 **The create body is an allow-list.** A container or pod create body
 may carry only the fields the gateway has learned — the ones it reasons
@@ -431,8 +449,18 @@ Parameters that reach the host — `volume`, `remote`, `securityopt`,
 podman's `addcaps` / `labelopts` / `extrahosts`, a `networkmode` outside
 the create path's keyword set, an `nsoptions` entry joining a host
 namespace other than `user`, an `output` naming a filesystem
-destination — are refused, and anything not enumerated is refused as
-`denied-build-parameter`. When the egress mode is not `off` and a proxy
+destination, an `isolation` other than the default OCI one (buildah's
+`chroot` has no network namespace of its own) — are refused, and
+anything not enumerated is refused as `denied-build-parameter`. The
+JSON-valued `nsoptions`, `idmappingoptions` and
+`additionalbuildcontexts` entries are closed key sets, and only an
+image build context passes: an `IsURL` one is refused like `remote`,
+and a local one names a host path. A build whose
+`nsoptions` names no network namespace gets
+`{"Name":"network","Host":false,"Path":""}` appended (a private
+one): podman gives a build sent without `nsoptions` the host network,
+and remote podman's own `nsoptions` names only the user namespace.
+`nsoptions` must therefore arrive spelled exactly so, once. When the egress mode is not `off` and a proxy
 is resolved, `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` are merged into
 `buildargs` (client-supplied values for those names dropped first) and
 podman's own `httpproxy` is turned off, so property 3 covers builds.
@@ -474,6 +502,11 @@ refuses with the same `label-check` reason a by-name act call uses when the
 resource exists but does not carry the label. A named **network** that does
 not already exist is refused outright — the relay never creates a network on
 the caller's behalf, unlike volumes.
+The same holds for the pod a libpod create joins (`pod`), the containers
+it names in `dependencyContainers`, and a pod create's
+`serviceContainerID`: each must exist, carry the label and not be a
+managed builder, and is
+forwarded by its full ID.
 
 Because the relay trusts any volume that carries the label, a volume created
 through the gateway (`POST /volumes/create`, compat or libpod) must not be
@@ -481,7 +514,24 @@ able to name a host resource: the create is refused when it names a driver
 other than `local` or carries any driver options (compat `DriverOpts`, libpod
 `options`), since `local` with `type=none,device=/,o=bind` is a host-root
 bind. Empty options and the `local` driver, which both CLIs send on every
-plain create, pass.
+plain create, pass. Both volume create bodies are closed key sets: moby's
+`CreateOptions` (a `ClusterVolumeSpec` refused), and podman's
+`VolumeCreateOptions`, which remote podman sends under its Go field
+names (`Name`, `Labels`, ...; the lowercase spellings are accepted too,
+never both, and a `Label` value is refused). The project label goes into
+the spelling of `labels` the client used.
+
+A network create (compat or libpod) is a closed key set too, with its
+IPAM / subnet entries, and makes only a plain bridge: any driver but
+`bridge`, a libpod `network_interface`, a driver option outside the
+MTU / `isolate` / `metric` / inter-container set, an IPAM driver other
+than the built-in one, IPAM options, and a swarm-scope, ingress or
+config-only network are refused.
+
+Image pull, import and load queries are allow-lists of the parameters
+the CLIs send (`denied-image-parameter` otherwise); a compat import
+from a URL (`fromSrc` other than `-`), which the daemon fetches outside
+the egress proxy, is refused.
 
 Rewrites are logged at debug level; denials are returned as
 `403 {"message": "container-gateway: <rule> — <what to change>; see
@@ -550,7 +600,9 @@ refuses it; the docker CLI rewrites it client-side), so the create body
 carries `SecurityOpt` `seccomp=unconfined` and `apparmor=unconfined`
 plus `MaskedPaths: []` and `ReadonlyPaths: []`; with a Podman backend,
 whose compat API ignores those lists, `SecurityOpt` also carries
-`systempaths=unconfined`, which Podman's parser accepts. Clients stay
+`systempaths=unconfined`, which Podman's parser accepts, and
+`label=disable`, since the Podman machine's SELinux policy refuses the
+nested `/proc` mount each `RUN` step makes. Clients stay
 refused all of these. A start step the daemon refuses reports the
 daemon's `message` (control characters removed, about 300 characters)
 in the 403 reason and the log.
@@ -629,11 +681,14 @@ is the ready one, so an exec created before a restart cannot be started
 after it. Exec into the project's other containers is unchanged.
 `POST /networks/<id>/connect` and `disconnect` are refused when the
 body's container resolves to a builder of any project (by ID, name or
-managed label); otherwise the forwarded body names the container by the
+managed label), and when the container is missing or does not carry
+the label; otherwise the forwarded body names the container by the
 full ID the gateway inspected. A non-empty body on a buffered route
 (create, exec, update, rename, connect, disconnect, pull, commit, wait)
-that is not declared `application/json` is refused with a 400, since
-podman decodes it regardless and the policy would not have read it. A client may not remove a `buildx_buildkit_magpie-*`
+is read as JSON whatever its declared type, since podman decodes it
+regardless (remote `podman` declares none on a create); the checked body
+is forwarded as `application/json`, and one that is not JSON is refused
+with a 400. A client may not remove a `buildx_buildkit_magpie-*`
 volume (podman's `--force` would remove the builder with it), and
 volume prune is refused while the gateway holds or is starting a
 builder, from the first step of a start (the state volume exists

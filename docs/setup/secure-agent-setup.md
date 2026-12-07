@@ -791,7 +791,7 @@ The full block below is the two merged, annotated.
       "Edit(~/.claude/magpie/**)",
       "Edit(.apache-magpie-overrides/tools/vetted-ops/**)",
       "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",  // any directory discovery could start from, not only this project
-      "Edit(~/.config/apache-magpie/vetted-ops/**)",  // the approved policies the write dispatchers act on
+      "Edit(~/.config/apache-magpie/vetted-ops/**)",  // the approved policies the dispatchers act on
       "Edit(~/.config/husky/**)",                     // husky init.sh sourced before repository hooks
       "Edit(//**/.git/**/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.svn/apache-magpie/tools/vetted-ops/**)",
@@ -800,7 +800,10 @@ The full block below is the two merged, annotated.
       // the code it runs must not be editable by the agent that calls it.
       "Edit(~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/**)",
       // Likewise cve-tool, run outside the sandbox from the plugin's tools/.
-      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)"
+      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)",
+      // The adopt merge runs outside the sandbox from this plugin's copy, so
+      // the agent that hands the command over must not be able to edit it.
+      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-setup/**)"
     ],
     "ask": [
       "Bash(git push *)",                        // including --force / --force-with-lease variants
@@ -999,9 +1002,8 @@ constraint, the policy file would have been load-bearing and its one
 layer would not have been enough. `--caller` is argv, and argv
 belongs to whoever runs the command.
 
-If even the read-widening matters for your threat model, keep the
-policy in a path the sandbox does not grant write to and point
-`vetted-op-read --config` at it.
+`vetted-op-read` also acts only on the discovered policy when it is byte-for-byte your approved copy in `~/.config/apache-magpie/vetted-ops/`, and refuses `--config` when an operation runs,
+so a rewritten policy changes no read until you approve it again.
 
 `vetted-op-tracker`, `vetted-op-git` and `vetted-op` are the write-capable entry points excluded from the sandbox.
 `vetted-op-git` runs the git operations a sandboxed agent cannot, from a new worktree to an open pull request (see
@@ -1078,7 +1080,7 @@ Codex is the exception that proves the rule: its execpolicy cannot match `~`, so
    - `Edit(~/.claude/magpie/**)` — the fixed path the rules name;
    - `Edit(.apache-magpie-overrides/tools/vetted-ops/**)` — the policy;
    - `Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)` — the same path under any directory, since discovery starts from the working directory;
-   - `Edit(~/.config/apache-magpie/vetted-ops/**)` — the approved policies, the only ones the write dispatchers act on;
+   - `Edit(~/.config/apache-magpie/vetted-ops/**)` — the approved policies, the only ones the dispatchers act on;
    - `Edit(//**/.git/**/apache-magpie/tools/vetted-ops/**)`, `Edit(//**/.svn/apache-magpie/tools/vetted-ops/**)` and `Edit(//**/.apache-magpie-local/tools/vetted-ops/**)` — the same policy kept in a maintainer's personal layer, for a project that has not adopted Magpie.
 
    They are what makes an unprompted read safe to allow: the `allow` rests on the catalogue's shape, so the agent that calls the dispatcher must not be able to edit it.
@@ -1127,21 +1129,23 @@ Unprompted reads are safe in a background agent only if that agent cannot act on
 A general-purpose agent can: it has `Bash`, `Edit` and `Write`, and it reads private mail and tracker text written by outsiders, any of which may carry a prompt injection.
 For Claude Code the framework ships a narrower agent,
 [`tools/agent-isolation/agents/magpie-gatherer.md`](../../tools/agent-isolation/agents/magpie-gatherer.md).
-`pr-management-stack-review`'s layer readers dispatch it where it is installed, and fall back to `general-purpose` where it is not.
+`pr-management-stack-review`'s layer readers and the `security-issue-sync` and `security-issue-triage` bulk-mode subagents dispatch it where it is installed,
+and fall back to `general-purpose` where it is not.
+For the security skills the orchestrator reads the mail and runs the local-clone checks first, and inlines the results, since the agent has no mail tool.
 `pr-management-code-review` prefetch instead uses
 [`magpie-gatherer-offline`](../../tools/agent-isolation/agents/magpie-gatherer-offline.md),
 whose only tools are `Read`, `Grep` and `Glob`; it has no hooks and cannot make dispatcher or other remote calls.
 If that local-read-only grant is unavailable, the parent assesses the saved reads with prefetch disabled.
 Install Step V.2, verify check 21 and the update inventory cover both user-scope files.
-The `security-issue-sync` and `security-issue-triage` bulk agents are not on it yet: they still run raw `gh`, Gmail reads and file writes, which it does not allow.
 The remote-read agent, `magpie-gatherer`:
 
 - **Tools:** `Read`, `Grep`, `Glob` and `Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)`; no MCP tool, nothing that writes.
   It runs on the session's model.
-- **Its own hook enforces the Bash limit:** the `tools:` line is not trusted alone, so a `PreToolUse` hook in the agent's frontmatter denies every Bash command except that exact read, with no chaining, redirection, `--config` (another policy) or `--save` (a file write).
+- **Its own hook enforces the Bash limit:** the `tools:` line is not trusted alone, so a `PreToolUse` hook in the agent's frontmatter denies every Bash command except that exact read, with no chaining, redirection, `--config` or `--policy-from` (another policy), each parameter a plain word or one quoted phrase.
+  It allows `--save`, which `vetted-op-read` writes only into the policy workspace's `saved/` directory, and only once that directory exists and holds its `.vetted-ops-save` marker.
   It fails closed: if the guard itself cannot run (no `python3`, unreadable input), it exits 2, the one exit code Claude Code treats as a block; any other failure would let the command through.
   `vetted-op-read` itself refuses every forge or tracker write before it reads the policy.
-- **No mail reads:** a list-wide search such as PonyMail's `search_list` stays behind the harness prompt ([`family-mcp-allows.json`](../../plugins/magpie-setup/skills/setup/family-mcp-allows.json)), which a background agent cannot answer, and the skills that use the agent read PRs, not mail.
+- **No mail reads:** a list-wide search such as PonyMail's `search_list` stays behind the harness prompt ([`family-mcp-allows.json`](../../plugins/magpie-setup/skills/setup/setup_preflight/family-mcp-allows.json)), which a background agent cannot answer, and the skills that use the agent read PRs, not mail.
 - **User scope, not a plugin:** Claude Code ignores a plugin agent's `hooks`, `mcpServers` and `permissionMode`, and a plugin-wide hook would have to match the agent's name, which any agent can take.
   So install Step V.2 copies it to `~/.claude/agents/` and proposes `Edit(~/.claude/agents/**)` in the user-scope deny list, since the hook runs outside the sandbox; verify check 21 checks the tools, the hook and that deny rule; update reports drift from the framework's copy.
 
@@ -1746,17 +1750,20 @@ Goose, Antigravity, OpenCode and Kiro keep their writes inside the
 workspace with their own sandboxes, while Pi asks before a native write
 outside the working folder, and Cursor, Copilot and Aider rely on their
 per-write approval prompt, so never approve a write to that folder
-there. Copy it once, from a
-checkout whose `tools/agent-isolation/agent-iso.sh` you have checked
-against upstream (`git diff origin/main -- tools/agent-isolation/agent-iso.sh`
-shows nothing).
+there. Install it once, from the installed `magpie-security-tools` plugin
+(`~/.claude/magpie/security-tools/agent-isolation/agent-iso.sh`), or from a
+framework checkout through `verified-copy.sh`, which
+refuses a modified, untracked or ignored copy and one that differs from
+freshly fetched upstream `main`. An agent runs only the plugin's copy of that
+helper (`~/.claude/magpie/security-tools/agent-isolation/verified-copy.sh`),
+which the sandbox cannot write; the checkout's own
+`tools/agent-isolation/verified-copy.sh` is for you to run in your own terminal
+([where a copy is installed from](../../plugins/magpie-setup/skills/isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from)).
 
-Both take the script from a directory that holds the framework's `tools/agent-isolation/`:
+The per-repo install takes the script from a directory that holds the framework's `tools/agent-isolation/`:
 a framework checkout, a pinned snapshot (`<your-tracker>/.apache-magpie/`),
 or a harness plugin that stages the whole repository (Antigravity, Goose, Pi).
-The Claude Code and Codex marketplace plugins do not ship `tools/agent-isolation/`,
-so `~/.cache/apache-magpie/framework/current` has none;
-on such an install, clone the framework once and copy the script with the global install below.
+Never take it from `~/.cache/apache-magpie/framework/current`, which the sandbox can write.
 The [`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md) skill asks for that checkout too.
 
 **Per-repo install** — source the script directly from the
@@ -1782,8 +1789,11 @@ out on a given host.
 ```bash
 # one-time install (re-run to pick up an upstream wrapper change)
 mkdir -p ~/.config/apache-magpie
-cp /path/to/magpie/tools/agent-isolation/agent-iso.sh \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/agent-iso.sh \
     ~/.config/apache-magpie/agent-iso.sh
+# or, without the plugin, from the root of a framework checkout:
+#   tools/agent-isolation/verified-copy.sh . tools/agent-isolation/agent-iso.sh \
+#       ~/.config/apache-magpie/agent-iso.sh
 
 # ~/.bashrc or ~/.zshrc — guarded so it's a no-op until the file exists
 [ -f "$HOME/.config/apache-magpie/agent-iso.sh" ] \

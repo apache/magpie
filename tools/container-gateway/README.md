@@ -104,17 +104,19 @@ It never writes the Linux `allowAllUnixSockets` widening, which is the operator'
 
 The policy is a pure function over the parsed request (method, normalised path, query, JSON body), applied identically to the compat and libpod path families.
 Every container and pod is labelled with the project slug, and every list / act call is filtered to that label.
+A list response (containers, pods, volumes, networks, and the containers and volumes of `system df`) is filtered to the label again by the gateway itself, since the daemons ignore the label filter on `system df`; a list response it cannot parse is a `502`.
+A resource a request names in its body is label-checked like one named in the path: the pod a libpod create joins (`pod`), the containers it depends on (`dependencyContainers`), a pod's `serviceContainerID`, and the container a network connect or disconnect names; each is forwarded by its full ID, and none of those containers may be a managed builder.
 
-**The create body, the exec body, the update body and the build query are allow-lists.**
+**The create body, the exec body, the update body, the volume and network create bodies, and the build, pull, import and load queries are allow-lists.**
 A create body may carry only the fields the gateway has learned — the ones it reasons about, plus the inert ones a real `docker run` / `podman run` sends — and any other key, at the top level or under `HostConfig`, comes back as `unknown-field`.
 The fields that turn a container into host access on their own (`rootfs`, `overlay_volumes`, `env_host`, `log_configuration`, `secret_env` / `secrets`, `cni_networks`, compat `Links` / `Cgroup` / `ContainerIDFile` / `VolumeDriver`) are refused with a reason of their own, and only when they carry a value: both CLIs send the zero value of every field on every create.
 
 **Every rule reads keys in one canonical form.**
 Both daemons decode JSON keys case-insensitively, the last of two colliding keys winning, and podman matches query parameter names case-insensitively too.
-A request whose body the policy reads (creates, exec, update, rename, network connect and disconnect, pull, commit, wait) must declare that body `Content-Type: application/json`; a non-empty body under any other type, or none, is refused, because podman decodes such a body whatever its type.
+A request whose body the policy reads (creates, exec, update, rename, network connect and disconnect, pull, commit, wait) has that body read as JSON whatever its `Content-Type`, since podman decodes it whatever its type and remote `podman` sends its create body with none; the checked body is forwarded as `application/json`, and a non-empty body that is not JSON is refused.
 So before any rule runs, a JSON body or JSON-valued query parameter that repeats a key exactly is refused, and so is an object that spells one key two ways, or spells a field the gateway reads other than canonically.
-The levels the gateway models completely (the create top level and `HostConfig`, `LogConfig`, `NetworkingConfig`, a build's `nsoptions` entries, the exec and update bodies) also refuse keys they do not have; the rest (mount and port-binding entries, label and network maps) are checked for spelling only and passed through.
-A query parameter spelled two ways is refused, and `container`, `filters`, `labels`, `buildargs` and `httpproxy` must arrive spelled exactly so, once.
+The levels the gateway models completely (the create top level and `HostConfig`, `LogConfig`, `NetworkingConfig`, the volume and network create bodies with a network's IPAM and subnet entries, a build's `nsoptions`, `idmappingoptions` and `additionalbuildcontexts` entries, the exec and update bodies) also refuse keys they do not have; the rest (mount and port-binding entries, label and network maps) are checked for spelling only and passed through.
+A query parameter spelled two ways is refused, and `container`, `filters`, `labels`, `buildargs`, `httpproxy` and `nsoptions` must arrive spelled exactly so, once.
 What is forwarded is the parsed request re-serialised, never the client's original bytes.
 
 The create-time rules below apply to containers and pods (the same fields under `HostConfig` in compat and at top level in libpod):
@@ -164,8 +166,13 @@ In practice: `-v "$PWD":/src` is split (the container can write `src/`, `build/`
 The split does not mask protected paths with overlay mounts, which would have to cover paths that do not exist yet and could be undone by renaming an unmasked parent such as `.claude/` or `.git/`. It keeps the checkout root itself read-only instead, so nothing can be created, renamed or removed directly under it, and only children that cover no protected path become writable. A mount the request itself names below the split's target wins over the generated ones, and a child whose name holds a `:` is mounted through a structured `Mounts` entry (or, with relabelling options a structured mount cannot carry, left read-only).
 
 `POST /build` gets the same treatment: `volume`, `remote`, `securityopt`, `cgroupparent`, `ulimits`, `devices`, `secrets`, `ssh`, `session`, podman's `addcaps` / `labelopts` / `extrahosts`, a `networkmode` outside the keyword set above, an `nsoptions` entry joining a host namespace other than `user`, and an `output` / `outputs` that names a filesystem destination — a path-shaped bare value, a `local` / `tar` / `oci` exporter, any `dest=` attribute, anything but `type=image` / `type=registry` in the JSON or comma form — are all refused, as is any parameter the gateway has not learned.
+An `isolation` other than the default OCI one is refused, as the create path refuses `Isolation`: buildah's `chroot` isolation runs `RUN` without a network namespace of its own.
+An `additionalbuildcontexts` entry passes only when it names an image: one fetched from a URL is refused like `remote`, since the daemon downloads it outside the egress proxy, and a local one names a path on the daemon's host (remote podman uploads a local context inside the build tarball instead).
+A build that names no network namespace gets a private one added to its `nsoptions` (`{"Name":"network","Host":false}`, what `podman build --network private` sends): podman gives a build without `nsoptions` the host's network, and remote podman's own `nsoptions` names only the user namespace.
 A build also gets the egress proxy merged into its `buildargs`, so `RUN` obeys the same allow-list a container does.
 A volume create gets the project label and is refused when it names a driver other than `local` or carries any driver options (compat `DriverOpts`, libpod `options`), for the same reason as the mount rule above: a labelled volume can then be mounted by name.
+A network create is refused unless it makes a plain bridge: any driver but `bridge` (`macvlan` and `ipvlan` attach to a host interface), a libpod `network_interface`, a driver option other than the MTU, `isolate`, `metric` and inter-container settings, an IPAM driver other than the built-in one, and a swarm or config-only network.
+An image pull, import or load query is allow-listed to the parameters the CLIs send; a compat import from a URL (`fromSrc=<url>`), which the daemon fetches outside the egress proxy, is refused.
 An exec body is allow-listed to the exec fields, with `Privileged: true` refused; an update body to resource limits and the restart policy.
 
 A denial comes back as `403` with a one-line reason both CLIs print verbatim.
@@ -201,7 +208,7 @@ The gateway, not the client, decides how the builder runs, from values fixed in 
 The builder runs with `seccomp=unconfined`, `apparmor=unconfined` and `systempaths=unconfined`, the set BuildKit's [`docs/rootless.md`](https://github.com/moby/buildkit/blob/master/docs/rootless.md) gives for rootless `buildkitd` without `--privileged`.
 `seccomp=unconfined` lets rootlesskit and runc call `unshare` and `mount`; `apparmor=unconfined` lets them mount filesystems, and matters only on hosts that use AppArmor; `systempaths=unconfined` lets each `RUN` step have its own `/proc`.
 The Engine API has no `SecurityOpt` for system paths (the daemon refuses `systempaths=unconfined`; the docker CLI rewrites it before calling the API), so the gateway sends what the CLI would: `SecurityOpt` `seccomp=unconfined` and `apparmor=unconfined`, plus `MaskedPaths: []` and `ReadonlyPaths: []`.
-Podman's compat API ignores those two lists but accepts `systempaths=unconfined` in `SecurityOpt`, so with a Podman backend the gateway adds that option too.
+Podman's compat API ignores those two lists but accepts `systempaths=unconfined` in `SecurityOpt`, so with a Podman backend the gateway adds that option too. A Podman machine also enforces SELinux, whose container policy refuses the nested `/proc` mount each `RUN` step makes even with those options, so with a Podman backend the builder also gets `label=disable`: SELinux does not confine it, as it would not confine a `--privileged` builder.
 What the builder keeps: it is never privileged, it has no added capability, no host bind, device or port, `buildkitd` runs as uid 1000 inside a user namespace, and no entitlement is granted.
 Each `RUN` step still gets BuildKit's default seccomp profile: `buildkitd`'s executor (`executor/oci/spec_linux.go`) applies it unless the `security.insecure` entitlement is granted, and the configuration grants none.
 The cost: if `buildkitd` itself is compromised, it can make those syscalls against the backend VM's or host's kernel, which the gateway's other containers cannot.
@@ -240,7 +247,7 @@ A client may act on the builder only by `inspect`, `logs`, and an exec of exactl
 Every other exec and every other action (start, stop, remove, rename, update, attach, archive, export, commit) is refused; exec into the project's other containers is unchanged.
 The `dial-stdio` exec reaches only the container the running gateway created and saw become ready, by name or by ID, and so does starting, inspecting or resizing an exec in a builder.
 A builder left behind by an earlier gateway, one this gateway did not start, a gateway running without `--buildkit`, and `--egress require` all refuse both, so an exec created before a restart cannot be started after it.
-Connecting a builder, any project's, to a network or disconnecting it from one is refused too; any other container a connect or disconnect names is forwarded by the full ID the gateway inspected, so the daemon acts on the container that was checked.
+Connecting a builder, any project's, to a network or disconnecting it from one is refused too; any other container a connect or disconnect names must carry the project label and is forwarded by the full ID the gateway inspected, so the daemon acts on the container that was checked.
 The gateway trusts only the container it created itself.
 So that nothing a client creates can pass for it, clients are refused a builder name (`buildx_buildkit_magpie-*`, for any project) for a container, pod, pod infra container (libpod's `infra_name`) or volume, a rename to one, a mount of a builder's state volume, and any label under `org.apache.magpie.` other than the project label.
 A builder's state volume cannot be removed by a client, with or without `--force` (podman's forced remove would take the builder with it), and volume prune is refused while the gateway holds or is starting a builder and whenever the project's state volume exists; remove volumes by name instead.
@@ -288,6 +295,7 @@ uv run --project tools/container-gateway --group dev pytest
 Unit tests are table-driven over the policy families and need no backend.
 `tests/test_builder_integration.py` (also `-m integration`) drives the `--buildkit` builder end to end with the docker CLI and buildx against a real backend, and skips when none is reachable.
 Integration tests (`-m integration`) exercise whichever real backend is installed and auto-skip when none is.
+Set `MAGPIE_GATEWAY_IT_BACKEND=podman` (or `docker`) to run them against that backend only; the gateway they start is then given `--backend` to match.
 
 ## Caveat — containers only, not a container security boundary
 

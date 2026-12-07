@@ -174,9 +174,11 @@ def render(family: str, entries: list[dict]) -> str:
         third_party = sorted({s["marketplace"] for s in entry["harnesses"].values() if s.get("marketplace")})
         if third_party:
             lines += [
-                f"Installing it means first adding a marketplace Magpie does not "
-                f"publish — `{third_party[0]}`. The install flow asks before it does, "
-                f"and names whose it is.",
+                (
+                    f"Installing it means first adding a marketplace Magpie does not "
+                    f"publish — `{third_party[0]}`. The install flow asks before it does, "
+                    f"and names whose it is."
+                ),
                 "",
             ]
         if note := entry.get("note"):
@@ -254,9 +256,11 @@ def reference_page(entries: list[dict]) -> str:
             src = spec.get("marketplace")
             if src:
                 lines += [
-                    f"First point {label} at the marketplace this package is published "
-                    f"in. It is **not** Magpie's — adding it is a trust decision, so it "
-                    f"is a step of its own:",
+                    (
+                        f"First point {label} at the marketplace this package is published "
+                        f"in. It is **not** Magpie's — adding it is a trust decision, so it "
+                        f"is a step of its own:"
+                    ),
                     "",
                     "```text",
                     MARKETPLACE_ADD[key].format(src=src),

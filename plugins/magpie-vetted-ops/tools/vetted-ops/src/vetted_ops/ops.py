@@ -57,8 +57,12 @@ _DATABASE_ID = procedures.DATABASE_ID
 #: metacharacters, no leading dash.
 _REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
 
-#: A repo-relative path used for content probes. No absolute paths, no `..`.
-_REPO_PATH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,300}$")
+#: A repo-relative path used for content probes: `/`-separated segments of
+#: `[A-Za-z0-9._-]`. A segment may start with a dot (`.github`, `.asf.yaml`);
+#: `repo_path` refuses an empty segment and one made only of dots (`.`, `..`),
+#: so the path is never absolute and never walks out of the repository.
+_REPO_PATH = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._/-]{0,300}$")
+_DOTS_ONLY = re.compile(r"\.+")
 
 #: A GitHub login.
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -189,9 +193,16 @@ def ref(value: str) -> str:
 
 
 def repo_path(value: str) -> str:
-    if ".." in value:
+    # The path is interpolated into API paths (`contents/<path>`) and query
+    # fields, so a `.` or `..` segment could walk out of the policy-pinned
+    # repository once a client normalises the URL. Dots inside a name are
+    # legitimate (`.github/CODEOWNERS`, `docs/a.b/c`) and stay allowed.
+    if any(_DOTS_ONLY.fullmatch(segment) for segment in value.split("/")):
         raise ParamError(f"path traversal in repo path: {value!r}")
-    return _check(_REPO_PATH, value, "repo path")
+    checked = _check(_REPO_PATH, value, "repo path")
+    if "" in checked.split("/"):
+        raise ParamError(f"empty segment in repo path: {value!r}")
+    return checked
 
 
 def login(value: str) -> str:
@@ -640,14 +651,14 @@ def read_title(value: str, *, workspace: Path) -> str:
     A refusal never quotes the file: a dry run accepts any `--config`, so its
     workspace can be one the agent chose, and this runs outside the sandbox.
     """
-    data = read_body(value, workspace=workspace)
+    data = read_body(value, workspace=workspace, what="title file")
     try:
         return title(data.decode("utf-8").strip())
     except UnicodeDecodeError, ParamError:
         raise ParamError(f"title file must hold one UTF-8 line of 1 to 256 characters: {value!r}") from None
 
 
-def read_body(value: str, *, workspace: Path) -> bytes:
+def read_body(value: str, *, workspace: Path, what: str = "body file") -> bytes:
     """
     Validate and read body text, returning its **content**.
 
@@ -666,6 +677,9 @@ def read_body(value: str, *, workspace: Path) -> bytes:
     workspace. The workspace itself must be owned by this user and closed to
     group and world: a directory anyone can write is a directory anyone can
     pre-seed, and these bodies become public comments.
+
+    ``what`` names the parameter in a refusal (``"title file"`` for a title
+    read from a file), so the caller learns which argument to fix.
     """
     root = checked_workspace(workspace)
 
@@ -674,19 +688,25 @@ def read_body(value: str, *, workspace: Path) -> bytes:
     # a link after the check is refused, not followed.
     candidate = Path(os.path.abspath(Path(value).expanduser()))
     if root not in candidate.parents:
+        inline = what == "title file" and not value.startswith(("/", "~"))
         raise ParamError(
-            f"body file must live under the workspace {str(root)!r}: {value!r}; "
-            f"write it there with the file-writing tool (for example {str(root / Path(value).name)!r}) "
-            "and pass that path"
+            f"{what} must live under the workspace {str(root)!r}: {value!r}; "
+            + (
+                "this parameter is the path of a file holding the title, not the title itself: "
+                f"write the title to {str(root / 'title.txt')!r} with the file-writing tool and pass that path"
+                if inline
+                else f"write it there with the file-writing tool (for example {str(root / Path(value).name)!r}) "
+                "and pass that path"
+            )
         )
     try:
         data = read_regular_file(candidate)
     except TamperedPath as exc:
-        raise ParamError(f"body file refused: {exc}") from None
+        raise ParamError(f"{what} refused: {exc}") from None
     except OSError as exc:
-        raise ParamError(f"body file cannot be read ({exc.strerror}): {value!r}") from None
+        raise ParamError(f"{what} cannot be read ({exc.strerror}): {value!r}") from None
     if data is None:
-        raise ParamError(f"body file does not exist: {value!r}")
+        raise ParamError(f"{what} does not exist: {value!r}")
     return data
 
 
@@ -1113,8 +1133,10 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
-            "author,url,files,labels,milestone,reviewDecision,mergeable,mergeStateStatus",
+            (
+                "number,title,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
+                "author,url,files,labels,milestone,reviewDecision,mergeable,mergeStateStatus"
+            ),
         ],
     )
 )
@@ -1132,8 +1154,10 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,body,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
-            "author,url,files,labels,milestone",
+            (
+                "number,title,body,state,isDraft,mergedAt,mergeCommit,baseRefName,headRefName,"
+                "author,url,files,labels,milestone"
+            ),
         ],
     )
 )
@@ -1200,7 +1224,13 @@ _register(
             "-f",
             f"ref={ref}",
             "--jq",
-            ".content",
+            # The contents API answers a directory with a list, which has no
+            # `.content`, and a file too large to encode with an empty one:
+            # refuse both by name rather than fail with a raw jq error or
+            # print an empty string. `repo-tree` lists a directory.
+            'if type == "object" and .type == "file" and .encoding == "base64" then .content '
+            + 'else error("repo-file: not a file the contents API returns base64-encoded '
+            + '(a directory? list it with repo-tree)") end',
         ],
     )
 )
@@ -1827,9 +1857,11 @@ _register(
             "-F",
             f"content={content_id}",
             "-f",
-            "query=mutation($project:ID!,$content:ID!)"
-            "{addProjectV2ItemById(input:{projectId:$project,contentId:$content})"
-            "{item{id}}}",
+            (
+                "query=mutation($project:ID!,$content:ID!)"
+                "{addProjectV2ItemById(input:{projectId:$project,contentId:$content})"
+                "{item{id}}}"
+            ),
         ],
     )
 )
@@ -1849,9 +1881,11 @@ _register(
             "-F",
             f"item={item_id}",
             "-f",
-            "query=mutation($project:ID!,$item:ID!)"
-            "{archiveProjectV2Item(input:{projectId:$project,itemId:$item})"
-            "{item{id}}}",
+            (
+                "query=mutation($project:ID!,$item:ID!)"
+                "{archiveProjectV2Item(input:{projectId:$project,itemId:$item})"
+                "{item{id}}}"
+            ),
         ],
     )
 )
@@ -1894,9 +1928,11 @@ _register(
             "-F",
             f"option={cfg['board_columns'][column]}",
             "-f",
-            "query=mutation($project:ID!,$item:ID!,$field:ID!,$option:String!)"
-            "{updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,"
-            "fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}",
+            (
+                "query=mutation($project:ID!,$item:ID!,$field:ID!,$option:String!)"
+                "{updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,"
+                "fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}"
+            ),
         ],
     )
 )
@@ -1976,8 +2012,10 @@ _register(
             "--limit",
             "1000",
             "--json",
-            "number,title,state,isDraft,author,labels,milestone,updatedAt,"
-            "createdAt,reviewDecision,mergeable,headRefName,baseRefName",
+            (
+                "number,title,state,isDraft,author,labels,milestone,updatedAt,"
+                "createdAt,reviewDecision,mergeable,headRefName,baseRefName"
+            ),
         ],
     )
 )
@@ -2070,10 +2108,12 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,url,state,isDraft,body,author,createdAt,updatedAt,"
-            "baseRefName,headRefName,headRefOid,labels,milestone,files,commits,"
-            "additions,deletions,changedFiles,reviewDecision,reviewRequests,"
-            "reviews,comments,mergeable,mergeStateStatus,statusCheckRollup",
+            (
+                "number,title,url,state,isDraft,body,author,createdAt,updatedAt,"
+                "baseRefName,headRefName,headRefOid,labels,milestone,files,commits,"
+                "additions,deletions,changedFiles,reviewDecision,reviewRequests,"
+                "reviews,comments,mergeable,mergeStateStatus,statusCheckRollup"
+            ),
         ],
     )
 )
@@ -2117,8 +2157,10 @@ _register(
             "--limit",
             "100",
             "--json",
-            "number,title,state,isDraft,author,labels,updatedAt,createdAt,"
-            "reviewDecision,reviewRequests,baseRefName",
+            (
+                "number,title,state,isDraft,author,labels,updatedAt,createdAt,"
+                "reviewDecision,reviewRequests,baseRefName"
+            ),
         ],
     )
 )
@@ -2554,8 +2596,10 @@ _register(
             "--repo",
             _upstream(cfg),
             "--json",
-            "number,title,state,body,labels,milestone,assignees,author,url,"
-            "createdAt,updatedAt,closedAt,comments",
+            (
+                "number,title,state,body,labels,milestone,assignees,author,url,"
+                "createdAt,updatedAt,closedAt,comments"
+            ),
         ],
     )
 )
@@ -2785,8 +2829,10 @@ _register(
             "view",
             _upstream(cfg),
             "--json",
-            "name,owner,description,defaultBranchRef,licenseInfo,isArchived,"
-            "visibility,pushedAt,repositoryTopics",
+            (
+                "name,owner,description,defaultBranchRef,licenseInfo,isArchived,"
+                "visibility,pushedAt,repositoryTopics"
+            ),
         ],
     )
 )

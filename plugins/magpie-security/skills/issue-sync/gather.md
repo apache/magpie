@@ -122,12 +122,14 @@ Run the distinctive-phrase search against:
 
 ```text
 mcp__ponymail__search_list(
-  list: "security",
-  domain: "<project>.apache.org",
+  list: "<security-list local part>",
+  domain: "<security-list domain>",
   query: "<distinctive phrase>",
   timespan: "lte=180d"
 )
 ```
+
+`list` and `domain` are the configured `<security-list>` split at the `@`, as in [`security-issue-import` Step 1](../issue-import/candidate-listing.md#step-1--list-candidate-threads-from-gmail); when `security_list` is unset or a placeholder, skip the archive search and use Gmail.
 
 Follow up with `mcp__ponymail__get_thread(list, domain, id: <tid>)` for the full thread once the root message is identified;
 the exact call shape is in

@@ -10,6 +10,14 @@ re-`cp` — is in the body.
 
 ## Plain content diffs
 
+Every framework source in this table also ships in the
+`magpie-security-tools` plugin, at the same path under its `tools/`.
+Where the plugin is installed, `tools/agent-isolation/<file>` is
+therefore also at `~/.claude/magpie/security-tools/agent-isolation/<file>`,
+the link the plugin's `SessionStart` hook keeps on the plugin cache.
+`tools/dev/check-family-plugins.py` keeps those copies in sync, and its
+tests fail when a source listed here is not shipped.
+
 | user-scope copy | framework source |
 |---|---|
 | `~/.claude/scripts/sandbox-bypass-warn.sh` | `tools/agent-isolation/` |
@@ -20,6 +28,35 @@ re-`cp` — is in the body.
 | `~/.claude/scripts/container-gateway-hook.sh` | `tools/agent-isolation/container-gateway-hook.sh` |
 | `~/.claude/agents/magpie-gatherer.md` (install Step V.2, Claude Code; a change to its `tools:` line or hook widens or narrows what the bulk fan-out can do, so show that part first) | `tools/agent-isolation/agents/magpie-gatherer.md` |
 | `~/.claude/agents/magpie-gatherer-offline.md` (install Step V.2, Claude Code; local reads only, so show any tool or hook drift first) | `tools/agent-isolation/agents/magpie-gatherer-offline.md` |
+
+## Where a copy is installed from
+
+Every step that installs or refreshes a user-scope copy takes it from one of two sources, never from anywhere else:
+
+- **The installed plugin**, whenever `~/.claude/magpie/security-tools/` exists (a marketplace install):
+  `~/.claude/magpie/security-tools/agent-isolation/<file>` for a script,
+  `~/.claude/magpie/security-tools/container-gateway/src/container_gateway/` and `~/.claude/magpie/security-tools/skill-evals/src/skill_evals/` for the two packages.
+  The link resolves into the plugin cache, which the sandbox cannot write.
+  The plugin's files are mode `0644`, so a script is installed with `install -m 0755 <source> <copy>`, never a plain `cp`.
+- **A framework checkout**, only through the helper [`verified-copy.sh`](../../../../tools/agent-isolation/verified-copy.sh) as the installed plugin ships it,
+  `~/.claude/magpie/security-tools/agent-isolation/verified-copy.sh <checkout> <path> <copy>`, where `<path>` is the source's path in the checkout.
+  This is the route for a change on upstream `main` that the plugin does not ship yet.
+  The agent runs only the plugin's copy, which the sandbox cannot write, never the checkout's own `tools/agent-isolation/verified-copy.sh`:
+  code the agent can edit cannot vouch for the checkout it sits in.
+  It refuses, and copies nothing, when a file under `<path>` is modified, staged, untracked or ignored (a `__pycache__` included) or is a tracked symbolic link,
+  or when `<path>` differs from `main` freshly fetched from `https://github.com/apache/magpie.git`;
+  otherwise it installs a script with mode `0755` and a package directory's files with mode `0644`, replacing the whole directory so a module upstream removed does not linger.
+  It reads nothing from the checkout's repository (its configuration, hooks and index are the agent's to change):
+  it fetches upstream into a new, empty repository, compares the checkout's files with that by content, and writes the copy from the fetched blobs.
+  `--check` runs the same checks without copying and prints each file's SHA-256.
+  A refusal is reported with its reason; the fix is the user's (commit and merge the change upstream, or clean and update the checkout), never a plain `cp`.
+  With no plugin link, or a plugin too old to ship the helper, the agent copies nothing:
+  it lists the step under *Run these yourself* with the checkout's command (`tools/agent-isolation/verified-copy.sh <checkout> <path> <copy>`, for the user's own terminal)
+  and proposes installing or updating the `magpie-security-tools` plugin.
+
+*What to check* item 3 diffs each copy against the same source, so on a marketplace install against the plugin's copy.
+Never copy from `<framework>` on a marketplace install, `~/.cache/apache-magpie/framework/`, which the sandbox can write (the helper refuses it), or from an `.apache-magpie/` snapshot, which is not a checkout.
+A snapshot install with no plugin link refreshes from a fresh `git clone https://github.com/apache/magpie.git` through the clone's helper, run by the user (*Run these yourself*).
 
 ## The four that are not a plain content diff
 
@@ -86,9 +123,13 @@ file**. List it as a candidate and show the two commands the user would
 run:
 
 ```bash
-cp tools/agent-isolation/agent-iso.sh ~/.config/apache-magpie/agent-iso.sh
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/agent-iso.sh ~/.config/apache-magpie/agent-iso.sh
 rm ~/.config/apache-magpie/claude-iso.sh
 ```
+
+Without the plugin link, the first command is
+`tools/agent-isolation/verified-copy.sh . tools/agent-isolation/agent-iso.sh ~/.config/apache-magpie/agent-iso.sh`, for the user to run from the framework checkout in their own terminal
+([where a copy is installed from](#where-a-copy-is-installed-from)).
 
 On the first upgrade after the neutral-path change, compare the legacy
 `~/.claude/agent-isolation/agent-iso.sh` with the new copy.

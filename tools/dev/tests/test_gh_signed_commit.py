@@ -110,11 +110,11 @@ def test_paths_containing_spaces_survive(tmp_path: Path) -> None:
 def test_untracked_files_inside_new_directories_are_expanded(tmp_path: Path) -> None:
     """Untracked directories must expand to individual files, not collapse to `?? dir/`."""
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    (tmp_path / ".gitignore").write_text("*.pyc\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("*.pyc\n", encoding="utf-8", newline="\n")
     nested = tmp_path / "plugins" / "example" / "scripts"
     nested.mkdir(parents=True)
     script = nested / "inspect.py"
-    script.write_text("print('ok')\n", encoding="utf-8")
+    script.write_text("print('ok')\n", encoding="utf-8", newline="\n")
     (nested / "ignored.pyc").write_bytes(b"\x00")
 
     changed, deleted = mod.collect_changes(tmp_path, mod.status_porcelain(tmp_path))

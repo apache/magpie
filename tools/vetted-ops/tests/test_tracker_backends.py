@@ -443,11 +443,11 @@ def test_a_dash_leading_title_stays_a_value(local_policy: Path, capsys: pytest.C
 # --- entry points keep their meaning ----------------------------------------
 
 
-def test_read_entry_point_still_refuses_writes(local_policy: Path) -> None:
+def test_read_entry_point_still_refuses_writes(local_policy: Path, discovered: Any) -> None:
     for name in ("issue-add-label", "tracker-publish", "rollup-append"):
         op = ops.OPS[name]
-        code = cli.main_read(
-            ["--config", str(local_policy), "--caller", "security-issue-sync", name, *_args(op, local_policy)]
+        code = discovered(
+            cli.main_read, ["--caller", "security-issue-sync", name, *_args(op, local_policy)], local_policy
         )
         assert code == cli.EXIT_POLICY, name
 

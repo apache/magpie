@@ -99,7 +99,7 @@ taxonomy labels, discovered with `gh label list`, proposed by name in `[values] 
 A policy granting the Vulnogram operations (`cve-record-fetch`, `cve-record-update`, `cve-allocate`) also gets `pmcs = ["<pmc>"]` in `[values]`, with `<pmc>` the project's `cna_private_owner`, so a session can never use a token the user holds for another PMC.
 Show each proposal as a TOML diff; the policy is `Edit`-denied to the agent, so the user applies it.
 
-Outside the sandbox, the write dispatchers act only on a policy the user approved:
+Outside the sandbox, every dispatcher, reads included, acts only on a policy the user approved:
 a byte-for-byte copy in `~/.config/apache-magpie/vetted-ops/`, which the agent cannot write.
 Ask the user to review the project's policy and approve it **in their own terminal** (a `!` command runs sandboxed and cannot write there),
 and to repeat it after every change to the policy:
@@ -211,7 +211,7 @@ If it is unavailable, code-review disables prefetch and assesses the saved reads
 [`tools/agent-isolation/agents/magpie-gatherer.md`](../../../../tools/agent-isolation/agents/magpie-gatherer.md):
 `Read`, `Grep`, `Glob` and `vetted-op-read` as its only Bash.
 It has no `Edit`, `Write`, MCP tool or general Bash, and it runs on the session's model.
-The `tools:` line is not trusted alone: a `PreToolUse` hook in the agent's own frontmatter denies every Bash command but `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read …`, with no chaining, redirection, `--config` or `--save`.
+The `tools:` line is not trusted alone: a `PreToolUse` hook in the agent's own frontmatter denies every Bash command but `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read …`, with no chaining, redirection, `--config` or `--policy-from`; `--save` writes only into the workspace's marked `saved/` directory.
 
 Claude Code only; install the remote-read gatherer only after Step V.1 passes, or its dispatcher reads are silently denied.
 The offline gatherer does not need a dispatcher grant.
@@ -222,8 +222,12 @@ On another harness, report **n/a**.
    on a marketplace install, the installed `magpie-security-tools` plugin, through its stable link
    (`mkdir -p ~/.claude/agents && cp ~/.claude/magpie/security-tools/agent-isolation/agents/magpie-gatherer.md ~/.claude/magpie/security-tools/agent-isolation/agents/magpie-gatherer-offline.md ~/.claude/agents/`;
    the plugin cache it resolves to is not writable from the sandbox, and the tamper rules above deny `Edit(~/.claude/magpie/**)`);
-   in the framework checkout, both files under `tools/agent-isolation/agents/`, once `git status` and
-   `git diff origin/main -- tools/agent-isolation/agents/` show them unmodified.
+   in the framework checkout, each of the two files through the installed plugin's verified-copy helper
+   (`~/.claude/magpie/security-tools/agent-isolation/verified-copy.sh --mode 0644 . tools/agent-isolation/agents/magpie-gatherer.md ~/.claude/agents/magpie-gatherer.md`,
+   and the same for `magpie-gatherer-offline.md`),
+   which refuses a modified, untracked or ignored file and one that differs from freshly fetched upstream `main`;
+   never the checkout's own copy of the helper, and with no plugin link the copy goes to the user
+   ([where a copy is installed from](../isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from)).
    Never copy them from `<framework>` on a marketplace install: that tree under `~/.cache/apache-magpie/framework/`
    is writable from the sandbox.
    It must be a user-scope agent, not a plugin agent: Claude Code ignores a plugin agent's `hooks`, `mcpServers` and `permissionMode`, and a plugin-wide hook matching the agent's name would match any agent that takes the name.

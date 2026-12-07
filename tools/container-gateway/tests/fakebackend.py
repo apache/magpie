@@ -27,6 +27,7 @@ code path it uses for a real daemon socket in production.
 
 import asyncio
 import json
+import re
 import socket
 from dataclasses import dataclass, field
 from typing import Any
@@ -45,6 +46,9 @@ class FakeBackend:
     images: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
     volumes: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
     networks: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
+    pods: dict[str, dict[str, Any]] = field(default_factory=dict)  # name -> inspect payload
+    list_body: bytes | None = None  # answer every list call with these raw bytes instead
+    list_unframed: bool = False  # send list_body delimited by EOF, not Content-Length
     execs: dict[str, str] = field(default_factory=dict)  # exec id -> container id
     seen: list[tuple[str, str, Any]] = field(default_factory=list)  # method, raw target, JSON body
     heads: list[Head] = field(default_factory=list)  # every request head as received
@@ -56,7 +60,7 @@ class FakeBackend:
     volume_create_idempotent: str | None = None  # 201, but the volume belongs to this slug
     volume_create_bare: bool = False  # 201 whose body carries no label map
     interim_heads: int = 0  # how many 100 Continue heads to emit before the real one
-    libpod: bool = False  # also answer libpod paths (`/v4.0.0/libpod/...`) as their compat twins
+    libpod: bool = False  # also answer libpod volume and network inspects as their compat lookups
 
     # ------------------------------------------------------------- fixtures
     def add_container(self, cid: str, name: str, labels: dict[str, str]) -> None:
@@ -70,6 +74,9 @@ class FakeBackend:
 
     def add_network(self, name: str, labels: dict[str, str]) -> None:
         self.networks[name] = {"Name": name, "Id": f"net{name}", "Labels": dict(labels)}
+
+    def add_pod(self, name: str, pod_id: str, labels: dict[str, str]) -> None:
+        self.pods[name] = {"Id": pod_id, "Name": name, "Labels": dict(labels)}
 
     def _lookup(self, ref: str) -> dict[str, Any] | None:
         if ref in self.containers:
@@ -122,25 +129,88 @@ class FakeBackend:
         writer: asyncio.StreamWriter,
     ) -> None:
         parts = [p for p in path.split("/") if p]
+        libpod_path = len(parts) > 1 and parts[1] == "libpod"
         if parts and parts[0].startswith("v1."):
             # Only a *leading* segment is the API version: a resource may
             # legally be named "v1.45", and the daemon would not mistake it
             # for one either.
             parts = parts[1:]
-        if self.libpod and parts[:1] and parts[0].startswith("v") and parts[1:2] == ["libpod"]:
-            parts = parts[1:]
-        if self.libpod and parts[:1] == ["libpod"]:
-            parts = parts[1:]
-            if parts[:1] in (["volumes"], ["networks"]) and parts[-1] == "json" and len(parts) == 3:
+        elif len(parts) > 1 and re.fullmatch(r"v\d+(\.\d+)*", parts[0]) and parts[1] == "libpod":
+            # Podman serves libpod endpoints under a version prefix only; the
+            # payloads this fake returns are the same for both APIs.
+            parts = parts[2:]
+            if (
+                self.libpod
+                and parts[:1] in (["volumes"], ["networks"])
+                and parts[-1] == "json"
+                and len(parts) == 3
+            ):
                 parts = parts[:2]
+        elif parts[:1] == ["libpod"]:
+            # ...and answers an unversioned /libpod/... with a 404, as Podman does.
+            writer.write(error_response(404, "fake: unversioned libpod path"))
+            return
         if parts == ["_ping"]:
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK")
         elif parts[:1] == ["containers"] and parts[-1] == "json" and len(parts) == 3:
             container = self._lookup(parts[1])
             writer.write(_json(200, container) if container else error_response(404, "no such container"))
+        elif self.list_body is not None and parts in (["containers", "json"], ["system", "df"]):
+            if self.list_unframed:
+                writer.write(b"HTTP/1.1 200 OK\r\n\r\n" + self.list_body)
+                await writer.drain()
+                writer.close()
+                return
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(self.list_body) + self.list_body
+            )
         elif parts == ["containers", "json"]:
+            # Filters are ignored, as both daemons ignore them on some routes.
             listing = [{"Id": i, "Labels": c["Config"]["Labels"]} for i, c in self.containers.items()]
             writer.write(_json(200, listing))
+        elif parts == ["pods", "json"]:
+            writer.write(_json(200, list(self.pods.values())))
+        elif parts[:1] == ["pods"] and parts[-1] == "json" and len(parts) == 3:
+            pod = self.pods.get(parts[1]) or next(
+                (p for p in self.pods.values() if p["Id"] == parts[1]), None
+            )
+            writer.write(_json(200, pod) if pod else error_response(404, "no such pod"))
+        elif parts == ["volumes"] or parts == ["volumes", "json"]:
+            volumes = list(self.volumes.values())
+            writer.write(_json(200, volumes if libpod_path else {"Volumes": volumes, "Warnings": None}))
+        elif parts == ["networks"] or parts == ["networks", "json"]:
+            writer.write(
+                _json(
+                    200, [{**n, "labels": n["Labels"]} if libpod_path else n for n in self.networks.values()]
+                )
+            )
+        elif parts == ["system", "df"] and libpod_path:
+            writer.write(
+                _json(
+                    200,
+                    {
+                        "Images": [{"Repository": "alpine"}],
+                        "Containers": [
+                            {"ContainerID": i, "Names": c["Name"]} for i, c in self.containers.items()
+                        ],
+                        "Volumes": [{"VolumeName": n} for n in self.volumes],
+                    },
+                )
+            )
+        elif parts == ["system", "df"]:
+            writer.write(
+                _json(
+                    200,
+                    {
+                        "LayersSize": 1,
+                        "Images": [{"Id": "img1", "Labels": {}}],
+                        # podman's compat df entries carry no labels.
+                        "Containers": [{"Id": i} for i in self.containers],
+                        "Volumes": [{"Name": n, "Size": 0} for n in self.volumes],
+                        "BuildCache": [],
+                    },
+                )
+            )
         elif parts[:1] == ["exec"] and parts[-1] == "json":
             cid = self.execs.get(parts[1])
             writer.write(_json(200, {"ID": parts[1], "ContainerID": cid}) if cid else _no_exec())

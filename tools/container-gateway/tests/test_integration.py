@@ -50,13 +50,32 @@ def _exists(p: Path) -> bool:
         return False
 
 
+#: Set to ``podman`` or ``docker`` to run the live tests against that backend only.
+BACKEND_ENV = "MAGPIE_GATEWAY_IT_BACKEND"
+
+
+def wanted_kinds() -> frozenset[str]:
+    """The backend kinds to discover: the one named in ``BACKEND_ENV``, else both."""
+    chosen = os.environ.get(BACKEND_ENV, "").strip().lower()
+    if not chosen:
+        return frozenset({"podman", "docker"})
+    if chosen not in ("podman", "docker"):
+        raise pytest.UsageError(f"{BACKEND_ENV} must be podman or docker, not {chosen!r}")
+    return frozenset({chosen})
+
+
+def backend_args(kind: str) -> list[str]:
+    """``--backend <kind>`` when a backend was chosen, so the gateway relays to that one only."""
+    return ["--backend", kind] if os.environ.get(BACKEND_ENV, "").strip() else []
+
+
 def _backend() -> backends.Backend | None:
     found = backends.discover(
         platform.system(),
         os.environ,
         backends.default_runner,
         _exists,
-        frozenset({"podman", "docker"}),
+        wanted_kinds(),
     )
     return found[0] if found else None
 
@@ -144,6 +163,7 @@ def gateway() -> Iterator[tuple[Path, str]]:
                 str(project),
                 "--egress",
                 "off",
+                *backend_args(b.kind),
             ],
             env=env,
         )
@@ -244,6 +264,7 @@ def test_other_project_is_invisible(gateway: tuple[Path, str]) -> None:
                     str(other),
                     "--egress",
                     "off",
+                    *backend_args(other_kind),
                 ],
                 env=env,
             )

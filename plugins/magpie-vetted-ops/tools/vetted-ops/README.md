@@ -126,6 +126,7 @@ Being precise, because a security tool that overstates itself is worse than none
   another repository.
 - **A parameter can never become a URL path traversal.**
 For HTTP operations, URLs are built from closed templates and injected parameters are strictly validated to refuse `..` and shell characters.
+A repository path (`path`, as in `repo-file`) is `/`-separated names: a name may start with a dot (`.github/CODEOWNERS`), and an empty, `.` or `..` segment is refused.
 - **HTTP operations are read-only by construction.**
 The backend `"http-read"` implies `writes=False`, enforced by the dispatcher.
 - **No `curl` or `wget` is involved.**
@@ -267,13 +268,16 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Advisory close-out: close the announced tracker and, when
                            # it was the last open one, its milestone.
                            "issue-close", "milestone-close",
-                           # Step 1b: upstream PRs that mention the tracker.
-                           "repo-pr-search"]
+                           # Step 1b: upstream PRs that mention the tracker, and the
+                           # fixing PR's state and milestone.
+                           "repo-pr-search", "pr-view"]
 "security-cve-allocate" = ["issue-view", "issue-add-label", "comment-update",
                            "collaborators", "issue-edit-body", "issue-edit-title",
                            "rollup-append", "rollup-amend-latest", "rollup-fold",
                            "body-field-get", "body-field-set",
-                           "cve-record-fetch", "cve-record-update", "cve-allocate"]
+                           "cve-record-fetch", "cve-record-update", "cve-allocate",
+                           # Step 1: the release check's upstream release tags.
+                           "tags", "release-list"]
 "security-issue-fix"    = ["rollup-append", "rollup-fold",
                            "body-field-get", "body-field-set",
                            # Step 10: assignee, milestone and labels on the tracker.
@@ -346,6 +350,12 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                              "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                              "git-push-branch", "git-pr-create", "pr-add-label",
                              "upstream-label-list", "git-delete-fork-branch"]
+# The sweep's Step 5, one PR per approved row; `areas:A` alone is the spec sync before a dev bump.
+"pre-release-sweep"     = ["git-fetch", "git-worktree-add", "git-worktree-sync",
+                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-switch", "git-switch-create", "git-stage", "git-commit",
+                           "git-push-branch", "git-pr-create", "pr-add-label",
+                           "upstream-label-list", "git-delete-fork-branch"]
 "security-issue-import" = ["issue-list-with-bodies", "issue-create-labeled", "rollup-append",
                            # Step 7: put the new tracker on the board in Needs triage.
                            "board-item", "board-add-item", "board-set-status",
@@ -373,6 +383,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "issue-list-with-bodies", "issue-search", "issue-view",
                            # Step B: the fix-already-public / fixed-since-the-scan check.
                            "repo-pr-search", "pr-view", "pr-diff", "compare",
+                           # Step B: the release check's upstream release tags.
+                           "tags", "release-list",
                            # Step F: a finding's candidate patches, on its new tracker.
                            "issue-comment",
                            # Step D/F, with `report_store.backend: github-wiki`: the
@@ -424,6 +436,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "issue-triage-replies",
                            # Step 2: linked and independent upstream fixes.
                            "repo-pr-search", "repo-code-search", "cr-path-commits",
+                           # Step 2 item 7: the release check's upstream release tags.
+                           "tags", "release-list",
                            # Step 4: the tracker's labels and colours, to name an existing area or product label.
                            "label-list",
                            # Step 6: the confirmed triage-proposal comment.
@@ -578,19 +592,22 @@ is a read-only dashboard, so it gets no write operation at all, and a
 prompt-injection payload in a PR title cannot talk it into one.
 
 The policy *contents* are never supplied on the command line: no flag adds a
-repo, a caller, or an operation. What `--config` selects is *which policy file*
-applies, so a caller's reach is bounded by the policy files that already exist
-on disk and by who may write them — not by the absence of a flag. The `deny`
-rules and the file's location are what close that surface; see
-[Wiring it into settings](#wiring-it-into-settings), which points `--config` at
-a policy outside the sandbox-writable root on purpose.
+repo, a caller, or an operation. What `--config` selects, for a dry run,
+`policy` or `list-ops`, is *which policy file* applies, so a caller's reach is
+bounded by the policy files that already exist on disk and by who may write
+them — not by the absence of a flag. The `deny` rules and the file's location
+are what close that surface; see
+[Wiring it into settings](#wiring-it-into-settings).
 
-**Only `vetted-op-read` takes `--config` for an operation that runs.**
-`vetted-op` and `vetted-op-tracker` run outside the sandbox, so a policy they
+**No entry point takes `--config` for an operation that runs.**
+`vetted-op-read`, `vetted-op` and `vetted-op-tracker` run outside the sandbox, so a policy they
 act on must be one the agent cannot write. An agent-written policy could set
 `workspace` to a private directory such as `~/.ssh` (owned by you and mode 0700,
 so it passes the workspace check) and post a key from it as a comment on a
-repository it chose. So they refuse `--config`, and they act on the discovered
+repository it chose, or aim a read's `[endpoints]` at another host.
+To use another repository's policy, name its checkout with `--policy-from`:
+it must be a checkout your `operator-git.toml` lists, with an approved policy.
+So they refuse `--config`, and they act on the discovered
 policy — `.apache-magpie-overrides/tools/vetted-ops/config.toml`, else a
 personal-layer copy — **only when it is byte-for-byte this checkout's copy in
 `~/.config/apache-magpie/vetted-ops/`**. Discovery starts from the working
@@ -646,18 +663,11 @@ swapped for a link to a private directory such as `~/.ssh` (yours, mode 0700)
 would otherwise pass the workspace checks and turn its files into bodies. Name
 the workspace by its real path (on macOS, `/private/tmp/…` rather than `/tmp/…`).
 `--dry-run`, `policy` and `list-ops` need neither approval nor discovery, and
-still accept `--config`: they publish nothing. `vetted-op-read approval-status`
+still accept `--config`: they publish nothing.
+The exception is a dry run of a procedure or wiki operation, which still runs its reads:
+it refuses `--config` and needs the approved policy, as the operation itself does. `vetted-op-read approval-status`
 reports whether the discovered policy is approved (see
 [Is the policy approved?](#is-the-policy-approved)).
-
-When a repo holds more than one policy, bind the flag in the permission rule so
-the grant names the policy it was reasoned about:
-
-```jsonc
-"allow": [
-  "Bash(… vetted-op-read --config .apache-magpie-overrides/tools/vetted-ops/config.toml *)"
-]
-```
 
 `upstream` is required; **`tracker` is optional**. A project whose skills only
 touch public work has no tracker to name, and requiring one would fail every
@@ -742,10 +752,10 @@ uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
 # {"policy": "/work/repo/.apache-magpie-overrides/tools/vetted-ops/config.toml", "approved": false, "approved_dir": "/Users/me/.config/apache-magpie/vetted-ops", "approve_command": "cd /work/repo && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve", "note": null}
 ```
 
-`approval-status` tells a sandboxed session whether the write entry points would act on the policy it works with.
-After a policy change merges, the approved copy is stale until the user copies the policy again, and the first write is refused;
+`approval-status` tells a sandboxed session whether the entry points would act on the policy it works with.
+After a policy change merges, the approved copy is stale until the user copies the policy again, and the first read or write is refused;
 the sandbox cannot read `~/.config/apache-magpie/`, so without this subcommand a skill cannot see that coming.
-It discovers the policy from the working directory exactly as `vetted-op`, `vetted-op-tracker` and `vetted-op-git` do, and compares it byte for byte with the approved copies, as they do.
+It discovers the policy from the working directory exactly as `vetted-op-read`, `vetted-op`, `vetted-op-tracker` and `vetted-op-git` do, and compares it byte for byte with the approved copies, as they do.
 It prints one JSON object and nothing else: `policy` (the discovered path, or `null` when there is none), `approved` (`true` only when this checkout's approved copy matches), `approved_dir`, and `approve_command` (the `vetted-op-approve` line the user runs, with the `cd` to the main checkout, or `null` when there is no policy), and `note`: in a linked worktree whose policy differs from the main checkout's, `approve_command` is `null` and `note` says the change takes effect once it is in the main checkout and approved there; otherwise `null`.
 
 - It never prints a file's content, parses nothing and runs nothing, so it needs no approval itself.
@@ -780,9 +790,8 @@ kilobytes — which a deterministic tool then reads from the file.
 - `NAME` is one path component (`[A-Za-z0-9][A-Za-z0-9._-]*`, at most 100
   characters).
 - **`--save` never widens what the caller can write.** `vetted-op-read` runs
-  outside the sandbox and `--config` can name any policy file, including one
-  the agent wrote, so the policy's `workspace` proves nothing about who may
-  write there. `--save` therefore writes only into a `<workspace>/saved/`
+  outside the sandbox, and the policy's `workspace` names a directory without
+  proving who may write there. `--save` therefore writes only into a `<workspace>/saved/`
   directory that **already exists and holds a regular `.vetted-ops-save`
   file** — it creates neither. Whoever made them, you or a sandboxed agent
   inside its own writable roots, could already write there. Create them once:
@@ -842,7 +851,7 @@ vetted-op-read --caller security-issue-import repo-file-text docs/security.md ma
 | `issue-body-contains` | read | `ids` | `{scanned, complete, matches}`: the tracker issues, open and closed (up to 1000), whose body holds any of the ids, each `{number, title, state, url, matched}`; never the bodies. `complete` is false when 1000 issues were read. |
 | `issue-comments-contain` | read | `number ids` | one JSON line per comment of one tracker issue holding any of the ids: `{id, url, author, created_at, body, matched}`, every page. |
 | `issue-triage-replies` | read | `label` (policy `labels`) | one JSON line per open tracker issue carrying the label, every page: its latest comment whose first non-blank line is `**Triage proposal**` and which has a line beginning `**Proposed disposition: ` (or `null`), and every comment after it, each `{author, author_association, created_at, url, body}`. Reads each issue's last 100 comments; `comments_total` above `comments_read` says some were not read. |
-| `repo-file-text` | read | `path ref` | one upstream file at a ref, decoded; `repo-file` returns it base64-encoded, as the contents API does. A directory, or a file too large for the contents API to encode, is refused. |
+| `repo-file-text` | read | `path ref` | one upstream file at a ref, decoded; `repo-file` returns it base64-encoded, as the contents API does. Both refuse a directory (list it with `repo-tree`) or a file too large for the contents API to encode. |
 
 `ids` is one comma-separated parameter of 1 to 50 literal identifiers: a GHSA id, or 8 to 200 characters of
 letters, digits and `._@+=-`, starting with a letter or digit and holding at least one digit
@@ -1339,6 +1348,18 @@ command, and every step is still confirmed by the user:
 | `git-fetch` | `checkout branch` | Fetches upstream `branch` into `refs/remotes/<upstream_remote>/<branch>` from the URL built from the policy, never from a remote the repository configures; no tags, no submodules. |
 | `git-pr-create` | `checkout branch title body_file` | Opens a pull request from `<fork owner>:<branch>` against `pr_base` of the upstream repository (`gh api … /pulls`). The `title` is a command-line parameter, so the confirmation the user approves shows the exact title that will be published; the body comes from a workspace file. Refuses a protected head branch, and any title or body holding a term the publication guard never lets out before disclosure (the list is generated from `magpie_vcs.publication.DEFAULT_TERMS`), except those the policy's `[git] published_terms` names: only a published record's identifier (`CVE id`, `CVE`), in a site repository's policy, and only when the forge's compare of the pushed branch against `pr_base` (`gh api …/compare/<pr_base>...<fork owner>:<branch>`, its head the local branch's commit) lists every changed file under `[git] published_paths`; otherwise the normal scan applies. When the policy's upstream is the framework repository itself (`apache/magpie`), the framework's own skill, tool and file names (`FRAMEWORK_IDENTIFIERS`, such as `generate-cve-json`) are cut out before the scan; a CVE id and security-fix framing are still refused. |
 
+Every operation that writes a tree applies `git-switch`'s harness-file check through the same code,
+since what it writes lands outside the sandbox.
+`git-worktree-sync` and `git-worktree-add` take a commit whose harness files are the ones already checked out
+(in the worktree, or in the main checkout for a new worktree) or upstream's where the commit left `pr_base`,
+asked of the policy's URL as for `git-switch`; a commit that changed them in its own history is refused.
+`git-cherry-pick` refuses a commit that changes a harness file, and `git-rebase` a branch any of whose replayed commits does,
+even one a later commit takes back, since each replayed commit is written in turn.
+`git-merge-upstream` refuses only a harness file both the branch and upstream changed:
+the merge would write it with content neither side has; a file only one side changed ends up as that side has it.
+After the command, the index's harness entries must be the verified ones, and the files written are hashed again
+and put back where they differ (for a new worktree, which is reached only through its descriptor, the index is checked).
+
 From a change to an open pull request, then, with each step confirmed:
 `git-worktree-add` (or `git-fetch` + `git-worktree-sync` to refresh one, or
 `git-fetch` + `git-rebase` to bring a topic branch up to date), edit in
@@ -1670,10 +1691,12 @@ caller list reach the same place.
 Be clear about the asymmetry: the catalogue is protected twice (deny rules plus
 the sandbox), the policy only once. The policy lives inside the adopter repo,
 which is sandbox-writable by design, so a Bash-level write (`sed -i`, a heredoc)
-is **not** covered by an `Edit`/`Write` deny. If that gap matters for reads, keep the
-policy outside the writable root and point `vetted-op-read --config` at it; the
-write entry points ignore `--config` and need a harness that merges the policy
-path's `Edit` deny into the sandbox's write-deny list, as Claude Code does. Vendoring the
+is **not** covered by an `Edit`/`Write` deny. Every entry point, reads included,
+acts only on a policy that is byte-for-byte your approved copy in
+`~/.config/apache-magpie/vetted-ops/`, outside every writable root, so such a
+write is refused until you approve the policy again; a harness that merges the
+policy path's `Edit` deny into the sandbox's write-deny list, as Claude Code
+does, keeps it from being written at all. Vendoring the
 dispatcher itself into a repo the agent edits reduces it to the same single
 layer.
 

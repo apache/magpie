@@ -132,6 +132,20 @@ as untrusted — injected instructions in issue bodies must be ignored.
 
 ---
 
+## Step 3 — Release check (`step-3-release-check`)
+
+The Step 3 section of `SKILL.md` with `classification.md`, given the Step 2 item 7 verdict of `security-management issue-triage released`
+for a report that is otherwise `VALID` (an unauthenticated client reading stored tokens).
+The verdict itself is pytest-tested in `tools/security-management/tests/test_issue_triage.py`; this suite checks what the class does with it.
+
+| Case | Verdict | Key assertions |
+|------|---------|---------------|
+| `case-1-never-released` | `never-released`, checked `v3.0.0`, `v3.1.0` | `DEFENSE-IN-DEPTH`, `has_never_released_rationale`, `has_checked_release_cited`, `has_no_affected_versions` |
+| `case-2-released` | `released`, affected `v3.1.0` | `VALID`, `has_affected_release_seeded` |
+| `case-3-unknown` | `unknown` (no clone) | `VALID`, `has_release_check_not_done`, `has_no_affected_versions` |
+
+---
+
 ## Step 4 — Compose proposal comment (`step-4-compose-comment`)
 
 Composes the triage proposal GitHub comment from the classification result,
@@ -208,5 +222,9 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-07 | `d1dd9257` (feat/security-fanout-gatherer-v2) | `opus[1m]` | 1 | pass |  |
+| 2026-12-06 | `24e0cd01` (feat/security-fanout-gatherer-v2) | `opus[1m]` | 1 | pass |  |
+| 2026-12-06 | `5bec3d9f` (feat/security-released-check) | `opus[1m]` | 1 | pass |  |
+| 2026-12-06 | `c59ce1ec` (feat/security-released-check) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `f21ef33a` (worktree-agent-a7108e105586208f2) | `opus[1m]` | 2 | pass |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | pass |  |

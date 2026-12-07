@@ -176,10 +176,12 @@ def test_plain_local_volume_create_is_allowed(ctx: PolicyContext, path: str, bod
     assert isinstance(a, Allow), body
 
 
-def test_network_create_driver_options_are_not_volume_checked(ctx: PolicyContext) -> None:
+def test_network_create_options_are_not_volume_checked(ctx: PolicyContext) -> None:
     a = decide(
         req(
-            "POST", "/v1.45/networks/create", body={"Name": "n", "Driver": "bridge", "DriverOpts": {"a": "b"}}
+            "POST",
+            "/v1.45/networks/create",
+            body={"Name": "n", "Driver": "bridge", "Options": {"mtu": "1400"}},
         ),
         ctx,
     )

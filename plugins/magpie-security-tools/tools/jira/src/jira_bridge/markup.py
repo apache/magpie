@@ -214,7 +214,11 @@ def set_field(body: str, heading: str, value: str) -> tuple[str, bool]:
     headings = find_headings(lines)
     markdown_only = bool(headings) and not any(h.wiki for h in headings)
     heading_line = f"### {heading}" if markdown_only else f"h3. {heading}"
-    prefix = body.rstrip()
+    # The new field goes before the `<details>` blocks that end the body, so
+    # they stay after the last field and out of every field's value.
+    cut = fields.trailing_details_start(before)
+    trailer = "".join(lines[cut:]).lstrip("\r\n")
+    prefix = "".join(lines[:cut]).rstrip()
     section = (
         "\n".join(
             [
@@ -225,6 +229,8 @@ def set_field(body: str, heading: str, value: str) -> tuple[str, bool]:
         + "\n"
     )
     new_body = f"{prefix}\n\n{section}" if prefix else section
+    if trailer:
+        new_body = f"{new_body}\n{trailer}"
     after = fields.parse(as_fields(new_body))[1]
     if [(s.name, s.in_block) for s in after[:-1]] != [
         (s.name, s.in_block) for s in sections

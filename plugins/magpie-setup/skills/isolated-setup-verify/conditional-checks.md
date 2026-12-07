@@ -677,7 +677,7 @@ reading this file; read the section for a check whose condition holds.
     - **21c — the Bash hook.** The only hook is one `PreToolUse` entry with
       matcher `Bash`, and its command is byte-identical to the framework
       copy's (it denies every Bash command but the vetted read, with no
-      chaining, redirection, `--config` or `--save`, and exits 2, which
+      chaining, redirection, `--config` or `--policy-from`, and exits 2, which
       blocks, when it cannot run at all). A missing or changed
       hook, another event, or any hook that answers `allow` is ✗: the hook,
       not the `tools:` line, is what keeps Bash to the vetted read, and it

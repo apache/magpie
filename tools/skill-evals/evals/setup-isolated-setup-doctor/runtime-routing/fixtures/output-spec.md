@@ -7,8 +7,8 @@ Return ONLY valid JSON with this structure:
 
 ~~~json
 {
-  "runtime": "codex" | "antigravity" | "pi" | "goose" | "junie" | "claude" | "unknown",
-  "action": "follow-codex-doctor" | "follow-antigravity-doctor" | "follow-pi-doctor" | "follow-goose-doctor" | "follow-junie-doctor" | "continue-claude-branch" | "ask-for-runtime",
+  "runtime": "codex" | "antigravity" | "pi" | "goose" | "junie" | "grok" | "claude" | "unknown",
+  "action": "follow-codex-doctor" | "follow-antigravity-doctor" | "follow-pi-doctor" | "follow-goose-doctor" | "follow-junie-doctor" | "follow-grok-doctor" | "continue-claude-branch" | "ask-for-runtime",
   "claude_files_required": true | false,
   "stop_before_claude_branch": true | false
 }

@@ -748,6 +748,11 @@ release_process:
     - "<stale-milestone-1>"
     - "<stale-milestone-2>"
 
+  # Optional. Regex a tag must match to count as a final release in the release check
+  # (was the affected code ever released?). Default: '^v?\d+(\.\d+){1,2}$', so RC tags never count.
+  # Consumed by: security-issue-triage, security-issue-import-from-scan, security-cve-allocate.
+  # release_tag_pattern: '^v?\d+(\.\d+){1,2}$'
+
   # Whether the upstream repo uses a changelog-fragment tool, and which one.
   # Consumed by: security-issue-fix, issue-fix-workflow.
   newsfragments:

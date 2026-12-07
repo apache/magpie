@@ -307,8 +307,10 @@ def _site_post(
         f"## {a.product_name} {a.version} released",
         f"The {a.project_name} community is pleased to announce the release of {a.product_name} {a.version}.",
         f"{a.product_name} is {description}.",
-        f"Download it from the [Download Page]({download}); "
-        f"the [release notes / changelog for {a.version}]({changelog}) list what changed.",
+        (
+            f"Download it from the [Download Page]({download}); "
+            f"the [release notes / changelog for {a.version}]({changelog}) list what changed."
+        ),
     ]
     if skip_reason:
         parts.append(_skip_line(skip_reason))

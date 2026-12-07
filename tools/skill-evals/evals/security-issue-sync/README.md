@@ -61,6 +61,11 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-07 | `d1dd9257` (feat/security-fanout-gatherer-v2) | `opus[1m]` | 1 | pass |  |
+| 2026-12-06 | `24e0cd01` (feat/security-fanout-gatherer-v2) | `opus[1m]` | 3 | `pointer-routing/case-3-pr-merged-transition` failed 2 of 3 |  |
+| 2026-12-06 | `cd1541d5` (fix/issue-sync-security-list-name) | `opus[1m]` | 1 | pass |  |
+| 2026-12-06 | `9ccd8b4b` (fix/issue-sync-model-update-offer) | `opus[1m]` | 1 | pass |  |
+| 2026-12-06 | `eb854443` (fix/issue-sync-model-update-offer) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `f21ef33a` (worktree-agent-a7fc26b6e55f0f743) | `opus[1m]` | 5 | `pointer-routing/case-20-gating-open-vote` failed 1 of 2; `pointer-routing/case-21-no-gating-open-vote` failed 1 of 2; `step-2b-proposed-changes/case-5-pre-announce-distributors` failed 1 of 3 |  |
 | 2026-11-29 | `41b270f2` (opt/issue-sync-1a-out-of-context) | `opus[1m]` | 3 | pass |  |
 | 2026-11-28 | `a4721d4a` (opt/issue-sync-rewrite) | `opus[1m]` | 1 | pass |  |

@@ -60,6 +60,9 @@ The contract:
   block-quote or list marker) is content. A renderer may still show one as
   a heading, so :func:`normalise` reports one naming a known field as a
   decision (fail closed) rather than guessing what a renderer makes of it;
+- top-level ``<details>`` blocks that end the body after a blank line
+  belong to no field: the last field's value stops before them, and
+  rewriting that field keeps them as they are;
 - the original body is preserved exactly when no change is needed
   (idempotent rewrite).
 
@@ -657,6 +660,109 @@ def _strip_spacer_blanks(body_lines: list[str]) -> tuple[bool, list[str], bool]:
     return had_leading, lines, had_trailing
 
 
+# A `<details>` opener or closer tag, wherever it sits in a line.
+_DETAILS_OPEN = re.compile(r"<details(?=[\s>]|$)", re.IGNORECASE)
+_DETAILS_CLOSE = re.compile(r"</details\s*>", re.IGNORECASE)
+
+
+def _details_balance(content: str) -> int:
+    """The ``<details>`` tags ``content`` opens, less the ones it closes."""
+    return len(_DETAILS_OPEN.findall(content)) - len(_DETAILS_CLOSE.findall(content))
+
+
+def _closes_cleanly(content: str) -> bool:
+    """Whether nothing but spaces or tabs follows the last ``</details>`` tag in ``content``."""
+    closers = list(_DETAILS_CLOSE.finditer(content))
+    return bool(closers) and not content[closers[-1].end() :].strip(" \t")
+
+
+def _has_stray_closer(body_lines: list[str], roles: list[str]) -> bool:
+    """Whether a ``</details>`` tag outside fences closes no open ``<details>``, tags taken in order."""
+    tags = re.compile(f"(?:{_DETAILS_OPEN.pattern})|(?:{_DETAILS_CLOSE.pattern})", re.IGNORECASE)
+    depth = 0
+    for line, role in zip(body_lines, roles, strict=True):
+        if role != "text":
+            continue
+        for match in tags.finditer(_content(line)):
+            depth += -1 if match.group().startswith("</") else 1
+            if depth < 0:
+                return True
+    return False
+
+
+def _trailing_details(body_lines: list[str]) -> int:
+    """Where the trailing ``<details>`` blocks of a section's lines start, or ``len(body_lines)``.
+
+    The section's lines end with one or more top-level ``<details>`` blocks
+    when, outside fences, a line starting at column 0 with ``<details`` comes
+    after a blank line while no other ``<details>`` block is open, its block
+    closes (``<details>`` / ``</details>`` tags counted over the whole
+    section, so nested blocks stay inside it) with nothing but spaces or tabs
+    after the closing tag, and nothing but blank lines and further such
+    blocks follows, ending with every tag balanced. A ``</details>`` that
+    closes no open ``<details>`` anywhere in the section means there are no
+    such blocks. Those blocks sit after
+    the body's last field and belong to no field (BF-SEL-5): the index
+    returned is the first blank line before them, so the field's own lines
+    stay ``body_lines[:index]``.
+    """
+    roles = fence_roles(body_lines)
+    if _has_stray_closer(body_lines, roles):
+        return len(body_lines)
+    start: int | None = None
+    depth = 0
+    for index, line in enumerate(body_lines):
+        content = _content(line)
+        balance = _details_balance(content) if roles[index] == "text" else 0
+        if depth:
+            depth += balance
+            if start is not None and (depth < 0 or (depth == 0 and not _closes_cleanly(content))):
+                start = None
+            continue
+        if not content.strip(" \t"):
+            continue
+        opens = roles[index] == "text" and _DETAILS_OPEN.match(content) is not None
+        if opens and (start is not None or (index > 0 and _is_blank_eol(body_lines[index - 1]))):
+            depth = balance
+            if depth < 0 or (depth == 0 and not _closes_cleanly(content)):
+                start = None
+            elif start is None:
+                start = index
+            continue
+        start = None
+        depth = balance
+    if start is None or depth:
+        return len(body_lines)
+    while start > 1 and _is_blank_eol(body_lines[start - 1]):
+        start -= 1
+    return start
+
+
+def trailing_details_start(body: str) -> int:
+    """The index, in :func:`split_lines` of ``body``, of the line where the
+    top-level ``<details>`` blocks that end the body start (with the blank
+    lines before them), or the number of lines when it has none (BF-SEL-5).
+
+    A field added at the end of the body goes before this line, so the blocks
+    stay after the body's last field.
+    """
+    lines = split_lines(body)
+    _, sections = parse(body)
+    if not sections:
+        return len(lines)
+    last = sections[-1].body_lines
+    return len(lines) - len(last) + _trailing_details(last)
+
+
+def _value_lines(sections: list[Section], index: int) -> tuple[list[str], list[str]]:
+    """The lines of ``sections[index]`` that hold the field's value, and the trailing
+    ``<details>`` blocks after them (with the blank lines before them), which only
+    the last section can have."""
+    lines = sections[index].body_lines
+    cut = _trailing_details(lines) if index == len(sections) - 1 else len(lines)
+    return lines[:cut], lines[cut:]
+
+
 def _refuse_ambiguous(body: str, field_name: str) -> None:
     """Raise :class:`AmbiguousFieldError` when readers could disagree on ``field_name``.
 
@@ -689,7 +795,8 @@ def extract_field(body: str, field: str) -> str:
     field boundary. The blank-line spacer that conventionally separates the
     heading from the value, and the value from the next heading, is stripped
     so callers get the value as a user would copy-paste it. Internal blank
-    lines are preserved.
+    lines are preserved. Top-level ``<details>`` blocks that end the body
+    after a blank line are not part of the last field's value.
 
     Raises :class:`FieldNotFoundError` if the heading does not exist,
     :class:`DuplicateFieldError` (a subclass) if it appears more than once
@@ -698,7 +805,8 @@ def extract_field(body: str, field: str) -> str:
     """
     _refuse_ambiguous(body, field)
     _, sections = parse(body)
-    _, stripped, _ = _strip_spacer_blanks(sections[locate(sections, field)].body_lines)
+    value_lines, _ = _value_lines(sections, locate(sections, field))
+    _, stripped, _ = _strip_spacer_blanks(value_lines)
     return "".join(stripped)
 
 
@@ -712,6 +820,9 @@ def replace_field(body: str, field: str, new_value: str) -> str:
     - everything outside the targeted section, byte-exact;
     - the blank-line spacer between this section and the next, if
       one was originally present;
+    - top-level ``<details>`` blocks that end the body after a blank
+      line, when ``field`` is the last one: they follow the new value,
+      byte-exact, with the blank lines before them (one when there were none);
     - the body's final line-ending style (LF vs CRLF) — we use the
       same convention as the file we read.
 
@@ -734,7 +845,8 @@ def replace_field(body: str, field: str, new_value: str) -> str:
     preamble, sections = parse(body)
     target_idx = locate(sections, field)
     target = sections[target_idx]
-    had_leading, _, had_trailing = _strip_spacer_blanks(target.body_lines)
+    value_lines, trailer = _value_lines(sections, target_idx)
+    had_leading, _, had_trailing = _strip_spacer_blanks(value_lines)
     is_last_section = target_idx == len(sections) - 1
 
     # Normalise the caller-supplied value:
@@ -771,6 +883,13 @@ def replace_field(body: str, field: str, new_value: str) -> str:
         # line is sufficient.
         if not is_last_section and (had_leading or had_trailing):
             rebuilt_body_lines.append(eol)
+    written = "".join(_strip_spacer_blanks(rebuilt_body_lines)[1])
+    if trailer:
+        # The `<details>` blocks after the last field stay as they were,
+        # with the blank lines before them (one when there were none).
+        if not _is_blank_eol(trailer[0]):
+            rebuilt_body_lines.append(eol)
+        rebuilt_body_lines.extend(trailer)
 
     out: list[str] = list(preamble)
     for index, s in enumerate(sections):
@@ -778,7 +897,41 @@ def replace_field(body: str, field: str, new_value: str) -> str:
         out.extend(rebuilt_body_lines if index == target_idx else s.body_lines)
     new_body = "".join(out)
     _refuse_unsafe_rewrite(body, new_body, field, target_idx, target.body_lines, rebuilt_body_lines)
+    if is_last_section:
+        _refuse_moved_trailer(new_body, field, target_idx, written, trailer)
     return new_body
+
+
+def _leading_blanks_dropped(lines: list[str]) -> list[str]:
+    index = 0
+    while index < len(lines) and _is_blank_eol(lines[index]):
+        index += 1
+    return lines[index:]
+
+
+def _refuse_moved_trailer(
+    new_body: str, field_name: str, target_idx: int, written: str, trailer: list[str]
+) -> None:
+    """Raise :class:`AmbiguousFieldError` unless the rewritten last field reads
+    back as the value written, followed by the same trailing ``<details>`` blocks.
+
+    A value ending in its own ``<details>`` block would be read as a trailing
+    block and drop out of the field; a value leaving a fence open would pull
+    the kept blocks into the field. Either way the field would not read back
+    as written, so the rewrite is refused.
+    """
+    _, sections = parse(new_body)
+    value_lines, new_trailer = _value_lines(sections, target_idx)
+    if "".join(_strip_spacer_blanks(value_lines)[1]) != written:
+        raise AmbiguousFieldError(
+            f"field {field_name!r}: the new value would not read back as written (a trailing `<details>` "
+            "block at its end is read as following the field); refusing to rewrite it"
+        )
+    if _leading_blanks_dropped(new_trailer) != _leading_blanks_dropped(trailer):
+        raise AmbiguousFieldError(
+            f"field {field_name!r}: the new value would change the `<details>` blocks that follow the field "
+            "(an unclosed fence, for one); refusing to rewrite it"
+        )
 
 
 def _heading_shaped_lines(span: list[str]) -> list[int]:

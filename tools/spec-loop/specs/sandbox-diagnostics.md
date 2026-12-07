@@ -47,7 +47,7 @@ error, and two skills that probe or verify the setup on demand.
   **Root cause** (which sandbox layer blocks it and why), **Fix** (a
   settings widening with per-entry rationale, or — for the `gh` entry —
   an invocation-shape rule, because there is nothing to widen), and
-  **Notes**. Twenty entries today: SSH agent / Yubikey, signed commit
+  **Notes**. Twenty-one entries today: SSH agent / Yubikey, signed commit
   failing before any touch (`gpg.format=ssh` key unreadable), signed
   commit failing with `cannot exec` of the touch-overlay wrapper
   (`gpg.ssh.program` under the read-denied `~/.claude/scripts/`),
@@ -85,7 +85,9 @@ error, and two skills that probe or verify the setup on demand.
   `core.hooksPath` is set (#2108), CaptainHook's Composer plugin replacing the
   shared hook directory, and writes to any `tools/vetted-ops` policy
   directory failing anywhere on disk (the sandbox deny globs match the
-  policy shape wherever it sits, #2136).
+  policy shape wherever it sits, #2136), and a worktree's branch switch,
+  rebase or checkout across a protected-file change half-failing, after
+  which every commit aborts in `prek`'s restore of unstaged changes (#2597).
   The Docker / Podman entry also covers the container gateway's policy
   refusals (BuildKit, a socket bind-mount):
   a tool that drives the docker CLI may hide the 403 body or report only
@@ -298,7 +300,7 @@ error, and two skills that probe or verify the setup on demand.
 - Applying a settings widening from a skill. Every fix is the
   operator's edit, and the doctor says so explicitly.
 - Non-Claude harnesses: the doctor and verify route Codex, Antigravity,
-  Goose, Pi, Copilot CLI and Junie CLI to their adapters before the
+  Goose, Pi, Copilot CLI, Junie CLI and Grok to their adapters before the
   Claude-specific probes; the hook is a Claude Code `PostToolUse` contract.
 
 ## Acceptance criteria
@@ -349,17 +351,17 @@ PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
 
 ## Known gaps
 
-- The doctor runs 9 probes over the catalog's 20 entries. Probe 5's
+- The doctor runs 9 probes over the catalog's 21 entries. Probe 5's
   `signing-program` half reaches the `cannot exec` wrapper entry, and verify
-  check 10 covers the wrapper's `allowRead` grant statically. Ten entries
+  check 10 covers the wrapper's `allowRead` grant statically. Eleven entries
   have no live probe: the touch-overlay runtime-state entry, reached only
   through the hint hook, and the Playwright / Chromium, `uv python install`,
   pnpm `EPERM`, lefthook, pre-commit, CaptainHook, `bwrap`, `git status`
-  placeholder and vetted-ops policy directory entries. The Chromium, pnpm,
-  lefthook, pre-commit, CaptainHook, `git status` and vetted-ops policy
-  entries have no hint-hook branch either
+  placeholder, vetted-ops policy directory and worktree branch-switch entries.
+  The Chromium, pnpm, lefthook, pre-commit, CaptainHook, `git status`,
+  vetted-ops policy and branch-switch entries have no hint-hook branch either
   (`tools/agent-isolation/sandbox-error-hint.sh` names none of `pnpm`,
-  `bootstrap_check_in`, `Cowardly` or the policy path), and are not among
+  `bootstrap_check_in`, `Cowardly`, `unlink` or the policy path), and are not among
   the two exceptions acceptance 1 allows;
   verify check 19e covers the pnpm settings statically.
   <!-- gap-closes-when: none (narrative) -->

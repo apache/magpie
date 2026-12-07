@@ -139,8 +139,10 @@ def test_case_3_duplicate_label(capsys, tmp_path):
     out = blockers(capsys, tmp_path, ["airflow", "duplicate"])
     assert out["verdict"] == "blocked"
     assert out["blockers"] == [
-        "Tracker is marked duplicate — the canonical tracker already carries the CVE; allocating here would "
-        "create a second CVE for the same root cause"
+        (
+            "Tracker is marked duplicate — the canonical tracker already carries the CVE; allocating here would "
+            "create a second CVE for the same root cause"
+        )
     ]
 
 
@@ -1015,3 +1017,61 @@ def test_step_2_a_prefix_with_no_room_is_a_products_problem(capsys, tmp_path):
     assert out["length"]["products_too_long"] is True
     assert out["length"]["max_title_chars"] is None
     assert "products problem" in out["length_warning"]
+
+
+# --- Step 1: the release check -------------------------------------------------
+
+
+def verdict(name: str, **extra: Any) -> dict[str, Any]:
+    return {"verdict": name, "affected_releases": [], "checked_releases": ["v1.0.0", "v1.1.0"], **extra}
+
+
+def test_blockers_without_a_release_check_behave_as_before(capsys, tmp_path):
+    out = blockers(capsys, tmp_path, ["airflow"])
+    assert (out["warnings"], out["soft_warnings"], out["explicit_confirmation"]) == ([], [], False)
+
+
+def test_blockers_never_released_needs_explicit_confirmation_but_never_blocks(capsys, tmp_path):
+    out = blockers(capsys, tmp_path, ["airflow"], released=verdict("never-released"))
+    assert out["verdict"] == "proceed"
+    assert out["blockers"] == []
+    assert out["explicit_confirmation"] is True
+    assert out["warnings"] == [
+        (
+            "The affected code is in no final release (checked: v1.0.0, v1.1.0) — this is hardening to fix "
+            "before the first release that would contain it, not a CVE; allocate only if the user "
+            "explicitly confirms a CVE is still wanted"
+        )
+    ]
+
+
+def test_blockers_unknown_release_check_is_a_soft_warning(capsys, tmp_path):
+    out = blockers(capsys, tmp_path, ["airflow"], released=verdict("unknown", checked_releases=[]))
+    assert (out["verdict"], out["warnings"], out["explicit_confirmation"]) == ("proceed", [], False)
+    assert out["soft_warnings"] == [
+        "Release check not done — whether the affected code was ever in a final release is unconfirmed"
+    ]
+
+
+def test_blockers_released_adds_nothing_and_passes_the_affected_releases(capsys, tmp_path):
+    out = blockers(capsys, tmp_path, ["airflow"], released=verdict("released", affected_releases=["v1.1.0"]))
+    assert (out["warnings"], out["soft_warnings"]) == ([], [])
+    assert out["affected_releases"] == ["v1.1.0"]
+
+
+def test_blockers_a_hard_blocker_drops_the_release_warnings(capsys, tmp_path):
+    out = blockers(capsys, tmp_path, ["airflow", "duplicate"], released=verdict("never-released"))
+    assert out["verdict"] == "blocked"
+    assert (out["warnings"], out["soft_warnings"], out["explicit_confirmation"]) == ([], [], False)
+
+
+@pytest.mark.parametrize("value", ["no", {"verdict": "maybe"}, ["never-released"]])
+def test_blockers_refuse_a_release_check_that_is_not_a_verdict(capsys, tmp_path, value):
+    code, out = run(
+        capsys,
+        tmp_path,
+        "blockers",
+        {"state": "OPEN", "labels": ["airflow"], "scope_labels": SCOPES, "released": value},
+    )
+    assert code == 2
+    assert "released must be the issue-triage released output" in out["refused"]

@@ -844,8 +844,10 @@ def _rewrite_repo_config(checkout: Path, home: Path, own_hooks: Path) -> list[st
                 except OSError:
                     if husky_value:
                         return [
-                            f"{config} could not be rewritten to relocate husky's hooks path; "
-                            "fix the cause and start a new session"
+                            (
+                                f"{config} could not be rewritten to relocate husky's hooks path; "
+                                "fix the cause and start a new session"
+                            )
                         ]
                     return [f"{config} sets core.hooksPath={_shown(values[0])}; unset it by hand"]
                 try:
@@ -859,21 +861,27 @@ def _rewrite_repo_config(checkout: Path, home: Path, own_hooks: Path) -> list[st
                         os.unlink(tmp_name, dir_fd=gfd)
                     if husky_value:
                         return [
-                            f"{config} could not be rewritten to relocate husky's hooks path; "
-                            "fix the cause and start a new session"
+                            (
+                                f"{config} could not be rewritten to relocate husky's hooks path; "
+                                "fix the cause and start a new session"
+                            )
                         ]
                     return [f"{config} sets core.hooksPath={_shown(values[0])}; unset it by hand"]
                 if husky_value:
                     return [
-                        f"moved core.hooksPath='.husky/_' to magpie.localHooksPath in {config}; "
-                        "the dispatcher now runs .husky/_"
+                        (
+                            f"moved core.hooksPath='.husky/_' to magpie.localHooksPath in {config}; "
+                            "the dispatcher now runs .husky/_"
+                        )
                     ]
                 return [
                     f"removed core.hooksPath={_shown(values[0])} from {config}; the dispatcher chains to it anyway"
                 ]
             return [
-                f"{config} sets core.hooksPath={_shown(values[-1])}, which skips the whole-user dispatcher "
-                "(and its host-only prek home); unset it unless you need it"
+                (
+                    f"{config} sets core.hooksPath={_shown(values[-1])}, which skips the whole-user dispatcher "
+                    "(and its host-only prek home); unset it unless you need it"
+                )
             ]
         finally:
             os.close(gfd)

@@ -247,6 +247,51 @@ class DiscoveryTest(unittest.TestCase):
                 script.touch()
                 self.assertEqual(list_skills.collect_rows(self.tmp / "unrelated-repo", script), [])
 
+    def _pi_package(self, pi_dir: Path) -> Path:
+        """A repository copy where `pi install git:github.com/apache/magpie`
+        puts it, beside the settings.json in which Pi records the package."""
+        pi_dir.mkdir(parents=True, exist_ok=True)
+        (pi_dir / "settings.json").write_text('{"packages": ["git:github.com/apache/magpie"]}\n')
+        package = pi_dir / "git" / "github.com" / "apache" / "magpie"
+        self._repository_copy(package)
+        return package
+
+    def test_pi_package_install_is_found(self) -> None:
+        """Pi clones the repository to <agent dir>/git/<host>/<path>/, or
+        .pi/git/ for a project install, and types each skill as
+        /skill:<frontmatter name>, so `skills/pr-management-stats` is `/skill:stats`."""
+        for pi_dir in (
+            self.tmp / "home" / ".pi" / "agent",
+            self.tmp / "custom-agent-dir",
+            self.tmp / "project" / ".pi",
+        ):
+            package = self._pi_package(pi_dir)
+            for skill_dir in (
+                package / "skills" / "list-skills",
+                package / "plugins" / "magpie-utilities" / "skills" / "list-skills",
+            ):
+                with self.subTest(
+                    pi_dir=str(pi_dir.relative_to(self.tmp)), script=str(skill_dir.relative_to(package))
+                ):
+                    script = skill_dir / "scripts" / "list_skills.py"
+                    script.parent.mkdir(parents=True, exist_ok=True)
+                    script.touch()
+                    rows = list_skills.collect_rows(self.tmp / "unrelated-repo", script)
+                    self.assertEqual(
+                        sorted(r["invocation"] for r in rows), ["/skill:list-skills", "/skill:stats"]
+                    )
+                    self.assertEqual({r["source"] for r in rows}, {"Pi package (magpie)"})
+
+    def test_a_clone_under_git_without_pi_settings_is_not_a_pi_install(self) -> None:
+        """A developer's own clone laid out as ~/git/<host>/<owner>/<repo> has
+        no Pi settings.json beside its `git/` directory."""
+        package = self.tmp / "home" / "git" / "github.com" / "apache" / "magpie"
+        self._repository_copy(package)
+        script = package / "skills" / "list-skills" / "scripts" / "list_skills.py"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.touch()
+        self.assertEqual(list_skills.collect_rows(self.tmp / "unrelated-repo", script), [])
+
 
 class RenderTest(unittest.TestCase):
     def test_render_groups_by_family_and_reports_sources(self) -> None:

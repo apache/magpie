@@ -195,7 +195,7 @@ Do not re-grade a finding the tool mapped, recompute the verdict, or pick the po
 | `read-budget:<lines>` | hand-written changed lines read in full across the stack (default `4000`); demotions go in the coverage table |
 | `no-fetch` | no local refs: ledger from `gh pr diff` only; chain, seam, floor and residue checks reported as skipped |
 | `dry-run` | draft everything, post nothing, print the would-be comment |
-| `repo:<owner>/<name>` | override `<upstream>` (needs a vetted-ops policy for that repo) |
+| `repo:<owner>/<name>` | override `<upstream>` (reads pass that repo's checkout with `--policy-from`; listed in `operator-git.toml`, with an approved vetted-ops policy) |
 
 Exactly one of `pr:` or `stack:` is required; zero matches end the run with a one-line reason, never a wider search.
 Worked invocations: [`invocation.md`](invocation.md).
@@ -204,8 +204,10 @@ Worked invocations: [`invocation.md`](invocation.md).
 
 ## Step 0 — Pre-flight
 
+With `repo:<owner>/<name>` set, every `vetted-op-read` and `vetted-op` call of this skill, in this file and the files it links, takes `--policy-from <checkout>` (that repository's checkout) right after `--caller`.
+
 1. `gh auth status` — a failure is a stop.
-2. `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stack-review viewer` gives `<viewer>`; `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stack-review --save permission-<viewer> upstream-permission <viewer>` saves the permission `stack-review post` reads for the footer (`admin` / `write` → maintainer-confirmed, anything else → role-neutral plus a one-line warning).
+2. `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stack-review [--policy-from <checkout>] viewer` gives `<viewer>`; `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stack-review [--policy-from <checkout>] --save permission-<viewer> upstream-permission <viewer>` saves the permission `stack-review post` reads for the footer (`admin` / `write` → maintainer-confirmed, anything else → role-neutral plus a one-line warning).
 3. Locate a clone whose `git remote -v` names `<repo>`; without one, announce once that the run degrades to `no-fetch`.
 
 ## Step 1 — Resolve the stack and gate
@@ -214,7 +216,7 @@ Worked invocations: [`invocation.md`](invocation.md).
 uv run --project <framework>/tools/pr-management pr-management stack-review resolve --saved-dir <workspace>/saved --viewer <viewer> (--pr <N> | --stack <S>) --clone <clone>
 ```
 
-While the result lists `needs`, run each read with `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stack-review --save <save> <op> <params>` and resolve again.
+While the result lists `needs`, run each read with `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stack-review [--policy-from <checkout>] --save <save> <op> <params>` and resolve again.
 When the stack read itself fails, save its error text and pass `--read-error-file <file>`: an error naming `stack` / `stackEntry` stops with `api-unavailable`.
 `action: stop` → [`classifications/stop.md`](classifications/stop.md); `action: review` → [`classifications/gate.md`](classifications/gate.md).
 Save the output as `<scratch>/resolved.json`; Step 6 reads it.

@@ -29,3 +29,8 @@ Report MCP, native-read, IDE-plugin, hook, and live network behavior as unverifi
 Then stop before the Claude-specific drift report below.
 
 When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](../../../../docs/adapters/harnesses/copilot.md#update): report hook drift against the framework copy; never loosen policy automatically.
+
+When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](../../../../docs/adapters/harnesses/grok.md#update-and-uninstall): a marketplace install updates with the plugin, and `/magpie-setup:upgrade` is proposed after the plugin update ([Upgrade Magpie](../../../../docs/adapters/harnesses/grok.md#upgrade-magpie)); for a source or snapshot install, compare `.grok/hooks/magpie-agent-guard.json` with the expected shape from `plugins/magpie-setup/templates/grok-agent-guard-hook.json`.
+Report drift and the refresh only; a hand-edited hook copy is shown for review before any replacement.
+Do not apply changes, change Grok trust or require Claude configuration.
+Then stop before the Claude-specific drift report below.

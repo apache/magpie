@@ -15,8 +15,12 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-is
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan pr-view <PR>
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan pr-diff <PR>
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan compare <scan-commit> <merge-commit>
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan tags <prefix>
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan release-list
 ```
 
 `issue-list-with-bodies` is the open-tracker list (keep the `open` entries), `issue-search` the Step 2a and Step 2.6 searches (no `:` qualifiers: filter the returned `state` and `labels`), and `issue-view` the Step 2a follow-up reads.
 For the fixed-since-the-scan check, `repo-pr-search` finds candidate PRs, `pr-view` gives each one's state, files and merge commit, `pr-diff` shows whether it addresses the finding,
 and `compare` with the scan's commit as base and the merge commit as head prints `ahead` when the fix landed after the scan.
+`tags` (the upstream tags under a prefix) and `release-list` (the GitHub releases) list the final releases for the [release check](../issue-triage/release-check.md);
+the per-release checks then run in the local `<upstream>` clone, and a missing grant makes the verdict `unknown`.

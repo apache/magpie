@@ -60,17 +60,19 @@ anywhere on its path, or that is not a regular file, is not read.
 The personal policy supplies data only and grants nothing `--config` could
 not; `setup config` drafts it, the user saves it.
 
-**The write entry points act only on an approved policy** (#1957).
-`vetted-op` and `vetted-op-tracker` run outside the sandbox, so a policy they
+**Every entry point acts only on an approved policy** (#1957).
+`vetted-op-read`, `vetted-op` and `vetted-op-tracker` run outside the sandbox, so a policy they
 act on must be one the agent cannot write.
 They refuse `--config` whenever an operation runs; a dry run, `policy` and
 `list-ops` publish nothing and keep it.
+A procedure or wiki dry run still runs its reads, so it refuses `--config` and needs the approved policy too.
 They act on the discovered policy only when it is byte-for-byte a `.toml` the
 user placed in `~/.config/apache-magpie/vetted-ops/`, because discovery starts
 from a working directory the agent picks.
 That directory sits outside every sandbox-writable root and is `Edit`-denied,
 and its home comes from the password database, not `$HOME`.
-`vetted-op-read` still takes `--config`.
+`vetted-op-read` follows the same rules as the write entry points: it refuses `--config` when an operation runs and reads only through the discovered, approved policy, `[endpoints]` included.
+A read against another repository names that repository's checkout with `--policy-from`, which must be listed in the operator's `operator-git.toml` and hold an approved policy.
 Only the checkout's own copy approves, `~/.config/apache-magpie/vetted-ops/<project>.toml` (#2394, #2402 named it after `short_name`, which two projects could share):
 `<project>` is the main checkout's basename, lowercased (a plain slug, else `policy`, because it is agent-chosen text that lands in a command the user runs), then `-` and the first sixteen hex digits of the SHA-256 of its resolved path.
 The main checkout is authoritative: a linked worktree resolves to it and acts while its policy is the same bytes as the main checkout's approved one, and only the main checkout's policy is ever approved (from a worktree, `vetted-op-approve` approves the main checkout's), so a branch that changes the policy cannot replace the approval the others rely on; a bare repository's worktree stands on its own.
@@ -173,8 +175,8 @@ link; the marker, dot-files, subdirectories and the file just written stay
 (#2183).
 Body and title files are removed from the workspace once their write
 succeeds (#2163).
-Because `vetted-op-read` runs outside the sandbox and `--config` can name a
-policy the agent wrote, `--save` writes only into a `<workspace>/saved/`
+Because `vetted-op-read` runs outside the sandbox and a policy's `workspace`
+does not prove who may write there, `--save` writes only into a `<workspace>/saved/`
 directory that already exists and holds a regular `.vetted-ops-save` marker;
 it creates neither, so it never reaches a directory the caller could not
 already write.
@@ -232,19 +234,21 @@ reports drift as must-fix, and sandbox-lint enforces it on the committed
 settings. `vetted-op-tracker` and `vetted-op` keep their `ask`.
 Under Claude Code, `pr-management-code-review` prefetch uses `magpie-gatherer-offline` with only `Read`, `Grep` and `Glob`, no hooks and no dispatcher access.
 If that grant is unavailable, the parent assesses the saved reads without prefetch (#2580).
-`pr-management-stack-review`'s layer readers fan out into a dedicated
+`pr-management-stack-review`'s layer readers and the `security-issue-sync`
+and `security-issue-triage` bulk-mode subagents fan out into a dedicated
 read-only agent where it is installed (else `general-purpose`),
 `tools/agent-isolation/agents/magpie-gatherer.md`: `Read`, `Grep`, `Glob`,
 `vetted-op-read` as its only Bash, no MCP tool. A `PreToolUse` hook in
 its own frontmatter denies every other Bash command, chaining,
-redirection, `--config` and `--save`, so the limit does not rest on the
+redirection, `--config` and `--policy-from`, so the limit does not rest on the
 `tools:` line. It is a user-scope agent (`~/.claude/agents/`), since
 Claude Code ignores a plugin agent's hooks; install Step V.2 copies it and
 proposes `Edit(~/.claude/agents/**)` in the user-scope deny list, verify
 check 21 checks its tools, hook and that rule, update diffs it, and the
 secure-setup fingerprint counts it.
-The `security-issue-sync` and `security-issue-triage` bulk agents stay
-`general-purpose`: they still need raw `gh`, Gmail and file writes.
+For the security bulk modes the orchestrator reads each tracker's mail
+(Gmail, PonyMail) and runs the local-clone and `<sm>` checks before the
+dispatch, and inlines the results, since the agent has no mail tool.
 Every call spells the base `~/.claude/magpie/<tool>` (AGENTS.md golden rule):
 the agent-guard `vetted-ops-spelling` guard refuses an expanded home path,
 `$HOME/…` or a relative checkout path for `vetted-op`, `vetted-op-read`,
@@ -419,6 +423,13 @@ per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
    under a strict pattern (a GHSA id, or 8-200 of `[A-Za-z0-9._@+=-]` with a
    digit), matched as literal substrings by `gh`'s `--jq`, so `issue-search`'s
    refusal of `OR` stands. `repo-file-text` is `repo-file` decoded.
+   Both refuse a directory (list it with `repo-tree`) or a file the contents
+   API does not return base64-encoded, by name rather than with jq's error
+   (#2722).
+   A repository `path` (`repo-file`, `repo-file-text`, `commits-by-path`,
+   `cr-path-commits`) is checked segment by segment: a segment may start with
+   a dot (`.github/CODEOWNERS`, `.asf.yaml`), while an empty segment and one
+   made only of dots (`.`, `..`) are refused (#2721).
    `security-issue-import` gains those two id scans, `issue-list-label` (the
    ledger lookup) and the upstream reads `repo-code-search`, `cr-path-commits`,
    `repo-file` and `repo-file-text`; `security-issue-triage` gains
@@ -441,6 +452,10 @@ per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
    lists `rc10`).
    The README's caller example and Magpie's own policy grant
    `"release-rc-cut" = ["tags", "repo-issue-comment"]` (#1520).
+   The security release check reuses `tags` and `release-list`:
+   `security-issue-triage`, `security-issue-import-from-scan` and
+   `security-cve-allocate` each list the upstream release tags under their
+   own caller, so the README's caller example grants both to all three.
 
    Several shapes are refused rather than wrapped, and will stay refused:
    free-text search (`gh search issues` / `prs`, and GraphQL's `search(...)`)
@@ -543,8 +558,10 @@ when the user signs, the commits it vouches for must carry their signature:
 on their own branch every commit not on upstream, on a pull request's branch
 only those on top of the head the forge reports; a conflict aborts and names
 the paths, and a merge onto a moved branch is taken back off),
-`git-switch` (a clean working tree to an existing local branch, only when
+(`git-worktree-add`, `git-cherry-pick`, `git-rebase` and `git-merge-upstream` apply the same harness-file check, through the same code: a new worktree's start as for `git-worktree-sync`, no picked or replayed commit changing a harness file, no harness file changed by both the branch and upstream in a merge, and the written entries verified after the command), `git-switch` (a clean working tree to an existing local branch, only when
 the branch's own commits leave its files that steer the agent harness,
+editor task, run and MCP configurations included (`.vscode/tasks.json`,
+`.vscode/mcp.json`, `.idea/runConfigurations`, `.cursor`, #2687),
 plus the policy's `harness_paths`, as upstream's `pr_base` had them where
 the branch left it: that commit asked of the policy's URL during the
 call, both trees walked through objects re-hashed against their names,
@@ -553,11 +570,13 @@ and every harness file written hashed again after the checkout),
 `pr_base` as the policy's URL reports it during the call, then `git-switch`
 to it; a branch it could not switch to is deleted again),
 `git-worktree-sync` (`reset --keep` of a
-clean linked worktree), `git-rebase` (a clean, non-protected topic branch with no
+clean linked worktree, to a commit whose harness files are those checked out there or upstream's where it left `pr_base`, as for `git-switch`), `git-rebase` (a clean, non-protected topic branch with no
 merge commits onto a full SHA of the upstream `pr_base`, which the operation
 fetches itself from the policy URL and checks against that fetch's own result;
 refused unless the branch is at the caller's expected SHA, and put back if it
-moves while the rebase starts; re-signs per the global config, and when that
+moves while the rebase starts; re-signs as `commit.gpgSign` reads in that
+repository (its own value or a matching `includeIf` section, pinned on the
+replaying command; a value git cannot read as a boolean refuses), and when that
 signs commits, refuses any replayed commit without the user's good signature,
 so a commit the agent made unsigned in the sandbox is never signed; with `rerere`,
 autostash, `updateRefs`, editors and hooks pinned off; a conflict aborts and
@@ -570,7 +589,7 @@ pick onto a moved branch is taken back off), `git-worktree-add` and
 (never `--force`), and the publishing steps (#2224): `git-stage` (exactly the
 relative paths listed in a workspace file, as literal pathspecs inside the
 worktree), `git-commit` (what is staged, on a non-protected branch, message from
-a workspace file, signed per the user's global config), `git-fetch` (one upstream
+a workspace file, signed as `commit.gpgSign` reads in that repository), `git-fetch` (one upstream
 branch from the policy's URL into `refs/remotes/<upstream_remote>/<branch>`) and
 `git-pr-create` (a pull request from `<fork>:<branch>` against `pr_base`, the
 title on the command line so the confirmation shows it, the body from a
@@ -613,11 +632,24 @@ admits `gh-stack.remote`, which `gh stack link` writes and git never reads,
 #2263); the signing and verification settings (`gpg.format`, the gpg programs,
 the allowed-signers and revocation files, the default-key command, the minimum
 trust level, `user.signingKey`) pinned to the user's own values on every call
-(#2282); pinned
+(#2282), read for the validated repository from system and global scope only,
+so a signer set in a matching `includeIf` section is kept (#2716);
+refusal of a repository with `.git/info/grafts`, `.git/objects/info/alternates`
+or a symbolic link anywhere under the `objects`, `refs`, `logs` or `reftable`
+directory of its git directory, the main one and a linked worktree's own,
+checked with the configuration check (#2687);
+refusal of a repository with `.git/info/attributes`, which git reads even with
+the working tree's attributes off, and, when the user's configuration defines
+any filter driver, of a `.lfsconfig` in any letter case in the working tree,
+the index, `HEAD` or a commit the operation checks out, since Git LFS takes its
+server from it (`git-worktree-add` refuses a start commit holding one whatever
+the configuration) (#2716); pinned
 config (no fsmonitor/gc, `https`/`ssh` only, attributes read from the empty
 tree, hooks never run, `--no-verify`); validated directories held by
 descriptor and git given the validated git directory; and every `GIT_*`
-variable dropped with `HOME` taken from the password database.
+variable dropped with `HOME` taken from the password database
+(`Path.home()` on Windows, where the workspace's POSIX owner and mode checks
+are skipped; #2678, #2684).
 Git 2.42 or newer is required.
 The `pre-push` checks run in the sandbox first. The pre-commit checks are
 enforced: `vetted-op-checks`, the one vetted-ops command that runs inside the
@@ -759,6 +791,18 @@ Source changes to runtime code, hooks, metadata or README trigger the packaging
 consistency hook in diff-scoped PR CI as well as whole-tree runs.
 Packaged README links to shipped files stay local; links to framework files
 outside the installed package point to their public source.
+
+## Deterministic collaborator-trust tagging on reads
+
+Read-only `gh` operations that return authored GitHub JSON (`issue-view`,
+`issue-comments`, `pr-view`, `pr-view-with-body`, `pr-comments`, `pr-reviews`)
+are annotated in `vetted-op-read` with a `magpie_trust` object
+(`{"collaborator": bool, "roster_complete": bool}`) on single-object payloads,
+list elements, and nested `comments` entries (#2661). The collaborator roster is
+fetched from the policy's tracker or upstream repository through the same lookup
+helper that tracker procedures use; missing repositories or collaborator-API
+failures fail closed (`collaborator: false`, `roster_complete: false`), and
+empty or non-JSON outputs pass through unchanged.
 
 ## Non-goals
 

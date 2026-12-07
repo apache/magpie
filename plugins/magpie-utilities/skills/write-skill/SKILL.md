@@ -161,12 +161,18 @@ from vague examples produces boilerplate that helps nobody.
 
 ## Step 2 — Decide what goes where
 
-For each example, sort the work into three buckets.
+For each example, sort the work into four buckets.
 
 **Scripts** are the deterministic parts — anything easier in code than
 in prose. **Siblings** hold schemas, tables, catalogues and rationale:
 things a run needs sometimes, not always. **Assets** are templates the
 skill writes out verbatim.
+
+**Mods** — propose an additive Claude Code enhancement when an example spends a model turn on deterministic or presentational work: a zero-token *command* for a status or listing, a live progress *band*, a *pane* for item-by-item accept/skip choices, a *guard* for a fixed text check before a commit or push, or a *toast* for a wait notice.
+A pane may present item-by-item choices and collect the maintainer's explicit decision; the skill applies it.
+A mod never approves anything on its own, applies state changes, carries workflow logic or makes network calls.
+Keep the skill's own step as the fallback so every harness completes the workflow without the mod.
+Propose the mod only; land it as its own reviewed change in the skill family's plugin (`plugins/magpie-<family>/hooks/` in the framework; outside Magpie, the project's own plugin), following `<framework>/docs/when-to-use-mods.md` ([repository copy](../../../../docs/when-to-use-mods.md)) and the [`optimize-skill` mod pass](../optimize-skill/patterns.md#6-mod--move-deterministic-or-presentational-work-out-of-the-models-turn).
 
 Most skills need a small `scripts/` and nothing else. Reach for a
 sibling when a section runs past ~200 lines, or when only some runs need
@@ -220,6 +226,10 @@ uv run --directory tools/skill-and-tool-validator --group dev \
 It checks the frontmatter shape, placeholder discipline, the SPDX
 header and internal links. Fix what it reports and run it again. CI
 runs the same check, so a red skill does not merge.
+
+When you land a proposed mod (its own change), run `claude plugin validate plugins/magpie-<family>/ --strict`, `claude plugin test plugins/magpie-<family>/`, `prek run check-claude-mods --hook-stage manual --all-files`, and `prek run check-claude-floor --hook-stage manual --all-files`.
+Register it from the plugin's one hooks module, or create that module when the family has none; keep the single `modules` entry and the `hooks` object in `plugins/magpie-<family>/hooks/hooks.json`.
+Give the mod its own section in [`docs/setup/secure-agent-setup.md`](../../../../docs/setup/secure-agent-setup.md); see [`Packaging, testing, and CI validation`](../../../../docs/when-to-use-mods.md#packaging-testing-and-ci-validation).
 
 ## Step 7 — Optimize before you ship
 

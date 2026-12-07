@@ -62,8 +62,10 @@ FOLDED: dict[str, tuple[str, str]] = {
     ),
     "security-language": (
         "This PR's title, body, or commit messages contain language that may indicate a security fix:",
-        "Neutralise the language (title, body, commit messages), or reply with a link to the published "
-        "advisory if the CVE is already announced.",
+        (
+            "Neutralise the language (title, body, commit messages), or reply with a link to the published "
+            "advisory if the CVE is already announced."
+        ),
     ),
     "review-nudge": (
         "Some review feedback from <reviewer_logins> is waiting on you:",
@@ -74,13 +76,17 @@ FOLDED: dict[str, tuple[str, str]] = {
         "Reply or push a fix in each thread, then mark them resolved.",
     ),
     "request-author-confirmation": (
-        "Your review threads look addressed — please confirm this PR is **ready for maintainer review "
-        "confirmation**:",
+        (
+            "Your review threads look addressed — please confirm this PR is **ready for maintainer review "
+            "confirmation**:"
+        ),
         "Mark the thread(s) as resolved and ping the reviewer (<reviewer_logins>) for a final look.",
     ),
     "request-author-confirmation-maintainer-sweep": (
-        "Your review threads look addressed — please confirm this PR is **ready for maintainer review "
-        "confirmation**:",
+        (
+            "Your review threads look addressed — please confirm this PR is **ready for maintainer review "
+            "confirmation**:"
+        ),
         "Reply `yes / ready` and a maintainer will pick it up from the queue.",
     ),
     "stale-draft-close": (
@@ -238,8 +244,10 @@ def _violations(pr: PR, cfg: Config, details: dict[str, Any], *, flagged: int | 
             (
                 ":x:",
                 "Multiple flagged PRs",
-                f": {flagged} of your PRs are currently flagged for quality issues. Please focus on those "
-                "before opening new ones",
+                (
+                    f": {flagged} of your PRs are currently flagged for quality issues. Please focus on those "
+                    "before opening new ones"
+                ),
                 criteria,
             )
         )
@@ -420,9 +428,11 @@ def _note_body(stem: str, values: dict[str, str], override: str | None, cfg: Con
         lines += values.get("<security_matches>", "").splitlines()
         lines += [
             "",
-            "References to the security nature of a fix must not appear in public-facing content until the "
-            "CVE is formally announced. If you have not reported this privately, please do so via "
-            f"`{values.get('<security-list>', '<security-list>')}` before continuing.",
+            (
+                "References to the security nature of a fix must not appear in public-facing content until the "
+                "CVE is formally announced. If you have not reported this privately, please do so via "
+                f"`{values.get('<security-list>', '<security-list>')}` before continuing."
+            ),
         ]
     elif stem in ("review-nudge",):
         lines.append(

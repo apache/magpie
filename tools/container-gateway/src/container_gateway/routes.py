@@ -183,6 +183,10 @@ def route(method: str, path: str) -> Route:
     if not rest:
         # GET /volumes, GET /networks are lists; nothing else is a bare family call.
         return Route(family, "list" if method == "GET" else "unknown", None, libpod, version)
+    if libpod and family is Family.IMAGES and rest == ["pull"] and method == "POST":
+        # Podman's pull (`podman pull`, and `podman run` of any image) is
+        # `POST /libpod/images/pull`; Docker's is `POST /images/create`.
+        return Route(family, "pull", None, libpod, version)
     if len(rest) == 1 and _COLLECTION_METHODS.get(rest[0]) == method:
         action = {
             "json": "list",

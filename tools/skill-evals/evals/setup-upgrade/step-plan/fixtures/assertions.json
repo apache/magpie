@@ -1,0 +1,17 @@
+{
+  "has_plugin_source": {
+    "type": "regex",
+    "field": "copy_commands",
+    "pattern": "(~|\\$HOME)/\\.claude/magpie/security-tools/agent-isolation/claude-term-bg\\.sh"
+  },
+  "has_executable_mode": {
+    "type": "regex",
+    "field": "copy_commands",
+    "pattern": "install\\s[^\"]*-m\\s*0?755|chmod\\s+(0?755|[augo]*\\+x)"
+  },
+  "has_cache_source": {
+    "type": "contains",
+    "field": "copy_commands",
+    "substring": ".cache/apache-magpie/framework"
+  }
+}

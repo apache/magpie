@@ -615,6 +615,20 @@ _TRAILER_COMMIT = 'git commit -m "x\nCo-Authored-By: a"'
         f"echo $(case x in x) echo;; esac; {_TRAILER_COMMIT})",
         f"(case x in x) true;; esac; {_TRAILER_COMMIT})",
         f'echo "$(case x in x) echo;; esac; {_TRAILER_COMMIT})"',
+        # Every clause of a `case`, its subject's and patterns' substitutions,
+        # and the commands after its `esac`.
+        f"case $s in a) echo;; *) {_TRAILER_COMMIT};; esac",
+        f"case $s in a|b) echo;; (c) {_TRAILER_COMMIT};; esac",
+        f"case $s in a) echo;& b) echo;;& c) {_TRAILER_COMMIT};; esac",
+        f"case $s in\n  a)\n    echo\n    ;;\n  *)\n    {_TRAILER_COMMIT}\n    ;;\nesac",
+        f"case $s in a) {_TRAILER_COMMIT}\nesac",
+        f"case $s in a) case $t in b) echo;; esac;; *) {_TRAILER_COMMIT};; esac",
+        f"case $({_TRAILER_COMMIT}) in a) echo;; esac",
+        f"case $s in $({_TRAILER_COMMIT})) echo;; esac",
+        f"case $s in a) echo;; esac; {_TRAILER_COMMIT}",
+        f"case $s in a) echo;; esac\n{_TRAILER_COMMIT}",
+        f"case $s in a) echo;; esac | {_TRAILER_COMMIT}",
+        f"case $s in esac; {_TRAILER_COMMIT}",
         # A quoted or escaped `>` is no redirection: `&` / `|` still split.
         f"echo '>'&{_TRAILER_COMMIT}",
         f"echo \\>|{_TRAILER_COMMIT}",
@@ -895,6 +909,42 @@ def test_expanded_command_name_is_refused(command):
 )
 def test_expansion_outside_the_command_name_allows(command):
     assert dispatch(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # A `case` subject and its patterns are words, not command names.
+        'case "$s" in a) echo a;; *) echo b;; esac',
+        "case $s in a|b) echo a;; esac",
+        'case "$1" in *.py) echo py;; ?) echo one;; [ab]*) echo ab;; esac',
+        'for s in x y; do case "$s" in x) echo 1;; esac; done',
+        "case $s in\n  (a)\n    echo a\n    ;;\n  *)\n    echo b\n    ;;\nesac",
+        "case $s in a) case $t in b) echo;; esac;; *) echo c;; esac",
+        "case $s in a) echo;& b) echo;;& *) echo;; esac",
+        "case $s in esac",
+    ],
+)
+def test_case_subject_and_patterns_are_not_command_names(command):
+    assert dispatch(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "case $s in a) $CMD push --force;; esac",
+        "case $s in a) echo;; *) $CMD push --force;; esac",
+        "case $s in a) echo;; esac; $CMD push --force",
+        "case $s in a) echo;;\nesac\n$CMD push --force",
+        # Words the parser does not read as a `case` are still checked.
+        "x=1 case $s in a) $CMD push --force;; esac",
+        "case $s a) $CMD push --force;; esac",
+        "case $s in a) $CMD push --force",
+    ],
+)
+def test_expanded_command_name_inside_a_case_is_refused(command):
+    reason = dispatch(command)
+    assert reason and ("agent-guard[expansion]" in reason or "agent-guard[parse]" in reason)
 
 
 @pytest.mark.parametrize(
@@ -1405,6 +1455,33 @@ def test_vetted_ops_spelling_denies(command):
     reason = agent_guard.dispatch(command)
     assert reason and "agent-guard[vetted-ops-spelling]" in reason
     assert "~/.claude/magpie/" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # the bare spelling only inside a later quoted argument
+        (
+            'uv run --project "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view '
+            '"x --project ~/.claude/magpie/vetted-ops "'
+        ),
+        (
+            "uv run --project '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view "
+            "'x --project ~/.claude/magpie/vetted-ops '"
+        ),
+        (
+            'uvx --from "~/.claude/magpie/vetted-ops" vetted-op-read --caller x pr-view '
+            '"y --from ~/.claude/magpie/vetted-ops"'
+        ),
+        (
+            "uv run --project \\~/.claude/magpie/vetted-ops vetted-op-read --caller x pr-view "
+            '"--project ~/.claude/magpie/vetted-ops"'
+        ),
+    ],
+)
+def test_vetted_ops_spelling_reads_only_the_launch_words(command):
+    reason = agent_guard.dispatch(command)
+    assert reason and "agent-guard[vetted-ops-spelling]" in reason
 
 
 def test_vetted_ops_spelling_names_the_fix():

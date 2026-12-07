@@ -147,10 +147,11 @@ footprint and confirms they run no per-repo hooks.
 
 (Both scopes.)
 
-Copy `tools/agent-isolation/sandbox-add-project-root.sh` into
+Install `sandbox-add-project-root.sh` at
 `~/.claude/scripts/sandbox-add-project-root.sh` (or symlink it
 from `~/.claude-config/scripts/` if the operator uses the
-private sync repo), mode `0755`. The script file lives
+private sync repo), mode `0755`, from the installed plugin or through `verified-copy.sh`
+([where a copy is installed from](../isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from)). The script file lives
 user-scope so a single install covers every adopter project on
 the host; what it **writes** is project-local. The same install
 mechanism the `sandbox-bypass-warn.sh` and `sandbox-status-line.sh`
@@ -251,11 +252,13 @@ standalone `git-global-post-checkout.sh`. Still run step 2 (set
 `core.hooksPath`) here.
 
 1. **(Simple flavour only) Install the universal `post-checkout`
-   hook.** Copy
-   `tools/agent-isolation/git-global-post-checkout.sh` into
+   hook.** Install
+   `tools/agent-isolation/git-global-post-checkout.sh` at
    `~/.claude/git-hooks/post-checkout` (or symlink it from
    `~/.claude-config/git-hooks/post-checkout` if the operator
-   uses the private sync repo), mode `0755`. The hook content is
+   uses the private sync repo), mode `0755`, through `verified-copy.sh`
+   ([where a copy is installed from](../isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from);
+   the plugin does not ship this hook). The hook content is
    in
    [`tools/agent-isolation/git-global-post-checkout.sh`](../../../../tools/agent-isolation/git-global-post-checkout.sh) —
    it calls the sandbox-allowlist helper for Claude-Code-aware
@@ -312,7 +315,9 @@ for the full rationale + the validated behaviour matrix.
    [`tools/agent-isolation/git-hook-dispatcher.sh`](../../../../tools/agent-isolation/git-hook-dispatcher.sh)
    into `~/.claude/git-hooks/git-hook-dispatcher.sh` (or symlink
    from `~/.claude-config/git-hooks/` under the private sync repo),
-   mode `0755`, then create one symlink per hook name pointing at
+   mode `0755`, through `verified-copy.sh`
+   ([where a copy is installed from](../isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from);
+   the plugin does not ship the dispatcher), then create one symlink per hook name pointing at
    it — including `post-checkout`, which replaces the standalone
    file from Step P.3 (the dispatcher runs the same sandbox sync,
    then chains to any repo-local `post-checkout`):
@@ -344,6 +349,8 @@ for the full rationale + the validated behaviour matrix.
    that a repository the operator works in uses — `~/.claude/bin/prek`,
    `~/.claude/bin/overcommit`, `~/.claude/bin/lefthook` and
    `~/.claude/bin/captainhook` today.
+   Take it from the installed plugin or through `verified-copy.sh`
+   ([where a copy is installed from](../isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from)).
    A manager whose strategy is `none` or `session-start` gets no shim.
    Husky needs no shim because session start relocates its exact `.husky/_`
    path; relocation requires a dispatcher symlink for each hook husky wraps.

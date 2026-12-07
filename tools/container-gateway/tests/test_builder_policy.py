@@ -606,26 +606,51 @@ def raw_post(path: str, payload: Any, content_type: str | None) -> bytes:
 @pytest.mark.parametrize("prefix", ["/v1.45", "/v4.0.0/libpod"])
 @pytest.mark.parametrize("verb", ["connect", "disconnect"])
 @pytest.mark.parametrize("content_type", [None, "text/plain", "application/x-www-form-urlencoded"])
-def test_a_network_attach_body_not_declared_json_is_refused(
+def test_a_network_attach_body_not_declared_json_is_still_checked(
     tmp_path: Path, prefix: str, verb: str, content_type: str | None
 ) -> None:
-    """Podman decodes the body whatever its type, so an undeclared one must not slip past the check."""
+    """Podman decodes the body whatever its type, so an undeclared one is read and checked all the same."""
     backend, relay = stack(tmp_path)
     key = "container" if "libpod" in prefix else "Container"
     raw = raw_post(f"{prefix}/networks/mynet/{verb}", {key: OURS.replace("magpie-", "MAGPIE-")}, content_type)
     status, body = run(call(relay, raw))
-    assert status == 400 and b"application/json" in body
+    assert status == 403 and b"managed-builder" in body
     assert not [t for m, t, _ in backend.seen if m == "POST" and t.endswith(f"/{verb}")]
+
+
+@pytest.mark.parametrize("content_type", [None, "text/plain"])
+@pytest.mark.parametrize("prefix", ["/v1.45", "/v6.2.1/libpod"])
+def test_a_create_body_not_declared_json_is_read_and_forwarded_as_json(
+    tmp_path: Path, prefix: str, content_type: str | None
+) -> None:
+    """Remote podman sends its create body without a JSON Content-Type."""
+    backend, relay = stack(tmp_path)
+    key = "image" if "libpod" in prefix else "Image"
+    path = f"{prefix}/containers/create"
+    status, _ = run(call(relay, raw_post(path, {key: "alpine"}, content_type)))
+    assert status != 400
+    [sent] = [b for m, t, b in backend.seen if m == "POST" and t.startswith(path)]
+    assert LABEL_KEY in json.dumps(sent)  # the policy read it and added the project label
+    [head] = [h for h in backend.heads if h.start_line.startswith(f"POST {path}")]
+    assert (head.get("content-type") or "").split(";")[0].strip() == "application/json"
 
 
 @pytest.mark.parametrize(
     "path",
-    ["/v1.45/containers/create", "/v4.0.0/libpod/containers/create", "/v1.45/containers/app1/exec"],
+    ["/v1.45/containers/create", "/v6.2.1/libpod/containers/create", "/v1.45/networks/mynet/connect"],
 )
-def test_other_buffered_bodies_not_declared_json_are_refused(tmp_path: Path, path: str) -> None:
+@pytest.mark.parametrize("content_type", [None, "text/plain", "application/json"])
+def test_a_buffered_body_that_is_not_json_is_refused(
+    tmp_path: Path, path: str, content_type: str | None
+) -> None:
     backend, relay = stack(tmp_path)
-    status, body = run(call(relay, raw_post(path, {"Image": "alpine"}, None)))
-    assert status in (400, 403) and b"container-gateway" in body
+    ctype = f"Content-Type: {content_type}\r\n" if content_type is not None else ""
+    payload = b"Image=alpine"
+    raw = (
+        f"POST {path} HTTP/1.1\r\nHost: x\r\n{ctype}Content-Length: {len(payload)}\r\n\r\n".encode() + payload
+    )
+    status, body = run(call(relay, raw))
+    assert status == 400 and b"container-gateway" in body
     assert not [t for m, t, _ in backend.seen if m == "POST" and t.startswith(path)]
 
 

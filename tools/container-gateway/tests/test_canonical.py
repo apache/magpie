@@ -117,6 +117,40 @@ def test_query_violation_allows_a_repeated_list_parameter() -> None:
     assert query_violation({"t": ["a:1", "a:2"], "container": ["x"]}, ("container",)) is None
 
 
+def test_spellings_with_the_same_values_are_not_ambiguous() -> None:
+    """Remote podman's attach sends ``detachKeys`` and ``detachkeys`` with one value: both daemons read it alike."""
+    q = {"detachKeys": ["ctrl-p,ctrl-q"], "detachkeys": ["ctrl-p,ctrl-q"], "stream": ["true"]}
+    assert query_violation(q, ("container",)) is None
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        {"detachKeys": ["ctrl-p,ctrl-q"], "detachkeys": [""]},  # differing values stay ambiguous
+        {"detachKeys": ["a"], "detachkeys": ["a", "b"]},
+        # dockerd reads the first value, podman the last: equal lists still differ
+        {"detachKeys": ["a", "b"], "detachkeys": ["a", "b"]},
+        {"container": ["x"], "Container": ["x"]},  # a name the gateway reads keeps its one spelling
+    ],
+)
+def test_spellings_with_different_or_several_values_or_of_a_read_name_stay_refused(
+    query: dict[str, list[str]],
+) -> None:
+    d = query_violation(query, ("container",))
+    assert d is not None and d.reason.startswith("ambiguous-query"), query
+
+
+@pytest.mark.parametrize(
+    "query",
+    [{"Container": ["a"]}, {"container": ["a", "b"]}],
+)
+def test_read_names_given_as_a_one_pass_iterable_are_still_checked(
+    query: dict[str, list[str]],
+) -> None:
+    d = query_violation(query, (name for name in ("container",)))
+    assert d is not None and d.reason.startswith("ambiguous-query"), query
+
+
 # --- build nsoptions ----------------------------------------------------
 
 

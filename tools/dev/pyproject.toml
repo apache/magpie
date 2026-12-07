@@ -84,6 +84,7 @@ reads = [
   "docs/**/*.md",
   "plugins/*/skills/**/*.md",
   "plugins/magpie-setup/templates/*.md",
+  "tools/agent-isolation/shipped-hashes.json",
   "skills/**/*.md",
   "tools/*/README.md",
   "tools/dev/**/*.md",
