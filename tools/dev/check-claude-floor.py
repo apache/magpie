@@ -182,8 +182,8 @@ def check(
         return 1
     status = 0
     for target in targets:
-        print(f"== {target}", flush=True)
-        if run([str(claude), "plugin", "validate", str(target)], env=env, cwd=cwd).returncode != 0:
+        print(f"== {target.as_posix()}", flush=True)
+        if run([str(claude), "plugin", "validate", target.as_posix()], env=env, cwd=cwd).returncode != 0:
             status = 1
     return status
 

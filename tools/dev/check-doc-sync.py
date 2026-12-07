@@ -350,12 +350,12 @@ def check_family_plugin_counts(errors: list[str]) -> None:
                 actual = live.get(family)
                 if actual is None:
                     errors.append(
-                        f"{path}:{lineno}: plugin 'magpie-{family}' names no live family; "
+                        f"{path.as_posix()}:{lineno}: plugin 'magpie-{family}' names no live family; "
                         f"known families: {', '.join(sorted(live))}"
                     )
                 elif declared != actual:
                     errors.append(
-                        f"{path}:{lineno}: plugin 'magpie-{family}' says {declared} skills; "
+                        f"{path.as_posix()}:{lineno}: plugin 'magpie-{family}' says {declared} skills; "
                         f"live family: frontmatter has {actual}"
                     )
                 continue
@@ -375,7 +375,7 @@ def check_marketplace_add_is_not_repeated(errors: list[str]) -> None:
         for lineno, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
             if _MARKETPLACE_ADD.search(line):
                 errors.append(
-                    f"{md}:{lineno}: adding the marketplace is a one-time prerequisite and "
+                    f"{md.as_posix()}:{lineno}: adding the marketplace is a one-time prerequisite and "
                     f"belongs on {MARKETPLACE_ADD_ALLOWED[0]}; link to it instead of repeating it"
                 )
 
@@ -400,7 +400,7 @@ def check_family_readme_counts(errors: list[str]) -> None:
         lineno = text[: count.start()].count("\n") + 1
         if actual is None:
             errors.append(
-                f"{path}:{lineno}: install section names plugin 'magpie-{family}', which is no live family"
+                f"{path.as_posix()}:{lineno}: install section names plugin 'magpie-{family}', which is no live family"
             )
         elif declared != actual:
             errors.append(
@@ -415,7 +415,7 @@ def check_family_docs_layout(errors: list[str]) -> None:
         docs = Path("docs") / FAMILY_DOCS_DIR_OVERRIDES.get(family, family)
         readme, install = docs / "README.md", docs / "install.md"
         if not readme.is_file():
-            errors.append(f"{readme}: missing — every skill family has an overview README")
+            errors.append(f"{readme.as_posix()}: missing — every skill family has an overview README")
         else:
             text = readme.read_text(encoding="utf-8")
             if not re.search(r"^## Install & first runs[ \t]*$", text, re.M):
@@ -423,7 +423,9 @@ def check_family_docs_layout(errors: list[str]) -> None:
             elif "](install.md)" not in text:
                 errors.append(f"{readme}: the '## Install & first runs' section does not link install.md")
         if not install.is_file():
-            errors.append(f"{install}: missing — every skill family has an 'Install & first runs' page")
+            errors.append(
+                f"{install.as_posix()}: missing — every skill family has an 'Install & first runs' page"
+            )
             continue
         text = install.read_text(encoding="utf-8")
         if not re.search(r"^# Install & first runs[ \t]*$", text, re.M):
