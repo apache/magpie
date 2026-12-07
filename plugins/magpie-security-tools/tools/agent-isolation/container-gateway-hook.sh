@@ -739,9 +739,31 @@ vet_buildkit_opts() {
     return 0
 }
 
+validate_buildkit_opts() {
+    local err
+    err="$("$python" -I -S -c '
+import argparse, sys
+sys.path.insert(0, sys.argv.pop(1))
+from container_gateway import __main__ as cli
+p = argparse.ArgumentParser(prog="container-gateway", add_help=False)
+p.add_argument("--buildkit", action="store_true")
+p.add_argument("--buildkit-memory")
+p.add_argument("--buildkit-pids")
+ns = p.parse_args(["--buildkit", *sys.argv[1:]])
+cli._builder_limits(ns, {})
+' "$src" "$@" 2>&1)" && return 0
+    err="${err//$'\n'/ }"
+    err="${err%"${err##*[![:space:]]}"}"
+    log "ignoring $state_root/buildkit entry for $root: ${err:-invalid BuildKit limits}; starting plain gateway"
+    return 1
+}
+
 read_buildkit_args() {
     # Reads per-project BuildKit opt-in flags from the operator-owned
-    # $state_root/buildkit file: `<project_path> [--buildkit-memory=...] [--buildkit-pids=...]`.
+    # $state_root/buildkit file:
+    # `<project_path> [--buildkit-memory=...] [--buildkit-pids=...]`.
+    # Project paths containing spaces may be single/double-quoted,
+    # tab-separated from options, or unquoted before ` -...` options.
     buildkit_args=()
     local buildkit_file="$state_root/buildkit"
     if [[ -L $state_root ]]; then
@@ -764,21 +786,51 @@ read_buildkit_args() {
         return 0
     fi
 
-    local noglob_was=0 line trimmed old_ifs raw_proj proj_path resolved
-    local -a tokens line_opts
+    local noglob_was=0 line trimmed old_ifs raw_proj opts_str after_open before_dash proj_path resolved
+    local -a line_opts
     case $- in *f*) noglob_was=1 ;; esac
     while IFS= read -r line || [[ -n $line ]]; do
         trimmed="${line#"${line%%[![:space:]]*}"}"
+        trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
         [[ -z $trimmed || $trimmed == \#* ]] && continue
-        old_ifs="$IFS"
-        IFS=$' \t'
-        set -f
-        # shellcheck disable=SC2206  # globbing is off; splitting opt-in words is intentional
-        tokens=($trimmed)
-        (( noglob_was )) || set +f
-        IFS="$old_ifs"
-        (( ${#tokens[@]} )) || continue
-        raw_proj="${tokens[0]}"
+        raw_proj=""
+        opts_str=""
+        if [[ $trimmed == \"* ]]; then
+            after_open="${trimmed#\"}"
+            if [[ $after_open != *\"* ]]; then
+                log "ignoring malformed BuildKit opt-in entry in $buildkit_file: unmatched quote"
+                continue
+            fi
+            raw_proj="${after_open%%\"*}"
+            opts_str="${after_open#*\"}"
+            if [[ -n $opts_str && $opts_str != [[:space:]]* ]]; then
+                log "ignoring malformed BuildKit opt-in entry in $buildkit_file"
+                continue
+            fi
+        elif [[ $trimmed == \'* ]]; then
+            after_open="${trimmed#\'}"
+            if [[ $after_open != *\'* ]]; then
+                log "ignoring malformed BuildKit opt-in entry in $buildkit_file: unmatched quote"
+                continue
+            fi
+            raw_proj="${after_open%%\'*}"
+            opts_str="${after_open#*\'}"
+            if [[ -n $opts_str && $opts_str != [[:space:]]* ]]; then
+                log "ignoring malformed BuildKit opt-in entry in $buildkit_file"
+                continue
+            fi
+        elif [[ $trimmed == *" -"* ]] && { before_dash="${trimmed%% -*}"; [[ $before_dash != *$'\t'* ]]; }; then
+            raw_proj="${before_dash%"${before_dash##*[![:space:]]}"}"
+            opts_str="-${trimmed#* -}"
+        elif [[ $trimmed == *$'\t'* ]]; then
+            raw_proj="${trimmed%%$'\t'*}"
+            raw_proj="${raw_proj%"${raw_proj##*[![:space:]]}"}"
+            opts_str="${trimmed#*$'\t'}"
+        else
+            raw_proj="$trimmed"
+        fi
+        [[ -n $raw_proj ]] || continue
+        opts_str="${opts_str#"${opts_str%%[![:space:]]*}"}"
         if [[ $raw_proj == "~" ]]; then
             proj_path="$record_home"
         elif [[ $raw_proj == "~/"* ]]; then
@@ -797,10 +849,23 @@ read_buildkit_args() {
         [[ -d $proj_path ]] || continue
         resolved="$(cd -P "$proj_path" 2>/dev/null && pwd -P)" || continue
         if [[ $resolved == "$root" ]]; then
-            if (( ${#tokens[@]} > 1 )); then
-                line_opts=("${tokens[@]:1}")
+            line_opts=()
+            if [[ -n $opts_str ]]; then
+                old_ifs="$IFS"
+                IFS=$' \t'
+                set -f
+                # shellcheck disable=SC2206  # globbing is off; splitting opt-in words is intentional
+                line_opts=($opts_str)
+                (( noglob_was )) || set +f
+                IFS="$old_ifs"
+            fi
+            if (( ${#line_opts[@]} )); then
                 if ! vet_buildkit_opts "${line_opts[@]}"; then
-                    log "ignoring $buildkit_file entry for $root: invalid BuildKit option"
+                    log "ignoring $buildkit_file entry for $root: invalid BuildKit option; starting plain gateway"
+                    buildkit_args=()
+                    break
+                fi
+                if ! validate_buildkit_opts "${line_opts[@]}"; then
                     buildkit_args=()
                     break
                 fi

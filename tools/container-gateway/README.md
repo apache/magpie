@@ -186,13 +186,13 @@ So are `checkpoint`, `restore`, `generate` and `play` (the first two write a hos
 
 BuildKit's own API (`POST /grpc`, `/session`) is a gRPC stream the gateway cannot inspect, so it stays refused.
 With `serve --buildkit` the gateway instead runs one BuildKit builder for the project itself, and buildx reaches it with its `docker-container` driver, which talks to the builder through `docker exec <builder> buildctl dial-stdio`.
-The builder is off unless the operator passes `--buildkit` or lists the project root in the operator-owned `~/.claude/magpie-gateway/buildkit` opt-in file (`<project-path> [--buildkit-memory=...] [--buildkit-pids=...]`).
-The session hook refuses symlinks, FIFOs, and sandbox-writable paths for that file, keeps `MAGPIE_CONTAINER_GATEWAY_ARGS` limited to non-widening flags, and strips `SSH_AUTH_SOCK` plus `MAGPIE_CONTAINER_GATEWAY_BUILDKIT_*` before starting the gateway.
+The builder is off unless the operator passes `--buildkit` or lists the project root in the operator-owned `~/.claude/magpie-gateway/buildkit` opt-in file (`<project-path> [--buildkit-memory=...] [--buildkit-pids=...]`; quote or tab-separate project paths containing spaces).
+The session hook refuses symlinks, FIFOs, and sandbox-writable paths for that file, keeps `MAGPIE_CONTAINER_GATEWAY_ARGS` limited to non-widening flags, strips `SSH_AUTH_SOCK` plus `MAGPIE_CONTAINER_GATEWAY_BUILDKIT_*` before starting the gateway, and validates any BuildKit limit flags with the CLI's own parser so invalid limits log a warning and fall back to starting the plain gateway instead of failing cold start.
 You can also start the gateway with `--buildkit` from your own terminal before the session; the hook's `start` is then a no-op, since a gateway already runs for the project.
 
 **Client-side `buildx` guardrails.**
 `docker buildx build --ssh default` hands the client's `SSH_AUTH_SOCK` to the builder over the `dial-stdio` session, and `--allow` requests elevated BuildKit entitlements (`security.insecure`, `network.host`).
-Because the session is a BuildKit gRPC stream the gateway does not inspect, the bundled [`agent-guard`](../agent-guard/README.md) rule (`buildx-security`) blocks `--ssh`, `--allow`, `bake --set *.ssh` / `*.entitlements`, and any build command invoked while `SSH_AUTH_SOCK` remains active in the build environment.
+Because the session is a BuildKit gRPC stream the gateway does not inspect, the bundled [`agent-guard`](../agent-guard/README.md) rule (`buildx-security`) blocks `--ssh`, `--allow`, `bake --set *.ssh` / `*.entitlements`, any BuildKit-capable build invoked while `SSH_AUTH_SOCK` remains active (explicit `DOCKER_BUILDKIT=0` / `false` classic `docker build` still works when no BuildKit features are needed), and unverifiable config-driven `bake` / `compose` builds (`--no-build` is required for Compose `up` / `create` / `run`).
 `container-gateway settings` also proposes `BUILDX_CONFIG` pointing at `<run-dir>/buildx` so each project isolates its own buildx state.
 
 The gateway, not the client, decides how the builder runs, from values fixed in [`builder.py`](src/container_gateway/builder.py):

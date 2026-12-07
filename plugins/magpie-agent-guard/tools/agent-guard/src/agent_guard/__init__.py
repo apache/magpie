@@ -410,6 +410,9 @@ class Segment:
         #: Effective ``SSH_AUTH_SOCK`` state established by prior commands in
         #: the same shell (``"cleared"``, ``"set"``, or ``None`` for inherited).
         self.ssh_auth_sock_state: str | None = None
+        #: Effective ``DOCKER_BUILDKIT`` state established by prior commands in
+        #: the same shell (``"classic"``, ``"buildkit"``, or ``None`` for inherited).
+        self.docker_buildkit_state: str | None = None
         #: True when an `env` / `command` wrapper was looked through. Sandbox
         #: exclusions match a command line by its start, so a wrapped excluded
         #: command runs sandboxed even when the command itself is spelled right.
@@ -1460,11 +1463,135 @@ def _unconditional_ssh_sock_states(
     return states
 
 
+def _is_classic_buildkit_value(val: str) -> bool:
+    """Whether ``DOCKER_BUILDKIT`` explicitly selects the classic builder."""
+    return val.strip().lower() in ("0", "false")
+
+
+def _docker_buildkit_env_mutation(tokens: list[str]) -> str | None:
+    """When a simple command updates ``DOCKER_BUILDKIT`` for following commands,
+    return ``"classic"`` (explicitly exported ``0`` / ``false``) or ``"buildkit"``
+    (unset or set to any non-classic value), else None."""
+    assigns: list[tuple[str, str]] = []
+    i = 0
+    while i < len(tokens):
+        if _ASSIGNMENT_RE.fullmatch(tokens[i]):
+            name, _, value = tokens[i].partition("=")
+            assigns.append((name, value))
+            i += 1
+        elif m := _REDIRECTION_RE.fullmatch(tokens[i]):
+            i += 1 if m.group("target") else 2
+        else:
+            break
+    rest = tokens[i:]
+    if not rest:
+        bk_vals = [v for k, v in assigns if k == "DOCKER_BUILDKIT"]
+        if not bk_vals:
+            return None
+        # Bare assignment without `export` cannot export to child `docker`,
+        # yet overwrites an already-exported variable if non-classic.
+        return None if _is_classic_buildkit_value(bk_vals[-1]) else "buildkit"
+    if rest[0] == "builtin":
+        rest = rest[1:]
+    if not rest:
+        return None
+    head = rest[0]
+    if head == "unset":
+        fn_mode = False
+        after_opts = False
+        for tok in rest[1:]:
+            if not after_opts and tok == "--":
+                after_opts = True
+                continue
+            if not after_opts and tok.startswith("-") and tok != "-":
+                if "f" in tok[1:]:
+                    fn_mode = True
+                continue
+            if not fn_mode and tok == "DOCKER_BUILDKIT":
+                return "buildkit"
+    elif head == "export":
+        unexport = False
+        fn_mode = False
+        after_opts = False
+        seen: str | None = None
+        for tok in rest[1:]:
+            if not after_opts and tok == "--":
+                after_opts = True
+                continue
+            if not after_opts and tok.startswith("-") and tok != "-":
+                if "n" in tok[1:]:
+                    unexport = True
+                if "f" in tok[1:]:
+                    fn_mode = True
+                continue
+            if fn_mode:
+                continue
+            name, eq, val = tok.partition("=")
+            if name != "DOCKER_BUILDKIT":
+                continue
+            if unexport:
+                seen = "buildkit"
+            elif eq:
+                seen = "classic" if _is_classic_buildkit_value(val) else "buildkit"
+        return seen
+    return None
+
+
+def _unconditional_docker_buildkit_states(
+    commands: list[_Command],
+    initial: str | None = None,
+) -> list[str | None]:
+    """Effective shell ``DOCKER_BUILDKIT`` state entering each command in ``commands``.
+
+    Tracks top-level unconditional ``export DOCKER_BUILDKIT=0`` / ``false``
+    (never propagating across conditionals, ``||``, pipelines, background ``&``,
+    or subshells, and scoping ``&&``-chained exports to that ``&&`` chain),
+    while invalidating classic state if any command unsets or sets another value.
+    """
+    uncond_state: str | None = initial
+    chain_state: str | None = initial
+    ctrl_depth = 0
+    states: list[str | None] = []
+    for cmd in commands:
+        start = 0
+        reserved: list[str] = []
+        while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
+            reserved.append(cmd.tokens[start])
+            start += 1
+        if any(tok in _CTRL_OPEN_WORDS for tok in reserved):
+            ctrl_depth += 1
+        tokens = cmd.tokens[start:]
+        if cmd.top_level and cmd.sep != "&&":
+            chain_state = uncond_state
+        states.append(chain_state)
+        mutation = _docker_buildkit_env_mutation(tokens) if tokens else None
+        if mutation == "buildkit":
+            chain_state = "buildkit"
+            uncond_state = "buildkit"
+        elif (
+            mutation == "classic"
+            and cmd.top_level
+            and ctrl_depth == 0
+            and not reserved
+            and cmd.next_sep not in ("|", "|&", "&")
+        ):
+            if cmd.sep in ("", ";", "\n"):
+                chain_state = "classic"
+                uncond_state = "classic"
+            elif cmd.sep == "&&":
+                chain_state = "classic"
+        for tok in reserved:
+            if tok in _CTRL_CLOSE_WORDS and ctrl_depth > 0:
+                ctrl_depth -= 1
+    return states
+
+
 def split_segments(
     command: str,
     _depth: int = 0,
     _bodies_stripped: bool = False,
     _initial_ssh_state: str | None = None,
+    _initial_buildkit_state: str | None = None,
 ) -> list[Segment]:
     """Split ``command`` into simple-command segments, as bash separates them
     (see :class:`_Lexer`): on newlines and control operators, spaced or not,
@@ -1489,13 +1616,20 @@ def split_segments(
         without_bodies = command if _bodies_stripped else _strip_heredoc_bodies(command)
         if without_bodies != command:
             # a heredoc body is data, and its apostrophes are not quoting
-            return split_segments(without_bodies, _depth, _bodies_stripped=True)
+            return split_segments(
+                without_bodies,
+                _depth,
+                _bodies_stripped=True,
+                _initial_ssh_state=_initial_ssh_state,
+                _initial_buildkit_state=_initial_buildkit_state,
+            )
         seg = Segment([], command, command)
         seg.untokenised = _names_guarded(command) or bool(_EXPANSION_RE.search(command))
         return [seg]
     segments: list[Segment] = []
     ssh_states = _unconditional_ssh_sock_states(commands, initial=_initial_ssh_state)
-    for cmd, ssh_state in zip(commands, ssh_states, strict=True):
+    buildkit_states = _unconditional_docker_buildkit_states(commands, initial=_initial_buildkit_state)
+    for cmd, ssh_state, buildkit_state in zip(commands, ssh_states, buildkit_states, strict=True):
         start = 0
         while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
             start += 1
@@ -1507,6 +1641,7 @@ def split_segments(
             raw += "\n" + "\n".join(cmd.bodies)
         seg = Segment(tokens, raw, command)
         seg.ssh_auth_sock_state = ssh_state
+        seg.docker_buildkit_state = buildkit_state
         segments.extend(_shell_segments(seg, _depth))
     return segments
 
@@ -1621,7 +1756,20 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
         child_ssh_state = "cleared"
     else:
         child_ssh_state = seg.ssh_auth_sock_state
-    inner = split_segments(script, depth + 1, _initial_ssh_state=child_ssh_state)
+    if "DOCKER_BUILDKIT" in seg.env:
+        child_buildkit_state: str | None = (
+            "classic" if _is_classic_buildkit_value(seg.env["DOCKER_BUILDKIT"]) else "buildkit"
+        )
+    elif seg.env_cleared or "DOCKER_BUILDKIT" in seg.unset_env:
+        child_buildkit_state = "buildkit"
+    else:
+        child_buildkit_state = seg.docker_buildkit_state
+    inner = split_segments(
+        script,
+        depth + 1,
+        _initial_ssh_state=child_ssh_state,
+        _initial_buildkit_state=child_buildkit_state,
+    )
     for sub in inner:
         inherited_env = dict(seg.env)
         if sub.env_cleared:
@@ -1631,6 +1779,8 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
                 inherited_env.pop(key, None)
             if sub.ssh_auth_sock_state == "cleared":
                 inherited_env.pop("SSH_AUTH_SOCK", None)
+            if sub.docker_buildkit_state == "buildkit":
+                inherited_env.pop("DOCKER_BUILDKIT", None)
         sub.env = {**inherited_env, **sub.env}
         sub.wrapped = True
     return [seg, *inner]
@@ -2619,6 +2769,7 @@ def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
 
 BUILDX_SSH_OVERRIDE_ENV = "MAGPIE_ALLOW_BUILDX_SSH"
 BUILDX_ALLOW_OVERRIDE_ENV = "MAGPIE_ALLOW_BUILDX_ALLOW"
+BUILDX_CONFIG_OVERRIDE_ENV = "MAGPIE_ALLOW_BUILDX_CONFIG"
 
 _DOCKER_GLOBAL_VALUE_FLAGS = frozenset(
     {
@@ -2649,6 +2800,61 @@ _COMPOSE_GLOBAL_VALUE_FLAGS = frozenset(
         "--parallel",
     }
 )
+_COMPOSE_UP_CREATE_VALUE_FLAGS = frozenset(
+    {
+        "--attach",
+        "--exit-code-from",
+        "--menu",
+        "--no-attach",
+        "--pull",
+        "--scale",
+        "-t",
+        "--timeout",
+        "--wait-timeout",
+    }
+)
+_COMPOSE_RUN_VALUE_FLAGS = frozenset(
+    {
+        "-e",
+        "--env",
+        "--env-from-file",
+        "-l",
+        "--label",
+        "--name",
+        "--entrypoint",
+        "-p",
+        "--publish",
+        "--pull",
+        "-u",
+        "--user",
+        "-v",
+        "--volume",
+        "-w",
+        "--workdir",
+        "--cap-add",
+        "--cap-drop",
+    }
+)
+_COMPOSE_RUN_BOOL_FLAGS = frozenset(
+    {
+        "--build",
+        "--no-build",
+        "-d",
+        "--detach",
+        "-i",
+        "--interactive",
+        "--no-TTY",
+        "-T",
+        "--no-deps",
+        "--quiet-pull",
+        "--remove-orphans",
+        "--rm",
+        "--service-ports",
+        "--use-aliases",
+        "-P",
+        "--publish-all",
+    }
+)
 
 
 def _skip_cli_opts(argv: list[str], start: int, value_flags: frozenset[str]) -> int:
@@ -2669,23 +2875,94 @@ def _skip_cli_opts(argv: list[str], start: int, value_flags: frozenset[str]) -> 
     return i
 
 
-def _has_compose_build(args: list[str]) -> bool:
-    """Whether ``compose up`` requests a build via ``--build`` before ``--``."""
-    for tok in args:
+def _compose_disables_build(sub: str, args: list[str]) -> bool:
+    """Whether ``compose up|create|run`` explicitly disables automatic builds.
+
+    Compose automatically builds services with a ``build:`` section on ``up``,
+    ``create``, and ``run`` unless ``--no-build`` is passed (and neither
+    ``--build`` nor ``--watch``/``-w`` enables building).
+    """
+    no_build = False
+    explicit_build = False
+    watch = False
+    i = 0
+    n = len(args)
+    while i < n:
+        tok = args[i]
         if tok == "--":
-            return False
-        if tok == "--build":
-            return True
-        if tok.startswith("--build="):
-            return _truthy(tok.partition("=")[2])
-    return False
+            break
+        if not tok.startswith("-") or tok == "-":
+            if sub == "run":
+                break
+            i += 1
+            continue
+        if tok == "--no-build":
+            no_build = True
+            i += 1
+            continue
+        if tok.startswith("--no-build="):
+            no_build = _truthy(tok.partition("=")[2])
+            i += 1
+            continue
+        if tok == "--build" or (tok.startswith("--build=") and _truthy(tok.partition("=")[2])):
+            explicit_build = True
+            i += 1
+            continue
+        if sub == "up" and (
+            tok == "--watch" or (tok.startswith("--watch=") and _truthy(tok.partition("=")[2]))
+        ):
+            watch = True
+            i += 1
+            continue
+        if tok.startswith("--"):
+            flag, eq, _ = tok.partition("=")
+            value_flags = _COMPOSE_RUN_VALUE_FLAGS if sub == "run" else _COMPOSE_UP_CREATE_VALUE_FLAGS
+            if not eq and flag in value_flags and i + 1 < n:
+                i += 2
+                continue
+            if sub == "run" and not eq and flag not in _COMPOSE_RUN_BOOL_FLAGS:
+                return False
+            i += 1
+            continue
+        # Short options (`-d`, `-dw`, `-t 10`, `-e FOO=1`)
+        j = 1
+        consumed_next = False
+        while j < len(tok):
+            ch = tok[j]
+            if sub == "run":
+                if ch in ("e", "l", "p", "u", "v", "w"):
+                    if j == len(tok) - 1 and i + 1 < n:
+                        consumed_next = True
+                    break
+                if ch not in ("d", "i", "T", "P"):
+                    return False
+            else:
+                if ch == "t":
+                    if j == len(tok) - 1 and i + 1 < n:
+                        consumed_next = True
+                    break
+                if sub == "up" and ch == "w":
+                    watch = True
+            j += 1
+        i += 2 if consumed_next else 1
+    return no_build and not explicit_build and not watch
+
+
+def _compose_build_invocation(sub: str, rest: list[str]) -> tuple[str, list[str]] | None:
+    """Build invocation classification for ``docker compose`` / ``docker-compose``."""
+    if sub in ("build", "watch"):
+        return ("compose-build", rest)
+    if sub in ("up", "create", "run") and not _compose_disables_build(sub, rest):
+        return ("compose-auto", rest)
+    return None
 
 
 def _docker_build_invocation(argv: list[str]) -> tuple[str, list[str]] | None:
-    """``(kind, args)`` when ``argv`` reaches a BuildKit/docker build command.
+    """``(kind, args)`` when ``argv`` reaches a Docker/BuildKit build command.
 
-    ``kind`` is ``"build"`` or ``"bake"`` and ``args`` holds the tokens after
-    that subcommand; returns None for every other command.
+    ``kind`` is one of ``"docker-build"``, ``"buildx-build"``, ``"bake"``,
+    ``"compose-build"``, or ``"compose-auto"``, and ``args`` holds the tokens
+    after that subcommand; returns None for every other command.
     """
     if not argv:
         return None
@@ -2696,7 +2973,7 @@ def _docker_build_invocation(argv: list[str]) -> tuple[str, list[str]] | None:
             return None
         sub = argv[i]
         if sub in ("build", "b"):
-            return ("build", argv[i + 1 :])
+            return ("buildx-build", argv[i + 1 :])
         if sub in ("bake", "f"):
             return ("bake", argv[i + 1 :])
         return None
@@ -2704,13 +2981,7 @@ def _docker_build_invocation(argv: list[str]) -> tuple[str, list[str]] | None:
         i = _skip_cli_opts(argv, 1, _COMPOSE_GLOBAL_VALUE_FLAGS)
         if i >= len(argv):
             return None
-        sub = argv[i]
-        rest = argv[i + 1 :]
-        if sub == "build":
-            return ("build", rest)
-        if sub == "up" and _has_compose_build(rest):
-            return ("build", rest)
-        return None
+        return _compose_build_invocation(argv[i], argv[i + 1 :])
     if head != "docker":
         return None
     i = _skip_cli_opts(argv, 1, _DOCKER_GLOBAL_VALUE_FLAGS)
@@ -2718,17 +2989,17 @@ def _docker_build_invocation(argv: list[str]) -> tuple[str, list[str]] | None:
         return None
     sub = argv[i]
     if sub == "build":
-        return ("build", argv[i + 1 :])
+        return ("docker-build", argv[i + 1 :])
     if sub == "image":
         j = _skip_cli_opts(argv, i + 1, frozenset())
         if j < len(argv) and argv[j] == "build":
-            return ("build", argv[j + 1 :])
+            return ("docker-build", argv[j + 1 :])
         return None
     if sub == "builder":
         j = _skip_cli_opts(argv, i + 1, _BUILDX_GLOBAL_VALUE_FLAGS)
         if j < len(argv):
             if argv[j] == "build":
-                return ("build", argv[j + 1 :])
+                return ("buildx-build", argv[j + 1 :])
             if argv[j] == "bake":
                 return ("bake", argv[j + 1 :])
         return None
@@ -2736,18 +3007,14 @@ def _docker_build_invocation(argv: list[str]) -> tuple[str, list[str]] | None:
         j = _skip_cli_opts(argv, i + 1, _BUILDX_GLOBAL_VALUE_FLAGS)
         if j < len(argv):
             if argv[j] in ("build", "b"):
-                return ("build", argv[j + 1 :])
+                return ("buildx-build", argv[j + 1 :])
             if argv[j] in ("bake", "f"):
                 return ("bake", argv[j + 1 :])
         return None
     if sub == "compose":
         j = _skip_cli_opts(argv, i + 1, _COMPOSE_GLOBAL_VALUE_FLAGS)
         if j < len(argv):
-            rest = argv[j + 1 :]
-            if argv[j] == "build":
-                return ("build", rest)
-            if argv[j] == "up" and _has_compose_build(rest):
-                return ("build", rest)
+            return _compose_build_invocation(argv[j], argv[j + 1 :])
         return None
     return None
 
@@ -2771,9 +3038,25 @@ def _ssh_auth_sock_active(seg: Segment) -> bool:
     return bool(os.environ.get("SSH_AUTH_SOCK"))
 
 
+def _explicit_classic_builder(seg: Segment, kind: str) -> bool:
+    """Whether ``seg`` invokes ``docker [image] build`` with ``DOCKER_BUILDKIT=0|false``."""
+    if kind != "docker-build":
+        return False
+    if "DOCKER_BUILDKIT" in seg.env:
+        return _is_classic_buildkit_value(seg.env["DOCKER_BUILDKIT"])
+    if seg.env_cleared or "DOCKER_BUILDKIT" in seg.unset_env:
+        return False
+    if seg.docker_buildkit_state == "classic":
+        return True
+    if seg.docker_buildkit_state == "buildkit":
+        return False
+    return _is_classic_buildkit_value(os.environ.get("DOCKER_BUILDKIT", ""))
+
+
 def guard_buildx_security(seg: Segment, cwd: str | None) -> str | None:
-    """Refuse ``buildx`` SSH agent forwarding, capability entitlements, and
-    build environments that still carry ``SSH_AUTH_SOCK``."""
+    """Refuse ``buildx`` SSH agent forwarding, capability entitlements, active
+    ``SSH_AUTH_SOCK`` in BuildKit-capable builds, and unverifiable config-driven
+    Bake/Compose builds."""
     del cwd
     invocation = _docker_build_invocation(seg.argv)
     if invocation is None:
@@ -2823,12 +3106,42 @@ def guard_buildx_security(seg: Segment, cwd: str | None) -> str | None:
             "insecure capabilities during the build. Remove `--allow` / `.entitlements`. Override "
             f"(hook environment only, not inline): {BUILDX_ALLOW_OVERRIDE_ENV}=1."
         )
-    if _ssh_auth_sock_active(seg) and not _hook_override(BUILDX_SSH_OVERRIDE_ENV):
+    if (
+        not _explicit_classic_builder(seg, kind)
+        and _ssh_auth_sock_active(seg)
+        and not _hook_override(BUILDX_SSH_OVERRIDE_ENV)
+    ):
         return (
             "agent-guard[buildx-ssh]: refusing Docker/BuildKit build while `SSH_AUTH_SOCK` is set "
             "in the build environment. Clear it for the build (for example, `env -u SSH_AUTH_SOCK "
-            "docker build ...` or `unset SSH_AUTH_SOCK && docker build ...`). Override (hook "
-            f"environment only, not inline): {BUILDX_SSH_OVERRIDE_ENV}=1."
+            "docker build ...` or `unset SSH_AUTH_SOCK && docker build ...`), or use the classic "
+            "builder (`DOCKER_BUILDKIT=0 docker build ...`) when no BuildKit features are needed. "
+            f"Override (hook environment only, not inline): {BUILDX_SSH_OVERRIDE_ENV}=1."
+        )
+    if kind in ("bake", "compose-build", "compose-auto") and not _hook_override(BUILDX_CONFIG_OVERRIDE_ENV):
+        if kind == "bake":
+            return (
+                "agent-guard[buildx-config]: refusing Bake build because Bake files can declare "
+                "SSH agent forwarding (`ssh`) or elevated entitlements (`entitlements`) that cannot "
+                "be verified from the command line. Run explicit `docker buildx build ...` "
+                "commands instead. Override (hook environment only, not inline): "
+                f"{BUILDX_CONFIG_OVERRIDE_ENV}=1."
+            )
+        if kind == "compose-auto":
+            return (
+                "agent-guard[buildx-config]: refusing Compose `up`/`create`/`run` without "
+                "`--no-build` because Compose can automatically build services whose configuration "
+                "declares `build.ssh` or `build.entitlements` that cannot be verified from the "
+                "command line. Pass `--no-build`, or build images explicitly with "
+                "`docker buildx build ...` (or `DOCKER_BUILDKIT=0 docker build ...`) first. "
+                f"Override (hook environment only, not inline): {BUILDX_CONFIG_OVERRIDE_ENV}=1."
+            )
+        return (
+            "agent-guard[buildx-config]: refusing Compose `build`/`watch` because Compose files "
+            "can declare `build.ssh` or `build.entitlements` that cannot be verified from the "
+            "command line. Build images explicitly with `docker buildx build ...` (or "
+            "`DOCKER_BUILDKIT=0 docker build ...`) instead. Override (hook environment only, "
+            f"not inline): {BUILDX_CONFIG_OVERRIDE_ENV}=1."
         )
     return None
 

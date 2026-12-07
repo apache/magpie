@@ -908,7 +908,9 @@ PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
   `--build-arg` values the client passes; the internal builder network
   bridge option is not built yet, while `agent-guard` now enforces
   the client-side rules (`--ssh`, `--allow`, `bake --set *.ssh` /
-  `*.entitlements`, and an active `SSH_AUTH_SOCK`) across `docker` /
+  `*.entitlements`, an active `SSH_AUTH_SOCK` unless `DOCKER_BUILDKIT=0`
+  / `false` selects the classic builder, and config-driven Bake /
+  Compose builds unless `--no-build` is passed) across `docker` /
   `docker-buildx` / `docker-compose` build invocations.
   <!-- gap-closes-when: none (narrative) -->
 - An image loaded from the builder carries no project label, so the
