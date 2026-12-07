@@ -238,7 +238,7 @@ def _triage_fold(args: argparse.Namespace) -> dict[str, Any]:
     body = triage_fold.read_body(args.current_body)
     block = triage_fold.restamp(args.block.read_text(encoding="utf-8"), _now(args.now))
     new, replaced = triage_fold.splice(body, block)
-    args.out.write_text(new, encoding="utf-8")
+    args.out.write_text(new, encoding="utf-8", newline="\n")
     return {
         "out": str(args.out),
         "replaced": replaced,
