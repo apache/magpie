@@ -316,6 +316,63 @@ def test_append_dry_run_signals_create_path(
 # ---------------------------------------------------------------------------
 
 
+def test_append_rejects_invalid_now_before_gh(fake_gh: FakeGh, capsys: pytest.CaptureFixture[str]) -> None:
+    value = "not-a-date"
+    with pytest.raises(SystemExit) as exc:
+        cli.main(
+            [
+                "--repo",
+                "o/r",
+                "append",
+                "1",
+                "--action",
+                "Sync",
+                "--entry-body",
+                "x",
+                "--now",
+                value,
+            ]
+        )
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "--now" in err
+    assert value in err
+    assert "Traceback" not in err
+    assert fake_gh.calls == []
+
+
+@pytest.mark.parametrize(
+    ("now", "date"),
+    [
+        ("2026-05-30T12:00:00Z", "2026-05-30"),
+        ("2026-05-30T23:30:00-02:00", "2026-05-30"),
+        ("2026-05-30T12:00:00", "2026-05-30"),
+    ],
+)
+def test_append_accepts_valid_now_formats(
+    now: str, date: str, fake_gh: FakeGh, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rc = cli.main(
+        [
+            "--repo",
+            "o/r",
+            "append",
+            "1",
+            "--action",
+            "Sync",
+            "--entry-body",
+            "x",
+            "--user",
+            "@tester",
+            "--now",
+            now,
+            "--dry-run",
+        ]
+    )
+    assert rc == 0
+    assert f"date={date}" in capsys.readouterr().err
+
+
 def test_append_rejects_both_entry_body_flags(fake_gh: FakeGh, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         cli.main(

@@ -237,6 +237,14 @@ def _format_date(now_iso: str | None) -> str:
     return datetime.fromisoformat(now_iso.replace("Z", "+00:00")).strftime("%Y-%m-%d")
 
 
+def _parse_now(value: str) -> str:
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not an ISO-8601 timestamp: {value!r} ({exc})") from None
+    return value
+
+
 def _write_entry(issue: str, repo: str, entry: str, action: str, date: str, dry_run: bool) -> bool:
     """Append ``entry`` to the rollup on ``issue``, creating the rollup
     when none exists. Returns True when something was (or, in a dry run,
@@ -395,6 +403,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_append.add_argument(
         "--now",
+        type=_parse_now,
         help="ISO-8601 timestamp; the date field is derived from this. Default: real now.",
     )
     p_append.add_argument(
