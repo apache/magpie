@@ -106,6 +106,8 @@ that wiring, and re-syncing `guards.d` activates it with **no
 `settings.json` change**. The engine itself is
 `~/.claude/scripts/agent-guard.py` against
 `tools/agent-guard/src/agent_guard/__init__.py`.
+On a pinned-snapshot install, also report
+[staged guard engine drift](staged-engine-drift.md).
 
 ## Rename migration: `claude-iso.sh` to `agent-iso.sh`
 

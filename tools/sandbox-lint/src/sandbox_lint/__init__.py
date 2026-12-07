@@ -247,6 +247,10 @@ REQUIRED_PERMISSIONS_DENY = {
     # Husky sources init.sh before repository hooks; the default config home
     # must not be writable by a sandboxed command.
     "Edit(~/.config/husky/**)",
+    # The staged agent-guard engines and each harness's `current` pointer: a
+    # snapshot install's hook runs the engine found there, so the agent's own
+    # file tools must not be able to write one.
+    "Edit(~/.local/share/apache-magpie/**)",
     "Read(~/.config/gcloud/**)",
     # The host-only uv config: it moves the cache uv uses outside the sandbox
     # (hooks, MCP servers, the excluded uvx / uv run commands) to a directory

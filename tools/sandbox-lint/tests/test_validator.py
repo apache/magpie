@@ -889,6 +889,7 @@ def test_invariant_allow_write_does_not_resolve_parent_segments(
         "Read(~/.ssh/**)",
         "Read(~/.netrc)",
         "Edit(~/.config/husky/**)",
+        "Edit(~/.local/share/apache-magpie/**)",
         "Edit(~/.claude/plugins/cache/apache-magpie/**)",
         "Read(~/.gnupg/private-keys-v1.d/**)",
         "Bash(curl *)",

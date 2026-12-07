@@ -2166,46 +2166,56 @@ Four passes, in this order:
    deterministic Claude Code `PreToolUse` guard that blocks
    `gh`/`git` commands which would ping maintainers, carry a
    `Co-Authored-By` trailer, mark a PR ready prematurely, leak
-   security language publicly, or empty a PR via force-push. Sync
-   **Nothing is copied for it.** The engine stays in the snapshot and
-   the wiring points at it there, so this pass writes exactly one
-   thing — and only for adopters not using the
+   security language publicly, or empty a PR via force-push.
+   On a snapshot install every harness's hook loads the engine from a
+   [staged guard engine](../../../../docs/setup/staged-guard-engine.md): a read-only copy of the snapshot's version
+   under `~/.local/share/apache-magpie/<harness>/agent-guard/<version>/`,
+   never from `.apache-magpie/`. The hook registrations are the entries of
+   [`snapshot-agent-guard-hooks.json`](../../templates/snapshot-agent-guard-hooks.json).
+   None of this applies to adopters using the
    `magpie-agent-guard` plugin, which carries its own hook and needs
    no adopter-side wiring at all:
-   - **Wire the hook once** in the **gitignored, per-machine**
-     `.claude/settings.local.json` under `hooks.PreToolUse` (matcher
-     `Bash`). Read the file if it exists (`{}` if absent), then merge
+   - **Stage the engine first.** For each harness this pass wires
+     (`claude`, and `codex` / `grok` when selected below; `copilot` is
+     wired by `setup-isolated-setup-install` and staged the same way),
+     check `~/.local/share/apache-magpie/<harness>/agent-guard/<version>/tools/agent-guard/src/agent_guard/__init__.py`
+     and that `~/.local/share/apache-magpie/<harness>/agent-guard/current` names `<version>`
+     (another project may have staged another version), with `<version>` from `.apache-magpie/pyproject.toml`.
+     When either fails for any harness, print the staging command for this project's
+     lock method ([Stage a version](../../../../docs/setup/staged-guard-engine.md#stage-a-version)), filled in
+     with the committed lock's `url` / `ref` / `commit` / `sha512`, the
+     version and the missing harnesses, and ask the operator to run it
+     in their own terminal. The sandbox cannot write there, and the
+     hook blocks every shell command until the copy exists.
+     When the lock's `url` is not the `apache/magpie` repository or its
+     release area, say so above the command. Re-check after the
+     operator confirms; do not wire a harness whose copy is still missing.
+   - **Wire the Claude Code hook once** in the **gitignored, per-machine**
+     `.claude/settings.local.json` under `hooks.PreToolUse`, with the
+     `claude` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json` verbatim.
+     Read the file if it exists (`{}` if absent), then merge
      in the entry. **Idempotent**: preserve every other top-level key
      and every other `hooks.PreToolUse` matcher untouched, and skip
-     the write if a `Bash` entry already invokes `agent_guard`:
+     the write if a `Bash` entry already carries that exact command.
 
-     ```json
-     { "matcher": "Bash", "hooks": [ { "type": "command",
-       "command": "PYTHONPATH=\"$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src\" magpie-python -m agent_guard",
-       "timeout": 30 } ] }
-     ```
-
-     The path resolves in **every** worktree, because
+     The command reads the version through `.apache-magpie/`, which
      [`worktree-init` Step 1](worktree-init.md#step-1--create-the-snapshot-symlink)
-     symlinks each worktree's `.apache-magpie/` at the main
-     checkout's snapshot. That is what removes the per-worktree
-     seeding this step used to require. A plain `python3 "..."` call
-     runs identically on POSIX and Windows.
+     links in **every** worktree to the main checkout's snapshot, so
+     every worktree loads the same staged copy.
 
-     Rewrite an existing entry that still names the retired
-     per-repository copy
-     (`$CLAUDE_PROJECT_DIR/.claude/hooks/agent-guard.py`): in any
-     worktree without that copy, Claude Code reports the missing hook
-     script as a tool error and **every `Bash` call fails**. Report
+     Replace an existing entry that loads the engine from the project:
+     the snapshot path `.apache-magpie/tools/agent-guard/src`, or the retired
+     per-repository copy `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-guard.py`
+     (in any worktree without that copy, Claude Code reports the missing
+     hook script as a tool error and **every `Bash` call fails**). Report
      leftover `.claude/hooks/agent-guard.py` + `guards.d/` as
      removable.
 
-     Wiring happens **only once** per machine, and guards need no
-     further syncing: the engine discovers the snapshot's bundled
-     `guards.d/*.py` and every skill-owned `skills/*/guards/*.py` in
-     place, so a new skill — or a skill that newly adds a guard —
-     reaches an already-adopted repo through the snapshot refresh
-     alone (see the tool README).
+     Wiring happens **only once** per machine. A snapshot refresh moves
+     the version, so [`setup update`](update.md) stages the new version
+     before it refreshes the snapshot; the staged copy carries that
+     version's bundled `guards.d/*.py` and every skill-owned
+     `skills/*/guards/*.py`.
 
    **Codex project policy is the reviewed Codex half of the runtime
    support.** Merge the snapshot's `.codex/config.toml` and
@@ -2221,13 +2231,13 @@ Four passes, in this order:
      trust decision in Codex.
 
    Follow the [Codex guard and vetted-operation install contract](../../../../docs/adapters/harnesses/codex.md#install) as well.
-   Merge the native `PreToolUse` registration, resolving the engine from the snapshot in adopters and directly from the framework in local self-adoption.
+   Merge the native `PreToolUse` registration: in adopters, the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`, which loads the staged guard engine (staged first, as above); in local self-adoption, the framework's own `.codex/config.toml` entry, which loads the checkout's engine.
    Ask the operator to review the definition in `/hooks`; do not grant hook trust on their behalf.
    For marketplace installs use the `magpie-agent-guard` and `magpie-vetted-ops` plugins instead of adding a duplicate project hook.
    Vetted-operation native rules are rendered per machine from the installed stable path and reviewed before installation in user scope — only where the sandbox is configured; without it, skip them and let every vetted operation keep its prompt.
 
    For a marketplace-owned guard, omit the project hook and use `sandbox-lint --codex <repo-root>/.codex --guard-from-plugin`; verify plugin registration and trust separately in `/hooks`.
-   For a source or snapshot-owned guard, the stock command chooses the existing engine path and lint must confirm that file exists.
+   For a snapshot install, lint confirms that the hook loads the staged copy and that the copy for the snapshot's version exists; for the framework checkout, that the checkout's engine exists.
 
    Validate the merged result with `sandbox-lint --codex
    <repo-root>/.codex`. Both files are committed adopter
@@ -2254,10 +2264,9 @@ Four passes, in this order:
    For a framework checkout or pinned snapshot, install exactly one Magpie-owned project hook at
    `<repo-root>/.grok/hooks/magpie-agent-guard.json`.
    Create `.grok/hooks/` when absent, but never treat that directory as Magpie-owned and never modify or remove unrelated files already present there.
-   Derive the adopter hook from the framework's committed `plugins/magpie-setup/templates/grok-agent-guard-hook.json`.
-   Preserve its event, `Bash` matcher, handler type, timeout, its fail-closed launcher check, and the `magpie-python -m agent_guard --grok` start.
-   For a pinned snapshot, change only the two framework paths, from `$GROK_WORKSPACE_ROOT/` to `$GROK_WORKSPACE_ROOT/.apache-magpie/`:
-   the `PYTHONPATH` of the engine (`tools/agent-guard/src`) and the launcher copy its missing-launcher message compares against (`plugins/magpie-setup/bin/magpie-python`).
+   For a framework checkout, use the committed `plugins/magpie-setup/templates/grok-agent-guard-hook.json` as is.
+   For a pinned snapshot, write `{"hooks": {"PreToolUse": [<grok entry>]}}` with the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`,
+   which loads the staged guard engine (staged first, as above) and never the snapshot's own engine.
 
    If that exact hook file already exists and differs, surface the diff before replacement.
    Do not overwrite hand-edited content silently.
