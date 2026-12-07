@@ -399,13 +399,13 @@ uv run pytest
 
 ## Cross-references
 
-- [`issue-triage`](../../skills/issue-triage/SKILL.md) —
+- [`issue-triage`](../../plugins/magpie-issue/skills/triage/SKILL.md) —
   primary consumer (selector resolution + per-issue fetch).
-- [`issue-reassess`](../../skills/issue-reassess/SKILL.md) —
+- [`issue-reassess`](../../plugins/magpie-issue/skills/reassess/SKILL.md) —
   campaign-level consumer (pool fetch).
-- [`security-issue-sync`](../../skills/security-issue-sync/SKILL.md) —
+- [`security-issue-sync`](../../plugins/magpie-security/skills/issue-sync/SKILL.md) —
   write-path consumer (label, transition, comment, field updates).
-- [`security-issue-invalidate`](../../skills/security-issue-invalidate/SKILL.md) —
+- [`security-issue-invalidate`](../../plugins/magpie-security/skills/issue-invalidate/SKILL.md) —
   write-path consumer (close with label + comment).
 - [`tools/github/operations.md`](../github/operations.md) —
   write-path discipline reference.

@@ -292,7 +292,7 @@ layer is missing and points to the relevant setup documentation.
 not their live runtime behaviour. To probe whether the OS sandbox is
 actually active in a running agent session (SSH-agent reachability,
 localhost port binding, docker/podman socket), use
-[`setup-isolated-setup-doctor`](../../skills/setup-isolated-setup-doctor/SKILL.md).
+[`setup-isolated-setup-doctor`](../../plugins/magpie-setup/skills/isolated-setup-doctor/SKILL.md).
 
 ## CI wiring
 

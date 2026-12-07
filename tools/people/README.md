@@ -99,10 +99,10 @@ Backends without teams return `NotApplicable`, and the skill hands the step to t
 
 | Skill | Verbs used |
 |---|---|
-| [`contributor-nomination`](../../skills/contributor-nomination/SKILL.md) | `get_profile` (name, organisation) |
-| [`contributor-candidate-screen`](../../skills/contributor-candidate-screen/SKILL.md) | `list_collaborators`; `get_profile` through `real-names.md` |
-| [`contributor-identity-map`](../../skills/contributor-identity-map/SKILL.md) | `get_profile` (existence, linked accounts) |
-| [`committer-onboarding`](../../skills/committer-onboarding/SKILL.md) | `add_team_member` (write, confirmed) |
+| [`contributor-nomination`](../../plugins/magpie-contributor-growth/skills/nomination/SKILL.md) | `get_profile` (name, organisation) |
+| [`contributor-candidate-screen`](../../plugins/magpie-contributor-growth/skills/candidate-screen/SKILL.md) | `list_collaborators`; `get_profile` through `real-names.md` |
+| [`contributor-identity-map`](../../plugins/magpie-contributor-growth/skills/identity-map/SKILL.md) | `get_profile` (existence, linked accounts) |
+| [`committer-onboarding`](../../plugins/magpie-contributor-growth/skills/committer-onboarding/SKILL.md) | `add_team_member` (write, confirmed) |
 
 ## Configuration
 

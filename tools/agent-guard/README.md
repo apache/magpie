@@ -313,14 +313,14 @@ per-repository copy:
 ```
 
 Every worktree already symlinks `.apache-magpie/` to the main checkout's
-snapshot ([`worktree-init`](../../skills/setup/worktree-init.md)), so this path
+snapshot ([`worktree-init`](../../plugins/magpie-setup/skills/setup/worktree-init.md)), so this path
 resolves in a worktree without seeding anything else. `/magpie-setup update`
 refreshes the engine with the rest of the snapshot.
 
 The user-scope secure setup installs the engine once at
 `~/.claude/scripts/agent-guard.py` and wires it from `~/.claude/settings.json`;
 that path is worktree- and repository-independent by construction. See
-[`setup-isolated-setup-install`](../../skills/setup-isolated-setup-install/SKILL.md).
+[`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md).
 
 ### Codex
 
@@ -459,7 +459,7 @@ Antigravity pipes the event on stdin — the shell command is `toolCall.args.Com
 The hook runs with its `hooks.json` directory as the working directory, so Git checks use the command's `Cwd`, else the first workspace root.
 
 The guard is registered **once per user**, in `~/.gemini/config/hooks.json`, never per repository.
-The shipped registration is [`tools/agent-isolation/antigravity/hooks.json`](../agent-isolation/antigravity/hooks.json); the [`setup-isolated-setup-install`](../../skills/setup-isolated-setup-install/SKILL.md) skill merges it while preserving unrelated hooks.
+The shipped registration is [`tools/agent-isolation/antigravity/hooks.json`](../agent-isolation/antigravity/hooks.json); the [`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md) skill merges it while preserving unrelated hooks.
 It points at the engine inside the installed Magpie plugin:
 
 ```json

@@ -40,7 +40,7 @@ suitability rubric (G1–G7) and produces a proposal the maintainer reviews
 and confirms before any label is applied.
 
 This is the **curation** counterpart to
-[`good-first-issue-author`](../../../skills/good-first-issue-author/SKILL.md),
+[`good-first-issue-author`](../../../plugins/magpie-mentoring/skills/good-first-issue-author/SKILL.md),
 which drafts net-new issues from a supplied candidate. That skill fills
 the newcomer on-ramp from the supply side; this skill finds capacity
 already sitting in the backlog.
