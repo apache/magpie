@@ -222,6 +222,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-07 | `d1dd9257` (feat/security-fanout-gatherer-v2) | `opus[1m]` | 1 | pass |  |
 | 2026-12-06 | `24e0cd01` (feat/security-fanout-gatherer-v2) | `opus[1m]` | 1 | pass |  |
 | 2026-12-06 | `5bec3d9f` (feat/security-released-check) | `opus[1m]` | 1 | pass |  |
 | 2026-12-06 | `c59ce1ec` (feat/security-released-check) | `opus[1m]` | 1 | pass |  |
