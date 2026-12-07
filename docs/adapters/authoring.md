@@ -83,6 +83,8 @@ Compare an existing CLI, SDK, or MCP integration with a custom client, and recor
 
 Before comparing options, read the [vetted-operation execution routes](harnesses/vetted-operations.md) and [their guarantees and limits](../../tools/vetted-ops/README.md#what-it-actually-guarantees).
 `vetted-ops` limits calls to defined operations and validates their inputs.
+The dispatcher enforces `--caller` grants and checks the policy against the checkout's approved copy before writes.
+The entry points separate read and write paths; caller names are not a security boundary.
 The agent harness, such as Codex or Claude Code, handles the required user confirmation.
 These requirements apply whether the adapter uses an existing tool or its own client.
 
@@ -109,6 +111,9 @@ Check how the implementation, sandbox, and vetted operations enforce these limit
 If credentials used to read issues also permit updates, that permission does not by itself authorize the agent to make those updates.
 Check whether credential permissions can be reduced to what is needed and whether the execution path can restrict the agent to permitted operations through controls such as `vetted-ops`.
 
+For example, the shipped Claude Code [secure setup](../setup/secure-agent-setup.md#the-frameworks-own-claudesettingsjson) denies `curl` commands and limits in-sandbox network access to allowlisted hosts.
+It runs `gh` and the vetted-operation dispatchers outside the sandbox so they can use host authentication.
+
 #### 3. Compare costs: existing tools and libraries versus custom implementation
 
 Among options that meet the functional and access requirements, compare the total work needed to implement, test, operate, and maintain the adapter.
@@ -128,11 +133,12 @@ List the required runtimes, executables, and packages, including supported platf
 Confirm where the operation runs and that its dependencies are available in that environment.
 Test the required operations there, including how the adapter handles successful results and failures.
 State what unit tests or mocks cover and what has been tested in the supported agent environment.
+Use recorded fixtures for offline CI tests; run live checks separately in the supported agent environment.
 
 #### Record the decision
 
 Base the choice on the required features, access requirements, and total implementation and ongoing costs.
-In the adapter's README, record the choice, its main trade-offs, and any setup or integration that still needs verification.
+In the adapter's README, below `## Prerequisites`, record the choice, its main trade-offs, and any setup or integration that still needs verification.
 Revisit the choice when required operations or execution routes change.
 
 ## Authoring an organization
