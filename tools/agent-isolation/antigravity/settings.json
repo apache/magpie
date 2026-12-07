@@ -158,6 +158,7 @@
       "read_file(~/.config/gcloud)",
       "read_file(~/.config/uv/uv.toml)",
       "read_file(~/.azure)",
+      "read_file(~/.gnupg/private-keys-v1.d)",
       "command(curl)",
       "command(wget)",
       "command(aws)",
