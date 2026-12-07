@@ -290,36 +290,48 @@ before cloning.
 
 ## Step 4 — Stage the guard engine, then swap the snapshot
 
-1. Read the new version from `.apache-magpie.next/pyproject.toml`
-   (`version = "…"`), never from the lock's `ref`: a tag name such as
-   `v1.0.0` is not the version.
+Staging points each harness's hook at the new version, and the hook then
+blocks every shell command until the snapshot is that version too. So the
+operator stages and swaps in **one** command in their own terminal; the agent
+does neither.
+
+1. Read what Step 3 fetched, never the lock: the version from
+   `.apache-magpie.next/pyproject.toml` (`version = "…"`; a tag name such as
+   `v1.0.0` is not the version), the ref actually cloned (the
+   `from:<git-ref>` override when one was passed, else the committed `ref`),
+   and for the git methods `git -C .apache-magpie.next rev-parse HEAD`.
 2. List the harnesses whose snapshot hook this project wires: `claude`
    (`.claude/settings.local.json`), `codex` (`.codex/config.toml`),
    `copilot` (`.github/hooks/magpie.json`), `grok`
    (`.grok/hooks/magpie-agent-guard.json`) — each that registers an
    agent-guard command, including an older one that still loads
    `.apache-magpie/tools/agent-guard/src` (Step 6b replaces it).
-3. When the [staged guard engine](../../../../docs/setup/staged-guard-engine.md) of that version is missing for any
-   of them, print the staging command for the committed lock's method
-   ([Stage a version](../../../../docs/setup/staged-guard-engine.md#stage-a-version)), filled in with its `url` /
-   `ref` / `commit` / `sha512`, `--version <new version>` and those harnesses.
-   When the lock's `url` is not the `apache/magpie` repository or its
-   release area, say so above the command. Ask the operator to run it in
-   their own terminal and confirm; the sandbox cannot write there. A
-   `git-branch` pin that moved between the two fetches makes the script
-   refuse the version: fetch again from Step 3.
-4. Once every listed harness has its copy, swap in one command, so no shell
-   command ever runs without a snapshot in place:
+3. Print the staging command for the lock's method
+   ([Stage a version](../../../../docs/setup/staged-guard-engine.md#stage-a-version)), filled in with the lock's
+   `url` / `sha512`, the fetched ref and commit from item 1,
+   `--version <new version>` and those harnesses. Insert the swap right
+   after the `stage-engine.sh …` call, before the `; … rm -rf "$t"` cleanup,
+   so it runs only when staging succeeded, with the project root's absolute
+   path:
 
    ```bash
-   mv .apache-magpie .apache-magpie.prev && mv .apache-magpie.next .apache-magpie
+   && cd <project root> && { [ ! -e .apache-magpie ] || { rm -rf .apache-magpie.prev && mv .apache-magpie .apache-magpie.prev; }; } && mv .apache-magpie.next .apache-magpie
    ```
 
-5. Remove `.apache-magpie.prev/` (gitignored; nothing committed is lost).
-   Its nested `.git/` sits in the same git-internals write-deny set, so
-   under the sandbox the `rm -rf` fails with `operation not permitted`;
-   propose the bypass to the operator before running it, the same
-   propose-then-bypass pattern Step 6c uses for its `.claude/` writes.
+   The swap works with or without an old snapshot (a recover-snapshot run
+   from Step 0, or a retry after an interrupted swap) and replaces a leftover
+   `.apache-magpie.prev/`. Staging always replaces a copy of the same version,
+   so a branch or dev version that moved is picked up.
+   When the lock's `url` is not the `apache/magpie` repository or its
+   release area, say so above the command. Ask the operator to run it and
+   confirm; the sandbox cannot write either place. A `git-branch` pin that
+   moved between the two fetches makes the script refuse the version before
+   the swap: fetch again from Step 3.
+4. **Recovery.** If `.apache-magpie/` is missing afterwards, the swap stopped
+   half-way: the operator runs the same swap line again. If the staging
+   failed, nothing moved and the old snapshot still matches its staged copy.
+5. `.apache-magpie.prev/` (gitignored; nothing committed is lost) can go
+   once the update is done; the next swap replaces it anyway.
 
 After install, capture the actual on-disk state for the
 new `<local-lock>`:

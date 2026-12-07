@@ -297,7 +297,7 @@ plugin wires the hook in the gitignored, per-machine
 `.claude/settings.local.json`, with the `claude` entry of
 [`snapshot-agent-guard-hooks.json`](../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json)
 under `hooks.PreToolUse`.
-That command loads the engine from the read-only copy staged for the snapshot's version,
+That command loads the engine from the read-only copy staged for the snapshot's version, once that version is the one the harness's `current` file names,
 `~/.local/share/apache-magpie/claude/agent-guard/<version>/`, never from the snapshot itself,
 and blocks every `Bash` call (exit 2) while that copy is missing.
 You stage the copy in your own terminal; [the staged guard engine](../../docs/setup/staged-guard-engine.md) gives the command.

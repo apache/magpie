@@ -17,8 +17,10 @@
 
 """Security invariants for Apache Magpie's project-scoped Codex profile."""
 
+import os
 import re
 import shlex
+import stat
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -124,6 +126,8 @@ def _parse_rules(rules_text: str) -> list[_Rule]:
 
 #: Where a snapshot install's Codex hook loads the engine: the user-staged copy
 #: for the snapshot's version (plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json).
+# The user-scope file naming the one staged version the hook may load.
+STAGED_ENGINE_CURRENT = '"$HOME/.local/share/apache-magpie/codex/agent-guard/current"'
 STAGED_ENGINE_SOURCE = '"$HOME/.local/share/apache-magpie/codex/agent-guard/$version/tools/agent-guard/src"'
 _SNAPSHOT_VERSION = re.compile(r'^version = "([0-9][0-9A-Za-z.+-]*)"$', re.MULTILINE)
 
@@ -134,7 +138,7 @@ def _snapshot_engine_errors(commands: list[str], repo_root: Path) -> list[str]:
     template's, and that copy must be staged on this machine."""
     template = "plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json"
     if any(".apache-magpie/tools/agent-guard" in command for command in commands) or not any(
-        f"src={STAGED_ENGINE_SOURCE}" in command for command in commands
+        f"src={STAGED_ENGINE_SOURCE}" in command and STAGED_ENGINE_CURRENT in command for command in commands
     ):
         return [
             "config.toml: a snapshot install must load agent-guard from the user-staged copy; "
@@ -149,12 +153,45 @@ def _snapshot_engine_errors(commands: list[str], repo_root: Path) -> list[str]:
         return ["config.toml: cannot read the snapshot version from .apache-magpie/pyproject.toml"]
     version = match.group(1)
     staged = Path.home() / ".local/share/apache-magpie/codex/agent-guard" / version
-    if not (staged / "tools/agent-guard/src/agent_guard/__init__.py").is_file():
+    engine = staged / "tools/agent-guard/src/agent_guard/__init__.py"
+    if not engine.is_file() or not os.access(engine, os.R_OK):
         return [
-            f"config.toml: no staged agent-guard engine for snapshot version {version} at {staged}; "
+            f"config.toml: no readable staged agent-guard engine for snapshot version {version} at {staged}; "
             "stage it as docs/setup/staged-guard-engine.md describes"
         ]
-    return []
+    try:
+        current = (staged.parent / "current").read_text(encoding="utf-8").splitlines()[0].strip()
+    except OSError, IndexError:
+        current = ""
+    if current != version:
+        return [
+            f"config.toml: the current staged agent-guard engine is {current or 'none'}, "
+            f"not the snapshot version {version}; stage {version} as docs/setup/staged-guard-engine.md describes"
+        ]
+    return _staged_tree_errors(staged)
+
+
+def _staged_tree_errors(staged: Path) -> list[str]:
+    """Every file and directory of a staged copy must be the user's own and
+    writable by nobody else."""
+    errors: list[str] = []
+    getuid = getattr(os, "getuid", None)  # absent on Windows
+    uid = getuid() if getuid is not None else None
+    for path in [staged, *sorted(staged.rglob("*"))]:
+        try:
+            st = path.lstat()
+        except OSError:
+            continue
+        if uid is not None and st.st_uid != uid:
+            errors.append(f"config.toml: staged agent-guard file {path} is not owned by the current user")
+        elif not stat.S_ISLNK(st.st_mode) and st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            errors.append(f"config.toml: staged agent-guard file {path} is group- or world-writable")
+        if len(errors) >= 5:
+            errors.append(
+                "config.toml: more staged agent-guard files have the same problem; restage the copy"
+            )
+            break
+    return errors
 
 
 def _checkout_engine_errors(commands: list[str], repo_root: Path) -> list[str]:

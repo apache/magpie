@@ -27,9 +27,14 @@
 #
 #   ~/.local/share/apache-magpie/<harness>/agent-guard/<version>/
 #
-# read-only, where <version> is this copy's framework version. A snapshot
-# install's hook loads the engine only from there, and only for the version
-# of the project's snapshot. An existing staged version is left unchanged.
+# read-only, where <version> is this copy's framework version, replacing any
+# copy of that version already there, and records where the copy came from
+# in its STAGED file. It then points
+#
+#   ~/.local/share/apache-magpie/<harness>/agent-guard/current
+#
+# at that version. A snapshot install's hook loads only the version named
+# there, and only while the project's snapshot is that same version.
 # With --version, the copy must be exactly that version.
 set -eu
 
@@ -67,19 +72,14 @@ if [ -n "$expected" ] && [ "$expected" != "$version" ]; then
   printf 'stage-engine: this copy is version %s, not %s\n' "$version" "$expected" >&2
   exit 2
 fi
+commit=$(git -C "$framework" rev-parse HEAD 2>/dev/null || printf 'none (not a git checkout)')
 
 for harness in "$@"; do
-  dest="$HOME/.local/share/apache-magpie/$harness/agent-guard/$version"
-  if [ -e "$dest" ]; then
-    if [ -f "$dest/tools/agent-guard/src/agent_guard/__init__.py" ]; then
-      printf 'stage-engine: %s already staged at %s (left unchanged)\n' "$version" "$dest"
-      continue
-    fi
-    printf 'stage-engine: %s exists but holds no engine; remove it and retry\n' "$dest" >&2
-    exit 2
-  fi
+  base="$HOME/.local/share/apache-magpie/$harness/agent-guard"
+  dest="$base/$version"
   work="$dest.partial.$$"
-  mkdir -p "$work/tools/agent-guard/src" "$work/plugins"
+  old="$dest.old.$$"
+  mkdir -p "$work/tools/agent-guard/src"
   cp -R "$engine" "$work/tools/agent-guard/src/"
   # Every plugin's skills, whole: the engine reads their guards and their
   # SKILL.md and other Markdown files (the names and --caller values a skill
@@ -94,9 +94,23 @@ for harness in "$@"; do
     cp -R "$framework/skills" "$work/skills"
   fi
   find "$work" -name __pycache__ -type d -prune -exec rm -rf {} +
+  printf 'version: %s\nsource: %s\ncommit: %s\nstaged: %s\n' \
+    "$version" "$framework" "$commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$work/STAGED"
   chmod -R a-w "$work"
   chmod u+w "$work"
+  # Replace an existing copy of this version: move it aside, move the new one
+  # in, then remove the old one.
+  if [ -e "$dest" ]; then
+    chmod u+w "$dest"
+    mv "$dest" "$old"
+  fi
   mv "$work" "$dest"
   chmod a-w "$dest"
-  printf 'stage-engine: staged %s for %s at %s\n' "$version" "$harness" "$dest"
+  if [ -e "$old" ]; then
+    chmod -R u+w "$old"
+    rm -rf "$old"
+  fi
+  printf '%s\n' "$version" >"$base/current.$$"
+  mv "$base/current.$$" "$base/current"
+  printf 'stage-engine: staged %s for %s at %s (current)\n' "$version" "$harness" "$dest"
 done

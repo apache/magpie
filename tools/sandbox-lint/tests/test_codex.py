@@ -18,6 +18,7 @@
 """Tests for the Codex project-profile invariants of sandbox-lint."""
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -283,12 +284,16 @@ def _snapshot_template_config() -> dict[str, Any]:
     return {**SAFE_CONFIG, "hooks": {"PreToolUse": [template["codex"]]}}
 
 
-def _stage(home: Path, version: str) -> None:
-    engine = (
-        home / f".local/share/apache-magpie/codex/agent-guard/{version}/tools/agent-guard/src/agent_guard"
-    )
+def _stage(home: Path, version: str, *, current: bool = True) -> Path:
+    base = home / ".local/share/apache-magpie/codex/agent-guard"
+    engine = base / version / "tools/agent-guard/src/agent_guard"
     engine.mkdir(parents=True)
     (engine / "__init__.py").write_text("# staged engine\n")
+    for d in [base / version, *(base / version).rglob("*")]:
+        d.chmod(0o755 if d.is_dir() else 0o444)
+    if current:
+        (base / "current").write_text(f"{version}\n")
+    return engine / "__init__.py"
 
 
 def test_snapshot_install_loads_the_staged_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -309,7 +314,62 @@ def test_snapshot_install_without_the_staged_version_fails(
         _stage(home, staged)
     root = _snapshot_root(tmp_path)
     errors = check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root)
-    assert any("no staged agent-guard engine for snapshot version 1.2.3" in e for e in errors)
+    assert any("no readable staged agent-guard engine for snapshot version 1.2.3" in e for e in errors)
+
+
+def test_snapshot_install_needs_its_version_to_be_current(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    _stage(home, "1.2.2")
+    _stage(home, "1.2.3", current=False)
+    (home / ".local/share/apache-magpie/codex/agent-guard/current").write_text("1.2.2\n")
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root)
+    assert any(
+        "current staged agent-guard engine is 1.2.2, not the snapshot version 1.2.3" in e for e in errors
+    )
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX permissions, not root")
+def test_snapshot_install_reports_an_unreadable_staged_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    _stage(home, "1.2.3").chmod(0o000)
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root)
+    assert any("no readable staged agent-guard engine" in e for e in errors)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+@pytest.mark.parametrize("mode", [0o464, 0o446, 0o775])
+def test_snapshot_install_reports_a_writable_staged_file(
+    mode: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    engine = _stage(home, "1.2.3")
+    target = engine.parent if mode == 0o775 else engine
+    target.chmod(mode)
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root)
+    assert any(f"{target} is group- or world-writable" in e for e in errors)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX ownership")
+def test_snapshot_install_reports_a_staged_file_owned_by_another_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    engine = _stage(home, "1.2.3")
+    monkeypatch.setattr(os, "getuid", lambda: os.stat(engine).st_uid + 1)
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root)
+    assert any("is not owned by the current user" in e for e in errors)
 
 
 @pytest.mark.parametrize(

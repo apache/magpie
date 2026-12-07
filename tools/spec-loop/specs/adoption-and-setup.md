@@ -613,8 +613,14 @@ committed version with drift detection.
   every plugin's skills (guards, `SKILL.md` and the Markdown the `--caller`
   check reads). `install` and `update` print that command before
   wiring or refreshing (update fetches the new snapshot into
-  `.apache-magpie.next/`, stages the version read from its `pyproject.toml`,
-  then swaps it in with one `mv` pair, so a snapshot is always in place); each
+  `.apache-magpie.next/`, and the operator stages the version read from its
+  `pyproject.toml`, from the ref actually fetched, and swaps it in, in one
+  command; the swap handles a missing old snapshot and a leftover
+  `.apache-magpie.prev/`). Staging always replaces a copy of the same version,
+  records its provenance in `STAGED`, and points the harness's user-scope
+  `current` file at it; the hook loads only that version, and only while the
+  snapshot is the same version, so the workspace cannot select an older
+  staged copy; each
   failure path answers with the harness's own blocking form (Claude exit 2,
   Codex and Copilot a JSON deny, Grok a JSON deny with exit 2), and Codex and
   Copilot find the project root by walking up to `.apache-magpie/`, without

@@ -472,7 +472,9 @@ a guard that never loads does not raise — it silently stops denying.
      which **breaks every `Bash` call** in a worktree without it).
      Remediation: replace the entry with the template's `claude` entry;
      the agent proposes the edit and the operator confirms it.
-   - ✗ if the staged copy for the snapshot's version is missing: the hook
+   - ✗ if the staged copy for the snapshot's version is missing, or the
+     harness's `~/.local/share/apache-magpie/<harness>/agent-guard/current`
+     names another version: the hook
      blocks every `Bash` call. Print the staging command for this project
      ([the staged guard engine](../../../../docs/setup/staged-guard-engine.md#stage-a-version)) for the operator to run in their own terminal.
    - Leftover `<repo-root>/.claude/hooks/agent-guard.py` and

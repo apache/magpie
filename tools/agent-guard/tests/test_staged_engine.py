@@ -98,19 +98,35 @@ def test_stage_copies_the_engine_and_skills_read_only(tmp_path: Path) -> None:
     assert not (home / ".local/share/apache-magpie/claude").exists()
 
 
-def test_stage_leaves_an_existing_version_unchanged(tmp_path: Path) -> None:
+def test_stage_replaces_a_same_version_copy_and_records_it(tmp_path: Path) -> None:
+    """A branch or dev version that moved keeps its version number: restaging picks up the new content."""
     framework = _framework(tmp_path, "1.2.3")
     home = tmp_path / "home"
     assert _stage(framework, home, "codex").returncode == 0
     (framework / "tools/agent-guard/src/agent_guard/__init__.py").write_text("# changed\n")
+    (framework / "plugins/magpie-x/skills/y/guards/g.py").write_text("# changed guard\n")
     again = _stage(framework, home, "codex")
-    assert again.returncode == 0
-    assert "already staged" in again.stdout
-    engine = (
-        home
-        / ".local/share/apache-magpie/codex/agent-guard/1.2.3/tools/agent-guard/src/agent_guard/__init__.py"
-    )
-    assert engine.read_text() == "# engine\n"
+    assert again.returncode == 0, again.stderr
+    base = home / ".local/share/apache-magpie/codex/agent-guard"
+    dest = base / "1.2.3"
+    assert (dest / "tools/agent-guard/src/agent_guard/__init__.py").read_text() == "# changed\n"
+    assert (dest / "plugins/magpie-x/skills/y/guards/g.py").read_text() == "# changed guard\n"
+    assert not _writable(dest)
+    assert sorted(p.name for p in base.iterdir()) == ["1.2.3", "current"]
+    assert (base / "current").read_text() == "1.2.3\n"
+    staged = (dest / "STAGED").read_text()
+    assert "version: 1.2.3\n" in staged
+    assert f"source: {framework}\n" in staged
+    assert "commit: " in staged
+
+
+def test_stage_points_current_at_the_version_staged_last(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp_path / "a", "1.2.3"), home, "grok").returncode == 0
+    assert _stage(_framework(tmp_path / "b", "1.2.2"), home, "grok").returncode == 0
+    base = home / ".local/share/apache-magpie/grok/agent-guard"
+    assert (base / "current").read_text() == "1.2.2\n"
+    assert (base / "1.2.3/tools/agent-guard/src/agent_guard/__init__.py").is_file()
 
 
 @pytest.mark.parametrize(
@@ -139,13 +155,52 @@ def test_stage_accepts_the_matching_version(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_update_stages_the_version_read_from_the_fetched_snapshot() -> None:
-    """`setup update` passes the fetched snapshot's version, not the lock's ref (a tag such as v1.0.0)."""
-    update = (REPO_ROOT / "plugins/magpie-setup/skills/setup/update.md").read_text(encoding="utf-8")
+UPDATE = REPO_ROOT / "plugins/magpie-setup/skills/setup/update.md"
+
+
+def test_update_stages_what_it_fetched() -> None:
+    """`setup update` stages the fetched snapshot's version from the ref it actually cloned
+    (a `from:` override included), never the lock's ref (a tag such as v1.0.0), and the
+    operator runs the staging and the swap together."""
+    update = UPDATE.read_text(encoding="utf-8")
     assert "--version <committed ref>" not in update
-    assert "Read the new version from `.apache-magpie.next/pyproject.toml`" in update
-    assert "mv .apache-magpie .apache-magpie.prev && mv .apache-magpie.next .apache-magpie" in update
+    assert "the version from\n   `.apache-magpie.next/pyproject.toml`" in update
+    assert "`from:<git-ref>` override when one was passed" in update
+    assert "git -C .apache-magpie.next rev-parse HEAD" in update
     assert "rm -rf .apache-magpie\n" not in update
+    assert "Insert the swap right\n   after the `stage-engine.sh …` call" in update
+
+
+def _swap_line() -> str:
+    (line,) = [
+        x.strip() for x in UPDATE.read_text(encoding="utf-8").splitlines() if "mv .apache-magpie.next" in x
+    ]
+    assert line.startswith("&& cd <project root> && ")
+    return line.removeprefix("&& cd <project root> && ")
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        {".apache-magpie": "old", ".apache-magpie.next": "new"},
+        # a recover-snapshot run: no old snapshot
+        {".apache-magpie.next": "new"},
+        # a leftover from an earlier update
+        {".apache-magpie": "old", ".apache-magpie.next": "new", ".apache-magpie.prev": "older"},
+        # a retry after the first move of an interrupted swap
+        {".apache-magpie.prev": "old", ".apache-magpie.next": "new"},
+    ],
+)
+def test_update_swap_leaves_the_new_snapshot_in_place(before: dict[str, str], tmp_path: Path) -> None:
+    for name, marker in before.items():
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "marker").write_text(marker)
+    result = subprocess.run(
+        ["/bin/sh", "-c", _swap_line()], cwd=tmp_path, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / ".apache-magpie/marker").read_text() == "new"
+    assert not (tmp_path / ".apache-magpie.next").exists()
 
 
 def _project(tmp_path: Path, version: str | None, *, git: bool = True, snapshot: bool = True) -> Path:
@@ -260,6 +315,20 @@ def test_snapshot_hook_blocks_without_a_matching_staged_copy(
     result = _run(harness, project, home, _stub_launcher(tmp_path))
     _assert_blocked(harness, result, words)
     assert "staged-guard-engine.md" in result.stderr
+
+
+@pytest.mark.parametrize("harness", HARNESSES)
+def test_snapshot_hook_never_loads_an_older_staged_copy_the_snapshot_names(
+    harness: str, tmp_path: Path
+) -> None:
+    """The project's snapshot version cannot select a staged copy other than the current one."""
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp_path / "old", "1.2.2"), home, harness).returncode == 0
+    assert _stage(_framework(tmp_path / "new", "1.2.3"), home, harness).returncode == 0
+    project = _project(tmp_path, "1.2.2")
+    result = _run(harness, project, home, _stub_launcher(tmp_path))
+    _assert_blocked(harness, result, "no staged guard engine for Magpie 1.2.2 is current (current: 1.2.3)")
+    assert "PYTHONPATH=" not in result.stdout
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
