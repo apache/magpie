@@ -28,9 +28,10 @@
 #   start   SessionStart — <python> -I container_gateway serve --project=<root> --daemon
 #   stop    SessionEnd   — <python> -I container_gateway stop  --project=<root>
 #   ensure  PreToolUse (Bash) — as start, but only when the command names
-#           docker or podman and the gateway is not running; waits briefly for
-#           its sockets so the command does not race the start. It judges
-#           $CLAUDE_PROJECT_DIR, never the payload's cwd (see below).
+#           docker, docker-buildx or podman and the gateway is not running;
+#           waits briefly for its sockets so the command does not race the
+#           start. It judges $CLAUDE_PROJECT_DIR, never the payload's cwd (see
+#           below).
 #
 # Trust model: the hook runs outside the sandbox, so everything it executes --
 # the interpreter, the standard library under it, and the gateway source -- must
@@ -141,6 +142,9 @@ esac
 for var in $(compgen -e); do
     [[ $var == GIT_* ]] && unset "$var"
 done
+# Strip ambient SSH agent and BuildKit limit vars so sandbox/session env never
+# alters BuildKit daemon configuration or exposes an SSH agent to the gateway.
+unset SSH_AUTH_SOCK MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS
 
 log() { printf '%s: %s\n' "${0##*/}" "$*" >&2; }
 
@@ -166,7 +170,7 @@ payload="$(cat 2>/dev/null || true)"
 # can already get this far by naming docker.
 if [[ $action == ensure ]]; then
     command_line="$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-    container_names='(docker|podman)(-compose)?'
+    container_names='(docker(-buildx|-compose)?|podman(-compose)?)'
     declared="${MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS:-}"
     if [[ ${CLAUDE_PROJECT_DIR:-} == /* ]]; then
         for settings in "$CLAUDE_PROJECT_DIR/.claude/settings.json" "$CLAUDE_PROJECT_DIR/.claude/settings.local.json"; do
@@ -184,7 +188,7 @@ if [[ $action == ensure ]]; then
     for word in ${extra_words[@]+"${extra_words[@]}"}; do
         if [[ ! $word =~ ^[A-Za-z0-9_.:-]+$ ]]; then
             log "ignoring MAGPIE_CONTAINER_GATEWAY_ENSURE_WORDS: \"$word\" is not a plain word"
-            container_names='(docker|podman)(-compose)?'
+            container_names='(docker(-buildx|-compose)?|podman(-compose)?)'
             break
         fi
         # `.` is the only character the word check allows that a regex reads specially.
@@ -718,6 +722,97 @@ vet_extra_args() {
     printf '%s\n' "$@"
 }
 
+buildkit_flag_re='^--(buildkit-memory|buildkit-pids)(=[^[:space:]]+)?$'
+
+vet_buildkit_opts() {
+    local expecting=0 token
+    for token in "$@"; do
+        if (( expecting )); then
+            [[ -n $token && $token != -* ]] || return 1
+            expecting=0
+            continue
+        fi
+        [[ $token =~ $buildkit_flag_re ]] || return 1
+        [[ $token == *=* ]] || expecting=1
+    done
+    (( expecting == 0 )) || return 1
+    return 0
+}
+
+read_buildkit_args() {
+    # Reads per-project BuildKit opt-in flags from the operator-owned
+    # $state_root/buildkit file: `<project_path> [--buildkit-memory=...] [--buildkit-pids=...]`.
+    buildkit_args=()
+    local buildkit_file="$state_root/buildkit"
+    if [[ -L $state_root ]]; then
+        log "the gateway state directory $state_root is a symlink; ignoring BuildKit opt-in"
+        return 0
+    fi
+    if [[ -L $buildkit_file ]]; then
+        log "the BuildKit opt-in file $buildkit_file is a symlink; ignoring BuildKit opt-in"
+        return 0
+    fi
+    if [[ ! -e $buildkit_file ]]; then
+        return 0
+    fi
+    if [[ ! -f $buildkit_file || -p $buildkit_file ]]; then
+        log "the BuildKit opt-in path $buildkit_file is not a regular file; ignoring BuildKit opt-in"
+        return 0
+    fi
+    if under_writable_root "$buildkit_file" || overlaps_writable "$state_root"; then
+        log "the BuildKit opt-in file $buildkit_file is sandbox-writable; ignoring BuildKit opt-in"
+        return 0
+    fi
+
+    local noglob_was=0 line trimmed old_ifs raw_proj proj_path resolved
+    local -a tokens line_opts
+    case $- in *f*) noglob_was=1 ;; esac
+    while IFS= read -r line || [[ -n $line ]]; do
+        trimmed="${line#"${line%%[![:space:]]*}"}"
+        [[ -z $trimmed || $trimmed == \#* ]] && continue
+        old_ifs="$IFS"
+        IFS=$' \t'
+        set -f
+        # shellcheck disable=SC2206  # globbing is off; splitting opt-in words is intentional
+        tokens=($trimmed)
+        (( noglob_was )) || set +f
+        IFS="$old_ifs"
+        (( ${#tokens[@]} )) || continue
+        raw_proj="${tokens[0]}"
+        if [[ $raw_proj == "~" ]]; then
+            proj_path="$record_home"
+        elif [[ $raw_proj == "~/"* ]]; then
+            proj_path="$record_home/${raw_proj#\~/}"
+        else
+            proj_path="$raw_proj"
+        fi
+        if [[ $proj_path != /* ]]; then
+            log "ignoring relative BuildKit opt-in project path: $raw_proj"
+            continue
+        fi
+        if [[ $proj_path == "/.." || $proj_path == */../* || $proj_path == */.. ]]; then
+            log "ignoring BuildKit opt-in path with parent traversal: $raw_proj"
+            continue
+        fi
+        [[ -d $proj_path ]] || continue
+        resolved="$(cd -P "$proj_path" 2>/dev/null && pwd -P)" || continue
+        if [[ $resolved == "$root" ]]; then
+            if (( ${#tokens[@]} > 1 )); then
+                line_opts=("${tokens[@]:1}")
+                if ! vet_buildkit_opts "${line_opts[@]}"; then
+                    log "ignoring $buildkit_file entry for $root: invalid BuildKit option"
+                    buildkit_args=()
+                    break
+                fi
+                buildkit_args=(--buildkit "${line_opts[@]}")
+            else
+                buildkit_args=(--buildkit)
+            fi
+            break
+        fi
+    done < "$buildkit_file"
+}
+
 if [[ $action == start || $action == ensure ]]; then
     # shellcheck disable=SC2206  # word-splitting the extra args is the point
     extra=(${MAGPIE_CONTAINER_GATEWAY_ARGS:-})
@@ -726,8 +821,10 @@ if [[ $action == start || $action == ensure ]]; then
             "${0##*/}" "${MAGPIE_CONTAINER_GATEWAY_ARGS}" >&2
         extra=()
     fi
+    buildkit_args=()
+    read_buildkit_args
     # ${extra[@]+...}: bash 3.2 treats an empty array as unset under set -u.
-    args=(serve --project="$root" --daemon ${extra[@]+"${extra[@]}"})
+    args=(serve --project="$root" --daemon ${extra[@]+"${extra[@]}"} ${buildkit_args[@]+"${buildkit_args[@]}"})
 else
     args=(stop --project="$root")
 fi

@@ -186,15 +186,14 @@ So are `checkpoint`, `restore`, `generate` and `play` (the first two write a hos
 
 BuildKit's own API (`POST /grpc`, `/session`) is a gRPC stream the gateway cannot inspect, so it stays refused.
 With `serve --buildkit` the gateway instead runs one BuildKit builder for the project itself, and buildx reaches it with its `docker-container` driver, which talks to the builder through `docker exec <builder> buildctl dial-stdio`.
-The builder is off unless the operator passes `--buildkit`.
-The session hook never passes it: its `MAGPIE_CONTAINER_GATEWAY_ARGS` allow-list leaves out every flag that widens the policy, and the repository can set that variable.
-Start the gateway with `--buildkit` from your own terminal before the session instead; the hook's `start` is then a no-op, since a gateway already runs for the project.
+The builder is off unless the operator passes `--buildkit` or lists the project root in the operator-owned `~/.claude/magpie-gateway/buildkit` opt-in file (`<project-path> [--buildkit-memory=...] [--buildkit-pids=...]`).
+The session hook refuses symlinks, FIFOs, and sandbox-writable paths for that file, keeps `MAGPIE_CONTAINER_GATEWAY_ARGS` limited to non-widening flags, and strips `SSH_AUTH_SOCK` plus `MAGPIE_CONTAINER_GATEWAY_BUILDKIT_*` before starting the gateway.
+You can also start the gateway with `--buildkit` from your own terminal before the session; the hook's `start` is then a no-op, since a gateway already runs for the project.
 
-**Known limit: an SSH agent can be forwarded into a build.**
-`docker buildx build --ssh default` hands the client's `SSH_AUTH_SOCK` to the builder over the `dial-stdio` session, and a `RUN --mount=type=ssh` step can then use every key the agent holds.
-The gateway cannot see or refuse this: the session is a BuildKit gRPC stream it does not inspect.
-The deny belongs on the client side (an agent-guard rule for `buildx --ssh` and `--allow`, and a build environment without `SSH_AUTH_SOCK`), which is not part of this gateway yet.
-This is one reason the builder is off by default and only the operator can turn it on.
+**Client-side `buildx` guardrails.**
+`docker buildx build --ssh default` hands the client's `SSH_AUTH_SOCK` to the builder over the `dial-stdio` session, and `--allow` requests elevated BuildKit entitlements (`security.insecure`, `network.host`).
+Because the session is a BuildKit gRPC stream the gateway does not inspect, the bundled [`agent-guard`](../agent-guard/README.md) rule (`buildx-security`) blocks `--ssh`, `--allow`, `bake --set *.ssh` / `*.entitlements`, and any build command invoked while `SSH_AUTH_SOCK` remains active in the build environment.
+`container-gateway settings` also proposes `BUILDX_CONFIG` pointing at `<run-dir>/buildx` so each project isolates its own buildx state.
 
 The gateway, not the client, decides how the builder runs, from values fixed in [`builder.py`](src/container_gateway/builder.py):
 

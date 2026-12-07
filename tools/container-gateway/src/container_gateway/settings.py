@@ -63,6 +63,8 @@ from pathlib import Path
 from typing import Any
 
 ENV_KEYS = {"podman": "CONTAINER_HOST", "docker": "DOCKER_HOST"}
+BUILDX_CONFIG_KEY = "BUILDX_CONFIG"
+BUILDX_DIR_NAME = "buildx"
 
 
 class SettingsError(Exception):
@@ -111,6 +113,7 @@ def proposal(run_dir: Path, socket_paths: dict[str, Path]) -> Proposal:
         sock = socket_paths[backend]
         env[key] = f"unix://{sock}"  # absolute path: unix:///abs/…
         sockets.append(str(sock))
+    env[BUILDX_CONFIG_KEY] = str(run_dir / BUILDX_DIR_NAME)
     return Proposal(run_dir=run_dir, env=env, sockets=sockets)
 
 

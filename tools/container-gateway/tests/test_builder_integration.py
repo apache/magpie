@@ -87,7 +87,11 @@ class Stack:
     images: list[str]
 
     def env(self) -> dict[str, str]:
-        env = {k: v for k, v in os.environ.items() if k not in ("DOCKER_CONTEXT", "BUILDX_BUILDER")}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("DOCKER_CONTEXT", "BUILDX_BUILDER", "SSH_AUTH_SOCK")
+        }
         env["DOCKER_HOST"] = f"unix://{self.gateway_sock}"
         env["BUILDX_CONFIG"] = str(self.buildx_config)
         env["BUILDKIT_PROGRESS"] = "plain"

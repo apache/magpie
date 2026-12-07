@@ -175,7 +175,7 @@ _SHELL_VALUE_FLAGS = frozenset("oO")
 _SHELL_LONG_VALUE = frozenset({"rcfile", "init-file"})
 # A guarded head anywhere in a command line, as a word: what makes a line that
 # cannot be tokenised worth refusing rather than letting through.
-_GUARDED_WORD_RE = re.compile(r"\b(?:git|gh)\b")
+_GUARDED_WORD_RE = re.compile(r"\b(?:git|gh|docker(?:-buildx|-compose)?)\b")
 # Quoting bash removes from a word before running it (`g'i't`, `"g"h`, `g\it`,
 # `g\<newline>it`, `$'g'h`).
 _QUOTING_RE = re.compile(r"\\\n|\$(?=['\"])|['\"\\]")
@@ -403,6 +403,13 @@ class Segment:
 
     def __init__(self, tokens: list[str], raw: str, command: str = "") -> None:
         self.env: dict[str, str] = {}
+        #: True when ``env -i`` / ``--ignore-environment`` cleared inherited env.
+        self.env_cleared = False
+        #: Variable names removed from inherited env by ``env -u NAME``.
+        self.unset_env: set[str] = set()
+        #: Effective ``SSH_AUTH_SOCK`` state established by prior commands in
+        #: the same shell (``"cleared"``, ``"set"``, or ``None`` for inherited).
+        self.ssh_auth_sock_state: str | None = None
         #: True when an `env` / `command` wrapper was looked through. Sandbox
         #: exclusions match a command line by its start, so a wrapped excluded
         #: command runs sandboxed even when the command itself is spelled right.
@@ -457,6 +464,7 @@ class Segment:
             if _ASSIGNMENT_RE.fullmatch(tokens[i]):
                 name, _, value = tokens[i].partition("=")
                 self.env[name] = value
+                self.unset_env.discard(name)
                 i += 1
             elif m := _REDIRECTION_RE.fullmatch(tokens[i]):
                 # `> file` takes the next word as its target; `>file`, `2>&1` do not
@@ -543,8 +551,12 @@ class Segment:
                 args.pop(0)
                 break
             if tok.startswith("--"):
-                name, eq, _ = tok[2:].partition("=")
+                name, eq, val = tok[2:].partition("=")
                 if name in _ENV_LONG_FLAGS or name in _ENV_LONG_OPTIONAL:
+                    if name == "ignore-environment":
+                        self.env_cleared = True
+                        self.env.clear()
+                        self.unset_env.clear()
                     args.pop(0)
                     continue
                 if name in ("unset", "chdir"):
@@ -552,7 +564,10 @@ class Segment:
                     if not eq:
                         if not _plain_value(args):
                             return None
-                        args.pop(0)
+                        val = args.pop(0)
+                    if name == "unset":
+                        self.unset_env.add(val)
+                        self.env.pop(val, None)
                     continue
                 return None
             if tok.startswith("-") and tok != "-":
@@ -560,12 +575,21 @@ class Segment:
                 letters = tok[1:]
                 for pos, ch in enumerate(letters):
                     if ch in _ENV_SHORT_FLAGS:
+                        if ch == "i":
+                            self.env_cleared = True
+                            self.env.clear()
+                            self.unset_env.clear()
                         continue
                     if ch in "uC":
                         if not letters[pos + 1 :]:
                             if not _plain_value(args):
                                 return None
-                            args.pop(0)
+                            val = args.pop(0)
+                        else:
+                            val = letters[pos + 1 :]
+                        if ch == "u":
+                            self.unset_env.add(val)
+                            self.env.pop(val, None)
                         break
                     return None
                 continue
@@ -806,11 +830,14 @@ class _Command:
     bodies of the heredocs it opens (data on its stdin, kept for the scans of
     ``Segment.raw``)."""
 
-    __slots__ = ("bodies", "tokens")
+    __slots__ = ("bodies", "next_sep", "sep", "tokens", "top_level")
 
     def __init__(self) -> None:
         self.tokens: list[str] = []
         self.bodies: list[str] = []
+        self.top_level: bool = False
+        self.sep: str = ""
+        self.next_sep: str = ""
 
 
 class _Lexer:
@@ -858,6 +885,8 @@ class _Lexer:
         # whether the last character read was an unquoted, unescaped `>` / `<`
         redirect = False
         pending: list[tuple[str, bool, bool, _Command]] = []
+        last_top: _Command | None = None
+        next_sep = ""
         # Open `case` statements, innermost last: what each expects next
         # ("subject", "in", "pattern" or "body") and, while reading a pattern
         # list, where in `cur.tokens` the patterns start. The subject and the
@@ -871,11 +900,21 @@ class _Lexer:
                 word, word_start = [], i
             word.append(piece)
 
-        def flush() -> None:
-            nonlocal cur
+        def flush(sep_after: str = "") -> None:
+            nonlocal cur, last_top, next_sep
             if cur.tokens or cur.bodies:
+                is_top = depth == 0 and closer is None and not cases
+                cur.top_level = is_top
+                cur.sep = next_sep if is_top else ""
+                if is_top:
+                    last_top = cur
+                    next_sep = ""
                 self.commands.append(cur)
                 cur = _Command()
+            if sep_after and depth == 0 and closer is None and not cases:
+                if last_top is not None and not last_top.next_sep:
+                    last_top.next_sep = sep_after
+                next_sep = sep_after
 
         def end_word() -> None:
             nonlocal word
@@ -913,9 +952,9 @@ class _Lexer:
                 cases.append(["subject", 0])
             cur.tokens.append(tok)
 
-        def end_command() -> None:
+        def end_command(sep_after: str = "") -> None:
             end_word()
-            flush()
+            flush(sep_after)
 
         while i < n:
             c = text[i]
@@ -954,7 +993,7 @@ class _Lexer:
                     pending = []
                 continue
             if c == "\n":
-                end_command()
+                end_command("\n")
                 i += 1
                 if pending:
                     i = self._bodies(i, pending, depth)
@@ -1034,8 +1073,9 @@ class _Lexer:
                     add(c)
                     i += 1
                     continue
-                end_command()
-                i += 1
+                op = text[i : i + 2] if text.startswith(("&&", "||", "|&"), i) else c
+                end_command(op)
+                i += len(op)
                 continue
             if (
                 c == "("
@@ -1301,7 +1341,131 @@ def _is_sink_command(cmd: _Command) -> bool:
     return bool(words) and words[0] in _HEREDOC_DATA_SINKS
 
 
-def split_segments(command: str, _depth: int = 0, _bodies_stripped: bool = False) -> list[Segment]:
+_CTRL_OPEN_WORDS = frozenset({"if", "for", "while", "until", "select", "case", "{"})
+_CTRL_CLOSE_WORDS = frozenset({"fi", "done", "esac", "}"})
+
+
+def _ssh_env_mutation(tokens: list[str]) -> str | None:
+    """Whether a simple command's tokens mutate ``SSH_AUTH_SOCK`` in its shell:
+    ``"cleared"``, ``"set"``, or None."""
+    assigns: list[tuple[str, str]] = []
+    i = 0
+    while i < len(tokens):
+        if _ASSIGNMENT_RE.fullmatch(tokens[i]):
+            name, _, value = tokens[i].partition("=")
+            assigns.append((name, value))
+            i += 1
+        elif m := _REDIRECTION_RE.fullmatch(tokens[i]):
+            i += 1 if m.group("target") else 2
+        else:
+            break
+    rest = tokens[i:]
+    if not rest:
+        ssh_vals = [v for k, v in assigns if k == "SSH_AUTH_SOCK"]
+        if not ssh_vals:
+            return None
+        return "set" if ssh_vals[-1] else "cleared"
+    if rest[0] == "builtin":
+        rest = rest[1:]
+    if not rest:
+        return None
+    head = rest[0]
+    if head == "unset":
+        fn_mode = False
+        after_opts = False
+        for tok in rest[1:]:
+            if not after_opts and tok == "--":
+                after_opts = True
+                continue
+            if not after_opts and tok.startswith("-") and tok != "-":
+                if "f" in tok[1:]:
+                    fn_mode = True
+                continue
+            if not fn_mode and tok == "SSH_AUTH_SOCK":
+                return "cleared"
+    elif head == "export":
+        unexport = False
+        fn_mode = False
+        after_opts = False
+        seen: str | None = None
+        for tok in rest[1:]:
+            if not after_opts and tok == "--":
+                after_opts = True
+                continue
+            if not after_opts and tok.startswith("-") and tok != "-":
+                if "n" in tok[1:]:
+                    unexport = True
+                if "f" in tok[1:]:
+                    fn_mode = True
+                continue
+            if fn_mode:
+                continue
+            name, eq, val = tok.partition("=")
+            if name != "SSH_AUTH_SOCK":
+                continue
+            if unexport:
+                seen = "cleared"
+            elif eq:
+                seen = "set" if val else "cleared"
+        return seen
+    return None
+
+
+def _unconditional_ssh_sock_states(
+    commands: list[_Command],
+    initial: str | None = None,
+) -> list[str | None]:
+    """Effective shell ``SSH_AUTH_SOCK`` state entering each command in ``commands``.
+
+    Tracks top-level unconditional ``unset SSH_AUTH_SOCK`` / ``SSH_AUTH_SOCK=``
+    (never clearing across conditionals, ``||``, pipelines, background ``&``,
+    or subshells, and scoping ``&&``-chained clears to that ``&&`` chain),
+    while invalidating cleared state if any command sets ``SSH_AUTH_SOCK``.
+    """
+    uncond_state: str | None = initial
+    chain_state: str | None = initial
+    ctrl_depth = 0
+    states: list[str | None] = []
+    for cmd in commands:
+        start = 0
+        reserved: list[str] = []
+        while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
+            reserved.append(cmd.tokens[start])
+            start += 1
+        if any(tok in _CTRL_OPEN_WORDS for tok in reserved):
+            ctrl_depth += 1
+        tokens = cmd.tokens[start:]
+        if cmd.top_level and cmd.sep != "&&":
+            chain_state = uncond_state
+        states.append(chain_state)
+        mutation = _ssh_env_mutation(tokens) if tokens else None
+        if mutation == "set":
+            chain_state = "set"
+            uncond_state = "set"
+        elif (
+            mutation == "cleared"
+            and cmd.top_level
+            and ctrl_depth == 0
+            and not reserved
+            and cmd.next_sep not in ("|", "|&", "&")
+        ):
+            if cmd.sep in ("", ";", "\n"):
+                chain_state = "cleared"
+                uncond_state = "cleared"
+            elif cmd.sep == "&&":
+                chain_state = "cleared"
+        for tok in reserved:
+            if tok in _CTRL_CLOSE_WORDS and ctrl_depth > 0:
+                ctrl_depth -= 1
+    return states
+
+
+def split_segments(
+    command: str,
+    _depth: int = 0,
+    _bodies_stripped: bool = False,
+    _initial_ssh_state: str | None = None,
+) -> list[Segment]:
     """Split ``command`` into simple-command segments, as bash separates them
     (see :class:`_Lexer`): on newlines and control operators, spaced or not,
     and into subshells, groups and substitutions. A leading reserved word
@@ -1330,7 +1494,8 @@ def split_segments(command: str, _depth: int = 0, _bodies_stripped: bool = False
         seg.untokenised = _names_guarded(command) or bool(_EXPANSION_RE.search(command))
         return [seg]
     segments: list[Segment] = []
-    for cmd in commands:
+    ssh_states = _unconditional_ssh_sock_states(commands, initial=_initial_ssh_state)
+    for cmd, ssh_state in zip(commands, ssh_states, strict=True):
         start = 0
         while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
             start += 1
@@ -1340,7 +1505,9 @@ def split_segments(command: str, _depth: int = 0, _bodies_stripped: bool = False
         raw = shlex.join(tokens)
         if cmd.bodies:
             raw += "\n" + "\n".join(cmd.bodies)
-        segments.extend(_shell_segments(Segment(tokens, raw, command), _depth))
+        seg = Segment(tokens, raw, command)
+        seg.ssh_auth_sock_state = ssh_state
+        segments.extend(_shell_segments(seg, _depth))
     return segments
 
 
@@ -1448,9 +1615,23 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
         if _names_guarded(script):
             seg.unparsed = True
         return [seg]
-    inner = split_segments(script, depth + 1)
+    if "SSH_AUTH_SOCK" in seg.env:
+        child_ssh_state: str | None = "set" if seg.env["SSH_AUTH_SOCK"] else "cleared"
+    elif seg.env_cleared or "SSH_AUTH_SOCK" in seg.unset_env:
+        child_ssh_state = "cleared"
+    else:
+        child_ssh_state = seg.ssh_auth_sock_state
+    inner = split_segments(script, depth + 1, _initial_ssh_state=child_ssh_state)
     for sub in inner:
-        sub.env = {**seg.env, **sub.env}
+        inherited_env = dict(seg.env)
+        if sub.env_cleared:
+            inherited_env.clear()
+        else:
+            for key in sub.unset_env:
+                inherited_env.pop(key, None)
+            if sub.ssh_auth_sock_state == "cleared":
+                inherited_env.pop("SSH_AUTH_SOCK", None)
+        sub.env = {**inherited_env, **sub.env}
         sub.wrapped = True
     return [seg, *inner]
 
@@ -2436,6 +2617,222 @@ def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
     return None
 
 
+BUILDX_SSH_OVERRIDE_ENV = "MAGPIE_ALLOW_BUILDX_SSH"
+BUILDX_ALLOW_OVERRIDE_ENV = "MAGPIE_ALLOW_BUILDX_ALLOW"
+
+_DOCKER_GLOBAL_VALUE_FLAGS = frozenset(
+    {
+        "-H",
+        "--host",
+        "-c",
+        "--context",
+        "-l",
+        "--log-level",
+        "--config",
+        "--tlscacert",
+        "--tlscert",
+        "--tlskey",
+    }
+)
+_BUILDX_GLOBAL_VALUE_FLAGS = frozenset({"--builder"})
+_COMPOSE_GLOBAL_VALUE_FLAGS = frozenset(
+    {
+        "-f",
+        "--file",
+        "-p",
+        "--project-name",
+        "--profile",
+        "--project-directory",
+        "--env-file",
+        "--ansi",
+        "--progress",
+        "--parallel",
+    }
+)
+
+
+def _skip_cli_opts(argv: list[str], start: int, value_flags: frozenset[str]) -> int:
+    """Index of the first non-option token at or after ``start``."""
+    i = start
+    n = len(argv)
+    while i < n:
+        tok = argv[i]
+        if tok == "--":
+            return i + 1
+        if not tok.startswith("-") or tok == "-":
+            return i
+        flag, eq, _ = tok.partition("=")
+        if not eq and flag in value_flags and i + 1 < n:
+            i += 2
+            continue
+        i += 1
+    return i
+
+
+def _has_compose_build(args: list[str]) -> bool:
+    """Whether ``compose up`` requests a build via ``--build`` before ``--``."""
+    for tok in args:
+        if tok == "--":
+            return False
+        if tok == "--build":
+            return True
+        if tok.startswith("--build="):
+            return _truthy(tok.partition("=")[2])
+    return False
+
+
+def _docker_build_invocation(argv: list[str]) -> tuple[str, list[str]] | None:
+    """``(kind, args)`` when ``argv`` reaches a BuildKit/docker build command.
+
+    ``kind`` is ``"build"`` or ``"bake"`` and ``args`` holds the tokens after
+    that subcommand; returns None for every other command.
+    """
+    if not argv:
+        return None
+    head = argv[0]
+    if head == "docker-buildx":
+        i = _skip_cli_opts(argv, 1, _BUILDX_GLOBAL_VALUE_FLAGS)
+        if i >= len(argv):
+            return None
+        sub = argv[i]
+        if sub in ("build", "b"):
+            return ("build", argv[i + 1 :])
+        if sub in ("bake", "f"):
+            return ("bake", argv[i + 1 :])
+        return None
+    if head == "docker-compose":
+        i = _skip_cli_opts(argv, 1, _COMPOSE_GLOBAL_VALUE_FLAGS)
+        if i >= len(argv):
+            return None
+        sub = argv[i]
+        rest = argv[i + 1 :]
+        if sub == "build":
+            return ("build", rest)
+        if sub == "up" and _has_compose_build(rest):
+            return ("build", rest)
+        return None
+    if head != "docker":
+        return None
+    i = _skip_cli_opts(argv, 1, _DOCKER_GLOBAL_VALUE_FLAGS)
+    if i >= len(argv):
+        return None
+    sub = argv[i]
+    if sub == "build":
+        return ("build", argv[i + 1 :])
+    if sub == "image":
+        j = _skip_cli_opts(argv, i + 1, frozenset())
+        if j < len(argv) and argv[j] == "build":
+            return ("build", argv[j + 1 :])
+        return None
+    if sub == "builder":
+        j = _skip_cli_opts(argv, i + 1, _BUILDX_GLOBAL_VALUE_FLAGS)
+        if j < len(argv):
+            if argv[j] == "build":
+                return ("build", argv[j + 1 :])
+            if argv[j] == "bake":
+                return ("bake", argv[j + 1 :])
+        return None
+    if sub == "buildx":
+        j = _skip_cli_opts(argv, i + 1, _BUILDX_GLOBAL_VALUE_FLAGS)
+        if j < len(argv):
+            if argv[j] in ("build", "b"):
+                return ("build", argv[j + 1 :])
+            if argv[j] in ("bake", "f"):
+                return ("bake", argv[j + 1 :])
+        return None
+    if sub == "compose":
+        j = _skip_cli_opts(argv, i + 1, _COMPOSE_GLOBAL_VALUE_FLAGS)
+        if j < len(argv):
+            rest = argv[j + 1 :]
+            if argv[j] == "build":
+                return ("build", rest)
+            if argv[j] == "up" and _has_compose_build(rest):
+                return ("build", rest)
+        return None
+    return None
+
+
+def _hook_override(name: str) -> bool:
+    """True only when ``MAGPIE_GUARD_OFF`` or ``name`` is set truthy in the
+    hook's own environment — inline assignments are ignored."""
+    return _truthy(os.environ.get(GLOBAL_OFF_ENV)) or _truthy(os.environ.get(name))
+
+
+def _ssh_auth_sock_active(seg: Segment) -> bool:
+    """Whether ``SSH_AUTH_SOCK`` is active (non-empty) in ``seg``'s build env."""
+    if "SSH_AUTH_SOCK" in seg.env:
+        return bool(seg.env["SSH_AUTH_SOCK"])
+    if seg.env_cleared or "SSH_AUTH_SOCK" in seg.unset_env:
+        return False
+    if seg.ssh_auth_sock_state == "cleared":
+        return False
+    if seg.ssh_auth_sock_state == "set":
+        return True
+    return bool(os.environ.get("SSH_AUTH_SOCK"))
+
+
+def guard_buildx_security(seg: Segment, cwd: str | None) -> str | None:
+    """Refuse ``buildx`` SSH agent forwarding, capability entitlements, and
+    build environments that still carry ``SSH_AUTH_SOCK``."""
+    del cwd
+    invocation = _docker_build_invocation(seg.argv)
+    if invocation is None:
+        return None
+    kind, args = invocation
+    has_ssh = False
+    has_allow = False
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok == "--":
+            break
+        if tok == "--ssh" or tok.startswith("--ssh="):
+            has_ssh = True
+        elif tok == "--allow" or tok.startswith("--allow="):
+            has_allow = True
+        elif kind == "bake" and (tok == "--set" or tok.startswith("--set=")):
+            if tok.startswith("--set="):
+                raw_set = tok.partition("=")[2]
+            elif i + 1 < len(args):
+                raw_set = args[i + 1]
+                i += 1
+            else:
+                raw_set = ""
+            key_part = raw_set.partition("=")[0].strip().lower()
+            if key_part == "ssh" or key_part.endswith(".ssh") or ".ssh." in key_part:
+                has_ssh = True
+            if (
+                key_part == "entitlements"
+                or key_part.endswith(".entitlements")
+                or ".entitlements." in key_part
+            ):
+                has_allow = True
+        i += 1
+
+    if has_ssh and not _hook_override(BUILDX_SSH_OVERRIDE_ENV):
+        return (
+            "agent-guard[buildx-ssh]: refusing Docker/BuildKit build with SSH agent forwarding "
+            "(`--ssh` / bake `.ssh`), which exposes host SSH keys to build steps. Remove `--ssh` "
+            "or use explicit read-only credentials outside SSH agent forwarding. Override (hook "
+            f"environment only, not inline): {BUILDX_SSH_OVERRIDE_ENV}=1."
+        )
+    if has_allow and not _hook_override(BUILDX_ALLOW_OVERRIDE_ENV):
+        return (
+            "agent-guard[buildx-allow]: refusing Docker/BuildKit build requesting elevated "
+            "entitlements (`--allow` / bake `.entitlements`), which grants host network or "
+            "insecure capabilities during the build. Remove `--allow` / `.entitlements`. Override "
+            f"(hook environment only, not inline): {BUILDX_ALLOW_OVERRIDE_ENV}=1."
+        )
+    if _ssh_auth_sock_active(seg) and not _hook_override(BUILDX_SSH_OVERRIDE_ENV):
+        return (
+            "agent-guard[buildx-ssh]: refusing Docker/BuildKit build while `SSH_AUTH_SOCK` is set "
+            "in the build environment. Clear it for the build (for example, `env -u SSH_AUTH_SOCK "
+            "docker build ...` or `unset SSH_AUTH_SOCK && docker build ...`). Override (hook "
+            f"environment only, not inline): {BUILDX_SSH_OVERRIDE_ENV}=1."
+        )
+    return None
+
+
 # The dispatchers' entry points and the stable directory each must be launched
 # from. `sandbox.excludedCommands` and the `permissions.allow` rules name the
 # literal `~/.claude/magpie/<tool>` spelling, so only that spelling runs outside
@@ -3246,16 +3643,18 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
 BUILTIN_GUARDS: tuple[Callable[[Segment, str | None], str | None], ...] = (
     guard_commit_trailer,
     guard_empty_rebase,
+    guard_buildx_security,
 )
 
 # Only commands in these families are inspected; everything else takes the
 # instant fast path. Bundled and contributed guards alike operate on the
-# `gh` / `git` outbound/destructive surface and on `lefthook`, whose
+# `gh` / `git` outbound/destructive surface, on `docker` / `docker-buildx` /
+# `docker-compose` BuildKit invocations, and on `lefthook`, whose
 # `install` can undo the whole-user hook setup. A vetted label write is
 # inspected too, as `vetted-op:<operation>`: it runs the same `gh pr edit` a
 # guard enforces, so moving the call into the operation must not move it out
 # of the guard's sight.
-GUARDED_HEADS = frozenset({"gh", "git", "lefthook"})
+GUARDED_HEADS = frozenset({"docker", "docker-buildx", "docker-compose", "gh", "git", "lefthook"})
 
 # Colon-separated extra guard directories, searched before the discovered ones.
 # Skill-owned guards no longer need it (``framework_root`` finds them in place);
