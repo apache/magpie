@@ -24,7 +24,7 @@ never from the project's `.apache-magpie/` snapshot:
 
 `<harness>` is `claude`, `codex`, `copilot` or `grok`.
 `<version>` is the framework version of the project's snapshot, read from `.apache-magpie/pyproject.toml`.
-The copy holds the engine and every skill-owned guard of that version.
+The copy holds the engine and every plugin's skills (their guards, `SKILL.md` and other files) of that version.
 
 You stage the copy yourself, in your own terminal, from a fresh download of the version the project pins.
 The agent cannot write there.
@@ -37,21 +37,33 @@ Junie has its own staged copy, described in [the Junie adapter](../adapters/harn
 ## When the hook blocks
 
 The hook fails closed.
-Every shell command the agent runs is blocked, with exit code 2, when:
+Every shell command the agent runs is blocked when:
 
-- no copy is staged for this harness, or
-- the staged copies are for other versions than the snapshot (after `setup update` moved it), or
-- the snapshot's version cannot be read.
+- the project has no `.apache-magpie/` snapshot (for example a fresh clone, before the snapshot is fetched), or
+- the snapshot's version cannot be read, or
+- no readable copy is staged for this harness and that version (for example after `setup update` moved it), or
+- `magpie-python` is not installed, or the staged engine fails to start.
 
+Each harness gets its own blocking answer:
+Claude Code exit code 2, Codex and Copilot CLI a JSON `deny` decision, Grok a JSON `deny` decision with exit code 2.
 The message names the version and the path it looked for.
 Stage that version, then retry.
+
+On a fresh clone whose committed Codex, Copilot or Grok hook is a snapshot registration,
+fetch the snapshot ([other install methods](../quick-start/other-install-methods.md)) and stage its version in your own terminal before you start the agent.
+
+The project root is the harness's project directory (`$CLAUDE_PROJECT_DIR`, `$GROK_WORKSPACE_ROOT`),
+or for Codex and Copilot CLI the nearest directory at or above the working directory that holds `.apache-magpie/`,
+so a `svn-zip` install that is not a git checkout works the same way.
 
 ## Stage a version
 
 The command downloads the pinned version into a temporary directory and runs that copy's `tools/agent-guard/stage-engine.sh`.
-The script copies the engine and the skill guards, removes write permission, and moves the copy into place.
+The script copies the engine and every plugin's skills (their guards, `SKILL.md` and other files the engine reads), removes write permission, and moves the copy into place.
 A version that is already staged is left unchanged.
 Name every harness you use on the project; each gets its own copy.
+
+`<version>` is always the `version` in the snapshot's `pyproject.toml`, never the lock's `ref`: a tag such as `v1.0.0` is not a version.
 
 For `git-branch` and `git-tag`, with `<url>` and `<ref>` from the project's committed `.apache-magpie.lock`:
 
@@ -79,9 +91,9 @@ run `setup update` again.
 
 ## After an update
 
-`setup update` refreshes the snapshot to a new version, so the hook blocks until that version is staged.
-The update prints the staging command for the new version first.
-Run it before you let the update continue.
+`setup update` fetches the new snapshot beside the old one (`.apache-magpie.next/`), prints the staging command for the new version,
+and swaps the two in one command only once you have staged it.
+The old snapshot stays in place until then, so the hook keeps resolving a version throughout the update.
 
 Earlier versions stay staged.
 `setup-upgrade` and `setup-isolated-setup-update` list them; remove one with:

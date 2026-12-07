@@ -104,7 +104,7 @@ with the `grok` entry of
 [`snapshot-agent-guard-hooks.json`](../../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json) as its `PreToolUse` group.
 It loads the [staged guard engine](../../setup/staged-guard-engine.md) for the snapshot's version
 from `~/.local/share/apache-magpie/grok/agent-guard/<version>/`, never from `$GROK_WORKSPACE_ROOT/.apache-magpie/`,
-and blocks every shell call (exit 2) while that copy is missing.
+and blocks every shell call (a JSON `deny` with exit 2) while that copy is missing.
 
 Magpie owns only that exact hook file.
 It does not own `.grok/hooks/`, `.grok/config.toml`, unrelated hooks, or project trust.

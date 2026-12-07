@@ -606,13 +606,19 @@ committed version with drift detection.
   the snapshot's version from `.apache-magpie/pyproject.toml` and starts the
   read-only copy under
   `~/.local/share/apache-magpie/<harness>/agent-guard/<version>/`, never the
-  snapshot's own engine, and blocks every shell command with exit 2 when that
+  snapshot's own engine, and blocks every shell command when that
   copy is missing. The operator stages it in their own terminal by running
   `tools/agent-guard/stage-engine.sh` from a fresh download of the pinned
   version (`docs/setup/staged-guard-engine.md`), which copies the engine and
-  every skill-owned guard. `install` and `update` print that command before
-  wiring or refreshing (update stages the new version before deleting the old
-  snapshot); `verify`, `setup-upgrade` and `setup-isolated-setup-update`
+  every plugin's skills (guards, `SKILL.md` and the Markdown the `--caller`
+  check reads). `install` and `update` print that command before
+  wiring or refreshing (update fetches the new snapshot into
+  `.apache-magpie.next/`, stages the version read from its `pyproject.toml`,
+  then swaps it in with one `mv` pair, so a snapshot is always in place); each
+  failure path answers with the harness's own blocking form (Claude exit 2,
+  Codex and Copilot a JSON deny, Grok a JSON deny with exit 2), and Codex and
+  Copilot find the project root by walking up to `.apache-magpie/`, without
+  git; `verify`, `setup-upgrade` and `setup-isolated-setup-update`
   report a missing or writable copy, a hook still loading the snapshot's
   engine, and copies of other versions. Plugin installs and the framework
   checkout keep their own registrations.

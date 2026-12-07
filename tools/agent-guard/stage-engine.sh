@@ -22,8 +22,8 @@
 #
 # Run it from a fresh copy of the framework (see
 # docs/setup/staged-guard-engine.md), in your own terminal. For each harness
-# (claude, codex, copilot, grok) it copies the engine and every skill-owned
-# guard into
+# (claude, codex, copilot, grok) it copies the engine and every plugin's
+# skills (their guards, SKILL.md and other files) into
 #
 #   ~/.local/share/apache-magpie/<harness>/agent-guard/<version>/
 #
@@ -81,12 +81,18 @@ for harness in "$@"; do
   work="$dest.partial.$$"
   mkdir -p "$work/tools/agent-guard/src" "$work/plugins"
   cp -R "$engine" "$work/tools/agent-guard/src/"
-  for guards in "$framework"/plugins/*/skills/*/guards; do
-    [ -d "$guards" ] || continue
-    rel=${guards#"$framework"/}
+  # Every plugin's skills, whole: the engine reads their guards and their
+  # SKILL.md and other Markdown files (the names and --caller values a skill
+  # uses). The top-level skills/ links point into them.
+  for skills in "$framework"/plugins/*/skills; do
+    [ -d "$skills" ] || continue
+    rel=${skills#"$framework"/}
     mkdir -p "$work/$(dirname "$rel")"
-    cp -R "$guards" "$work/$rel"
+    cp -R "$skills" "$work/$rel"
   done
+  if [ -d "$framework/skills" ]; then
+    cp -R "$framework/skills" "$work/skills"
+  fi
   find "$work" -name __pycache__ -type d -prune -exec rm -rf {} +
   chmod -R a-w "$work"
   chmod u+w "$work"

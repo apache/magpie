@@ -251,63 +251,24 @@ For each kind of drift, present:
 Ask for explicit confirmation before deleting and re-
 installing.
 
-## Step 2b — Stage the new version's guard engine
+## Step 3 — Fetch the new snapshot beside the old one
 
-On a snapshot install, every harness's agent-guard hook loads a
-[staged guard engine](../../../../docs/setup/staged-guard-engine.md) for the snapshot's version and blocks every
-shell command (exit 2) while that copy is missing. The refresh below moves
-the version, so stage the new version **before** deleting the old snapshot,
-or the rest of this update cannot run a shell command.
-
-1. List the harnesses whose snapshot hook this project wires: `claude`
-   (`.claude/settings.local.json`), `codex` (`.codex/config.toml`),
-   `copilot` (`.github/hooks/magpie.json`), `grok`
-   (`.grok/hooks/magpie-agent-guard.json`) — each that registers an
-   agent-guard command, including an older one that still loads
-   `.apache-magpie/tools/agent-guard/src` (Step 6b replaces it).
-2. Print the staging command for the committed lock's method
-   ([Stage a version](../../../../docs/setup/staged-guard-engine.md#stage-a-version)), filled in with its `url` /
-   `ref` / `commit` / `sha512` and those harnesses. On `git-tag` and
-   `svn-zip` pass `--version <committed ref>`; on `git-branch` the new
-   version is not known before the fetch, so leave `--version` out.
-   When the lock's `url` is not the `apache/magpie` repository or its
-   release area, say so above the command.
-3. Ask the operator to run it in their own terminal and confirm. The
-   sandbox cannot write there.
-
-After Step 4, compare `.apache-magpie/pyproject.toml`'s version with the
-staged copies. A mismatch (a `git-branch` pin that moved between the two
-fetches) leaves every shell command blocked: print the command again with
-`--version <snapshot version>` and stop until the operator has run it.
-
-## Step 3 — Delete the old snapshot
-
-```bash
-rm -rf .apache-magpie
-```
-
-The snapshot is gitignored — destroying it loses no
-committed work. Do this **before** the new install to avoid
-"new layered on top of old" partial state.
-
-**Sandboxed agents:** the snapshot's nested `.git/` (its
-`config` + `hooks/*.sample`) sits in Claude Code's built-in
-git-internals write-deny set, so this `rm -rf` fails with
-`operation not permitted` and leaves the snapshot half-deleted.
-Propose a sandbox bypass to the operator *before* running it —
-the same propose-then-bypass pattern Step 6c uses for its
-`.claude/` writes.
-
-## Step 4 — Install per the committed lock
+Fetch into `.apache-magpie.next/`, never over `.apache-magpie/`: on a
+snapshot install every harness's agent-guard hook reads the snapshot's
+version from `.apache-magpie/pyproject.toml` before every shell command and
+blocks (fails closed) when it cannot, so the old snapshot stays in place
+until [Step 4](#step-4--stage-the-guard-engine-then-swap-the-snapshot) swaps
+the new one in with a single command. Remove a leftover
+`.apache-magpie.next/` from an interrupted run first.
 
 Per `<committed-lock>.method`:
 
 - **`git-branch`** — `git clone --depth=1 --branch
-  <committed.ref> <committed.url> .apache-magpie`. If
+  <committed.ref> <committed.url> .apache-magpie.next`. If
   `from:<git-ref>` was passed, use that branch instead of
   the committed one (this run only).
 - **`git-tag`** — `git clone --depth=1 --branch
-  <committed.ref> <committed.url> .apache-magpie`. If
+  <committed.ref> <committed.url> .apache-magpie.next`. If
   `from:<git-ref>` overrides, use it. Then resolve `HEAD` and
   confirm it equals the committed `commit` anchor; a mismatch
   aborts the upgrade (the tag moved — a supply-chain signal):
@@ -316,16 +277,49 @@ Per `<committed-lock>.method`:
   deliberate re-pin the user asked for — skips the comparison,
   and then Step 8 records the new `commit`.
 - **`svn-zip`** — `curl` the zip + verify `sha512` +
-  `unzip` to `.apache-magpie/`. The verification step is
+  `unzip` to `.apache-magpie.next/`. The verification step is
   **mandatory**; mismatched SHA-512 stops the upgrade and
   surfaces the discrepancy.
 
 **Sandboxed agents (git methods):** writing the clone's nested
-`.apache-magpie/.git/hooks/*.sample` hits the same git-internals
+`.git/hooks/*.sample` hits Claude Code's built-in git-internals
 write-deny set, so `git clone` fails with `operation not
 permitted`. The fetch host is already allowlisted — only the
-local `.git/` write needs the bypass; propose it before cloning,
-as in Step 3.
+local `.git/` write needs the bypass; propose it to the operator
+before cloning.
+
+## Step 4 — Stage the guard engine, then swap the snapshot
+
+1. Read the new version from `.apache-magpie.next/pyproject.toml`
+   (`version = "…"`), never from the lock's `ref`: a tag name such as
+   `v1.0.0` is not the version.
+2. List the harnesses whose snapshot hook this project wires: `claude`
+   (`.claude/settings.local.json`), `codex` (`.codex/config.toml`),
+   `copilot` (`.github/hooks/magpie.json`), `grok`
+   (`.grok/hooks/magpie-agent-guard.json`) — each that registers an
+   agent-guard command, including an older one that still loads
+   `.apache-magpie/tools/agent-guard/src` (Step 6b replaces it).
+3. When the [staged guard engine](../../../../docs/setup/staged-guard-engine.md) of that version is missing for any
+   of them, print the staging command for the committed lock's method
+   ([Stage a version](../../../../docs/setup/staged-guard-engine.md#stage-a-version)), filled in with its `url` /
+   `ref` / `commit` / `sha512`, `--version <new version>` and those harnesses.
+   When the lock's `url` is not the `apache/magpie` repository or its
+   release area, say so above the command. Ask the operator to run it in
+   their own terminal and confirm; the sandbox cannot write there. A
+   `git-branch` pin that moved between the two fetches makes the script
+   refuse the version: fetch again from Step 3.
+4. Once every listed harness has its copy, swap in one command, so no shell
+   command ever runs without a snapshot in place:
+
+   ```bash
+   mv .apache-magpie .apache-magpie.prev && mv .apache-magpie.next .apache-magpie
+   ```
+
+5. Remove `.apache-magpie.prev/` (gitignored; nothing committed is lost).
+   Its nested `.git/` sits in the same git-internals write-deny set, so
+   under the sandbox the `rm -rf` fails with `operation not permitted`;
+   propose the bypass to the operator before running it, the same
+   propose-then-bypass pattern Step 6c uses for its `.claude/` writes.
 
 After install, capture the actual on-disk state for the
 new `<local-lock>`:
@@ -894,12 +888,12 @@ rather than pulls in via symlink. Examples:
 - The `settings.local.json` `hooks.PreToolUse` wiring for the
   deterministic guard ([`tools/agent-guard`](../../../../tools/agent-guard/README.md)):
   the `claude` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`, which loads the
-  [staged guard engine](../../../../docs/setup/staged-guard-engine.md) staged in Step 2b. An adopter whose entry
+  [staged guard engine](../../../../docs/setup/staged-guard-engine.md) staged in Step 4. An adopter whose entry
   still loads the engine from the project — the snapshot path
   `.apache-magpie/tools/agent-guard/src`, or the retired per-repository
   copy `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-guard.py`, which breaks
   every `Bash` call in any worktree that has no copy — gets the
-  template's entry, after Step 2b's copy for this harness exists. Any leftover
+  template's entry, after Step 4's copy for this harness exists. Any leftover
   `<repo-root>/.claude/hooks/agent-guard.py` and `guards.d/` are
   reported as removable. Staged copies of earlier versions are
   reported as removable, with the command from
@@ -1194,7 +1188,7 @@ framework one — but from the **committed
 `.apache-magpie.sources.lock`** pins, not the framework lock, and
 **without** deleting them alongside `<snapshot-dir>` (source
 snapshots are a separate, sibling tree — see
-[Step 3](#step-3--delete-the-old-snapshot), which deletes only
+[Step 4](#step-4--stage-the-guard-engine-then-swap-the-snapshot), which replaces only
 `.apache-magpie/`):
 
 0. **Curated pins that moved.** The organization's catalogue is
@@ -1370,8 +1364,8 @@ When [`setup-upgrade`](../upgrade/SKILL.md) started this run, leave that last li
 - **`<committed-lock>` missing** → repo not adopted; suggest
   `setup install`.
 - **Network failure** → stop, surface error, user retries.
-  The skill never leaves a half-deleted snapshot — Step 3's
-  `rm -rf` runs only after Step 2's user confirmation.
+  The skill never leaves the project without a snapshot: Step 3
+  fetches beside the old one, and Step 4 swaps them in one command.
 - **SHA-512 mismatch on svn-zip** → stop. The released zip
   has changed content under the same version, which is a
   serious signal. The user investigates (re-check the

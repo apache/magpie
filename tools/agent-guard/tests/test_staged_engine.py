@@ -45,14 +45,19 @@ def _snapshot_command(harness: str) -> str:
 
 
 def _framework(tmp_path: Path, version: str) -> Path:
-    """A minimal framework copy holding the staging script, an engine and one skill guard."""
+    """A minimal framework copy: the staging script, an engine, and one skill with a guard."""
     root = tmp_path / "framework"
     (root / "tools" / "agent-guard" / "src" / "agent_guard" / "__pycache__").mkdir(parents=True)
     (root / "tools" / "agent-guard" / "src" / "agent_guard" / "__init__.py").write_text("# engine\n")
     (root / "tools" / "agent-guard" / "src" / "agent_guard" / "__pycache__" / "x.pyc").write_text("")
     shutil.copy(STAGE, root / "tools" / "agent-guard" / "stage-engine.sh")
-    (root / "plugins" / "magpie-x" / "skills" / "y" / "guards").mkdir(parents=True)
-    (root / "plugins" / "magpie-x" / "skills" / "y" / "guards" / "g.py").write_text("# guard\n")
+    skill = root / "plugins" / "magpie-x" / "skills" / "y"
+    (skill / "guards").mkdir(parents=True)
+    (skill / "guards" / "g.py").write_text("# guard\n")
+    (skill / "SKILL.md").write_text("---\nname: y\n---\n")
+    (skill / "steps.md").write_text("Run `vetted-op --caller x-y issue-view 1`.\n")
+    (root / "skills").mkdir()
+    (root / "skills" / "x-y").symlink_to(Path("..") / "plugins" / "magpie-x" / "skills" / "y")
     (root / "pyproject.toml").write_text(f'[project]\nname = "x"\nversion = "{version}"\n')
     return root
 
@@ -68,10 +73,10 @@ def _stage(framework: Path, home: Path, *args: str) -> subprocess.CompletedProce
 
 
 def _writable(path: Path) -> bool:
-    return bool(path.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+    return bool(path.lstat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
 
 
-def test_stage_copies_the_engine_and_skill_guards_read_only(tmp_path: Path) -> None:
+def test_stage_copies_the_engine_and_skills_read_only(tmp_path: Path) -> None:
     framework = _framework(tmp_path, "1.2.3")
     home = tmp_path / "home"
     result = _stage(framework, home, "codex", "grok")
@@ -79,13 +84,17 @@ def test_stage_copies_the_engine_and_skill_guards_read_only(tmp_path: Path) -> N
     for harness in ("codex", "grok"):
         dest = home / ".local/share/apache-magpie" / harness / "agent-guard/1.2.3"
         engine = dest / "tools/agent-guard/src/agent_guard/__init__.py"
-        guard = dest / "plugins/magpie-x/skills/y/guards/g.py"
+        skill = dest / "plugins/magpie-x/skills/y"
         assert engine.read_text() == "# engine\n"
-        assert guard.read_text() == "# guard\n"
+        assert (skill / "guards/g.py").read_text() == "# guard\n"
+        assert (skill / "SKILL.md").is_file()
+        assert "--caller x-y" in (skill / "steps.md").read_text()
+        assert (dest / "skills/x-y").is_symlink()
+        assert (dest / "skills/x-y/SKILL.md").is_file()
         assert not (dest / "tools/agent-guard/src/agent_guard/__pycache__").exists()
         assert not _writable(dest)
         assert not _writable(engine)
-        assert not _writable(guard.parent)
+        assert not _writable(skill / "guards")
     assert not (home / ".local/share/apache-magpie/claude").exists()
 
 
@@ -108,6 +117,8 @@ def test_stage_leaves_an_existing_version_unchanged(tmp_path: Path) -> None:
     "args",
     [
         ("--version", "9.9.9", "codex"),
+        # a tag name is not the version
+        ("--version", "v1.2.3", "codex"),
         ("junie",),
         ("../codex",),
         (),
@@ -128,44 +139,82 @@ def test_stage_accepts_the_matching_version(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def _project(tmp_path: Path, version: str | None) -> Path:
+def test_update_stages_the_version_read_from_the_fetched_snapshot() -> None:
+    """`setup update` passes the fetched snapshot's version, not the lock's ref (a tag such as v1.0.0)."""
+    update = (REPO_ROOT / "plugins/magpie-setup/skills/setup/update.md").read_text(encoding="utf-8")
+    assert "--version <committed ref>" not in update
+    assert "Read the new version from `.apache-magpie.next/pyproject.toml`" in update
+    assert "mv .apache-magpie .apache-magpie.prev && mv .apache-magpie.next .apache-magpie" in update
+    assert "rm -rf .apache-magpie\n" not in update
+
+
+def _project(tmp_path: Path, version: str | None, *, git: bool = True, snapshot: bool = True) -> Path:
     """An adopter checkout whose snapshot is ``version``, with an in-tree engine copy too."""
     project = tmp_path / "project"
-    snapshot = project / ".apache-magpie"
-    (snapshot / "tools/agent-guard/src/agent_guard").mkdir(parents=True)
-    (snapshot / "tools/agent-guard/src/agent_guard/__init__.py").write_text("raise SystemExit(0)\n")
-    if version is not None:
-        (snapshot / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
-    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    project.mkdir()
+    if snapshot:
+        engine = project / ".apache-magpie/tools/agent-guard/src/agent_guard"
+        engine.mkdir(parents=True)
+        (engine / "__init__.py").write_text("raise SystemExit(0)\n")
+        if version is not None:
+            (project / ".apache-magpie/pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
+    if git:
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
     return project
 
 
-def _stub_launcher(tmp_path: Path) -> Path:
+def _stub_launcher(tmp_path: Path, exit_code: int = 0) -> Path:
     """A ``magpie-python`` that reports the engine path it was started with."""
     bin_dir = tmp_path / "stub-bin"
-    bin_dir.mkdir()
+    bin_dir.mkdir(exist_ok=True)
     stub = bin_dir / "magpie-python"
-    stub.write_text('#!/bin/sh\nprintf "PYTHONPATH=%s\\n" "$PYTHONPATH"\n')
+    stub.write_text(f'#!/bin/sh\nprintf "PYTHONPATH=%s\\n" "$PYTHONPATH"\nexit {exit_code}\n')
     stub.chmod(0o755)
     return bin_dir
 
 
-def _run(harness: str, project: Path, home: Path, bin_dir: Path) -> subprocess.CompletedProcess[str]:
+def _run(
+    harness: str, project: Path, home: Path, bin_dir: Path | None, cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    path = "/usr/bin:/bin" if bin_dir is None else f"{bin_dir}:/usr/bin:/bin"
     env = {
-        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "PATH": path,
         "HOME": str(home),
         "CLAUDE_PROJECT_DIR": str(project),
         "GROK_WORKSPACE_ROOT": str(project),
     }
     return subprocess.run(
         ["/bin/sh", "-c", _snapshot_command(harness)],
-        cwd=project,
+        cwd=cwd or project,
         env=env,
         input="{}",
         capture_output=True,
         text=True,
         check=False,
     )
+
+
+def _assert_blocked(harness: str, result: subprocess.CompletedProcess[str], words: str) -> None:
+    """Each harness's own blocking answer: Claude Code exit 2, Codex and
+    Copilot CLI a JSON deny, Grok a JSON deny with exit 2."""
+    assert words in result.stderr, result.stderr
+    if harness == "claude":
+        assert (result.returncode, result.stdout) == (2, "")
+        return
+    decision = json.loads(result.stdout)
+    if harness == "codex":
+        assert result.returncode == 0
+        assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert words in decision["hookSpecificOutput"]["permissionDecisionReason"]
+    elif harness == "copilot":
+        assert result.returncode == 0
+        assert decision["permissionDecision"] == "deny"
+        assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert words in decision["permissionDecisionReason"]
+    else:
+        assert result.returncode == 2
+        assert decision["decision"] == "deny"
+        assert words in decision["reason"]
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
@@ -180,40 +229,111 @@ def test_snapshot_hook_loads_the_staged_copy_of_the_snapshot_version(harness: st
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
+def test_snapshot_hook_works_without_git_from_a_subdirectory(harness: str, tmp_path: Path) -> None:
+    """A svn-zip install need not be a git checkout."""
+    project = _project(tmp_path, "1.2.3", git=False)
+    subdir = project / "a" / "b"
+    subdir.mkdir(parents=True)
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp_path, "1.2.3"), home, harness).returncode == 0
+    result = _run(harness, project, home, _stub_launcher(tmp_path), cwd=subdir)
+    assert result.returncode == 0, result.stderr
+    assert "agent-guard/1.2.3/tools/agent-guard/src" in result.stdout
+
+
+@pytest.mark.parametrize("harness", HARNESSES)
 @pytest.mark.parametrize(
-    ("snapshot", "staged"),
+    ("snapshot", "staged", "words"),
     [
-        ("1.2.3", None),  # nothing staged
-        ("1.2.4", "1.2.3"),  # staged for another version
-        (None, "1.2.3"),  # the snapshot names no version
+        ("1.2.3", None, "no staged guard engine for Magpie 1.2.3"),
+        ("1.2.4", "1.2.3", "no staged guard engine for Magpie 1.2.4"),
+        (None, "1.2.3", "cannot read the Magpie snapshot version"),
     ],
 )
 def test_snapshot_hook_blocks_without_a_matching_staged_copy(
-    harness: str, snapshot: str | None, staged: str | None, tmp_path: Path
+    harness: str, snapshot: str | None, staged: str | None, words: str, tmp_path: Path
 ) -> None:
     project = _project(tmp_path, snapshot)
     home = tmp_path / "home"
     if staged is not None:
-        other = _stage(_framework(tmp_path, staged), home, *HARNESSES)
-        assert other.returncode == 0
+        assert _stage(_framework(tmp_path, staged), home, *HARNESSES).returncode == 0
     result = _run(harness, project, home, _stub_launcher(tmp_path))
-    assert result.returncode == 2
-    assert result.stdout == ""
-    assert "no staged guard engine" in result.stderr
+    _assert_blocked(harness, result, words)
     assert "staged-guard-engine.md" in result.stderr
+
+
+@pytest.mark.parametrize("harness", HARNESSES)
+def test_snapshot_hook_blocks_without_a_snapshot(harness: str, tmp_path: Path) -> None:
+    project = _project(tmp_path, None, snapshot=False)
+    result = _run(harness, project, tmp_path / "home", _stub_launcher(tmp_path))
+    _assert_blocked(harness, result, "no Magpie snapshot")
+
+
+@pytest.mark.parametrize("harness", HARNESSES)
+def test_snapshot_hook_blocks_on_an_unreadable_engine(harness: str, tmp_path: Path) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("root reads any file")
+    project = _project(tmp_path, "1.2.3")
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp_path, "1.2.3"), home, harness).returncode == 0
+    engine = (
+        home / ".local/share/apache-magpie" / harness / "agent-guard/1.2.3/tools/agent-guard/src/agent_guard"
+    )
+    engine.chmod(0o755)
+    (engine / "__init__.py").chmod(0o000)
+    result = _run(harness, project, home, _stub_launcher(tmp_path))
+    _assert_blocked(harness, result, "no staged guard engine for Magpie 1.2.3")
+
+
+@pytest.mark.parametrize("harness", HARNESSES)
+def test_snapshot_hook_blocks_when_the_engine_fails(harness: str, tmp_path: Path) -> None:
+    project = _project(tmp_path, "1.2.3")
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp_path, "1.2.3"), home, harness).returncode == 0
+    result = _run(harness, project, home, _stub_launcher(tmp_path, exit_code=1))
+    _assert_blocked(harness, result, "failed to run (exit 1)")
+
+
+@pytest.mark.parametrize("harness", HARNESSES)
+def test_snapshot_hook_blocks_without_the_launcher(harness: str, tmp_path: Path) -> None:
+    # A quote in the project path must not break the JSON answer.
+    tmp = tmp_path / 'with "quote'
+    tmp.mkdir()
+    project = _project(tmp, "1.2.3")
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp, "1.2.3"), home, harness).returncode == 0
+    result = _run(harness, project, home, None)
+    _assert_blocked(harness, result, "magpie-python) is not installed")
+    # The install fix itself, where the harness shows it: stderr, and the deny reason.
+    for shown in (result.stderr, result.stdout if harness != "claude" else result.stderr):
+        assert "uv python install 3.14" in shown
+        assert "install -m 0755" in shown
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
 def test_snapshot_hook_never_names_an_engine_under_the_project(harness: str) -> None:
     command = _snapshot_command(harness)
     assert ".apache-magpie/tools/agent-guard" not in command
+    assert "git rev-parse" not in command
     assert (
         f'src="$HOME/.local/share/apache-magpie/{harness}/agent-guard/$version/tools/agent-guard/src"'
         in command
     )
-    assert command.endswith(
-        "exec magpie-python -m agent_guard" + ("" if harness == "claude" else f" --{harness}")
-    )
+    assert "magpie-python -m agent_guard" + ("" if harness == "claude" else f" --{harness}") in command
+
+
+def _real_framework(tmp_path: Path, version: str) -> Path:
+    """This checkout's engine and one skill that names its own --caller."""
+    framework = tmp_path / "framework"
+    (framework / "tools" / "agent-guard").mkdir(parents=True)
+    shutil.copytree(REPO_ROOT / "tools/agent-guard/src", framework / "tools/agent-guard/src")
+    shutil.copy(STAGE, framework / "tools/agent-guard/stage-engine.sh")
+    skill = framework / "plugins" / "magpie-x" / "skills" / "sync"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: sync\ndescription: x\n---\n\nSee steps.md.\n")
+    (skill / "steps.md").write_text("Run `vetted-op --caller x-sync issue-add-label <n> <label>`.\n")
+    (framework / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
+    return framework
 
 
 def test_staged_real_engine_denies_through_the_codex_snapshot_hook(
@@ -221,14 +341,8 @@ def test_staged_real_engine_denies_through_the_codex_snapshot_hook(
 ) -> None:
     """Stage this checkout's own engine and run a guard through the Codex snapshot hook."""
     version = "0.0.0.dev1"
-    framework = tmp_path / "framework"
-    (framework / "tools" / "agent-guard").mkdir(parents=True)
-    shutil.copytree(REPO_ROOT / "tools/agent-guard/src", framework / "tools/agent-guard/src")
-    shutil.copy(STAGE, framework / "tools/agent-guard/stage-engine.sh")
-    (framework / "plugins").mkdir()
-    (framework / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
     home = tmp_path / "home"
-    assert _stage(framework, home, "codex").returncode == 0
+    assert _stage(_real_framework(tmp_path, version), home, "codex").returncode == 0
     project = _project(tmp_path, version)
     payload = {
         "hook_event_name": "PreToolUse",
@@ -247,3 +361,50 @@ def test_staged_real_engine_denies_through_the_codex_snapshot_hook(
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize(("caller", "blocked"), [("x-other", True), ("x-sync", False)])
+def test_staged_real_engine_still_checks_the_skill_caller(
+    caller: str, blocked: bool, tmp_path: Path, launcher_env: Callable[[dict[str, str]], dict[str, str]]
+) -> None:
+    """The staged copy carries the skills' files, so the --caller check still knows each skill's caller."""
+    version = "0.0.0.dev1"
+    home = tmp_path / "home"
+    assert _stage(_real_framework(tmp_path, version), home, "claude").returncode == 0
+    project = _project(tmp_path, version)
+    transcript = tmp_path / "session.jsonl"
+    call = {
+        "type": "assistant",
+        "isSidechain": False,
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": "toolu_1", "name": "Skill", "input": {"skill": "sync"}}],
+        },
+    }
+    transcript.write_text(json.dumps(call) + "\n")
+    payload = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+            "command": f"uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller {caller} issue-add-label 1 x"
+        },
+        "transcript_path": str(transcript),
+        "cwd": str(project),
+    }
+    env = {k: v for k, v in os.environ.items() if k not in ("MAGPIE_GUARD_OFF", "MAGPIE_ALLOW_ANY_CALLER")}
+    result = subprocess.run(
+        ["/bin/sh", "-c", _snapshot_command("claude")],
+        cwd=project,
+        env=launcher_env({**env, "HOME": str(home), "CLAUDE_PROJECT_DIR": str(project)}),
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    if blocked:
+        decision = json.loads(result.stdout)["hookSpecificOutput"]
+        assert decision["permissionDecision"] == "deny"
+        assert "vetted-ops-caller" in decision["permissionDecisionReason"]
+    else:
+        assert "vetted-ops-caller" not in result.stdout

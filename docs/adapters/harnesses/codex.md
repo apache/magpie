@@ -107,8 +107,8 @@ lifecycle:
    maintainer; they are never silently weakened.
 3. Registers the synchronous Bash `PreToolUse` guard from `.codex/config.toml`.
    On a snapshot install the command is the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`.
-   It resolves the git root, reads the snapshot's version from `.apache-magpie/pyproject.toml`, and starts the staged copy for that version as `PYTHONPATH=<staged>/tools/agent-guard/src magpie-python -m agent_guard --codex`.
-   With no staged copy of that version, it blocks every command (exit 2) and names the version and path; stage it as [the staged guard engine](../../setup/staged-guard-engine.md) describes.
+   It finds the project root by walking up from the working directory to `.apache-magpie/` (no git needed), reads the snapshot's version from `.apache-magpie/pyproject.toml`, and starts the staged copy for that version as `PYTHONPATH=<staged>/tools/agent-guard/src magpie-python -m agent_guard --codex`.
+   With no staged copy of that version, it answers every command with a JSON `deny` decision naming the version and path (also when the snapshot, the launcher or the engine fails), never a bare non-zero exit, which Codex does not treat as blocking; stage it as [the staged guard engine](../../setup/staged-guard-engine.md) describes.
    The framework checkout's own `.codex/config.toml` starts the checkout's `tools/agent-guard/src` instead.
    When `magpie-python` is not installed, the hook blocks the command (exit 2) and prints the two install commands.
    Resolve the git root at invocation time so launching from a subdirectory works.

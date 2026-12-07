@@ -63,7 +63,7 @@ machine and the other on shared cloud infrastructure.
   registers the `copilot` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
   instead, which starts the user-staged read-only copy of the snapshot's
   version under `~/.local/share/apache-magpie/copilot/agent-guard/` and blocks
-  with exit 2 while it is missing (`docs/setup/staged-guard-engine.md`).
+  with a JSON deny while it is missing (`docs/setup/staged-guard-engine.md`).
 - `tools/adversarial-review/` - Copilot CLI as an adversarial reviewer
   backend (see [adversarial review](adversarial-review.md)).
 

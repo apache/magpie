@@ -91,7 +91,9 @@ tool adapters, and uses its own sandbox, rules, and approvals.
     `~/.local/share/apache-magpie/codex/agent-guard/<version>/tools/agent-guard/src`
     (staged by `tools/agent-guard/stage-engine.sh` from a fresh download,
     `docs/setup/staged-guard-engine.md`); with no copy of that version it
-    blocks with exit 2, never falling back to the snapshot's engine. With no
+    answers every command with a JSON deny (Codex does not block on a bare
+    non-zero exit), never falling back to the snapshot's engine; it finds the
+    project root by walking up to `.apache-magpie/`, without git. With no
     `magpie-python` installed the hook blocks with exit 2 and prints the two
     install commands (#2488). The plugin-owned engine is preferred for routine adopters.
 11. Project trust and /hooks definition trust are independent operator decisions.

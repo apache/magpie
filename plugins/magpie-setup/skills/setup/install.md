@@ -2185,7 +2185,7 @@ Four passes, in this order:
      with the committed lock's `url` / `ref` / `commit` / `sha512`, the
      version and the missing harnesses, and ask the operator to run it
      in their own terminal. The sandbox cannot write there, and the
-     hook blocks every shell command (exit 2) until the copy exists.
+     hook blocks every shell command until the copy exists.
      When the lock's `url` is not the `apache/magpie` repository or its
      release area, say so above the command. Re-check after the
      operator confirms; do not wire a harness whose copy is still missing.
