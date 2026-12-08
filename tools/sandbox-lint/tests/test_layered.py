@@ -363,6 +363,15 @@ def test_paths_the_agent_can_write_run_code(command: str) -> None:
     assert _runs_anything(command, writable)
 
 
+def test_deny_covers_keeps_uid_literal_without_getuid(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sandbox_lint import _deny_covers
+
+    monkeypatch.delattr(os, "getuid", raising=False)
+    assert not _deny_covers("/run/user/0", "/run/user/<uid>")
+    assert _deny_covers("/run/user/<uid>", "/run/user/<uid>")
+    assert _deny_covers("/run/user/*", "/run/user/<uid>")
+
+
 def test_a_script_under_a_local_allow_write_fails_the_invariants() -> None:
     addition = {
         "sandbox": {
@@ -384,7 +393,8 @@ def test_a_working_dir_over_vetted_ops_fails_the_invariants(work_dir: str) -> No
 
 
 def test_a_working_dir_elsewhere_passes_the_invariants() -> None:
-    addition = {"permissions": {"additionalDirectories": [f"/tmp/claude-{os.getuid()}", "/opt/data"]}}
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    addition = {"permissions": {"additionalDirectories": [f"/tmp/claude-{uid}", "/opt/data"]}}
     settings = merge_layers(merge_layers(_load(FLOOR), _load(LOCAL_TEMPLATE)), addition)
     assert check_invariants(settings, project_root=REPO_ROOT) == []
 
