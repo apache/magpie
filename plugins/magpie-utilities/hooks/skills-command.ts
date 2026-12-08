@@ -18,6 +18,7 @@
 // under the License.
 
 import { register as registerCommitAttribution } from './commit-attribution.js';
+import { executePrepareForAgents } from './prepare-for-agents-command.js';
 import { handleRenderAbovePrompt } from './token-meter-band.js';
 
 export interface ProcessRunResult {
@@ -147,12 +148,45 @@ export function register(on: any, options: Record<string, unknown> = {}): void {
         argumentHint: '[-v|--verbose] [--root <path>] [-h|--help]',
         immediate: true,
       });
+      await $.command.register({
+        name: 'magpie-prepare-for-agents',
+        description: 'Run prepare-for-agents inventory scorecard (zero-token)',
+        immediate: true,
+      });
     } catch {
       // Safe no-op on command register exception
     }
 
     if (typeof next === 'function') {
       return next(e);
+    }
+  });
+
+  // 2b. Hook command.run on magpie-prepare-for-agents (zero-token inventory scorecard)
+  on('command.run', { command: 'magpie-prepare-for-agents' }, async ($: any, e: any) => {
+    try {
+      const workspaceDir = await $.session.root();
+      const pluginDir = $.plugin.root;
+      const launcherPath = joinPath(pluginDir, 'launcher', 'magpie-python');
+      const scriptPath = joinPath(
+        pluginDir,
+        'skills',
+        'prepare-for-agents',
+        'scripts',
+        'inventory.py'
+      );
+
+      return await executePrepareForAgents(
+        (argv, init) => $.process.run(argv, init),
+        launcherPath,
+        scriptPath,
+        workspaceDir,
+        e.args
+      );
+    } catch (err: any) {
+      return {
+        text: `⚠️ Apache Magpie: Unexpected error executing /magpie-prepare-for-agents: ${err?.message || String(err)}`,
+      };
     }
   });
 
