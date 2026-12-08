@@ -83,7 +83,7 @@ import shlex
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -203,12 +203,71 @@ def read_records(journal: Path) -> list[dict]:
     return records
 
 
+#: Configuration every git command of the journal runs with, over the
+#: repository's own: no program it names runs (fsmonitor, hooks, an ssh
+#: command), only the https and ssh transports are allowed, and submodules are
+#: not recursed into.
+GIT_PINS = (
+    ("core.fsmonitor", "false"),
+    ("core.hooksPath", os.devnull),
+    ("core.sshCommand", "ssh"),
+    ("protocol.allow", "never"),
+    ("protocol.https.allow", "always"),
+    ("protocol.ssh.allow", "always"),
+    ("submodule.recurse", "false"),
+)
+
+
+def pinned_git_env(env: Mapping[str, str], filters: Iterable[str] = ()) -> dict[str, str]:
+    """env plus GIT_PINS through GIT_CONFIG_*, after any entries it already
+    sets, and GIT_NO_LAZY_FETCH, so a partial clone fetches no missing object.
+    Each driver named in filters gets an empty clean, smudge and process
+    command and is no longer required, so git runs none of its programs."""
+    pinned = dict(env)
+    count = pinned.get("GIT_CONFIG_COUNT", "0")
+    n = int(count) if count.isdigit() else 0
+    pins = list(GIT_PINS)
+    for name in filters:
+        pins += [(f"filter.{name}.{var}", "") for var in ("clean", "smudge", "process")]
+        pins.append((f"filter.{name}.required", "false"))
+    for key, value in pins:
+        pinned[f"GIT_CONFIG_KEY_{n}"] = key
+        pinned[f"GIT_CONFIG_VALUE_{n}"] = value
+        n += 1
+    pinned["GIT_CONFIG_COUNT"] = str(n)
+    pinned["GIT_NO_LAZY_FETCH"] = "1"
+    return pinned
+
+
+def filter_drivers(cwd: Path, env: Mapping[str, str]) -> list[str]:
+    """The filter drivers git's configuration defines for cwd, from every
+    scope (reading configuration runs nothing)."""
+    try:
+        proc = subprocess.run(
+            ["git", "config", "--name-only", "--get-regexp", r"^filter\."],
+            cwd=cwd,
+            env=dict(env),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return []
+    keys = proc.stdout.splitlines() if proc.returncode == 0 else []
+    # filter.<name>.<var>: the name may itself contain dots.
+    return sorted({key[len("filter.") : key.rfind(".")] for key in keys if key.count(".") >= 2})
+
+
 def git_text(args: list[str], cwd: Path) -> str | None:
-    """Run a read-only git command; None when git is unavailable or fails."""
+    """Run a read-only git command with the GIT_PINS and every configured
+    filter driver switched off; None when git is unavailable or fails."""
+    base = pinned_git_env(os.environ)
     try:
         proc = subprocess.run(
             ["git", *args],
             cwd=cwd,
+            env=pinned_git_env(os.environ, filter_drivers(cwd, base)),
             capture_output=True,
             text=True,
             check=False,
@@ -223,7 +282,7 @@ def git_snapshot(cwd: Path) -> dict:
     """The commit the run was made at: short SHA, branch, dirty flag."""
     sha = (git_text(["rev-parse", "--short=8", "HEAD"], cwd) or "").strip()
     branch = (git_text(["rev-parse", "--abbrev-ref", "HEAD"], cwd) or "").strip()
-    status = git_text(["status", "--porcelain", "--untracked-files=no"], cwd)
+    status = git_text(["status", "--porcelain", "--untracked-files=no", "--ignore-submodules"], cwd)
     return {
         "ref": sha or "unknown",
         "branch": branch or "HEAD",
@@ -815,11 +874,40 @@ def cmd_import_readme(args: argparse.Namespace, evals_root: Path, root: Path) ->
     return 0
 
 
-def _find_repo_root(start: Path) -> Path:
+def _is_git_dir(path: Path) -> bool:
+    return path.is_dir() and not path.is_symlink() and (path / "HEAD").is_file()
+
+
+def is_repo_root(candidate: Path) -> bool:
+    """Whether candidate's `.git` is a real one: not a symlink, and either a git
+    directory (it holds HEAD) or a linked worktree's file whose `gitdir:` line
+    names one. An empty directory or any other file named `.git` is not."""
+    dot_git = candidate / ".git"
+    if dot_git.is_symlink():
+        return False
+    if dot_git.is_dir():
+        return _is_git_dir(dot_git)
+    if not dot_git.is_file():
+        return False
+    try:
+        first = dot_git.read_text(encoding="utf-8", errors="replace").splitlines()[:1]
+    except OSError:
+        return False
+    if not first or not first[0].startswith("gitdir: "):
+        return False
+    gitdir = Path(first[0][len("gitdir: ") :].strip())
+    return _is_git_dir(gitdir if gitdir.is_absolute() else candidate / gitdir)
+
+
+def find_repo_root(start: Path) -> Path:
+    """The nearest ancestor of start (inclusive) whose `.git` is_repo_root accepts."""
     for candidate in [start.resolve(), *start.resolve().parents]:
-        if (candidate / ".git").exists():
+        if is_repo_root(candidate):
             return candidate
     raise FileNotFoundError(f"no .git found above {start}")
+
+
+_find_repo_root = find_repo_root
 
 
 def main(argv: list[str] | None = None) -> int:
