@@ -159,6 +159,15 @@ class TestPassthrough:
         assert res.returncode == 0
         assert "PATH" in _parse_env(res.stdout)
 
+    def test_path_puts_writable_dirs_after_system_ones(self, tmp_path: Path) -> None:
+        # A virtualenv in the launch directory: a sandboxed command can write
+        # there, so its bin must not shadow /usr/bin for the agent's hooks.
+        venv_bin = tmp_path / ".venv" / "bin"
+        venv_bin.mkdir(parents=True)
+        res = _run(tmp_path, extra_env={"PATH": f"{venv_bin}:relative/bin:{tmp_path}:/usr/bin:/bin"})
+        assert res.returncode == 0, res.stderr
+        assert _parse_env(res.stdout)["PATH"] == f"/usr/bin:/bin:{venv_bin}:relative/bin:{tmp_path}"
+
     def test_user_passes_through(self, tmp_path: Path) -> None:
         res = _run(tmp_path, extra_env={"USER": "myuser"})
         assert res.returncode == 0

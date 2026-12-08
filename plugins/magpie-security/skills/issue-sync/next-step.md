@@ -19,6 +19,7 @@ updates land, based on the process step. Examples:
 - *"Step 13: the release manager should now fill in the CVE tool fields taken from the issue — CWE, product, versions, severity, patch link, credits — move the CVE record to `review-ready` → `publish-ready` (Vulnogram: `REVIEW` → `READY`), and send the advisory to `<announce-list>` / `<users-list>`."*
 - *"Step 14: scan the users@ archive for the CVE ID, populate the *Public advisory URL* body field, regenerate the CVE JSON attachment, and move the issue to `announced`. Sync does all of this automatically on the next run once the advisory is archived."*
 - *"Step 15: release manager — copy the regenerated CVE JSON into Vulnogram, close the issue."*
+- *"Defense-in-depth: the hardening PR merged — run `security-issue-invalidate <N> as defense-in-depth close` to close the tracker as completed (no CVE, no advisory)."* ([`defense-in-depth.md`](defense-in-depth.md))
 
 **Never guess the release manager.** When a next-step recommendation or a
 status-comment references "the release manager for `<version>`", look up
@@ -65,7 +66,7 @@ propose appending them, with the `[RESULT][VOTE]` thread link and the release da
 **Do not substitute a "plausible" name** (e.g. a frequent release manager from previous releases):
 the role rotates per cut, and a wrong name leaves the advisory on nobody's desk.
 
-**If a CVE needs to be allocated**, point the user at the
+**If a CVE needs to be allocated** (never on an open `defense-in-depth` tracker), point the user at the
 [`security-cve-allocate`](../cve-allocate/SKILL.md) skill on its own line:
 
 > Allocate a CVE via the [`security-cve-allocate`](../cve-allocate/SKILL.md)

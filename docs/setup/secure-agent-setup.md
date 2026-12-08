@@ -589,7 +589,10 @@ The full block below is the two merged, annotated.
     // `*.crates.io`/`static.rust-lang.org` entries below); only its
     // *runtime* network use is eliminated.
     "filesystem": {
-      "denyRead": ["~/"],          // default-deny the entire home dir for Bash subprocesses
+      "denyRead": [
+        "~/",                         // default-deny the entire home dir for Bash subprocesses
+        "~/.gnupg/private-keys-v1.d"  // gpg's secret keys stay denied under the ~/.gnupg/ read below; signing goes through gpg-agent, which reads them itself
+      ],
       "allowRead": [
         ".",                          // the project tree (cwd)
         "~/.gitconfig",               // git's user.name / user.email
@@ -770,6 +773,7 @@ The full block below is the two merged, annotated.
       "Edit(~/.config/uv/**)",
       "Edit(~/.cache/ponymail-attachments/**)",  // PonyMail save_attachments root: readable in the sandbox, written only by the MCP server
       "Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.*.local)",
+      "Read(~/.gnupg/private-keys-v1.d/**)",   // gpg's secret keys, for the agent's own file tools (denyRead above covers Bash)
       "Bash(curl *)", "Bash(wget *)",           // network egress via Bash bypasses the sandbox proxy
       "Bash(aws *)", "Bash(gcloud *)", "Bash(az *)", "Bash(kubectl *)",
       "Bash(docker login *)", "Bash(npm publish *)",
@@ -793,6 +797,7 @@ The full block below is the two merged, annotated.
       "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",  // any directory discovery could start from, not only this project
       "Edit(~/.config/apache-magpie/vetted-ops/**)",  // the approved policies the dispatchers act on
       "Edit(~/.config/husky/**)",                     // husky init.sh sourced before repository hooks
+      "Edit(~/.local/share/apache-magpie/**)",        // staged agent-guard engines and their `current` pointers (snapshot installs)
       "Edit(//**/.git/**/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.svn/apache-magpie/tools/vetted-ops/**)",
       "Edit(//**/.apache-magpie-local/tools/vetted-ops/**)",
@@ -803,7 +808,9 @@ The full block below is the two merged, annotated.
       "Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)",
       // The adopt merge runs outside the sandbox from this plugin's copy, so
       // the agent that hands the command over must not be able to edit it.
-      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-setup/**)"
+      "Edit(~/.claude/plugins/cache/apache-magpie/magpie-setup/**)",
+      // And every other Magpie plugin: their hooks run outside the sandbox too.
+      "Edit(~/.claude/plugins/cache/apache-magpie/**)"
     ],
     "ask": [
       "Bash(git push *)",                        // including --force / --force-with-lease variants
@@ -1129,13 +1136,14 @@ Unprompted reads are safe in a background agent only if that agent cannot act on
 A general-purpose agent can: it has `Bash`, `Edit` and `Write`, and it reads private mail and tracker text written by outsiders, any of which may carry a prompt injection.
 For Claude Code the framework ships a narrower agent,
 [`tools/agent-isolation/agents/magpie-gatherer.md`](../../tools/agent-isolation/agents/magpie-gatherer.md).
-`pr-management-stack-review`'s layer readers dispatch it where it is installed, and fall back to `general-purpose` where it is not.
+`pr-management-stack-review`'s layer readers and the `security-issue-sync` and `security-issue-triage` bulk-mode subagents dispatch it where it is installed,
+and fall back to `general-purpose` where it is not.
+For the security skills the orchestrator reads the mail and runs the local-clone checks first, and inlines the results, since the agent has no mail tool.
 `pr-management-code-review` prefetch instead uses
 [`magpie-gatherer-offline`](../../tools/agent-isolation/agents/magpie-gatherer-offline.md),
 whose only tools are `Read`, `Grep` and `Glob`; it has no hooks and cannot make dispatcher or other remote calls.
 If that local-read-only grant is unavailable, the parent assesses the saved reads with prefetch disabled.
 Install Step V.2, verify check 21 and the update inventory cover both user-scope files.
-The `security-issue-sync` and `security-issue-triage` bulk agents are not on it yet: they still run raw `gh`, Gmail reads and file writes, which it does not allow.
 The remote-read agent, `magpie-gatherer`:
 
 - **Tools:** `Read`, `Grep`, `Glob` and `Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)`; no MCP tool, nothing that writes.
@@ -1159,7 +1167,7 @@ Two places used to break that rule:
 - **`~/.local/share/uv/`** holds uv's managed interpreters (often what `python3` on `PATH` resolves to), its tool venvs (`prek`, `ruff`) and its credentials store.
   It stays in `allowRead`, so sandboxed uv can still use the interpreters already installed, but it is never in `allowWrite`.
   The cost: a sandboxed `uv python install` or `uv tool install` fails; run those from a terminal.
-  That includes the Python 3.14 the framework runs on, and its launcher: run `uv python install 3.14` and install `magpie-python` (`plugins/magpie-setup/bin/magpie-python`) to `~/.local/bin` once from a terminal; `/magpie-setup:upgrade` prints both commands.
+  That includes the Python 3.14 the framework runs on, and its launcher: run `uv python install 3.14` and install `magpie-python` (`plugins/magpie-setup/launcher/magpie-python`) to `~/.local/bin` once from a terminal; `/magpie-setup:upgrade` prints both commands.
   The launcher is copied from somewhere the sandbox cannot write, since every hook runs it outside the sandbox: a marketplace plugin directory as it is, while a pinned snapshot or a framework checkout, both inside the sandbox-writable project, is checked first against `apache/magpie` at its pinned tag (or `main`) and installed only when the two match.
   Every Magpie tool, skill step and hook starts Python through `magpie-python`, which runs that installed interpreter in place: never one from the working directory's `.venv` or uv config, and never anything from uv's cache, which the sandbox can write.
   A `-m` or `-c` start also gets `-P`, so a package planted under the same name in the working directory, for a skill someone else's repository, is never imported ahead of Magpie's own.
@@ -2095,7 +2103,7 @@ plugin is enabled, remove both. For reference, the entry looked like:
         "hooks": [
           {
             "type": "command",
-            "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/bin/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/bin/magpie-python}\" >&2; exit 2; }; magpie-python \"$HOME/.claude/scripts/agent-guard.py\"",
+            "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; magpie-python \"$HOME/.claude/scripts/agent-guard.py\"",
             "timeout": 30
           }
         ]
@@ -3214,10 +3222,13 @@ that merely looked like one — raises the window again. `MAGPIE_GPG_TOUCH_DEBUG
 watcher log to `$XDG_RUNTIME_DIR/magpie-gpg-touch/watcher.log`
 (`~/.cache/magpie-gpg-touch/` on macOS, which sets no
 `XDG_RUNTIME_DIR`; `$XDG_CACHE_HOME` is honoured when set).
-So does a marker file, `touch $XDG_RUNTIME_DIR/magpie-gpg-touch/debug`
-— the way to get a log out of the watcher the *hook* spawns, whose
-environment is the harness's own and takes no variable from your
-terminal. Export `SHELLOPTS=xtrace` alongside the variable (terminal
+The variable is the only switch.
+The watcher the *hook* spawns runs with the harness's own environment and takes no variable from your terminal,
+so to get a log out of it, set the variable where the harness's environment is configured
+(for Claude Code, the `env` block of `settings.json`) and start a new session.
+The log records a fixed list of environment variables: the display and session ones the window depends on,
+and `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_SESSION_ID`.
+Export `SHELLOPTS=xtrace` alongside the variable (terminal
 runs only) for a full trace.
 
 ### From your own terminal — git's program config
@@ -3526,6 +3537,10 @@ Each one is a way out of the sandbox:
 | `/run/docker.sock`, `/var/run/docker.sock` | Drive the Docker daemon: root-equivalent when you are in the `docker` group |
 | `/run/docker-cli.sock` | The same, through Docker Desktop's CLI socket |
 | `/run/podman` | Drive rootful Podman's daemon (`podman.sock`) |
+| `/run/containerd` | Drive containerd (`containerd.sock`), which runs containers as root |
+| `/run/libvirt` | Drive libvirt's system daemons (`libvirt-sock`, `virtqemud-sock`): root-equivalent when you are in the `libvirt` group |
+| `/var/lib/lxd`, `/var/snap/lxd/common/lxd` | Drive LXD (`unix.socket`, deb or snap install): root-equivalent when you are in the `lxd` group |
+| `/var/lib/incus` | Drive Incus (`unix.socket`): root-equivalent when you are in the `incus-admin` group |
 | `/run/user/<uid>` | Run commands outside the sandbox through the systemd user manager, over the user D-Bus (`bus`) or its own `systemd/private` socket (`systemd-run --user`); drive rootless Podman (`podman/podman.sock`); reach editor askpass sockets (`vscode-git-*.sock`) and systemd's ssh agent |
 | `/run/dbus` | Talk to the system D-Bus |
 | `/tmp/.X11-unix` | Inject keystrokes into your X11 session |
@@ -3543,6 +3558,8 @@ One channel stays open whatever `denyRead` says: on Linux the flag also unblocks
     "filesystem": {
       "denyRead": [
         "/run/docker.sock", "/var/run/docker.sock", "/run/docker-cli.sock", "/run/podman",
+        "/run/containerd", "/run/libvirt",
+        "/var/lib/lxd", "/var/snap/lxd/common/lxd", "/var/lib/incus",
         "/run/user/<uid>", "/run/dbus", "/tmp/.X11-unix",
         "/run/WSL", "/mnt/wslg"   // WSL only
       ]
@@ -4443,8 +4460,9 @@ never delete it:
     may be set only for ssh-agent signing): on Linux, when any scope
     sets `sandbox.network.allowAllUnixSockets: true`, each of
     `/run/docker.sock`, `/var/run/docker.sock`, `/run/docker-cli.sock`,
-    `/run/podman`, `/run/user/<uid>`, `/run/dbus`, `/tmp/.X11-unix`,
-    `/run/WSL` and `/mnt/wslg` that exists on this host must be
+    `/run/podman`, `/run/containerd`, `/run/libvirt`, `/var/lib/lxd`,
+    `/var/snap/lxd/common/lxd`, `/var/lib/incus`, `/run/user/<uid>`,
+    `/run/dbus`, `/tmp/.X11-unix`, `/run/WSL` and `/mnt/wslg` that exists on this host must be
     covered by a `sandbox.filesystem.denyRead` entry (the path or a
     directory above it) in some scope; each one that is not is ✗,
     naming the path (see

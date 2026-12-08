@@ -52,13 +52,13 @@ The repository's root [`package.json`](../../../package.json) makes the reposito
 
 ## Install
 
-Use Pi **1.4.0 or later**, Python 3.14 via `uv`, and the [`magpie-python`](../../../plugins/magpie-setup/bin/magpie-python) launcher in `~/.local/bin` (for the guard).
+Use Pi **1.4.0 or later**, Python 3.14 via `uv`, and the [`magpie-python`](../../../plugins/magpie-setup/launcher/magpie-python) launcher in `~/.local/bin` (for the guard).
 On Linux the sandbox also needs `bubblewrap`, `socat` and `ripgrep`; use the framework's [sandbox primitive versions](../../../tools/agent-isolation/pinned-versions.toml).
 
 ```bash
 pi install git:github.com/apache/magpie
 uv python install 3.14
-install -m 0755 <Pi's clone of the framework>/plugins/magpie-setup/bin/magpie-python ~/.local/bin/magpie-python
+install -m 0755 <Pi's clone of the framework>/plugins/magpie-setup/launcher/magpie-python ~/.local/bin/magpie-python
 ```
 
 The first command installs the package for every repository: Pi clones the framework, installs the pinned sandbox dependency, and records the package in `~/.pi/agent/settings.json`.

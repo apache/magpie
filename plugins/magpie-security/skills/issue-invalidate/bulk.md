@@ -7,7 +7,8 @@ Bulk mode aggregates each tracker's closing comment, reporter draft, labels, clo
 The user confirms once with `all`; Step 6 then applies one tracker fully before the next starts.
 
 `invalidate proposed` serves the "please proceed the agreed closes in bulk" pattern:
-every tracker whose latest roster triage proposal is INVALID, DEFENSE-IN-DEPTH or INFO-ONLY, each closed with the reason its class maps to (`invalid`, `defense-in-depth`, `info-only`).
+every tracker whose latest roster triage proposal is INVALID, DEFENSE-IN-DEPTH or INFO-ONLY, each closed with the reason its class maps to (`invalid`, `defense-in-depth`, `info-only`);
+a `defense-in-depth` one takes the `invalidate.defense_in_depth_default` mode (`fix` when unset), so by default it stays open as hardening work ([`defense-in-depth.md`](defense-in-depth.md)).
 Team consensus is *necessary but not sufficient*: the user still sees the full list, with each tracker's reason, in the proposal and can override per item before confirming.
 A triage proposal without a second roster member's ack is **excluded** from the resolved set, with an explicit *"awaiting consensus on #NNN — skipped"* note in the recap;
 so is a tracker whose latest proposal (after a re-triage) is another class, with a note naming that class.
@@ -64,7 +65,7 @@ query {
 The same query serves an explicit-list selector (`invalidate #N1, #N2, …`), minus the consensus check.
 Check each triage-proposal comment's thumbs-up reactions and follow-up comments in this result for the team-consensus marker:
 `<sm> consensus` (`{tracker, roster, fetched, responses}`) does it — only a roster member's latest proposal counts, and the thumbs-up or acknowledgement must come from another roster member;
-each `agreed` entry carries the `reason` its `proposed_class` maps to, which every later step of that tracker takes.
+each `agreed` entry carries the `reason` its `proposed_class` maps to, and a `defense-in-depth` one its `did_mode` (pass `defense_in_depth_default`), which every later step of that tracker takes.
 Drop trackers that fail the consensus check (`awaiting`), and surface them in the recap as awaiting consensus.
 The result is also each remaining tracker's Step 1 state: Step 1 reads its fields from here instead of running `gh issue view` per tracker.
 

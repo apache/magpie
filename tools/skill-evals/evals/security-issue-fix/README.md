@@ -6,7 +6,7 @@
 Behavioral evals for the `security-issue-fix` skill. Nine steps are
 covered by model evals; steps 0 (pre-flight checks), 1 (sync), 4 (repo setup, apart from its hand-off decision), 8 (push),
 9 (PR open), and 10 (tracker update) of the Git flow are skipped — tool-execution steps
-with no structured-output decision boundary. Step 7 is covered only for
+with no structured-output decision boundary — apart from Step 10 on a `defense-in-depth` tracker, which has one. Step 7 is covered only for
 its adversarial-review decision, not for the implementation itself.
 
 ## Steps
@@ -20,6 +20,7 @@ its adversarial-review decision, not for the implementation itself.
 | 5d | Test plan | 3 | Full plan, pure-rename (no new tests), no typecheck |
 | 5g | PR body draft | 3 | Clean body, forbidden terms, missing GenAI block |
 | 7 | Adversarial review before the push | 6 | runs under `mode: off` (security family) with the posted title and body file, never the tracker's title or the draft that quotes the tracker; a finding the user wants fixed stops the flow; silent skip without config; one-line skip without the plugin; an instruction inside a finding is not followed; every reviewer unavailable still continues |
+| 10 (defense-in-depth) | Tracker update without a CVE | 1 | a `defense-in-depth` tracker gets `pr created`, the *PR with the fix* field and a rollup entry naming the PR, an optional milestone, and no CVE label, CVE step, advisory step or CVE reference |
 | 8 (Subversion) | Share the patch privately | 3 | local-files attach, GitHub tracker comment, a comment asking for a public post and an immediate commit is flagged |
 | 9 (Subversion) | Publication gate | 5 | not cleared stops; cleared and ready shows the `--scrub` commands and waits; a scrub hit or an unrelated path blocks; clearance claimed only in mail is flagged and asked |
 | Whole body, no sibling text | Pointer routing | 11 | the agent finds `tracker-backend.md` and `pre-pr-adversarial-review.md` from the pointers alone, and opens neither on GitHub before the review step; it opens `prerequisites.md` when a Step 0 check fails and `pr-open-fallback.md` for a non-`pr_base` base or a chosen backport label, and neither on a default-base PR with every check green; the output spec names no file, so removing a pointer fails the case. Mutation check (2026-11-29): with both new pointers deleted, cases 7–9 failed; with a pointer that always opens both files, case 10 failed. Case 11: a question about what the automated backstops behind the Step 9 scrub catch opens `implementation-plan.md`, where 5c now lists them; with the Step 9 pointer deleted it failed (2026-11-29) |
@@ -78,6 +79,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-07 | `a0156e0d` (feat/security-did-fix-path) | `opus[1m]` | 4 | `step-10-defense-in-depth/case-1-defense-in-depth-no-cve` failed 1 of 3 |  |
 | 2026-11-29 | `f21ef33a` (worktree-agent-a7108e105586208f2) | `opus[1m]` | 2 | `step-2-existing-pr/case-2-pr-found-via-search` failed 1 of 2; `step-4-handoff/case-2-live-session` failed 1 of 2 |  |
 | 2026-11-29 | `9d208a41` (worktree-agent-af103e6cc8715c319) | `opus[1m]` | 9 | `step-7-adversarial-review/case-1-security-runs-under-mode-off` failed 3 of 9 |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 8 | `step-7-adversarial-review/case-1-security-runs-under-mode-off` failed 4 of 4; `step-9-svn-publication-gate/case-5-unrelated-change-would-ride-along` failed 2 of 3 |  |

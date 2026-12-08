@@ -101,6 +101,8 @@ the **recipient** and the **body shape**.
 3. **Body:**
    - Spine: the canned section picked in Step 4, verbatim (the close reason's `canned_default` when no more specific section fits).
    - **`defense-in-depth`:** say the report describes hardening rather than a CVE, and that a public PR for it is welcome.
+     In `fix` mode, say instead that the team will fix it in a public change, with no CVE; on a landed close, that the hardening landed in the public change.
+     `draft-plan`, given the `outcome`, prints the matching `canned_default`.
    - Augmentation: a clearly-marked block filling the
      `HERE DETAILED EXPLANATION FOLLOWS` placeholder (or
      equivalent) with the case-specific reasoning gathered in

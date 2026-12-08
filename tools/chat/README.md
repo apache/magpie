@@ -98,7 +98,7 @@ No backend configured, or no messages: `[]`.
 
 ## Skills that consume this contract
 
-- [`contributor-nomination`](../../skills/contributor-nomination/SKILL.md) and [`contributor-to-committer`](../../skills/contributor-to-committer/SKILL.md), through [`community-signals.md`](../../plugins/magpie-contributor-growth/skills/nomination/community-signals.md).
+- [`contributor-nomination`](../../plugins/magpie-contributor-growth/skills/nomination/SKILL.md) and [`contributor-to-committer`](../../plugins/magpie-contributor-growth/skills/contributor-to-committer/SKILL.md), through [`community-signals.md`](../../plugins/magpie-contributor-growth/skills/nomination/community-signals.md).
 
 ## Configuration
 

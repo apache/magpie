@@ -6,8 +6,8 @@ method: local
 source: skills/
 
 reconciled:
-  version: 0.9.0.dev202612050625
-  at:      2026-12-05
+  version: 0.9.0.dev202612080116
+  at:      2026-12-08
   skills:
     activity-sweep:             sha256:a39919af92a37e2d
     announce-draft:             sha256:edffafcd9d9948ab
@@ -31,9 +31,9 @@ reconciled:
     identity-map:               sha256:78eccfcead182fca
     isolated-setup-doctor:      sha256:cd9060f872e88f60
     isolated-setup-install:     sha256:d7446af2e74dfbd7
-    isolated-setup-update:      sha256:30516ee122f1b6d3
+    isolated-setup-update:      sha256:b3232802d473e43e
     isolated-setup-verify:      sha256:4a0aefab07a59e51
-    issue-fix:                  sha256:2a75797e813d8c7e
+    issue-fix:                  sha256:720dec07bc53e4e3
     issue-import-from-scan:     sha256:3996296e476c9519
     issue-import-via-forwarder: sha256:43894008501eb56d
     keys-sync:                  sha256:61e10c986bb0d3ec
@@ -45,6 +45,7 @@ reconciled:
     model-verify:               sha256:03ecb6b8514583b2
     multi-agent-review:         sha256:d1b0ba75f03a00c1
     newcomer-issue-explainer:   sha256:8cfe453a3113abe2
+    newcomer-pr-discovery:      sha256:ff886939c276e4f3
     nomination:                 sha256:27a90529f978d235
     onboarding-concierge:       sha256:4105a6571bcb70c2
     optimize-agents-md:         sha256:74d98bb87dcced60
@@ -66,7 +67,7 @@ reconciled:
     reviewer-routing:           sha256:159e840396b7a667
     self-review:                sha256:ea0a2e29bb2aa0e0
     sentiment:                  sha256:c325db1d99634a51
-    setup:                      sha256:1c6f918a9dc3d71f
+    setup:                      sha256:767155986cd898bd
     shared-config-sync:         sha256:633026b4f5c9c3fb
     shepherd:                   sha256:cd4c424406623b33
     skill-reconciler:           sha256:964dbda42cb402ce
@@ -77,7 +78,7 @@ reconciled:
     submit-to-oss-scan:         sha256:cefbd533dc1009f2
     thread-mentor:              sha256:bdf8343d503d01ef
     triage:                     sha256:fb90bdc45aec5f8a
-    upgrade:                    sha256:8cb0726a79e3fd17
+    upgrade:                    sha256:7c57a081a05c7ff8
     upstream-fix:               sha256:1170879305343034
     verify-rc:                  sha256:594e276d2b0a7906
     vote-draft:                 sha256:6d70a52ead840ca2

@@ -45,7 +45,7 @@ function assertDeepStrictEqual(actual: any, expected: any): void {
 
 describe('magpie-skills mod command (Pilot 3)', () => {
   const workspaceDir = '/test/workspace';
-  const launcherPath = '/test/plugin/bin/magpie-python';
+  const launcherPath = '/test/plugin/launcher/magpie-python';
   const scriptPath = '/test/plugin/skills/list-skills/scripts/list_skills.py';
   const MOCK_SKILLS_OUTPUT =
     'Skills installed for this repository (74 total)\n==================================================\n\nsetup/ (8)\n  setup  Install, update, or verify Apache Magpie';
@@ -321,7 +321,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
         workspaceDir,
       ]);
       assert(result.text.includes('magpie-python: no trusted Python 3.14'));
-      assert(result.text.includes('`bin/magpie-python` launcher'));
+      assert(result.text.includes('`launcher/magpie-python` launcher'));
       assert(result.text.includes('`uv python install 3.14`'));
       assert(result.text.includes('/magpie-utilities list-skills'));
     });
@@ -343,7 +343,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
         workspaceDir,
       ]);
       assert(result.text.includes('spawn sh ENOENT'));
-      assert(result.text.includes('`bin/magpie-python` launcher'));
+      assert(result.text.includes('`launcher/magpie-python` launcher'));
       assert(result.text.includes('`uv python install 3.14`'));
       assert(result.text.includes('/magpie-utilities list-skills'));
     });
@@ -405,7 +405,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       const answer = await $.command.run({ command: 'magpie-skills', args: '--verbose' });
       assertStrictEqual(answer.text, MOCK_VERBOSE_OUTPUT);
       assertStrictEqual(receivedArgv[0], 'sh');
-      assert(String(receivedArgv[1]).endsWith('/bin/magpie-python'), 'Expected the plugin launcher');
+      assert(String(receivedArgv[1]).endsWith('/launcher/magpie-python'), 'Expected the plugin launcher');
       assert(
         String(receivedArgv[2]).endsWith('/skills/list-skills/scripts/list_skills.py'),
         'Expected the plugin list_skills.py'

@@ -18,12 +18,12 @@ Suites are currently implemented for:
 - **pairing-multi-agent-review** — 15 cases across 6 steps (step-1-collect-diff, step-2a-correctness-pass, step-2b-security-pass, step-2c-conventions-pass, step-3-merge-findings, step-4-compose-report)
 - **pairing-self-review** — 20 cases across 2 steps (step-2-classify-findings, step-3-compose-report)
 - **security-issue-import** — 52 cases across 12 steps (pointer-routing, pointer-routing-propose and pointer-routing-apply among them); Steps 0, 6 and 7 are decided and pytest-tested in `tools/security-management`
-- **security-issue-triage** — 31 cases across 9 suites (2, 2.5, 2.6, 3, 3 release check, 4, 6, item-failure-budget); Steps 1, 5 and 7 and the Step 6 bare-name scrub are decided and pytest-tested in `tools/security-management`
+- **security-issue-triage** — 34 cases across 10 suites (2, 2 bulk dispatch, 2.5, 2.6, 3, 3 release check, 4, 6, item-failure-budget); Steps 1, 5 and 7 and the Step 6 bare-name scrub are decided and pytest-tested in `tools/security-management`
 - **security-issue-deduplicate** — 5 cases across 2 steps (3, the merge inputs); Steps 1, 2, 3 (the merged body), 4, 5 and 6 are decided and pytest-tested in `tools/security-management`
 - **security-cve-allocate** — 12 cases across 3 steps (1, the release check; 4, the reporter draft); Steps 1 (the blockers), 2, 3, 4 (proposal and rollup), 5 and 7 are decided and pytest-tested in `tools/security-management`
-- **security-issue-sync**: 91 cases across 14 steps (1d, 1f, 2a, 2b, 2c, 5b judged gates, handoff-delegate, pointer-routing, pointer-routing-apply, pointer-routing-gather, pointer-routing-skill, D0 dashboard ASF-only gate, D4 dashboard proposals); bulk selection and pre-flight, the buckets, Steps 3 and 6, the Guardrails check, the security CC, the drafting backend, the GHSA tier and the Step 5b flow are decided and pytest-tested in `tools/security-management`
-- **security-issue-fix** — 47 cases across 10 steps (2, 3, 4 hand-off, 5b, 5d, 5g, 7, Subversion steps 8 and 9, and pointer-routing); the flow choice, 5a, 5c, 5e, 5f, 6 and 11 are decided and pytest-tested in `tools/security-management`
-- **security-issue-invalidate** — 11 cases across 3 steps (3, 4); Steps 2, 5a, 5b, 5d, 5e, 5f and 7 are decided and pytest-tested in `tools/security-management`
+- **security-issue-sync**: 99 cases across 16 steps (bulk dispatch, 1d, 1f, 1f defense-in-depth, 2a, 2b, 2c, 5b judged gates, handoff-delegate, pointer-routing, pointer-routing-apply, pointer-routing-gather, pointer-routing-skill, D0 dashboard ASF-only gate, D4 dashboard proposals); bulk selection and pre-flight, the buckets, Steps 3 and 6, the Guardrails check, the security CC, the drafting backend, the GHSA tier and the Step 5b flow are decided and pytest-tested in `tools/security-management`
+- **security-issue-fix** — 48 cases across 11 steps (2, 3, 4 hand-off, 5b, 5d, 5g, 7, Subversion steps 8 and 9, 10 on a defense-in-depth tracker, and pointer-routing); the flow choice, 5a, 5c, 5e, 5f, 6 and 11 are decided and pytest-tested in `tools/security-management`
+- **security-issue-invalidate** — 14 cases across 4 steps (3, 4, 5 defense-in-depth outcome); Steps 2, 5a, 5b, 5d, 5e, 5f and 7 are decided and pytest-tested in `tools/security-management`
 - **security-issue-import-from-md** — 9 cases across 5 steps (1, 2, 4, 6); the Step 1 parser and Step 2 keyword clean are pytest-tested in `tools/security-management`
 - **security-issue-import-from-pr** — 16 cases across 4 steps (3, 6, 8, pointer-routing); Step 2 is decided and pytest-tested in `tools/security-management`
 - **issue-triage** — 32 cases across 7 suites (pointer-routing, step-1-resolve-selector, step-3-classify, step-4-compose-comment, step-5-confirm, step-7-recap, item-failure-budget)
@@ -108,7 +108,7 @@ Suites are currently implemented for:
 
 - **Runtime:** Python 3.14 via `uv` (stdlib only) — the runner is pure
   standard library with no third-party deps and no build step; run it with
-  `sh plugins/magpie-setup/bin/magpie-python` and `PYTHONPATH=tools/skill-evals/src`.
+  `sh plugins/magpie-setup/launcher/magpie-python` and `PYTHONPATH=tools/skill-evals/src`.
 - **CLIs:** None for the default print mode. Automated mode (`--cli`)
   needs an LLM CLI that reads a prompt on stdin and writes the response
   to stdout (e.g. `claude -p`, `llm`, `ollama run …`). Field-aware
@@ -136,15 +136,15 @@ build step. Run it directly with `python3` (>=3.10) from the repo root, pointing
 
 ```bash
 # All cases for a skill
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 
 # All cases for a single step
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/step-2a-semantic-sweep/fixtures/
 
 # Single case
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/step-2a-semantic-sweep/fixtures/case-1-clear-duplicate
 ```
 
@@ -180,28 +180,28 @@ and does not start a skill that reads private mail when its privacy-LLM gate-che
 
 ```bash
 # Run every case for a skill against Claude Code's print mode
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --cli "claude -p" \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner --cli "claude -p" \
     tools/skill-evals/evals/issue-triage/
 
 # Run every case for a skill against OpenCode. The wrapper turns the
 # runner's stdin prompt into the positional message that `opencode run`
 # expects.
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     --cli "bash -c 'opencode run \"$(cat)\"'" \
     tools/skill-evals/evals/issue-triage/
 
 # Any LLM CLI that reads a prompt on stdin and writes the response to
 # stdout works — `llm`, `gpt`, a thin curl wrapper, etc.
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --cli "llm -m gpt-4o-mini" \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner --cli "llm -m gpt-4o-mini" \
     tools/skill-evals/evals/issue-triage/step-3-classify/fixtures/
 
 # Add --verbose to also print prompts and the model's raw stdout per case.
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --cli "claude -p" --verbose \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner --cli "claude -p" --verbose \
     tools/skill-evals/evals/issue-triage/step-3-classify/fixtures/case-1-clear-bug
 
 # Run only cases tagged as useful smoke tests for a local model.
 # Either supported local target works; swap the --cli model as you like.
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --tag local-smoke \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner --tag local-smoke \
     --cli "ollama run qwen3.5:9b --nowordwrap --format json" \
     tools/skill-evals/evals/
 # (or --cli "ollama run llama3.1:8b --nowordwrap --format json")
@@ -345,7 +345,7 @@ OpenCode through a small shell wrapper that reads stdin and passes it as
 the message:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     --cli "bash -c 'opencode run \"$(cat)\"'" \
     tools/skill-evals/evals/security-issue-triage/
 ```
@@ -354,7 +354,7 @@ Use OpenCode's normal flags inside the wrapper when you need a specific
 model, agent, or output mode:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     --cli "bash -c 'opencode run --model anthropic/claude-sonnet-4-5 \"$(cat)\"'" \
     tools/skill-evals/evals/security-issue-triage/step-3-classify/fixtures/
 ```
@@ -364,7 +364,7 @@ or at the same OpenCode wrapper. Using the same model for `--cli` and
 `--grader-cli` is a smoke test, not independent evidence:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     --cli "bash -c 'opencode run \"$(cat)\"'" \
     --grader-cli "claude -p --model haiku" \
     tools/skill-evals/evals/security-issue-triage/
@@ -375,7 +375,7 @@ Add `--timeout <seconds>` for slower providers. Add OpenCode's global
 wrapper if you want to run without external OpenCode plugins:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     --timeout 240 \
     --cli "bash -c 'opencode --pure run \"$(cat)\"'" \
     tools/skill-evals/evals/security-issue-triage/
@@ -393,7 +393,7 @@ fails every case with `flag needs an argument: -p`. Use the same kind of
 wrapper as for OpenCode:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     --cli "bash -c 'agy -p \"$(cat)\"'" \
     --tag local-smoke \
     tools/skill-evals/evals/
@@ -403,6 +403,23 @@ On Windows, `bash` has to be one that can find `agy`, such as Git Bash;
 give its full path if `bash` resolves to the WSL one. Windows also caps a
 command line at 32,767 characters, so cases whose assembled prompt is
 longer than that fail there with this wrapper.
+
+#### Pi
+
+`pi -p` reads the prompt from stdin, so it needs no wrapper.
+Pass `--no-tools`: the fixtures stand in for tool output, so an eval needs no tools, and with them Pi may run a command a step names instead of answering.
+Only a step that ships `caller-checks.json`, today `committer-onboarding` step 0, gets its check results in the run context.
+Use an empty `--cli-cwd`, as for any agent CLI:
+
+```bash
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
+    --cli "pi -p --no-session --no-tools" --cli-cwd "$(mktemp -d)" \
+    --tag local-smoke \
+    tools/skill-evals/evals/
+```
+
+`--no-session` keeps the runs out of Pi's session history.
+Add `--model <provider/id>` to choose the model.
 
 ### Field-aware grading (default in `--cli` mode)
 
@@ -414,17 +431,17 @@ model and grades them by meaning instead of by string equality.
 
 ```bash
 # Decision fields exact; prose fields graded by the default Haiku judge.
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --cli "claude -p" \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner --cli "claude -p" \
     tools/skill-evals/evals/issue-triage/
 
 # Use a different judge.
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     --cli "claude -p" \
     --grader-cli "llm -m gpt-4o-mini" \
     tools/skill-evals/evals/issue-triage/
 
 # Opt out: require verbatim JSON equality on every field (old behaviour).
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --cli "claude -p" --exact \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner --cli "claude -p" --exact \
     tools/skill-evals/evals/issue-triage/
 ```
 
@@ -530,7 +547,7 @@ defaults (llama ~0.8, qwen ~1.0) make single runs stochastic. Run the set
 against whichever you have installed:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner --tag local-smoke \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner --tag local-smoke \
     --cli "ollama run qwen3.5:9b --nowordwrap --format json" \
     tools/skill-evals/evals/
 # or: --cli "ollama run llama3.1:8b --nowordwrap --format json"

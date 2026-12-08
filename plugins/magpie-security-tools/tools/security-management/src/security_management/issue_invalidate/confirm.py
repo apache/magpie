@@ -20,7 +20,8 @@
 - `email: <freeform>` — `replace_email_body` (only when a draft is proposed);
 - `canned: <section name>` — `repick_canned`;
 - `as: <reason>` / `reason: <reason>` — `change_reason` to `invalid`,
-  `defense-in-depth` or `info-only` (the proposal is re-rendered and shown again);
+  `defense-in-depth` or `info-only`, a `defense-in-depth` one optionally with
+  its mode (`as: defense-in-depth close`; the proposal is re-rendered and shown again);
 - `silent` — `apply_silent`: close, skip the draft, say why in the rollup;
 - `cancel` / `none` — `cancel`.
 
@@ -45,12 +46,14 @@ def _out(
     email: str | None = None,
     canned: str | None = None,
     reason: str | None = None,
+    did_mode: str | None = None,
 ) -> dict[str, Any]:
     return {
         "action": action,
         "email_body_override": email,
         "canned_section_override": canned,
         "reason_override": reason,
+        "did_mode_override": did_mode,
         "rationale": why,
     }
 
@@ -63,13 +66,22 @@ def parse(data: Mapping[str, Any]) -> dict[str, Any]:
         kind, arg = form.group(1).lower(), form.group(2).strip()
         if kind in ("as", "reason"):
             try:
-                reason = reasons.normalise(arg)
+                reason, named_mode = reasons.split_mode(arg)
+                current = reasons.normalise(data.get("reason"))
+                current_mode = reasons.mode(
+                    current, data.get("did_mode"), data.get("defense_in_depth_default")
+                )
+                did_mode = reasons.mode(
+                    reason, named_mode, current_mode or data.get("defense_in_depth_default")
+                )
             except ValueError as exc:
                 return _out("ambiguous", str(exc))
-            current = reasons.normalise(data.get("reason"))
-            if reason == current:
-                return _out("ambiguous", f"the proposal already closes as `{reason}`; reply `go` to apply it")
-            return _out("change_reason", f"re-render the proposal as a `{reason}` close", reason=reason)
+            label = f"{reason} {did_mode}" if did_mode else reason
+            if (reason, did_mode) == (current, current_mode):
+                return _out("ambiguous", f"the proposal already closes as `{label}`; reply `go` to apply it")
+            return _out(
+                "change_reason", f"re-render the proposal as `{label}`", reason=reason, did_mode=did_mode
+            )
         if kind == "email":
             if not draft_proposed:
                 return _out(

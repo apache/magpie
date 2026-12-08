@@ -453,7 +453,7 @@ repo root pins versions across all packages.
 The packages require Python 3.14, and the workspace runs on it (the root
 `.python-version` pins it for `uv`, locally and in CI). Nothing runs on the
 machine's own `python3`: every tool, hook and skill step starts Python through
-the `magpie-python` launcher (`plugins/magpie-setup/bin/magpie-python`), which
+the `magpie-python` launcher (`plugins/magpie-setup/launcher/magpie-python`), which
 runs an installed 3.14 and never a project `.venv`, uv config or uv cache.
 Inside this repository, prek and CI run that file in place; adopters install it
 to `~/.local/bin` (`/magpie-setup:upgrade` gives the command). The
@@ -485,7 +485,7 @@ uv run --project tools/cve-tool-vulnogram/generate-cve-json generate-cve-json <N
 `skill-evals` is a special case — pure stdlib, no `uv` needed:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 ```
 
@@ -928,7 +928,7 @@ ISSUE_TRACKER_URL=https://issues.apache.org/jira \
 To run skill-evals for one skill:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 ```
 

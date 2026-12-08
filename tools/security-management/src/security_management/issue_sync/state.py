@@ -39,6 +39,10 @@
 - `release_vote` (1h): an open `[VOTE]` thread on the dev list whose first
   version matches the fix-PR milestone, for a tracker in the `pr merged`
   window; a `[RESULT]` message closes a vote.
+- `hardening` (1f): an open tracker labelled `defense-in-depth` is no-CVE
+  hardening work: `pr created` while its PR is open, `pr merged` once it
+  merged (without the six-field CVE check), never a CVE, release or
+  release-manager step, and the landed close as the next step after the merge.
 - `advisory_archive` (1d): whether a candidate archive URL may be proposed
   as the *Public advisory URL*, the field whose capture moves the CVE
   record to `PUBLIC`. A text search for the CVE ID matches any public post
@@ -518,4 +522,77 @@ def advisory_archive(data: Mapping[str, Any]) -> dict[str, Any]:
         "subject": subject or None,
         "sender": sender or None,
         "requires_confirmation": True,
+    }
+
+
+DEFENSE_IN_DEPTH = "defense-in-depth"
+PR_STATES_DID = frozenset({"OPEN", "MERGED", "CLOSED", "NONE"})
+# What sync never proposes on an open defense-in-depth tracker: it has no CVE and no advisory.
+NO_CVE_STEPS = (
+    "security-cve-allocate",
+    "the six-field CVE check and its fill-fields comment",
+    "the CVE JSON regeneration and push",
+    "the release gate (`fix released`)",
+    "the release-manager advisory hand-off",
+)
+
+
+def hardening(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Step 1f: an open tracker labelled `defense-in-depth` is no-CVE hardening work.
+
+    Given its `labels`, `state`, `number` and the fix PR (`fix_pr`:
+    `{state: OPEN|MERGED|CLOSED|NONE, url}`), the label changes to propose, the
+    *PR with the fix* value, the steps sync must not propose, and the next
+    step: `security-issue-fix` with no PR, review while it is open, and the
+    landed close (`security-issue-invalidate <N> as defense-in-depth close`)
+    once it merged. Any other tracker gets `defense_in_depth: false` and
+    takes the usual flow.
+    """
+    labels = {name.strip().lower() for name in _labels(data)}
+    did = one_line(data.get("defense_in_depth_label") or DEFENSE_IN_DEPTH).lower()
+    opened = one_line(data.get("state") or "OPEN").upper() == "OPEN"
+    if did not in labels or not opened:
+        why = "not labelled defense-in-depth" if did not in labels else "closed: nothing left to propose"
+        return {"ok": True, "defense_in_depth": False, "note": why, "forbidden_steps": []}
+    created = one_line(data.get("pr_created_label") or "pr created").lower()
+    merged = one_line(data.get("pr_merged_label") or "pr merged").lower()
+    number = one_line(data.get("number")) or "<N>"
+    pr = data.get("fix_pr") or {}
+    pr_state = one_line(pr.get("state") if isinstance(pr, Mapping) else "").upper() or "NONE"
+    if pr_state not in PR_STATES_DID:
+        return {
+            "ok": False,
+            "refused": f"fix_pr.state {pr_state!r} is not one of {', '.join(sorted(PR_STATES_DID))}",
+        }
+    url = one_line(pr.get("url")) if isinstance(pr, Mapping) else ""
+    add: list[str] = []
+    remove: list[str] = []
+    if pr_state == "OPEN":
+        add = [created] if created not in labels else []
+        step = "5 (defense-in-depth: hardening PR open)"
+        following = (
+            "wait for the hardening PR's review; the next sync after it merges proposes the landed close."
+        )
+    elif pr_state == "MERGED":
+        add = [merged] if merged not in labels else []
+        remove = [created] if created in labels else []
+        step = "5 (defense-in-depth: hardening landed)"
+        following = f"`security-issue-invalidate {number} as defense-in-depth close`: the hardening landed, close it as completed."
+    elif pr_state == "CLOSED":
+        remove = [created] if created in labels else []
+        step = "5 (defense-in-depth: hardening PR closed unmerged)"
+        following = f"ask whether another PR follows; `security-issue-fix {number}` writes one."
+    else:
+        step = "5 (defense-in-depth: no hardening PR yet)"
+        following = f"`security-issue-fix {number}` writes the public hardening PR (no CVE)."
+    return {
+        "ok": True,
+        "defense_in_depth": True,
+        "process_step": step,
+        "label_add": add,
+        "label_remove": remove,
+        "pr_with_fix": url or None,
+        "six_field_check": False,
+        "forbidden_steps": list(NO_CVE_STEPS),
+        "next_step": following,
     }

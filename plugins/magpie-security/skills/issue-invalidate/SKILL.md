@@ -18,7 +18,7 @@ when_to_use: |
   consensus, or once a CVE is allocated or the advisory has shipped.
 argument-hint: "[issue-number]"
 capability: capability:resolve
-surface_hash: sha256:5e7a0ba8745f44eb
+surface_hash: sha256:2f960acb42e3a847
 license: Apache-2.0
 ---
 
@@ -145,12 +145,15 @@ and, for `security@`-imported trackers, drafts a reply to the reporter explainin
 | Reason | Triage class | Labels added (default) | After the close |
 |---|---|---|---|
 | `invalid` (the default) | `INVALID` | `invalid` | nothing: terminal |
-| `defense-in-depth` | `DEFENSE-IN-DEPTH` | `defense-in-depth`, `wontfix` | file the public hardening PR |
+| `defense-in-depth` | `DEFENSE-IN-DEPTH` | `defense-in-depth`, plus `wontfix` on `close` | `fix` (default): stays open for `security-issue-fix`; `close`: file the public hardening PR |
 | `info-only` | `INFO-ONLY` | `info-only` | nothing: terminal |
 
 `invalidate.reason_labels` in `<project-config>/project.md` overrides the labels per reason.
 The reason runs through the labels (5a), the closing comment (5b), the reporter draft's default canned response (Step 4), the rollup action label `Closed as <reason>` (5e) and the recap (Step 7).
 Never close a `DEFENSE-IN-DEPTH` or `INFO-ONLY` tracker as `invalid`: it misstates the decision and pollutes the closed-`invalid` precedents triage searches.
+
+**`defense-in-depth` runs as `fix` (the default: the tracker stays open as no-CVE hardening) or `close`.**
+Before Step 5 of such a run, read [`defense-in-depth.md`](defense-in-depth.md): its outcomes, labels, comment, rollup, draft and apply sub-steps.
 
 It is the counterpart of [`security-cve-allocate`](../cve-allocate/SKILL.md), which applies the *valid → CVE* decision in the same one-pass way.
 
@@ -271,10 +274,12 @@ If `gh` fails, any hard stop fires, or the privacy-llm pre-flight fails, do **no
 | Selector | Resolves to |
 |---|---|
 | `invalidate <N> [as <reason>]` / `invalidate #N [as <reason>]` | single tracker; the existing single-issue flow |
+| `invalidate <N> as defense-in-depth fix` / `… close` | single tracker, mode named |
 | `invalidate #N1, #N2, … [as <reason>]` / `invalidate #N1-#N5 [as <reason>]` | explicit list; bulk-mode flow, one reason for all |
 | `invalidate proposed` | every open tracker with an agreed INVALID, DEFENSE-IN-DEPTH or INFO-ONLY triage proposal: the consensus rules in [`bulk.md`](bulk.md) |
 
 `<reason>` is `invalid` (the default when `as` is left out), `defense-in-depth` or `info-only`; `<sm> selector` prints it as `reason`, and refuses any other.
+`selector` takes `defense_in_depth_default` (`invalidate.defense_in_depth_default`) and prints a `defense-in-depth` run's mode as `did_mode`.
 When no `as` was given and the tracker's latest triage proposal names `DEFENSE-IN-DEPTH` or `INFO-ONLY`, surface the mismatch and ask which reason to close with before Step 5.
 Bulk-mode aggregation, the `invalidate proposed` consensus rules, and its resolution recipe: [`bulk.md`](bulk.md).
 
@@ -339,11 +344,11 @@ Surface every change to the user before any write.
 The `security issue` label **stays**: it pins the tracker to the board's filter and keeps it findable for closed-class history.
 `invalidate.keep_labels` in `<project-config>/project.md` keeps removable labels (`scope`, `pr`, or a literal name);
 `needs triage` is always removed and the reason's labels always added.
-`<sm> labels` (`{labels, scope_labels, keep_labels, reason, reason_labels, tracker, number}`) prints the lists, any `labels_kept` and `warnings`, and the `gh issue edit` command; run that command as printed, never edit its flags.
+`<sm> labels` (`{labels, scope_labels, keep_labels, reason, reason_labels, did_mode, fix_pr, tracker, number}`) prints the `outcome`, the lists, any `labels_kept` and `warnings`, and the `gh issue edit` command; run that command as printed, never edit its flags.
 
 ### 5b — Closing comment on the tracker
 
-Brief, process-shaped: `<sm> render-close` (`{decision_comment, rollup_comment, notification_case, backend, reason}`) renders it, with the reason, the deciding comment, the rollup and where the reply is (or why there is none).
+Brief, process-shaped: `<sm> render-close` (`{decision_comment, rollup_comment, notification_case, backend, reason, outcome, fix_pr}`) renders it, with the reason, the deciding comment, the rollup and where the reply is (or why there is none).
 When the deciding comment is a triage [fast-track decision](../issue-triage/fast-track.md), pass `fast_tracked: true`: the comment then cites that decision, not a team consensus.
 Post the rollup first (6a) so its comment ID exists. Shape: [`outcomes/closing-comment.md`](outcomes/closing-comment.md).
 
@@ -360,7 +365,7 @@ Skip cases, recipients, subject, body, backend selection, and the existing-draft
 
 ### 5e — Status-rollup entry
 
-Write `{tracker, date, decision_comment, quotes, canned_section, notification, board, reason}` and run `<sm> render-rollup`; append its `text` with its `label` (`Closed as <reason>`) as the action label in 6a.
+Write `{tracker, number, date, decision_comment, quotes, canned_section, notification, board, reason, outcome, fix_pr}` and run `<sm> render-rollup`; append its `text` with its `label` (`Closed as <reason>`) as the action label in 6a.
 **The Reporter-notification line is required:** `notification.case` is the one the Step 5d `draft-plan` names;
 with none, the tool refuses and the close stops until the user resolves the channel. Entry shape and every case's line: [`outcomes/rollup-entry.md`](outcomes/rollup-entry.md).
 
@@ -371,9 +376,9 @@ target, email draft (when applicable, fully rendered), rollup
 entry — and ask:
 
 `go` / `proceed` / `yes` (apply as proposed), `email: <freeform>` (replace only the draft body), `canned: <section name>` (re-pick and re-augment),
-`as: <reason>` (re-render with another close reason), `silent` (skip the draft deliberately, saying why in the rollup) or `cancel` / `none` (nothing applied).
+`as: <reason>` (re-render with another close reason, or `as: defense-in-depth fix` / `close` for the other mode), `silent` (skip the draft deliberately, saying why in the rollup) or `cancel` / `none` (nothing applied).
 
-The user must confirm explicitly; `<sm> parse-reply` (`{reply, draft_proposed, reason}`) maps the reply, and anything else is `ambiguous`: ask again.
+The user must confirm explicitly; `<sm> parse-reply` (`{reply, draft_proposed, reason, did_mode}`) maps the reply, and anything else is `ambiguous`: ask again.
 Unlike `security-issue-import`, this skill does **not** default to apply:
 the close is a terminal disposition and the email draft is a message attributed to the security team.
 
@@ -392,7 +397,7 @@ Sub-steps 6a (rollup entry) through 6g (cleanup), with their commands: [`apply.m
 
 ## Step 7 — Recap and hand-off
 
-Write `{tracker, closed: [{number, reason, labels_added, labels_removed, rollup_url, close_url, board, draft}], awaiting, failed, remaining}` and run `<sm> render-recap`; print its `text`.
+Write `{tracker, closed: [{number, reason, outcome, labels_added, labels_removed, rollup_url, close_url, board, draft}], awaiting, failed, remaining}` and run `<sm> render-recap`; print its `text`.
 It carries each tracker's links, labels, board and draft state, and the terminal hand-off: there is no `un-invalidate` skill.
 Its `bare_refs` must be empty.
 

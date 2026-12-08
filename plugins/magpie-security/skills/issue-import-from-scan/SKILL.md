@@ -224,7 +224,7 @@ The scan-format adapter exposes two reads (see
 evidence** (the full analysis / code excerpt / PoC / reachability).
 Read **both**, and **base each disposition on the evidence, never on the index summary alone** —
 a one-line title can read as Critical or as already mitigated depending on reachability detail that lives only in the evidence.
-For a large scan, fan this read out to one read-only `general-purpose` subagent per finding (bulk-mode pattern), each returning the finding's grounded `(class, rationale, citation)`.
+For a large scan, fan this read out to one `magpie-gatherer-offline` (else `general-purpose`) subagent per finding, each returning its grounded `(class, rationale, citation)`.
 
 Extract per finding (adapter-normalised): id, title, severity, level,
 CWE, affected files, **attacker-capability**, impact, remediation. The

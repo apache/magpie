@@ -130,3 +130,26 @@ def test_a_real_directory_at_the_stable_path_is_left_alone(tmp_path: Path) -> No
     assert not stable.is_symlink() and (stable / "keep").read_text() == "mine"
     # The framework copy is still made.
     assert (home / ".cache" / "apache-magpie" / "framework" / "current").is_symlink()
+
+
+def test_a_symlinked_cache_directory_is_left_untouched(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    base = home / ".cache" / "apache-magpie" / "framework"
+    base.parent.mkdir(parents=True)
+    base.symlink_to(elsewhere)
+    _run(home, _plugin(tmp_path, "1.0"))
+    assert base.is_symlink() and list(elsewhere.iterdir()) == []
+
+
+def test_a_symlinked_version_directory_is_left_untouched(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "keep").mkdir(parents=True)
+    base = home / ".cache" / "apache-magpie" / "framework"
+    base.mkdir(parents=True)
+    (base / "1.0").symlink_to(elsewhere)
+    _run(home, _plugin(tmp_path, "1.0"))
+    assert (base / "1.0").is_symlink() and [p.name for p in elsewhere.iterdir()] == ["keep"]
+    assert not (base / "current").exists()

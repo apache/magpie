@@ -24,6 +24,12 @@
   release needs no label; any other `X.Y` is a patch release on its own
   branch and needs `backport-to-vX-Y-test` (the project's template), plus
   every further line the team confirmed.
+- `tracker_plan` (Step 10): which tracker updates apply. A tracker labelled
+  `defense-in-depth` (kept open by `security-issue-invalidate`) is no-CVE
+  hardening: no `cve allocated` label or CVE-tool-link check, no CVE fields,
+  no CVE reference in the rollup entry, an optional (offered, never
+  required) release milestone, and never a CVE or advisory step. Any other
+  tracker runs every Step 10 check as written.
 - `review_plan` (Step 7): a security skill runs the configured reviewers
   whenever at least one is listed, whatever `mode` says; no file or no
   reviewer skips silently, a missing plugin skips with one line. The command
@@ -38,6 +44,17 @@ from security_management.shared.rollup import one_line
 from security_management.shell import dq, w
 
 LABEL = "backport-to-v{major}-{minor}-test"
+DEFENSE_IN_DEPTH = "defense-in-depth"
+CVE_LABEL = "cve allocated"
+NO_CVE_STEPS = (
+    "security-cve-allocate",
+    "the `cve allocated` label",
+    "the CVE tool link check (10e)",
+    "the CVE body fields",
+    "the CVE reference in the rollup entry",
+    "the CVE JSON regeneration",
+    "the release-manager advisory hand-off",
+)
 REVIEW = "uvx --from ~/.claude/magpie/adversarial-review adversarial-review run"
 _VERSION = re.compile(r"\b(\d+)\.(\d+)(?:\.(\d+))?\b")
 
@@ -103,6 +120,45 @@ def backport(data: Mapping[str, Any]) -> dict[str, Any]:
         "rationale": "the next main-branch release: the fix lands on main directly"
         if not labels
         else f"patch release line(s) {', '.join(f'{a}.{b}' for a, b in lines)} need their backport label(s)",
+    }
+
+
+def _label_names(value: Any) -> set[str]:
+    if isinstance(value, Mapping):
+        value = value.get("nodes") or []
+    return {one_line(x.get("name") if isinstance(x, Mapping) else x).lower() for x in value or []}
+
+
+def tracker_plan(data: Mapping[str, Any]) -> dict[str, Any]:
+    labels = _label_names(data.get("labels"))
+    did = one_line(data.get("defense_in_depth_label") or DEFENSE_IN_DEPTH).lower()
+    cve = one_line(data.get("cve_allocated_label") or CVE_LABEL).lower()
+    if did not in labels:
+        return {
+            "ok": True,
+            "kind": "cve",
+            "cve_steps": True,
+            "milestone": "required",
+            "rollup_cve_reference": True,
+            "skip": [],
+            "target_labels": "one scope label, `cve allocated` when a CVE is allocated, `pr created`; "
+            "`needs triage` removed",
+        }
+    if cve in labels:
+        return {
+            "ok": False,
+            "refused": f"the tracker carries both `{did}` and `{cve}`: a defense-in-depth tracker has no CVE; "
+            "surface the contradiction and stop before Step 10",
+        }
+    return {
+        "ok": True,
+        "kind": "defense-in-depth",
+        "cve_steps": False,
+        "milestone": "optional",
+        "rollup_cve_reference": False,
+        "skip": list(NO_CVE_STEPS),
+        "target_labels": f"`{did}`, one scope label, `pr created`; `needs triage` removed; never `{cve}`",
+        "note": "no-CVE hardening: offer a release milestone, never require one; the public-text scrub stays as is",
     }
 
 

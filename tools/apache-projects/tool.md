@@ -203,7 +203,7 @@ git -C /absolute/path/to/comdev pull --ff-only
 ( cd /absolute/path/to/comdev/mcp/apache-projects-mcp && npm install )
 ```
 
-The [`setup-isolated-setup-update`](../../skills/setup-isolated-setup-update/SKILL.md)
+The [`setup-isolated-setup-update`](../../plugins/magpie-setup/skills/isolated-setup-update/SKILL.md)
 skill surfaces a "behind `origin/main`" warning for the comdev
 checkout and prints the `git pull --ff-only` command. It does not
 pull for you — the fetch + fast-forward stays an explicit,

@@ -224,15 +224,13 @@ Walk each:
    The check: [`comdev-mcp.md`](comdev-mcp.md).
 6. **Re-verify.**
    Run the three denial commands as standalone Bash invocations (not chained — see [setup-isolated-setup-verify](../isolated-setup-verify/SKILL.md) for why).
-   Report any newly-allowed call as a regression that warrants attention.
+   Report any newly-allowed call as a regression.
 
 ### The vetted-ops split and exclusion
 
-If the adopter uses the `vetted-ops` dispatcher (a `.apache-magpie-overrides/tools/vetted-ops/config.toml` or a personal-layer `tools/vetted-ops/config.toml` exists, or `.claude/settings.json` carries a `vetted-op` rule), check five things.
+If the adopter uses the `vetted-ops` dispatcher (a `.apache-magpie-overrides/tools/vetted-ops/config.toml` or a personal-layer `tools/vetted-ops/config.toml` exists, or `.claude/settings.json` carries a `vetted-op` rule), check the five things in [`vetted-ops-drift.md`](vetted-ops-drift.md).
 
-The five checks: [`vetted-ops-drift.md`](vetted-ops-drift.md).
-
-**When the `magpie-adversarial-review` plugin is installed**, its sandbox exclusion can carry the same must-fix: [`adversarial-review-drift.md`](adversarial-review-drift.md).
+**When the `magpie-adversarial-review` plugin is installed**, its sandbox exclusion can carry the same must-fix: [`adversarial-review-drift.md`](adversarial-review-drift.md); the `gmail-plaintext` MCP: [`gmail-mcp-drift.md`](gmail-mcp-drift.md).
 
 ## When the pre-flight proposes this skill
 

@@ -794,12 +794,12 @@ def test_step7_case_3_no_valid(capsys, tmp_path):
     assert out["next_step_notes"] == [
         {
             "step": "/security-issue-invalidate 242 as defense-in-depth",
-            "note": "then file the public hardening PR",
+            "note": "kept open by default; then `/security-issue-fix 242` writes the public hardening PR",
         }
     ]
     assert (
-        "`/security-issue-invalidate 242 as defense-in-depth` — then file the public hardening PR"
-        in out["text"]
+        "`/security-issue-invalidate 242 as defense-in-depth` — kept open by default; "
+        "then `/security-issue-fix 242` writes the public hardening PR" in out["text"]
     )
 
 

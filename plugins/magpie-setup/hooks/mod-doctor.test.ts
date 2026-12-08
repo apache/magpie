@@ -30,7 +30,7 @@ function assertStrictEqual(actual: unknown, expected: unknown, message?: string)
 describe('magpie-mod-doctor command', () => {
   const workspaceDir = '/test/workspace';
   const scriptPath = '/test/plugin/skills/isolated-setup-verify/scripts/inspect_mods.py';
-  const launcherPath = '/test/plugin/bin/magpie-python';
+  const launcherPath = '/test/plugin/launcher/magpie-python';
 
   test('runs inspect_mods.py via launcher in markdown mode by default', async () => {
     const calls: Array<{ argv: readonly string[]; init?: unknown }> = [];

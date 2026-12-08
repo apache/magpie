@@ -213,7 +213,8 @@ tracker  = "acme/tracker"   # optional — see below
 upstream = "acme/product"
 
 [values]
-labels        = ["needs triage", "security issue", "cve allocated", "pr merged"]
+labels        = ["needs triage", "security issue", "cve allocated", "pr merged",
+                 "defense-in-depth"]
 # Issues *and* PRs. List every label a skill may set, by name: a publishing
 # skill labels the pull request it opened with pr-add-label, one per call.
 # `pr-management-triage` adds three of these by name: mark-ready and
@@ -268,8 +269,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Advisory close-out: close the announced tracker and, when
                            # it was the last open one, its milestone.
                            "issue-close", "milestone-close",
-                           # Step 1b: upstream PRs that mention the tracker.
-                           "repo-pr-search"]
+                           # Step 1b: upstream PRs that mention the tracker, and the
+                           # fixing PR's state and milestone.
+                           "repo-pr-search", "pr-view"]
 "security-cve-allocate" = ["issue-view", "issue-add-label", "comment-update",
                            "collaborators", "issue-edit-body", "issue-edit-title",
                            "rollup-append", "rollup-amend-latest", "rollup-fold",
@@ -1278,7 +1280,7 @@ The guarantees above carry over, because the translation lives in reviewed code
 The full mapping, from the `gh` shape in the skills to the vetted operation to
 the backend subcommand, is in the contract's
 [skill-command table](../security-tracker/contract.md#from-skill-commands-to-vetted-operations).
-Eleven operations exist for it:
+The operations are:
 
 | Operation | Kind | Parameters | Notes |
 |---|---|---|---|
@@ -1286,6 +1288,7 @@ Eleven operations exist for it:
 | `issue-create` | write | `title body` | GitHub: `gh api …/issues -f title=… -F body=@-`. |
 | `issue-reopen` | write | `number` | |
 | `issue-list-label` | read | `state label` | `issue-list` filtered by one configured label. |
+| `issue-add-link` | write | `number thread title` | Jira only: add a web link to `https://lists.apache.org/thread/<thread>` (a 32-character archive id) on the tracker issue. |
 | `issue-list-with-bodies` | read | none | GitHub tracker only: up to 1000 open and closed issues with bodies; requires an explicit caller grant. Use `--save` to keep confidential bodies out of model context. Unsupported on Jira/local-files. |
 | `issue-search` | read | `query` | Plain words; a `:` is refused, so a `repo:` qualifier cannot re-target the search. |
 | `issue-body` | read | `number` | Non-GitHub only: the body as markdown sections, for `generate-cve-json --stdin`. |

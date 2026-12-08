@@ -272,6 +272,25 @@ done
 
 warn() { printf 'sandbox-add-project-root.sh: %s\n' "$*" >&2; }
 
+# Every git command below runs with this configuration over the repository's
+# own: no program it names runs (fsmonitor, hooks, an ssh command), only the
+# https and ssh transports are allowed, submodules are not recursed into, and
+# a partial clone fetches no missing object. Set through GIT_CONFIG_* so it
+# also reaches the git that `env -u GIT_DIR …` runs; appended after any
+# entries the caller already set.
+pin_git_config() {
+  local n="${GIT_CONFIG_COUNT:-0}" kv
+  case "$n" in '' | *[!0-9]*) n=0 ;; esac
+  for kv in core.fsmonitor=false core.hooksPath=/dev/null core.sshCommand=ssh \
+    protocol.allow=never protocol.https.allow=always protocol.ssh.allow=always \
+    submodule.recurse=false; do
+    export "GIT_CONFIG_KEY_$n=${kv%%=*}" "GIT_CONFIG_VALUE_$n=${kv#*=}"
+    n=$((n + 1))
+  done
+  export GIT_CONFIG_COUNT="$n" GIT_NO_LAZY_FETCH=1
+}
+pin_git_config
+
 if ! command -v git >/dev/null 2>&1; then
   warn "git not on PATH — skipping (no project root to add)."
   exit 0
@@ -349,10 +368,38 @@ if [ "$all_worktrees" -eq 1 ]; then
   # another repository's worktrees, and each would be granted a read of this
   # main checkout's inherited files.
   list_dir="${trusted_main:-.}"
+  common_dir=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR \
+    git -C "$list_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common_dir=""
+  [ -n "$common_dir" ] && common_dir=$(cd "$common_dir" 2>/dev/null && pwd -P) || common_dir=""
+
+  # A listed worktree is used only when its `.git` belongs to this repository:
+  # the main checkout's `.git` directory is the common directory itself, and a
+  # linked worktree's `.git` is a regular file naming a directory directly
+  # under `<common-dir>/worktrees/`.
+  worktree_belongs() {
+    local wt="$1" line="" gitdir
+    [ -n "$common_dir" ] && [ ! -L "$wt/.git" ] || return 1
+    if [ -d "$wt/.git" ]; then
+      [ "$(cd "$wt/.git" 2>/dev/null && pwd -P)" = "$common_dir" ]
+      return
+    fi
+    [ -f "$wt/.git" ] || return 1
+    IFS= read -r line <"$wt/.git" || [ -n "$line" ] || return 1
+    case "$line" in "gitdir: "?*) gitdir="${line#gitdir: }" ;; *) return 1 ;; esac
+    case "$gitdir" in /*) ;; *) gitdir="$wt/$gitdir" ;; esac
+    gitdir=$(cd "$gitdir" 2>/dev/null && pwd -P) || return 1
+    [ "${gitdir%/*}" = "$common_dir/worktrees" ]
+  }
+
   while IFS= read -r line; do
     case "$line" in
       "worktree "*)
-        add_pair "${line#worktree }"
+        wt="${line#worktree }"
+        if worktree_belongs "$wt"; then
+          add_pair "$wt"
+        else
+          warn "$wt: its .git does not point into this repository's worktrees — skipping it."
+        fi
         ;;
     esac
   done < <(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$list_dir" worktree list --porcelain)

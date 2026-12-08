@@ -361,7 +361,7 @@ def test_the_module_reports_the_main_checkout_fallback(tmp_path: Path, capsys) -
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 #: The in-repo launcher on PATH, standing in for the installed ~/.local/bin/magpie-python.
-LAUNCHER_PATH = f"{REPO_ROOT / 'plugins/magpie-setup/bin'}:"
+LAUNCHER_PATH = f"{REPO_ROOT / 'plugins/magpie-setup/launcher'}:"
 
 
 def _temp_env() -> dict[str, str]:

@@ -20,7 +20,7 @@ In Step 2, after the commands that push the final release tag, add these, run fr
 
 ```bash
 git fetch --tags https://github.com/apache/magpie.git
-sh plugins/magpie-setup/bin/magpie-python tools/dev/generate-shipped-hashes.py
+sh plugins/magpie-setup/launcher/magpie-python tools/dev/generate-shipped-hashes.py
 ```
 
 Then propose a PR to `main` with the regenerated `tools/agent-isolation/shipped-hashes.json` and its plugin mirror (`check-family-plugins` writes the mirror on commit).

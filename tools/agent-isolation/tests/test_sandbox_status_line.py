@@ -107,7 +107,7 @@ LAUNCHER = (
     Path(__file__).resolve().parents[3]
     / "plugins"
     / "magpie-setup"
-    / "bin"
+    / "launcher"
     / "magpie-python"
 )
 

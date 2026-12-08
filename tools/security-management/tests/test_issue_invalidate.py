@@ -773,7 +773,7 @@ def test_proposed_derives_the_reason_from_the_triage_proposal(capsys, tmp_path):
 
 @pytest.mark.parametrize("reason", REASONS)
 def test_labels_per_reason(capsys, tmp_path, reason):
-    out = label_plan(capsys, tmp_path, FULL, 7, reason=reason)
+    out = label_plan(capsys, tmp_path, FULL, 7, reason=reason, did_mode="close")
     assert out["reason"] == reason
     assert out["labels_to_add"] == REASON_LABELS[reason]
     assert out["labels_to_remove"] == ["needs triage", "providers", "pr created", "pr merged"]
@@ -896,7 +896,14 @@ def test_apply_plan_rollup_label_per_reason(capsys, tmp_path, reason):
         capsys,
         tmp_path,
         "apply-plan",
-        {"tracker": TRACKER, "number": 9, "scratch": "/s", "labels": ["needs triage"], "reason": reason},
+        {
+            "tracker": TRACKER,
+            "number": 9,
+            "scratch": "/s",
+            "labels": ["needs triage"],
+            "reason": reason,
+            "did_mode": "close",
+        },
     )
     steps = {s["step"]: s["command"] for s in out["steps"]}
     assert steps["6a"].endswith(f'rollup-append 9 "Closed as {reason}" /s/invalidate-9-rollup.md')
@@ -954,3 +961,223 @@ def test_draft_plan_names_the_reason_and_its_canned_default(capsys, tmp_path, re
         "info-only": "heading the triage proposal named",
     }[reason]
     assert expected in out["canned_default"]
+
+
+# --- defense-in-depth: fix (the default), close, and the landed close ---------------------
+
+FIX_PR = "https://github.com/apache/airflow/pull/65703"
+DID = "defense-in-depth"
+
+
+@pytest.mark.parametrize(
+    ("invocation", "default", "reason", "did_mode", "source"),
+    [
+        ("invalidate 240 as defense-in-depth", None, DID, "fix", "default"),
+        ("invalidate 240 as defense-in-depth", "close", DID, "close", "config"),
+        ("invalidate 240 as defense-in-depth fix", "close", DID, "fix", "selector"),
+        ("invalidate 240 as defense in depth close", None, DID, "close", "selector"),
+        ("invalidate 240 as DEFENSE-IN-DEPTH CLOSE", "fix", DID, "close", "selector"),
+        ("invalidate 240 as info-only", "close", "info-only", None, None),
+        ("invalidate 240", "close", "invalid", None, None),
+    ],
+)
+def test_selector_defense_in_depth_mode(capsys, tmp_path, invocation, default, reason, did_mode, source):
+    data = {"invocation": invocation, "tracker": TRACKER, "defense_in_depth_default": default}
+    code, out = run(capsys, tmp_path, "selector", data)
+    assert code == 0, out
+    assert (out["reason"], out["did_mode"], out["did_mode_source"]) == (reason, did_mode, source)
+
+
+def test_selector_refuses_a_mode_on_another_reason_and_a_bad_default(capsys, tmp_path):
+    data = {"invocation": "invalidate 240 as info-only fix", "tracker": TRACKER}
+    code, out = run(capsys, tmp_path, "selector", data)
+    assert code == 2 and "follows only `defense-in-depth`" in out["refused"]
+    for invocation in ("invalidate 240 as defense-in-depth", "invalidate proposed"):
+        data = {"invocation": invocation, "tracker": TRACKER, "defense_in_depth_default": "keep"}
+        code, out = run(capsys, tmp_path, "selector", data)
+        assert code == 2 and "defense_in_depth_default" in out["refused"]
+
+
+@pytest.mark.parametrize(("default", "expected"), [(None, "fix"), ("close", "close")])
+def test_proposed_uses_the_configured_defense_in_depth_mode(capsys, tmp_path, default, expected):
+    data = {
+        "tracker": TRACKER,
+        "roster": ROSTER,
+        "fetched": 2,
+        "defense_in_depth_default": default,
+        "trackers": [
+            issue(1, [comment("triager-a", proposal_of("DEFENSE-IN-DEPTH"), ("triager-b",))]),
+            issue(2, [comment("triager-a", proposal_of("INVALID"), ("triager-b",))]),
+        ],
+    }
+    _, out = run(capsys, tmp_path, "consensus", data)
+    assert [(a["number"], a["reason"], a["did_mode"]) for a in out["agreed"]] == [
+        (1, DID, expected),
+        (2, "invalid", None),
+    ]
+
+
+def test_labels_fix_mode_keeps_scope_and_pr_labels_and_adds_no_wontfix(capsys, tmp_path):
+    out = label_plan(capsys, tmp_path, FULL, 7, reason=DID)
+    assert (out["did_mode"], out["outcome"], out["closes"], out["archive"]) == ("fix", "fix", False, False)
+    assert out["close_reason"] is None
+    assert out["labels_to_add"] == [DID]
+    assert out["labels_to_remove"] == ["needs triage"]
+    assert out["command"] == (
+        'gh issue edit 7 --repo airflow-s/airflow-s --add-label "defense-in-depth" --remove-label "needs triage"'
+    )
+    # a configured label list loses only its `wontfix`
+    out = label_plan(capsys, tmp_path, FULL, 7, reason=DID, reason_labels={DID: ["hardening", "wontfix"]})
+    assert out["labels_to_add"] == ["hardening"]
+
+
+def test_labels_close_mode_is_the_not_planned_close(capsys, tmp_path):
+    out = label_plan(capsys, tmp_path, FULL, 7, reason=DID, defense_in_depth_default="close")
+    assert (out["outcome"], out["close_reason"], out["archive"]) == ("close", "not planned", True)
+    assert out["labels_to_add"] == [DID, "wontfix"]
+    assert out["labels_to_remove"] == ["needs triage", "providers", "pr created", "pr merged"]
+    assert "no fix PR is recorded" in out["warnings"][0]
+    out = label_plan(capsys, tmp_path, ["needs triage"], 7, reason=DID, did_mode="close")
+    assert "warnings" not in out
+
+
+def test_labels_close_mode_on_a_landed_hardening_closes_completed(capsys, tmp_path):
+    current = ["security issue", "providers", DID, "pr merged"]
+    out = label_plan(capsys, tmp_path, current, 7, reason=DID, did_mode="close", fix_pr=FIX_PR)
+    assert (out["outcome"], out["close_reason"], out["archive"]) == ("landed", "completed", True)
+    assert out["labels_to_add"] == [DID]
+    assert out["labels_to_remove"] == ["providers"]
+    assert "wontfix" not in out["command"] and "pr merged" not in out["command"]
+    # without a recorded fix PR it stays the not-planned close, with a warning
+    out = label_plan(capsys, tmp_path, current, 7, reason=DID, did_mode="close")
+    assert out["outcome"] == "close" and "no fix PR is recorded" in out["warnings"][0]
+    # an open PR is not a landed hardening
+    out = label_plan(capsys, tmp_path, [DID, "pr created"], 7, reason=DID, did_mode="close", fix_pr=FIX_PR)
+    assert out["outcome"] == "close"
+
+
+def apply_did(capsys, tmp_path, labels: list[str], **extra: Any) -> dict[str, Any]:
+    data = {"tracker": TRACKER, "number": 9, "scratch": "/s", "labels": labels, "reason": DID, **extra}
+    _, out = run(capsys, tmp_path, "apply-plan", data)
+    return out
+
+
+def test_apply_plan_fix_mode_neither_closes_nor_archives(capsys, tmp_path):
+    out = apply_did(capsys, tmp_path, ["needs triage", "airflow"])
+    steps = {s["step"]: s["command"] for s in out["steps"]}
+    assert out["outcome"] == "fix"
+    assert "6d" not in steps and "6e" not in steps
+    assert [s["step"] for s in out["skipped"]] == ["6d", "6e"]
+    assert steps["6a"].endswith(
+        'rollup-append 9 "Defense-in-depth: hardening in progress (no CVE)" /s/invalidate-9-rollup.md'
+    )
+    assert not any("issue close" in str(c) for c in steps.values())
+
+
+def test_apply_plan_landed_closes_completed(capsys, tmp_path):
+    out = apply_did(capsys, tmp_path, [DID, "pr merged"], did_mode="close", fix_pr=FIX_PR)
+    steps = {s["step"]: s["command"] for s in out["steps"]}
+    assert out["outcome"] == "landed" and out["skipped"] == []
+    assert steps["6d"].endswith("close 9 --repo airflow-s/airflow-s --reason completed")
+    assert steps["6a"].endswith(
+        'rollup-append 9 "Closed as defense-in-depth (hardening landed)" /s/invalidate-9-rollup.md'
+    )
+    out = apply_did(capsys, tmp_path, ["needs triage"], did_mode="close")
+    assert {s["step"]: s["command"] for s in out["steps"]}["6d"].endswith("--reason 'not planned'")
+
+
+def close_did(capsys, tmp_path, **extra: Any) -> tuple[int, dict[str, Any]]:
+    data = {
+        "decision_comment": "1004",
+        "rollup_comment": "9001",
+        "notification_case": "direct",
+        "reason": DID,
+    }
+    return run(capsys, tmp_path, "render-close", {**data, **extra})
+
+
+def test_render_close_fix_and_landed(capsys, tmp_path):
+    _, out = close_did(capsys, tmp_path, outcome="fix")
+    first = out["text"].split("\n\n")[0]
+    assert first.startswith("Recording as `defense-in-depth` per team consensus")
+    assert "no CVE and no advisory" in first and "stays open" in first and "Closing" not in first
+    _, out = close_did(capsys, tmp_path, outcome="landed", fix_pr=FIX_PR)
+    first = out["text"].split("\n\n")[0]
+    assert first.startswith("Closing as `defense-in-depth`")
+    assert f"landed in [apache/airflow#65703]({FIX_PR})" in first and "no CVE" in first
+    assert out["outcome"] == "landed"
+
+
+def test_render_close_refuses_a_landed_close_without_its_pr_or_on_another_reason(capsys, tmp_path):
+    code, out = close_did(capsys, tmp_path, outcome="landed")
+    assert code == 2 and "fix_pr" in out["refused"]
+    code, out = close_did(capsys, tmp_path, outcome="fix", reason="invalid")
+    assert code == 2 and "only to a `defense-in-depth`" in out["refused"]
+
+
+def test_render_rollup_fix_and_landed(capsys, tmp_path):
+    code, out = rollup_for(capsys, tmp_path, reason=DID, outcome="fix", number=312)
+    assert code == 0
+    assert out["label"] == "Defense-in-depth: hardening in progress (no CVE)"
+    assert out["text"].startswith("**Defense-in-depth: hardening in progress (no CVE) on 2025-05-16**")
+    assert "**Next:** `security-issue-fix 312` writes the public hardening PR" in out["text"]
+    assert "**Project board:** stays on the board" in out["text"]
+    board = {"archived": True, "item_id": "I1"}
+    code, out = rollup_for(capsys, tmp_path, reason=DID, outcome="landed", fix_pr=FIX_PR, board=board)
+    assert code == 0 and out["label"] == "Closed as defense-in-depth (hardening landed)"
+    assert f"the hardening landed in [apache/airflow#65703]({FIX_PR})" in out["text"]
+    assert "**Next:** none — terminal disposition." in out["text"] and out["bare_refs"] == []
+
+
+def test_recap_fix_and_landed(capsys, tmp_path):
+    item = closed(312, 9001, 9050, "airflow", {"id": "r1"}) | {"reason": DID, "outcome": "fix"}
+    item.pop("labels_added")
+    _, out = run(capsys, tmp_path, "render-recap", {"tracker": TRACKER, "closed": [item]})
+    text = out["text"]
+    assert text.startswith("**Kept open as defense-in-depth:** [")
+    assert "added `defense-in-depth`;" in text and "wontfix" not in text
+    assert "- Next: `security-issue-fix 312`" in text
+    assert "security-issue-invalidate 312 as defense-in-depth close" in text
+    assert "Terminal disposition" not in text and "stays on the board" in text
+    item = item | {"outcome": "landed"}
+    _, out = run(capsys, tmp_path, "render-recap", {"tracker": TRACKER, "closed": [item]})
+    assert "new state `closed - completed`" in out["text"] and "> Terminal disposition." in out["text"]
+    assert "- Next:" not in out["text"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "current_mode", "action", "reason", "did_mode"),
+    [
+        ("as: defense-in-depth close", "fix", "change_reason", DID, "close"),
+        ("as: defense-in-depth fix", "close", "change_reason", DID, "fix"),
+        ("as: defense-in-depth", "fix", "ambiguous", None, None),
+        ("as: defense-in-depth fix", "fix", "ambiguous", None, None),
+        ("as: info-only close", "fix", "ambiguous", None, None),
+    ],
+)
+def test_parse_reply_defense_in_depth_mode(capsys, tmp_path, reply, current_mode, action, reason, did_mode):
+    data = {"reply": reply, "reason": DID, "did_mode": current_mode}
+    _, out = run(capsys, tmp_path, "parse-reply", data)
+    assert (out["action"], out["reason_override"], out["did_mode_override"]) == (action, reason, did_mode)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "expected"),
+    [
+        ("fix", "will be fixed in a public change"),
+        ("landed", "landed in the public change"),
+        (None, "welcome"),
+    ],
+)
+def test_draft_plan_defense_in_depth_canned_default_per_outcome(capsys, tmp_path, outcome, expected):
+    _, out = run(capsys, tmp_path, "draft-plan", draft_input(existing_drafts=[], reason=DID, outcome=outcome))
+    assert out["action"] == "create" and expected in out["canned_default"]
+    assert out["outcome"] == (outcome or "close")
+
+
+def test_import_path_reads_the_recorded_fix_pr(capsys, tmp_path):
+    text = body("_No response_") + f"\n### PR with the fix\n\n{FIX_PR}\n"
+    _, out = run(capsys, tmp_path, "import-path", {"body": text})
+    assert out["fix_pr"] == FIX_PR
+    _, out = run(capsys, tmp_path, "import-path", {"body": body("_No response_")})
+    assert out["fix_pr"] is None

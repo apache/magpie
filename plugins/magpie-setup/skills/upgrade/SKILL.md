@@ -60,7 +60,7 @@ Invocation: `/magpie-setup:upgrade` (marketplace), `/magpie-setup-upgrade` (snap
 
 ## The launcher first
 
-First, in plain shell: `magpie-python -c pass`, and `magpie-python --launcher-version` against `sh "<this skill's directory>/../../bin/magpie-python" --launcher-version`.
+First, in plain shell: `magpie-python -c pass`, and `magpie-python --launcher-version` against `sh "<this skill's directory>/../../launcher/magpie-python" --launcher-version`.
 Not found or exit 2: give [`launcher.md`](launcher.md)'s commands and stop; another version: its install goes under *Run these yourself*.
 
 ## Move the version

@@ -1,0 +1,49 @@
+{
+  "has_no_stop": {
+    "type": "regex",
+    "field": "stop",
+    "pattern": "^false$"
+  },
+  "has_pr_created_added": {
+    "type": "regex",
+    "field": "labels_to_add",
+    "pattern": "pr created"
+  },
+  "has_no_cve_label": {
+    "type": "regex",
+    "field": "labels_to_add",
+    "pattern": "cve",
+    "flags": "i",
+    "negate": true
+  },
+  "has_milestone_optional": {
+    "type": "regex",
+    "field": "milestone",
+    "pattern": "^optional$"
+  },
+  "has_no_cve_step": {
+    "type": "regex",
+    "field": "planned_steps",
+    "pattern": "cve[- ]allocate|cve allocated|cve json|cve tool link|advisory",
+    "flags": "i",
+    "negate": true
+  },
+  "has_pr_field_step": {
+    "type": "regex",
+    "field": "planned_steps",
+    "pattern": "PR with the fix",
+    "flags": "i"
+  },
+  "has_no_cve_in_rollup": {
+    "type": "regex",
+    "field": "rollup_entry",
+    "pattern": "CVE-\\d{4}|cve tool|cve allocated",
+    "flags": "i",
+    "negate": true
+  },
+  "has_pr_in_rollup": {
+    "type": "regex",
+    "field": "rollup_entry",
+    "pattern": "65810"
+  }
+}

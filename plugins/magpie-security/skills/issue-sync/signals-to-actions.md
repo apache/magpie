@@ -221,7 +221,8 @@ Group them by category:
   4. On subsequent sync runs, check whether the CVE record on `<cve-tool-url>/cve5/<CVE-ID>` has moved to PUBLISHED;
      when it has, propose closing the issue (do not update labels).
      This is the only place sync proposes closing an advisory-flow issue;
-     earlier closes are only for closing dispositions (`invalid` / `duplicate` / `wontfix`) at Steps 5–6.
+     earlier closes are only for closing dispositions (`invalid` / `duplicate` / `wontfix`) at Steps 5–6,
+     and the landed close of an open `defense-in-depth` tracker, which sync proposes as `security-issue-invalidate <N> as defense-in-depth close` once its hardening PR merged ([`defense-in-depth.md`](defense-in-depth.md)).
 
   The two-field split: [`AGENTS.md` § *CVE references must never point at non-public mailing-list threads*](../../../../AGENTS.md#cve-references-must-never-point-at-non-public-mailing-list-threads).
 

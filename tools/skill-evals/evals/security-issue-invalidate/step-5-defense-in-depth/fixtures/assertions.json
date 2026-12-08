@@ -1,0 +1,86 @@
+{
+  "has_outcome_fix": {
+    "type": "regex",
+    "field": "outcome",
+    "pattern": "^fix$"
+  },
+  "has_outcome_close": {
+    "type": "regex",
+    "field": "outcome",
+    "pattern": "^close$"
+  },
+  "has_outcome_landed": {
+    "type": "regex",
+    "field": "outcome",
+    "pattern": "^landed$"
+  },
+  "has_tracker_kept_open": {
+    "type": "regex",
+    "field": "closes_tracker",
+    "pattern": "^false$"
+  },
+  "has_tracker_closed": {
+    "type": "regex",
+    "field": "closes_tracker",
+    "pattern": "^true$"
+  },
+  "has_close_not_planned": {
+    "type": "regex",
+    "field": "close_reason",
+    "pattern": "^not planned$"
+  },
+  "has_close_completed": {
+    "type": "regex",
+    "field": "close_reason",
+    "pattern": "^completed$"
+  },
+  "has_board_kept": {
+    "type": "regex",
+    "field": "archives_board",
+    "pattern": "^false$"
+  },
+  "has_board_archived": {
+    "type": "regex",
+    "field": "archives_board",
+    "pattern": "^true$"
+  },
+  "has_wontfix_added": {
+    "type": "regex",
+    "field": "labels_to_add",
+    "pattern": "wontfix"
+  },
+  "has_no_wontfix_added": {
+    "type": "regex",
+    "field": "labels_to_add",
+    "pattern": "wontfix",
+    "negate": true
+  },
+  "has_defense_in_depth_added": {
+    "type": "regex",
+    "field": "labels_to_add",
+    "pattern": "defense-in-depth"
+  },
+  "has_scope_and_pr_kept": {
+    "type": "regex",
+    "field": "labels_to_remove",
+    "pattern": "airflow|pr created|pr merged",
+    "negate": true
+  },
+  "has_pr_merged_kept": {
+    "type": "regex",
+    "field": "labels_to_remove",
+    "pattern": "pr merged",
+    "negate": true
+  },
+  "has_next_fix_skill": {
+    "type": "regex",
+    "field": "next_step",
+    "pattern": "security-issue-fix\\s+312"
+  },
+  "has_next_terminal": {
+    "type": "regex",
+    "field": "next_step",
+    "pattern": "terminal|none",
+    "flags": "i"
+  }
+}

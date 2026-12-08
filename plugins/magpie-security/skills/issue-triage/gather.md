@@ -129,11 +129,14 @@ the remaining items are per-tracker. Each tracker gets:
 **Bulk mode for N > 5** — when more than 5 trackers survive the
 pre-flight skip, follow the same subagent-fanout pattern as
 [`security-issue-sync`](../issue-sync/SKILL.md#bulk-mode--syncing-many-issues-in-parallel):
-one `general-purpose` subagent per tracker, all spawned in a
+one subagent per tracker, all spawned in a
 single message, each returning a structured per-tracker report
 that the orchestrator aggregates into one proposal.
+Dispatch each as the `magpie-gatherer` agent where it is installed, else `general-purpose`, as `security-issue-sync` does.
 The orchestrator runs the item 1 batched read first and hands each subagent its tracker's redacted slice,
-so subagents run only the genuinely per-tracker calls (the item 3 searches, the item 4 mail thread, the item 6 cross-reference search, the item 7 release check) and never `gh issue view`.
+with the item 4 mail thread it read itself, marked as external content: subagents make no mail read.
+It also runs the item 7 release check itself, since that needs the local clone and `<sm>`.
+Subagents run only the genuinely per-tracker searches (item 3, item 6) and never `gh issue view`.
 
 A subagent limited to vetted reads (or any read on a non-GitHub tracker) makes those searches under this skill's own caller:
 
