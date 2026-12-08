@@ -17,12 +17,17 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, test } from 'claude-code/testing';
 import { executePrepareForAgents } from './prepare-for-agents-command.js';
 
+function assert(condition: unknown, message?: string): void {
+  if (!condition) {
+    throw new Error(message || 'Assertion failed');
+  }
+}
+
 describe('executePrepareForAgents', () => {
-  it('runs inventory.py via launcher/magpie-python and returns stdout verbatim', async () => {
+  test('runs inventory.py via launcher/magpie-python and returns stdout verbatim', async () => {
     let capturedArgv: readonly string[] = [];
     const res = await executePrepareForAgents(
       async (argv) => {
@@ -33,16 +38,19 @@ describe('executePrepareForAgents', () => {
       '/plugin/skills/prepare-for-agents/scripts/inventory.py',
       '/repo'
     );
-    assert.deepEqual(capturedArgv, [
-      'sh',
-      '/plugin/launcher/magpie-python',
-      '/plugin/skills/prepare-for-agents/scripts/inventory.py',
-      '/repo',
-    ]);
-    assert.equal(res.text, '{"status":"ok"}\n');
+    assert(
+      JSON.stringify(capturedArgv) ===
+        JSON.stringify([
+          'sh',
+          '/plugin/launcher/magpie-python',
+          '/plugin/skills/prepare-for-agents/scripts/inventory.py',
+          '/repo',
+        ])
+    );
+    assert(res.text === '{"status":"ok"}\n');
   });
 
-  it('rejects unexpected arguments with usage', async () => {
+  test('rejects unexpected arguments with usage', async () => {
     const res = await executePrepareForAgents(
       async () => ({ exitCode: 0, stdout: '', stderr: '' }),
       '/plugin/launcher/magpie-python',
@@ -50,17 +58,17 @@ describe('executePrepareForAgents', () => {
       '/repo',
       '--unknown-flag'
     );
-    assert.match(res.text, /Usage: \/magpie-prepare-for-agents/);
+    assert(res.text.includes('Usage: /magpie-prepare-for-agents'));
   });
 
-  it('surfaces non-zero exit cleanly', async () => {
+  test('surfaces non-zero exit cleanly', async () => {
     const res = await executePrepareForAgents(
       async () => ({ exitCode: 2, stdout: '', stderr: 'inventory failed' }),
       '/plugin/launcher/magpie-python',
       '/plugin/skills/prepare-for-agents/scripts/inventory.py',
       '/repo'
     );
-    assert.match(res.text, /exit 2/);
-    assert.match(res.text, /inventory failed/);
+    assert(res.text.includes('exit 2'));
+    assert(res.text.includes('inventory failed'));
   });
 });
