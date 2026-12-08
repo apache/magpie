@@ -17,30 +17,38 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, test } from 'claude-code/testing';
 import { executeWelcomeGuide, parseWelcomeArgs } from './welcome-guide-command.js';
 
+function assert(condition: unknown, message?: string): void {
+  if (!condition) {
+    throw new Error(message || 'Assertion failed');
+  }
+}
+
 describe('parseWelcomeArgs', () => {
-  it('defaults to show general when empty', () => {
-    assert.deepEqual(parseWelcomeArgs(''), ['show', 'general']);
-    assert.deepEqual(parseWelcomeArgs('   '), ['show', 'general']);
+  test('defaults to show general when empty', () => {
+    assert(JSON.stringify(parseWelcomeArgs('')) === JSON.stringify(['show', 'general']));
+    assert(JSON.stringify(parseWelcomeArgs('   ')) === JSON.stringify(['show', 'general']));
   });
 
-  it('parses list, show <family>, and enable <family>', () => {
-    assert.deepEqual(parseWelcomeArgs('list'), ['list']);
-    assert.deepEqual(parseWelcomeArgs('security'), ['show', 'security']);
-    assert.deepEqual(parseWelcomeArgs('enable security'), ['enable', 'security']);
+  test('parses list, show <family>, and enable <family>', () => {
+    assert(JSON.stringify(parseWelcomeArgs('list')) === JSON.stringify(['list']));
+    assert(JSON.stringify(parseWelcomeArgs('security')) === JSON.stringify(['show', 'security']));
+    assert(
+      JSON.stringify(parseWelcomeArgs('enable security')) ===
+        JSON.stringify(['enable', 'security'])
+    );
   });
 
-  it('rejects invalid or flag-like arguments', () => {
+  test('rejects invalid or flag-like arguments', () => {
     const res = parseWelcomeArgs('--bad');
-    assert.ok('error' in res);
+    assert(typeof res === 'object' && res !== null && 'error' in res);
   });
 });
 
 describe('executeWelcomeGuide', () => {
-  it('runs bin/magpie-python with setup_preflight.welcome and returns stdout verbatim', async () => {
+  test('runs launcher/magpie-python with setup_preflight.welcome and returns stdout verbatim', async () => {
     let capturedArgv: readonly string[] = [];
     let capturedEnv: Record<string, string> | undefined;
     const res = await executeWelcomeGuide(
@@ -53,27 +61,30 @@ describe('executeWelcomeGuide', () => {
       '/repo',
       'security'
     );
-    assert.deepEqual(capturedArgv, [
-      'sh',
-      '/plugin/launcher/magpie-python',
-      '-P',
-      '-m',
-      'setup_preflight.welcome',
-      'show',
-      'security',
-    ]);
-    assert.equal(capturedEnv?.PYTHONPATH, '/plugin/skills/setup');
-    assert.equal(res.text, '# Welcome to Magpie\n');
+    assert(
+      JSON.stringify(capturedArgv) ===
+        JSON.stringify([
+          'sh',
+          '/plugin/launcher/magpie-python',
+          '-P',
+          '-m',
+          'setup_preflight.welcome',
+          'show',
+          'security',
+        ])
+    );
+    assert(capturedEnv?.PYTHONPATH === '/plugin/skills/setup');
+    assert(res.text === '# Welcome to Magpie\n');
   });
 
-  it('surfaces non-zero exit cleanly', async () => {
+  test('surfaces non-zero exit cleanly', async () => {
     const res = await executeWelcomeGuide(
       async () => ({ exitCode: 1, stdout: '', stderr: 'unknown guide' }),
       '/plugin',
       '/repo',
       'unknown-family'
     );
-    assert.match(res.text, /exit 1/);
-    assert.match(res.text, /unknown guide/);
+    assert(res.text.includes('exit 1'));
+    assert(res.text.includes('unknown guide'));
   });
 });
