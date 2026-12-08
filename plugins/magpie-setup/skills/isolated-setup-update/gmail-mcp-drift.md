@@ -22,10 +22,12 @@ When the command or its arguments name `.cache/apache-magpie/framework`, hand th
 
 ```bash
 claude mcp remove gmail-plaintext -s user
-claude mcp add gmail-plaintext -s user -- uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp
+claude mcp add gmail-plaintext -s user -e GMAIL_OAUTH_CREDENTIALS=<path> -- uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp
 ```
 
 Use the scope `claude mcp get` reported in place of `user` when it differs.
+`remove` drops the registration's environment with it: carry every entry of the `Environment:` block `claude mcp get` printed into the `add` as its own `-e NAME=value`, before the `--`, and leave `-e` out when there is no such block.
+Without `GMAIL_OAUTH_CREDENTIALS`, the server looks for the credentials in `~/.config/apache-magpie/gmail-oauth.json` and cannot find a file kept elsewhere.
 Without the `magpie-security-tools` plugin there is no `~/.claude/magpie/security-tools` link: propose installing it first (`/plugin install magpie-security-tools@apache-magpie`).
 The agent restarts afterwards, so the `mcp__gmail-plaintext__*` tools reload.
 A registration that already names `~/.claude/magpie/security-tools/gmail/oauth-draft` is current: report it as such.

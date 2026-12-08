@@ -1850,6 +1850,8 @@ Same hands-off contract as 9c — **surface, do not run**:
    Without that plugin, install it first
    (`/plugin install magpie-security-tools@apache-magpie`).
    Keep the quotes: `[mcp]` unquoted is a glob in zsh.
+   When the credentials file is not at `~/.config/apache-magpie/gmail-oauth.json`,
+   add `-e GMAIL_OAUTH_CREDENTIALS=<path>` before the `--`.
 
    The tools then appear under the `mcp__gmail-plaintext__*` prefix
    (`create_draft`, `setup_credentials`, `check_auth`). Registering at
