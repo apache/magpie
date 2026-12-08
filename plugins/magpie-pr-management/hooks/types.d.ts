@@ -114,6 +114,19 @@ declare module 'claude-code' {
         isOpen: boolean;
         updatedAt: string;
       } | null;
+      mergeCandidates: {
+        candidates: Array<{
+          number: number;
+          title: string;
+          bucket: 'ready-to-merge' | 'needs-approval';
+          diffSummary: string;
+          decision: 'undecided' | 'approve' | 'skip';
+        }>;
+        cursor: number;
+        bucketFilter: 'all' | 'ready-to-merge' | 'needs-approval';
+        showDiff: boolean;
+        confirmed: boolean;
+      } | null;
     };
   }
 }
