@@ -379,6 +379,10 @@ publication, with a human gate and an audit-log entry at every step.
   the sandbox, so a caller-supplied `credentials_path` must be a `.json`
   file directly in `~/.config/apache-magpie/` or in the directory of
   `$GMAIL_OAUTH_CREDENTIALS`, reached through no symlink (#1795).
+  `setup` Step 9d registers it from the installed plugin
+  (`uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp`),
+  never from the materialised copy under `~/.cache/apache-magpie/framework/`,
+  and `isolated-setup-update` reports a registration that still names that copy.
 - `tools/asf-security-dash` (`magpie-asf-security-dash`, `**Organization:**
   ASF`) — the read-only bridge to `dash.security.apache.org` behind
   `security-issue-sync`'s dashboard mode (#1780; see
