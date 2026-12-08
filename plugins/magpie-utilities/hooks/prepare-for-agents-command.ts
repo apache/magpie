@@ -32,9 +32,9 @@ export async function executePrepareForAgents(
   rawArgs?: string
 ): Promise<{ text: string }> {
   const args = (rawArgs || '').trim();
-  if (args && !/^(--json|--format[=\s]+json)$/i.test(args)) {
+  if (args) {
     return {
-      text: 'Usage: /magpie-prepare-for-agents [--json]',
+      text: 'Usage: /magpie-prepare-for-agents',
     };
   }
 

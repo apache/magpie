@@ -151,7 +151,6 @@ export function register(on: any, options: Record<string, unknown> = {}): void {
       await $.command.register({
         name: 'magpie-prepare-for-agents',
         description: 'Run prepare-for-agents inventory scorecard (zero-token)',
-        argumentHint: '[--json]',
         immediate: true,
       });
     } catch {
