@@ -28,7 +28,7 @@ import {
   type ScanCurationState,
 } from './scan-curation-pane.js';
 
-function assert(condition: unknown, message?: string): void {
+function assert(condition: unknown, message?: string): asserts condition {
   if (!condition) {
     throw new Error(message || 'Assertion failed');
   }
@@ -71,15 +71,15 @@ describe('scan-curation-pane', () => {
   test('marks decisions and advances cursor', () => {
     let state = sampleState();
     state = applyScanCurationKey(state, 'i');
-    assert(state.findings[0].decision === 'import-as-tracker');
+    assert(state.findings[0]?.decision === 'import-as-tracker');
     assert(state.cursor === 1);
 
     state = applyScanCurationKey(state, 'p');
-    assert(state.findings[1].decision === 'pr-or-skip');
+    assert(state.findings[1]?.decision === 'pr-or-skip');
     assert(state.cursor === 2);
 
     state = applyScanCurationKey(state, 's');
-    assert(state.findings[2].decision === 'skip');
+    assert(state.findings[2]?.decision === 'skip');
     assert(
       JSON.stringify(summarizeDecisions(state)) ===
         JSON.stringify({
