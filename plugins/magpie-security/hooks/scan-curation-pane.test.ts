@@ -17,14 +17,19 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, test } from 'claude-code/testing';
 import {
   applyScanCurationKey,
   filteredFindings,
   summarizeDecisions,
   type ScanCurationState,
 } from './scan-curation-pane.js';
+
+function assert(condition: unknown, message?: string): void {
+  if (!condition) {
+    throw new Error(message || 'Assertion failed');
+  }
+}
 
 function sampleState(): ScanCurationState {
   return {
@@ -40,43 +45,46 @@ function sampleState(): ScanCurationState {
 }
 
 describe('scan-curation-pane', () => {
-  it('marks decisions and advances cursor', () => {
+  test('marks decisions and advances cursor', () => {
     let state = sampleState();
     state = applyScanCurationKey(state, 'i');
-    assert.equal(state.findings[0].decision, 'import-as-tracker');
-    assert.equal(state.cursor, 1);
+    assert(state.findings[0].decision === 'import-as-tracker');
+    assert(state.cursor === 1);
 
     state = applyScanCurationKey(state, 'p');
-    assert.equal(state.findings[1].decision, 'pr-or-skip');
-    assert.equal(state.cursor, 2);
+    assert(state.findings[1].decision === 'pr-or-skip');
+    assert(state.cursor === 2);
 
     state = applyScanCurationKey(state, 's');
-    assert.equal(state.findings[2].decision, 'skip');
-    assert.deepEqual(summarizeDecisions(state), {
-      undecided: 0,
-      'import-as-tracker': 1,
-      'pr-or-skip': 1,
-      skip: 1,
-    });
+    assert(state.findings[2].decision === 'skip');
+    assert(
+      JSON.stringify(summarizeDecisions(state)) ===
+        JSON.stringify({
+          undecided: 0,
+          'import-as-tracker': 1,
+          'pr-or-skip': 1,
+          skip: 1,
+        })
+    );
   });
 
-  it('cycles bucket filters and resets cursor', () => {
+  test('cycles bucket filters and resets cursor', () => {
     let state = sampleState();
     state = applyScanCurationKey(state, 'f');
-    assert.equal(state.bucketFilter, 'new');
-    assert.equal(filteredFindings(state).length, 2);
+    assert(state.bucketFilter === 'new');
+    assert(filteredFindings(state).length === 2);
 
     state = applyScanCurationKey(state, 'f');
-    assert.equal(state.bucketFilter, 'hardening');
-    assert.equal(filteredFindings(state).length, 1);
+    assert(state.bucketFilter === 'hardening');
+    assert(filteredFindings(state).length === 1);
 
     state = applyScanCurationKey(state, 'f');
-    assert.equal(state.bucketFilter, 'all');
+    assert(state.bucketFilter === 'all');
   });
 
-  it('sets confirmed on Enter', () => {
+  test('sets confirmed on Enter', () => {
     let state = sampleState();
     state = applyScanCurationKey(state, 'Enter');
-    assert.equal(state.confirmed, true);
+    assert(state.confirmed === true);
   });
 });
