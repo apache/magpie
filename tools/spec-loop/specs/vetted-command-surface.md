@@ -175,6 +175,8 @@ link; the marker, dot-files, subdirectories and the file just written stay
 (#2183).
 Body and title files are removed from the workspace once their write
 succeeds (#2163).
+A refused title-file parameter (`issue-create-labeled`, `wiki-page-put`, the Vulnogram allocation) says "title file", not "body file",
+and a value that is not a path is told the parameter is the path of a file holding the title, with a workspace file to write it to (#2735).
 Because `vetted-op-read` runs outside the sandbox and a policy's `workspace`
 does not prove who may write there, `--save` writes only into a `<workspace>/saved/`
 directory that already exists and holds a regular `.vetted-ops-save` marker;

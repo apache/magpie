@@ -65,6 +65,14 @@ tool adapters, and uses its own sandbox, rules, and approvals.
 4. Approvals are on-request and reviewed by the user, never automatically.
 5. Exec-policy rules allow only scoped read operations, prompt known remote
    mutations, and forbid credential disclosure commands.
+   A prefix rule matches any further arguments, so a read that turns unsafe
+   with extra arguments prompts instead: `gh auth status` (which would also
+   run `gh auth status --show-token`, #2755) and `git fetch` (which would also
+   run `git fetch <remote> --upload-pack=<command>` and fetch from local-path
+   remotes, #2756).
+   sandbox-lint reports any allow rule that runs either unprompted, taking
+   Codex's strictest-matching-decision-wins evaluation into account, and the
+   rule-classification probe checks both.
 6. Project trust is a human decision. Setup never edits Codex trust state.
 7. The .codex policy files are committed and reviewed; existing unrelated
    .codex configuration is preserved during adoption and upgrade.

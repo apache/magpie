@@ -444,11 +444,26 @@ committed version with drift detection.
   each directory a plan item would write to (the nearest existing parent for
   one not created yet), and a write outside that scope carries `[bypass]`
   (#1816, #1817).
-  A user-scope script copy that differs from its framework source is told
+  A user-scope script copy is refreshed only from the installed
+  `magpie-security-tools` plugin (`~/.claude/magpie/security-tools/agent-isolation/<file>`,
+  written with `install -m 0755`) or from a framework checkout through
+  `verified-copy.sh` as the plugin ships it, never the checkout's own copy;
+  with no plugin link the copy goes under *Run these yourself* (#2728).
+  The helper fetches upstream `main` into a new, empty repository with the
+  global and system git config ignored (`GIT_CONFIG_GLOBAL=/dev/null`,
+  `GIT_CONFIG_NOSYSTEM=1`, no template), refuses a modified, untracked or
+  ignored file or one that differs from that `main`, reads nothing from the
+  checkout's own repository, and writes the copy from the fetched blobs;
+  `--check` reports without copying (#2728, #2730).
+  A copy that differs from its framework source is first looked up by SHA-256
+  in `tools/agent-isolation/shipped-hashes.json` (shipped in the plugin too),
+  which lists each inventoried source's hash at every final release tag:
+  a listed hash is an older shipped version (#2731).
+  Otherwise it is told
   apart by its `git hash-object` blob: found in the framework's full history
   it is a stale shipped version (*Update*, or *Fix* for a security fix); not
   found, it carries local edits and goes under *Still open* with its diff.
-  With no history, or a shallow clone's, the copy becomes an item ending
+  With neither a manifest match nor full history, the copy becomes an item ending
   `(replaces N lines only this copy has)` whose bypassed call backs the old
   copy up first.
   A script entry that is not a plain-content copy is routed to the
