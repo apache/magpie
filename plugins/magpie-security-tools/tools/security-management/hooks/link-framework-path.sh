@@ -11,7 +11,12 @@
 # --project` writes a .venv and uv.lock into the project; a copy under ~/.cache
 # (readable and writable under the framework's sandbox floor) lets the skills'
 # `uv run --project <framework>/tools/<tool> …` work unchanged, as well as
-# `uvx --from`. The tools run sandboxed, so a writable copy grants nothing.
+# `uvx --from`. Only sandboxed tools may load from this copy; anything run
+# outside the sandbox loads from the plugin install.
+#
+# The cache directory and the version directory are used only when each is a
+# real directory owned by the current user (or does not exist yet); otherwise
+# the hook leaves them untouched and reports it.
 #
 # Runs every session, so a marketplace upgrade materialises the new version and
 # moves the link without anyone re-pointing it. It only ever replaces a symlink;
@@ -63,6 +68,20 @@ fi
 base="$HOME/.cache/apache-magpie/framework"
 target="$base/$version"
 link="$base/current"
+
+# A directory the hook may create, replace or materialise into: absent, or a
+# real directory (not a symlink) owned by the current user.
+usable_dir() {
+  [ -L "$1" ] && return 1
+  [ -e "$1" ] || return 0
+  [ -d "$1" ] && [ -O "$1" ]
+}
+for dir in "$base" "$target"; do
+  if ! usable_dir "$dir"; then
+    echo "magpie-security-tools: $dir is a symlink, not a directory, or owned by another user; leaving it untouched" >&2
+    exit 0
+  fi
+done
 
 if [ ! -f "$target/.complete" ]; then
   mkdir -p "$base"
