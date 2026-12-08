@@ -2304,7 +2304,6 @@ export async function handleFindingsCommand($: any, e: any): Promise<{ text: str
  * - command.run (magpie-findings): zero-token command for inspecting and curating findings
  */
 export function register(on: any): void {
-  registerMergeCandidatesPane(on);
   on('session.start', async ($: any, e: any, next: any) => {
     try {
       await $.command.register({
@@ -2367,6 +2366,7 @@ export function register(on: any): void {
   on('tool.call', { tool: 'Bash' }, handleBashToolCall);
   on('command.run', { command: 'magpie-findings' }, handleFindingsCommand);
   on('command.run', { command: 'magpie-pr-stats' }, handlePrStatsCommand);
+  registerMergeCandidatesPane(on);
 }
 
 const prStatsPaneAtom = atom(
