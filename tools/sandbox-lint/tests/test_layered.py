@@ -384,7 +384,8 @@ def test_a_working_dir_over_vetted_ops_fails_the_invariants(work_dir: str) -> No
 
 
 def test_a_working_dir_elsewhere_passes_the_invariants() -> None:
-    addition = {"permissions": {"additionalDirectories": [f"/tmp/claude-{os.getuid()}", "/opt/data"]}}
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    addition = {"permissions": {"additionalDirectories": [f"/tmp/claude-{uid}", "/opt/data"]}}
     settings = merge_layers(merge_layers(_load(FLOOR), _load(LOCAL_TEMPLATE)), addition)
     assert check_invariants(settings, project_root=REPO_ROOT) == []
 

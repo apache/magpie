@@ -716,8 +716,9 @@ def _deny_covers(entry: str, target: str) -> bool:
         return False
     entry_parts = [p for p in os.path.normpath(expanded).split("/") if p]
     target_parts = [p for p in target.split("/") if p]
+    uid = getattr(os, "getuid", lambda: 0)()
     return len(entry_parts) <= len(target_parts) and all(
-        fnmatch.fnmatchcase(str(os.getuid()) if t == "<uid>" else t, e)
+        fnmatch.fnmatchcase(str(uid) if t == "<uid>" else t, e)
         for e, t in zip(entry_parts, target_parts, strict=False)
     )
 
