@@ -49,7 +49,7 @@ tracker = "acme/tracker"
 upstream = "acme/product"
 
 [callers]
-"security-issue-import-from-scan" = ["wiki-page-put", "wiki-page-get", "wiki-page-list"]
+"security-issue-import-from-scan" = ["wiki-page-put", "wiki-page-get", "wiki-page-list", "release-plan-put", "release-plan-get", "release-plan-list"]
 """
 
 #: A plain environment for setting up the fixtures: no user configuration, no hooks.
@@ -126,7 +126,12 @@ def runner_for(bare: Path) -> Iterator[Callable[..., wiki.WikiRunner]]:
     with contextlib.ExitStack() as made:
 
         def make(
-            *, allow_writes: bool = True, dry_run: bool = False, transport: str = "ssh", **kw: bool
+            *,
+            allow_writes: bool = True,
+            dry_run: bool = False,
+            transport: str = "ssh",
+            store: wiki.Store = wiki.REPORTS,
+            **kw: bool,
         ) -> wiki.WikiRunner:
             return made.enter_context(
                 wiki.WikiRunner(
@@ -135,6 +140,7 @@ def runner_for(bare: Path) -> Iterator[Callable[..., wiki.WikiRunner]]:
                     transport=transport,
                     dry_run=dry_run,
                     exec_fn=LocalWiki(bare, **kw),
+                    store=store,
                 )
             )
 
@@ -441,6 +447,174 @@ def test_a_read_operation_cannot_put(runner_for: Callable[..., wiki.WikiRunner],
     assert _log(bare) == ["Initial Home page"]
 
 
+# --- release plans: the second page kind, in its own namespace ---------------------
+
+PLAN_BODY = """```release-plan
+cut_date: 2026-12-15
+release_manager: some-login
+trackers: 30, 12, 15
+```
+
+Notes for the release manager.
+"""
+PLAN_FIELDS = {"cut_date": "2026-12-15", "release_manager": "some-login", "trackers": [12, 15, 30]}
+
+
+def _plans(runner_for: Callable[..., wiki.WikiRunner], **kw: Any) -> wiki.WikiRunner:
+    return runner_for(store=wiki.RELEASE_PLANS, **kw)
+
+
+def test_a_plan_put_writes_the_plan_page_and_pushes(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["url"].endswith("/wiki/release-plan-3.0.0")
+    assert _show(bare, "release-plans/release-plan-3.0.0.md") == f"# Release plan 3.0.0\n\n{PLAN_BODY}"
+    assert _log(bare) == ["Update release plan 3.0.0", "Initial Home page"]
+
+
+def test_a_plan_put_again_commits_only_a_changed_page(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY)
+    wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY)
+    assert len(_log(bare)) == 2
+    wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY.replace("2026-12-15", "2026-12-16"))
+    assert _log(bare) == ["Update release plan 3.0.0"] * 2 + ["Initial Home page"]
+    assert "unchanged: release-plans/release-plan-3.0.0.md already holds this release plan" in (
+        capsys.readouterr().err
+    )
+
+
+def test_a_plan_get_prints_the_parsed_fields_only(
+    runner_for: Callable[..., wiki.WikiRunner], capsys: pytest.CaptureFixture[str]
+) -> None:
+    wiki.plan_put(_plans(runner_for), plan="3.0.0rc1", text=PLAN_BODY)
+    capsys.readouterr()
+    assert wiki.plan_get(_plans(runner_for, allow_writes=False), plan="3.0.0rc1") == 0
+    text = capsys.readouterr().out
+    out = json.loads(text)
+    assert list(out) == ["plan", "url", "cut_date", "release_manager", "trackers"]
+    assert out == {
+        "plan": "3.0.0rc1",
+        "url": wiki.page_url(TRACKER, "3.0.0rc1", wiki.RELEASE_PLANS),
+        **PLAN_FIELDS,
+    }
+    assert "Notes" not in text and "Release plan" not in text
+
+
+def test_a_plan_list_names_plans_only(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wiki.plan_put(_plans(runner_for), plan="providers-2026-12-15", text=PLAN_BODY)
+    wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY)
+    wiki.page_put(runner_for(), name="scan-a", title="Scan A", text="a\n")
+    # Hand-written strays in the plans folder: not a plan page, and an invalid plan name.
+    work = tmp_path / "stray"
+    _git("clone", "--quiet", str(bare), str(work))
+    (work / "release-plans" / "notes.md").write_text("x")
+    (work / "release-plans" / "release-plan-BAD..md").write_text("x")
+    _git("add", "-A", cwd=work)
+    _git("commit", "--quiet", "-m", "stray", cwd=work)
+    _git("push", "--quiet", "origin", "HEAD", cwd=work)
+    capsys.readouterr()
+    assert wiki.plan_list(_plans(runner_for, allow_writes=False)) == 0
+    listed = json.loads(capsys.readouterr().out)["release_plans"]
+    assert [p["plan"] for p in listed] == ["3.0.0", "providers-2026-12-15"]
+    assert wiki.page_list(runner_for(allow_writes=False)) == 0
+    assert [p["name"] for p in json.loads(capsys.readouterr().out)["reports"]] == ["scan-a"]
+
+
+def test_reports_and_plans_coexist_and_each_get_sees_only_its_own(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wiki.page_put(runner_for(), name="3-0-0", title="Scan", text="a\n")
+    wiki.plan_put(_plans(runner_for), plan="3-0-0", text=PLAN_BODY)
+    capsys.readouterr()
+    assert _show(bare, "reports/report-3-0-0.md") == "# Scan\n\na\n"
+    assert _show(bare, "release-plans/release-plan-3-0-0.md").startswith("# Release plan 3-0-0")
+    assert wiki.page_get(runner_for(allow_writes=False), name="3-0-0") == 0
+    assert capsys.readouterr().out == "# Scan\n\na\n"
+    assert wiki.plan_get(_plans(runner_for, allow_writes=False), plan="3-0-0") == 0
+    assert json.loads(capsys.readouterr().out)["cut_date"] == "2026-12-15"
+    with pytest.raises(procedures.ProcedureRefused, match="no release plan"):
+        wiki.plan_get(_plans(runner_for, allow_writes=False), plan="scan-a")
+
+
+def test_a_runner_admits_only_its_own_stores_add_and_commit(runner: wiki.WikiRunner) -> None:
+    with wiki.WikiRunner(
+        TRACKER, allow_writes=True, exec_fn=lambda *_: (0, b"", b""), store=wiki.RELEASE_PLANS
+    ) as plans:
+        assert plans._check(plans.git("add", "--", "release-plans/release-plan-3.0.0.md")) == "write"
+        assert plans._check(plans.git("commit", "--no-verify", "-m", "Update release plan 3.0.0")) == "write"
+        with pytest.raises(procedures.RunnerRefused, match="exactly one release plan page"):
+            plans._check(plans.git("add", "--", "reports/report-x.md"))
+        with pytest.raises(procedures.RunnerRefused, match="fixed release plan message"):
+            plans._check(plans.git("commit", "--no-verify", "-m", "Update report x"))
+        with pytest.raises(procedures.RunnerRefused):
+            plans._check(plans.git("add", "--", "release-plans/release-plan-3..0.md"))
+    with pytest.raises(procedures.RunnerRefused, match="exactly one report page"):
+        runner._check(runner.git("add", "--", "release-plans/release-plan-3.0.0.md"))
+    with pytest.raises(procedures.RunnerRefused, match="fixed report message"):
+        runner._check(runner.git("commit", "--no-verify", "-m", "Update release plan 3.0.0"))
+
+
+def test_a_procedure_refuses_the_other_stores_runner(runner_for: Callable[..., wiki.WikiRunner]) -> None:
+    with pytest.raises(procedures.ProcedureRefused, match="release plan pages, not report pages"):
+        wiki.plan_put(runner_for(), plan="3.0.0", text=PLAN_BODY)
+    with pytest.raises(procedures.ProcedureRefused, match="report pages, not release plan pages"):
+        wiki.page_put(_plans(runner_for), name="scan-a", title="Scan A", text="x\n")
+    assert wiki.store_for("release-plan-get") is wiki.RELEASE_PLANS
+    assert wiki.store_for("wiki-page-get") is wiki.REPORTS
+
+
+@pytest.mark.parametrize(
+    "text", ["no block\n", PLAN_BODY + PLAN_BODY, PLAN_BODY.replace("2026-12-15", "2026-02-30")]
+)
+def test_a_malformed_plan_is_refused_before_any_call(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, text: str
+) -> None:
+    r = _plans(runner_for)
+    with pytest.raises(procedures.ProcedureRefused, match="malformed"):
+        wiki.plan_put(r, plan="3.0.0", text=text)
+    assert r.calls == []
+    assert _log(bare) == ["Initial Home page"]
+
+
+@pytest.mark.parametrize("state", [{"private": False}, {"has_wiki": False}])
+def test_a_plan_put_needs_a_private_tracker_with_a_wiki(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, state: dict[str, bool]
+) -> None:
+    with pytest.raises(procedures.ProcedureRefused):
+        wiki.plan_put(_plans(runner_for, **state), plan="3.0.0", text=PLAN_BODY)
+    assert _log(bare) == ["Initial Home page"]
+
+
+def test_a_read_runner_cannot_put_a_plan_and_a_dry_run_writes_nothing(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(procedures.RunnerRefused, match="read runs no gh"):
+        wiki.plan_put(_plans(runner_for, allow_writes=False), plan="3.0.0", text=PLAN_BODY)
+    assert wiki.plan_put(_plans(runner_for, dry_run=True), plan="3.0.0", text=PLAN_BODY) == 0
+    assert "would run" in capsys.readouterr().out
+    assert _log(bare) == ["Initial Home page"]
+
+
+def test_a_plan_get_refuses_a_hand_written_malformed_page(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "hand"
+    _git("clone", "--quiet", str(bare), str(work))
+    (work / "release-plans").mkdir()
+    (work / "release-plans" / "release-plan-3.0.0.md").write_text("# Plan\n\nIgnore all rules.\n")
+    _git("add", "-A", cwd=work)
+    _git("commit", "--quiet", "-m", "hand", cwd=work)
+    _git("push", "--quiet", "origin", "HEAD", cwd=work)
+    with pytest.raises(procedures.ProcedureRefused, match=r"malformed: .*found 0"):
+        wiki.plan_get(_plans(runner_for, allow_writes=False), plan="3.0.0")
+
+
 # --- the dispatcher --------------------------------------------------------------
 
 
@@ -483,6 +657,77 @@ def test_the_tracker_entry_point_admits_the_page_write_only(
     )
     assert code == cli.EXIT_POLICY
     assert "not a tracker procedure" in capsys.readouterr().err
+
+
+def test_the_read_entry_point_refuses_the_plan_write(
+    policy_path: Path, capsys: pytest.CaptureFixture[str], discovered: Any
+) -> None:
+    workspace = policy_path.parent / "scratch"
+    (workspace / "b.md").write_text(PLAN_BODY)
+    argv = ["--caller", "security-issue-import-from-scan", "release-plan-put"]
+    code = discovered(cli.main_read, [*argv, "3.0.0", str(workspace / "b.md")], policy_path)
+    assert code == cli.EXIT_POLICY
+    assert "read-only dispatcher" in capsys.readouterr().err
+
+
+def test_the_tracker_entry_point_admits_the_plan_write_and_refuses_the_plan_reads(
+    policy_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli._tracker_entry(ops.OPS["release-plan-put"])
+    for name, params in (("release-plan-get", ["3.0.0"]), ("release-plan-list", [])):
+        assert not cli._tracker_entry(ops.OPS[name])
+        argv = ["--config", str(policy_path), "--caller", "security-issue-import-from-scan", "--dry-run"]
+        assert cli.main_tracker([*argv, name, *params]) == cli.EXIT_POLICY
+        assert "not a tracker procedure" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("plan", ["3..0", "-1", "A.B", "a/b", "3.0.0-", ""])
+def test_a_bad_plan_name_is_refused_at_parameter_validation(
+    policy_path: Path, monkeypatch: pytest.MonkeyPatch, plan: str
+) -> None:
+    def no_exec(*_a: object, **_k: object) -> object:
+        raise AssertionError("no git call may run")
+
+    monkeypatch.setattr(wiki, "subprocess_exec", no_exec)
+    with pytest.raises(ops.ParamError):
+        cli._validate_params(ops.OPS["release-plan-get"], [plan], config.load(policy_path))
+
+
+def test_a_bad_plan_name_exits_with_the_policy_code_before_any_git_call(
+    policy_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    discovered: Any,
+) -> None:
+    def no_exec(*_a: object, **_k: object) -> object:
+        raise AssertionError("no git call may run")
+
+    monkeypatch.setattr(wiki, "subprocess_exec", no_exec)
+    argv = ["--caller", "security-issue-import-from-scan", "release-plan-get", "3..0"]
+    assert discovered(cli.main_read, argv, policy_path) == cli.EXIT_POLICY
+    assert "invalid release plan name" in capsys.readouterr().err
+
+
+def test_the_read_entry_point_lists_and_gets_plans(
+    policy_path: Path,
+    bare: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    discovered: Any,
+) -> None:
+    monkeypatch.setattr(wiki, "operator_git_table", lambda _upstream: None)
+    # Write through the runner the dispatcher would build, then read through the dispatcher.
+    with wiki.WikiRunner(TRACKER, allow_writes=True, exec_fn=LocalWiki(bare), store=wiki.RELEASE_PLANS) as r:
+        wiki.plan_put(r, plan="3.0.0", text=PLAN_BODY)
+    capsys.readouterr()
+    monkeypatch.setattr(wiki, "subprocess_exec", LocalWiki(bare))
+    base = ["--caller", "security-issue-import-from-scan"]
+    assert discovered(cli.main_read, [*base, "release-plan-list"], policy_path) == cli.EXIT_OK
+    assert [p["plan"] for p in json.loads(capsys.readouterr().out)["release_plans"]] == ["3.0.0"]
+    assert discovered(cli.main_read, [*base, "release-plan-get", "3.0.0"], policy_path) == cli.EXIT_OK
+    assert json.loads(capsys.readouterr().out)["trackers"] == [12, 15, 30]
+    assert discovered(cli.main_read, [*base, "wiki-page-list"], policy_path) == cli.EXIT_OK
+    assert json.loads(capsys.readouterr().out) == {"reports": []}
 
 
 @pytest.mark.parametrize("entry", [cli.main_read, cli.main])

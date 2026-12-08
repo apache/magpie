@@ -120,6 +120,7 @@ SAMPLE = {
     "board_field": "area",
     "name": "scan-2026-11",
     "thread": "8szqjdl0b602ryr3jrcfh3mgw6osb95f",
+    "plan": "3.0.0",
 }
 
 
