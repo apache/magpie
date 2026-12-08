@@ -17,6 +17,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
+import { atom, read, update } from 'claude-code';
+
 export type ScanDecision = 'undecided' | 'import-as-tracker' | 'pr-or-skip' | 'skip';
 
 export interface ScanFindingItem {
@@ -40,6 +42,11 @@ export const INITIAL_SCAN_CURATION_STATE: ScanCurationState = {
   bucketFilter: 'all',
   confirmed: false,
 };
+
+export const scanCurationAtom = atom<ScanCurationState>(
+  { plugin: 'magpie-security', key: 'scanCuration' },
+  INITIAL_SCAN_CURATION_STATE
+);
 
 export function filteredFindings(state: ScanCurationState): ScanFindingItem[] {
   if (state.bucketFilter === 'all') {
@@ -115,11 +122,6 @@ export function summarizeDecisions(state: ScanCurationState): Record<ScanDecisio
 
 export function register(on: any): void {
   on('ui.render', { component: 'Pane', id: 'magpie-scan-curation' }, async ($: any, e: any, next: any) => {
-    const { atom, read } = await import('claude-code');
-    const scanCurationAtom = atom<ScanCurationState>(
-      { plugin: 'magpie-security', key: 'scanCuration' },
-      INITIAL_SCAN_CURATION_STATE
-    );
     const state = await read($, scanCurationAtom);
     if (!state || state.findings.length === 0) {
       if (typeof next === 'function') return next(e);
@@ -167,11 +169,6 @@ export function register(on: any): void {
       if (typeof next === 'function') return next(e);
       return;
     }
-    const { atom, update } = await import('claude-code');
-    const scanCurationAtom = atom<ScanCurationState>(
-      { plugin: 'magpie-security', key: 'scanCuration' },
-      INITIAL_SCAN_CURATION_STATE
-    );
     await update($, scanCurationAtom, (prev) => applyScanCurationKey(prev, key));
     try {
       $.ui.invalidate('ui.render');
