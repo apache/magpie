@@ -15,7 +15,8 @@ source: >
   tools/dev/check-claude-mods.sh, tools/dev/check-claude-floor.py,
   tools/dev/bump-hook-npm-pins.py,
   tools/dev/refresh-reconciled-stamp.py,
-  tools/dev/ci-pytest-batches.py, and
+  tools/dev/ci-pytest-batches.py, tools/dev/generate-shipped-hashes.py,
+  tools/dev/check-script-inventory.py, and
   the write-skill / list-skills utility skills.
 acceptance:
   - Skill definitions are validated (frontmatter keys name/description/
@@ -87,6 +88,8 @@ trustworthy as it grows.
   pass on the very pointer it deleted. `magpie-run-evals.sh` always passes a
   fresh empty directory and removes it afterwards, and the journal records
   `cli_cwd_isolated`.
+  The README documents a Pi run with no wrapper (`pi -p --no-session --no-tools`, an empty `--cli-cwd`),
+  since the fixtures stand in for tool output (#2618).
   CI never runs a live model, so every live `--cli` run under
   `evals/<skill>/` appends one record (skill, ref, branch, model, the CLI
   strings, inputs, per-case outcome, cost, notes) to the append-only journal
@@ -310,6 +313,27 @@ trustworthy as it grows.
   rule names an undefined label.
   `.github/workflows/labeler.yml` applies it, triggered by the unprivileged
   `.github/workflows/labeler-signal.yml` doorbell (#1382, #1527).
+- Two prek checks keep the secure setup's user-scope script inventory
+  (`plugins/magpie-setup/skills/isolated-setup-update/script-inventory.md`) honest.
+  `tools/dev/generate-shipped-hashes.py` writes
+  `tools/agent-isolation/shipped-hashes.json`, the SHA-256 of each
+  *Plain content diffs* source at every `MAJOR.MINOR.PATCH` release tag
+  (release candidates excluded), atomically, stopping on any git read
+  failure; Magpie's `release-promote` override regenerates it after each
+  final tag. Its `--check` mode (the `check-shipped-hashes` hook) rejects a
+  damaged manifest and fails when an inventoried source is not listed, an
+  entry names a release that is not a release tag, or a local release tag's
+  files are missing or recorded with other hashes; a clone without release
+  tags checks only the source list (#2731).
+  `tools/dev/check-script-inventory.py` (the `check-script-inventory` hook)
+  fails when a user-scope copy target named in the
+  `isolated-setup-install` step files or `docs/setup/secure-agent-setup.md`
+  has no row in the inventory's two active sections (#2747).
+  A target counts whether named by its full path or copied into a
+  user-scope directory by a `cp`, `install`, `ln` or `rsync` command
+  (`-t` and line continuations included, `install -d` excepted), and the
+  check fails when either section heading is missing rather than reading the
+  whole file (#2759).
 
 ## Behaviour & contract
 

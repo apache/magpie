@@ -651,6 +651,24 @@ publication, with a human gate and an audit-log entry at every step.
   Bcc so the governance body sees what reporters are told.
   The private list is dropped from To and Cc, and a `security_list` naming it counts as no dedicated list
   (the CC falls back to the foundation address, with a warning, while list reads still use it).
+  `security-issue-import`'s non-import and reject-without-tracker replies (canned replies, fix-already-public) are addressed like its Step 7 receipt:
+  `security_cc` in Cc, `security_bcc` in Bcc, never the private list in To or Cc,
+  and on a backend that takes no Bcc (`maildir`) the proposal names the Bcc for the human to add (#2733).
+- **PonyMail searches use the configured security list (#2736, #2743).**
+  `security-issue-import` (the Step 1 paired check and the Step 2b prior-rejection search)
+  and `security-issue-sync` (the gather search and the CVE-record notification search)
+  call `search_list` with the configured `<security-list>` split at the `@` into `list` and `domain`,
+  never a hard-coded `security` on the project domain, so a `private@` fallback or a list on a dedicated subdomain is searched where it lives.
+  With `security_list` unset or a placeholder the archive search is skipped (import says so in its Step 5 proposal; sync uses Gmail),
+  never run against a guessed list.
+- **Sync closes a run that recorded decisions with a model-update offer (#2738).**
+  When a `security-issue-sync` run applied or recorded a VALID, DEFENSE-IN-DEPTH, INVALID, INFO-ONLY or duplicate disposition,
+  the recap ends by offering `security-model-update` over the decisions since the model's last revision date
+  (`issue-sync/model-update-offer.md`): `<sm> render-recap` adds it for a single tracker given `decisions`,
+  and the new `<sm> model-update-offer` prints it for the bulk-mode recap.
+  VALID trackers not yet `announced` are listed as waiting, since `security-model-update` uses a VALID decision only in its regression check, after the announcement.
+  The offer never runs anything; a decline withholds it for the rest of the session,
+  and `security_issue_sync.suggest_model_update: false` in `user.md` turns it off.
 - **Reporter drafts thread by `Message-ID` when there is no Gmail thread (#2408).**
   A report seen only in the PonyMail archive has no Gmail `threadId`; the tracker's mailing-thread field
   keeps its ``Root Message-ID:`` line, and `shared.drafting` then anchors an `oauth_curl` draft by

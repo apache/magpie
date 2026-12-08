@@ -55,7 +55,8 @@ Its rules are derived at load time from the Claude Code baseline (`tools/sandbox
 deny > ask > allow for bash, asked commands refused without a UI, and native reads and writes of credential paths,
 `.env` files, agent settings and Pi's own configuration refused, with symlinks resolved.
 Bash runs in `@anthropic-ai/sandbox-runtime` (pinned) with the baseline's `denyRead` / `allowRead` / `allowWrite`,
-domain allowlist and credential-variable denies; only a plain-words command the baseline allows and excludes from the
+domain allowlist and credential-variable denies, plus the baseline's `Read()` denies as Claude Code applies them,
+so `cat .env` fails there as the native read does (Goose too, #2757); only a plain-words command the baseline allows and excludes from the
 sandbox (read-only `gh`) runs outside it, and bash is refused when the sandbox cannot start.
 An observed probe on Pi 1.4.0 (macOS) could not read `~/.ssh` or write under `$HOME`, could read `~/.gitconfig`,
 reached `api.github.com` but not `example.com`, and saw an empty `$GH_TOKEN`.
@@ -166,6 +167,12 @@ See `docs/adapters/harnesses/junie.md`.
   and it has to be stable across contexts rather than `$TMPDIR`, which
   differs between the agent's hooks and a terminal `git` and would give
   two contexts two registries that cannot see each other.
+  The watcher's debug log is on only when `MAGPIE_GPG_TOUCH_DEBUG` is set
+  (a marker file in the runtime directory no longer has any effect), set in
+  the harness's own environment to reach the watcher a hook spawns, and it
+  records a fixed list of environment variables — the display and session
+  variables the window depends on and `CLAUDECODE`,
+  `CLAUDE_CODE_SESSION_ID` and `CLAUDE_SESSION_ID` — never a name pattern (#2754).
   The hook-side owner is the harness process, not the hook's parent:
   Claude Code on Linux runs a hook through `sh -c`, which exits the
   moment the hook returns, so `arm` walks up past intermediate shells
@@ -630,6 +637,10 @@ See `docs/adapters/harnesses/junie.md`.
   They set `"agentMode": ""` (the Default mode), because since `agy` 1.5.7 an unset `agentMode` starts in Auto,
   which approves edits; sandbox-lint accepts only `""` or `plan` (#2407).
   The profile no longer allows `command(gh api graphql)` (#2375).
+  `gh auth status` asks rather than allows, because a prefix rule cannot hold
+  it to the bare command and would also run `gh auth status --show-token`;
+  sandbox-lint requires that ask rule and reports an allow whose prefix
+  matches `gh auth status` unless an ask or deny rule covers it (#2755).
   The hooks file registers one `PreToolUse` hook on `run_command` that runs `agent_guard --antigravity`.
   `sandbox-lint --antigravity tools/agent-isolation/antigravity` checks the static templates;
   static checks do not establish what a live `agy` session enforces.
@@ -712,7 +723,8 @@ The reference model is four layers, layered:
    D-Bus and systemd manager, the system bus, X11, WSL interop).
    `docs/setup/secure-agent-setup.md` lists them; verify check 12e
    (whenever the flag is set) and a `sandbox-lint` invariant require that
-   cover, the whole `/run/user/<uid>` of the current uid included (#1809).
+   cover, the whole `/run/user/<uid>` of the current uid included (#1809),
+   and the containerd, libvirt, LXD and Incus sockets (#2757).
    `sandbox.excludedCommands` carves out
    commands that need host auth the sandbox blocks:
    - `gh` (OS keyring and, on macOS, Security.framework TLS
@@ -880,6 +892,19 @@ The reference model is four layers, layered:
    asking, `AGENT_ISO_ASF=0` or a user-supplied `--settings` skips it (#2003).
 3. **Tool permissions** — the host's `permissions.deny` blocks denied
    paths/binaries (`Read(~/.ssh/**)`, `Bash(curl *)`, …).
+   It denies edits to every Magpie plugin in Claude Code's plugin cache
+   (`Edit(~/.claude/plugins/cache/apache-magpie/**)`), since plugin hooks run
+   outside the sandbox too, and keeps gpg's secret keys unreadable although
+   `~/.gnupg/` is readable: the local template's `denyRead` carries
+   `~/.gnupg/private-keys-v1.d` and the floor a matching `Read()` deny, as
+   signing goes through gpg-agent.
+   sandbox-lint requires both denies, refuses an `allowRead` entry that opens
+   the secret keys (an absolute home path read as its `~` spelling), and
+   requires the `denyRead` entry below any `allowRead` entry above them (#2757).
+   `agent-iso` puts `PATH` entries a sandboxed command can write (the launch
+   directory, temporary directories, `~/.cache`, relative entries) after the
+   others, so the agent's hooks and excluded commands find the system `git`
+   or `python3` first (#2757).
 4. **Forced confirmation** — `permissions.ask` on `git push` and,
    on every `gh` **write** subcommand, listed one by one (`gh pr merge`,
    `gh issue close`, `gh release delete`, `gh api`, …). Not on a

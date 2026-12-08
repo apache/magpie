@@ -217,8 +217,18 @@ adopter-facing page.
   JSON, PR and release management, contributor metrics, the privacy gate,
   setup's permission audit, the Maildir drafting backend and
   `maven-artifact-verify` (#2099)), so a marketplace install needs no framework
-  checkout; `agent-isolation`, `sandbox-lint` and `skill-and-tool-validator`
+  checkout; `sandbox-lint` and `skill-and-tool-validator`
   are not shipped and need a checkout or snapshot (#2099); the name is historical.
+  Of `agent-isolation` it ships only the user-scope setup scripts: every
+  source under *Plain content diffs* in
+  `isolated-setup-update/script-inventory.md`, the `container-gateway`
+  package the gateway hook runs, `verified-copy.sh` and
+  `shipped-hashes.json`, at their `tools/` paths and reachable at
+  `~/.claude/magpie/security-tools/agent-isolation/<file>`, so a
+  marketplace install has a read-only source for the copies (#2727, #2728, #2731).
+  `check-family-plugins.py` keeps them in sync, its prek hook runs when one
+  of those sources changes, and a test fails when an inventoried source is
+  not shipped.
   It also carries every skill's `scripts/` files, Markdown excepted, at their
   `plugins/magpie-<family>/skills/<alias>/scripts/` paths, because a skill
   runs its scripts as `<framework>/plugins/…/scripts/<file>` rather than from
