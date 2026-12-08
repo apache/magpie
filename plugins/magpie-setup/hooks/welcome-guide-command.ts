@@ -46,15 +46,15 @@ export function parseWelcomeArgs(rawArgs?: string): string[] | { error: string }
   if (!trimmed) {
     return ['show', 'general'];
   }
-  const tokens = trimmed.split(/\s+/);
-  if (tokens[0] === 'list' && tokens.length === 1) {
+  const [first, second] = trimmed.split(/\s+/);
+  if (first === 'list' && second === undefined) {
     return ['list'];
   }
-  if (tokens[0] === 'enable' && tokens.length === 2 && SAFE_TOKEN.test(tokens[1])) {
-    return ['enable', tokens[1]];
+  if (first === 'enable' && typeof second === 'string' && SAFE_TOKEN.test(second) && trimmed.split(/\s+/).length === 2) {
+    return ['enable', second];
   }
-  if (tokens.length === 1 && SAFE_TOKEN.test(tokens[0])) {
-    return ['show', tokens[0]];
+  if (typeof first === 'string' && second === undefined && SAFE_TOKEN.test(first)) {
+    return ['show', first];
   }
   return {
     error: 'Usage: /magpie-welcome-guide [<family> | list | enable <family>]',
