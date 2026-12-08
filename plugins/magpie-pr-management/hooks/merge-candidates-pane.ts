@@ -46,9 +46,9 @@ export const INITIAL_MERGE_CANDIDATES_STATE: MergeCandidatesState = {
   confirmed: false,
 };
 
-export const mergeCandidatesAtom = atom<MergeCandidatesState>(
+export const mergeCandidatesAtom = atom(
   { plugin: 'magpie-pr-management', key: 'mergeCandidates' },
-  INITIAL_MERGE_CANDIDATES_STATE
+  INITIAL_MERGE_CANDIDATES_STATE as MergeCandidatesState | null
 );
 
 function mapCandidateList(rawList: unknown, bucket: MergeBucket): MergeCandidateItem[] {
@@ -121,6 +121,9 @@ export function applyMergeCandidateKey(
 
   const clampedCursor = Math.min(Math.max(state.cursor, 0), visible.length - 1);
   const current = visible[clampedCursor];
+  if (!current) {
+    return state;
+  }
 
   if (key === 'j' || key === 'ArrowDown') {
     return { ...state, cursor: Math.min(clampedCursor + 1, visible.length - 1) };
@@ -137,8 +140,8 @@ export function applyMergeCandidateKey(
     s: 'skip',
     u: 'undecided',
   };
-  if (key in decisionByKey) {
-    const nextDecision = decisionByKey[key];
+  const nextDecision = decisionByKey[key];
+  if (nextDecision !== undefined) {
     return {
       ...state,
       candidates: state.candidates.map((c) =>
@@ -151,7 +154,7 @@ export function applyMergeCandidateKey(
 
   if (key === 'f') {
     const order: Array<'all' | MergeBucket> = ['all', 'ready-to-merge', 'needs-approval'];
-    const nextFilter = order[(order.indexOf(state.bucketFilter) + 1) % order.length];
+    const nextFilter = order[(order.indexOf(state.bucketFilter) + 1) % order.length] ?? 'all';
     return { ...state, bucketFilter: nextFilter, cursor: 0, showDiff: false };
   }
 
@@ -208,7 +211,7 @@ export function register(on: any): void {
     'ui.render',
     { component: 'Pane', id: 'magpie-merge-candidates' },
     async ($: any, e: any, next: any) => {
-      const state = await read($, mergeCandidatesAtom);
+      const state = (await read($, mergeCandidatesAtom)) as MergeCandidatesState | null;
       if (!state || state.candidates.length === 0) {
         if (typeof next === 'function') return next(e);
         return;
@@ -267,9 +270,9 @@ export function register(on: any): void {
         if (typeof next === 'function') return next(e);
         return;
       }
-      const nextState = await update($, mergeCandidatesAtom, (prev) =>
-        applyMergeCandidateKey(prev, key)
-      );
+      const nextState = (await update($, mergeCandidatesAtom, (prev) =>
+        applyMergeCandidateKey((prev as MergeCandidatesState | null) ?? INITIAL_MERGE_CANDIDATES_STATE, key)
+      )) as MergeCandidatesState;
       if (key === 'Enter' && nextState.confirmed) {
         try {
           const cwd = await $.session.cwd();
