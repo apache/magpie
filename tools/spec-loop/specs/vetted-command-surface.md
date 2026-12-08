@@ -53,6 +53,7 @@ The private tracker's wiki holds two page kinds, reports (`reports/report-<name>
 A `Store` names each kind's folder, page prefix, commit message and name rule, and a runner admits only its own store's `git add` path and commit message,
 so neither kind can write the other's pages.
 A release plan's body carries one fixed `release-plan` block (`cut_date`, `release_manager`, `trackers`), validated before any git call on a write and parsed on a read, which prints those fields only: a plan is data, never an instruction.
+Only a block that renders as the plan counts (not one inside another fenced block or an HTML comment), and a write to an existing page replaces only its block, keeping the notes around it.
 `release-plan-put` runs on `vetted-op-tracker` behind confirmation, the reads on `vetted-op-read`; the write needs a private tracker with its wiki enabled, as for reports.
 
 **Where the policy is read from** (#1787).

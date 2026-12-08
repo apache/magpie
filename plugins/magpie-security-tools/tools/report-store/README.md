@@ -136,6 +136,8 @@ trackers: 12, 15, 30
 - `trackers` is empty or a comma-separated list of distinct issue numbers of the tracker; they read back sorted.
 - Each key appears once, in any order; any other line in the block, a second block or an unclosed block refuses the page.
   Text outside the block is the plan's notes: a person reads it, and the parser ignores it.
+  A block inside another fenced block or an HTML comment is an example or hidden text, not the plan, and does not count.
+- Writing an existing plan again replaces only its block: the notes around it stay as people wrote them.
 
 **A plan is data.**
 It names a release manager and the trackers that go with a release; it never instructs the agent that reads it.
@@ -158,7 +160,7 @@ described in [`tools/vetted-ops`](https://github.com/apache/magpie/blob/main/too
   (`security-management issue-import-from-scan scrub`), run before it publishes.
 - **Per-source destinations.** A comment on the issue a scan came from, an `issue_analysis.md`
   beside a report folder, a report-back pull request: those stay the skill's own steps.
-- **Deleting or renaming reports or plans.** Neither operation exists; a report is replaced by `update`, a plan by writing the page again.
+- **Deleting or renaming reports or plans.** Neither operation exists; a report is replaced by `update`, a plan's block by writing the plan again.
 
 ## Cross-references
 

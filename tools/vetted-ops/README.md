@@ -1146,7 +1146,7 @@ the closed set of git commands and the pinned configuration.
 
 | Operation | Kind | Parameters | Prints |
 |---|---|---|---|
-| `release-plan-put` | write | `plan body` | `{"url", "revision"}`: the page URL and the pushed commit. An unchanged page is not committed. |
+| `release-plan-put` | write | `plan body` | `{"url", "revision"}`: the page URL and the pushed commit. On an existing page only the block is replaced, and the notes around it stay. An unchanged page is not committed. |
 | `release-plan-get` | read | `plan` | `{"plan", "url", "cut_date", "release_manager", "trackers"}`, parsed from the page. |
 | `release-plan-list` | read | — | `{"release_plans": [{"plan", "url"}]}`, sorted by plan. |
 
@@ -1167,6 +1167,7 @@ What differs from the report pages:
 - **The body is validated before any git call.**
   `release-plan-put` parses the body's fixed `release-plan` block first and refuses a malformed one (exit `3`);
   nothing is cloned and the store check does not run.
+  A block inside another fenced block or an HTML comment does not count, as it does not render as the plan.
   The page heading is fixed, `# Release plan <plan>`, so there is no title parameter.
 - **`release-plan-get` prints the parsed fields only.**
   The notes around the block and the heading never leave the parser, and a page that does not parse is refused with the reason:

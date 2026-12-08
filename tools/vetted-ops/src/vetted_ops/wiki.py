@@ -576,13 +576,18 @@ def _expect(r: WikiRunner, store: Store) -> None:
         raise ProcedureRefused(f"this operation works on {store.noun} pages, not {r.store.noun} pages")
 
 
-def _publish(r: WikiRunner, name: str, data: bytes) -> int:
-    """Clone, write the page, and commit and push it unless it already holds ``data``."""
+def _publish(r: WikiRunner, name: str, make: Callable[[bytes | None], bytes]) -> int:
+    """
+    Clone, write the page ``make`` builds from the current one (None when absent),
+    and commit and push it unless it already holds that.
+    """
     store = r.store
     file = f"{store.folder}/{store.page_file(name)}"
     branch = r.clone()
     url = page_url(r.tracker, name, store)
-    if _read_page(r, name) == data:
+    current = _read_page(r, name)
+    data = make(current)
+    if current == data:
         revision = r.read(r.git("rev-parse", "HEAD")).strip()
         _say(f"unchanged: {file} already holds this {store.noun}")
         sys.stdout.write(json.dumps({"url": url, "revision": revision}) + "\n")
@@ -629,7 +634,8 @@ def _names(r: WikiRunner) -> list[str]:
 def page_put(r: WikiRunner, *, name: str, title: str, text: str) -> int:
     _expect(r, REPORTS)
     r.check_store()
-    return _publish(r, name, compose(title, text))
+    data = compose(title, text)
+    return _publish(r, name, lambda _current: data)
 
 
 def page_get(r: WikiRunner, *, name: str) -> int:
@@ -660,7 +666,19 @@ def plan_put(r: WikiRunner, *, plan: str, text: str) -> int:
     except ValueError as exc:
         raise ProcedureRefused(f"the release plan body is malformed: {exc}") from None
     r.check_store()
-    return _publish(r, plan, compose(f"Release plan {plan}", text))
+    return _publish(r, plan, lambda current: _plan_page(plan, text, current))
+
+
+def _plan_page(plan: str, text: str, current: bytes | None) -> bytes:
+    """A new plan page, or the current one with only its block replaced, so its notes stay."""
+    if current is None:
+        return compose(f"Release plan {plan}", text)
+    try:
+        return release_plan.splice(current.decode("utf-8"), text).encode()
+    except ValueError as exc:  # UnicodeDecodeError is one
+        raise ProcedureRefused(
+            f"release plan {plan!r} in the wiki has no single block to update: {exc}; fix the page in the wiki"
+        ) from None
 
 
 def plan_get(r: WikiRunner, *, plan: str) -> int:

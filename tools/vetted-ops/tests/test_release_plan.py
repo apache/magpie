@@ -19,7 +19,7 @@
 
 import pytest
 
-from vetted_ops.release_plan import parse
+from vetted_ops.release_plan import parse, splice
 from vetted_ops.wiki_plan import is_plan_name
 
 
@@ -114,3 +114,48 @@ def test_a_date_in_non_ascii_digits_is_refused() -> None:
     year = "".join(chr(0xFF10 + int(d)) for d in "2026")
     with pytest.raises(ValueError, match="cut_date"):
         parse(_block(f"cut_date: {year}-12-15", *GOOD[1:]))
+
+
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        ("````markdown", "````"),
+        ("~~~", "~~~"),
+        ("   ````text", "````"),
+        ("<!--", "-->"),
+        ("<!-- hidden:", "end -->"),
+    ],
+)
+def test_a_block_inside_another_fence_or_a_comment_is_not_the_plan(wrap: tuple[str, str]) -> None:
+    """GitHub renders such a block as an example or hides it, so it never counts."""
+    example = f"{wrap[0]}\n{CANONICAL}{wrap[1]}\n"
+    with pytest.raises(ValueError, match="found 0"):
+        parse(f"Notes.\n\n{example}")
+    other = _block("cut_date: 2027-01-01", "release_manager: other", "trackers: 7")
+    assert parse(f"{example}\n{other}") == {
+        "cut_date": "2027-01-01",
+        "release_manager": "other",
+        "trackers": [7],
+    }
+
+
+def test_a_one_line_comment_hides_nothing_after_it() -> None:
+    assert parse(f"<!-- a note -->\n{CANONICAL}") == PARSED
+
+
+def test_splice_replaces_only_the_block() -> None:
+    page = f"# Release plan 3.0.0\n\nBefore.\n\n{CANONICAL}\nAfter.\n"
+    body = "New notes are ignored.\n\n" + _block(
+        "cut_date: 2027-01-01", "release_manager: other", "trackers:"
+    )
+    assert splice(page, body) == (
+        "# Release plan 3.0.0\n\nBefore.\n\n"
+        + _block("cut_date: 2027-01-01", "release_manager: other", "trackers:")
+        + "\nAfter.\n"
+    )
+
+
+@pytest.mark.parametrize(("page", "body"), [("no block\n", CANONICAL), (CANONICAL, "no block\n")])
+def test_splice_needs_a_block_on_both_sides(page: str, body: str) -> None:
+    with pytest.raises(ValueError, match="found 0"):
+        splice(page, body)

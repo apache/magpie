@@ -28,6 +28,9 @@ A plan page carries exactly one fenced block::
 
 :func:`parse` reads those three fields and nothing else: the notes around the
 block never leave it, so a plan is data a skill reads, never an instruction.
+A block inside another fenced block or an HTML comment does not render as the
+plan, so it does not count as one. :func:`splice` updates the block of an
+existing page and keeps its notes.
 Its errors name the field or the block line at fault, never the page's text,
 so a refusal carries nothing a page's author wrote.
 A leaf module (stdlib only), like ``wiki_plan``.
@@ -45,17 +48,67 @@ _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _ISSUE = re.compile(r"^[1-9][0-9]{0,8}$")
 
 
+#: The opening line of any other fenced code block (up to three spaces of indent).
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def _locate(lines: list[str]) -> tuple[int, int]:
+    """
+    The indexes of the opening and closing lines of the one block that renders as the plan.
+
+    ``lines`` are the page's lines with trailing whitespace removed. An opening line
+    inside another fenced code block or an HTML comment is an example or hidden text,
+    not the plan, so it is skipped, as GitHub's renderer would.
+    """
+    found: list[tuple[int, int]] = []
+    fence = ""  # the run that opened the fenced block we are in, if any
+    comment = False
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if comment:
+            comment = "-->" not in line
+        elif fence:
+            run = line.strip()
+            if len(run) >= len(fence) and run == run[0] * len(run) and run[0] == fence[0]:
+                fence = ""
+        elif line == _OPEN:
+            close = next((j for j in range(i + 1, len(lines)) if lines[j] == _CLOSE), None)
+            if close is None:
+                raise ValueError(f"the {_OPEN} block is not closed by a {_CLOSE} line")
+            found.append((i, close))
+            i = close + 1
+            continue
+        elif match := _FENCE.match(line):
+            fence = match.group(1)
+        elif "<!--" in line:
+            comment = "-->" not in line.rsplit("<!--", 1)[1]
+        i += 1
+    if len(found) != 1:
+        raise ValueError(f"the page needs exactly one {_OPEN} block, found {len(found)}")
+    return found[0]
+
+
 def _block(text: str) -> list[str]:
     lines = [line.rstrip() for line in text.splitlines()]
-    opens = [i for i, line in enumerate(lines) if line == _OPEN]
-    if len(opens) != 1:
-        raise ValueError(f"the page needs exactly one {_OPEN} block, found {len(opens)}")
-    inner: list[str] = []
-    for line in lines[opens[0] + 1 :]:
-        if line == _CLOSE:
-            return inner
-        inner.append(line)
-    raise ValueError(f"the {_OPEN} block is not closed by a {_CLOSE} line")
+    start, close = _locate(lines)
+    return lines[start + 1 : close]
+
+
+def splice(page: str, body: str) -> str:
+    """
+    ``page`` with its plan block replaced by ``body``'s, and every other line kept.
+
+    A write keeps the notes people wrote around the block, which a reader never
+    sees (`parse` returns the fields only). ``ValueError`` when either has no
+    single block.
+    """
+    old = page.splitlines(keepends=True)
+    start, close = _locate([line.rstrip() for line in old])
+    new = body.splitlines(keepends=True)
+    new_start, new_close = _locate([line.rstrip() for line in new])
+    block = [line if line.endswith("\n") else line + "\n" for line in new[new_start : new_close + 1]]
+    return "".join(old[:start] + block + old[close + 1 :])
 
 
 def parse(text: str) -> dict[str, object]:

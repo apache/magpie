@@ -487,6 +487,39 @@ def test_a_plan_put_again_commits_only_a_changed_page(
     )
 
 
+def _edit_by_hand(bare: Path, tmp_path: Path, path: str, text: str) -> None:
+    """A person editing the page in the wiki."""
+    work = tmp_path / "by-hand"
+    _git("clone", "--quiet", str(bare), str(work))
+    (work / path).write_text(text)
+    _git("commit", "--quiet", "-am", "edited by hand", cwd=work)
+    _git("push", "--quiet", "origin", "HEAD", cwd=work)
+
+
+def test_a_plan_put_on_an_existing_page_keeps_its_notes(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, tmp_path: Path
+) -> None:
+    page = "release-plans/release-plan-3.0.0.md"
+    wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY)
+    _edit_by_hand(bare, tmp_path, page, _show(bare, page) + "\nA note a person added.\n")
+    wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY.replace("2026-12-15", "2026-12-16"))
+    shown = _show(bare, page)
+    assert "cut_date: 2026-12-16" in shown and "cut_date: 2026-12-15" not in shown
+    assert shown.startswith("# Release plan 3.0.0\n") and shown.endswith("\nA note a person added.\n")
+    assert shown.count("Notes for the release manager.") == 1
+
+
+def test_a_plan_put_refuses_an_existing_page_without_a_block(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, tmp_path: Path
+) -> None:
+    page = "release-plans/release-plan-3.0.0.md"
+    wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY)
+    _edit_by_hand(bare, tmp_path, page, "Only notes now.\n")
+    with pytest.raises(procedures.ProcedureRefused, match="no single block to update"):
+        wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY)
+    assert _show(bare, page) == "Only notes now.\n"
+
+
 def test_a_plan_get_prints_the_parsed_fields_only(
     runner_for: Callable[..., wiki.WikiRunner], capsys: pytest.CaptureFixture[str]
 ) -> None:
