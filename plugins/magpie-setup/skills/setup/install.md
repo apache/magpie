@@ -1833,13 +1833,23 @@ Same hands-off contract as 9c — **surface, do not run**:
    CLI **or** by calling the server's own `setup_credentials` tool once —
    both run the same consent flow and write the same file, which also backs
    the CLI `oauth-draft-*` scripts.
-2. **Surface the registration** (user scope; the `--extra mcp` pulls
+2. **Surface the registration** (user scope; the `[mcp]` extra pulls
    the optional `mcp` SDK):
 
    ```bash
    claude mcp add gmail-plaintext -s user -- \
-     uv run --project <framework>/tools/gmail/oauth-draft --extra mcp oauth-draft-mcp
+     uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp
    ```
+
+   It runs the server from the installed `magpie-security-tools` plugin,
+   through `~/.claude/magpie/security-tools`, the link the plugin's
+   `SessionStart` hook points at the plugin's own `tools/` every session,
+   as [`cve-tool`](../isolated-setup-install/step-c-cve-tool.md) does;
+   never from `<framework>`, the materialised copy under
+   `~/.cache/apache-magpie/framework/`.
+   Without that plugin, install it first
+   (`/plugin install magpie-security-tools@apache-magpie`).
+   Keep the quotes: `[mcp]` unquoted is a glob in zsh.
 
    The tools then appear under the `mcp__gmail-plaintext__*` prefix
    (`create_draft`, `setup_credentials`, `check_auth`). Registering at

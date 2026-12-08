@@ -50,13 +50,15 @@ CLI (``oauth-draft-setup``) and this server are interchangeable. See
 
 Run
 ---
-    uv run --project <framework>/tools/gmail/oauth-draft --extra mcp \\
+    uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" \\
         oauth-draft-mcp
 
-Register with Claude Code (user scope, so every project sees it)::
+Register with Claude Code (user scope, so every project sees it), from the
+installed ``magpie-security-tools`` plugin, never from the materialised
+framework copy under ``~/.cache/apache-magpie/framework/``::
 
     claude mcp add gmail-plaintext -s user -- \\
-        uv run --project <framework>/tools/gmail/oauth-draft --extra mcp \\
+        uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" \\
         oauth-draft-mcp
 
 The server name ``gmail-plaintext`` makes the tool available to agents

@@ -244,8 +244,14 @@ at user scope, so every project sees it:
 
 ```bash
 claude mcp add gmail-plaintext -s user -- \
-  uv run --project <framework>/tools/gmail/oauth-draft --extra mcp oauth-draft-mcp
+  uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp
 ```
+
+This runs the server from the installed `magpie-security-tools` plugin
+(`~/.claude/magpie/security-tools` is the link its `SessionStart` hook
+keeps pointed at the plugin's own `tools/`), never from the materialised
+framework copy under `~/.cache/apache-magpie/framework/`.
+Keep the quotes: `[mcp]` unquoted is a glob in zsh.
 
 That makes the tools available to agents under the
 `mcp__gmail-plaintext__*` prefix (e.g. `mcp__gmail-plaintext__create_draft`).

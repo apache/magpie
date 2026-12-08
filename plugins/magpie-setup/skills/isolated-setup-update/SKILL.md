@@ -234,6 +234,8 @@ The five checks: [`vetted-ops-drift.md`](vetted-ops-drift.md).
 
 **When the `magpie-adversarial-review` plugin is installed**, its sandbox exclusion can carry the same must-fix: [`adversarial-review-drift.md`](adversarial-review-drift.md).
 
+**When the `gmail-plaintext` MCP server is registered**, check where it runs from: [`gmail-mcp-drift.md`](gmail-mcp-drift.md).
+
 ## When the pre-flight proposes this skill
 
 Every skill's pre-flight proposes this one after an upgrade that changed the secure-setup files, and when its interval (weekly by default) has elapsed; the proposal never runs this skill by itself.
@@ -264,6 +266,7 @@ If something is out-of-date or has drifted, name the concrete follow-up:
 - `claude-code` newer build available, or below the `min_version` floor → `npm install -g --no-save @anthropic-ai/claude-code@latest` (unpinned, so no manifest bump).
 - comdev MCP checkout behind `origin/main`, on the wrong branch, or from another remote → [`comdev-mcp.md` → After the report](comdev-mcp.md#after-the-report).
 - User-scope script drift → `/magpie-setup:upgrade` ([where it installs from](script-inventory.md#where-a-copy-is-installed-from)), never a plain `cp`; or, for a script in `~/.claude-config/` the other machines should get, invoke `setup-shared-config-sync` to commit + push.
+- `gmail-plaintext` registered from `~/.cache/apache-magpie/framework` → must-fix; the user re-registers it with the two commands in [`gmail-mcp-drift.md`](gmail-mcp-drift.md).
 - A `vetted-op-read` form that would prompt, or a missing vetted-ops `Edit` deny rule → must-fix; `setup-isolated-setup-install` Step V.1 proposes the edit and the user applies it.
 - Settings.json shape drift → the user merges the new framework block into their tracker's `.claude/settings.json` by hand, from [The framework's own `.claude/settings.json`](../../../../docs/setup/secure-agent-setup.md#the-frameworks-own-claudesettingsjson).
 - A previously-blocked denial command now succeeds → stop and surface as a regression, not a routine update; the user should investigate before bumping anything.
