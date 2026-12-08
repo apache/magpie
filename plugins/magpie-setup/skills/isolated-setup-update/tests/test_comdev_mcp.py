@@ -237,6 +237,16 @@ class SelfResolvingScriptTest(unittest.TestCase):
                 self.assertEqual(self._npm_dirs(), [], "report mode never installs")
                 self.assertEqual(self._head(), self.start, "report mode never merges")
 
+    def test_up_to_date_checkouts_get_no_refresh_hint(self) -> None:
+        for shell in SHELLS:
+            with self.subTest(shell=shell):
+                self._reset()
+                self._run(shell, refresh=self.ahead)
+                self.assertEqual(self._head(), self.ahead)
+                out = self._run(shell)
+                self.assertEqual(out.count("is 0 commit(s) behind"), 2)
+                self.assertNotIn("refresh=<the commit after 'main at'>", out)
+
     def test_refresh_fast_forwards_and_installs_both_servers_of_a_shared_checkout(self) -> None:
         for shell in SHELLS:
             with self.subTest(shell=shell):
