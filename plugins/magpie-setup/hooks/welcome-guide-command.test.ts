@@ -55,7 +55,7 @@ describe('executeWelcomeGuide', () => {
     );
     assert.deepEqual(capturedArgv, [
       'sh',
-      '/plugin/bin/magpie-python',
+      '/plugin/launcher/magpie-python',
       '-P',
       '-m',
       'setup_preflight.welcome',

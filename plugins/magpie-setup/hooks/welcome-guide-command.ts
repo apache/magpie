@@ -75,7 +75,7 @@ export async function executeWelcomeGuide(
     return { text: parsed.error };
   }
 
-  const magpiePython = joinPath(pluginDir, 'bin', 'magpie-python');
+  const magpiePython = joinPath(pluginDir, 'launcher', 'magpie-python');
   const setupSkillDir = joinPath(pluginDir, 'skills', 'setup');
   const runInit = {
     cwd: workspaceDir,
