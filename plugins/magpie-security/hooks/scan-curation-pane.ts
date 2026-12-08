@@ -230,7 +230,7 @@ export function register(on: any): void {
               })
             ),
             Text({
-              children: ['Keys: [i]mport  [p]r-or-skip  [s]kip  [u]ndecided  [f]ilter  [Enter] confirm'],
+              children: ['Keys: [i] import  [p] pr-or-skip  [s] skip  [u] undecided  [f] filter  [Enter] confirm'],
               dimColor: true,
             }),
           ],
