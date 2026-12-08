@@ -197,7 +197,7 @@ plugin directory is that base directory without its trailing
 `/skills/list-skills`; do not write it with `..`:
 
 ```bash
-sh <the plugin directory>/bin/magpie-python <the base directory reported for this skill>/scripts/list_skills.py
+sh <the plugin directory>/launcher/magpie-python <the base directory reported for this skill>/scripts/list_skills.py
 ```
 
 A bare `python3` can be older than the 3.14 the script needs, and
@@ -210,7 +210,7 @@ the copy of the repository Antigravity keeps under
 `~/.gemini/config/plugins/`. Build the command from the reported
 base directory the same way, but run it with `magpie-python` from
 `PATH` (the Antigravity guard hook already needs it there), not
-`sh <the plugin directory>/bin/magpie-python`, and append `--verbose`
+`sh <the plugin directory>/launcher/magpie-python`, and append `--verbose`
 or `--root` in the same way:
 
 ```bash

@@ -31,7 +31,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const GUARD_SRC = fileURLToPath(new URL("../../agent-guard/src", import.meta.url));
-const LAUNCHER = fileURLToPath(new URL("../../../plugins/magpie-setup/bin/magpie-python", import.meta.url));
+const LAUNCHER = fileURLToPath(new URL("../../../plugins/magpie-setup/launcher/magpie-python", import.meta.url));
 
 /** How long the guard may run, as the shell adapters' `"timeout": 30`. */
 export const GUARD_TIMEOUT_MS = 30_000;

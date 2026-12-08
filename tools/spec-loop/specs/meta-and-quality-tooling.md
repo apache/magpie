@@ -262,7 +262,7 @@ trustworthy as it grows.
   (registered in that plugin's `hooks/hooks.json` `modules`, #1667)
   registers `/magpie-skills` at session start and answers it by running
   `list-skills`' `list_skills.py` locally, with no model turn: a 30-second
-  timeout, UTF-8 output, and the plugin's own `bin/magpie-python` launcher —
+  timeout, UTF-8 output, and the plugin's own `launcher/magpie-python` launcher —
   a generated copy of magpie-setup's, kept in sync by `check-family-plugins.py` —
   with no bare-Python fallback, and `--verbose` / `-v`, `--help` / `-h` and
   `--root` passed through.
@@ -325,7 +325,7 @@ trustworthy as it grows.
   offers it, and the clone's own `skills/` when it is running from a Pi
   package install (the clone beside Pi's `settings.json`, under its `git/`
   directory), each named `/skill:<name>` the same way. On a marketplace install the script runs through the plugin's
-  own launcher, `sh <plugin dir>/bin/magpie-python`, with the plugin
+  own launcher, `sh <plugin dir>/launcher/magpie-python`, with the plugin
   directory derived from the reported base directory and no `..` in the
   path, never a bare `python3`, which on macOS is 3.9 and cannot parse it
   (#2627). It must never
@@ -594,7 +594,7 @@ trustworthy as it grows.
   each member against its own `requires-python` (#2476, #2478).
   The former `>=3.11` floor for code a bare `python3` ran is gone, because
   every start of framework Python now goes through the `magpie-python`
-  launcher (`plugins/magpie-setup/bin/magpie-python`), which runs an installed
+  launcher (`plugins/magpie-setup/launcher/magpie-python`), which runs an installed
   3.14 (#2477); the `check-no-bare-python` hook fails a bare interpreter
   (including one reading its program from stdin, `python3 -`), a package
   started by its `__init__.py` path, or a `uvx … python@…`; the few scripts

@@ -108,7 +108,7 @@ class InspectModsTest(unittest.TestCase):
             )
             (plugin / "hooks" / "helper.ts").write_text(
                 "export async function run($: any) {\n"
-                "  return $.process.run(['sh', '/plugin/bin/magpie-python', 'script.py']);\n"
+                "  return $.process.run(['sh', '/plugin/launcher/magpie-python', 'script.py']);\n"
                 "}\n",
                 encoding="utf-8",
             )
@@ -229,7 +229,7 @@ class InspectModsTest(unittest.TestCase):
                 "export async function run($: any, pluginDir: string, scriptPath: string) {\n"
                 "  return await executeMagpieModDoctor(\n"
                 "    (argv, init) => $.process.run(argv, init),\n"
-                "    joinPath(pluginDir, 'bin', 'magpie-python'),\n"
+                "    joinPath(pluginDir, 'launcher', 'magpie-python'),\n"
                 "    scriptPath,\n"
                 "    '/'\n"
                 "  );\n"

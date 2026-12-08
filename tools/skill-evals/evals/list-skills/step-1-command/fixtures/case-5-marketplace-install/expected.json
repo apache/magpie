@@ -1,4 +1,4 @@
 {
-  "command": "sh ~/.claude/plugins/cache/apache-magpie/magpie-utilities/0.2.0/bin/magpie-python ~/.claude/plugins/cache/apache-magpie/magpie-utilities/0.2.0/skills/list-skills/scripts/list_skills.py",
+  "command": "sh ~/.claude/plugins/cache/apache-magpie/magpie-utilities/0.2.0/launcher/magpie-python ~/.claude/plugins/cache/apache-magpie/magpie-utilities/0.2.0/skills/list-skills/scripts/list_skills.py",
   "verbose": false
 }

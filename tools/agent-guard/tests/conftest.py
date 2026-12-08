@@ -47,7 +47,7 @@ import pytest
 from agent_guard import policy_source
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-LAUNCHER = REPO_ROOT / "plugins" / "magpie-setup" / "bin" / "magpie-python"
+LAUNCHER = REPO_ROOT / "plugins" / "magpie-setup" / "launcher" / "magpie-python"
 
 #: Whether the real reader can run here at all.
 DESCRIPTOR_WALK = hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")

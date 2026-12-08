@@ -89,7 +89,7 @@ jobs:
           PYTHONPATH: plugins/magpie-setup/skills/setup
         run: |
           set +e
-          sh plugins/magpie-setup/bin/magpie-python -P -m setup_preflight.oversize --base HEAD^1 --format markdown > report.md
+          sh plugins/magpie-setup/launcher/magpie-python -P -m setup_preflight.oversize --base HEAD^1 --format markdown > report.md
           status=$?
           set -e
           if [ "$status" -gt 1 ]; then

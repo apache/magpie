@@ -86,9 +86,10 @@ def test_plugin_hook_names_the_launcher_copy_inside_the_plugin(tmp_path: Path) -
     if os.name == "nt" or not Path("/bin/sh").exists():
         pytest.skip("hook commands require POSIX /bin/sh")
     plugin = REPO_ROOT / "plugins" / "magpie-agent-guard"
-    copy = plugin / "bin" / "magpie-python"
+    copy = plugin / "launcher" / "magpie-python"
     assert (
-        copy.read_bytes() == (REPO_ROOT / "plugins" / "magpie-setup" / "bin" / "magpie-python").read_bytes()
+        copy.read_bytes()
+        == (REPO_ROOT / "plugins" / "magpie-setup" / "launcher" / "magpie-python").read_bytes()
     )
     result = subprocess.run(
         ["/bin/sh", "-c", _command(*HOOKS[0])],

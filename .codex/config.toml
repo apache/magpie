@@ -37,8 +37,8 @@ matcher = "^Bash$"
 type = "command"
 command = '''root="$(git rev-parse --show-toplevel)"
 src="$root/tools/agent-guard/src"
-launcher="$root/plugins/magpie-setup/bin/magpie-python"
-command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\n    uv python install 3.14\n    t=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/apache/magpie/main/plugins/magpie-setup/bin/magpie-python -o "$t" && cmp "$t" "%s" && install -m 0755 "$t" ~/.local/bin/magpie-python\n' "$launcher" >&2; exit 2; }
+launcher="$root/plugins/magpie-setup/launcher/magpie-python"
+command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\n    uv python install 3.14\n    t=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/apache/magpie/main/plugins/magpie-setup/launcher/magpie-python -o "$t" && cmp "$t" "%s" && install -m 0755 "$t" ~/.local/bin/magpie-python\n' "$launcher" >&2; exit 2; }
 PYTHONPATH="$src" exec magpie-python -m agent_guard --codex'''
 timeout = 30
 statusMessage = "Checking Magpie command guards"

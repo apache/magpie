@@ -98,7 +98,7 @@ def tree(tmp_path, monkeypatch):
     (tmp_path / "tools" / "agent-guard" / "src" / "agent_guard" / "__init__.py").write_text(
         "# engine\n", encoding="utf-8"
     )
-    (tmp_path / "plugins" / "magpie-setup" / "bin").mkdir(parents=True)
+    (tmp_path / "plugins" / "magpie-setup" / "launcher").mkdir(parents=True)
     (tmp_path / mod.LAUNCHER).write_text("#!/bin/sh\n# launcher\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     mod.write_substrate(NAME, SHARED)
@@ -137,8 +137,8 @@ def test_generated_hook_config_wires_the_engine_under_the_plugin_root(tree):
     # engine package, and the launcher copy the missing-launcher message installs.
     plugin = tree / "plugins" / NAME
     assert (plugin / mod.AGENT_GUARD_ENGINE).is_file()
-    assert (plugin / "bin" / "magpie-python").is_file()
-    assert "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/bin/magpie-python" in command
+    assert (plugin / "launcher" / "magpie-python").is_file()
+    assert "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/launcher/magpie-python" in command
 
 
 def test_altered_hook_wiring_is_reported(tree):
@@ -590,11 +590,11 @@ def test_file_copy_passes_and_reports_drift(tree, monkeypatch):
 
 
 def _utilities_copy_tree(root: Path, monkeypatch) -> Path:
-    (root / "plugins" / "magpie-setup" / "bin").mkdir(parents=True)
+    (root / "plugins" / "magpie-setup" / "launcher").mkdir(parents=True)
     (root / mod.LAUNCHER).write_text("#!/bin/sh\n# launcher\n", encoding="utf-8")
     (root / "plugins" / "magpie-utilities" / "skills").mkdir(parents=True)
     monkeypatch.chdir(root)
-    return root / "plugins" / "magpie-utilities" / "bin" / "magpie-python"
+    return root / "plugins" / "magpie-utilities" / "launcher" / "magpie-python"
 
 
 def test_missing_family_copy_is_reported(tmp_path, monkeypatch):
@@ -665,7 +665,7 @@ def test_family_copy_with_symlinked_parent_is_reported_and_repaired(tmp_path, mo
     launcher = _utilities_copy_tree(tmp_path, monkeypatch)
     source = tmp_path / mod.LAUNCHER
     source_bytes = source.read_bytes()
-    launcher.parent.symlink_to("../magpie-setup/bin")
+    launcher.parent.symlink_to("../magpie-setup/launcher")
 
     errors = mod.check_family_copies("magpie-utilities")
 
@@ -1209,13 +1209,13 @@ def test_fix_fail_on_change_exits_nonzero_when_drift_was_repaired(monkeypatch, c
 
 def test_fix_stops_before_writing_when_a_family_copy_source_is_missing(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    destination = tmp_path / "plugins/magpie-utilities/bin/magpie-python"
+    destination = tmp_path / "plugins/magpie-utilities/launcher/magpie-python"
     destination.parent.mkdir(parents=True)
     destination.write_bytes(b"existing copy\n")
     monkeypatch.setattr(
         mod,
         "FAMILY_COPIES",
-        {"magpie-utilities": {"bin/magpie-python": "plugins/magpie-setup/bin/magpie-python"}},
+        {"magpie-utilities": {"launcher/magpie-python": "plugins/magpie-setup/launcher/magpie-python"}},
     )
     monkeypatch.setattr(
         mod,
@@ -1225,7 +1225,7 @@ def test_fix_stops_before_writing_when_a_family_copy_source_is_missing(tmp_path,
 
     errors = mod.family_copy_source_errors()
     assert errors == [
-        "magpie-utilities: source plugins/magpie-setup/bin/magpie-python for bin/magpie-python is missing"
+        "magpie-utilities: source plugins/magpie-setup/launcher/magpie-python for launcher/magpie-python is missing"
     ]
     assert mod.fix({"utilities": set()}) == 1
     assert f"  - {errors[0]}" in capsys.readouterr().err
