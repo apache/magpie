@@ -357,6 +357,15 @@ def test_the_module_reports_the_main_checkout_fallback(tmp_path: Path, capsys) -
     assert out["personal_layers"] == [str(wt / LOCAL), str(main / LOCAL)]
 
 
+def test_import_dir_flag_prints_the_directory_pre_flight_uses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    root = _project(tmp_path, "git")
+    assert layers.main(["--project-root", str(root), "--import-dir"]) == 0
+    assert capsys.readouterr().out.strip() == str(layers.import_dir(root))
+
+
 # --- every copy of the helper stays identical ---------------------------------------
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
