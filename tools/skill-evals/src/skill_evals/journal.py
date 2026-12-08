@@ -203,12 +203,44 @@ def read_records(journal: Path) -> list[dict]:
     return records
 
 
+#: Configuration every git command of the journal runs with, over the
+#: repository's own: no program it names runs (fsmonitor, hooks, an ssh
+#: command), only the https and ssh transports are allowed, and submodules are
+#: not recursed into.
+GIT_PINS = (
+    ("core.fsmonitor", "false"),
+    ("core.hooksPath", os.devnull),
+    ("core.sshCommand", "ssh"),
+    ("protocol.allow", "never"),
+    ("protocol.https.allow", "always"),
+    ("protocol.ssh.allow", "always"),
+    ("submodule.recurse", "false"),
+)
+
+
+def pinned_git_env(env: Mapping[str, str]) -> dict[str, str]:
+    """env plus GIT_PINS through GIT_CONFIG_*, after any entries it already
+    sets, and GIT_NO_LAZY_FETCH, so a partial clone fetches no missing object."""
+    pinned = dict(env)
+    count = pinned.get("GIT_CONFIG_COUNT", "0")
+    n = int(count) if count.isdigit() else 0
+    for key, value in GIT_PINS:
+        pinned[f"GIT_CONFIG_KEY_{n}"] = key
+        pinned[f"GIT_CONFIG_VALUE_{n}"] = value
+        n += 1
+    pinned["GIT_CONFIG_COUNT"] = str(n)
+    pinned["GIT_NO_LAZY_FETCH"] = "1"
+    return pinned
+
+
 def git_text(args: list[str], cwd: Path) -> str | None:
-    """Run a read-only git command; None when git is unavailable or fails."""
+    """Run a read-only git command with the GIT_PINS; None when git is
+    unavailable or fails."""
     try:
         proc = subprocess.run(
             ["git", *args],
             cwd=cwd,
+            env=pinned_git_env(os.environ),
             capture_output=True,
             text=True,
             check=False,
@@ -223,7 +255,7 @@ def git_snapshot(cwd: Path) -> dict:
     """The commit the run was made at: short SHA, branch, dirty flag."""
     sha = (git_text(["rev-parse", "--short=8", "HEAD"], cwd) or "").strip()
     branch = (git_text(["rev-parse", "--abbrev-ref", "HEAD"], cwd) or "").strip()
-    status = git_text(["status", "--porcelain", "--untracked-files=no"], cwd)
+    status = git_text(["status", "--porcelain", "--untracked-files=no", "--ignore-submodules"], cwd)
     return {
         "ref": sha or "unknown",
         "branch": branch or "HEAD",
@@ -815,11 +847,40 @@ def cmd_import_readme(args: argparse.Namespace, evals_root: Path, root: Path) ->
     return 0
 
 
-def _find_repo_root(start: Path) -> Path:
+def _is_git_dir(path: Path) -> bool:
+    return path.is_dir() and not path.is_symlink() and (path / "HEAD").is_file()
+
+
+def is_repo_root(candidate: Path) -> bool:
+    """Whether candidate's `.git` is a real one: not a symlink, and either a git
+    directory (it holds HEAD) or a linked worktree's file whose `gitdir:` line
+    names one. An empty directory or any other file named `.git` is not."""
+    dot_git = candidate / ".git"
+    if dot_git.is_symlink():
+        return False
+    if dot_git.is_dir():
+        return _is_git_dir(dot_git)
+    if not dot_git.is_file():
+        return False
+    try:
+        first = dot_git.read_text(encoding="utf-8", errors="replace").splitlines()[:1]
+    except OSError:
+        return False
+    if not first or not first[0].startswith("gitdir: "):
+        return False
+    gitdir = Path(first[0][len("gitdir: ") :].strip())
+    return _is_git_dir(gitdir if gitdir.is_absolute() else candidate / gitdir)
+
+
+def find_repo_root(start: Path) -> Path:
+    """The nearest ancestor of start (inclusive) whose `.git` is_repo_root accepts."""
     for candidate in [start.resolve(), *start.resolve().parents]:
-        if (candidate / ".git").exists():
+        if is_repo_root(candidate):
             return candidate
     raise FileNotFoundError(f"no .git found above {start}")
+
+
+_find_repo_root = find_repo_root
 
 
 def main(argv: list[str] | None = None) -> int:
