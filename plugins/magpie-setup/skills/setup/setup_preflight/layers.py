@@ -541,15 +541,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="print the directory a checker copied from this source may be installed in",
     )
-    parser.add_argument(
-        "--import-dir",
-        action="store_true",
-        help="print the directory pre-flight puts on PYTHONPATH",
-    )
     args = parser.parse_args(argv)
-    if args.import_dir:
-        print(import_dir(args.project_root))
-        return 0
     described = describe(args.project_root)
     if args.install_source is not None:
         described["install_dir"] = str(checker_install_dir(args.project_root, args.install_source))
