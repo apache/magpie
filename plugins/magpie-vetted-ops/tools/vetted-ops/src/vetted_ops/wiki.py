@@ -16,7 +16,7 @@
 # specific language governing permissions and limitations
 # under the License.
 """
-The ``wiki`` backend: report pages on the tracker's GitHub wiki.
+The ``wiki`` backend: report and release-plan pages on the tracker's GitHub wiki.
 
 The GitHub-wiki implementation of the report-store contract
 (``tools/report-store/README.md``): a report lives at ``reports/report-<name>.md``
@@ -26,6 +26,12 @@ the wiki of the policy's tracker repository, so it has exactly the tracker's
 access. GitHub has no API for wiki pages; a wiki is a git repository beside the
 tracker (``<tracker>.wiki.git``), so the operations clone it, and the page write
 commits and pushes.
+
+A release plan is the contract's second page kind, at
+``release-plans/release-plan-<plan>.md``, through the same runner. A
+:class:`Store` names each kind's folder, page prefix, commit message and name
+rule; a runner admits only its own store's path and message, so neither kind
+can write the other's pages.
 
 Every command goes through :class:`WikiRunner`, the wiki's counterpart of
 ``procedures.Runner``, which checks each argv before it runs:
@@ -76,30 +82,76 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
+from . import release_plan
 from .config import Config, ConfigError
 from .git_ops import SIGNING_KEYS, operator_git_table
 from .home import account_home
 from .procedures import CommandFailed, ProcedureRefused, RunnerRefused
 from .wiki_plan import REPORT_NAME as NAME
 from .wiki_plan import WikiPlan as WikiPlan  # re-exported: callers name it wiki.WikiPlan
+from .wiki_plan import is_plan_name
 
-#: The fixed folder every report lives in, inside the wiki.
-PREFIX = "reports"
-#: The only commit message a page write makes.
-COMMIT_MESSAGE = "Update report {name}"
+
+@dataclass(frozen=True)
+class Store:
+    """One page kind in the wiki: where its pages live and what a write to them may say."""
+
+    #: The fixed folder every page of the kind lives in, inside the wiki.
+    folder: str
+    #: Every page's file name starts with this. GitHub addresses wiki pages by
+    #: file name, whatever folder they are in, so the prefix keeps a page from
+    #: taking the name of a page outside the store (or in the other store).
+    page_prefix: str
+    #: The only commit message a page write makes.
+    commit_message: str
+    #: What a page is called in messages.
+    noun: str
+    is_name: Callable[[str], bool]
+
+    def page_file(self, name: str) -> str:
+        """The page's file name under the store's folder."""
+        return f"{self.page_prefix}{name}.md"
+
+    def is_path(self, path: str) -> bool:
+        """Whether ``path`` is exactly one page of this store: ``<folder>/<prefix><name>.md``."""
+        folder, _, file = path.partition("/")
+        stem = file.removeprefix(self.page_prefix).removesuffix(".md")
+        return folder == self.folder and file == self.page_file(stem) and self.is_name(stem)
+
+    def is_message(self, message: str) -> bool:
+        """Whether ``message`` is this store's commit message for a valid name."""
+        prefix = self.commit_message.format(name="")
+        return message.startswith(prefix) and self.is_name(message.removeprefix(prefix))
+
+
+REPORTS = Store("reports", "report-", "Update report {name}", "report", lambda n: bool(NAME.fullmatch(n)))
+RELEASE_PLANS = Store(
+    "release-plans", "release-plan-", "Update release plan {name}", "release plan", is_plan_name
+)
+
+#: The wiki operations of the release-plan store; every other one is the report store's.
+_PLAN_OPS = frozenset({"release-plan-put", "release-plan-get", "release-plan-list"})
+
+
+def store_for(op_name: str) -> Store:
+    """The page kind a wiki operation works on."""
+    return RELEASE_PLANS if op_name in _PLAN_OPS else REPORTS
+
+
+#: The reports store's values, kept under their old names.
+PREFIX = REPORTS.folder
+COMMIT_MESSAGE = REPORTS.commit_message
 HOST = "github.com"
 #: A branch name the wiki's HEAD may resolve to.
 _BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$")
 #: The fields the store check reads from ``gh api repos/<tracker>``.
 _REPO_JQ = "{private: .private, has_wiki: .has_wiki}"
 
-#: Every report page's file name starts with this. GitHub addresses wiki pages by
-#: file name, whatever folder they are in, so the prefix keeps a report from
-#: taking the name of a page outside the store.
-PAGE_PREFIX = "report-"
+PAGE_PREFIX = REPORTS.page_prefix
 #: The transports the operator's ``[git] transport`` may pick (as in `git_ops`).
 TRANSPORTS = ("ssh", "https")
 
@@ -138,9 +190,9 @@ def pins_for(transport: str) -> tuple[str, ...]:
     return (*BASE_PINS, f"protocol.{transport}.allow=always")
 
 
-def page_file(name: str) -> str:
-    """The page's file name under ``reports/``."""
-    return f"{PAGE_PREFIX}{name}.md"
+def page_file(name: str, store: Store = REPORTS) -> str:
+    """The page's file name under the store's folder."""
+    return store.page_file(name)
 
 
 def wiki_url(tracker: str, transport: str = "ssh") -> str:
@@ -152,9 +204,9 @@ def wiki_url(tracker: str, transport: str = "ssh") -> str:
     raise ValueError(f"transport must be one of {list(TRANSPORTS)}, not {transport!r}")
 
 
-def page_url(tracker: str, name: str) -> str:
+def page_url(tracker: str, name: str, store: Store = REPORTS) -> str:
     """Where GitHub shows the page: wiki pages are addressed by file name."""
-    return f"https://{HOST}/{tracker}/wiki/{page_file(name).removesuffix('.md')}"
+    return f"https://{HOST}/{tracker}/wiki/{page_file(name, store).removesuffix('.md')}"
 
 
 def transport_for(config: Config) -> str:
@@ -237,8 +289,10 @@ class WikiRunner:
         dry_run: bool = False,
         exec_fn: ExecFn | None = None,
         out: TextIO | None = None,
+        store: Store = REPORTS,
     ) -> None:
         self.tracker = tracker
+        self.store = store
         self.transport = transport
         self.url = wiki_url(tracker, transport)
         self.fixed_pins = pins_for(transport)
@@ -320,12 +374,12 @@ class WikiRunner:
                 raise RunnerRefused(f"git rev-parse may not set {sorted(extra)}")
             return "read"
         if sub[:2] == ["add", "--"]:
-            if len(sub) != 3 or not _is_report_path(sub[2]) or extra:
-                raise RunnerRefused("git add takes exactly one report page")
+            if len(sub) != 3 or not self.store.is_path(sub[2]) or extra:
+                raise RunnerRefused(f"git add takes exactly one {self.store.noun} page")
             return "write"
         if sub[:1] == ["commit"]:
-            if len(sub) != 4 or sub[1:3] != ["--no-verify", "-m"] or not _is_commit_message(sub[3]):
-                raise RunnerRefused("git commit takes only the fixed report message")
+            if len(sub) != 4 or sub[1:3] != ["--no-verify", "-m"] or not self.store.is_message(sub[3]):
+                raise RunnerRefused(f"git commit takes only the fixed {self.store.noun} message")
             if extra - set(COMMIT_KEYS):
                 raise RunnerRefused(f"git commit may not set {sorted(extra - set(COMMIT_KEYS))}")
             return "write"
@@ -447,62 +501,56 @@ class WikiRunner:
         return branch
 
 
-def _is_report_path(path: str) -> bool:
-    folder, _, file = path.partition("/")
-    stem = file.removeprefix(PAGE_PREFIX).removesuffix(".md")
-    return folder == PREFIX and file == page_file(stem) and bool(NAME.fullmatch(stem))
-
-
-def _is_commit_message(message: str) -> bool:
-    prefix = COMMIT_MESSAGE.format(name="")
-    return message.startswith(prefix) and bool(NAME.fullmatch(message.removeprefix(prefix)))
-
-
 # ---- page files in the clone -------------------------------------------------
 
 
-def _open_reports(r: WikiRunner, *, create: bool) -> int | None:
-    """The clone's ``reports`` folder, opened without following a symlink; None when absent."""
+def _open_folder(r: WikiRunner, *, create: bool) -> int | None:
+    """The clone's folder for the runner's store, opened without following a symlink; None when absent."""
+    folder = r.store.folder
     clone_fd = os.open(r.clone_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         try:
-            st = os.stat(PREFIX, dir_fd=clone_fd, follow_symlinks=False)
+            st = os.stat(folder, dir_fd=clone_fd, follow_symlinks=False)
         except FileNotFoundError:
             if not create:
                 return None
-            os.mkdir(PREFIX, 0o700, dir_fd=clone_fd)
-            st = os.stat(PREFIX, dir_fd=clone_fd, follow_symlinks=False)
+            os.mkdir(folder, 0o700, dir_fd=clone_fd)
+            st = os.stat(folder, dir_fd=clone_fd, follow_symlinks=False)
         if not stat.S_ISDIR(st.st_mode):
-            raise ProcedureRefused(f"{PREFIX}/ in the wiki is not a folder")
-        return os.open(PREFIX, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=clone_fd)
+            raise ProcedureRefused(f"{folder}/ in the wiki is not a folder")
+        return os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=clone_fd)
     finally:
         os.close(clone_fd)
 
 
 def _read_page(r: WikiRunner, name: str) -> bytes | None:
-    dir_fd = _open_reports(r, create=False)
+    dir_fd = _open_folder(r, create=False)
     if dir_fd is None:
         return None
+    file = r.store.page_file(name)
     try:
         try:
-            fd = os.open(page_file(name), os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
         except FileNotFoundError:
             return None
         with os.fdopen(fd, "rb") as handle:
             if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                raise ProcedureRefused(f"{PREFIX}/{page_file(name)} in the wiki is not a regular file")
+                raise ProcedureRefused(f"{r.store.folder}/{file} in the wiki is not a regular file")
             return handle.read()
     finally:
         os.close(dir_fd)
 
 
 def _write_page(r: WikiRunner, name: str, data: bytes) -> None:
-    dir_fd = _open_reports(r, create=True)
+    dir_fd = _open_folder(r, create=True)
     if dir_fd is None:  # pragma: no cover - create=True always opens it
-        raise ProcedureRefused(f"cannot create {PREFIX}/ in the wiki clone")
+        raise ProcedureRefused(f"cannot create {r.store.folder}/ in the wiki clone")
     try:
         fd = os.open(
-            page_file(name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd
+            r.store.page_file(name),
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=dir_fd,
         )
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
@@ -522,19 +570,31 @@ def _say(message: str) -> None:
 # ---- the procedures ------------------------------------------------------------
 
 
-def page_put(r: WikiRunner, *, name: str, title: str, text: str) -> int:
-    r.check_store()
+def _expect(r: WikiRunner, store: Store) -> None:
+    """Refuse a procedure run through a runner of the other store, so it never writes the other's pages."""
+    if r.store is not store:
+        raise ProcedureRefused(f"this operation works on {store.noun} pages, not {r.store.noun} pages")
+
+
+def _publish(r: WikiRunner, name: str, make: Callable[[bytes | None], bytes]) -> int:
+    """
+    Clone, write the page ``make`` builds from the current one (None when absent),
+    and commit and push it unless it already holds that.
+    """
+    store = r.store
+    file = f"{store.folder}/{store.page_file(name)}"
     branch = r.clone()
-    data = compose(title, text)
-    url = page_url(r.tracker, name)
-    if _read_page(r, name) == data:
+    url = page_url(r.tracker, name, store)
+    current = _read_page(r, name)
+    data = make(current)
+    if current == data:
         revision = r.read(r.git("rev-parse", "HEAD")).strip()
-        _say(f"unchanged: {PREFIX}/{page_file(name)} already holds this report")
+        _say(f"unchanged: {file} already holds this {store.noun}")
         sys.stdout.write(json.dumps({"url": url, "revision": revision}) + "\n")
         return 0
     _write_page(r, name, data)
-    r.write(r.git("add", "--", f"{PREFIX}/{page_file(name)}"))
-    r.write(r.git("commit", "--no-verify", "-m", COMMIT_MESSAGE.format(name=name), keys=COMMIT_KEYS))
+    r.write(r.git("add", "--", file))
+    r.write(r.git("commit", "--no-verify", "-m", store.commit_message.format(name=name), keys=COMMIT_KEYS))
     push = [
         "git",
         *r._pins(r.transport_keys),
@@ -548,15 +608,38 @@ def page_put(r: WikiRunner, *, name: str, title: str, text: str) -> int:
     ]
     r.write(push)
     if r.dry_run:
-        _say(f"dry-run: would write {PREFIX}/{page_file(name)} ({len(data)} bytes) to {r.tracker}'s wiki")
+        _say(f"dry-run: would write {file} ({len(data)} bytes) to {r.tracker}'s wiki")
         return 0
     revision = r.read(r.git("rev-parse", "HEAD")).strip()
-    _say(f"wrote {PREFIX}/{page_file(name)} to {r.tracker}'s wiki")
+    _say(f"wrote {file} to {r.tracker}'s wiki")
     sys.stdout.write(json.dumps({"url": url, "revision": revision}) + "\n")
     return 0
 
 
+def _names(r: WikiRunner) -> list[str]:
+    """The names of the runner's store's pages in the clone, sorted; anything else in the folder is not one."""
+    dir_fd = _open_folder(r, create=False)
+    names: list[str] = []
+    if dir_fd is not None:
+        try:
+            for entry in os.listdir(dir_fd):
+                stem = entry.removeprefix(r.store.page_prefix).removesuffix(".md")
+                if entry == r.store.page_file(stem) and r.store.is_name(stem):
+                    names.append(stem)
+        finally:
+            os.close(dir_fd)
+    return sorted(names)
+
+
+def page_put(r: WikiRunner, *, name: str, title: str, text: str) -> int:
+    _expect(r, REPORTS)
+    r.check_store()
+    data = compose(title, text)
+    return _publish(r, name, lambda _current: data)
+
+
 def page_get(r: WikiRunner, *, name: str) -> int:
+    _expect(r, REPORTS)
     # No store check: a read of the tracker's own wiki cannot put anything anywhere.
     r.clone()
     data = _read_page(r, name)
@@ -567,21 +650,57 @@ def page_get(r: WikiRunner, *, name: str) -> int:
 
 
 def page_list(r: WikiRunner) -> int:
+    _expect(r, REPORTS)
     # No store check, as for page_get.
     r.clone()
-    dir_fd = _open_reports(r, create=False)
-    names: list[str] = []
-    if dir_fd is not None:
-        try:
-            for entry in os.listdir(dir_fd):
-                # Only this store's pages: `report-<name>.md`; anything else is not a report.
-                stem = entry.removeprefix(PAGE_PREFIX).removesuffix(".md")
-                if entry == page_file(stem) and NAME.fullmatch(stem):
-                    names.append(stem)
-        finally:
-            os.close(dir_fd)
-    reports = [{"name": n, "url": page_url(r.tracker, n)} for n in sorted(names)]
+    reports = [{"name": n, "url": page_url(r.tracker, n)} for n in _names(r)]
     sys.stdout.write(json.dumps({"reports": reports}) + "\n")
+    return 0
+
+
+def plan_put(r: WikiRunner, *, plan: str, text: str) -> int:
+    _expect(r, RELEASE_PLANS)
+    # The body is checked before the store check and any git call: a malformed plan clones nothing.
+    try:
+        release_plan.parse(text)
+    except ValueError as exc:
+        raise ProcedureRefused(f"the release plan body is malformed: {exc}") from None
+    r.check_store()
+    return _publish(r, plan, lambda current: _plan_page(plan, text, current))
+
+
+def _plan_page(plan: str, text: str, current: bytes | None) -> bytes:
+    """A new plan page, or the current one with only its block replaced, so its notes stay."""
+    if current is None:
+        return compose(f"Release plan {plan}", text)
+    try:
+        return release_plan.splice(current.decode("utf-8"), text).encode()
+    except ValueError as exc:  # UnicodeDecodeError is one
+        raise ProcedureRefused(
+            f"release plan {plan!r} in the wiki has no single block to update: {exc}; fix the page in the wiki"
+        ) from None
+
+
+def plan_get(r: WikiRunner, *, plan: str) -> int:
+    _expect(r, RELEASE_PLANS)
+    r.clone()
+    data = _read_page(r, plan)
+    if data is None:
+        raise ProcedureRefused(f"no release plan {plan!r} in {r.tracker}'s wiki")
+    try:
+        fields = release_plan.parse(data.decode("utf-8"))
+    except ValueError as exc:  # UnicodeDecodeError is one: the page is refused, never printed raw
+        raise ProcedureRefused(f"release plan {plan!r} is malformed: {exc}") from None
+    out = {"plan": plan, "url": page_url(r.tracker, plan, RELEASE_PLANS), **fields}
+    sys.stdout.write(json.dumps(out) + "\n")
+    return 0
+
+
+def plan_list(r: WikiRunner) -> int:
+    _expect(r, RELEASE_PLANS)
+    r.clone()
+    plans = [{"plan": n, "url": page_url(r.tracker, n, RELEASE_PLANS)} for n in _names(r)]
+    sys.stdout.write(json.dumps({"release_plans": plans}) + "\n")
     return 0
 
 
@@ -589,6 +708,9 @@ _PROCEDURES: dict[str, Callable[..., int]] = {
     "wiki-page-put": page_put,
     "wiki-page-get": page_get,
     "wiki-page-list": page_list,
+    "release-plan-put": plan_put,
+    "release-plan-get": plan_get,
+    "release-plan-list": plan_list,
 }
 
 

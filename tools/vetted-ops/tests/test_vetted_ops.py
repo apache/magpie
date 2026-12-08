@@ -128,6 +128,7 @@ def test_every_op_declares_validators_for_all_its_params() -> None:
         "cursor",
         "board_field",
         "name",
+        "plan",
         "ids",
     }
     for op in ops.OPS.values():
@@ -180,6 +181,7 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
         "action": "Sync",
         "field": "CVE tool link",
         "name": "scan-2026-11",
+        "plan": "3.0.0",
     }
     body = policy.workspace / "body.md"
     body.write_text("x")
