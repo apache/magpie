@@ -1206,8 +1206,10 @@ committed version with drift detection.
     and it is the only one at the root; with both a `.git` and a Subversion
     working copy there, or a VCS directory another user owns, every copy of
     `unadopted_home` falls back to the in-tree `.apache-magpie-local/`.
-    agent-guard runs its own git commands with `core.fsmonitor=false` and an
-    empty `core.hooksPath`, so a crafted `.git/config` runs no program.
+    agent-guard runs its own git commands with `core.fsmonitor=false`, an
+    empty `core.hooksPath`, `core.sshCommand=ssh`, only the https and ssh
+    transports allowed, `submodule.recurse=false` and `GIT_NO_LAZY_FETCH=1`,
+    so a crafted `.git/config` runs no program.
 41. `setup_preflight.isolated` answers two questions apart (#2146):
     `installed` (the personal layer's stamp first, an explicit
     `enabled: false` meaning opted out; unstamped, any managed, main-worktree,

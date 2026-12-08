@@ -1814,20 +1814,44 @@ def gh_body_text(argv: list[str], *, include_title: bool, read_files: bool) -> s
 # Repository config git would otherwise act on by running a program: the opened
 # tree's `.git/config` may be crafted (a tarball, or an svn checkout carrying a
 # `.git/`), and the hook runs before every command.
-_GIT_SAFE_CONFIG = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}")
+# Besides fsmonitor and hooks, the pins keep any ssh command the config names
+# from running, allow only the https and ssh transports, and keep submodules
+# out. An empty `diff.external` is not a pin: git runs it as a program named "".
+_GIT_SAFE_CONFIG = (
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    f"core.hooksPath={os.devnull}",
+    "-c",
+    "core.sshCommand=ssh",
+    "-c",
+    "protocol.allow=never",
+    "-c",
+    "protocol.https.allow=always",
+    "-c",
+    "protocol.ssh.allow=always",
+    "-c",
+    "submodule.recurse=false",
+)
+
+# A partial clone does not fetch a missing object from its promisor remote.
+_GIT_SAFE_ENV = {"GIT_NO_LAZY_FETCH": "1"}
 
 
 def _run(args: list[str], cwd: str | None = None) -> str | None:
     """Run a subprocess, returning stripped stdout, or None on any failure.
 
-    A `git` command runs with `_GIT_SAFE_CONFIG`, so no program named in the
-    repository's own config runs."""
+    A `git` command runs with `_GIT_SAFE_CONFIG` and `_GIT_SAFE_ENV`, so no
+    program named in the repository's own config runs."""
+    env = None
     if args[:1] == ["git"]:
         args = ["git", *_GIT_SAFE_CONFIG, *args[1:]]
+        env = {**os.environ, **_GIT_SAFE_ENV}
     try:
         result = subprocess.run(
             args,
             cwd=cwd,
+            env=env,
             capture_output=True,
             text=True,
             timeout=GUARD_TIMEOUT,
