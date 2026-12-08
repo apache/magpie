@@ -83,7 +83,7 @@ import shlex
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -218,13 +218,19 @@ GIT_PINS = (
 )
 
 
-def pinned_git_env(env: Mapping[str, str]) -> dict[str, str]:
+def pinned_git_env(env: Mapping[str, str], filters: Iterable[str] = ()) -> dict[str, str]:
     """env plus GIT_PINS through GIT_CONFIG_*, after any entries it already
-    sets, and GIT_NO_LAZY_FETCH, so a partial clone fetches no missing object."""
+    sets, and GIT_NO_LAZY_FETCH, so a partial clone fetches no missing object.
+    Each driver named in filters gets an empty clean, smudge and process
+    command and is no longer required, so git runs none of its programs."""
     pinned = dict(env)
     count = pinned.get("GIT_CONFIG_COUNT", "0")
     n = int(count) if count.isdigit() else 0
-    for key, value in GIT_PINS:
+    pins = list(GIT_PINS)
+    for name in filters:
+        pins += [(f"filter.{name}.{var}", "") for var in ("clean", "smudge", "process")]
+        pins.append((f"filter.{name}.required", "false"))
+    for key, value in pins:
         pinned[f"GIT_CONFIG_KEY_{n}"] = key
         pinned[f"GIT_CONFIG_VALUE_{n}"] = value
         n += 1
@@ -233,14 +239,35 @@ def pinned_git_env(env: Mapping[str, str]) -> dict[str, str]:
     return pinned
 
 
+def filter_drivers(cwd: Path, env: Mapping[str, str]) -> list[str]:
+    """The filter drivers git's configuration defines for cwd, from every
+    scope (reading configuration runs nothing)."""
+    try:
+        proc = subprocess.run(
+            ["git", "config", "--name-only", "--get-regexp", r"^filter\."],
+            cwd=cwd,
+            env=dict(env),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return []
+    keys = proc.stdout.splitlines() if proc.returncode == 0 else []
+    # filter.<name>.<var>: the name may itself contain dots.
+    return sorted({key[len("filter.") : key.rfind(".")] for key in keys if key.count(".") >= 2})
+
+
 def git_text(args: list[str], cwd: Path) -> str | None:
-    """Run a read-only git command with the GIT_PINS; None when git is
-    unavailable or fails."""
+    """Run a read-only git command with the GIT_PINS and every configured
+    filter driver switched off; None when git is unavailable or fails."""
+    base = pinned_git_env(os.environ)
     try:
         proc = subprocess.run(
             ["git", *args],
             cwd=cwd,
-            env=pinned_git_env(os.environ),
+            env=pinned_git_env(os.environ, filter_drivers(cwd, base)),
             capture_output=True,
             text=True,
             check=False,

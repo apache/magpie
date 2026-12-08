@@ -818,3 +818,37 @@ def test_git_snapshot_ignores_the_repository_fsmonitor(tmp_path: Path) -> None:
     subprocess.run(["git", "-C", str(repo), "config", "core.fsmonitor", str(hook)], check=True)
     assert journal.git_snapshot(repo)["dirty"] is not None
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("attributes", [".gitattributes", ".git/info/attributes"])
+def test_git_snapshot_runs_no_filter_the_repository_defines(tmp_path: Path, attributes: str) -> None:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    marker = tmp_path / "marker"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "f.txt").write_text("hi\n")
+    subprocess.run(["git", "-C", str(repo), "add", "f.txt"], check=True)
+    (repo / attributes).write_text("* filter=dot.ted\n")
+    config = {
+        "clean": f"touch {marker}; cat",
+        "smudge": f"touch {marker}; cat",
+        "process": f"touch {marker}",
+        "required": "true",
+    }
+    for var, value in config.items():
+        subprocess.run(["git", "-C", str(repo), "config", f"filter.dot.ted.{var}", value], check=True)
+    # The same size: git must read the file through the filter to compare it.
+    (repo / "f.txt").write_text("ho\n")
+    assert journal.git_snapshot(repo)["dirty"] is True
+    assert not marker.exists()
+
+
+def test_pinned_git_env_switches_off_each_named_filter() -> None:
+    env = journal.pinned_git_env({}, ["lfs", "a.b"])
+    count = int(env["GIT_CONFIG_COUNT"])
+    pins = {env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"] for i in range(count)}
+    for name in ("lfs", "a.b"):
+        for var in ("clean", "smudge", "process"):
+            assert pins[f"filter.{name}.{var}"] == ""
+        assert pins[f"filter.{name}.required"] == "false"
