@@ -17,8 +17,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, test } from 'claude-code/testing';
 import {
   applyMergeCandidateKey,
   filteredCandidates,
@@ -26,6 +25,12 @@ import {
   summarizeMergeDecisions,
   type MergeCandidatesState,
 } from './merge-candidates-pane.js';
+
+function assert(condition: unknown, message?: string): void {
+  if (!condition) {
+    throw new Error(message || 'Assertion failed');
+  }
+}
 
 function sampleState(): MergeCandidatesState {
   return {
@@ -53,46 +58,49 @@ function sampleState(): MergeCandidatesState {
 }
 
 describe('merge-candidates-pane', () => {
-  it('handles empty state safely', () => {
+  test('handles empty state safely', () => {
     const next = applyMergeCandidateKey(INITIAL_MERGE_CANDIDATES_STATE, 'a');
-    assert.deepEqual(next, INITIAL_MERGE_CANDIDATES_STATE);
+    assert(JSON.stringify(next) === JSON.stringify(INITIAL_MERGE_CANDIDATES_STATE));
   });
 
-  it('marks approve/skip and advances cursor', () => {
+  test('marks approve/skip and advances cursor', () => {
     let state = sampleState();
     state = applyMergeCandidateKey(state, 'a');
-    assert.equal(state.candidates[0].decision, 'approve');
-    assert.equal(state.cursor, 1);
+    assert(state.candidates[0].decision === 'approve');
+    assert(state.cursor === 1);
 
     state = applyMergeCandidateKey(state, 's');
-    assert.equal(state.candidates[1].decision, 'skip');
-    assert.deepEqual(summarizeMergeDecisions(state), {
-      undecided: 0,
-      approve: 1,
-      skip: 1,
-    });
+    assert(state.candidates[1].decision === 'skip');
+    assert(
+      JSON.stringify(summarizeMergeDecisions(state)) ===
+        JSON.stringify({
+          undecided: 0,
+          approve: 1,
+          skip: 1,
+        })
+    );
   });
 
-  it('toggles diff view and cycles bucket filters', () => {
+  test('toggles diff view and cycles bucket filters', () => {
     let state = sampleState();
     state = applyMergeCandidateKey(state, 'v');
-    assert.equal(state.showDiff, true);
+    assert(state.showDiff === true);
 
     state = applyMergeCandidateKey(state, 'f');
-    assert.equal(state.bucketFilter, 'ready-to-merge');
-    assert.equal(state.showDiff, false);
-    assert.equal(filteredCandidates(state).length, 1);
+    assert(state.bucketFilter === 'ready-to-merge');
+    assert(state.showDiff === false);
+    assert(filteredCandidates(state).length === 1);
 
     state = applyMergeCandidateKey(state, 'f');
-    assert.equal(state.bucketFilter, 'needs-approval');
-    assert.equal(filteredCandidates(state).length, 1);
+    assert(state.bucketFilter === 'needs-approval');
+    assert(filteredCandidates(state).length === 1);
 
     state = applyMergeCandidateKey(state, 'f');
-    assert.equal(state.bucketFilter, 'all');
+    assert(state.bucketFilter === 'all');
   });
 
-  it('sets confirmed on Enter', () => {
+  test('sets confirmed on Enter', () => {
     const state = applyMergeCandidateKey(sampleState(), 'Enter');
-    assert.equal(state.confirmed, true);
+    assert(state.confirmed === true);
   });
 });
