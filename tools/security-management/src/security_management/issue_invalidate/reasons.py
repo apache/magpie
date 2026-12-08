@@ -22,10 +22,19 @@ skill applies, each with its own reason. The reason picks the labels added
 the closing comment's wording, the rollup action label `Closed as <reason>`,
 the default canned response and the next step. The close state is
 `not planned` for every reason.
+
+`defense-in-depth` has two modes. `fix` (the default, unless
+`invalidate.defense_in_depth_default` says `close`) keeps the tracker open
+as no-CVE hardening work: it adds the reason's labels without `wontfix`,
+keeps the scope and `pr created` / `pr merged` labels, and hands over to
+`security-issue-fix`. `close` is the not-planned close above, except on a
+tracker that already carries `pr merged` with a recorded fix PR: that is the
+*landed* close, `completed`, labels ending as `defense-in-depth` +
+`pr merged`. `outcome` names which of the three applies.
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 INVALID = "invalid"
@@ -53,6 +62,30 @@ NEXT = {
     INFO_ONLY: TERMINAL,
 }
 
+# The two defense-in-depth modes, and the three outcomes a close request can have.
+FIX = "fix"
+CLOSE = "close"
+MODES = (FIX, CLOSE)
+DEFAULT_MODE = FIX
+LANDED = "landed"
+OUTCOMES = (CLOSE, FIX, LANDED)
+WONTFIX = "wontfix"
+PR_MERGED = "pr merged"
+FIX_ACTION = "Defense-in-depth: hardening in progress (no CVE)"
+LANDED_ACTION = "Closed as defense-in-depth (hardening landed)"
+FIX_NEXT = "`security-issue-fix {number}` writes the public hardening PR (no CVE, no advisory)."
+DID_CANNED = {
+    FIX: (
+        "the project's generic negative-assessment section, augmented to say the report is hardening "
+        "that will be fixed in a public change, with no CVE"
+    ),
+    LANDED: (
+        "the project's generic negative-assessment section, augmented to say the hardening landed in "
+        "the public change, with no CVE"
+    ),
+}
+_MODE_SUFFIX = re.compile(r"^(.*?)[\s_-]+(fix|close)$", re.IGNORECASE)
+
 
 def normalise(value: object) -> str:
     """`value` as one of the three reasons (`DEFENSE-IN-DEPTH`, `defense in depth` → `defense-in-depth`).
@@ -64,6 +97,54 @@ def normalise(value: object) -> str:
         return INVALID
     if text not in REASONS:
         raise ValueError(f"{value!r} is not a close reason: one of {', '.join(REASONS)}")
+    return text
+
+
+def split_mode(value: object) -> tuple[str, str | None]:
+    """`value` as `(reason, mode)`: `defense-in-depth fix` → (`defense-in-depth`, `fix`).
+
+    A mode is only valid after `defense-in-depth`; anything else raises `ValueError`.
+    """
+    text = str(value or "").strip()
+    match = _MODE_SUFFIX.match(text)
+    if not match:
+        return normalise(text), None
+    reason = normalise(match.group(1))
+    if reason != DEFENSE_IN_DEPTH:
+        raise ValueError(f"`{match.group(2).lower()}` follows only `defense-in-depth`, not `{reason}`")
+    return reason, match.group(2).lower()
+
+
+def mode(reason: str, value: object = None, default: object = None) -> str | None:
+    """The defense-in-depth mode: `value`, else the project's `default`, else `fix`; `None` for other reasons."""
+    if reason != DEFENSE_IN_DEPTH:
+        return None
+    for candidate in (value, default):
+        text = str(candidate or "").strip().lower()
+        if text:
+            if text not in MODES:
+                raise ValueError(f"{candidate!r} is not a defense-in-depth mode: one of {', '.join(MODES)}")
+            return text
+    return DEFAULT_MODE
+
+
+def outcome(reason: str, did_mode: str | None, labels: Iterable[object], fix_pr: object) -> str:
+    """`fix` (stays open), `landed` (close as completed) or `close` (the not-planned close)."""
+    if reason != DEFENSE_IN_DEPTH:
+        return CLOSE
+    if did_mode == FIX:
+        return FIX
+    names = {str(x).strip().lower() for x in labels or []}
+    return LANDED if PR_MERGED in names and str(fix_pr or "").strip() else CLOSE
+
+
+def checked_outcome(reason: str, value: object) -> str:
+    """The `outcome` a render command was given, refused when it does not fit `reason`."""
+    text = str(value or CLOSE).strip().lower()
+    if text not in OUTCOMES:
+        raise ValueError(f"{value!r} is not an outcome: one of {', '.join(OUTCOMES)}")
+    if text != CLOSE and reason != DEFENSE_IN_DEPTH:
+        raise ValueError(f"outcome `{text}` applies only to a `defense-in-depth` close")
     return text
 
 
@@ -80,5 +161,17 @@ def labels_for(reason: str, reason_labels: Any) -> list[str]:
     return names
 
 
-def action_label(reason: str) -> str:
+def action_label(reason: str, result: str = CLOSE) -> str:
+    if result == FIX:
+        return FIX_ACTION
+    if result == LANDED:
+        return LANDED_ACTION
     return f"Closed as {reason}"
+
+
+def next_step(reason: str, result: str = CLOSE, number: object = None) -> str:
+    if result == FIX:
+        return FIX_NEXT.format(number=number or "<N>")
+    if result == LANDED:
+        return TERMINAL
+    return NEXT[reason]

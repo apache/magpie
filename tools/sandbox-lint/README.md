@@ -139,6 +139,10 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      (`~/.ssh/id_ed25519`). The Docker Desktop CLI sub-trees
      (`~/.docker/bin`, `~/.docker/cli-plugins`) are the only exception,
      because the baseline reads them on purpose.
+   - gpg's secret keys (`~/.gnupg/private-keys-v1.d`) stay unreadable
+     although the baseline reads `~/.gnupg/`: no `allowRead` entry names
+     them or a path inside them, and when an `allowRead` entry sits above
+     them, `denyRead` names them, or a directory between the two.
    - `sandbox.filesystem.allowWrite` is a subset of `allowRead` and
      contains no credential, config-root, or homedir-root path, or a path
      under one, with no exception.
@@ -171,9 +175,11 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      `sandbox.filesystem.denyRead` hides the host sockets it would
      otherwise open to every sandboxed command: an entry for, or a
      directory above, each of `/run/docker.sock`, `/var/run/docker.sock`,
-     `/run/docker-cli.sock`, `/run/podman`, `/run/user/<uid>` (the current
-     user's uid, or a glob matching it), `/run/dbus`, `/tmp/.X11-unix`,
-     `/run/WSL` and `/mnt/wslg`. Claude Code skips a `denyRead` path the
+     `/run/docker-cli.sock`, `/run/podman`, `/run/containerd`,
+     `/run/libvirt`, `/var/lib/lxd`, `/var/snap/lxd/common/lxd`,
+     `/var/lib/incus`, `/run/user/<uid>` (the current user's uid, or a glob
+     matching it), `/run/dbus`, `/tmp/.X11-unix`, `/run/WSL` and
+     `/mnt/wslg`. Claude Code skips a `denyRead` path the
      host lacks, so the full list is safe on every host. See
      [Linux needs `allowAllUnixSockets`](../../docs/setup/secure-agent-setup.md#linux-needs-allowallunixsockets).
    - No `sandbox.filesystem.allowRead` entry is a strict parent of an
@@ -292,7 +298,7 @@ layer is missing and points to the relevant setup documentation.
 not their live runtime behaviour. To probe whether the OS sandbox is
 actually active in a running agent session (SSH-agent reachability,
 localhost port binding, docker/podman socket), use
-[`setup-isolated-setup-doctor`](../../skills/setup-isolated-setup-doctor/SKILL.md).
+[`setup-isolated-setup-doctor`](../../plugins/magpie-setup/skills/isolated-setup-doctor/SKILL.md).
 
 ## CI wiring
 

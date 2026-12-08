@@ -175,13 +175,12 @@ def build_roster_text(roster: dict[str, str]) -> str:
 
 
 def find_repo_root(start: Path) -> Path:
-    """Walk up the directory tree until a .git directory is found."""
-    p = start.resolve()
-    while p != p.parent:
-        if (p / ".git").exists():
-            return p
-        p = p.parent
-    raise RuntimeError(f"Could not find repo root (.git) from {start}")
+    """Walk up the directory tree to the nearest real `.git`
+    (see run_journal.is_repo_root)."""
+    try:
+        return run_journal.find_repo_root(start)
+    except FileNotFoundError:
+        raise RuntimeError(f"Could not find repo root (.git) from {start}") from None
 
 
 def extract_skill_section(skill_md_path: Path, heading: str) -> str:

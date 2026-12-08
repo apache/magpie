@@ -268,12 +268,11 @@ copy:
   `hooks/hooks.json` registers the `PreToolUse` hook and resolves the engine
   with `${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}`.
   Nothing is repository-local, so a worktree is covered the moment it exists.
-- **Snapshot install** — the `settings.local.json` wiring resolves
-  the engine inside the snapshot
-  (`PYTHONPATH="$CLAUDE_PROJECT_DIR/.apache-magpie/tools/agent-guard/src"`),
+- **Snapshot install** — the hook loads the [staged guard engine](../../../../docs/setup/staged-guard-engine.md)
+  for the snapshot's version from `~/.local/share/apache-magpie/<harness>/agent-guard/<version>/`,
   and Step 1 above already points this worktree's `.apache-magpie/`
-  at the main checkout's. The path therefore resolves here with no
-  further work.
+  at the main checkout's, so the worktree reads the same version and
+  loads the same staged copy. Nothing is staged per worktree.
 - **User-scope secure setup** — `~/.claude/scripts/agent-guard.py`,
   wired from `~/.claude/settings.json`, is repository-independent
   by construction.

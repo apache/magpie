@@ -562,6 +562,9 @@ tracker:
     pr_merged: "pr merged"
     cve_allocated: "cve allocated"
     not_cve_worthy: "not cve worthy"
+    # No-CVE hardening kept open until its public PR lands
+    # (security-issue-invalidate `as defense-in-depth`, then -fix and -sync).
+    defense_in_depth: "defense-in-depth"
     # Label on the single open "rejected without tracker" ledger issue
     # (see below). NOT the security_marker label.
     rejections_ledger: "rejections-ledger"
@@ -710,7 +713,10 @@ scope_detection:
 Per-project — labels `security-issue-invalidate` adds and leaves on a
 tracker it closes. It closes with one of three reasons (`invalid`, the
 default; `defense-in-depth`; `info-only`), each adding its own labels;
-`reason_labels` overrides them per reason. By default it removes
+`reason_labels` overrides them per reason. A `defense-in-depth` decision
+either keeps the tracker open until its public hardening PR lands (`fix`)
+or closes it now (`close`); `defense_in_depth_default` picks the mode a
+plain `as defense-in-depth` and `invalidate proposed` take. By default it removes
 `needs triage`, the scope label and `pr created` / `pr merged`; list in
 `keep_labels` the ones to keep (e.g. so archived closed trackers stay
 filterable by component):
@@ -731,6 +737,10 @@ invalidate:
     invalid: [invalid]
     defense-in-depth: [defense-in-depth, wontfix]
     info-only: [info-only]
+  # `fix` keeps a defense-in-depth tracker open as no-CVE work until its
+  # hardening PR lands (no `wontfix`); `close` closes it now. Default: fix.
+  # Consumed by: security-issue-invalidate (Inputs, bulk `invalidate proposed`).
+  defense_in_depth_default: fix
 ```
 
 ### Release process

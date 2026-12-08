@@ -213,13 +213,16 @@ export class Policy {
 			.map((r) => /^Edit\((.*)\)$/.exec(r)?.[1])
 			.filter((p): p is string => p !== undefined)
 			.map((p) => expandPath(p.replace(/\/\*\*$/, ""), cwd));
+		// Claude Code also applies its Read() denies to sandboxed commands, so
+		// `cat .env` fails there as the Read tool does; do the same here.
+		const readDenies = this.readRules().map((p) => expandPath(p.replace(/\/\*\*$/, ""), cwd));
 		return {
 			network: {
 				allowedDomains: sb.network?.allowedDomains ?? [],
 				deniedDomains: [],
 			},
 			filesystem: {
-				denyRead: withReal((sb.filesystem?.denyRead ?? []).map((p) => expandPath(p, cwd))),
+				denyRead: withReal([...(sb.filesystem?.denyRead ?? []).map((p) => expandPath(p, cwd)), ...readDenies]),
 				allowRead: withSystemReal((sb.filesystem?.allowRead ?? []).map((p) => expandPath(p, cwd))),
 				allowWrite: withSystemReal([cwd, tmpdir(), "/tmp", ...(sb.filesystem?.allowWrite ?? [])].map((p) => expandPath(p, cwd))),
 				denyWrite: withReal([...editDenies, ...PI_CONFIG_PATHS.map((p) => expandPath(p, cwd))]),

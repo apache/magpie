@@ -234,11 +234,11 @@ readonly TOUCH_POLICY_CACHE="$RUNTIME_DIR/touch-policy"
 readonly TOUCH_POLICY_TTL_MIN=10
 readonly TOUCH_POLICY_OFF_TTL_MIN=1
 
-# Logging is switched on by the environment or by a marker file. The
-# file is for the case that matters most: a hook runs with the
-# harness's environment, which nobody can set a variable in from a
-# terminal, but anyone can `touch` the marker there.
-_debugging() { [[ -n ${MAGPIE_GPG_TOUCH_DEBUG:-} || -e $RUNTIME_DIR/debug ]]; }
+# Logging is switched on by MAGPIE_GPG_TOUCH_DEBUG and nothing else. A
+# hook runs with the harness's environment, so for the watcher a hook
+# spawns the variable goes where that environment is configured (the
+# `env` block of the harness's settings), not into a terminal.
+_debugging() { [[ -n ${MAGPIE_GPG_TOUCH_DEBUG:-} ]]; }
 
 # A signature is in flight: gpg itself, or the `ssh-keygen -Y sign` git
 # runs under `gpg.format=ssh`. That one signs through gpg-agent's ssh
@@ -1191,11 +1191,23 @@ _overlay() {
         # usable: the window logs nowhere.
         { [[ -L $out ]] || ! _runtime_dirs_usable; } && out=/dev/null
         # The environment the window is drawn from — a hook's, not the
-        # terminal's — is usually the whole question. A safe subset only:
-        # no tokens or keys land in a world-readable log.
+        # terminal's — is usually the whole question. A fixed list of
+        # names only, never a pattern: the display and session variables
+        # the window depends on, and the three harness variables this
+        # script reads to tell whose signature it is. Nothing else from
+        # the environment reaches the log.
         {
             printf 'overlay env: '
-            env | grep -E '^(PATH|HOME|USER|SHELL|TERM|LANG|TMPDIR|DISPLAY|WAYLAND_DISPLAY|SSH_AUTH_SOCK|XPC_SERVICE_NAME|__CFBundleIdentifier|MAGPIE_GPG_TOUCH_(CWD|COMMAND)|CLAUDE[A-Z_]*)=' | sort | tr '\n' ' '
+            local name value
+            for name in CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID \
+                        DISPLAY HOME LANG MAGPIE_GPG_TOUCH_COMMAND \
+                        MAGPIE_GPG_TOUCH_CWD PATH SHELL SSH_AUTH_SOCK TERM \
+                        TMPDIR USER WAYLAND_DISPLAY XPC_SERVICE_NAME \
+                        __CFBundleIdentifier; do
+                [[ -n ${!name+set} ]] || continue
+                value=${!name}
+                printf '%s=%s ' "$name" "${value//$'\n'/ }"
+            done
             printf '\n'
         } >>"$out" 2>&1
     fi

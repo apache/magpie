@@ -29,6 +29,7 @@ from adversarial_review.prompt import (
     diff_for_branch,
     files_from_diff,
     make_input,
+    pinned_git_env,
     pr_input,
     render_prompt,
     tracker_warning,
@@ -101,6 +102,47 @@ def test_diff_for_branch(git_repo):
 def test_diff_for_branch_bad_base_is_an_input_error(git_repo):
     with pytest.raises(InputError, match="git diff"):
         diff_for_branch(git_repo, "no-such-ref")
+
+
+@pytest.mark.parametrize("base", ["--output=out.txt", "-p", ""])
+def test_diff_for_branch_refuses_an_option_as_the_base(git_repo, base):
+    with pytest.raises(InputError, match="not an option"):
+        diff_for_branch(git_repo, base)
+    assert not (git_repo / "out.txt").exists()
+
+
+def test_diff_for_branch_runs_no_textconv_filter(git_repo, tmp_path):
+    marker = tmp_path / "marker"
+    conv = tmp_path / "conv.sh"
+    conv.write_text(f'#!/bin/sh\necho ran >> "{marker}"\ncat "$1"\n', encoding="utf-8")
+    conv.chmod(0o755)
+    (git_repo / ".git" / "info" / "attributes").write_text("*.py diff=conv\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(git_repo), "config", "diff.conv.textconv", str(conv)], check=True)
+    assert "+    return 2" in diff_for_branch(git_repo, "main")
+    assert not marker.exists()
+
+
+def test_pinned_git_env_drops_git_variables_and_overrides_repository_config(git_repo):
+    subprocess.run(["git", "-C", str(git_repo), "config", "core.sshCommand", "other"], check=True)
+    env = pinned_git_env({**os.environ, "GIT_DIR": "/elsewhere", "GIT_CONFIG_COUNT": "9"})
+    assert "GIT_DIR" not in env
+    assert env["GIT_NO_LAZY_FETCH"] == "1"
+    shown = subprocess.run(
+        ["git", "-C", str(git_repo), "config", "--show-scope", "core.sshCommand"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert shown == "command\tssh\n"
+    allowed = subprocess.run(
+        ["git", "-C", str(git_repo), "config", "protocol.allow"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert allowed == "never\n"
 
 
 def test_pr_input_uses_gh(stub_bin, tmp_path):

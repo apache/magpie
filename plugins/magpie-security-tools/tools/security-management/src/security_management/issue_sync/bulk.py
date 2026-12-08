@@ -20,7 +20,9 @@
 proposed body-field update names a field that lands in the CVE record
 (Title, Short public summary for publish, CWE, Severity, Affected
 versions, Reporter credited as, Remediation developer, PR with the fix,
-Public advisory URL); its trackers are walked in ascending order. The
+Public advisory URL), unless the report is an open `defense-in-depth`
+tracker (`defense_in_depth: true`, from `hardening`), which has no CVE
+record; its trackers are walked in ascending order. The
 mechanical `allocated → review-ready` push of a `pr merged → fix released`
 flip rides the non-CVE-affecting confirmation (the atomicity rule), even on
 a tracker that is also CVE-affecting for a content change.
@@ -69,9 +71,10 @@ def bucket(data: Mapping[str, Any]) -> dict[str, Any]:
     for report in data.get("reports") or []:
         number = int(report["issue"])
         updates = report.get("proposed_body_field_updates") or []
-        (cve if any(cve_affecting(u) for u in updates) else plain).append(number)
+        affecting = not report.get("defense_in_depth") and any(cve_affecting(u) for u in updates)
+        (cve if affecting else plain).append(number)
         adds = {str(x) for x in report.get("proposed_label_add") or []}
-        if "fix released" in adds and report.get("cve_id"):
+        if "fix released" in adds and report.get("cve_id") and not report.get("defense_in_depth"):
             pushes.append(number)
     return {
         "ok": True,

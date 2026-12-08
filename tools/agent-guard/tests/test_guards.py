@@ -1920,6 +1920,58 @@ def test_git_run_in_the_opened_tree_ignores_its_fsmonitor_and_hooks(tmp_path):
     assert not marker.exists()
 
 
+@pytest.mark.parametrize(
+    "pin",
+    [
+        "core.fsmonitor=false",
+        "core.sshCommand=ssh",
+        "protocol.allow=never",
+        "protocol.https.allow=always",
+        "protocol.ssh.allow=always",
+        "submodule.recurse=false",
+    ],
+)
+def test_git_run_pins_each_config_key(monkeypatch, pin):
+    import subprocess
+
+    seen = {}
+
+    def fake_run(args, **kwargs):
+        seen["args"], seen["env"] = args, kwargs.get("env")
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(agent_guard.subprocess, "run", fake_run)
+    agent_guard._run(["git", "rev-parse", "HEAD"])
+    args = seen["args"]
+    assert args[0] == "git" and args[-2:] == ["rev-parse", "HEAD"]
+    pairs = list(zip(args[1:-2:2], args[2:-2:2], strict=True))
+    assert ("-c", pin) in pairs
+    assert seen["env"]["GIT_NO_LAZY_FETCH"] == "1"
+
+
+def test_non_git_run_keeps_the_inherited_environment(monkeypatch):
+    import subprocess
+
+    seen = {}
+
+    def fake_run(args, **kwargs):
+        seen["args"], seen["env"] = args, kwargs.get("env")
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(agent_guard.subprocess, "run", fake_run)
+    agent_guard._run(["gh", "--version"])
+    assert seen == {"args": ["gh", "--version"], "env": None}
+
+
+def test_git_run_refuses_a_transport_outside_https_and_ssh(tmp_path):
+    import subprocess
+
+    other = tmp_path / "other"
+    subprocess.run(["git", "init", "-q", str(other)], check=True)
+    assert subprocess.run(["git", "ls-remote", str(other)], capture_output=True).returncode == 0
+    assert agent_guard._run(["git", "ls-remote", str(other)], cwd=str(tmp_path)) is None
+
+
 # --------------------------------------------------------------------------- #
 # excluded-chain — a sandbox-excluded command must be the whole command line
 # --------------------------------------------------------------------------- #

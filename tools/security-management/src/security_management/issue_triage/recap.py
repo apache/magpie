@@ -18,7 +18,7 @@
 
 Next steps by class: VALID → `security-cve-allocate N`; INVALID →
 `security-issue-invalidate N`; DEFENSE-IN-DEPTH → `security-issue-invalidate N
-as defense-in-depth`, then the public hardening PR; INFO-ONLY →
+as defense-in-depth` (kept open, by default), then `security-issue-fix N`; INFO-ONLY →
 `security-issue-invalidate N as info-only`; PROBABLE-DUP →
 `security-issue-deduplicate KEPT N`; FIX-ALREADY-PUBLIC →
 `security-issue-invalidate N` only after the reporter confirms the PR fixes
@@ -44,7 +44,7 @@ FIX_PUBLIC_NOTE = (
     "only after the reporter confirms the public PR fixes their report; "
     "if they say it does not, re-triage with --retriage"
 )
-HARDENING_NOTE = "then file the public hardening PR"
+HARDENING_NOTE = "kept open by default; then `/security-issue-fix {n}` writes the public hardening PR"
 SYNC_NOTE = (
     "Label flips and project-board moves stay with `security-issue-sync` once the team's decision lands, "
     "not with this skill."
@@ -76,7 +76,7 @@ def render(data: Mapping[str, Any]) -> dict[str, Any]:
             if klass == "FIX-ALREADY-PUBLIC":
                 notes.append({"step": step, "note": FIX_PUBLIC_NOTE})
             elif klass == "DEFENSE-IN-DEPTH":
-                notes.append({"step": step, "note": HARDENING_NOTE})
+                notes.append({"step": step, "note": HARDENING_NOTE.format(n=number)})
     skipped: list[dict[str, Any]] = [
         {
             "number": int(s["number"]),

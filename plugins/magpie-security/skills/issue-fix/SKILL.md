@@ -21,7 +21,7 @@ argument-hint: "[issue-number]"
 capability:
   - capability:fix
   - capability:resolve
-surface_hash: sha256:2a75797e813d8c7e
+surface_hash: sha256:720dec07bc53e4e3
 license: Apache-2.0
 ---
 
@@ -350,6 +350,7 @@ Capture the PR URL for Step 10: `git-pr-create` prints it; after a browser submi
 ## Step 10 — Update the <tracker> tracking issue
 
 Full procedure, including milestone and label maintenance (10a–10e): [`tracker-update.md`](tracker-update.md).
+A tracker labelled `defense-in-depth` is no-CVE hardening: `<sm> tracker-plan` says so, and that file's *Defense-in-depth trackers* section drops every CVE step and makes the milestone optional.
 On the `patch-then-commit` flow, with the substitutions in [Step 10 (Subversion)](subversion-flow.md#step-10-subversion--update-the-tracker).
 
 ---
@@ -357,7 +358,7 @@ On the `patch-then-commit` flow, with the substitutions in [Step 10 (Subversion)
 ## Step 11 — Recap
 
 On the `patch-then-commit` flow, recap per [Step 11 (Subversion)](subversion-flow.md#step-11-subversion--recap).
-Otherwise write `{tracker, issue, pr_url, branch, files, tests, tracker_comment_url, backport_labels, next_step}` and run `<sm> render-recap` (default next step: wait for review, then re-run security-issue-sync after the merge).
+Otherwise write `{tracker, issue, pr_url, branch, files, tests, tracker_comment_url, backport_labels, next_step, defense_in_depth}` and run `<sm> render-recap` (default next step: wait for review, then re-run security-issue-sync after the merge).
 
 ---
 

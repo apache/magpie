@@ -94,7 +94,7 @@ SOURCES: tuple[str, ...] = (
     "tools/agent-isolation",
     "tools/container-gateway/src",
     # Installed to ~/.local/bin; every hook starts Python through it.
-    "plugins/magpie-setup/bin/magpie-python",
+    "plugins/magpie-setup/launcher/magpie-python",
 )
 _SKIP_DIRS = frozenset({"__pycache__", "tests", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 _SKIP_SUFFIXES = (".md", ".pyc")
@@ -109,7 +109,7 @@ _MARKER = "tools/agent-isolation"
 #: What an installed tree must also carry to count as the whole framework: a
 #: plugin's own copy can hold `tools/agent-isolation` alone, and a partial
 #: tree would give a partial fingerprint.
-_WHOLE_TREE = "plugins/magpie-setup/bin/magpie-python"
+_WHOLE_TREE = "plugins/magpie-setup/launcher/magpie-python"
 SNAPSHOT_DIR = ".apache-magpie"
 #: Full framework copies a harness keeps, relative to the home directory:
 #: Claude Code's marketplace clone, Goose's plugin clone, and the copy

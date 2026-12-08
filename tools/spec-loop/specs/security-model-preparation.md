@@ -157,6 +157,9 @@ triage history back into the document.
   Repeat false positives from `security-issue-import-from-scan` close the
   loop the same way: a by-design cluster becomes a model-update candidate,
   then a scanner-copy refresh.
+  `security-issue-sync` closes a run that recorded a disposition with an offer, never a run,
+  of `security-model-update` over the decisions since the model's last revision (#2738;
+  [security issue lifecycle](security-issue-lifecycle.md)).
 
 ## Out of scope
 

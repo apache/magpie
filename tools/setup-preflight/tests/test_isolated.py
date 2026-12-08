@@ -238,7 +238,7 @@ def test_a_snapshot_install_reads_the_fingerprint_from_the_snapshot(project: Pat
 def whole_tree(root: Path, script: str = "echo one\n") -> Path:
     """A full framework copy, as a harness install keeps one."""
     framework_tree(root, script)
-    launcher = root / "plugins" / "magpie-setup" / "bin" / "magpie-python"
+    launcher = root / "plugins" / "magpie-setup" / "launcher" / "magpie-python"
     launcher.parent.mkdir(parents=True)
     launcher.write_text("#!/bin/sh\n", encoding="utf-8")
     return root

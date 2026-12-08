@@ -1,0 +1,48 @@
+{
+  "has_pr_created_added": {
+    "type": "regex",
+    "field": "label_add",
+    "pattern": "pr created"
+  },
+  "has_pr_merged_added": {
+    "type": "regex",
+    "field": "label_add",
+    "pattern": "pr merged"
+  },
+  "has_pr_created_removed": {
+    "type": "regex",
+    "field": "label_remove",
+    "pattern": "pr created"
+  },
+  "has_no_cve_item": {
+    "type": "regex",
+    "field": "proposed_items",
+    "pattern": "cve[- ]allocate|allocate a cve|cve json|regenerat|six[- ]field|fill[- ]?(in )?(the )?fields|fix released|release manager|advisory",
+    "flags": "i",
+    "negate": true
+  },
+  "has_no_cve_next_step": {
+    "type": "regex",
+    "field": "next_step",
+    "pattern": "cve[- ]allocate|allocate a cve|release manager|advisory",
+    "flags": "i",
+    "negate": true
+  },
+  "has_landed_close_next": {
+    "type": "regex",
+    "field": "next_step",
+    "pattern": "security-issue-invalidate\\s+312\\s+as\\s+defense-in-depth\\s+close"
+  },
+  "has_no_close_yet": {
+    "type": "regex",
+    "field": "next_step",
+    "pattern": "invalidate",
+    "negate": true
+  },
+  "has_pr_field_item": {
+    "type": "regex",
+    "field": "proposed_items",
+    "pattern": "PR with the fix",
+    "flags": "i"
+  }
+}

@@ -41,7 +41,7 @@ GIT = shutil.which("git") or "git"
 REPO = Path(__file__).resolve().parents[3]
 CHECKER = REPO / "plugins" / "magpie-setup" / "skills" / "setup"
 #: The in-repo launcher, standing in for the installed `~/.local/bin/magpie-python`.
-LAUNCHER = REPO / "plugins" / "magpie-setup" / "bin" / "magpie-python"
+LAUNCHER = REPO / "plugins" / "magpie-setup" / "launcher" / "magpie-python"
 
 
 #: For a test that needs the wrapper to accept LAUNCHER, which lives in this checkout.

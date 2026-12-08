@@ -46,11 +46,11 @@ from .prompt import (
     ReviewInput,
     diff_for_branch,
     make_input,
+    pinned_git_env,
     pr_input,
     read_diff_file,
     render_prompt,
     tracker_warning,
-    without_git_variables,
     work_tree_root,
 )
 from .runner import ReviewerResult, run_all, terminate_all
@@ -296,8 +296,9 @@ def _report(
 
 def cmd_run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     # One environment for every git call and every reviewer: without GIT_DIR,
-    # GIT_WORK_TREE and the other GIT_* variables, git works on --repo-dir only.
-    env = without_git_variables(env)
+    # GIT_WORK_TREE and the other GIT_* variables, git works on --repo-dir only,
+    # and with the GIT_PINS no program --repo-dir's git config names runs.
+    env = pinned_git_env(env)
     try:
         cfg = config.resolve(Path(args.project_root))
         me = resolve_self(args.self_name, env)

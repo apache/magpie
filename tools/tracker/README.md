@@ -98,8 +98,8 @@ Who counts as a maintainer is the backend's own signal where it has one (GitHub:
 
 | Skill | Verbs used |
 |---|---|
-| [`contributor-to-committer`](../../skills/contributor-to-committer/SKILL.md), [`contributor-nomination`](../../skills/contributor-nomination/SKILL.md), [`contributor-activity-sweep`](../../skills/contributor-activity-sweep/SKILL.md), [`contributor-candidate-screen`](../../skills/contributor-candidate-screen/SKILL.md) | `list_filed`, `list_triaged`, `list_commented`, through `contributor-metrics` |
-| [`contributor-sentiment`](../../skills/contributor-sentiment/SKILL.md) | `list_created`, `first_reply` |
+| [`contributor-to-committer`](../../plugins/magpie-contributor-growth/skills/contributor-to-committer/SKILL.md), [`contributor-nomination`](../../plugins/magpie-contributor-growth/skills/nomination/SKILL.md), [`contributor-activity-sweep`](../../plugins/magpie-contributor-growth/skills/activity-sweep/SKILL.md), [`contributor-candidate-screen`](../../plugins/magpie-contributor-growth/skills/candidate-screen/SKILL.md) | `list_filed`, `list_triaged`, `list_commented`, through `contributor-metrics` |
+| [`contributor-sentiment`](../../plugins/magpie-contributor-growth/skills/sentiment/SKILL.md) | `list_created`, `first_reply` |
 
 ## Configuration
 

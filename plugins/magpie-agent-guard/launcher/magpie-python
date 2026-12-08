@@ -26,7 +26,7 @@
 #   install -m 0755 <this file> ~/.local/bin/magpie-python
 #
 # In the Magpie repository itself, prek and CI run this file in place
-# (`sh plugins/magpie-setup/bin/magpie-python …`), so a fresh clone needs uv and
+# (`sh plugins/magpie-setup/launcher/magpie-python …`), so a fresh clone needs uv and
 # `uv python install 3.14`, nothing installed on PATH.
 #
 # It runs an installed Python 3.14 and nothing else, chosen so that nothing

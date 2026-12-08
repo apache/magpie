@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-LAUNCHER = REPO_ROOT / "plugins/magpie-setup/bin/magpie-python"
+LAUNCHER = REPO_ROOT / "plugins/magpie-setup/launcher/magpie-python"
 _spec = importlib.util.spec_from_file_location(
     "check_no_bare_python", REPO_ROOT / "tools/dev/check-no-bare-python.py"
 )
@@ -59,8 +59,8 @@ def test_a_direct_start_is_reported(line: str) -> None:
     [
         "magpie-python -m setup_preflight --project-root .",
         "PYTHONPATH=tools/x/src magpie-python -P -m pkg",
-        "sh plugins/magpie-setup/bin/magpie-python tools/dev/check-doc-sync.py",
-        "    entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-doc-sync.py",
+        "sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-doc-sync.py",
+        "    entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-doc-sync.py",
         "uv run --project tools/pr-management python -m pr_management.stack_review.stack_chain",
         "uv run --directory tools/x --project . python -m pytest",
         "Python 3.14 on PATH",
@@ -68,7 +68,7 @@ def test_a_direct_start_is_reported(line: str) -> None:
         "pip install foo  # python package",
         "python3 --version",
         "python3 -V",
-        "sh plugins/magpie-setup/bin/magpie-python - tools/dev/shared/ty.toml <<'PY'",
+        "sh plugins/magpie-setup/launcher/magpie-python - tools/dev/shared/ty.toml <<'PY'",
     ],
 )
 def test_the_launcher_member_runs_and_prose_are_not(line: str) -> None:
@@ -153,7 +153,11 @@ def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
             assert "uv python install 3.14" in line, f"{name}: {line[:120]}"
             assert "install -m 0755" in line, f"{name}: {line[:120]}"
             assert "/magpie-setup:upgrade" not in line, f"{name}: {line[:120]}"
-            assert "exit 2" in line, f"{name}: {line[:120]}"
+            # Codex and Copilot CLI do not block on a non-zero exit; their hooks
+            # block with a JSON deny decision instead (the snapshot template's
+            # `deny()` on the same line), which carries the same message.
+            blocks = "exit 2" in line or '\\"permissionDecision\\":\\"deny\\"' in line
+            assert blocks, f"{name}: {line[:120]}"
 
 
 def test_every_exception_names_a_reason() -> None:

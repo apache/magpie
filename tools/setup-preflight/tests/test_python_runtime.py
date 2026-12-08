@@ -30,7 +30,7 @@ from setup_preflight import sections
 from setup_preflight.python_runtime import LAUNCHER_VERSION, REQUIRED_PYTHON, findings
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-LAUNCHER = REPO_ROOT / "plugins/magpie-setup/bin/magpie-python"
+LAUNCHER = REPO_ROOT / "plugins/magpie-setup/launcher/magpie-python"
 #: The suite's conftest points HOME at a temporary directory; the launcher
 #: tells home from a checkout by HOME, so it runs with the real one.
 REAL_HOME = pwd.getpwuid(os.getuid()).pw_dir
@@ -170,7 +170,7 @@ def test_a_snapshot_install_fetches_the_launcher_by_ref_and_compares_it_first() 
     # copy is installed only when it matches apache/magpie at the lock's ref.
     assert "launcher.md" in _section(UPGRADE_SKILL.read_text(encoding="utf-8"), "The launcher first")
     section = (UPGRADE_SKILL.parent / "launcher.md").read_text(encoding="utf-8")
-    url = "https://raw.githubusercontent.com/apache/magpie/<ref>/plugins/magpie-setup/bin/magpie-python"
+    url = "https://raw.githubusercontent.com/apache/magpie/<ref>/plugins/magpie-setup/launcher/magpie-python"
     assert url in section
     fetch, compare, install = section.index(url), section.index("cmp "), section.index('install -m 0755 "$t"')
     assert fetch < compare < install

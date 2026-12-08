@@ -33,7 +33,7 @@ Audit + atomically edit Claude Code's `permissions.allow[]` entries
 in `<repo>/.claude/settings.json` and `<repo>/.claude/settings.local.json`.
 
 Backs the `--apply-permission-audit` flag of
-[`/magpie-setup:setup verify`](../../skills/setup/verify.md#8d-permission-allow-list-hygiene)
+[`/magpie-setup:setup verify`](../../plugins/magpie-setup/skills/setup/verify.md#8d-permission-allow-list-hygiene)
 (check 8d), and is also directly usable as a CLI.
 
 **OpenCode.** The same over-permissioning check applies to the other
