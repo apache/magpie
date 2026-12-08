@@ -28,7 +28,7 @@ import {
   type MergeCandidatesState,
 } from './merge-candidates-pane.js';
 
-function assert(condition: unknown, message?: string): void {
+function assert(condition: unknown, message?: string): asserts condition {
   if (!condition) {
     throw new Error(message || 'Assertion failed');
   }
@@ -73,8 +73,8 @@ describe('merge-candidates-pane', () => {
       })
     );
     assert(parsed !== null && parsed.length === 2);
-    assert(parsed[0].bucket === 'ready-to-merge');
-    assert(parsed[1].bucket === 'needs-approval');
+    assert(parsed[0]?.bucket === 'ready-to-merge');
+    assert(parsed[1]?.bucket === 'needs-approval');
 
     let state: MergeCandidatesState = { ...INITIAL_MERGE_CANDIDATES_STATE, candidates: parsed };
     state = applyMergeCandidateKey(state, 'a');
@@ -87,11 +87,11 @@ describe('merge-candidates-pane', () => {
   test('marks approve/skip and advances cursor', () => {
     let state = sampleState();
     state = applyMergeCandidateKey(state, 'a');
-    assert(state.candidates[0].decision === 'approve');
+    assert(state.candidates[0]?.decision === 'approve');
     assert(state.cursor === 1);
 
     state = applyMergeCandidateKey(state, 's');
-    assert(state.candidates[1].decision === 'skip');
+    assert(state.candidates[1]?.decision === 'skip');
     assert(
       JSON.stringify(summarizeMergeDecisions(state)) ===
         JSON.stringify({
