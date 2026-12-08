@@ -5,7 +5,7 @@
 
 A project often has skills of its own before it meets Magpie: a triage skill, a create-PR skill, a release checklist.
 This sub-action finds the ones that overlap a Magpie skill and, on the user's yes, writes a `delegate:` block into that Magpie skill's override file, so Magpie runs the project's skill inside its own workflow — in place of its steps, around them, or merged with them.
-The contract — the block, the modes, the wrapper no delegate can remove, and how hand-offs honour it — is [Delegate to the project's own skill](../../../../docs/setup/agentic-overrides.md#delegate-to-the-projects-own-skill).
+The contract — the block, the modes, the wrapper no delegate can remove, and how hand-offs honour it — is [Delegate to the project's own skill](https://magpie.apache.org/docs/setup/agentic-overrides/#delegate-to-the-projects-own-skill).
 
 ## Inputs
 

@@ -113,7 +113,7 @@ degrades; do not ask about optional files unless the user asked for a
 specific one by name.
 
 Resolve each required file through the lookup chain
-([`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md)):
+([`docs/setup/agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/)):
 already present locally, already committed by the project, or missing.
 **Only the missing ones are work.**
 
@@ -253,7 +253,7 @@ For each missing required file, in the order the skills need them
    interrogation, and not one question per skill.
 4. **Commit attribution is the one exception to "the project's file
    is just a default".** Resolve it per
-   [`commit-attribution.md`](../../../../docs/setup/commit-attribution.md#how-the-convention-is-resolved).
+   [`commit-attribution.md`](https://magpie.apache.org/docs/setup/commit-attribution/#how-the-convention-is-resolved).
    When the project's `.apache-magpie-overrides/commit-attribution.toml`
    sets a convention other than `contributor-choice`, do not ask and do
    not write a local file: say which convention the project uses.
@@ -409,7 +409,7 @@ Look first, then ask once (in the Step 3 batch when it runs):
     When the site repository takes changes only through pull requests, set `publish: pull-request`,
     and record each operator's fork in their `user.md` (`environment.advisory_records_fork`).
   - **No** — propose creating one, and say why (the policy step above, and one place users can check what affects them).
-    Offer the `cve-json-file` layout of [`docs/security/advisory-records.md`](../../../../docs/security/advisory-records.md):
+    Offer the `cve-json-file` layout of [`docs/security/advisory-records.md`](https://magpie.apache.org/docs/security/advisory-records/):
     one CVE JSON record per file in the site repository, from which the site renders the list, so each new CVE is a one-file change.
     Creating the page is a change to the project's website: draft it only on the user's go-ahead, in the site repository,
     and leave opening the pull request to the user's confirmation. Until a page exists, leave `security_pages_url` unset.
@@ -441,7 +441,7 @@ The project-wide `[git]` keys and the publishing skills' grants stay in the shar
   `vetted-op-git` prints the same draft whenever it refuses for missing values.
 - **The security records site** (only when `project.md` declares [`advisory_records`](../../templates/project.md#advisory-records)
   with `publish: pull-request`): `security-issue-sync` publishes each record to the site repository through `vetted-op-git`
-  ([`docs/security/advisory-records.md`](../../../../docs/security/advisory-records.md#publishing-through-vetted-op-git)),
+  ([`docs/security/advisory-records.md`](https://magpie.apache.org/docs/security/advisory-records/#publishing-through-vetted-op-git)),
   against the site repository's own policy, so propose two more things, each for the user to apply themselves:
   1. a `["<site repo>"]` table in the same `operator-git.toml`: `checkouts` is the site checkout
      (`user.md → environment.advisory_records_clone`, else `advisory_records.working_copy`), `fork` the operator's fork
@@ -789,7 +789,7 @@ Every command below runs the operator's own gateway install, never a copy under 
      When `status` is `written`, the other `env` key and the sockets in `added_sockets` were still added: list them as written.
    - Exit `2` — the file is not mergeable JSON, is a symlink or sits under a symlinked directory, changed during the merge, or the run directory was refused. Nothing was written; show the error.
 6. **On Linux** the socket list is ignored, and a sandboxed CLI reaches the gateway only with `sandbox.network.allowAllUnixSockets: true` plus `denyRead` entries for the host's daemon sockets.
-   That widening is the operator's decision: point at [Linux needs `allowAllUnixSockets`](../../../../docs/setup/secure-agent-setup.md#linux-needs-allowallunixsockets) and never write it.
+   That widening is the operator's decision: point at [Linux needs `allowAllUnixSockets`](https://magpie.apache.org/docs/setup/secure-agent-setup/#linux-needs-allowallunixsockets) and never write it.
    Never add the real daemon socket to `allowUnixSockets` under any name.
 
 ## Step 4 — Recap

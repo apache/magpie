@@ -131,7 +131,7 @@ ln -s <main>/.apache-magpie <worktree>/.apache-magpie
 
 **Trusted external skill sources.** If the main checkout has a
 `.apache-magpie-sources/` directory (the adopter trusts at least
-one [external source](../../../../docs/skill-sources/README.md)), share
+one [external source](https://magpie.apache.org/docs/skill-sources/)), share
 it the same way so this worktree's source-skill symlinks resolve
 against one snapshot on disk:
 

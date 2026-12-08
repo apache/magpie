@@ -82,13 +82,13 @@ it rather than duplicating its checks.
 
 <!-- BEGIN MAGPIE BLOCK: adopter-overrides — generated from tools/dev/blocks/adopter-overrides.md -->
 
-Before running its default behaviour, this skill consults
+Before its default behaviour, this skill applies any agent-readable overrides in
 `setup-status.md` in the personal layer
-(`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
-or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/setup-status.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
-in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+(`.apache-magpie-local/` when adopted, else the main checkout's in a linked worktree,
+or `<git-common-dir>/apache-magpie/` when Magpie is only installed; first match wins) and
+[`.apache-magpie-overrides/setup-status.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
+in the adopter repo, if present.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -262,5 +262,5 @@ Full gap-detection and delegation rules: [`adjust.md`](adjust.md).
   integrity / health check this dashboard complements.
 - [`AGENTS.md`](../../../../AGENTS.md) — framework conventions and the
   placeholder convention.
-- [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md)
+- [`docs/setup/agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/)
   — the override contract every skill consults.

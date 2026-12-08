@@ -10,7 +10,7 @@ the two whole-user flavours.
 ## Step P — Project-root coverage in the sandbox allowlists
 
 Per
-[`docs/setup/secure-agent-setup.md` → *Project-root coverage in the sandbox allowlists*](../../../../docs/setup/secure-agent-setup.md#project-root-coverage-in-the-sandbox-allowlists)
+[`docs/setup/secure-agent-setup.md` → *Project-root coverage in the sandbox allowlists*](https://magpie.apache.org/docs/setup/secure-agent-setup/#project-root-coverage-in-the-sandbox-allowlists)
 and [issue #197](https://github.com/apache/magpie/issues/197),
 the harness pre-resolves `sandbox.filesystem.allowRead: ["."]` at
 session start in a way that silently drops the literal `.` from the
@@ -30,7 +30,7 @@ and each gets its own root added.
 
 Before installing anything, ask the operator which scope they
 want — see
-[`docs/setup/secure-agent-setup.md` → *Per-project vs whole-user scope*](../../../../docs/setup/secure-agent-setup.md#per-project-vs-whole-user-scope)
+[`docs/setup/secure-agent-setup.md` → *Per-project vs whole-user scope*](https://magpie.apache.org/docs/setup/secure-agent-setup/#per-project-vs-whole-user-scope)
 for the full rationale + trade-offs:
 
 - **Per-project.** The skill runs the helper for the
@@ -181,7 +181,7 @@ surface a one-line "already covered" confirmation.
 session.** `.claude/settings.local.json` is in Claude Code's
 built-in sandbox `denyWithinAllow` set (verified empirically —
 see
-[`docs/setup/secure-agent-setup.md` → *Security rationale*](../../../../docs/setup/secure-agent-setup.md#security-rationale--why-project-local-is-safe-to-write-to)),
+[`docs/setup/secure-agent-setup.md` → *Security rationale*](https://magpie.apache.org/docs/setup/secure-agent-setup/#security-rationale--why-project-local-is-safe-to-write-to)),
 so the helper's Bash write is blocked when invoked through the
 agent's `Bash` tool. If this skill is being walked from inside
 a sandboxed session, invoke the helper with
@@ -293,7 +293,7 @@ standalone `git-global-post-checkout.sh`. Still run step 2 (set
    without a word, and CI is the first place the skipped checks
    fail. The grant is read-only; the hooks already run outside the
    sandbox. Rationale:
-   [`docs/setup/sandbox-troubleshooting.md` → Git hooks silently skipped for commits made inside the sandbox](../../../../docs/setup/sandbox-troubleshooting.md#git-hooks-silently-skipped-for-commits-made-inside-the-sandbox).
+   [`docs/setup/sandbox-troubleshooting.md` → Git hooks silently skipped for commits made inside the sandbox](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#git-hooks-silently-skipped-for-commits-made-inside-the-sandbox).
 
 After this step, future `git clone`, `git worktree add`, and
 `git checkout` operations anywhere on the host invoke the
@@ -308,7 +308,7 @@ Step P.0b. This is what keeps the operator's per-repo hooks (prek,
 pre-commit, husky, hand-written) firing under global
 `core.hooksPath` — the shared dir runs the framework's logic **and
 then chains through to each repo's own `.git/hooks/<name>`**. See
-[`docs/setup/secure-agent-setup.md` → *Whole-user with the per-repo dispatcher*](../../../../docs/setup/secure-agent-setup.md#whole-user-with-the-per-repo-dispatcher)
+[`docs/setup/secure-agent-setup.md` → *Whole-user with the per-repo dispatcher*](https://magpie.apache.org/docs/setup/secure-agent-setup/#whole-user-with-the-per-repo-dispatcher)
 for the full rationale + the validated behaviour matrix.
 
 1. **Install the dispatcher for each hook type.** Copy

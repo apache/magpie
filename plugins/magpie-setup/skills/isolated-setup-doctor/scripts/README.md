@@ -19,7 +19,7 @@ can be run and tested on their own.
 ## Adding a probe
 
 When the [troubleshooting
-catalogue](../../../../../docs/setup/sandbox-troubleshooting.md) grows an
+catalogue](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/) grows an
 entry, add a probe for it:
 
 1. **A script here** — short, deterministic, side-effect-free, printing

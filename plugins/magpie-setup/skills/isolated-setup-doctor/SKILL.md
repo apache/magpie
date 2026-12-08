@@ -74,7 +74,7 @@ This skill checks whether common workflows are *functionally blocked* by the san
 Run `verify` first when the install itself is in doubt: fresh machine, recent upgrade, sandbox-state surprise.
 Run `doctor` when the install is known good and a workflow fails in a sandbox-shaped way: agent unreachable, socket error, port permission error.
 
-Every probe maps to a numbered entry in [`docs/setup/sandbox-troubleshooting.md`](../../../../docs/setup/sandbox-troubleshooting.md).
+Every probe maps to a numbered entry in [`docs/setup/sandbox-troubleshooting.md`](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/).
 The doctor identifies *which* entry applies now; it does not re-explain the remediation.
 If a fail shows a failure mode not catalogued there, propose appending a new entry per the catalog's *Adding a new entry* section.
 
@@ -92,7 +92,7 @@ If a fail shows a failure mode not catalogued there, propose appending a new ent
 - **Sandbox placeholders are not files.** Inside the Claude Code sandbox a denied path that does not exist on the host can appear as a `/dev/null` bind mount: `stat -c '%F %t,%T' <path>` prints `character special file 1,3`.
   `git status` lists such placeholders as untracked (`.bash_profile`, `.claude/settings.json`, `.mcp.json`), and reading one returns nothing.
   Take the host state from git (`git ls-files <path>`, `git log -- <path>`) or from a read the user runs outside the sandbox, and never delete the placeholder.
-- **Map each ✗ to a catalog entry.** The fail report links directly to the matching section of [`docs/setup/sandbox-troubleshooting.md`](../../../../docs/setup/sandbox-troubleshooting.md).
+- **Map each ✗ to a catalog entry.** The fail report links directly to the matching section of [`docs/setup/sandbox-troubleshooting.md`](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/).
   Do not paraphrase the remediation; the catalog is the single source of truth.
 
 ## The probes
@@ -117,7 +117,7 @@ bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe
 On any result line other than ✓, read [Probe 1 in `probes.md`](probes.md#probe-1--ssh-agent--yubikey-reachable) for what it means before reporting it.
 
 **On ✗ → remediation:**
-[`docs/setup/sandbox-troubleshooting.md` — SSH agent / Yubikey appears unreachable from inside the sandbox](../../../../docs/setup/sandbox-troubleshooting.md#ssh-agent--yubikey-appears-unreachable-from-inside-the-sandbox).
+[`docs/setup/sandbox-troubleshooting.md` — SSH agent / Yubikey appears unreachable from inside the sandbox](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#ssh-agent--yubikey-appears-unreachable-from-inside-the-sandbox).
 
 ### Probe 2 — Localhost port bind
 
@@ -133,7 +133,7 @@ bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe
 On any result line other than ✓, read [Probe 2 in `probes.md`](probes.md#probe-2--localhost-port-bind) for what it means before reporting it.
 
 **On ✗ → remediation:**
-[`docs/setup/sandbox-troubleshooting.md` — Test cannot bind to a localhost port](../../../../docs/setup/sandbox-troubleshooting.md#test-cannot-bind-to-a-localhost-port).
+[`docs/setup/sandbox-troubleshooting.md` — Test cannot bind to a localhost port](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#test-cannot-bind-to-a-localhost-port).
 
 ### Probe 3 — Podman / Docker through the container gateway
 
@@ -153,7 +153,7 @@ An empty `podman machine list` from inside the sandbox is a read denial on the m
 Decide the machine's real state from outside the sandbox, per the catalog entry below.
 
 **On ✗ → remediation:**
-[`docs/setup/sandbox-troubleshooting.md` — Docker / Podman command fails with a socket error](../../../../docs/setup/sandbox-troubleshooting.md#docker--podman-command-fails-with-a-socket-error).
+[`docs/setup/sandbox-troubleshooting.md` — Docker / Podman command fails with a socket error](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#docker--podman-command-fails-with-a-socket-error).
 
 ### Probe 4 — Per-project scratch directory (`TMPDIR`)
 
@@ -173,7 +173,7 @@ bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe
 On any result line other than ✓, read [Probe 4 in `probes.md`](probes.md#probe-4--per-project-scratch-directory-tmpdir) for what it means before reporting it.
 
 **On ✗ → remediation:**
-[`docs/setup/sandbox-troubleshooting.md` — Temp files fail with "Read-only file system" under `/tmp`](../../../../docs/setup/sandbox-troubleshooting.md#temp-files-fail-with-read-only-file-system-under-tmp).
+[`docs/setup/sandbox-troubleshooting.md` — Temp files fail with "Read-only file system" under `/tmp`](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#temp-files-fail-with-read-only-file-system-under-tmp).
 
 Do **not** propose `env.TMPDIR` in a settings file as the fix.
 Claude Code overrides it when it builds the sandbox, so the setting is accepted and silently has no effect.
@@ -195,9 +195,9 @@ bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe
 On any result line other than ✓, read [Probe 5 in `probes.md`](probes.md#probe-5--signing-key-readable-gpgformatssh) for what it means before reporting it.
 
 **On ✗ → remediation:**
-[`docs/setup/sandbox-troubleshooting.md` — Signed commit fails before any touch when git signs with ssh](../../../../docs/setup/sandbox-troubleshooting.md#signed-commit-fails-before-any-touch-when-git-signs-with-ssh)
+[`docs/setup/sandbox-troubleshooting.md` — Signed commit fails before any touch when git signs with ssh](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#signed-commit-fails-before-any-touch-when-git-signs-with-ssh)
 for the key, and
-[`docs/setup/sandbox-troubleshooting.md` — Signed commit fails with "cannot exec" of the touch-overlay wrapper](../../../../docs/setup/sandbox-troubleshooting.md#signed-commit-fails-with-cannot-exec-of-the-touch-overlay-wrapper)
+[`docs/setup/sandbox-troubleshooting.md` — Signed commit fails with "cannot exec" of the touch-overlay wrapper](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#signed-commit-fails-with-cannot-exec-of-the-touch-overlay-wrapper)
 for the program.
 
 ### Probe 6 — `gh` runs outside the sandbox
@@ -222,7 +222,7 @@ The redirection case is a Claude Code regression tracked in [anthropics/claude-c
 When the user reports a `gh` failure this probe does not reproduce, ask for the exact command line; the shape is usually the answer.
 
 **On ✗ → remediation:**
-[`docs/setup/sandbox-troubleshooting.md` — `gh` fails with TLS `OSStatus -26276` or `HTTP 401` inside the sandbox](../../../../docs/setup/sandbox-troubleshooting.md#gh-fails-with-tls-osstatus--26276-or-http-401-inside-the-sandbox).
+[`docs/setup/sandbox-troubleshooting.md` — `gh` fails with TLS `OSStatus -26276` or `HTTP 401` inside the sandbox](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#gh-fails-with-tls-osstatus--26276-or-http-401-inside-the-sandbox).
 
 ### Probe 7 — `prek` and `uv` usable inside the sandbox
 
@@ -239,7 +239,7 @@ bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe
 On any result line other than ✓, read [Probe 7 in `probes.md`](probes.md#probe-7--prek-and-uv-usable-inside-the-sandbox) for what it means before reporting it.
 
 **On ✗ or ⚠ → remediation:**
-[`docs/setup/sandbox-troubleshooting.md` — `prek` or `uv` not found, or cannot write its cache, inside the sandbox](../../../../docs/setup/sandbox-troubleshooting.md#prek-or-uv-not-found-or-cannot-write-its-cache-inside-the-sandbox).
+[`docs/setup/sandbox-troubleshooting.md` — `prek` or `uv` not found, or cannot write its cache, inside the sandbox](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#prek-or-uv-not-found-or-cannot-write-its-cache-inside-the-sandbox).
 
 ### Probe 8 — Global git hook dir readable (whole-user scope)
 
@@ -256,16 +256,16 @@ bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe
 On any result line other than ✓, read [Probe 8 in `probes.md`](probes.md#probe-8--global-git-hook-dir-readable-whole-user-scope) for what it means before reporting it.
 
 **On ✗ → remediation:**
-[`docs/setup/sandbox-troubleshooting.md` — Git hooks silently skipped for commits made inside the sandbox](../../../../docs/setup/sandbox-troubleshooting.md#git-hooks-silently-skipped-for-commits-made-inside-the-sandbox).
+[`docs/setup/sandbox-troubleshooting.md` — Git hooks silently skipped for commits made inside the sandbox](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#git-hooks-silently-skipped-for-commits-made-inside-the-sandbox).
 
 ### Probe 9 — Working directories under the read block
 
 Tests whether, with `permissions.blockReadsOutsideWorkingDirectories` on, the scratch root `/tmp/claude-<uid>` the skills read on every run is a working directory.
 Without it nothing breaks, but each read there prompts, and a bulk sync multiplies that by its gatherer agents.
 It also fails when `$HOME/.claude/magpie` (the fixed path the vetted-ops rules name) is one, read block or not: the sandbox makes working directories writable, and the vetted-ops commands run from there outside the sandbox.
-The prompt comes before any command runs, so the [sandbox-error hint hook](../../../../docs/setup/secure-agent-setup.md#sandbox-error-hint-hook) never sees it; this probe is the only in-session pointer.
+The prompt comes before any command runs, so the [sandbox-error hint hook](https://magpie.apache.org/docs/setup/secure-agent-setup/#sandbox-error-hint-hook) never sees it; this probe is the only in-session pointer.
 Where the vetted-ops dispatcher is used, a ✓ here is not enough: its commands spell `~` literally, which the read block cannot check, so every `vetted-op-read` call prompts while the block is on, and a background gatherer turns each prompt into a silent denial.
-The setup requires the block off there ([Read-only vetted ops never prompt](../../../../docs/setup/secure-agent-setup.md#read-only-vetted-ops-never-prompt)); `setup-isolated-setup-verify` check 16 enforces it.
+The setup requires the block off there ([Read-only vetted ops never prompt](https://magpie.apache.org/docs/setup/secure-agent-setup/#read-only-vetted-ops-never-prompt)); `setup-isolated-setup-verify` check 16 enforces it.
 
 **Command:**
 
@@ -276,7 +276,7 @@ bash <framework>/plugins/magpie-setup/skills/isolated-setup-doctor/scripts/probe
 On any result line other than ✓, read [Probe 9 in `probes.md`](probes.md#probe-9--working-directories-under-the-read-block) for what it means before reporting it.
 
 **On ✗ or ⚠ → remediation:**
-[`docs/setup/sandbox-troubleshooting.md` — Reads of `~/.claude/magpie` or `/tmp/claude-<uid>` ask for approval every time](../../../../docs/setup/sandbox-troubleshooting.md#reads-of-claudemagpie-or-tmpclaude-uid-ask-for-approval-every-time).
+[`docs/setup/sandbox-troubleshooting.md` — Reads of `~/.claude/magpie` or `/tmp/claude-<uid>` ask for approval every time](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#reads-of-claudemagpie-or-tmpclaude-uid-ask-for-approval-every-time).
 
 ## After the report
 
@@ -298,7 +298,7 @@ If any probe is ✗:
 4. After the user has applied the widening (in a separate flow), re-run `setup-isolated-setup-doctor` to confirm the probe now passes.
 
 If a probe surfaces a fail shape not catalogued in
-[`docs/setup/sandbox-troubleshooting.md`](../../../../docs/setup/sandbox-troubleshooting.md):
+[`docs/setup/sandbox-troubleshooting.md`](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/):
 
 1. Report the fail with the literal probe command + exit code + stderr.
 2. Suggest the user add a new entry to the catalog per its *Adding a new entry* section (symptom verbatim, root cause, fix, notes).

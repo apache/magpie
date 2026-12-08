@@ -89,7 +89,7 @@ and bodies come only from the workspace, so they reach less than the bare `gh *`
 `sandbox-lint` fails an exclusion that has lost its `ask`.
 The one exception is the adopter's to make, never the agent's to propose unprompted:
 a project whose approved policy sets `[approval] private_tracker_writes = "none"` may move the two `vetted-op-tracker-batch-unprompted` rules, and only those, to `allow` (never `vetted-op-tracker-batch`, which also runs `batch` policies), after reading what that gives up in the
-[batch design note](../../../../docs/designs/2026-11-26-vetted-ops-batch-tracker-writes.md#how-approval-maps-to-harness-prompts).
+[batch design note](https://magpie.apache.org/docs/designs/2026-11-26-vetted-ops-batch-tracker-writes/#how-approval-maps-to-harness-prompts).
 
 Before the user approves the policy, propose the grants the installed skills use.
 Run the caller-grant comparison of [`setup reconcile` check 3a](../setup/reconcile.md#the-sweep): every installed
@@ -146,7 +146,7 @@ This is not optional. No `vetted-op-read` invocation may ever prompt, in
 any form: bulk skills run it from background gatherer agents, which cannot
 surface a prompt, so each prompt is a silent denial and the sync returns
 partial results nobody can verify. Rationale and the full shape:
-[`docs/setup/secure-agent-setup.md` → Read-only vetted ops never prompt](../../../../docs/setup/secure-agent-setup.md#read-only-vetted-ops-never-prompt).
+[`docs/setup/secure-agent-setup.md` → Read-only vetted ops never prompt](https://magpie.apache.org/docs/setup/secure-agent-setup/#read-only-vetted-ops-never-prompt).
 
 Resolve `$HOME`, read every settings scope (user, project, project-local,
 and managed where readable), and propose the exact edit for each gap. The

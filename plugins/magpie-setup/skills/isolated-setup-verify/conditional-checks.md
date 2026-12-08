@@ -51,18 +51,18 @@ reading this file; read the section for a check whose condition holds.
      run inside the sandbox. Unreadable means every git command the
      agent runs skips every hook silently — `pre-commit` and `prek`
      included. Remediation: the user-scope `allowRead` grant in
-     [`docs/setup/sandbox-troubleshooting.md` → Git hooks silently skipped for commits made inside the sandbox](../../../../docs/setup/sandbox-troubleshooting.md#git-hooks-silently-skipped-for-commits-made-inside-the-sandbox),
+     [`docs/setup/sandbox-troubleshooting.md` → Git hooks silently skipped for commits made inside the sandbox](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#git-hooks-silently-skipped-for-commits-made-inside-the-sandbox),
      applied by the user.
    - **Loud reminder** (every run, not a ✗), by flavour:
      - *Simple:* surface a one-line note that per-repo
-       `.git/hooks/*` are inert across the host (per [`docs/setup/secure-agent-setup.md` → *Per-project vs whole-user scope*](../../../../docs/setup/secure-agent-setup.md#per-project-vs-whole-user-scope)).
+       `.git/hooks/*` are inert across the host (per [`docs/setup/secure-agent-setup.md` → *Per-project vs whole-user scope*](https://magpie.apache.org/docs/setup/secure-agent-setup/#per-project-vs-whole-user-scope)).
        This is informational, not a failure — the operator chose it
        deliberately during install. Surface so a future self
        debugging "why didn't my pre-commit fire" recognises the
        cause.
      - *Dispatcher:* surface instead that per-repo `.git/hooks/*`
        still fire, because the dispatcher chains to each repo's own
-       hook (per [`docs/setup/secure-agent-setup.md` → *Whole-user with the per-repo dispatcher*](../../../../docs/setup/secure-agent-setup.md#whole-user-with-the-per-repo-dispatcher)).
+       hook (per [`docs/setup/secure-agent-setup.md` → *Whole-user with the per-repo dispatcher*](https://magpie.apache.org/docs/setup/secure-agent-setup/#whole-user-with-the-per-repo-dispatcher)).
        Do not report them as inert; that is the simple flavour's
        cost, which this flavour exists to remove.
 
@@ -86,7 +86,7 @@ reading this file; read the section for a check whose condition holds.
      installs on every `composer install` / `composer update` outside the
      shim and replaces the dispatcher in the shared directory. Remediation:
      add the flag and re-run `~/.claude/bin/captainhook install`, per
-     [troubleshooting](../../../../docs/setup/sandbox-troubleshooting.md#captainhooks-composer-plugin-replaced-the-shared-hook-directory).
+     [troubleshooting](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#captainhooks-composer-plugin-replaced-the-shared-hook-directory).
 
    If `core.hooksPath` is unset (or points elsewhere), the
    operator is in **per-project** scope (the default). No further
@@ -229,7 +229,7 @@ reading this file; read the section for a check whose condition holds.
     `Off` (`sig` for OpenPGP signing, `aut` with `gpg.format=ssh`) and,
     with OpenPGP signing, `off` on `aut` where it carries a policy —
     a transport touch is a prompt on every fetch and pull — per
-    [`docs/setup/secure-agent-setup.md` → Hardware security keys](../../../../docs/setup/secure-agent-setup.md#hardware-security-keys--signing-and-authentication).
+    [`docs/setup/secure-agent-setup.md` → Hardware security keys](https://magpie.apache.org/docs/setup/secure-agent-setup/#hardware-security-keys--signing-and-authentication).
 
     **10a — wiring and scripts.** User-scope `~/.claude/settings.json`
     has a `PreToolUse` `Bash` hook running
@@ -249,7 +249,7 @@ reading this file; read the section for a check whose condition holds.
     changed more than once, and a stale copy fails silently), a
     missing file or hook is ✗. With no framework checkout, report
     the comparison as unchecked, not ⚠. Install steps and rationale:
-    [`docs/setup/secure-agent-setup.md` → Hardware-key touch overlay](../../../../docs/setup/secure-agent-setup.md#hardware-key-touch-overlay).
+    [`docs/setup/secure-agent-setup.md` → Hardware-key touch overlay](https://magpie.apache.org/docs/setup/secure-agent-setup/#hardware-key-touch-overlay).
 
     **10b — the window can draw.** The window needs a toolkit —
     PyGObject or `zenity` on Linux, a python with Tk 8.6 or newer
@@ -272,7 +272,7 @@ reading this file; read the section for a check whose condition holds.
     it every commit fails before the key is asked for a touch, and
     the overlay — which shows once `ssh-keygen` has blocked on the
     key — has nothing to show. Remediation:
-    [`docs/setup/sandbox-troubleshooting.md` → Signed commit fails before any touch when git signs with ssh](../../../../docs/setup/sandbox-troubleshooting.md#signed-commit-fails-before-any-touch-when-git-signs-with-ssh).
+    [`docs/setup/sandbox-troubleshooting.md` → Signed commit fails before any touch when git signs with ssh](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#signed-commit-fails-before-any-touch-when-git-signs-with-ssh).
 
     **10d — git's own programs point at the wrapper.** The hook
     covers only git commands the agent runs; for the commits and
@@ -289,7 +289,7 @@ reading this file; read the section for a check whose condition holds.
     that names something else entirely (a company ssh wrapper, say)
     is ⚠ with the current value shown — the user decides. Rationale
     and the two lines to set:
-    [`docs/setup/secure-agent-setup.md` → From your own terminal](../../../../docs/setup/secure-agent-setup.md#from-your-own-terminal--gits-program-config).
+    [`docs/setup/secure-agent-setup.md` → From your own terminal](https://magpie.apache.org/docs/setup/secure-agent-setup/#from-your-own-terminal--gits-program-config).
 
     When git *does* name the wrapper, both of its files must also
     open from a sandboxed Bash —
@@ -300,7 +300,7 @@ reading this file; read the section for a check whose condition holds.
     once with `cannot exec`. The two files belong in
     `sandbox.filesystem.allowRead`, and nothing wider under
     `~/.claude/`:
-    [`docs/setup/sandbox-troubleshooting.md` → Signed commit fails with "cannot exec" of the touch-overlay wrapper](../../../../docs/setup/sandbox-troubleshooting.md#signed-commit-fails-with-cannot-exec-of-the-touch-overlay-wrapper).
+    [`docs/setup/sandbox-troubleshooting.md` → Signed commit fails with "cannot exec" of the touch-overlay wrapper](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#signed-commit-fails-with-cannot-exec-of-the-touch-overlay-wrapper).
 
     **10e — the ssh shim directory, if the user wants one.** `ssh`,
     `scp`, `sftp` and `rsync` typed into a terminal have no program
@@ -314,7 +314,7 @@ reading this file; read the section for a check whose condition holds.
     `/usr/bin`: compare `command -v ssh` against the shim path, and
     report ⚠ with both paths when the real binary wins, since the
     links are then inert. Rationale and the `PATH` line:
-    [`docs/setup/secure-agent-setup.md` → Beyond git](../../../../docs/setup/secure-agent-setup.md#beyond-git--ssh-scp-sftp-and-rsync-you-type-yourself).
+    [`docs/setup/secure-agent-setup.md` → Beyond git](https://magpie.apache.org/docs/setup/secure-agent-setup/#beyond-git--ssh-scp-sftp-and-rsync-you-type-yourself).
 
 ## Check 12 — container gateway wired
 
@@ -384,7 +384,7 @@ reading this file; read the section for a check whose condition holds.
       not exist. A relative `env` value — including one left in the
       committed `.claude/settings.json` by an older install — is ✗,
       quoting it and pointing at
-      [Container gateway](../../../../docs/setup/secure-agent-setup.md#container-gateway).
+      [Container gateway](https://magpie.apache.org/docs/setup/secure-agent-setup/#container-gateway).
     - **12d — no raw daemon socket in any scope's `allowUnixSockets`.**
       Scan project, project-local, and user scope
       (`.claude/settings.json`, `.claude/settings.local.json`,
@@ -417,12 +417,12 @@ reading this file; read the section for a check whose condition holds.
       user manager also listens on `systemd/private`. Each one that
       exists and is not covered is ✗, naming the path; a path the host
       does not have needs no entry. Point at
-      [Linux needs `allowAllUnixSockets`](../../../../docs/setup/secure-agent-setup.md#linux-needs-allowallunixsockets).
+      [Linux needs `allowAllUnixSockets`](https://magpie.apache.org/docs/setup/secure-agent-setup/#linux-needs-allowallunixsockets).
 
     Install detail:
-    [`docs/setup/secure-agent-setup.md` → Container gateway](../../../../docs/setup/secure-agent-setup.md#container-gateway).
+    [`docs/setup/secure-agent-setup.md` → Container gateway](https://magpie.apache.org/docs/setup/secure-agent-setup/#container-gateway).
     On any ✗, point at
-    [`docs/setup/sandbox-troubleshooting.md` → Docker / Podman command fails with a socket error](../../../../docs/setup/sandbox-troubleshooting.md#docker--podman-command-fails-with-a-socket-error)
+    [`docs/setup/sandbox-troubleshooting.md` → Docker / Podman command fails with a socket error](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#docker--podman-command-fails-with-a-socket-error)
     rather than re-explaining the fix.
 
 ## Check 13 — eval-harness exclusion, if installed
@@ -509,7 +509,7 @@ reading this file; read the section for a check whose condition holds.
     A missing path is ⚠, not ✗: nothing is exposed, but every read under it prompts, and a bulk sync multiplies that by its gatherer agents.
     An entry with a glob (`/tmp/claude-*`) is listed as a working directory but never matched; report the path it was meant to cover as missing (⚠) and say plainly that the entry does nothing.
     The same path in the committed project `.claude/settings.json`, or in a user-scope `~/.claude/settings.json` synced across machines, is ⚠: it is per-host and belongs in `settings.local.json`.
-    [Why this directory](../../../../docs/setup/secure-agent-setup.md#working-directories-under-the-read-outside-working-directories-block).
+    [Why this directory](https://magpie.apache.org/docs/setup/secure-agent-setup/#working-directories-under-the-read-outside-working-directories-block).
     Where check 16 applies, the read block being on at all is already ✗ there; these entries do not fix it.
 
 ## Check 16 — read-only vetted ops never prompt
@@ -534,7 +534,7 @@ reading this file; read the section for a check whose condition holds.
     - **16f — the checkout is not a working directory.** No `permissions.additionalDirectories` entry in any scope overlaps `$HOME/.claude/magpie`: that path, its `~` spelling, anything inside it (such as `~/.claude/magpie/vetted-ops`, which the read-block prompt names), or a parent such as `$HOME/.claude` or `$HOME`.
       The sandbox makes every working directory writable to sandboxed Bash whatever `allowWrite` says, and the 16e exclusions run that checkout's code outside the sandbox, so a covering entry lets sandboxed code change what runs outside it.
       Older versions of `sandbox-add-project-root.sh` added the entry; re-running the updated script (`--all-worktrees`) removes `$HOME/.claude/magpie` and `~/.claude/magpie` from project-local files. A parent directory, or an entry in user or committed project scope, needs a hand edit; [install Step V.1](../isolated-setup-install/step-v-vetted-ops.md#step-v1--read-only-vetted-ops-must-never-prompt) item 7 proposes it.
-    [The required shape and why](../../../../docs/setup/secure-agent-setup.md#read-only-vetted-ops-never-prompt).
+    [The required shape and why](https://magpie.apache.org/docs/setup/secure-agent-setup/#read-only-vetted-ops-never-prompt).
 
 ## Check 17 — roborev exclusion, if installed
 
