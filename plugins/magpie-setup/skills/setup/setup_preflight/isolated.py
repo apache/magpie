@@ -1129,6 +1129,7 @@ def stale_script_copies_status(
                         (Path(".claude") / "bin" / entry.name, "tools/agent-isolation/hook-manager-shim.sh")
                     )
     except OSError:
+        # Best-effort scan: skip ~/.claude/bin if unreadable or removed mid-iteration.
         pass
 
     findings: list[dict[str, object]] = []
