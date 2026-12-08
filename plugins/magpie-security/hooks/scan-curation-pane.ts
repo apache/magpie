@@ -43,9 +43,9 @@ export const INITIAL_SCAN_CURATION_STATE: ScanCurationState = {
   confirmed: false,
 };
 
-export const scanCurationAtom = atom<ScanCurationState>(
+export const scanCurationAtom = atom(
   { plugin: 'magpie-security', key: 'scanCuration' },
-  INITIAL_SCAN_CURATION_STATE
+  INITIAL_SCAN_CURATION_STATE as ScanCurationState | null
 );
 
 export function parseScanFindingsPayload(raw: string): ScanFindingItem[] | null {
@@ -119,6 +119,9 @@ export function applyScanCurationKey(state: ScanCurationState, key: string): Sca
 
   const clampedCursor = Math.min(Math.max(state.cursor, 0), visible.length - 1);
   const current = visible[clampedCursor];
+  if (!current) {
+    return state;
+  }
 
   if (key === 'j' || key === 'ArrowDown') {
     return { ...state, cursor: Math.min(clampedCursor + 1, visible.length - 1) };
@@ -133,8 +136,8 @@ export function applyScanCurationKey(state: ScanCurationState, key: string): Sca
     s: 'skip',
     u: 'undecided',
   };
-  if (key in decisionByKey) {
-    const nextDecision = decisionByKey[key];
+  const nextDecision = decisionByKey[key];
+  if (nextDecision !== undefined) {
     const nextFindings = state.findings.map((f) =>
       f.id === current.id ? { ...f, decision: nextDecision } : f
     );
@@ -149,7 +152,7 @@ export function applyScanCurationKey(state: ScanCurationState, key: string): Sca
   if (key === 'f') {
     const buckets = ['all', ...Array.from(new Set(state.findings.map((f) => f.bucket)))];
     const idx = buckets.indexOf(state.bucketFilter);
-    const nextBucket = buckets[(idx + 1) % buckets.length];
+    const nextBucket = buckets[(idx + 1) % buckets.length] ?? 'all';
     return { ...state, bucketFilter: nextBucket, cursor: 0 };
   }
 
@@ -202,7 +205,7 @@ export function register(on: any): void {
   });
 
   on('ui.render', { component: 'Pane', id: 'magpie-scan-curation' }, async ($: any, e: any, next: any) => {
-    const state = await read($, scanCurationAtom);
+    const state = (await read($, scanCurationAtom)) as ScanCurationState | null;
     if (!state || state.findings.length === 0) {
       if (typeof next === 'function') return next(e);
       return;
@@ -249,7 +252,9 @@ export function register(on: any): void {
       if (typeof next === 'function') return next(e);
       return;
     }
-    const nextState = await update($, scanCurationAtom, (prev) => applyScanCurationKey(prev, key));
+    const nextState = (await update($, scanCurationAtom, (prev) =>
+      applyScanCurationKey((prev as ScanCurationState | null) ?? INITIAL_SCAN_CURATION_STATE, key)
+    )) as ScanCurationState;
     if (key === 'Enter' && nextState.confirmed) {
       try {
         const cwd = await $.session.cwd();
