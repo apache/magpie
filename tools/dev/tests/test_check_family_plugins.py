@@ -665,7 +665,7 @@ def test_family_copy_with_symlinked_parent_is_reported_and_repaired(tmp_path, mo
     launcher = _utilities_copy_tree(tmp_path, monkeypatch)
     source = tmp_path / mod.LAUNCHER
     source_bytes = source.read_bytes()
-    launcher.parent.symlink_to("../magpie-setup/bin")
+    launcher.parent.symlink_to("../magpie-setup/launcher")
 
     errors = mod.check_family_copies("magpie-utilities")
 
