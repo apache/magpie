@@ -18,6 +18,7 @@
 // under the License.
 
 import { atom, read, update } from 'claude-code';
+import { register as registerMergeCandidatesPane } from './merge-candidates-pane.js';
 import type {
   FindingAction,
   FindingSeverity,
@@ -2303,6 +2304,7 @@ export async function handleFindingsCommand($: any, e: any): Promise<{ text: str
  * - command.run (magpie-findings): zero-token command for inspecting and curating findings
  */
 export function register(on: any): void {
+  registerMergeCandidatesPane(on);
   on('session.start', async ($: any, e: any, next: any) => {
     try {
       await $.command.register({
