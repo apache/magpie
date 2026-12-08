@@ -399,6 +399,11 @@ See `docs/adapters/harnesses/junie.md`.
   local file is where they take effect. It never adds the credential
   paths the committed list also names; `--no-tool-paths` limits it to
   the project root. Checked by `setup-isolated-setup-verify` check 8.
+  Its git commands run with `core.fsmonitor`, `core.hooksPath`,
+  `core.sshCommand`, `protocol.*` and `submodule.recurse` pinned through
+  `GIT_CONFIG_*` and `GIT_NO_LAZY_FETCH=1`; with `--all-worktrees` it
+  skips, with a warning, a listed worktree whose `.git` is a symlink or
+  does not point directly under the repository's `<common-dir>/worktrees/`.
   It also adds the scratch root `/tmp/claude-<uid>`, which the skills
   read on every run, to `permissions.additionalDirectories` of the same
   file, resolved to a literal absolute path, because with
