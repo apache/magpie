@@ -193,6 +193,9 @@ advisory rather than enforced.
 **This is not a substitute for the sandbox.** It reduces prompt volume at Layer 3.
 Layers 0–2 are unchanged and still carry the load.
 
+**The uv cache is still a shared boundary.** The parent `uv run`/`uvx` and the tools it starts reuse `~/.cache/uv`, which the sandbox can write.
+[A protected uv cache for vetted operations](https://github.com/apache/magpie/blob/main/docs/designs/2026-12-08-vetted-ops-uv-cache.md) proposes closing that.
+
 ## Configuration
 
 > **Upgrade Note:** Existing adopters upgrading to use `osv-query-package` must add `ecosystems = ["PyPI", "Maven", "npm", ...]` to the `[values]` table in their policy TOML; without it, `vetted-op-read` refuses package queries during parameter validation.
