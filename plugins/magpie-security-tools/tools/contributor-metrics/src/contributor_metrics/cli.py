@@ -31,16 +31,22 @@ from contributor_metrics.score import score
 
 
 def _positive_float(value: str) -> float:
-    number = float(value)
+    try:
+        number = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be a finite number greater than 0, got {value!r}") from None
     if not math.isfinite(number) or number <= 0.0:
         raise argparse.ArgumentTypeError(f"must be a finite number greater than 0, got {value!r}")
     return number
 
 
-def _non_negative_int(value: str) -> int:
-    number = int(value)
-    if number < 0:
-        raise argparse.ArgumentTypeError(f"must be non-negative, got {value!r}")
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be an integer of at least 1, got {value!r}") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be an integer of at least 1, got {value!r}")
     return number
 
 
@@ -225,7 +231,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     fl.add_argument("--today", type=_iso_date, default=date.today().isoformat())
     fl.add_argument("--halflife", type=_positive_float, default=2.0)
-    fl.add_argument("--min-elected", type=_non_negative_int, default=5)
+    fl.add_argument("--min-elected", type=_positive_int, default=5)
     fl.add_argument(
         "--relaxation",
         type=_relaxation,

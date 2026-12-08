@@ -176,11 +176,15 @@ def test_floors_cli(tmp_path):
         ("--relaxation", "-0.1"),
         ("--relaxation", "1.1"),
         ("--relaxation", "nan"),
+        ("--relaxation", "abc"),
         ("--halflife", "0"),
         ("--halflife", "-1"),
         ("--halflife", "nan"),
         ("--halflife", "inf"),
+        ("--halflife", "abc"),
         ("--min-elected", "-1"),
+        ("--min-elected", "0"),
+        ("--min-elected", "1.5"),
         ("--today", "not-a-date"),
     ],
 )
@@ -208,7 +212,15 @@ def test_floors_cli_rejects_invalid_arguments_before_reading_rows(
     assert "usage: contributor-metrics floors" in stderr
     assert option in stderr
     assert value in stderr
+    assert "invalid _" not in stderr
     assert "Traceback" not in stderr
+    if value == "abc":
+        assert "must be a finite number greater than 0, got 'abc'" in stderr
+        assert "_positive_float" not in stderr
+        assert "_relaxation" not in stderr
+    elif value == "1.5":
+        assert "must be an integer of at least 1, got '1.5'" in stderr
+        assert "_positive_int" not in stderr
     assert not output.exists()
 
 
@@ -218,7 +230,7 @@ def test_floors_cli_rejects_invalid_arguments_before_reading_rows(
         ("--relaxation", "1.0"),
         ("--relaxation", "5e-324"),
         ("--halflife", "5e-324"),
-        ("--min-elected", "0"),
+        ("--min-elected", "1"),
         ("--today", "2026-09-27"),
     ],
 )
