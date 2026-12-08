@@ -1034,11 +1034,14 @@ def record(root: Path, event: str, today: date | None = None) -> dict[str, objec
         # The install or update skill ran here: an opt-out, own or inherited, no longer holds.
         if block.get("enabled") is False:
             del block["enabled"]
+        block.pop("keep_script_edits", None)
         block["updated_at"] = day
         if fingerprint:
             block["fingerprint"] = fingerprint
     elif event == "reminder":
         block["reminded_at"] = day
+    elif event == "keep_script_edits":
+        block["keep_script_edits"] = True
     else:
         raise ValueError(f"unknown event {event!r}")
     if fingerprint:
@@ -1046,6 +1049,96 @@ def record(root: Path, event: str, today: date | None = None) -> dict[str, objec
     stamp[BLOCK] = block
     write_stamp(stamp_dir(root), stamp)
     return block
+
+
+SHIPPED_HASHES_REL = Path("tools") / "agent-isolation" / "shipped-hashes.json"
+
+USER_SCOPE_COPIES: tuple[tuple[Path, str], ...] = (
+    (Path(".claude") / "scripts" / "sandbox-bypass-warn.sh", "tools/agent-isolation/sandbox-bypass-warn.sh"),
+    (Path(".claude") / "scripts" / "sandbox-status-line.sh", "tools/agent-isolation/sandbox-status-line.sh"),
+    (Path(".config") / "apache-magpie" / "agent-iso.sh", "tools/agent-isolation/agent-iso.sh"),
+    (
+        Path(".claude") / "scripts" / "sandbox-add-project-root.sh",
+        "tools/agent-isolation/sandbox-add-project-root.sh",
+    ),
+    (Path(".claude") / "scripts" / "gpg-touch-overlay.sh", "tools/agent-isolation/gpg-touch-overlay.sh"),
+    (
+        Path(".claude") / "scripts" / "gpg-touch-overlay-window.py",
+        "tools/agent-isolation/gpg-touch-overlay-window.py",
+    ),
+    (
+        Path(".claude") / "scripts" / "gpg-touch-overlay-window-macos.py",
+        "tools/agent-isolation/gpg-touch-overlay-window-macos.py",
+    ),
+    (
+        Path(".claude") / "scripts" / "container-gateway-hook.sh",
+        "tools/agent-isolation/container-gateway-hook.sh",
+    ),
+    (Path(".claude") / "scripts" / "claude-term-bg.sh", "tools/agent-isolation/claude-term-bg.sh"),
+    (Path(".claude") / "scripts" / "sandbox-error-hint.sh", "tools/agent-isolation/sandbox-error-hint.sh"),
+    (Path(".claude") / "agents" / "magpie-gatherer.md", "tools/agent-isolation/agents/magpie-gatherer.md"),
+    (
+        Path(".claude") / "agents" / "magpie-gatherer-offline.md",
+        "tools/agent-isolation/agents/magpie-gatherer-offline.md",
+    ),
+)
+
+
+def stale_script_copies(root: Path, home: Path | None = None) -> list[dict[str, object]]:
+    """Return findings for user-scope script copies matching an older shipped hash."""
+    raw_block = _load_stamp(root).get(BLOCK)
+    if isinstance(raw_block, dict) and raw_block.get("keep_script_edits"):
+        return []
+    framework_root = source_tree(root, home)
+    if framework_root is None:
+        return []
+    manifest_path = framework_root / SHIPPED_HASHES_REL
+    if not manifest_path.is_file():
+        return []
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except OSError, json.JSONDecodeError:
+        return []
+    sources = manifest.get("sources")
+    if not isinstance(sources, dict):
+        return []
+
+    home_dir = _home_dir(home)
+    copies_to_check = list(USER_SCOPE_COPIES)
+    bin_dir = home_dir / ".claude" / "bin"
+    if bin_dir.is_dir():
+        for entry in sorted(bin_dir.iterdir()):
+            if entry.is_file() and not entry.is_symlink():
+                copies_to_check.append(
+                    (Path(".claude") / "bin" / entry.name, "tools/agent-isolation/hook-manager-shim.sh")
+                )
+
+    findings: list[dict[str, object]] = []
+    for rel_copy, source_key in copies_to_check:
+        copy_path = home_dir / rel_copy
+        source_path = framework_root / source_key
+        if not copy_path.is_file() or copy_path.is_symlink() or not source_path.is_file():
+            continue
+        copy_sha = hashlib.sha256(copy_path.read_bytes()).hexdigest()
+        current_sha = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        if copy_sha == current_sha:
+            continue
+        entries = sources.get(source_key)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if isinstance(entry, dict) and entry.get("sha256") == copy_sha:
+                findings.append(
+                    {
+                        "copy": rel_copy.as_posix(),
+                        "source": source_key,
+                        "sha256": copy_sha,
+                        "releases": entry.get("releases", []),
+                        "propose": "/magpie-setup:upgrade",
+                    }
+                )
+                break
+    return findings
 
 
 def main(argv: list[str] | None = None) -> int:

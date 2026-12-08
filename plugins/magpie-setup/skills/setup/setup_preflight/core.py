@@ -565,6 +565,16 @@ def isolated_setup_findings(
             )
         ]
 
+    if stale_copies := isolated.stale_script_copies(root):
+        return [
+            Finding(
+                "machine",
+                "isolated-setup-stale-scripts",
+                "step-11",
+                {"copies": stale_copies},
+            )
+        ]
+
     interval = isolated.interval_days(root) if interval_days is None else interval_days
     if interval <= 0:
         return []
