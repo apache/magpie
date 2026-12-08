@@ -184,7 +184,11 @@ def test_floors_cli(tmp_path):
         ("--today", "not-a-date"),
     ],
 )
-def test_floors_cli_rejects_invalid_arguments_before_reading_rows(tmp_path, capsys, option, value):
+def test_floors_cli_rejects_invalid_arguments_before_reading_rows(
+    tmp_path, capsys, monkeypatch, option, value
+):
+    # 3.14's argparse colours its usage when FORCE_COLOR is set in CI.
+    monkeypatch.setenv("NO_COLOR", "1")
     output = tmp_path / "floors.json"
     with pytest.raises(SystemExit) as exc_info:
         main(
