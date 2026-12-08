@@ -541,10 +541,18 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="print the directory a checker copied from this source may be installed in",
     )
+    parser.add_argument(
+        "--prepare",
+        action="store_true",
+        help="with --install-source, create a per-project install and write its root-id",
+    )
     args = parser.parse_args(argv)
     described = describe(args.project_root)
     if args.install_source is not None:
-        described["install_dir"] = str(checker_install_dir(args.project_root, args.install_source))
+        install_dir = checker_install_dir(args.project_root, args.install_source)
+        described["install_dir"] = str(install_dir)
+        if args.prepare and install_dir != checker_home():
+            record_root_identity(args.project_root)
     print(json.dumps(described, indent=2, sort_keys=True))
     return 0
 

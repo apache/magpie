@@ -752,14 +752,19 @@ CONFIG_DOC = REPO_ROOT / "plugins" / "magpie-setup" / "skills" / "setup" / "conf
 def test_config_install_command_agrees_with_layers(
     tmp_path: Path, where: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`config` Step 2a's one-liner picks the same install directory as `checker_install_dir`,
-    and records the project's identity beside a per-project install."""
+    """`config` Step 2a uses the shipped command, which picks the same install
+    directory as `checker_install_dir` and records the project's identity
+    beside a per-project install."""
     import os
 
     command = next(
         line
         for line in CONFIG_DOC.read_text(encoding="utf-8").splitlines()
-        if line.startswith("magpie-python -I -c 'import hashlib,os,sys;s,h,d,i,*k=")
+        if "-m setup_preflight.layers --install-source" in line
+    )
+    command = command.replace(
+        "<this skill's directory>",
+        str(REPO_ROOT / "plugins" / "magpie-setup" / "skills" / "setup"),
     )
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
@@ -783,12 +788,12 @@ def test_config_install_command_agrees_with_layers(
         text=True,
         check=True,
     )
-    for known in layers.FRAMEWORK_ROOTS:
-        assert f'"$HOME/{known.as_posix()}"' in command, f"the one-liner misses {known}"
     expected = layers.checker_install_dir(root, source)
-    assert done.stdout.strip() == str(expected)
+    assert json.loads(done.stdout)["install_dir"] == str(expected)
     shared = where == "plugin"
     assert (expected == layers.checker_home()) is shared
     if not shared:
         (expected / "setup_preflight").mkdir()
-        assert layers.import_dir(root) == expected, "the one-liner recorded the identity"
+        assert layers.import_dir(root) == expected, "the command recorded the identity"
+    else:
+        assert not (expected / "root-id").exists()

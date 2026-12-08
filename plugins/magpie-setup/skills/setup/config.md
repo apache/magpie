@@ -172,13 +172,12 @@ root's resolved path, and serves this project only. Beside it goes a
 outlives the project, so pre-flight uses this copy only while the tree at
 that path is still the one it was installed for.
 Run this from the project root, with `source_dir` set to the package you
-are copying, and install into what it prints. For a per-project target it
-also creates the directory and writes `root-id`
-(`magpie-python -P -m setup_preflight.layers --install-source <source_dir>`
-prints the same directory as `install_dir`, without writing anything):
+are copying, and install into what it prints. `--prepare` creates the
+per-project directory and writes `root-id`; without it the command only
+prints the directory as `install_dir`:
 
 ```bash
-magpie-python -I -c 'import hashlib,os,sys;s,h,d,i,*k=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.path.realpath(s);t=not(s==r or s.startswith(r.rstrip(os.sep)+os.sep)) and any(s==x or s.startswith(x.rstrip(os.sep)+os.sep) for x in map(os.path.realpath,k));p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);st=os.stat(r);t or os.makedirs(p,0o700,exist_ok=True);t or open(os.path.join(p,i),"w").write("%d %d\n"%(st.st_dev,st.st_ino));print(h if t else p)' "$source_dir" "$HOME/.cache/apache-magpie/preflight" projects root-id "$HOME/.claude/plugins/cache/apache-magpie" "$HOME/.agents/plugins/magpie" "$HOME/.gemini/config/plugins" "$HOME/.cache/apache-magpie/framework"
+PYTHONPATH="<this skill's directory>" magpie-python -P -m setup_preflight.layers --install-source "$source_dir" --prepare
 ```
 
 This is what every skill's pre-flight actually runs — the path finds this
