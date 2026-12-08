@@ -22,6 +22,8 @@ import {
   applyMergeCandidateKey,
   filteredCandidates,
   INITIAL_MERGE_CANDIDATES_STATE,
+  parseQuickMergeScreenPayload,
+  serializeMergeDecisions,
   summarizeMergeDecisions,
   type MergeCandidatesState,
 } from './merge-candidates-pane.js';
@@ -63,6 +65,25 @@ describe('merge-candidates-pane', () => {
     assert(JSON.stringify(next) === JSON.stringify(INITIAL_MERGE_CANDIDATES_STATE));
   });
 
+  test('parses quick-merge screen JSON payload and serializes confirmed decisions', () => {
+    const parsed = parseQuickMergeScreenPayload(
+      JSON.stringify({
+        ready: [{ number: 101, title: 'docs: typo', diffSummary: '1 file' }],
+        needs_approval: [{ number: 102, title: 'test: case', diffSummary: '1 file' }],
+      })
+    );
+    assert(parsed !== null && parsed.length === 2);
+    assert(parsed[0].bucket === 'ready-to-merge');
+    assert(parsed[1].bucket === 'needs-approval');
+
+    let state: MergeCandidatesState = { ...INITIAL_MERGE_CANDIDATES_STATE, candidates: parsed };
+    state = applyMergeCandidateKey(state, 'a');
+    state = applyMergeCandidateKey(state, 'Enter');
+    const serialized = JSON.parse(serializeMergeDecisions(state));
+    assert(serialized.confirmed === true);
+    assert(JSON.stringify(serialized.approve) === JSON.stringify([101]));
+  });
+
   test('marks approve/skip and advances cursor', () => {
     let state = sampleState();
     state = applyMergeCandidateKey(state, 'a');
@@ -97,10 +118,5 @@ describe('merge-candidates-pane', () => {
 
     state = applyMergeCandidateKey(state, 'f');
     assert(state.bucketFilter === 'all');
-  });
-
-  test('sets confirmed on Enter', () => {
-    const state = applyMergeCandidateKey(sampleState(), 'Enter');
-    assert(state.confirmed === true);
   });
 });

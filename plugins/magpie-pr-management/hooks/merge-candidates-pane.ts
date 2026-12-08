@@ -51,6 +51,55 @@ export const mergeCandidatesAtom = atom<MergeCandidatesState>(
   INITIAL_MERGE_CANDIDATES_STATE
 );
 
+function mapCandidateList(rawList: unknown, bucket: MergeBucket): MergeCandidateItem[] {
+  if (!Array.isArray(rawList)) return [];
+  const items: MergeCandidateItem[] = [];
+  for (const entry of rawList) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const num = typeof obj.number === 'number' ? obj.number : Number(obj.pr);
+    if (!Number.isInteger(num) || num <= 0) continue;
+    items.push({
+      number: num,
+      title: typeof obj.title === 'string' ? obj.title : `PR #${num}`,
+      bucket: obj.bucket === 'needs-approval' ? 'needs-approval' : bucket,
+      diffSummary:
+        typeof obj.diffSummary === 'string'
+          ? obj.diffSummary
+          : typeof obj.summary === 'string'
+            ? obj.summary
+            : '',
+      decision: 'undecided',
+    });
+  }
+  return items;
+}
+
+export function parseQuickMergeScreenPayload(raw: string): MergeCandidateItem[] | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const obj = parsed as Record<string, unknown>;
+  const items = [
+    ...mapCandidateList(obj.ready ?? obj.ready_to_merge, 'ready-to-merge'),
+    ...mapCandidateList(obj.needs_approval ?? obj.needsApproval, 'needs-approval'),
+    ...mapCandidateList(obj.candidates, 'ready-to-merge'),
+  ];
+  return items.length > 0 ? items : null;
+}
+
+export function serializeMergeDecisions(state: MergeCandidatesState): string {
+  const approve = state.candidates.filter((c) => c.decision === 'approve').map((c) => c.number);
+  const skip = state.candidates.filter((c) => c.decision === 'skip').map((c) => c.number);
+  return JSON.stringify({ confirmed: state.confirmed, approve, skip }, null, 2) + '\n';
+}
+
 export function filteredCandidates(state: MergeCandidatesState): MergeCandidateItem[] {
   if (state.bucketFilter === 'all') {
     return state.candidates;
@@ -128,6 +177,33 @@ export function summarizeMergeDecisions(
 }
 
 export function register(on: any): void {
+  on('tool.call', { tool: 'Bash' }, async ($: any, e: any, next: any) => {
+    const res = typeof next === 'function' ? await next(e) : e;
+    const cmd = typeof e?.input?.command === 'string' ? e.input.command : '';
+    if (!/\bquick-merge\s+screen\b/.test(cmd)) {
+      return res;
+    }
+    const rawOut =
+      typeof res?.stdout === 'string'
+        ? res.stdout
+        : typeof res?.result?.stdout === 'string'
+          ? res.result.stdout
+          : '';
+    const parsed = parseQuickMergeScreenPayload(rawOut);
+    if (parsed) {
+      await update($, mergeCandidatesAtom, () => ({
+        ...INITIAL_MERGE_CANDIDATES_STATE,
+        candidates: parsed,
+      }));
+      try {
+        $.ui.invalidate('ui.render');
+      } catch {
+        // Safe no-op
+      }
+    }
+    return res;
+  });
+
   on(
     'ui.render',
     { component: 'Pane', id: 'magpie-merge-candidates' },
@@ -191,7 +267,19 @@ export function register(on: any): void {
         if (typeof next === 'function') return next(e);
         return;
       }
-      await update($, mergeCandidatesAtom, (prev) => applyMergeCandidateKey(prev, key));
+      const nextState = await update($, mergeCandidatesAtom, (prev) =>
+        applyMergeCandidateKey(prev, key)
+      );
+      if (key === 'Enter' && nextState.confirmed) {
+        try {
+          const cwd = await $.session.cwd();
+          if (typeof cwd === 'string' && cwd.length > 0) {
+            await $.fs.write(`${cwd.replace(/[\\/]+$/, '')}/quick-merge-decisions.json`, serializeMergeDecisions(nextState));
+          }
+        } catch {
+          // Best-effort local decision staging
+        }
+      }
       try {
         $.ui.invalidate('ui.render');
       } catch {
