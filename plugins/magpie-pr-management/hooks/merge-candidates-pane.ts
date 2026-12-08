@@ -17,6 +17,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
+import { atom, read, update } from 'claude-code';
+
 export type MergeBucket = 'ready-to-merge' | 'needs-approval';
 export type MergeDecision = 'undecided' | 'approve' | 'skip';
 
@@ -43,6 +45,11 @@ export const INITIAL_MERGE_CANDIDATES_STATE: MergeCandidatesState = {
   showDiff: false,
   confirmed: false,
 };
+
+export const mergeCandidatesAtom = atom<MergeCandidatesState>(
+  { plugin: 'magpie-pr-management', key: 'mergeCandidates' },
+  INITIAL_MERGE_CANDIDATES_STATE
+);
 
 export function filteredCandidates(state: MergeCandidatesState): MergeCandidateItem[] {
   if (state.bucketFilter === 'all') {
@@ -125,11 +132,6 @@ export function register(on: any): void {
     'ui.render',
     { component: 'Pane', id: 'magpie-merge-candidates' },
     async ($: any, e: any, next: any) => {
-      const { atom, read } = await import('claude-code');
-      const mergeCandidatesAtom = atom<MergeCandidatesState>(
-        { plugin: 'magpie-pr-management', key: 'mergeCandidates' },
-        INITIAL_MERGE_CANDIDATES_STATE
-      );
       const state = await read($, mergeCandidatesAtom);
       if (!state || state.candidates.length === 0) {
         if (typeof next === 'function') return next(e);
@@ -189,11 +191,6 @@ export function register(on: any): void {
         if (typeof next === 'function') return next(e);
         return;
       }
-      const { atom, update } = await import('claude-code');
-      const mergeCandidatesAtom = atom<MergeCandidatesState>(
-        { plugin: 'magpie-pr-management', key: 'mergeCandidates' },
-        INITIAL_MERGE_CANDIDATES_STATE
-      );
       await update($, mergeCandidatesAtom, (prev) => applyMergeCandidateKey(prev, key));
       try {
         $.ui.invalidate('ui.render');
