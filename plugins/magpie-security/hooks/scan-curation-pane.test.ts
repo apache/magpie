@@ -21,6 +21,9 @@ import { describe, test } from 'claude-code/testing';
 import {
   applyScanCurationKey,
   filteredFindings,
+  INITIAL_SCAN_CURATION_STATE,
+  parseScanFindingsPayload,
+  serializeScanDecisions,
   summarizeDecisions,
   type ScanCurationState,
 } from './scan-curation-pane.js';
@@ -45,6 +48,26 @@ function sampleState(): ScanCurationState {
 }
 
 describe('scan-curation-pane', () => {
+  test('parses scan findings payload and serializes confirmed decisions', () => {
+    const parsed = parseScanFindingsPayload(
+      JSON.stringify({
+        findings: [
+          { id: 'F-1', title: 'SQLi', severity: 'high', bucket: 'new' },
+          { id: 'F-2', title: 'Header', severity: 'low', bucket: 'hardening' },
+        ],
+      })
+    );
+    assert(parsed !== null && parsed.length === 2);
+    let state: ScanCurationState = { ...INITIAL_SCAN_CURATION_STATE, findings: parsed };
+    state = applyScanCurationKey(state, 'i');
+    state = applyScanCurationKey(state, 's');
+    state = applyScanCurationKey(state, 'Enter');
+    const serialized = JSON.parse(serializeScanDecisions(state));
+    assert(serialized.confirmed === true);
+    assert(JSON.stringify(serialized.import_as_tracker) === JSON.stringify(['F-1']));
+    assert(JSON.stringify(serialized.skip) === JSON.stringify(['F-2']));
+  });
+
   test('marks decisions and advances cursor', () => {
     let state = sampleState();
     state = applyScanCurationKey(state, 'i');

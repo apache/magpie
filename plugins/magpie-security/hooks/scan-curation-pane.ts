@@ -48,6 +48,59 @@ export const scanCurationAtom = atom<ScanCurationState>(
   INITIAL_SCAN_CURATION_STATE
 );
 
+export function parseScanFindingsPayload(raw: string): ScanFindingItem[] | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  const rawList = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).findings)
+      ? ((parsed as Record<string, unknown>).findings as unknown[])
+      : null;
+  if (!rawList) return null;
+
+  const items: ScanFindingItem[] = [];
+  for (const entry of rawList) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : null;
+    if (!id) continue;
+    items.push({
+      id,
+      title: typeof obj.title === 'string' ? obj.title : id,
+      severity: typeof obj.severity === 'string' ? obj.severity : 'unknown',
+      bucket: typeof obj.bucket === 'string' ? obj.bucket : 'new',
+      decision: 'undecided',
+    });
+  }
+  return items.length > 0 ? items : null;
+}
+
+export function serializeScanDecisions(state: ScanCurationState): string {
+  const importAsTracker = state.findings
+    .filter((f) => f.decision === 'import-as-tracker')
+    .map((f) => f.id);
+  const prOrSkip = state.findings.filter((f) => f.decision === 'pr-or-skip').map((f) => f.id);
+  const skip = state.findings.filter((f) => f.decision === 'skip').map((f) => f.id);
+  return (
+    JSON.stringify(
+      {
+        confirmed: state.confirmed,
+        import_as_tracker: importAsTracker,
+        pr_or_skip: prOrSkip,
+        skip,
+      },
+      null,
+      2
+    ) + '\n'
+  );
+}
+
 export function filteredFindings(state: ScanCurationState): ScanFindingItem[] {
   if (state.bucketFilter === 'all') {
     return state.findings;
@@ -121,6 +174,33 @@ export function summarizeDecisions(state: ScanCurationState): Record<ScanDecisio
 }
 
 export function register(on: any): void {
+  on('tool.call', { tool: 'Bash' }, async ($: any, e: any, next: any) => {
+    const res = typeof next === 'function' ? await next(e) : e;
+    const cmd = typeof e?.input?.command === 'string' ? e.input.command : '';
+    if (!/\b(scan|asvs|import-from-scan)\b/.test(cmd)) {
+      return res;
+    }
+    const rawOut =
+      typeof res?.stdout === 'string'
+        ? res.stdout
+        : typeof res?.result?.stdout === 'string'
+          ? res.result.stdout
+          : '';
+    const parsed = parseScanFindingsPayload(rawOut);
+    if (parsed) {
+      await update($, scanCurationAtom, () => ({
+        ...INITIAL_SCAN_CURATION_STATE,
+        findings: parsed,
+      }));
+      try {
+        $.ui.invalidate('ui.render');
+      } catch {
+        // Safe no-op
+      }
+    }
+    return res;
+  });
+
   on('ui.render', { component: 'Pane', id: 'magpie-scan-curation' }, async ($: any, e: any, next: any) => {
     const state = await read($, scanCurationAtom);
     if (!state || state.findings.length === 0) {
@@ -169,7 +249,20 @@ export function register(on: any): void {
       if (typeof next === 'function') return next(e);
       return;
     }
-    await update($, scanCurationAtom, (prev) => applyScanCurationKey(prev, key));
+    const nextState = await update($, scanCurationAtom, (prev) => applyScanCurationKey(prev, key));
+    if (key === 'Enter' && nextState.confirmed) {
+      try {
+        const cwd = await $.session.cwd();
+        if (typeof cwd === 'string' && cwd.length > 0) {
+          await $.fs.write(
+            `${cwd.replace(/[\\/]+$/, '')}/scan-curation-decisions.json`,
+            serializeScanDecisions(nextState)
+          );
+        }
+      } catch {
+        // Best-effort local decision staging
+      }
+    }
     try {
       $.ui.invalidate('ui.render');
     } catch {
