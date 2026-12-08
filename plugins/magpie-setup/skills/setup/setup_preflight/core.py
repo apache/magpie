@@ -565,15 +565,21 @@ def isolated_setup_findings(
             )
         ]
 
-    if stale_copies := isolated.stale_script_copies(root):
-        return [
-            Finding(
-                "machine",
-                "isolated-setup-stale-scripts",
-                "step-11",
-                {"copies": stale_copies},
-            )
-        ]
+    stale_copies, unreadable = isolated.stale_script_copies_status(root)
+    if stale_copies:
+        stale_map = {str(item["copy"]): str(item["sha256"]) for item in stale_copies}
+        if block.get("acknowledged_stale_copies") != stale_map:
+            facts: dict[str, object] = {"copies": stale_copies}
+            if unreadable:
+                facts["unreadable"] = unreadable
+            return [
+                Finding(
+                    "machine",
+                    "isolated-setup-stale-scripts",
+                    "step-11",
+                    facts,
+                )
+            ]
 
     interval = isolated.interval_days(root) if interval_days is None else interval_days
     if interval <= 0:

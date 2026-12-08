@@ -1034,18 +1034,28 @@ def record(root: Path, event: str, today: date | None = None) -> dict[str, objec
         # The install or update skill ran here: an opt-out, own or inherited, no longer holds.
         if block.get("enabled") is False:
             del block["enabled"]
-        block.pop("keep_script_edits", None)
+        block.pop("kept_script_edits", None)
+        block.pop("acknowledged_stale_copies", None)
         block["updated_at"] = day
         if fingerprint:
             block["fingerprint"] = fingerprint
+            block["acknowledged"] = fingerprint
     elif event == "reminder":
         block["reminded_at"] = day
+        if fingerprint:
+            block["acknowledged"] = fingerprint
+        stale, _ = stale_script_copies_status(root)
+        if stale:
+            block["acknowledged_stale_copies"] = {str(item["copy"]): str(item["sha256"]) for item in stale}
     elif event == "keep_script_edits":
-        block["keep_script_edits"] = True
+        raw_kept = block.get("kept_script_edits")
+        kept: dict[str, str] = dict(raw_kept) if isinstance(raw_kept, dict) else {}
+        stale, _ = stale_script_copies_status(root)
+        for item in stale:
+            kept[str(item["copy"])] = str(item["sha256"])
+        block["kept_script_edits"] = kept
     else:
         raise ValueError(f"unknown event {event!r}")
-    if fingerprint:
-        block["acknowledged"] = fingerprint
     stamp[BLOCK] = block
     write_stamp(stamp_dir(root), stamp)
     return block
@@ -1084,44 +1094,62 @@ USER_SCOPE_COPIES: tuple[tuple[Path, str], ...] = (
 )
 
 
-def stale_script_copies(root: Path, home: Path | None = None) -> list[dict[str, object]]:
-    """Return findings for user-scope script copies matching an older shipped hash."""
+def stale_script_copies_status(
+    root: Path, home: Path | None = None
+) -> tuple[list[dict[str, object]], list[str]]:
+    """Return ``(stale_findings, unreadable_copies)`` for user-scope script copies."""
     raw_block = _load_stamp(root).get(BLOCK)
-    if isinstance(raw_block, dict) and raw_block.get("keep_script_edits"):
-        return []
+    raw_kept = raw_block.get("kept_script_edits") if isinstance(raw_block, dict) else None
+    kept: dict[str, str] = raw_kept if isinstance(raw_kept, dict) else {}
+
     framework_root = source_tree(root, home)
     if framework_root is None:
-        return []
+        return [], []
     manifest_path = framework_root / SHIPPED_HASHES_REL
     if not manifest_path.is_file():
-        return []
+        return [], []
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except OSError, json.JSONDecodeError:
-        return []
+    except OSError, ValueError:
+        return [], []
+    if not isinstance(manifest, dict):
+        return [], []
     sources = manifest.get("sources")
     if not isinstance(sources, dict):
-        return []
+        return [], []
 
     home_dir = _home_dir(home)
     copies_to_check = list(USER_SCOPE_COPIES)
     bin_dir = home_dir / ".claude" / "bin"
-    if bin_dir.is_dir():
-        for entry in sorted(bin_dir.iterdir()):
-            if entry.is_file() and not entry.is_symlink():
-                copies_to_check.append(
-                    (Path(".claude") / "bin" / entry.name, "tools/agent-isolation/hook-manager-shim.sh")
-                )
+    try:
+        if bin_dir.is_dir():
+            for entry in sorted(bin_dir.iterdir()):
+                if entry.is_file():
+                    copies_to_check.append(
+                        (Path(".claude") / "bin" / entry.name, "tools/agent-isolation/hook-manager-shim.sh")
+                    )
+    except OSError:
+        pass
 
     findings: list[dict[str, object]] = []
+    unreadable: list[str] = []
     for rel_copy, source_key in copies_to_check:
         copy_path = home_dir / rel_copy
         source_path = framework_root / source_key
-        if not copy_path.is_file() or copy_path.is_symlink() or not source_path.is_file():
+        try:
+            if not copy_path.is_file() or not source_path.is_file():
+                continue
+            copy_sha = hashlib.sha256(copy_path.read_bytes()).hexdigest()
+            current_sha = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        except PermissionError:
+            unreadable.append(rel_copy.as_posix())
             continue
-        copy_sha = hashlib.sha256(copy_path.read_bytes()).hexdigest()
-        current_sha = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        except OSError:
+            continue
         if copy_sha == current_sha:
+            continue
+        copy_key = rel_copy.as_posix()
+        if kept.get(copy_key) == copy_sha:
             continue
         entries = sources.get(source_key)
         if not isinstance(entries, list):
@@ -1130,7 +1158,7 @@ def stale_script_copies(root: Path, home: Path | None = None) -> list[dict[str, 
             if isinstance(entry, dict) and entry.get("sha256") == copy_sha:
                 findings.append(
                     {
-                        "copy": rel_copy.as_posix(),
+                        "copy": copy_key,
                         "source": source_key,
                         "sha256": copy_sha,
                         "releases": entry.get("releases", []),
@@ -1138,6 +1166,12 @@ def stale_script_copies(root: Path, home: Path | None = None) -> list[dict[str, 
                     }
                 )
                 break
+    return findings, unreadable
+
+
+def stale_script_copies(root: Path, home: Path | None = None) -> list[dict[str, object]]:
+    """Return findings for user-scope script copies matching an older shipped hash."""
+    findings, _ = stale_script_copies_status(root, home)
     return findings
 
 
@@ -1153,6 +1187,7 @@ def main(argv: list[str] | None = None) -> int:
             "session-start",
             "record-update",
             "record-reminder",
+            "record-keep-script-edits",
         ],
     )
     parser.add_argument("--project-root", default=".", type=Path)
@@ -1177,8 +1212,9 @@ def main(argv: list[str] | None = None) -> int:
         if output:
             print(output)
         return 0
-    if args.action in ("record-update", "record-reminder"):
-        block = record(root, args.action.removeprefix("record-"))
+    if args.action in ("record-update", "record-reminder", "record-keep-script-edits"):
+        event = args.action.removeprefix("record-").replace("-", "_")
+        block = record(root, event)
         print(json.dumps({BLOCK: block}, indent=2, sort_keys=True))
     return 0
 

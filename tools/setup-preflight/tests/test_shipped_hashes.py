@@ -72,10 +72,55 @@ def test_unknown_hash_local_edits_is_silent(tmp_path: Path) -> None:
     assert isolated.stale_script_copies(framework, home=home) == []
 
 
-def test_keep_script_edits_record_is_silent(tmp_path: Path) -> None:
+def test_keep_script_edits_record_is_silent_and_scoped(tmp_path: Path, monkeypatch) -> None:
     framework, home = _setup_tree(tmp_path, b"new-version\n", b"old-shipped-version\n")
-    isolated.record(framework, "keep_script_edits")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    assert isolated.main(["record-keep-script-edits", "--project-root", str(framework)]) == 0
     assert isolated.stale_script_copies(framework, home=home) == []
+    stamp = isolated._load_stamp(framework)[isolated.BLOCK]
+    assert isinstance(stamp, dict)
+    assert "acknowledged" not in stamp
+
+
+def test_symlinked_copy_is_followed(tmp_path: Path) -> None:
+    framework, home = _setup_tree(tmp_path, b"new-version\n", b"old-shipped-version\n")
+    target = tmp_path / "synced-repo" / "claude-term-bg.sh"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"old-shipped-version\n")
+    link = home / ".claude" / "scripts" / "claude-term-bg.sh"
+    link.unlink()
+    link.symlink_to(target)
+    findings = isolated.stale_script_copies(framework, home=home)
+    assert len(findings) == 1
+    assert findings[0]["copy"] == ".claude/scripts/claude-term-bg.sh"
+
+
+def test_malformed_manifest_is_silent(tmp_path: Path) -> None:
+    framework, home = _setup_tree(tmp_path, b"new-version\n", b"old-shipped-version\n")
+    (framework / "tools" / "agent-isolation" / "shipped-hashes.json").write_bytes(b"\xff\xfe[bad")
+    assert isolated.stale_script_copies(framework, home=home) == []
+
+
+def test_upgrade_isolated_summary_counts_stale_copies_towards_attention(tmp_path: Path, monkeypatch) -> None:
+    from datetime import date
+
+    from setup_preflight import upgrade
+
+    framework, home = _setup_tree(tmp_path, b"new-version\n", b"old-shipped-version\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(isolated, "installed", lambda root, home=None: True)
+    monkeypatch.setattr(isolated, "current", lambda root, home=None: "fp-1")
+    isolated.record(framework, "update", today=date(2026, 12, 8))
+
+    summary = upgrade.isolated_summary(framework, today=date(2026, 12, 8), home=home)
+    assert summary["state"] == "in-use"
+    assert summary["changed"] is False
+    assert summary["due"] is False
+    assert summary["attention"] is True
+    stale = summary["stale_copies"]
+    assert isinstance(stale, list) and len(stale) == 1
 
 
 def test_core_isolated_setup_findings_surfaces_stale_scripts(tmp_path: Path, monkeypatch) -> None:
