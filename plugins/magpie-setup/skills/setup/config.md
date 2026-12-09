@@ -180,7 +180,7 @@ shipped command decides the directory.
 it the command prints the directory as `install_dir` and writes nothing:
 
 ```bash
-PYTHONPATH="<this skill's directory>" magpie-python -P -m setup_preflight.layers --install-source "$source_dir" --prepare
+magpie-python -P "<this skill's directory>/setup_preflight/layers.py" --install-source "$source_dir" --prepare
 ```
 
 For every other install, including a pinned snapshot whose skill directory

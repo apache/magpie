@@ -759,7 +759,7 @@ def test_config_install_command_agrees_with_layers(
     import os
 
     lines = CONFIG_DOC.read_text(encoding="utf-8").splitlines()
-    shipped = next(line for line in lines if "-m setup_preflight.layers --install-source" in line)
+    shipped = next(line for line in lines if 'setup_preflight/layers.py" --install-source' in line)
     shipped = shipped.replace(
         "<this skill's directory>",
         str(REPO_ROOT / "plugins" / "magpie-setup" / "skills" / "setup"),
