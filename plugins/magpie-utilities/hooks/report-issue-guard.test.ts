@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+import { describe, test } from 'claude-code/testing';
+import { evaluateIssueCreateCommand, register, scanIssueText } from './report-issue-guard.js';
+
+function assert(condition: any, message?: string): void {
+  if (!condition) throw new Error(message || 'Assertion failed');
+}
+
+function assertStrictEqual(actual: any, expected: any, message?: string): void {
+  if (actual !== expected) {
+    throw new Error(
+      message || `Expected ${JSON.stringify(expected)} but got ${JSON.stringify(actual)}`
+    );
+  }
+}
+
+const CLEAN = 'The setup skill writes the wrong path on macOS. Version 0.9.0.';
+
+describe('report-issue-guard mod (family:utilities)', () => {
+  describe('scanIssueText', () => {
+    test('passes clean text', () => {
+      assertStrictEqual(scanIssueText(CLEAN).length, 0);
+      assertStrictEqual(scanIssueText('').length, 0);
+      assertStrictEqual(scanIssueText(null).length, 0);
+    });
+
+    test('reports each Step 2 category without echoing the secret', () => {
+      const cve = scanIssueText('Fixes CVE-2026-12345 before the advisory.');
+      assertStrictEqual(cve[0]?.category, 'cve-id');
+
+      const token = scanIssueText('Use ghp_abcdefghijklmnopqrstuvwxyz0123456789 to reproduce.');
+      assertStrictEqual(token[0]?.category, 'secret');
+      assert(!JSON.stringify(token).includes('ghp_'));
+
+      const endpoint = scanIssueText('The server at http://192.168.1.10:8080 fails.');
+      assertStrictEqual(endpoint[0]?.category, 'private-endpoint');
+
+      const home = scanIssueText('Logs are under /Users/alice/project/logs.');
+      assertStrictEqual(home[0]?.category, 'local-path');
+
+      const windows = scanIssueText('C:\\Users\\alice\\project\\logs');
+      assertStrictEqual(windows[0]?.category, 'local-path');
+    });
+  });
+
+  describe('evaluateIssueCreateCommand', () => {
+    const readNothing = async () => null;
+
+    test('blocks an inline body with a CVE id', async () => {
+      const result = await evaluateIssueCreateCommand(
+        'gh issue create --repo apache/magpie --title "bug" --body "CVE-2026-12345"',
+        readNothing,
+        '/repo'
+      );
+      assertStrictEqual(result.blocked, true);
+      assert((result.reason || '').includes('agent-guard[public-scrub]'));
+      assert((result.reason || '').includes('a CVE id'));
+    });
+
+    test('passes a clean body', async () => {
+      const result = await evaluateIssueCreateCommand(
+        `gh issue create --repo apache/magpie --title "bug" --body "${CLEAN}"`,
+        readNothing,
+        '/repo'
+      );
+      assertStrictEqual(result.blocked, false);
+    });
+
+    test('reads and scans a --body-file', async () => {
+      const result = await evaluateIssueCreateCommand(
+        'gh issue create --repo apache/magpie --body-file notes/body.md --web',
+        async (path: string) => (path === '/repo/notes/body.md' ? 'token ghp_abcdefghijklmnopqrstuvwxyz0123456789' : null),
+        '/repo'
+      );
+      assertStrictEqual(result.blocked, true);
+      assert((result.reason || '').includes('a GitHub token'));
+    });
+
+    test('ignores commands that are not gh issue create', async () => {
+      const result = await evaluateIssueCreateCommand('gh pr create --title "CVE-2026-12345"', readNothing, '/repo');
+      assertStrictEqual(result.blocked, false);
+    });
+
+    test('honours the explicit override', async () => {
+      const result = await evaluateIssueCreateCommand(
+        'MAGPIE_ALLOW_PUBLIC_SCRUB=1 gh issue create --title "CVE-2026-12345"',
+        readNothing,
+        '/repo'
+      );
+      assertStrictEqual(result.blocked, false);
+    });
+
+    test('fails open when the body file cannot be read', async () => {
+      const result = await evaluateIssueCreateCommand(
+        'gh issue create --body-file missing.md',
+        async () => {
+          throw new Error('not found');
+        },
+        '/repo'
+      );
+      assertStrictEqual(result.blocked, false);
+    });
+  });
+
+  describe('register', () => {
+    test('denies a matching command and calls next otherwise', async () => {
+      let registeredHandler: any;
+      const fakeOn = (event: string, filterOrHandler: any, maybeHandler?: any) => {
+        if (event === 'tool.call') registeredHandler = maybeHandler || filterOrHandler;
+      };
+      register(fakeOn);
+      assert(typeof registeredHandler === 'function');
+
+      const fakeSession = {
+        session: { root: async () => '/repo' },
+        fs: { read: async () => null },
+      };
+
+      let nextCalled = false;
+      const fakeNext = () => {
+        nextCalled = true;
+        return { ok: true };
+      };
+
+      const denied = await registeredHandler(
+        fakeSession,
+        { command: 'gh issue create --title "CVE-2026-12345"' },
+        fakeNext
+      );
+      assertStrictEqual(denied?.decision, 'deny');
+      assertStrictEqual(nextCalled, false);
+
+      const allowed = await registeredHandler(
+        fakeSession,
+        { command: 'gh issue create --title "a clean bug"' },
+        fakeNext
+      );
+      assertStrictEqual(allowed?.ok, true);
+      assertStrictEqual(nextCalled, true);
+    });
+  });
+});

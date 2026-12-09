@@ -388,6 +388,11 @@ gh issue create --repo <framework_repo> \
   --label "<label>" --web
 ```
 
+The `magpie-utilities` mod guards this command: it refuses a `gh issue create`
+whose `--title` or body still matches a Step 2 category (`cve-id`, `secret`,
+`private-endpoint`, `local-path`). `MAGPIE_ALLOW_PUBLIC_SCRUB=1` is the explicit
+override for content that is confirmed safe to publish.
+
 `--web` opens the pre-filled form so the user does a final
 human read of the public content before it is submitted — never
 skip it for a public surface. On `no`, discard the draft and exit
