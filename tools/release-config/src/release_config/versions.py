@@ -40,21 +40,24 @@ RC = re.compile(r"^rc[1-9]\d*$")
 _DOTTED = r"\d+(?:\.\d+)+"
 # A calendar date; the month and day ranges are checked here, the full date by `is_source_version`.
 _CALVER = r"\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
-SOURCE_VERSION = re.compile(rf"^(?:{_DOTTED}|{_CALVER})$")
-SOURCE_RC_ID = re.compile(rf"^(?P<version>{_DOTTED}|{_CALVER})-(?P<rc>rc[1-9]\d*)$")
+# An ASF podling carries `-incubating` in its release version and artefact names.
+_INCUBATING = r"(?:-incubating)?"
+SOURCE_VERSION = re.compile(rf"^(?:{_DOTTED}|{_CALVER}){_INCUBATING}$")
+SOURCE_RC_ID = re.compile(rf"^(?P<version>(?:{_DOTTED}|{_CALVER}){_INCUBATING})-(?P<rc>rc[1-9]\d*)$")
 
-SOURCE_VERSION_SHAPE = "a dotted version of two or more numeric parts, no `.postN` (e.g. 2.11.0), or a calendar date YYYY-MM-DD (e.g. 2026-10-06)"
+SOURCE_VERSION_SHAPE = "a dotted version of two or more numeric parts, no `.postN` (e.g. 2.11.0), or a calendar date YYYY-MM-DD (e.g. 2026-10-06), optionally suffixed `-incubating` for an ASF podling (e.g. 2.11.0-incubating)"
 RC_SHAPE = "rc<N> with N >= 1 (e.g. rc1)"
-SOURCE_RC_ID_SHAPE = "<version>-rc<N>: a dotted version of two or more numeric parts, no `.postN`, or a calendar date YYYY-MM-DD, then `-rc` and N >= 1 (e.g. 2.11.0-rc1 or 2026-10-06-rc1)"
+SOURCE_RC_ID_SHAPE = "<version>-rc<N>: a dotted version of two or more numeric parts, no `.postN`, or a calendar date YYYY-MM-DD, optionally suffixed `-incubating`, then `-rc` and N >= 1 (e.g. 2.11.0-rc1 or 2.11.0-incubating-rc1)"
 
 
 def is_source_version(version: str) -> bool:
     """Whether `version` has the source-release shape; a date must also be a real calendar day."""
     if not SOURCE_VERSION.match(version):
         return False
-    if "-" in version:
+    base = version.removesuffix("-incubating")
+    if "-" in base:
         try:
-            date.fromisoformat(version)
+            date.fromisoformat(base)
         except ValueError:
             return False
     return True
