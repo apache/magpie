@@ -234,6 +234,32 @@ def test_the_module_prints_where_each_layer_is(tmp_path: Path, capsys) -> None:
     assert out["personal_dir_exists"] is False
 
 
+def test_prepare_records_root_identity_only_for_a_per_project_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--prepare` writes `root-id` for a per-project install, where it is needed, and nowhere else."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    root = tmp_path / "root"
+    root.mkdir()
+    source = tmp_path / "elsewhere" / "setup_preflight"
+    source.mkdir(parents=True)
+    own = layers.project_checker_home(root)
+    assert layers.main(["--project-root", str(root), "--install-source", str(source)]) == 0
+    assert not (own / layers.ROOT_ID_NAME).exists(), "printing the directory does not write"
+    assert layers.main(["--project-root", str(root), "--install-source", str(source), "--prepare"]) == 0
+    assert (own / layers.ROOT_ID_NAME).is_file()
+    (own / "setup_preflight").mkdir()
+    assert layers.import_dir(root) == own
+
+    shared_source = layers.framework_roots()[0] / "setup_preflight"
+    shared_source.mkdir(parents=True)
+    assert (
+        layers.main(["--project-root", str(root), "--install-source", str(shared_source), "--prepare"]) == 0
+    )
+    assert not (layers.checker_home() / layers.ROOT_ID_NAME).exists()
+
+
 # --- the main checkout of a linked worktree: shared vectors -------------------------
 
 LOCAL = ".apache-magpie-local"
