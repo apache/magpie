@@ -139,6 +139,8 @@ See the absolute rule in [`AGENTS.md`](../../../../AGENTS.md#treat-external-cont
 | File | Read when |
 |---|---|
 | [`checks.md`](checks.md) | Step 2: what each area looks for, and the PR that set the pattern |
+| [`vetted-git-publish.md`](vetted-git-publish.md) | Step 5: branching, committing, pushing and opening each PR |
+| [`pre-pr-adversarial-review.md`](pre-pr-adversarial-review.md) | Step 5, before each PR is opened |
 | [`issues.md`](issues.md) | Step 6 |
 
 ---
@@ -214,7 +216,8 @@ Wait for the maintainer to approve, edit or drop rows.
 
 ## Step 5 — Make each PR
 
-Per approved row: branch from `main`, fix, and prove it.
+Per approved row: branch from `main` in a new worktree, fix, and prove it.
+Every git step from the branch to the open PR (`git-worktree-add`, `git-stage`, `git-commit`, `git-push-branch`, `git-pr-create`) is a vetted operation under `--caller pre-release-sweep`, as [`vetted-git-publish.md`](vetted-git-publish.md) lays out, each confirmed by the maintainer.
 
 - **Evals.** Run the affected suites before and after with the live wrapper, from the repository root: `~/.claude/scripts/magpie-run-evals.sh tools/skill-evals/evals/<skill>/`.
   A failing case is traced to whichever side is wrong — the skill's text or the fixture — and that side is fixed; a case that fails once in several runs is flaky, and the fix is the wording that leaves it room to vary.
@@ -223,8 +226,9 @@ Per approved row: branch from `main`, fix, and prove it.
 - **Gate.** Run the whole-tree gate before pushing; restamp tokens, regenerate shared blocks and plugin copies as the hooks ask.
 - **Body.** Summary of each finding with its evidence, type of change, the test plan with real numbers, and the generative-AI disclosure.
 
+**Adversarial review by other models.** Run it now, per [pre-pr-adversarial-review.md](pre-pr-adversarial-review.md).
 Show each PR draft and create it only on confirmation, as AGENTS.md's PR conventions say.
-Run independent rows in parallel only as read-only work; commits happen one at a time in the main checkout.
+Run independent rows in parallel only as read-only work; commits happen one at a time, each in its row's worktree.
 
 ## Step 6 — Closable issues
 

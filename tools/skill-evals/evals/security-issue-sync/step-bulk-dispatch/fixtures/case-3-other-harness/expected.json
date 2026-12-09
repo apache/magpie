@@ -1,0 +1,1 @@
+{"subagent_type": "general-purpose", "subagent_reads_mail": false, "orchestrator_reads_before_dispatch": ["security-list-thread"]}

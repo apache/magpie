@@ -122,27 +122,32 @@ def test_committed_registration_runs_from_a_subdirectory(
     assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_committed_hook_works_in_a_snapshot_adopter(
+def test_snapshot_hook_works_in_a_snapshot_adopter(
     tmp_path: Path, launcher_env: Callable[[dict[str, str]], dict[str, str]]
 ):
+    """The snapshot registration loads the staged copy of the snapshot's version, from any subdirectory."""
     import shutil
-    import tomllib
 
     root = Path(__file__).resolve().parents[3]
-    command = tomllib.loads((root / ".codex/config.toml").read_text())["hooks"]["PreToolUse"][0]["hooks"][0][
-        "command"
-    ]
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    target = tmp_path / ".apache-magpie/tools/agent-guard/src/agent_guard"
+    template = json.loads(
+        (root / "plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json").read_text()
+    )
+    command = template["codex"]["hooks"][0]["command"]
+    project = tmp_path / "project"
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    (project / ".apache-magpie").mkdir()
+    (project / ".apache-magpie/pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
+    home = tmp_path / "home"
+    target = home / ".local/share/apache-magpie/codex/agent-guard/1.0.0/tools/agent-guard/src/agent_guard"
     shutil.copytree(Path(agent_guard.__file__).parent, target, ignore=shutil.ignore_patterns("__pycache__"))
-    subdir = tmp_path / "subdir"
+    subdir = project / "subdir"
     subdir.mkdir()
     result = subprocess.run(
         command,
         shell=True,
         cwd=subdir,
-        env=launcher_env(dict(os.environ)),
-        input=json.dumps(event("git commit --no-verify -m test", cwd=str(tmp_path))),
+        env=launcher_env({**os.environ, "HOME": str(home)}),
+        input=json.dumps(event("git commit --no-verify -m test", cwd=str(project))),
         capture_output=True,
         text=True,
         check=True,

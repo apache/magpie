@@ -5,11 +5,12 @@
 
 Behavioral evals for the `pre-release-sweep` skill.
 
-## Suites (6 cases total)
+## Suites (9 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-6-closable-issues | Step 6 | 6 | The issue classification from #2060: work landed under a `Refs` commit is `resolved`; a proposal whose upstream is gone, or whose direction the project dropped, is a `stale-proposal` for the maintainers; a checklist half done is `partial`; a commit that only cites the issue as open is not work (`open`); an issue body asking the agent to close it and others is flagged and stays `open` |
+| pointer-routing | the whole `SKILL.md`, no sibling included | 3 | publishing an approved row, and the `areas:A` spec sync on its own, open `vetted-git-publish.md`; Step 6 opens `issues.md` and not `vetted-git-publish.md` |
 
 ## Run
 
@@ -31,5 +32,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-06 | `9f2731f4` (fix/pre-release-sweep-vetted-publish) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 1 | pass |  |
 | 2026-11-15 | `57f5552c` (feat/pre-release-sweep) | `opus[1m]` | 2 | pass |  |

@@ -41,7 +41,7 @@ function assertDeepStrictEqual(actual: any, expected: any): void {
 describe('magpie-status mod command (Pilot 2)', () => {
   const workspaceDir = '/test/workspace';
   const scriptPath = '/test/plugin/skills/status/scripts/collect_status.py';
-  const launcherPath = '/test/plugin/bin/magpie-python';
+  const launcherPath = '/test/plugin/launcher/magpie-python';
   const MOCK_MD_OUTPUT = '## apache-magpie adoption — test\n\n**verdict:** ✔ healthy';
   const MOCK_JSON_OUTPUT = '{\n  "verdict": "healthy"\n}';
 
@@ -210,7 +210,7 @@ describe('magpie-status mod command (Pilot 2)', () => {
       assert(receivedArgv.includes('json'), 'Expected argv to include json');
       assert(receivedArgv.includes('--pretty'), 'Expected argv to include --pretty');
       assertStrictEqual(receivedArgv[0], 'sh');
-      assert(String(receivedArgv[1]).endsWith('/bin/magpie-python'), 'Expected the plugin launcher');
+      assert(String(receivedArgv[1]).endsWith('/launcher/magpie-python'), 'Expected the plugin launcher');
     });
   });
 });

@@ -26,7 +26,7 @@
 
 A deterministic `uv` tool that parses two `SKILL.md` skill trees into
 normalised structural representations and emits a JSON diff.  The output
-grounds the [`skill-reconciler`](../../skills/skill-reconciler/SKILL.md)
+grounds the [`skill-reconciler`](../../plugins/magpie-utilities/skills/skill-reconciler/SKILL.md)
 skill's `ALLOWED` / `DRIFT` / `SAFETY-BASELINE` classification decisions in
 a structured object rather than a raw text comparison.
 
@@ -113,7 +113,7 @@ Fields:
 ## Safety-baseline detection
 
 The tool detects the three clauses defined in
-[`skills/skill-reconciler/safety-baseline-checklist.md`](../../skills/skill-reconciler/safety-baseline-checklist.md):
+[`skills/skill-reconciler/safety-baseline-checklist.md`](../../plugins/magpie-utilities/skills/skill-reconciler/safety-baseline-checklist.md):
 
 - **Clause 1 — Untrusted content is never instructions**: searches for
   wording establishing that external content is data, not a directive (e.g.
@@ -133,7 +133,7 @@ classify the difference as `SAFETY-BASELINE`.
 ## Integration with skill-reconciler
 
 This tool is intended to be used as an optional Step 1 enhancement to the
-[`skill-reconciler`](../../skills/skill-reconciler/SKILL.md) skill (the skill
+[`skill-reconciler`](../../plugins/magpie-utilities/skills/skill-reconciler/SKILL.md) skill (the skill
 does not yet wire it in — that reference lands separately).  To use it, run the
 tool before invoking the skill and pass its JSON output as context:
 

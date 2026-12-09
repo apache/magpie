@@ -126,6 +126,33 @@ def without_git_variables(env: Mapping[str, str]) -> dict[str, str]:
     return {k: v for k, v in env.items() if not k.startswith("GIT_")}
 
 
+#: Configuration every git run under the tool's environment gets over the
+#: repository's own, the tool's and the reviewers' alike: no program the
+#: config names runs (fsmonitor, hooks, an ssh command), only the https and
+#: ssh transports are allowed, and submodules are not recursed into.
+GIT_PINS = (
+    ("core.fsmonitor", "false"),
+    ("core.hooksPath", os.devnull),
+    ("core.sshCommand", "ssh"),
+    ("protocol.allow", "never"),
+    ("protocol.https.allow", "always"),
+    ("protocol.ssh.allow", "always"),
+    ("submodule.recurse", "false"),
+)
+
+
+def pinned_git_env(env: Mapping[str, str]) -> dict[str, str]:
+    """without_git_variables(env) plus GIT_PINS, through GIT_CONFIG_*, and
+    GIT_NO_LAZY_FETCH, so a partial clone fetches no missing object."""
+    pinned = without_git_variables(env)
+    for i, (key, value) in enumerate(GIT_PINS):
+        pinned[f"GIT_CONFIG_KEY_{i}"] = key
+        pinned[f"GIT_CONFIG_VALUE_{i}"] = value
+    pinned["GIT_CONFIG_COUNT"] = str(len(GIT_PINS))
+    pinned["GIT_NO_LAZY_FETCH"] = "1"
+    return pinned
+
+
 #: git's exit code and message when no repository holds the directory.
 # git's repository-discovery failure, the whole first line of stderr: the
 # parent-directory form, or the filesystem-boundary form. Other exit-128
@@ -140,9 +167,9 @@ def work_tree_root(repo_dir: Path, env: Mapping[str, str] | None = None) -> Path
     that no repository holds it. Any other git failure is an InputError.
 
     The GIT_* variables are left out, so git looks only at repo_dir and its
-    parents, and git's messages are read in the C locale."""
+    parents, the GIT_PINS apply, and git's messages are read in the C locale."""
     base = os.environ if env is None else env
-    clean = {**without_git_variables(base), "LC_ALL": "C", "LANGUAGE": ""}
+    clean = {**pinned_git_env(base), "LC_ALL": "C", "LANGUAGE": ""}
     try:
         proc = subprocess.run(
             ["git", "-C", str(repo_dir), "rev-parse", "--show-toplevel"],
@@ -164,7 +191,11 @@ def work_tree_root(repo_dir: Path, env: Mapping[str, str] | None = None) -> Path
 
 
 def diff_for_branch(repo_dir: Path, base: str, env: Mapping[str, str] | None = None) -> str:
-    return _run("git", repo_dir, ["diff", "--no-color", "--no-ext-diff", f"{base}...HEAD"], env)
+    if not base or base.startswith("-"):
+        raise InputError(f"--base {base!r}: expected a ref, not an option")
+    return _run(
+        "git", repo_dir, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", f"{base}...HEAD"], env
+    )
 
 
 def pr_input(

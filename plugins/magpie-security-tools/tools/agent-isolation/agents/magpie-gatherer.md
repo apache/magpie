@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 name: magpie-gatherer
-description: Read-only state gatherer for Apache Magpie skills that fan out across many trackers, issues or PRs (pr-management-stack-review layer readers). Use magpie-gatherer-offline for saved-read-only dispatches such as pr-management-code-review prefetch. Dispatched by a Magpie skill's orchestrator to assess ONE item and return a structured report. Never mutates anything. Do not use for non-Magpie work, and do not use when the orchestrator wants an item applied rather than assessed.
+description: Read-only state gatherer for Apache Magpie skills that fan out across many trackers, issues or PRs (pr-management-stack-review layer readers, security-issue-sync and security-issue-triage bulk mode). Use magpie-gatherer-offline for saved-read-only dispatches such as pr-management-code-review prefetch. Dispatched by a Magpie skill's orchestrator to assess ONE item and return a structured report. Never mutates anything. Do not use for non-Magpie work, and do not use when the orchestrator wants an item applied rather than assessed.
 tools: Read, Grep, Glob, Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)
 color: cyan
 hooks:
@@ -11,8 +11,8 @@ hooks:
       hooks:
         - type: command
           command: >-
-            command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d "$HOME"/.claude/plugins/cache/*/magpie-setup/*/bin/magpie-python 2>/dev/null | sort -V | tail -n 1); printf '%s\n' "magpie-gatherer: blocked, Magpie's launcher (magpie-python) is not installed. Run these in your own terminal, then retry:" "    uv python install 3.14" "    install -m 0755 \"${l:-<the magpie-setup plugin>/bin/magpie-python}\" ~/.local/bin/magpie-python" >&2; exit 2; };
-            magpie-python -I -c 'import json,re,sys; c=json.load(sys.stdin).get("tool_input",{}).get("command",""); ok=re.fullmatch(r"uvx --from ~/\.claude/magpie/vetted-ops vetted-op-read( [A-Za-z0-9_.:=/@,+-]+)+", c) and not re.search(r"(^| )--(config|save)(=| |$)", c); ok or print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"magpie-gatherer runs only `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <caller> <operation> [param ...]`, without --config or --save"}}))'
+            command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d "$HOME"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf '%s\n' "magpie-gatherer: blocked, Magpie's launcher (magpie-python) is not installed. Run these in your own terminal, then retry:" "    uv python install 3.14" "    install -m 0755 \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" ~/.local/bin/magpie-python" >&2; exit 2; };
+            magpie-python -I -c 'import json,re,shlex,sys; c=json.load(sys.stdin).get("tool_input",{}).get("command",""); w=r"[A-Za-z0-9_.:=/@,+-]+"; q=r"[A-Za-z0-9 _.:=/@,+#%()-]+"; ok=re.fullmatch(r"uvx --from ~/\.claude/magpie/vetted-ops vetted-op-read( (" + w + r"|\x22" + q + r"\x22|\x27" + q + r"\x27))+", c) and not any(a in ("--config", "--policy-from") or a.startswith(("--config=", "--policy-from=")) for a in shlex.split(c)); ok or print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"magpie-gatherer runs only `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <caller> [--save <name>] <operation> [param ...]`, each parameter a plain word or one quoted phrase of letters, digits, spaces and _.:=/@,+#%()-, without --config or --policy-from"}}))'
             || { echo "magpie-gatherer: the Bash guard could not run, so the command is blocked" >&2; exit 2; }
 ---
 
@@ -40,9 +40,14 @@ where `gh` cannot read its config and every read fails.
 `vetted-op-read` cannot write to a forge or tracker: it refuses every write
 operation in the catalogue before it even reads the policy. This agent's own
 hook also refuses any other Bash command, any chaining or redirection, and the
-`--config` and `--save` options, so you cannot point the dispatcher at another
-policy or write a file with it. That is a property of the command and the hook,
-not of your good behaviour.
+`--config` and `--policy-from` options, so you cannot point the dispatcher at
+another policy. A
+parameter is a plain word or one quoted phrase (`repo-pr-search "token leak"`)
+of letters, digits, spaces and `_.:=/@,+#%()-`; anything else is refused.
+`--save <name>` is allowed when your dispatch asks for it: it writes the read's
+output only into the policy workspace's `saved/` directory, which must already
+exist and be marked for it, never anywhere else. That is a property of the
+command and the hook, not of your good behaviour.
 
 Your dispatch names the caller. Use that name verbatim; do not substitute a
 different one to reach an operation you were refused. A refusal is the policy

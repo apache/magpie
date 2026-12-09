@@ -8,6 +8,9 @@
       "~/.claude/scripts/magpie-run-evals.sh *"
     ],
     "filesystem": {
+      "denyRead": [
+        "~/.gnupg/private-keys-v1.d"
+      ],
       "allowRead": [
         "~/.docker/bin/",
         "~/.docker/cli-plugins/",

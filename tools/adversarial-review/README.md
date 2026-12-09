@@ -80,10 +80,16 @@ Reviewers can read files with their read-only tools, and that is the residual ri
 - `run` removes every `GIT_*` variable (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES`, …) from the environment once, so every git call and every reviewer works on `--repo-dir` itself.
 - When `--repo-dir` is empty, the report carries a warning: reviewers given only the diff cannot read the code around it, so no findings there is not a clean review.
 - When `--repo-dir` is the project's private tracker, `run` refuses (exit 2). Pass `--allow-tracker-checkout` only when the tracker's own code is what is under review; the report then still says so in `warnings`.
-- `claude` and `copilot` confine file reads to their working directory (plus the brief's temporary directory for `copilot`).
+- `claude` runs from a new empty directory, created for the run and removed after it, with `--setting-sources user`,
+  so it loads no project or local settings, `CLAUDE.md` or `.claude/` directory from the reviewed tree; it reads the tree through `--add-dir`.
+  It runs without `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` in its environment, so `CLAUDE.md` and `.claude/rules` in the added directory do not load either.
+  The empty directory, for `claude`, `codex` and `pi` alike, is made under the temporary directory, or under `/tmp` when that lies inside `--repo-dir` or the checkout enclosing it (the nearest directory with a `.git` entry); when both do, the reviewer is `skipped`.
+  `claude` confines file reads to those two directories, and `copilot` to its working directory (plus the brief's temporary directory).
   `antigravity` does too while `allowNonWorkspaceAccess` stays at its default `false` in `~/.gemini/antigravity-cli/settings.json`.
   `codex -s read-only` restricts writes and network, not reads: an instruction injected into the diff could have it read a file elsewhere on the machine, such as a sibling tracker checkout, and put it into its reply to the model.
   Run the tool where nothing private sits beside the checkout under review, or leave `codex` out of the reviewer list for such machines.
+  `codex` runs from a new empty directory rather than with `-C <repo-dir>`, so it loads no `AGENTS.md` or project configuration from the reviewed tree;
+  the prompt names the tree's path, and its read-only sandbox lets it read the files there.
   `grok` has the same exposure: its `read_file` and `grep` are not confined to the working directory, so the same advice applies.
 - `grok` is read-only through its tool allowlist (`--tools read_file,grep,list_dir`), with no subagents, no web search, and deny rules for the shell, edit, web-fetch and MCP tools.
   Its `--permission-mode plan` is not used: grok accepts the value but does not enforce it.
@@ -98,7 +104,8 @@ Reviewers can read files with their read-only tools, and that is the residual ri
   The check runs after the reviewer has finished, so on that error inspect the reviewed tree.
 - `pi` is read-only by construction: `--tools read,grep,find,ls` is an allowlist, so the session has no shell, edit, write, MCP or extension tool at all.
   `--no-approve` ignores the reviewed tree's `.pi/` (project settings, extensions and packages), so the change under review cannot load code into the reviewer.
-  `AGENTS.md` still loads, as it does for every reviewer: its content is data in the brief, not an instruction to follow.
+  It runs from a new empty directory, so it loads no `AGENTS.md` or `CLAUDE.md` from the reviewed tree; the prompt names the tree's path.
+  `copilot`, `grok` and `antigravity` still run in `--repo-dir`: an instruction file they load there, such as `AGENTS.md`, is data in the brief, not an instruction to follow.
 - `goose` is read-only by construction: it runs with `GOOSE_MODE=chat`, which gives the model no tools at all, and `--no-profile`, so none of your configured extensions or MCP servers start.
   It runs from the brief's own temporary directory, not the reviewed tree, so Goose loads none of the tree's project plugins, hooks or context files.
 - `antigravity` is `skipped` on a tree, or a tree inside a directory, that contains `.agents/hooks.json` or `.agents/mcp_config.json` (or the legacy `.agent/` spellings).
@@ -122,13 +129,13 @@ Each of these four reviewers runs with `--repo-dir` as its working directory.
 
 | Backend | Command line |
 |---|---|
-| `codex` | `codex exec -s read-only --ephemeral -c mcp_servers={} --output-schema <schema> -o <file> -` (prompt on stdin) |
+| `codex` | `codex exec -s read-only --ephemeral -c mcp_servers={} --skip-git-repo-check --output-schema <schema> -o <file> -` (prompt on stdin; runs from a new empty directory) |
 | `copilot` | `copilot -p <read the brief at …> --add-dir <brief dir> --deny-tool shell --deny-tool write` |
 | `antigravity` | `agy --mode plan --input-format stream-json --output-format stream-json --print-timeout 0` (prompt on stdin as one NDJSON user message; the answer is the final `result` event) |
-| `pi` | `pi -p --no-session --no-approve --tools read,grep,find,ls <follow the brief above>` (prompt on stdin, which Pi prepends to the instruction; the answer is stdout) |
+| `pi` | `pi -p --no-session --no-approve --tools read,grep,find,ls <follow the brief above>` (prompt on stdin, which Pi prepends to the instruction; the answer is stdout; runs from a new empty directory) |
 | `goose` | `GOOSE_MODE=chat goose run --no-session --no-profile --quiet -i <brief>` (prompt as a file; the answer is stdout) |
 | `grok` | `grok --tools read_file,grep,list_dir --no-subagents --disable-web-search --deny Bash --deny Edit --deny Write --deny WebFetch --deny MCPTool --output-format json --prompt-file <brief>` (prompt as a file) |
-| `claude` | `claude -p --output-format json --strict-mcp-config --disallowedTools Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task` (prompt on stdin) |
+| `claude` | `claude -p --output-format json --setting-sources user --strict-mcp-config --disallowedTools Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task --add-dir <repo-dir>` (prompt on stdin; runs from a new empty directory) |
 
 `tests/test_backends.py` pins each command line.
 

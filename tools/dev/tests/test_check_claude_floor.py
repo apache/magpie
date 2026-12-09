@@ -208,7 +208,7 @@ def test_check_validates_every_target_with_the_floor_and_without_strict(tmp_path
     assert mod.check(claude, "2.1.202", TARGETS, env={}, run=run, cwd=tmp_path) == 0
 
     assert run.calls[0] == [str(claude), "--version"]
-    assert run.calls[1:] == [[str(claude), "plugin", "validate", str(target)] for target in TARGETS]
+    assert run.calls[1:] == [[str(claude), "plugin", "validate", target.as_posix()] for target in TARGETS]
     assert not any("--strict" in call or "test" in call for call in run.calls)
 
 
@@ -220,8 +220,8 @@ def test_check_reports_every_failure_and_fails_the_run(
     assert mod.check(tmp_path / "claude", "2.1.202", TARGETS, env={}, run=run, cwd=tmp_path) == 1
 
     validated = [call[3] for call in run.calls if call[1:3] == ["plugin", "validate"]]
-    assert validated == [str(target) for target in TARGETS]
-    assert capsys.readouterr().out.splitlines() == [f"== {target}" for target in TARGETS]
+    assert validated == [target.as_posix() for target in TARGETS]
+    assert capsys.readouterr().out.splitlines() == [f"== {target.as_posix()}" for target in TARGETS]
 
 
 @pytest.mark.parametrize("reported", ["2.1.328", "2.1.2020"])
@@ -259,7 +259,7 @@ def test_the_hook_reads_the_floor_instead_of_pinning_a_release() -> None:
     """A release pinned in the hook would not follow the floor."""
     block = hook_block("check-claude-floor")
     assert "additional_dependencies" not in block
-    assert "entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-claude-floor.py" in block
+    assert "entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-claude-floor.py" in block
     assert "stages: [manual]" in block
 
 

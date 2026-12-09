@@ -44,6 +44,8 @@ entry without the line.
 ```
 
 A `defense-in-depth` close ends on *"**Next:** file the public hardening PR (normal-process work, no CVE)."* instead.
+A `defense-in-depth` `fix` opens with *"**Defense-in-depth: hardening in progress (no CVE) on <YYYY-MM-DD>**"*, its board line says the tracker stays on the board, and it ends on *"**Next:** `security-issue-fix <N>` writes the public hardening PR (no CVE, no advisory)."*;
+a landed close opens with *"**Closed as `defense-in-depth` on <YYYY-MM-DD>: the hardening landed in <fix PR>**"* and ends on the terminal next step.
 
 Start every body line at column 0 — leading spaces inside the `<details>` envelope render as a code block.
 Trim the reasoning quotes to ~5 even when the discussion has more: the rollup is a navigation aid, not an archive.

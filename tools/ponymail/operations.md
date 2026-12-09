@@ -46,12 +46,12 @@ Placeholder convention used below:
 - `<list>` — list prefix without the `@` (e.g. `security`, `dev`,
   `users`, `announce`, `private`).
 - `<domain>` — list domain (e.g. `<project-domain>`,
-  `<security-list-domain>`). The PonyMail API treats
-  `<security-list>` as `list: "security"` + `domain:
-  "<project-domain>"`; a few private lists use a dedicated
-  subdomain (`<security-list-domain>`), in which case `list:
-  "security"` + `domain: "<security-list-domain>"` is the
-  right split.
+  `<security-list-domain>`). The PonyMail API takes
+  `<security-list>` split at the `@`: `security@foo.apache.org`
+  is `list: "security"` + `domain: "foo.apache.org"`. Take
+  both from the configured `security_list`, never a fixed
+  `security`: a project may use `private@` or a list on a
+  dedicated subdomain.
 - `<tid>` — opaque PonyMail thread identifier, returned by
   `search_list` and `get_email`.
 - `<mid>` — opaque PonyMail email identifier, also returned by
@@ -406,8 +406,8 @@ the skill shows it to the user and records it in the tracker's
 
 ```text
 mcp__ponymail__search_list(
-  list: "security",
-  domain: "<project>.apache.org",
+  list: "<security-list local part>",
+  domain: "<security-list domain>",
   query: "<distinctive phrase from the report>",
   timespan: "lte=90d"
 )

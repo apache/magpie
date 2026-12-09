@@ -23,6 +23,7 @@ import pytest
 
 from adversarial_review import main
 from adversarial_review.cli import build_parser
+from adversarial_review.prompt import pinned_git_env
 
 
 def test_help_lists_subcommands(capsys):
@@ -472,13 +473,18 @@ def test_git_variables_do_not_choose_the_work_tree(git_repo, tmp_path, capsys):
 
 
 def test_reviewers_run_in_the_checked_real_path(stub_bin, git_repo, tmp_path, capsys):
-    """A --repo-dir given through a symlink is checked and used as its real path."""
+    """A --repo-dir given through a symlink is checked and used as its real path.
+
+    Codex runs from an empty directory outside the tree and learns the tree's
+    path from the prompt, so the path the prompt names is the real one.
+    """
     bin_dir, make = stub_bin
     seen = tmp_path / "seen"
     make(
         "codex",
-        "import json, os, sys\na = sys.argv\n"
-        f"open({str(seen)!r}, 'w').write(os.getcwd() + '\\n' + a[a.index('-C') + 1])\n"
+        "import json, os, re, sys\na = sys.argv\n"
+        "named = re.search(r'The repository under review is at (.+?)\\. Read', sys.stdin.read()).group(1)\n"
+        f"open({str(seen)!r}, 'w').write(os.getcwd() + '\\n' + named)\n"
         "open(a[a.index('-o') + 1], 'w').write(json.dumps({'findings': []}))\n",
     )
     link = tmp_path / "link"
@@ -499,7 +505,9 @@ def test_reviewers_run_in_the_checked_real_path(stub_bin, git_repo, tmp_path, ca
     )
     assert code == 0, capsys.readouterr().err
     real = str(git_repo.resolve())
-    assert seen.read_text(encoding="utf-8").splitlines() == [real, real]
+    cwd, named = seen.read_text(encoding="utf-8").splitlines()
+    assert named == real
+    assert not Path(cwd).resolve().is_relative_to(git_repo.resolve())
 
 
 @pytest.mark.skipif(os.name == "nt", reason="no password database")
@@ -609,7 +617,8 @@ def test_git_variables_reach_neither_the_diff_nor_the_reviewers(stub_bin, git_re
     report = json.loads(capsys.readouterr().out)
     assert code == 0
     assert report["files"] == ["app.py"]
-    assert seen.read_text(encoding="utf-8") == ""
+    # Only the pins reach the reviewers, never GIT_DIR or GIT_WORK_TREE.
+    assert seen.read_text(encoding="utf-8") == ",".join(sorted(pinned_git_env({})))
 
 
 @pytest.mark.parametrize(("reviewer", "expected"), [("antigravity", 2), ("codex", 0)])

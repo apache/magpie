@@ -17,13 +17,15 @@
 
 """Tests for the Codex project-profile invariants of sandbox-lint."""
 
+import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from sandbox_lint import main
-from sandbox_lint.codex import check_codex_invariants
+from sandbox_lint.codex import _parse_rules, check_codex_invariants
 
 SAFE_CONFIG = {
     "sandbox_mode": "workspace-write",
@@ -262,15 +264,143 @@ def test_missing_registered_engine_is_a_failure(tmp_path: Path) -> None:
     assert any("engine is missing" in e for e in errors)
 
 
-def test_snapshot_engine_is_found(tmp_path: Path) -> None:
-    import tomllib
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
-    root = Path(__file__).resolve().parents[3]
-    config = tomllib.loads((root / ".codex/config.toml").read_text())
-    engine = tmp_path / ".apache-magpie/tools/agent-guard/src/agent_guard/__init__.py"
+
+def _snapshot_root(tmp_path: Path, version: str = "1.2.3") -> Path:
+    """An adopter root whose snapshot is ``version`` and also carries an engine."""
+    root = tmp_path / "adopter"
+    engine = root / ".apache-magpie/tools/agent-guard/src/agent_guard/__init__.py"
     engine.parent.mkdir(parents=True)
     engine.write_text("# snapshot engine\n")
-    assert check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path) == []
+    (root / ".apache-magpie/pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
+    return root
+
+
+def _snapshot_template_config() -> dict[str, Any]:
+    template = json.loads(
+        (REPO_ROOT / "plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json").read_text()
+    )
+    return {**SAFE_CONFIG, "hooks": {"PreToolUse": [template["codex"]]}}
+
+
+def _stage(home: Path, version: str, *, current: bool = True) -> Path:
+    base = home / ".local/share/apache-magpie/codex/agent-guard"
+    engine = base / version / "tools/agent-guard/src/agent_guard"
+    engine.mkdir(parents=True)
+    (engine / "__init__.py").write_text("# staged engine\n")
+    for d in [base / version, *(base / version).rglob("*")]:
+        d.chmod(0o755 if d.is_dir() else 0o444)
+    if current:
+        (base / "current").write_text(f"{version}\n")
+    return engine / "__init__.py"
+
+
+def test_snapshot_install_loads_the_staged_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    _stage(home, "1.2.3")
+    root = _snapshot_root(tmp_path)
+    assert check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root) == []
+
+
+@pytest.mark.parametrize("staged", [None, "1.2.2"])
+def test_snapshot_install_without_the_staged_version_fails(
+    staged: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    if staged:
+        _stage(home, staged)
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root)
+    assert any("no readable staged agent-guard engine for snapshot version 1.2.3" in e for e in errors)
+
+
+def test_snapshot_install_needs_its_version_to_be_current(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    _stage(home, "1.2.2")
+    _stage(home, "1.2.3", current=False)
+    (home / ".local/share/apache-magpie/codex/agent-guard/current").write_text("1.2.2\n")
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root)
+    assert any(
+        "current staged agent-guard engine is 1.2.2, not the snapshot version 1.2.3" in e for e in errors
+    )
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX permissions, not root")
+def test_snapshot_install_reports_an_unreadable_staged_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    _stage(home, "1.2.3").chmod(0o000)
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root)
+    assert any("no readable staged agent-guard engine" in e for e in errors)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+@pytest.mark.parametrize("mode", [0o464, 0o446, 0o775])
+def test_snapshot_install_reports_a_writable_staged_file(
+    mode: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    engine = _stage(home, "1.2.3")
+    target = engine.parent if mode == 0o775 else engine
+    target.chmod(mode)
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root)
+    assert any(f"{target} is group- or world-writable" in e for e in errors)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX ownership")
+def test_snapshot_install_reports_a_staged_file_owned_by_another_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    engine = _stage(home, "1.2.3")
+    monkeypatch.setattr(os, "getuid", lambda: os.stat(engine).st_uid + 1)
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_snapshot_template_config(), SAFE_RULES, repo_root=root)
+    assert any("is not owned by the current user" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'PYTHONPATH="$root/.apache-magpie/tools/agent-guard/src" exec magpie-python -m agent_guard --codex',
+        'PYTHONPATH="$root/tools/agent-guard/src" exec magpie-python -m agent_guard --codex',
+    ],
+)
+def test_snapshot_install_never_loads_an_engine_from_the_project(
+    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    _stage(home, "1.2.3")
+    root = _snapshot_root(tmp_path)
+    errors = check_codex_invariants(_launched(command), SAFE_RULES, repo_root=root)
+    assert any("must load agent-guard from the user-staged copy" in e for e in errors)
+
+
+def test_framework_profile_is_not_a_snapshot_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tomllib
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    _stage(home, "1.2.3")
+    config = tomllib.loads((REPO_ROOT / ".codex/config.toml").read_text())
+    errors = check_codex_invariants(config, SAFE_RULES, repo_root=_snapshot_root(tmp_path))
+    assert any("must load agent-guard from the user-staged copy" in e for e in errors)
 
 
 def test_plugin_mode_avoids_duplicate_registration(
@@ -352,3 +482,81 @@ def test_launcher_form_for_another_harness_is_not_the_codex_guard(tmp_path: Path
     config = _launched('PYTHONPATH="$root/tools/agent-guard/src" exec magpie-python -m agent_guard --grok')
     errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path)
     assert any("register a synchronous Bash PreToolUse agent-guard --codex hook" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        '["gh", "auth", "status"]',
+        '["gh", "auth", ["status", "switch"]]',
+        '["gh", "auth"]',
+        '["gh"]',
+        '["gh", "auth", "status", "--hostname"]',
+    ],
+)
+def test_gh_auth_status_allow_rule_is_flagged(pattern: str) -> None:
+    # A prefix rule matches every argument list, so allowing gh auth status
+    # also runs gh auth status --show-token, which prints the credential.
+    rules = SAFE_RULES + f'\nprefix_rule(pattern = {pattern}, decision = "allow")\n'
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert any("gh auth status must not be allowed" in error for error in errors)
+
+
+def test_repository_rules_prompt_for_gh_auth_status() -> None:
+    repo = Path(__file__).resolve().parents[3]
+    rules = _parse_rules((repo / ".codex" / "rules" / "magpie.rules").read_text())
+    decisions = {rule.decision for rule in rules if rule.has("gh", "auth", "status")}
+    assert decisions == {"prompt"}
+
+
+def test_gh_auth_status_allow_under_a_stricter_rule_is_not_flagged() -> None:
+    # Codex applies the strictest matching decision, so a broad gh auth allow is
+    # harmless while a gh auth status prompt rule covers every argument list.
+    rules = (
+        SAFE_RULES
+        + '\nprefix_rule(pattern = ["gh", "auth"], decision = "allow")\n'
+        + 'prefix_rule(pattern = ["gh", "auth", "status"], decision = "prompt")\n'
+    )
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert not any("gh auth status must not be allowed" in error for error in errors)
+
+
+def test_a_prompt_for_one_gh_auth_status_flag_does_not_cover_the_allow() -> None:
+    # gh auth status -t is the short form of --show-token: a prompt for one argument
+    # list leaves the others allowed.
+    rules = (
+        SAFE_RULES
+        + '\nprefix_rule(pattern = ["gh", "auth", "status"], decision = "allow")\n'
+        + 'prefix_rule(pattern = ["gh", "auth", "status", "--show-token"], decision = "prompt")\n'
+    )
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert any("gh auth status must not be allowed" in error for error in errors)
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ['["git", "fetch"]', '["git", "fetch", "origin"]', '["git", ["fetch", "pull"]]', '["git"]'],
+)
+def test_git_fetch_allow_rule_is_flagged(pattern: str) -> None:
+    # A prefix rule matches any further arguments, so an allow for git fetch
+    # (or git fetch origin) also runs git fetch origin --upload-pack=<command>.
+    rules = SAFE_RULES + f'\nprefix_rule(pattern = {pattern}, decision = "allow")\n'
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert any("git fetch must not be allowed" in error for error in errors)
+
+
+def test_git_fetch_allow_under_a_prompt_rule_is_not_flagged() -> None:
+    rules = (
+        SAFE_RULES
+        + '\nprefix_rule(pattern = ["git", "fetch", "origin"], decision = "allow")\n'
+        + 'prefix_rule(pattern = ["git", "fetch"], decision = "prompt")\n'
+    )
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert not any("git fetch must not be allowed" in error for error in errors)
+
+
+def test_repository_rules_prompt_for_git_fetch() -> None:
+    repo = Path(__file__).resolve().parents[3]
+    rules = _parse_rules((repo / ".codex" / "rules" / "magpie.rules").read_text())
+    fetch = [rule for rule in rules if rule.matches("git", "fetch")]
+    assert {rule.decision for rule in fetch} == {"prompt"}

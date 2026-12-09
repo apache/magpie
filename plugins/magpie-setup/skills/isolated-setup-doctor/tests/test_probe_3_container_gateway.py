@@ -36,7 +36,7 @@ from helpers import find_bash, run_probe_script, to_posix
 
 PROBE = Path(__file__).resolve().parents[1] / "scripts" / "probe-3-container-gateway.sh"
 #: The launcher the probe starts Python through; installed as ~/.local/bin/magpie-python.
-LAUNCHER = Path(__file__).resolve().parents[3] / "bin" / "magpie-python"
+LAUNCHER = Path(__file__).resolve().parents[3] / "launcher" / "magpie-python"
 OLD_PODMAN_ERR = Path("/tmp/podman-probe.err")
 OLD_DOCKER_ERR = Path("/tmp/docker-probe.err")
 

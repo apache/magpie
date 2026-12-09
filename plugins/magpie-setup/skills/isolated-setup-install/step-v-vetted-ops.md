@@ -99,7 +99,7 @@ taxonomy labels, discovered with `gh label list`, proposed by name in `[values] 
 A policy granting the Vulnogram operations (`cve-record-fetch`, `cve-record-update`, `cve-allocate`) also gets `pmcs = ["<pmc>"]` in `[values]`, with `<pmc>` the project's `cna_private_owner`, so a session can never use a token the user holds for another PMC.
 Show each proposal as a TOML diff; the policy is `Edit`-denied to the agent, so the user applies it.
 
-Outside the sandbox, the write dispatchers act only on a policy the user approved:
+Outside the sandbox, every dispatcher, reads included, acts only on a policy the user approved:
 a byte-for-byte copy in `~/.config/apache-magpie/vetted-ops/`, which the agent cannot write.
 Ask the user to review the project's policy and approve it **in their own terminal** (a `!` command runs sandboxed and cannot write there),
 and to repeat it after every change to the policy:
@@ -211,7 +211,7 @@ If it is unavailable, code-review disables prefetch and assesses the saved reads
 [`tools/agent-isolation/agents/magpie-gatherer.md`](../../../../tools/agent-isolation/agents/magpie-gatherer.md):
 `Read`, `Grep`, `Glob` and `vetted-op-read` as its only Bash.
 It has no `Edit`, `Write`, MCP tool or general Bash, and it runs on the session's model.
-The `tools:` line is not trusted alone: a `PreToolUse` hook in the agent's own frontmatter denies every Bash command but `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read …`, with no chaining, redirection, `--config` or `--save`.
+The `tools:` line is not trusted alone: a `PreToolUse` hook in the agent's own frontmatter denies every Bash command but `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read …`, with no chaining, redirection, `--config` or `--policy-from`; `--save` writes only into the workspace's marked `saved/` directory.
 
 Claude Code only; install the remote-read gatherer only after Step V.1 passes, or its dispatcher reads are silently denied.
 The offline gatherer does not need a dispatcher grant.

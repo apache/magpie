@@ -225,8 +225,11 @@ Copilot CLI has no committed sandbox profile, so the isolated setup is a
 **hook plus a short user-level allow list**, installed with no questions asked.
 The hook is the [`--copilot` adapter](../../../tools/agent-guard/README.md#copilot-cli)
 of agent-guard, registered in `.github/hooks/magpie.json`
-(the [committed file](../../../.github/hooks/magpie.json) in a framework checkout; adopters point it at
-`.apache-magpie/tools/agent-guard/...`).
+(the [committed file](../../../.github/hooks/magpie.json) in a framework checkout).
+A snapshot install registers the `copilot` entry of
+[`snapshot-agent-guard-hooks.json`](../../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json) instead:
+it loads the [staged guard engine](../../setup/staged-guard-engine.md) for the snapshot's version
+from `~/.local/share/apache-magpie/copilot/agent-guard/<version>/`, and blocks every shell call (a JSON `deny` decision) while that copy is missing.
 
 The install is non-interactive by design ([PRINCIPLES.md §1, *Avoiding prompt
 fatigue*](../../../PRINCIPLES.md)). The skill proposes the whole change as one
@@ -234,6 +237,9 @@ diff and applies it on a single confirmation:
 
 1. **Register the hook.** Merge one `magpie-agent-guard` `preToolUse` entry into
    `.github/hooks/magpie.json`; preserve unrelated hooks and never add a duplicate.
+   On a snapshot install the entry is the `copilot` one of `snapshot-agent-guard-hooks.json`,
+   and its [staged guard engine](../../setup/staged-guard-engine.md) is staged first:
+   the skill prints the staging command for you to run in your own terminal, since the hook blocks every shell call until that copy exists.
 2. **Detect, don't ask.** Write the mail-source declaration the skills need
    (`<project-config>/project.md → Mail sources`) from the MCP servers already
    present in `~/.copilot/mcp-config.json` (draft-only Gmail, PonyMail). A missing

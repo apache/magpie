@@ -15,10 +15,17 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+import dataclasses
+import json
+import os
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
+
+import pytest
 
 from adversarial_review import runner
 from adversarial_review.backends import RunContext
@@ -75,7 +82,41 @@ def test_prompt_reaches_the_reviewer_on_stdin(stub_bin, tmp_path):
         "print(json.dumps({'is_error': False, 'result': json.dumps({'findings': [finding]})}))\n",
     )
     r = run_one("claude", ctx(tmp_path, "claude"), 30, {"PATH": str(bin_dir)})
-    assert r.status == "ok" and r.findings[0].claim == "got THE PROMPT"
+    assert r.status == "ok" and r.findings[0].claim.startswith("got THE PROMPT")
+
+
+# Each stub reports its working directory and what that directory held, in
+# the output shape its backend expects.
+_CWD_FINDING = (
+    "import json, os, sys\n"
+    "claim = json.dumps([os.getcwd(), sorted(os.listdir('.'))])\n"
+    "finding = {'severity': 'low', 'file': 'app.py', 'line': 1, 'claim': claim, 'evidence': ''}\n"
+    "answer = json.dumps({'findings': [finding]})\n"
+)
+_CWD_STUBS = {
+    "claude": ("claude", "print(json.dumps({'is_error': False, 'result': answer}))\n"),
+    "codex": ("codex", "open(sys.argv[sys.argv.index('-o') + 1], 'w').write(answer)\n"),
+    "pi": ("pi", "print(answer)\n"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_CWD_STUBS))
+def test_reviewer_runs_in_a_new_empty_directory_that_is_removed_after(stub_bin, tmp_path, name):
+    bin_dir, make = stub_bin
+    repo = tmp_path / "repo"
+    (repo / ".claude").mkdir(parents=True)
+    (repo / "CLAUDE.md").write_text("x\n", encoding="utf-8")
+    (repo / "AGENTS.md").write_text("x\n", encoding="utf-8")
+    executable, tail = _CWD_STUBS[name]
+    make(executable, _CWD_FINDING + tail)
+    context = dataclasses.replace(ctx(tmp_path, name), repo_dir=repo)
+    r = run_one(name, context, 30, {"PATH": str(bin_dir)})
+    assert r.status == "ok", r.reason
+    cwd, listing = json.loads(r.findings[0].claim)
+    assert listing == []
+    assert Path(cwd).resolve() != repo.resolve()
+    assert not Path(cwd).resolve().is_relative_to(repo.resolve())
+    assert not Path(cwd).exists()
 
 
 def test_missing_binary_is_unavailable(stub_bin, tmp_path):
@@ -310,3 +351,112 @@ def test_paths_are_normalised_against_the_repo(stub_bin, tmp_path):
     )
     r = run_one("copilot", ctx(tmp_path, "copilot"), 30, {"PATH": str(bin_dir)})
     assert r.findings[0].file == "app.py"
+
+
+def test_claude_runs_without_the_added_directory_memory_variable(stub_bin, tmp_path):
+    bin_dir, make = stub_bin
+    make(
+        "claude",
+        "import json, os\n"
+        "claim = os.environ.get('CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', 'unset')\n"
+        "finding = {'severity': 'low', 'file': 'app.py', 'line': 1, 'claim': claim, 'evidence': ''}\n"
+        "print(json.dumps({'is_error': False, 'result': json.dumps({'findings': [finding]})}))\n",
+    )
+    env = {"PATH": str(bin_dir), "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
+    r = run_one("claude", ctx(tmp_path, "claude"), 30, env)
+    assert r.status == "ok" and r.findings[0].claim == "unset"
+
+
+def _cwd_stub(make, name):
+    executable, tail = _CWD_STUBS[name]
+    make(executable, _CWD_FINDING + tail)
+
+
+def test_empty_directory_falls_back_when_the_temporary_directory_is_inside_the_tree(
+    stub_bin, tmp_path, monkeypatch
+):
+    bin_dir, make = stub_bin
+    _cwd_stub(make, "pi")
+    repo = tmp_path / "repo"
+    inner_tmp = repo / "tmp"
+    inner_tmp.mkdir(parents=True)
+    (repo / "AGENTS.md").write_text("x\n", encoding="utf-8")
+    fallback = tmp_path / "fallback"
+    fallback.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(inner_tmp))
+    monkeypatch.setattr(runner, "FALLBACK_TMP", fallback)
+    context = dataclasses.replace(ctx(tmp_path, "pi"), repo_dir=repo)
+    r = run_one("pi", context, 30, {"PATH": str(bin_dir)})
+    assert r.status == "ok", r.reason
+    cwd, listing = json.loads(r.findings[0].claim)
+    assert listing == []
+    assert Path(cwd).resolve().parent == fallback.resolve()
+    assert list(inner_tmp.iterdir()) == []
+
+
+def test_empty_directory_falls_back_when_the_temporary_directory_is_inside_the_enclosing_checkout(
+    stub_bin, tmp_path, monkeypatch
+):
+    """--repo-dir a subdirectory of a checkout: a temporary directory elsewhere in
+    that checkout is outside --repo-dir but under the checkout's AGENTS.md."""
+    bin_dir, make = stub_bin
+    _cwd_stub(make, "pi")
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "AGENTS.md").write_text("x\n", encoding="utf-8")
+    repo = checkout / "sub"
+    repo.mkdir()
+    inner_tmp = checkout / "tmp"
+    inner_tmp.mkdir()
+    fallback = tmp_path / "fallback"
+    fallback.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(inner_tmp))
+    monkeypatch.setattr(runner, "FALLBACK_TMP", fallback)
+    context = dataclasses.replace(ctx(tmp_path, "pi"), repo_dir=repo)
+    r = run_one("pi", context, 30, {"PATH": str(bin_dir)})
+    assert r.status == "ok", r.reason
+    cwd, _listing = json.loads(r.findings[0].claim)
+    assert Path(cwd).resolve().parent == fallback.resolve()
+    assert list(inner_tmp.iterdir()) == []
+
+
+def test_reviewer_is_skipped_when_no_empty_directory_lies_outside_the_tree(stub_bin, tmp_path, monkeypatch):
+    bin_dir, make = stub_bin
+    _cwd_stub(make, "pi")
+    repo = tmp_path / "repo"
+    inner_tmp = repo / "tmp"
+    inner_tmp.mkdir(parents=True)
+    monkeypatch.setattr(tempfile, "tempdir", str(inner_tmp))
+    monkeypatch.setattr(runner, "FALLBACK_TMP", repo)
+    context = dataclasses.replace(ctx(tmp_path, "pi"), repo_dir=repo)
+    r = run_one("pi", context, 30, {"PATH": str(bin_dir)})
+    assert r.status == "skipped" and "empty working directory" in (r.reason or "")
+    assert list(inner_tmp.iterdir()) == []
+
+
+def test_a_relative_path_entry_still_finds_the_reviewer(stub_bin, tmp_path, monkeypatch):
+    bin_dir, make = stub_bin
+    _cwd_stub(make, "pi")
+    monkeypatch.chdir(tmp_path)
+    r = run_one("pi", ctx(tmp_path, "pi"), 30, {"PATH": "./" + bin_dir.name})
+    assert r.status == "ok", r.reason
+
+
+def test_a_relative_path_entry_still_finds_the_reviewers_interpreter(stub_bin, tmp_path, monkeypatch):
+    """The reviewer's own PATH lookups (here an `env` shebang) see the same
+    directories as the lookup that found the reviewer."""
+    bin_dir, _ = stub_bin
+    executable, tail = _CWD_STUBS["pi"]
+    interp = bin_dir / "review-interp"
+    interp.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    interp.chmod(0o755)
+    stub = bin_dir / executable
+    stub.write_text("#!/usr/bin/env review-interp\n" + _CWD_FINDING + tail, encoding="utf-8")
+    stub.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    r = run_one(
+        "pi", ctx(tmp_path, "pi"), 30, {"PATH": f"./{bin_dir.name}{os.pathsep}/usr/bin{os.pathsep}/bin"}
+    )
+    assert r.status == "ok", r.reason
+    _, listing = json.loads(r.findings[0].claim)
+    assert listing == []

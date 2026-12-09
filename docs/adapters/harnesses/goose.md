@@ -50,14 +50,14 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 
 ## Install
 
-Use Goose **1.56.0 or later**, Node.js **22.18 or later** (the hook and launcher are TypeScript run by Node's type stripping), Python 3.14 via `uv`, and the [`magpie-python`](../../../plugins/magpie-setup/bin/magpie-python) launcher in `~/.local/bin` (for the guard).
+Use Goose **1.56.0 or later**, Node.js **22.18 or later** (the hook and launcher are TypeScript run by Node's type stripping), Python 3.14 via `uv`, and the [`magpie-python`](../../../plugins/magpie-setup/launcher/magpie-python) launcher in `~/.local/bin` (for the guard).
 On Linux the sandbox also needs `bubblewrap`, `socat` and `ripgrep`; use the framework's [sandbox primitive versions](../../../tools/agent-isolation/pinned-versions.toml).
 
 ```bash
 goose plugin install https://github.com/apache/magpie
 npm ci --omit=dev --legacy-peer-deps --ignore-scripts --prefix ~/.agents/plugins/magpie
 uv python install 3.14
-install -m 0755 ~/.agents/plugins/magpie/plugins/magpie-setup/bin/magpie-python ~/.local/bin/magpie-python
+install -m 0755 ~/.agents/plugins/magpie/plugins/magpie-setup/launcher/magpie-python ~/.local/bin/magpie-python
 ```
 
 The first command installs the skills and the hook for every repository.

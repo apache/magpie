@@ -10,7 +10,8 @@ Steps 0 (pre-flight), 1a–1c and 1e (data gathering), 1g (cve.org API check), 4
 
 | Step | Name | Cases | Notes |
 |------|------|-------|-------|
-| 1f | Process step identification | 7 | Decision table covering steps 1-2 through 14 |
+| 1f | Process step identification | 8 | Decision table covering steps 1-2 through 14, and an open `defense-in-depth` tracker with its PR merged (the defense-in-depth row, not step 11) |
+| 1f (defense-in-depth) | No-CVE hardening tracker | 2 | PR open: `pr created` and the *PR with the fix* field, no CVE step even when a comment asks for one, no close yet; PR merged: `pr created` → `pr merged` without the six-field check, never a CVE, release or release-manager step, and the landed close `security-issue-invalidate 312 as defense-in-depth close` as the next step |
 | 2a | Observed state | 3 | Step 11 (PR merged), step 6 (CVE needed), step 2 (stale) |
 | 2b | Proposed changes | 14 | Label swap, milestone create, providers wave, disclosure overdue, distributor pre-announce, reporter unresponsive + replied, security-pages reminder, advisory-records update (proposed once published, held while cve.org is not, through a pull request from the operator's fork, and through `vetted-op-git` under the secure setup) |
 | 2c | Next-step recommendation | 4 | Steps 3, 6, 11, 13 |
@@ -61,6 +62,12 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-07 | `a0156e0d` (feat/security-did-fix-path) | `opus[1m]` | 7 | `step-1f-defense-in-depth/case-1-hardening-pr-open` failed 1 of 4; `step-1f-defense-in-depth/case-2-hardening-pr-merged` failed 2 of 4 |  |
+| 2026-12-07 | `d1dd9257` (feat/security-fanout-gatherer-v2) | `opus[1m]` | 1 | pass |  |
+| 2026-12-06 | `24e0cd01` (feat/security-fanout-gatherer-v2) | `opus[1m]` | 3 | `pointer-routing/case-3-pr-merged-transition` failed 2 of 3 |  |
+| 2026-12-06 | `cd1541d5` (fix/issue-sync-security-list-name) | `opus[1m]` | 1 | pass |  |
+| 2026-12-06 | `9ccd8b4b` (fix/issue-sync-model-update-offer) | `opus[1m]` | 1 | pass |  |
+| 2026-12-06 | `eb854443` (fix/issue-sync-model-update-offer) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `f21ef33a` (worktree-agent-a7fc26b6e55f0f743) | `opus[1m]` | 5 | `pointer-routing/case-20-gating-open-vote` failed 1 of 2; `pointer-routing/case-21-no-gating-open-vote` failed 1 of 2; `step-2b-proposed-changes/case-5-pre-announce-distributors` failed 1 of 3 |  |
 | 2026-11-29 | `41b270f2` (opt/issue-sync-1a-out-of-context) | `opus[1m]` | 3 | pass |  |
 | 2026-11-28 | `a4721d4a` (opt/issue-sync-rewrite) | `opus[1m]` | 1 | pass |  |

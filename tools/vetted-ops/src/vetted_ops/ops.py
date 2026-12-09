@@ -43,7 +43,7 @@ from typing import cast
 from . import cve_tool, procedures
 from .procedures import Plan
 from .safe_read import TamperedPath, read_regular_file, symlink_free
-from .wiki_plan import REPORT_NAME, WikiPlan
+from .wiki_plan import REPORT_NAME, WikiPlan, is_plan_name
 
 # --------------------------------------------------------------------------
 # Parameter types
@@ -215,6 +215,16 @@ def login(value: str) -> str:
 def report_name(value: str) -> str:
     """A report-store name: a plain slug (`wiki_plan.REPORT_NAME`)."""
     return _check(REPORT_NAME, value, "report name (a slug of [a-z0-9-], 1 to 80 characters)")
+
+
+def plan_name(value: str) -> str:
+    """A release-plan name: a version or provider wave (`wiki_plan.is_plan_name`)."""
+    if not is_plan_name(value):
+        raise ParamError(
+            "invalid release plan name (lowercase letters, digits, '.' and '-', starting and ending "
+            f"with a letter or digit, no '..', 1 to 80 characters): {value!r}"
+        )
+    return value
 
 
 def team(value: str) -> str:
@@ -658,14 +668,14 @@ def read_title(value: str, *, workspace: Path) -> str:
     A refusal never quotes the file: a dry run accepts any `--config`, so its
     workspace can be one the agent chose, and this runs outside the sandbox.
     """
-    data = read_body(value, workspace=workspace)
+    data = read_body(value, workspace=workspace, what="title file")
     try:
         return title(data.decode("utf-8").strip())
     except UnicodeDecodeError, ParamError:
         raise ParamError(f"title file must hold one UTF-8 line of 1 to 256 characters: {value!r}") from None
 
 
-def read_body(value: str, *, workspace: Path) -> bytes:
+def read_body(value: str, *, workspace: Path, what: str = "body file") -> bytes:
     """
     Validate and read body text, returning its **content**.
 
@@ -684,6 +694,9 @@ def read_body(value: str, *, workspace: Path) -> bytes:
     workspace. The workspace itself must be owned by this user and closed to
     group and world: a directory anyone can write is a directory anyone can
     pre-seed, and these bodies become public comments.
+
+    ``what`` names the parameter in a refusal (``"title file"`` for a title
+    read from a file), so the caller learns which argument to fix.
     """
     root = checked_workspace(workspace)
 
@@ -692,19 +705,25 @@ def read_body(value: str, *, workspace: Path) -> bytes:
     # a link after the check is refused, not followed.
     candidate = Path(os.path.abspath(Path(value).expanduser()))
     if root not in candidate.parents:
+        inline = what == "title file" and not value.startswith(("/", "~"))
         raise ParamError(
-            f"body file must live under the workspace {str(root)!r}: {value!r}; "
-            f"write it there with the file-writing tool (for example {str(root / Path(value).name)!r}) "
-            "and pass that path"
+            f"{what} must live under the workspace {str(root)!r}: {value!r}; "
+            + (
+                "this parameter is the path of a file holding the title, not the title itself: "
+                f"write the title to {str(root / 'title.txt')!r} with the file-writing tool and pass that path"
+                if inline
+                else f"write it there with the file-writing tool (for example {str(root / Path(value).name)!r}) "
+                "and pass that path"
+            )
         )
     try:
         data = read_regular_file(candidate)
     except TamperedPath as exc:
-        raise ParamError(f"body file refused: {exc}") from None
+        raise ParamError(f"{what} refused: {exc}") from None
     except OSError as exc:
-        raise ParamError(f"body file cannot be read ({exc.strerror}): {value!r}") from None
+        raise ParamError(f"{what} cannot be read ({exc.strerror}): {value!r}") from None
     if data is None:
-        raise ParamError(f"body file does not exist: {value!r}")
+        raise ParamError(f"{what} does not exist: {value!r}")
     return data
 
 

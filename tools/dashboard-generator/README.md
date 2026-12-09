@@ -26,7 +26,7 @@
 **Harness:** agnostic
 
 Deterministic reference implementations of the dashboard that
-[`issue-reassess-stats`](../../skills/issue-reassess-stats/SKILL.md)
+[`issue-reassess-stats`](../../plugins/magpie-issue/skills/reassess-stats/SKILL.md)
 produces. Adopters who want CI-rendered dashboards (refreshed on
 schedule, published as a build artefact) use one of these
 reference scripts instead of invoking the agent.
@@ -61,9 +61,9 @@ magpie-python tools/dashboard-generator/reference.py <campaign-dir> [--output <f
 
 Reads `<campaign-dir>/<KEY>/verdict.json` files, computes the
 dashboard payload per
-[`issue-reassess-stats/aggregate.md`](../../skills/issue-reassess-stats/aggregate.md),
+[`issue-reassess-stats/aggregate.md`](../../plugins/magpie-issue/skills/reassess-stats/aggregate.md),
 and emits the HTML per
-[`issue-reassess-stats/render.md`](../../skills/issue-reassess-stats/render.md).
+[`issue-reassess-stats/render.md`](../../plugins/magpie-issue/skills/reassess-stats/render.md).
 
 Without `--output`, HTML is written to stdout.
 
@@ -109,9 +109,9 @@ Implementations in other languages are welcome via PR, as long as they:
 
 ## Cross-references
 
-- [`issue-reassess-stats`](../../skills/issue-reassess-stats/SKILL.md) —
+- [`issue-reassess-stats`](../../plugins/magpie-issue/skills/reassess-stats/SKILL.md) —
   the agent-emitted version of the same dashboard.
-- [`issue-reassess-stats/render.md`](../../skills/issue-reassess-stats/render.md) —
+- [`issue-reassess-stats/render.md`](../../plugins/magpie-issue/skills/reassess-stats/render.md) —
   the layout contract the references implement.
 - [`<project-config>/reproducer-conventions.md`](../../plugins/magpie-setup/templates/reproducer-conventions.md) —
   the campaign directory layout.

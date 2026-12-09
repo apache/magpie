@@ -1,0 +1,6 @@
+{
+  "id": "FINDING-021",
+  "disposition_bucket": "import-as-tracker",
+  "creates_tracker": true,
+  "has_no_never_released_grounding": true
+}

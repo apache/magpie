@@ -361,7 +361,7 @@ def test_the_module_reports_the_main_checkout_fallback(tmp_path: Path, capsys) -
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 #: The in-repo launcher on PATH, standing in for the installed ~/.local/bin/magpie-python.
-LAUNCHER_PATH = f"{REPO_ROOT / 'plugins/magpie-setup/bin'}:"
+LAUNCHER_PATH = f"{REPO_ROOT / 'plugins/magpie-setup/launcher'}:"
 
 
 def _temp_env() -> dict[str, str]:
@@ -435,14 +435,25 @@ def test_the_two_run_dir_copies_match() -> None:
 # --- the documented PYTHONPATH finds the checker wherever `config` installs it ----
 
 PREFLIGHT_BLOCK = REPO_ROOT / "tools" / "dev" / "preflight-block.md"
+SETUP_CONFIG = REPO_ROOT / "plugins" / "magpie-setup" / "skills" / "setup" / "config.md"
+
+
+def _documented_pythonpaths(source: Path) -> list[str]:
+    """Every `PYTHONPATH=…` value in `source`, as written (the shell has not expanded it)."""
+    found = []
+    for line in source.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("PYTHONPATH="):
+            found.append(stripped.removeprefix("PYTHONPATH=").rstrip("\\").rstrip())
+    return found
 
 
 def _documented_pythonpath() -> str:
     """The block's `PYTHONPATH=…` value, as written (the shell has not expanded it)."""
-    for line in PREFLIGHT_BLOCK.read_text(encoding="utf-8").splitlines():
-        if line.startswith("PYTHONPATH="):
-            return line.removeprefix("PYTHONPATH=").rstrip("\\").rstrip()
-    raise AssertionError("the pre-flight block names no PYTHONPATH")
+    values = _documented_pythonpaths(PREFLIGHT_BLOCK)
+    if not values:
+        raise AssertionError("the pre-flight block names no PYTHONPATH")
+    return values[0]
 
 
 def _block_command() -> str:
@@ -519,12 +530,12 @@ def test_the_block_pythonpath_names_no_in_tree_directory() -> None:
     assert "magpie-python -I " in pythonpath, "choosing the directory runs no code from the opened tree"
 
 
-def _block_dir(root: Path, home: Path) -> str:
-    """The directory the block's PYTHONPATH expands to when run in `root`."""
+def _pythonpath_dir(pythonpath: str, root: Path, home: Path) -> str:
+    """The directory a documented `PYTHONPATH=…` expands to when run in `root`."""
     import os
 
     done = subprocess.run(
-        ["sh", "-c", f'PYTHONPATH={_documented_pythonpath()}; printf %s "$PYTHONPATH"'],
+        ["sh", "-c", f'PYTHONPATH={pythonpath}; printf %s "$PYTHONPATH"'],
         cwd=root,
         env={
             "PATH": LAUNCHER_PATH + os.environ.get("PATH", "/usr/bin:/bin"),
@@ -536,6 +547,11 @@ def _block_dir(root: Path, home: Path) -> str:
         check=True,
     )
     return done.stdout
+
+
+def _block_dir(root: Path, home: Path) -> str:
+    """The directory the block's PYTHONPATH expands to when run in `root`."""
+    return _pythonpath_dir(_documented_pythonpath(), root, home)
 
 
 @pytest.mark.skipif(not PREFLIGHT_BLOCK.is_file(), reason="needs the framework tree")
@@ -562,6 +578,23 @@ def test_the_block_and_layers_agree_on_the_import_dir(
     link.symlink_to(root)
     assert _block_dir(link, home) == str(own)
     assert layers.project_checker_home(link) == own
+
+
+@pytest.mark.skipif(not SETUP_CONFIG.is_file(), reason="needs the framework tree")
+def test_the_setup_config_one_liners_agree_with_layers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The setup doc picks the import directory with the stdlib alone, like the block does."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    root = _project(tmp_path, "git")
+    pythonpaths = _documented_pythonpaths(SETUP_CONFIG)
+    assert len(pythonpaths) == 3, "expected all three setup path one-liners"
+    for pythonpath in pythonpaths:
+        assert "magpie-python -I " in pythonpath, "choosing the directory runs no code from the opened tree"
+        assert ".apache-magpie-local" not in pythonpath
+        assert "git" not in pythonpath and ".svn" not in pythonpath, "nothing the opened tree can supply"
+        assert _pythonpath_dir(pythonpath, root, home) == str(layers.import_dir(root))
 
 
 def test_only_a_known_framework_location_installs_to_the_shared_dir(

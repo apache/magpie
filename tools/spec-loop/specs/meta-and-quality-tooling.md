@@ -15,7 +15,8 @@ source: >
   tools/dev/check-claude-mods.sh, tools/dev/check-claude-floor.py,
   tools/dev/bump-hook-npm-pins.py,
   tools/dev/refresh-reconciled-stamp.py,
-  tools/dev/ci-pytest-batches.py, and
+  tools/dev/ci-pytest-batches.py, tools/dev/generate-shipped-hashes.py,
+  tools/dev/check-script-inventory.py, and
   the write-skill / list-skills utility skills.
 acceptance:
   - Skill definitions are validated (frontmatter keys name/description/
@@ -87,6 +88,8 @@ trustworthy as it grows.
   pass on the very pointer it deleted. `magpie-run-evals.sh` always passes a
   fresh empty directory and removes it afterwards, and the journal records
   `cli_cwd_isolated`.
+  The README documents a Pi run with no wrapper (`pi -p --no-session --no-tools`, an empty `--cli-cwd`),
+  since the fixtures stand in for tool output (#2618).
   CI never runs a live model, so every live `--cli` run under
   `evals/<skill>/` appends one record (skill, ref, branch, model, the CLI
   strings, inputs, per-case outcome, cost, notes) to the append-only journal
@@ -246,7 +249,9 @@ trustworthy as it grows.
   and paths that do not work, referenced tools not shipped, placeholders, one
   metric measured two ways, superseded RFCs, optimization candidates, evals,
   and open issues already resolved — each verified, then fixed as its own
-  small PR on an approved plan; `scripts/issue_refs.py` lists the commits on
+  small PR on an approved plan, published through `vetted-op-git` under its
+  own `pre-release-sweep` caller, so `areas:A` alone is the spec sync a
+  dev-version bump needs; `scripts/issue_refs.py` lists the commits on
   a ref that close or reference each issue).
   The utility skills live at `plugins/magpie-utilities/skills/<alias>/`,
   reached through `skills/<name>` symlinks.
@@ -260,7 +265,7 @@ trustworthy as it grows.
   (registered in that plugin's `hooks/hooks.json` `modules`, #1667)
   registers `/magpie-skills` at session start and answers it by running
   `list-skills`' `list_skills.py` locally, with no model turn: a 30-second
-  timeout, UTF-8 output, and the plugin's own `bin/magpie-python` launcher —
+  timeout, UTF-8 output, and the plugin's own `launcher/magpie-python` launcher —
   a generated copy of magpie-setup's, kept in sync by `check-family-plugins.py` —
   with no bare-Python fallback, and `--verbose` / `-v`, `--help` / `-h` and
   `--root` passed through.
@@ -308,6 +313,27 @@ trustworthy as it grows.
   rule names an undefined label.
   `.github/workflows/labeler.yml` applies it, triggered by the unprivileged
   `.github/workflows/labeler-signal.yml` doorbell (#1382, #1527).
+- Two prek checks keep the secure setup's user-scope script inventory
+  (`plugins/magpie-setup/skills/isolated-setup-update/script-inventory.md`) honest.
+  `tools/dev/generate-shipped-hashes.py` writes
+  `tools/agent-isolation/shipped-hashes.json`, the SHA-256 of each
+  *Plain content diffs* source at every `MAJOR.MINOR.PATCH` release tag
+  (release candidates excluded), atomically, stopping on any git read
+  failure; Magpie's `release-promote` override regenerates it after each
+  final tag. Its `--check` mode (the `check-shipped-hashes` hook) rejects a
+  damaged manifest and fails when an inventoried source is not listed, an
+  entry names a release that is not a release tag, or a local release tag's
+  files are missing or recorded with other hashes; a clone without release
+  tags checks only the source list (#2731).
+  `tools/dev/check-script-inventory.py` (the `check-script-inventory` hook)
+  fails when a user-scope copy target named in the
+  `isolated-setup-install` step files or `docs/setup/secure-agent-setup.md`
+  has no row in the inventory's two active sections (#2747).
+  A target counts whether named by its full path or copied into a
+  user-scope directory by a `cp`, `install`, `ln` or `rsync` command
+  (`-t` and line continuations included, `install -d` excepted), and the
+  check fails when either section heading is missing rather than reading the
+  whole file (#2759).
 
 ## Behaviour & contract
 
@@ -323,7 +349,7 @@ trustworthy as it grows.
   offers it, and the clone's own `skills/` when it is running from a Pi
   package install (the clone beside Pi's `settings.json`, under its `git/`
   directory), each named `/skill:<name>` the same way. On a marketplace install the script runs through the plugin's
-  own launcher, `sh <plugin dir>/bin/magpie-python`, with the plugin
+  own launcher, `sh <plugin dir>/launcher/magpie-python`, with the plugin
   directory derived from the reported base directory and no `..` in the
   path, never a bare `python3`, which on macOS is 3.9 and cannot parse it
   (#2627). It must never
@@ -592,7 +618,7 @@ trustworthy as it grows.
   each member against its own `requires-python` (#2476, #2478).
   The former `>=3.11` floor for code a bare `python3` ran is gone, because
   every start of framework Python now goes through the `magpie-python`
-  launcher (`plugins/magpie-setup/bin/magpie-python`), which runs an installed
+  launcher (`plugins/magpie-setup/launcher/magpie-python`), which runs an installed
   3.14 (#2477); the `check-no-bare-python` hook fails a bare interpreter
   (including one reading its program from stdin, `python3 -`), a package
   started by its `__init__.py` path, or a `uvx … python@…`; the few scripts
@@ -755,7 +781,8 @@ trustworthy as it grows.
 16. `pre-release-sweep` changes nothing before its PR plan is approved,
     lands one concern per PR, and closes no issue on a commit message
     alone or without the maintainer's confirmation; its classification of
-    open issues is covered by `tools/skill-evals/evals/pre-release-sweep/`.
+    open issues, and Step 5's pointer to its publishing steps, are covered
+    by `tools/skill-evals/evals/pre-release-sweep/`.
 17. `check-claude-floor` fails when `claude plugin validate`, from the
     release that `min_version` names and without `--strict`, rejects the
     marketplace or any plugin it lists. CI runs it on every push to `main`

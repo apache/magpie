@@ -143,8 +143,12 @@ before the PR is created, through one shared block.
   subagent handoff, and an empty run says why (#1871, #1852); `goose run --no-session` with
   `GOOSE_MODE=chat`, Goose's chat-only mode, which runs no tools at all;
   `claude -p` with
-  `--strict-mcp-config` and Bash, the editing tools, web access and `Task`
-  disallowed.
+  `--setting-sources user`, `--strict-mcp-config` and Bash, the editing tools, web access and `Task`
+  disallowed, run from a new empty directory removed after the run, with the
+  reviewed tree passed by `--add-dir`, so it loads no project or local settings
+  or `CLAUDE.md` from that tree. `codex` (without `-C`) and `pi` also run from a
+  new empty directory, with the tree's path named in the prompt, so neither
+  loads `AGENTS.md` or project configuration from it.
   The `antigravity` reviewer is `skipped` on a tree that carries
   `.agents/hooks.json` or `.agents/mcp_config.json` (or the legacy `.agent/`
   spellings), because Antigravity would run that workspace configuration
@@ -200,7 +204,12 @@ before the PR is created, through one shared block.
   every reviewer uses, and treats only git's own no-repository error as "no
   work tree"; any other git failure refuses.
   `run` removes every `GIT_*` variable from its environment once, at the start,
-  so every git call and every reviewer works on `--repo-dir` itself.
+  so every git call and every reviewer works on `--repo-dir` itself, and adds
+  `GIT_CONFIG_*` pins (`core.fsmonitor`, `core.hooksPath`, `core.sshCommand`,
+  `protocol.*`, `submodule.recurse`) and `GIT_NO_LAZY_FETCH=1`, so no program
+  `--repo-dir`'s git config names runs, for the tool or a reviewer.
+  `--target branch` diffs with `--no-ext-diff` and `--no-textconv`, and refuses
+  a `--base` that starts with `-`.
   With `antigravity` among the reviewers to run, it refuses a `--repo-dir` that
   is a subdirectory of a work tree rather than its top, because agy may take
   the whole work tree as its workspace.

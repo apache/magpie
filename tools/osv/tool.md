@@ -41,10 +41,10 @@ Four primary operations:
 
 These skills represent intended consumers for this cross-reference adapter once wired into their triage passes:
 
-- [`security-issue-triage`](../../skills/security-issue-triage/SKILL.md) — early deduplication against the known-vulnerability set.
-- [`security-issue-deduplicate`](../../skills/security-issue-deduplicate/SKILL.md) — alias resolution (CVE ↔ GHSA) before merging duplicate trackers.
-- [`security-cve-allocate`](../../skills/security-cve-allocate/SKILL.md) — sanity check that no existing OSV/GHSA already covers the report before allocating a new CVE.
-- [`dependency-vulnerability-audit`](../../skills/dependency-vulnerability-audit/SKILL.md) — scan project dependencies against published ecosystem advisories.
+- [`security-issue-triage`](../../plugins/magpie-security/skills/issue-triage/SKILL.md) — early deduplication against the known-vulnerability set.
+- [`security-issue-deduplicate`](../../plugins/magpie-security/skills/issue-deduplicate/SKILL.md) — alias resolution (CVE ↔ GHSA) before merging duplicate trackers.
+- [`security-cve-allocate`](../../plugins/magpie-security/skills/cve-allocate/SKILL.md) — sanity check that no existing OSV/GHSA already covers the report before allocating a new CVE.
+- [`dependency-vulnerability-audit`](../../plugins/magpie-repo-health/skills/dependency-vulnerability-audit/SKILL.md) — scan project dependencies against published ecosystem advisories.
 
 ## URLs and Endpoints
 

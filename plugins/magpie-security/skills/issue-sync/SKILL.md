@@ -20,7 +20,7 @@ when_to_use: |
   reconciles the tracker with dash.security.apache.org.
 argument-hint: "[issue-number]"
 capability: capability:intake
-surface_hash: sha256:e326ace7d773245f
+surface_hash: sha256:9e306a148fdc6ffd
 license: Apache-2.0
 ---
 
@@ -340,6 +340,7 @@ and the unconditional end-of-sync sweep of board column, milestone and RM assign
 After the regeneration step finishes, write `{tracker, issue, applied, skipped, rollup_comment, milestone, cve_id, record_url_template, allocate_url, drafts, next_step}` and run `<sm> render-recap`; print its `text`,
 which lists what changed and what was skipped, links the tracker, the rollup entry, the milestone, the CVE record and its embedded JSON (or the allocation link when none is allocated) and each draft's thread, and repeats the next step from 2c.
 Its `bare_refs` must be empty; a cross-referenced issue the proposal mentioned is linked too (fetch its URL before finalising the recap).
+A run that recorded a disposition adds `decisions` to that input, for the [`security-model-update` offer](model-update-offer.md).
 
 ---
 

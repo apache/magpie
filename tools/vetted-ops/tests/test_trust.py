@@ -19,13 +19,15 @@
 
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from vetted_ops import cli, procedures, trust
+from vetted_ops import cli, config, procedures, trust
+from vetted_ops.config import DEFAULT_RELATIVE_PATH
 
 
 def _write_policy(root: Path, *, tracker: str | None = "example/sec-tracker") -> Path:
@@ -172,14 +174,33 @@ class MainReadTrustTests(unittest.TestCase):
                     return type("Done", (), {"returncode": collab_rc, "stdout": collab_stdout})()
                 return type("Done", (), {"returncode": 0, "stdout": gh_stdout})()
 
+            # The read entry point refuses `--config` when an operation runs and acts
+            # only on a discovered policy that is also an approved copy (conftest's
+            # `discovered` fixture, done by hand for this unittest class).
+            target = root / DEFAULT_RELATIVE_PATH
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+            except PermissionError:
+                # The secure sandbox denies every vetted-ops policy path; CI runs this.
+                self.skipTest("the sandbox denies writes to vetted-ops policy paths; CI runs this test")
+            target.write_bytes(cfg.read_bytes())
+            approved = root / "approved-policies"
+            approved.mkdir()
+            (approved / config.approved_copy_name(root)).write_bytes(cfg.read_bytes())
             fake_stdout = _BufferStdout()
-            argv = ["--caller", "tester", "--config", str(cfg), *(extra_args or []), op_name, "42"]
-            with (
-                patch.object(cli.subprocess, "run", side_effect=fake_run),
-                patch.object(trust.subprocess, "run", side_effect=fake_run),
-                patch.object(sys, "stdout", fake_stdout),
-            ):
-                rc = cli.main_read(argv)
+            argv = ["--caller", "tester", *(extra_args or []), op_name, "42"]
+            cwd = os.getcwd()
+            os.chdir(root)
+            try:
+                with (
+                    patch.object(config, "approved_dir", lambda: approved),
+                    patch.object(cli.subprocess, "run", side_effect=fake_run),
+                    patch.object(trust.subprocess, "run", side_effect=fake_run),
+                    patch.object(sys, "stdout", fake_stdout),
+                ):
+                    rc = cli.main_read(argv)
+            finally:
+                os.chdir(cwd)
             saved_bytes = b""
             if extra_args and "--save" in extra_args:
                 saved_path = root / "ws" / "saved" / extra_args[extra_args.index("--save") + 1]

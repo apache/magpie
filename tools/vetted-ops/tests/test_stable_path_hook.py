@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 
 HOOK = Path(__file__).resolve().parents[1] / "hooks" / "link-stable-path.sh"
-LAUNCHER = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "bin" / "magpie-python"
+LAUNCHER = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "launcher" / "magpie-python"
 
 
 @functools.cache
@@ -74,7 +74,7 @@ def test_without_the_launcher_nothing_is_published_and_the_fix_is_printed(tmp_pa
     assert done.returncode == 2
     assert "magpie-python) is not installed" in done.stderr
     assert "uv python install 3.14" in done.stderr
-    assert f"install -m 0755 {root}/bin/magpie-python ~/.local/bin/magpie-python" in done.stderr
+    assert f"install -m 0755 {root}/launcher/magpie-python ~/.local/bin/magpie-python" in done.stderr
     assert not (home / ".cache" / "apache-magpie" / "vetted-ops" / "1.0.0").exists()
     # The half-made copy is cleaned up, not left staged.
     assert not list((home / ".local" / "state" / "apache-magpie").glob("vetted-ops.*"))

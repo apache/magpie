@@ -794,12 +794,12 @@ def test_step7_case_3_no_valid(capsys, tmp_path):
     assert out["next_step_notes"] == [
         {
             "step": "/security-issue-invalidate 242 as defense-in-depth",
-            "note": "then file the public hardening PR",
+            "note": "kept open by default; then `/security-issue-fix 242` writes the public hardening PR",
         }
     ]
     assert (
-        "`/security-issue-invalidate 242 as defense-in-depth` — then file the public hardening PR"
-        in out["text"]
+        "`/security-issue-invalidate 242 as defense-in-depth` — kept open by default; "
+        "then `/security-issue-fix 242` writes the public hardening PR" in out["text"]
     )
 
 
@@ -1106,3 +1106,163 @@ def test_fast_track_standing_decision_from_canned_responses(capsys, tmp_path):
     assert out["sibling"] == "security-issue-invalidate 240 as info-only"
     code, _ = run(capsys, tmp_path, "render-fast-track", {**data, "canned_headings": ["Something else"]})
     assert code == 2
+
+
+# --- Step 2 item 7: the release check -----------------------------------------
+
+PATH = "src/example/server.py"
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def released(capsys, tmp_path, releases, evidence, **extra: Any) -> tuple[int, dict[str, Any]]:
+    data = {"releases": releases, "evidence": evidence, "affected_paths": [PATH], **extra}
+    return run(capsys, tmp_path, "released", data)
+
+
+def gone(tag: str, **checks: Any) -> dict[str, Any]:
+    return {"tag": tag, "path_present": False, **checks}
+
+
+def test_released_a_capped_release_list_is_never_enough_for_never_released(capsys, tmp_path):
+    releases = ["v1.0.0", "v1.1.0"]
+    _, out = released(capsys, tmp_path, releases, [gone("v1.0.0"), gone("v1.1.0")], releases_capped=True)
+    assert out["verdict"] == "unknown"
+    assert "cut off" in out["rationale"]
+    _, out = released(
+        capsys,
+        tmp_path,
+        releases,
+        [gone("v1.0.0"), {"tag": "v1.1.0", "path_present": True}],
+        releases_capped=True,
+    )
+    assert out["verdict"] == "released"
+    code, out = released(capsys, tmp_path, releases, [gone("v1.0.0"), gone("v1.1.0")], releases_capped="yes")
+    assert code == 2 and "releases_capped" in out["refused"]
+
+
+def test_released_never_released_needs_every_final_release_checked_and_clean(capsys, tmp_path):
+    code, out = released(
+        capsys,
+        tmp_path,
+        ["refs/tags/v1.0.0", "refs/tags/v1.1.0", "refs/tags/v1.2.0rc1"],
+        [gone("v1.0.0"), gone("v1.1.0")],
+    )
+    assert code == 0
+    assert out["verdict"] == "never-released"
+    assert out["checked_releases"] == ["v1.0.0", "v1.1.0"]
+    assert out["affected_releases"] == []
+    assert out["ignored_tags"] == ["v1.2.0rc1"]
+    assert out["rationale"] == (
+        "The affected code is in no final release: it never shipped, so this is hardening "
+        "to fix before the first release that would contain it, not a CVE."
+    )
+
+
+def test_released_never_released_with_path_and_commit_both_absent(capsys, tmp_path):
+    _, out = released(
+        capsys,
+        tmp_path,
+        ["2.0", "2.1"],
+        [gone("2.0", commit_contained=False), gone("2.1", commit_contained=False)],
+        introducing_commit=COMMIT,
+    )
+    assert out["verdict"] == "never-released"
+
+
+def test_released_any_release_holding_the_path_or_the_commit_is_released(capsys, tmp_path):
+    _, by_path = released(
+        capsys, tmp_path, ["v1.0.0", "v1.1.0"], [gone("v1.0.0"), {"tag": "v1.1.0", "path_present": True}]
+    )
+    assert by_path["verdict"] == "released"
+    assert by_path["affected_releases"] == ["v1.1.0"]
+    assert by_path["rationale"].startswith("The affected code is in at least one final release")
+    _, by_commit = released(
+        capsys,
+        tmp_path,
+        ["v1.0.0", "v1.1.0"],
+        [{"tag": "v1.1.0", "path_present": None, "commit_contained": True}],
+        introducing_commit=COMMIT,
+    )
+    assert (by_commit["verdict"], by_commit["affected_releases"]) == ("released", ["v1.1.0"])
+
+
+def test_released_a_missing_or_null_check_is_unknown(capsys, tmp_path):
+    _, missing = released(capsys, tmp_path, ["v1.0.0", "v1.1.0"], [gone("v1.0.0")])
+    assert missing["verdict"] == "unknown"
+    assert missing["unchecked_releases"] == ["v1.1.0"]
+    assert "not every final release could be checked" in missing["rationale"].lower()
+    _, null = released(capsys, tmp_path, ["v1.0.0"], [{"tag": "v1.0.0", "path_present": None}])
+    assert null["verdict"] == "unknown"
+    _, half = released(
+        capsys, tmp_path, ["v1.0.0"], [gone("v1.0.0", commit_contained=None)], introducing_commit=COMMIT
+    )
+    assert half["verdict"] == "unknown"
+
+
+def test_released_no_final_release_is_unknown_not_never_released(capsys, tmp_path):
+    _, none = released(capsys, tmp_path, [], [])
+    assert none["verdict"] == "unknown"
+    assert "no release yet cannot be told apart from a failed listing" in none["rationale"]
+    _, only_rcs = released(capsys, tmp_path, ["v1.0.0rc1", "v1.0.0-beta"], [gone("v1.0.0rc1")])
+    assert (only_rcs["verdict"], only_rcs["ignored_tags"]) == ("unknown", ["v1.0.0rc1", "v1.0.0-beta"])
+
+
+def test_released_nothing_named_to_check_is_unknown(capsys, tmp_path):
+    code, out = run(capsys, tmp_path, "released", {"releases": ["v1.0.0"], "evidence": [{"tag": "v1.0.0"}]})
+    assert (code, out["verdict"]) == (0, "unknown")
+    assert "No affected path or introducing commit" in out["rationale"]
+
+
+def test_released_a_project_pattern_replaces_the_default(capsys, tmp_path):
+    _, out = released(
+        capsys,
+        tmp_path,
+        ["rel/1.0", "v1.0.0"],
+        [gone("rel/1.0")],
+        release_tag_pattern=r"^rel/\d+\.\d+$",
+    )
+    assert (out["verdict"], out["checked_releases"], out["ignored_tags"]) == (
+        "never-released",
+        ["rel/1.0"],
+        ["v1.0.0"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        ({"releases": "v1.0.0"}, "releases must be a list"),
+        ({"releases": [], "release_tag_pattern": "(["}, "not a valid regular expression"),
+        ({"releases": ["v1"], "affected_paths": "a.py"}, "affected_paths must be a list"),
+        (
+            {"releases": ["v1.0"], "affected_paths": [PATH], "evidence": [{"path_present": False}]},
+            "with a tag",
+        ),
+        (
+            {"releases": ["v1.0"], "affected_paths": [PATH], "evidence": [gone("v1.0"), gone("v1.0")]},
+            "more than one evidence entry",
+        ),
+        (
+            {
+                "releases": ["v1.0"],
+                "affected_paths": [PATH],
+                "evidence": [{"tag": "v1.0", "path_present": "no"}],
+            },
+            "must be true, false or null",
+        ),
+        ({"releases": ["v1.0"], "evidence": [gone("v1.0")]}, "no affected_paths was given"),
+        (
+            {
+                "releases": ["v1.0"],
+                "affected_paths": [PATH],
+                "evidence": [gone("v1.0", commit_contained=False)],
+            },
+            "no introducing_commit was given",
+        ),
+    ],
+)
+def test_released_refuses_what_it_cannot_read(capsys, tmp_path, data, why):
+    code, out = run(capsys, tmp_path, "released", data)
+    assert code == 2
+    assert out["ok"] is False
+    assert why in out["refused"]

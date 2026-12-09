@@ -54,6 +54,7 @@ regs=$(jq -r '
 regs=$(printf '%s\n' "$regs" | sort -u)
 [ -n "$regs" ] || { echo "no ponymail or apache-projects registration in ~/.claude.json"; exit 0; }
 ok=""
+behind=""
 while IFS=$'\t' read -r s js; do
   [ -n "$s" ] || continue
   d=$(dirname "$js")
@@ -71,11 +72,12 @@ while IFS=$'\t' read -r s js; do
   n=$(git -C "$root" rev-list --count "HEAD..$up") || { echo "$s: cannot compare $root with the fetched main; not checked"; continue; }
   echo "$s: $d is $n commit(s) behind apache/comdev main at $up; changes: https://github.com/apache/comdev/compare/$(git -C "$root" rev-parse HEAD)...$up"
   ok="$ok$s"$'\t'"$d"$'\t'"$root"$'\t'"$up"$'\n'
+  [ "$n" -eq 0 ] || behind=1
 done <<EOF
 $regs
 EOF
 if [ -z "$refresh" ]; then
-  [ -z "$ok" ] || echo "to update, read the changes, then run this again with refresh=<the commit after 'main at'>"
+  [ -z "$behind" ] || echo "to update, read the changes, then run this again with refresh=<the commit after 'main at'>"
   exit 0
 fi
 case "$refresh" in *[^0-9a-f]*) refresh=bad ;; esac

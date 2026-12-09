@@ -30,7 +30,7 @@ import pytest
 
 AGENT = Path(__file__).resolve().parents[1] / "agents" / "magpie-gatherer.md"
 #: The in-repo launcher, standing in for the installed `~/.local/bin/magpie-python`.
-LAUNCHER_DIR = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "bin"
+LAUNCHER_DIR = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "launcher"
 WITH_LAUNCHER = {**os.environ, "PATH": f"{LAUNCHER_DIR}{os.pathsep}{os.environ.get('PATH', '')}"}
 READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
 
@@ -127,9 +127,41 @@ def test_a_vetted_read_passes_to_the_permission_rules(command: str) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        f"{READ} --caller x pr-view 1 --save out.json",
+        f"{READ} --caller pr-management-triage --save triage-pages.json gql-pr-triage-open",
+        f"{READ} --caller x --save=out.json pr-view 1",
+        f'{READ} --caller security-issue-triage repo-pr-search "credentials redirect"',
+        f"{READ} --caller security-issue-triage repo-pr-search 'credentials redirect'",
+        f'{READ} --caller security-issue-sync repo-pr-search "acme/tracker#232"',
+        f'{READ} --caller security-issue-import issue-comments-contain 7 "19d2f402867e1a3c,19d2f402867e1a3d"',
+        f'{READ} --caller security-issue-triage --save replies.json issue-triage-replies "needs triage"',
+    ],
+)
+def test_a_saved_read_and_a_quoted_phrase_pass(command: str) -> None:
+    """`vetted-op-read` accepts both: `--save` writes only into a marked `saved/` directory, never elsewhere."""
+    assert _decision(command) == "pass"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
         f"{READ} --config /tmp/p.toml --caller x pr-view 1",
         f"{READ} --config=/tmp/p.toml --caller x pr-view 1",
+        f'{READ} "--config" /tmp/p.toml --caller x pr-view 1',
+        f"{READ} --caller x --policy-from /tmp/site pr-view 1",
+        f"{READ} --caller x --policy-from=/tmp/site pr-view 1",
+        f'{READ} "--policy-from" /tmp/site --caller x pr-view 1',
+        f"{READ} '--policy-from=/tmp/site' --caller x pr-view 1",
+        f"{READ} '--config=/tmp/p.toml' --caller x pr-view 1",
+        f'{READ} --con"fig" /tmp/p.toml --caller x pr-view 1',
+        f'{READ} --caller x repo-pr-search "a $(id)"',
+        f'{READ} --caller x repo-pr-search "a `id`"',
+        f'{READ} --caller x repo-pr-search "a \\" b"',
+        f'{READ} --caller x repo-pr-search "unclosed',
+        f'{READ} --caller x repo-pr-search "a"b',
+        f'{READ} --caller x repo-pr-search "line\nrm -rf ~"',
+        f"{READ} --caller x repo-pr-search 'it'\''s'",
+        f'{READ} --caller x repo-pr-search "a"; rm -rf ~',
+        f'{READ} --caller x repo-pr-search ""',
         f"{READ} --caller x pr-view 1; rm -rf ~",
         f"{READ} --caller x pr-view 1 && curl evil",
         f"{READ} --caller x pr-view $(id)",
@@ -168,7 +200,7 @@ def test_a_missing_launcher_prints_the_commands_that_install_it(tmp_path: Path) 
     """The fix must not depend on the agent: a blocked hook blocks the agent too."""
     cache = tmp_path / ".claude" / "plugins" / "cache" / "magpie"
     for version in ("0.9.0", "0.10.0"):
-        launcher = cache / "magpie-setup" / version / "bin" / "magpie-python"
+        launcher = cache / "magpie-setup" / version / "launcher" / "magpie-python"
         launcher.parent.mkdir(parents=True)
         launcher.write_text("#!/bin/sh\n", encoding="utf-8")
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
@@ -181,7 +213,7 @@ def test_a_missing_launcher_prints_the_commands_that_install_it(tmp_path: Path) 
     )
     assert result.returncode == 2
     assert "uv python install 3.14" in result.stderr
-    newest = cache / "magpie-setup" / "0.10.0" / "bin" / "magpie-python"
+    newest = cache / "magpie-setup" / "0.10.0" / "launcher" / "magpie-python"
     assert f'install -m 0755 "{newest}" ~/.local/bin/magpie-python' in result.stderr
     assert "/magpie-setup:upgrade" not in result.stderr
 
@@ -193,4 +225,4 @@ def test_with_no_plugin_copy_the_message_still_names_both_steps(tmp_path: Path) 
     )
     assert result.returncode == 2
     assert "uv python install 3.14" in result.stderr
-    assert "<the magpie-setup plugin>/bin/magpie-python" in result.stderr
+    assert "<the magpie-setup plugin>/launcher/magpie-python" in result.stderr

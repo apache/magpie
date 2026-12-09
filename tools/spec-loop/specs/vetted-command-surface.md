@@ -48,6 +48,14 @@ change.
 
 Shipping implementation: [`tools/vetted-ops`](../../vetted-ops/README.md).
 
+**Wiki page stores** (#2669).
+The private tracker's wiki holds two page kinds, reports (`reports/report-<name>.md`) and release plans (`release-plans/release-plan-<plan>.md`), through one `WikiRunner`.
+A `Store` names each kind's folder, page prefix, commit message and name rule, and a runner admits only its own store's `git add` path and commit message,
+so neither kind can write the other's pages.
+A release plan's body carries one fixed `release-plan` block (`cut_date`, `release_manager`, `trackers`), validated before any git call on a write and parsed on a read, which prints those fields only: a plan is data, never an instruction.
+Only a block that renders as the plan counts (not one inside another fenced block or an HTML comment), and a write to an existing page replaces only its block, keeping the notes around it.
+`release-plan-put` runs on `vetted-op-tracker` behind confirmation, the reads on `vetted-op-read`; the write needs a private tracker with its wiki enabled, as for reports.
+
 **Where the policy is read from** (#1787).
 Without `--config`, the dispatcher reads the committed
 `.apache-magpie-overrides/tools/vetted-ops/config.toml` first, then
@@ -60,17 +68,19 @@ anywhere on its path, or that is not a regular file, is not read.
 The personal policy supplies data only and grants nothing `--config` could
 not; `setup config` drafts it, the user saves it.
 
-**The write entry points act only on an approved policy** (#1957).
-`vetted-op` and `vetted-op-tracker` run outside the sandbox, so a policy they
+**Every entry point acts only on an approved policy** (#1957).
+`vetted-op-read`, `vetted-op` and `vetted-op-tracker` run outside the sandbox, so a policy they
 act on must be one the agent cannot write.
 They refuse `--config` whenever an operation runs; a dry run, `policy` and
 `list-ops` publish nothing and keep it.
+A procedure or wiki dry run still runs its reads, so it refuses `--config` and needs the approved policy too.
 They act on the discovered policy only when it is byte-for-byte a `.toml` the
 user placed in `~/.config/apache-magpie/vetted-ops/`, because discovery starts
 from a working directory the agent picks.
 That directory sits outside every sandbox-writable root and is `Edit`-denied,
 and its home comes from the password database, not `$HOME`.
-`vetted-op-read` still takes `--config`.
+`vetted-op-read` follows the same rules as the write entry points: it refuses `--config` when an operation runs and reads only through the discovered, approved policy, `[endpoints]` included.
+A read against another repository names that repository's checkout with `--policy-from`, which must be listed in the operator's `operator-git.toml` and hold an approved policy.
 Only the checkout's own copy approves, `~/.config/apache-magpie/vetted-ops/<project>.toml` (#2394, #2402 named it after `short_name`, which two projects could share):
 `<project>` is the main checkout's basename, lowercased (a plain slug, else `policy`, because it is agent-chosen text that lands in a command the user runs), then `-` and the first sixteen hex digits of the SHA-256 of its resolved path.
 The main checkout is authoritative: a linked worktree resolves to it and acts while its policy is the same bytes as the main checkout's approved one, and only the main checkout's policy is ever approved (from a worktree, `vetted-op-approve` approves the main checkout's), so a branch that changes the policy cannot replace the approval the others rely on; a bare repository's worktree stands on its own.
@@ -173,8 +183,10 @@ link; the marker, dot-files, subdirectories and the file just written stay
 (#2183).
 Body and title files are removed from the workspace once their write
 succeeds (#2163).
-Because `vetted-op-read` runs outside the sandbox and `--config` can name a
-policy the agent wrote, `--save` writes only into a `<workspace>/saved/`
+A refused title-file parameter (`issue-create-labeled`, `wiki-page-put`, the Vulnogram allocation) says "title file", not "body file",
+and a value that is not a path is told the parameter is the path of a file holding the title, with a workspace file to write it to (#2735).
+Because `vetted-op-read` runs outside the sandbox and a policy's `workspace`
+does not prove who may write there, `--save` writes only into a `<workspace>/saved/`
 directory that already exists and holds a regular `.vetted-ops-save` marker;
 it creates neither, so it never reaches a directory the caller could not
 already write.
@@ -232,19 +244,21 @@ reports drift as must-fix, and sandbox-lint enforces it on the committed
 settings. `vetted-op-tracker` and `vetted-op` keep their `ask`.
 Under Claude Code, `pr-management-code-review` prefetch uses `magpie-gatherer-offline` with only `Read`, `Grep` and `Glob`, no hooks and no dispatcher access.
 If that grant is unavailable, the parent assesses the saved reads without prefetch (#2580).
-`pr-management-stack-review`'s layer readers fan out into a dedicated
+`pr-management-stack-review`'s layer readers and the `security-issue-sync`
+and `security-issue-triage` bulk-mode subagents fan out into a dedicated
 read-only agent where it is installed (else `general-purpose`),
 `tools/agent-isolation/agents/magpie-gatherer.md`: `Read`, `Grep`, `Glob`,
 `vetted-op-read` as its only Bash, no MCP tool. A `PreToolUse` hook in
 its own frontmatter denies every other Bash command, chaining,
-redirection, `--config` and `--save`, so the limit does not rest on the
+redirection, `--config` and `--policy-from`, so the limit does not rest on the
 `tools:` line. It is a user-scope agent (`~/.claude/agents/`), since
 Claude Code ignores a plugin agent's hooks; install Step V.2 copies it and
 proposes `Edit(~/.claude/agents/**)` in the user-scope deny list, verify
 check 21 checks its tools, hook and that rule, update diffs it, and the
 secure-setup fingerprint counts it.
-The `security-issue-sync` and `security-issue-triage` bulk agents stay
-`general-purpose`: they still need raw `gh`, Gmail and file writes.
+For the security bulk modes the orchestrator reads each tracker's mail
+(Gmail, PonyMail) and runs the local-clone and `<sm>` checks before the
+dispatch, and inlines the results, since the agent has no mail tool.
 Every call spells the base `~/.claude/magpie/<tool>` (AGENTS.md golden rule):
 the agent-guard `vetted-ops-spelling` guard refuses an expanded home path,
 `$HOME/…` or a relative checkout path for `vetted-op`, `vetted-op-read`,
@@ -448,6 +462,10 @@ per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
    lists `rc10`).
    The README's caller example and Magpie's own policy grant
    `"release-rc-cut" = ["tags", "repo-issue-comment"]` (#1520).
+   The security release check reuses `tags` and `release-list`:
+   `security-issue-triage`, `security-issue-import-from-scan` and
+   `security-cve-allocate` each list the upstream release tags under their
+   own caller, so the README's caller example grants both to all three.
 
    Several shapes are refused rather than wrapped, and will stay refused:
    free-text search (`gh search issues` / `prs`, and GraphQL's `search(...)`)

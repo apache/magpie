@@ -105,7 +105,7 @@ repos:
       - id: add-license-headers
         name: Stamp SPDX licence header into Markdown
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/add-license-headers.py
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/add-license-headers.py
         files: \.md$
         exclude: ^tools/skill-evals/evals/pr-management-code-review/step-4-third-party-license/fixtures/.*$
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -204,7 +204,7 @@ repos:
   # .gitignore inside `.venv`, so a synced workspace stays out of the
   # walk: it covers the same files the list did.
   - repo: https://github.com/crate-ci/typos
-    rev: v1.52.2
+    rev: v1.53.0
     hooks:
       - id: typos
         name: typos
@@ -260,8 +260,8 @@ repos:
       - id: check-symlink-links
         name: check-symlink-links (no links through a symlinked directory)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-symlink-links.py
-        files: ^docs/.*\.md$
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-symlink-links.py
+        files: ^(docs|tools)/.*\.md$
   # Local placeholder linter — catches hardcoded references like
   # `apache/airflow` or `Apache Airflow` that should be the
   # placeholder tokens `<upstream>` / `<PROJECT>` per
@@ -284,7 +284,7 @@ repos:
       - id: check-no-bare-python
         name: check-no-bare-python (framework code starts through uv)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-no-bare-python.py
+        entry: uv run --project tools/dev --group dev python tools/dev/check-no-bare-python.py
         files: \.(md|sh|yml|yaml|json|py)$
   # Claude Code has no `/plugin update` session command (it only opens the
   # plugin screen): the in-session marketplace update moves the plugins, and a
@@ -332,7 +332,7 @@ repos:
       - id: ai-tutors-kb-check
         name: Check ai-tutors prompts are in sync with docs/education
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python ai-tutors/inject-knowledge-base.py --check
+        entry: sh plugins/magpie-setup/launcher/magpie-python ai-tutors/inject-knowledge-base.py --check
         files: ^(ai-tutors/|docs/education/)
         pass_filenames: false
   # Self-adoption symlink hygiene: reject cyclic symlinks, misdirected
@@ -345,7 +345,7 @@ repos:
       - id: symlink-lint
         name: symlink-lint
         language: system
-        entry: env PYTHONPATH=tools/symlink-lint/src sh plugins/magpie-setup/bin/magpie-python -m symlink_lint
+        entry: env PYTHONPATH=tools/symlink-lint/src sh plugins/magpie-setup/launcher/magpie-python -m symlink_lint
         files: ^(\.(agents|claude|github|kiro|grok)/skills/.*|skills/.*|plugins/magpie-[^/]+/skills/.*)$
         types_or: [symlink, file]
         pass_filenames: false
@@ -362,7 +362,7 @@ repos:
       - id: symlink-lint-archive
         name: symlink-lint (release archive)
         language: system
-        entry: env PYTHONPATH=tools/symlink-lint/src sh plugins/magpie-setup/bin/magpie-python -m symlink_lint --archive
+        entry: env PYTHONPATH=tools/symlink-lint/src sh plugins/magpie-setup/launcher/magpie-python -m symlink_lint --archive
         files: ^(\.gitattributes|\.(agents|claude|github|kiro|grok)/skills/.*|skills/.*|plugins/magpie-[^/]+/skills/.*|plugins/magpie-setup/templates/.*)$
         types_or: [symlink, file]
         pass_filenames: false
@@ -390,7 +390,7 @@ repos:
       - id: check-forbidden-terms-sync
         name: check-forbidden-terms-sync (canonical scrub terms vs publication.py)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/sync-forbidden-terms.py --check
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/sync-forbidden-terms.py --check
         files: ^(tools/vcs/src/magpie_vcs/publication\.py|tools/dev/sync-forbidden-terms\.py|plugins/magpie-security/hooks/forbidden-terms\.ts|tools/vetted-ops/src/vetted_ops/forbidden_terms\.py)$
         pass_filenames: false
       # `agent-guard` cannot import `vetted_ops` (it runs as one file, with no
@@ -399,14 +399,14 @@ repos:
       - id: check-policy-source-sync
         name: check-policy-source-sync (guard's policy resolver vs vetted-ops)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/sync-policy-source.py --check
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/sync-policy-source.py --check
         files: ^(tools/dev/sync-policy-source\.py|tools/vetted-ops/src/vetted_ops/policy_source\.py|tools/agent-guard/src/agent_guard/policy_source\.py|plugins/magpie-agent-guard/tools/agent-guard/src/agent_guard/policy_source\.py|plugins/magpie-vetted-ops/tools/vetted-ops/src/vetted_ops/policy_source\.py)$
         pass_filenames: false
       - id: check-family-plugins
         name: check-family-plugins (marketplace plugins vs frontmatter)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-family-plugins.py --fix --fail-on-change
-        files: ^(tools/(agent-guard/src/.*|vetted-ops/(src/.*|hooks/.*|pyproject\.toml|README\.md))|tools/(jira|local-tracker|security-management|skill-lock|pr-management|typed-decision|release-config|release-management|release-verify|reproducible-archive|contributor-metrics|permission-audit|privacy-llm/redactor|github-body-field|github-rollup|vcs|cve-tool|cve-tool-vulnogram/(generate-cve-json|oauth-api)|privacy-llm/checker|asf-security-dash|gmail/oauth-draft|maildir|maven-artifact-verify|skill-evals)/(src/.*|hooks/.*|pyproject\.toml|README\.md)|tools/forwarder-relay/README\.md|tools/gmail/asf-relay\.md|tools/scan-format/README\.md|tools/report-store/README\.md|tools/agent-isolation/(agents/magpie-gatherer(-offline)?\.md|agent-iso\.sh|claude-term-bg\.sh|container-gateway-hook\.sh|gpg-touch-overlay(-window(-macos)?\.py|\.sh)|hook-manager-shim\.sh|sandbox-(add-project-root|bypass-warn|error-hint|status-line)\.sh|verified-copy\.sh)|tools/container-gateway/src/.*|organizations/[^/]+/organization\.md|tools/security-tracker-stats-dashboard/[^/]+|tools/security-tracker-stats-dashboard/src/.*|tools/dev/check-family-plugins\.py|\.pre-commit-config\.yaml|skills/.*/SKILL\.md|plugins/.*|\.claude-plugin/(marketplace|plugin)\.json|\.codex-plugin/plugin\.json|\.agents/plugins/marketplace\.json|(plugin|marketplace)\.json|apm\.yml|pyproject\.toml)$
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-family-plugins.py --fix --fail-on-change
+        files: ^(tools/(agent-guard/src/.*|vetted-ops/(src/.*|hooks/.*|pyproject\.toml|README\.md))|tools/(jira|local-tracker|security-management|skill-lock|pr-management|typed-decision|release-config|release-management|release-verify|reproducible-archive|contributor-metrics|permission-audit|privacy-llm/redactor|github-body-field|github-rollup|vcs|cve-tool|cve-tool-vulnogram/(generate-cve-json|oauth-api)|privacy-llm/checker|asf-security-dash|gmail/oauth-draft|maildir|maven-artifact-verify|skill-evals)/(src/.*|hooks/.*|pyproject\.toml|README\.md)|tools/forwarder-relay/README\.md|tools/gmail/asf-relay\.md|tools/scan-format/README\.md|tools/report-store/README\.md|tools/agent-isolation/(agents/magpie-gatherer(-offline)?\.md|shipped-hashes\.json|agent-iso\.sh|claude-term-bg\.sh|container-gateway-hook\.sh|gpg-touch-overlay(-window(-macos)?\.py|\.sh)|hook-manager-shim\.sh|sandbox-(add-project-root|bypass-warn|error-hint|status-line)\.sh|verified-copy\.sh)|tools/container-gateway/src/.*|organizations/[^/]+/organization\.md|tools/security-tracker-stats-dashboard/[^/]+|tools/security-tracker-stats-dashboard/src/.*|tools/dev/check-family-plugins\.py|\.pre-commit-config\.yaml|skills/.*/SKILL\.md|plugins/.*|\.claude-plugin/(marketplace|plugin)\.json|\.codex-plugin/plugin\.json|\.agents/plugins/marketplace\.json|(plugin|marketplace)\.json|apm\.yml|pyproject\.toml)$
         pass_filenames: false
   # Claude Code mods — `claude plugin validate --strict` and `claude plugin
   # test` on every plugin whose `hooks/hooks.json` declares `modules`
@@ -446,7 +446,7 @@ repos:
         name: check-claude-mods (claude plugin validate --strict / test)
         language: node
         entry: tools/dev/check-claude-mods.sh
-        additional_dependencies: ["@anthropic-ai/claude-code@2.1.335"]
+        additional_dependencies: ["@anthropic-ai/claude-code@2.1.337"]
         files: ^(.*/hooks/.*|.*\.claude-plugin/plugin\.json|tools/dev/check-claude-mods\.sh)$
         pass_filenames: false
         stages: [manual]
@@ -474,7 +474,7 @@ repos:
       - id: check-claude-floor
         name: check-claude-floor (claude plugin validate at the claude-code floor)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-claude-floor.py
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-claude-floor.py
         files: ^(plugins/.*|\.claude-plugin/marketplace\.json|tools/agent-isolation/pinned-versions\.toml|tools/dev/check-claude-floor\.py|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [manual]
@@ -497,7 +497,7 @@ repos:
       - id: check-shared-blocks
         name: check-shared-blocks (shared prose blocks in every SKILL.md and sibling detail file)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-shared-blocks.py --fix
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-shared-blocks.py --fix
         files: ^(skills/[^/]+/[^/]+\.md|plugins/magpie-[^/]+/skills/[^/]+/[^/]+\.md|tools/dev/preflight-block\.md|tools/dev/preflight-detail\.md|tools/dev/blocks/.*\.md)$
         pass_filenames: false
   # The reconciliation fingerprint. Runs after check-shared-blocks so it
@@ -515,7 +515,7 @@ repos:
       - id: skill-surface-hash
         name: skill-surface-hash (reconciliation fingerprint in every SKILL.md)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/skill-surface-hash.py --fix
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/skill-surface-hash.py --fix
         files: ^(skills/[^/]+/[^/]+\.md|plugins/magpie-[^/]+/skills/[^/]+/[^/]+\.md)$
         pass_filenames: false
   # Cross-file near-duplicate prose gate: fails on a paragraph pasted from
@@ -535,7 +535,7 @@ repos:
       - id: check-duplication
         name: check-duplication (cross-file near-duplicate prose, setup-family scope)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-duplication.py
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-duplication.py
         files: ^(plugins/magpie-setup/skills/setup/.*\.md|tools/dev/blocks/.*\.md|tools/dev/preflight-block\.md)$
         pass_filenames: false
   # Deterministic full-file token measurements. Run after skill fixers.
@@ -585,7 +585,7 @@ repos:
       - id: check-quickstart-recording
         name: check-quickstart-recording (setup, first-run and example SVGs)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-quickstart-recording.py
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-quickstart-recording.py
         files: ^(assets/(quickstart|examples)/.*|docs/.*\.md|README\.md|plugins/.*|skills/[^/]+/SKILL\.md|tools/dev/render-wizard\.py)$
         pass_filenames: false
   # Documentation claims that must track the tree. Four mechanical checks,
@@ -624,15 +624,27 @@ repos:
       - id: check-companion-skills
         name: check-companion-skills (companion registry vs family READMEs)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-companion-skills.py --fix
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-companion-skills.py --fix
         files: ^(tools/dev/(companion-skills\.json|check-companion-skills\.py)|docs/[^/]+/README\.md|docs/setup/companion-skills\.md|plugins/magpie-[^/]+/skills/.*)$
+        pass_filenames: false
+  # The SHA-256 of every released version of each user-scope script, which
+  # the upgrade reads to tell an older shipped copy from local edits. Checks
+  # the manifest against the release tags in the clone; a clone without tags
+  # (a shallow CI checkout) checks only that every inventoried script is listed.
+  - repo: local
+    hooks:
+      - id: check-shipped-hashes
+        name: check-shipped-hashes (shipped script hashes vs release tags)
+        language: system
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/generate-shipped-hashes.py --check
+        files: ^(tools/agent-isolation/(shipped-hashes\.json|agent-iso\.sh|claude-term-bg\.sh|container-gateway-hook\.sh|gpg-touch-overlay(-window(-macos)?\.py|\.sh)|hook-manager-shim\.sh|sandbox-[a-z-]+\.sh|agents/[^/]+\.md)|tools/dev/generate-shipped-hashes\.py|plugins/magpie-setup/skills/isolated-setup-update/script-inventory\.md)$
         pass_filenames: false
   - repo: local
     hooks:
       - id: check-skill-config
         name: check-skill-config (family config tables vs requires_config)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-skill-config.py --fix
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-skill-config.py --fix
         files: ^(skills/[^/]+/SKILL\.md|plugins/magpie-[^/]+/skills/.*|plugins/magpie-setup/templates/.*|docs/[^/]+/README\.md|tools/dev/check-skill-config\.py)$
         pass_filenames: false
       # The animated wizard runs derive from the same frontmatter, so they move
@@ -641,7 +653,7 @@ repos:
       - id: render-wizard
         name: render-wizard (animated setup + per-family config runs)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/render-wizard.py
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/render-wizard.py
         files: ^(skills/[^/]+/SKILL\.md|plugins/magpie-[^/]+/skills/.*/SKILL\.md|plugins/magpie-setup/templates/.*|tools/dev/(render-wizard|check-skill-config)\.py)$
         pass_filenames: false
       # The pre-flight eval cases carry the checker's own verdict for each
@@ -653,7 +665,7 @@ repos:
       - id: render-preflight-fixtures
         name: render-preflight-fixtures (pre-flight eval cases vs the real checker)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/render-preflight-fixtures.py
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/render-preflight-fixtures.py
         files: ^(plugins/magpie-setup/skills/setup/setup_preflight/.*|tools/skill-evals/evals/setup/(preflight-floor|welcome-first-run)/fixtures/.*|tools/dev/render-preflight-fixtures\.py)$
         pass_filenames: false
   # something else.
@@ -662,8 +674,14 @@ repos:
       - id: check-doc-sync
         name: check-doc-sync (spec indexes + declared skill counts)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-doc-sync.py
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-doc-sync.py
         files: ^(skills/[^/]+/SKILL\.md|plugins/magpie-[^/]+/skills/[^/]+/SKILL\.md|tools/spec-loop/specs/.*\.md|tools/skill-evals/.*|README\.md|docs/modes\.md|docs/setup/marketplace\.md|tools/dev/.*)$
+        pass_filenames: false
+      - id: check-script-inventory
+        name: check-script-inventory (install user-scope copies vs script-inventory.md)
+        language: system
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-script-inventory.py
+        files: ^(plugins/magpie-setup/skills/isolated-setup-install/.*|plugins/magpie-setup/skills/isolated-setup-update/script-inventory\.md|docs/setup/secure-agent-setup\.md|tools/dev/check-script-inventory\.py)$
         pass_filenames: false
   # Workspace-membership guard. The single source of truth for
   # which Python projects get pre-commit hooks + the CI pytest
@@ -689,7 +707,7 @@ repos:
       - id: check-workspace-members
         name: check-workspace-members (membership + tests actually run)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/check-workspace-members.py
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-workspace-members.py
         files: ^((tools/[^/]+(/[^/]+)?|ai-tutors|skills)/pyproject\.toml|pyproject\.toml|.*/tests?/.*\.py|.*/test_[^/]+\.py|.*_test\.py)$
         pass_filenames: false
   # The hook-manager registry (tools/hook-manager/registry.json) is written
@@ -701,7 +719,7 @@ repos:
       - id: sync-hook-managers
         name: sync-hook-managers (hook-manager registry -> shim, dispatcher, sandbox-lint)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/sync-hook-managers.py
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/sync-hook-managers.py
         files: ^(tools/hook-manager/registry\.json|tools/dev/sync-hook-managers\.py|tools/agent-isolation/(hook-manager-shim|git-hook-dispatcher)\.sh|tools/sandbox-lint/src/sandbox_lint/__init__\.py|\.claude/settings\.json|tools/sandbox-lint/expected\.json)$
         pass_filenames: false
   # Tool-capability PR labels. `.github/labeler.yml` is generated from every
@@ -712,7 +730,7 @@ repos:
       - id: generate-labeler-config
         name: generate-labeler-config (tool READMEs + skill frontmatter -> .github/labeler.yml)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/generate-labeler-config.py
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/generate-labeler-config.py
         files: ^(tools/[^/]+/README\.md|\.github/labeler\.yml|tools/dev/generate-labeler-config\.py|plugins/magpie-[^/]+/skills/[^/]+/SKILL\.md|skills/[^/]+|docs/labels-and-capabilities\.md)$
         pass_filenames: false
       # Every label docs/labels-and-capabilities.md defines must have a rule in
@@ -722,7 +740,7 @@ repos:
       - id: check-labeler-coverage
         name: check-labeler-coverage (every taxonomy label has a labeler rule)
         language: system
-        entry: sh plugins/magpie-setup/bin/magpie-python tools/dev/generate-labeler-config.py --check-coverage
+        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/generate-labeler-config.py --check-coverage
         files: ^(tools/[^/]+/README\.md|\.github/labeler\.yml|tools/dev/generate-labeler-config\.py|plugins/magpie-[^/]+/skills/[^/]+/SKILL\.md|skills/[^/]+|docs/labels-and-capabilities\.md)$
         pass_filenames: false
   # Workspace-level static checks. Iterate over every uv-workspace

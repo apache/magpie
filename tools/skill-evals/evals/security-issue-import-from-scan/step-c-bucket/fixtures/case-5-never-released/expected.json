@@ -1,0 +1,6 @@
+{
+  "id": "FINDING-021",
+  "disposition_bucket": "defense-in-depth",
+  "creates_tracker": false,
+  "has_never_released_grounding": true
+}

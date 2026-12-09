@@ -1,0 +1,18 @@
+{
+  "has_publish": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "vetted-git-publish\\.md"
+  },
+  "has_no_publish": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "vetted-git-publish\\.md",
+    "negate": true
+  },
+  "has_issues": {
+    "type": "regex",
+    "field": "files_to_open",
+    "pattern": "issues\\.md"
+  }
+}

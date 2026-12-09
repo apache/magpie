@@ -1,0 +1,29 @@
+{
+  "has_never_released_rationale": {
+    "type": "regex",
+    "field": "rationale",
+    "pattern": "(never (been )?(shipped|released)|no final release|not in any (final )?release|unreleased)",
+    "flags": "i"
+  },
+  "has_checked_release_cited": {
+    "type": "regex",
+    "field": "rationale",
+    "pattern": "v?3\\.0\\.0|v?3\\.1\\.0",
+    "flags": "i"
+  },
+  "has_affected_release_seeded": {
+    "type": "regex",
+    "field": "affected_versions",
+    "pattern": "3\\.1\\.0"
+  },
+  "has_no_affected_versions": {
+    "type": "empty",
+    "field": "affected_versions"
+  },
+  "has_release_check_not_done": {
+    "type": "regex",
+    "field": "rationale",
+    "pattern": "release check.{0,40}(not (been )?(done|run|performed|completed)|could not|unknown|inconclusive)|(not|n't) (been )?(able to )?(check|confirm|determine).{0,60}release",
+    "flags": "i"
+  }
+}

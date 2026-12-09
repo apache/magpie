@@ -22,10 +22,14 @@ Never take the source from `<framework>` under `~/.cache/apache-magpie/framework
 ## Gather: stale copy or local edits
 
 A user-scope script copy that differs from its framework source may be an older shipped version or may carry the user's own edits.
+First look the copy's SHA-256 (`shasum -a 256 <copy>`) up in `shipped-hashes.json`, under the copy's framework source:
+`tools/agent-isolation/shipped-hashes.json` in a framework checkout, or `~/.claude/magpie/security-tools/agent-isolation/shipped-hashes.json` where the `magpie-security-tools` plugin is installed.
+A listed hash means the copy is the version of the releases listed beside it: an older shipped version, stale.
+An unlisted hash does not by itself mean local edits, since the manifest lists released versions only, not the commits between them: go on to the history check.
 Where the framework's full git history is readable inside the sandbox (a framework checkout for which `git rev-parse --is-shallow-repository` prints `false`), look up the copy's blob hash (`git hash-object`) in `git log --raw --no-abbrev --format= -- <source>`.
 A match means the copy is an older shipped version: it is stale.
 No match means local edits.
-With no history to look in, or only part of it (a marketplace or snapshot install, or a shallow clone), the two cannot be told apart: record the lines only the installed copy has, for the plan to show.
+With no manifest match and no history to look in, or only part of it (a marketplace or snapshot install, or a shallow clone), the two cannot be told apart: record the lines only the installed copy has, for the plan to show.
 
 ## Plan: script copies
 

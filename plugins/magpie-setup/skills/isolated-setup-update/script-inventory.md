@@ -24,8 +24,11 @@ tests fail when a source listed here is not shipped.
 | `~/.claude/scripts/sandbox-status-line.sh`, or whatever the user's `statusLine` command actually resolves to | `tools/agent-isolation/` |
 | `~/.config/apache-magpie/agent-iso.sh` (global wrapper install) | `tools/agent-isolation/agent-iso.sh` |
 | `~/.claude/scripts/sandbox-add-project-root.sh` (the issue-#197 project-root helper) | `tools/agent-isolation/` |
-| `~/.claude/scripts/gpg-touch-overlay.sh`, with `gpg-touch-overlay-window.py` and `gpg-touch-overlay-window-macos.py` | `tools/agent-isolation/` |
+| `~/.claude/scripts/gpg-touch-overlay.sh`, with `~/.claude/scripts/gpg-touch-overlay-window.py` and `~/.claude/scripts/gpg-touch-overlay-window-macos.py` | `tools/agent-isolation/` |
 | `~/.claude/scripts/container-gateway-hook.sh` | `tools/agent-isolation/container-gateway-hook.sh` |
+| `~/.claude/scripts/claude-term-bg.sh` | `tools/agent-isolation/claude-term-bg.sh` |
+| `~/.claude/scripts/sandbox-error-hint.sh` | `tools/agent-isolation/sandbox-error-hint.sh` |
+| `~/.claude/bin/<tool>` (hook-manager shims) | `tools/agent-isolation/hook-manager-shim.sh` |
 | `~/.claude/agents/magpie-gatherer.md` (install Step V.2, Claude Code; a change to its `tools:` line or hook widens or narrows what the bulk fan-out can do, so show that part first) | `tools/agent-isolation/agents/magpie-gatherer.md` |
 | `~/.claude/agents/magpie-gatherer-offline.md` (install Step V.2, Claude Code; local reads only, so show any tool or hook drift first) | `tools/agent-isolation/agents/magpie-gatherer-offline.md` |
 
@@ -86,8 +89,8 @@ older runner than the tree's.
 **`~/.claude/git-hooks/` only when whole-user scope is in effect**,
 detected by `git config --global --get core.hooksPath` resolving to it.
 Its shape depends on the flavour Step P.3 installed: the **simple**
-flavour puts a copy of `git-global-post-checkout.sh` at `post-checkout`;
-the **dispatcher** flavour installs `git-hook-dispatcher.sh` there and
+flavour puts a copy of `git-global-post-checkout.sh` at `~/.claude/git-hooks/post-checkout`;
+the **dispatcher** flavour installs `~/.claude/git-hooks/git-hook-dispatcher.sh` there and
 symlinks every hook name to it, superseding the standalone
 post-checkout script. Diff whichever script is present against its own
 source, and read the hook-name symlinks as the installed shape rather
@@ -103,6 +106,8 @@ that wiring, and re-syncing `guards.d` activates it with **no
 `settings.json` change**. The engine itself is
 `~/.claude/scripts/agent-guard.py` against
 `tools/agent-guard/src/agent_guard/__init__.py`.
+On a pinned-snapshot install, also report
+[staged guard engine drift](staged-engine-drift.md).
 
 ## Rename migration: `claude-iso.sh` to `agent-iso.sh`
 

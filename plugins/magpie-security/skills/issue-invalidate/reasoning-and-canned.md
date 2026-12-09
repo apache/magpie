@@ -71,7 +71,7 @@ if none fits, the default depends on the close reason (`<sm> draft-plan` prints 
 | Reason | Default canned response |
 |---|---|
 | `invalid` | The project's generic negative-assessment section (*Negative Assessment response* in the example), with the team's reasoning filling the placeholder. |
-| `defense-in-depth` | The same generic section, its augmentation saying the hardening is welcome as a public PR and is not a CVE. |
+| `defense-in-depth` | The same generic section, its augmentation saying the hardening is welcome as a public PR and is not a CVE (`fix`: it will be fixed in a public change; landed: it landed in the public change; no CVE either way). |
 | `info-only` | The heading the `INFO-ONLY` triage proposal named, verbatim: that proposal had to name a real `canned-responses.md` heading. |
 
 Never invent a canned response or paraphrase one into the file.

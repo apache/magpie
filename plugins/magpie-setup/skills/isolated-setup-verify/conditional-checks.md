@@ -409,6 +409,8 @@ reading this file; read the section for a check whose condition holds.
       is n/a. The flag makes every Unix socket the sandbox can see
       connectable, so for each of `/run/docker.sock`,
       `/var/run/docker.sock`, `/run/docker-cli.sock`, `/run/podman`,
+      `/run/containerd`, `/run/libvirt`, `/var/lib/lxd`,
+      `/var/snap/lxd/common/lxd`, `/var/lib/incus`,
       `/run/user/<uid>` (`<uid>` from `id -u`), `/run/dbus`,
       `/tmp/.X11-unix`, `/run/WSL` and `/mnt/wslg` that exists on the
       host, some scope's `sandbox.filesystem.denyRead` must hold the
@@ -677,7 +679,7 @@ reading this file; read the section for a check whose condition holds.
     - **21c — the Bash hook.** The only hook is one `PreToolUse` entry with
       matcher `Bash`, and its command is byte-identical to the framework
       copy's (it denies every Bash command but the vetted read, with no
-      chaining, redirection, `--config` or `--save`, and exits 2, which
+      chaining, redirection, `--config` or `--policy-from`, and exits 2, which
       blocks, when it cannot run at all). A missing or changed
       hook, another event, or any hook that answers `allow` is ✗: the hook,
       not the `tools:` line, is what keeps Bash to the vetted read, and it
@@ -696,4 +698,4 @@ reading this file; read the section for a check whose condition holds.
 
 ## Additive Claude Code Mod Inspection
 
-When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls. On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/bin/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.
+When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls. On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/launcher/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.

@@ -255,7 +255,7 @@ On a project with `vcs_backend: svn`:
 
 ## Publication gate
 
-Three operations serve the [`security-issue-fix`](../../skills/security-issue-fix/SKILL.md) skill,
+Three operations serve the [`security-issue-fix`](../../plugins/magpie-security/skills/issue-fix/SKILL.md) skill,
 which must not let a change reach a public surface before the security team clears it:
 
 - **`fix-flow [--declared VALUE]`** prints, as JSON, the backend, whether it is distributed,
@@ -269,7 +269,7 @@ which must not let a change reach a public surface before the security team clea
   a CVE id, `CVE`, `vulnerability`, `security fix`, `advisory`, `security@`, the CVE-tool URL, `exploit`,
   and vulnerability-class names (`XSS`, `SSRF`, `path traversal`, …) —
   the machine-checkable subset of the skill's
-  [forbidden-term list](../../skills/security-issue-fix/implementation-plan.md#5c-commit-message-and-pr-title).
+  [forbidden-term list](../../plugins/magpie-security/skills/issue-fix/implementation-plan.md#5c-commit-message-and-pr-title).
   `--term` adds a term (a reporter's name), `--private-file` names private text (the tracker issue, saved to a file)
   that the message must not quote eight or more words of,
   and `--allow <label>` drops a default term — the user's explicit call, never the skill's.

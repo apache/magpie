@@ -80,6 +80,7 @@ def _make_evals_tree(tmp_path: Path, skill: str = "issue-triage") -> tuple[Path,
     """A fake repo root with the real evals layout under it."""
     root = tmp_path / "repo"
     (root / ".git").mkdir(parents=True)
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
     skill_dir = root / EVALS_REL / skill
     skill_dir.mkdir(parents=True)
     return root, skill_dir
@@ -668,6 +669,7 @@ def test_runner_does_not_journal_outside_the_evals_tree(
 ) -> None:
     root = tmp_path / "repo"
     (root / ".git").mkdir(parents=True)
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
     skill_dir = root / "elsewhere" / "demo-skill"
     _make_case(skill_dir, "case-1", {"verdict": "ok"})
     rc = runner_main(["--cli", _ECHO_CLI, "--exact", str(skill_dir)])
@@ -785,3 +787,68 @@ def test_evals_root_for_finds_the_framework_and_adopter_trees(tmp_path: Path) ->
     assert journal.evals_root_for(framework, tmp_path) == tmp_path / journal.EVALS_REL
     assert journal.evals_root_for(adopter, tmp_path) == tmp_path / journal.ADOPTER_EVALS_REL
     assert journal.evals_root_for(elsewhere, tmp_path) is None
+
+
+def test_git_text_runs_with_the_pins(tmp_path: Path, monkeypatch) -> None:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "core.sshCommand", "other"], check=True)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.name")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "kept")
+    assert journal.git_text(["config", "--show-scope", "core.sshCommand"], repo) == "command\tssh\n"
+    assert journal.git_text(["config", "protocol.allow"], repo) == "never\n"
+    assert journal.git_text(["config", "user.name"], repo) == "kept\n"
+    assert journal.pinned_git_env({})["GIT_NO_LAZY_FETCH"] == "1"
+
+
+def test_git_snapshot_ignores_the_repository_fsmonitor(tmp_path: Path) -> None:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    marker = tmp_path / "marker"
+    hook = tmp_path / "fsmonitor.sh"
+    hook.write_text(f"#!/bin/sh\necho ran >> {marker}\nexit 1\n")
+    hook.chmod(0o755)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "f.txt").write_text("hi\n")
+    subprocess.run(["git", "-C", str(repo), "add", "f.txt"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "core.fsmonitor", str(hook)], check=True)
+    assert journal.git_snapshot(repo)["dirty"] is not None
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("attributes", [".gitattributes", ".git/info/attributes"])
+def test_git_snapshot_runs_no_filter_the_repository_defines(tmp_path: Path, attributes: str) -> None:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    marker = tmp_path / "marker"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "f.txt").write_text("hi\n")
+    subprocess.run(["git", "-C", str(repo), "add", "f.txt"], check=True)
+    (repo / attributes).write_text("* filter=dot.ted\n")
+    config = {
+        "clean": f"touch {marker}; cat",
+        "smudge": f"touch {marker}; cat",
+        "process": f"touch {marker}",
+        "required": "true",
+    }
+    for var, value in config.items():
+        subprocess.run(["git", "-C", str(repo), "config", f"filter.dot.ted.{var}", value], check=True)
+    # The same size: git must read the file through the filter to compare it.
+    (repo / "f.txt").write_text("ho\n")
+    assert journal.git_snapshot(repo)["dirty"] is True
+    assert not marker.exists()
+
+
+def test_pinned_git_env_switches_off_each_named_filter() -> None:
+    env = journal.pinned_git_env({}, ["lfs", "a.b"])
+    count = int(env["GIT_CONFIG_COUNT"])
+    pins = {env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"] for i in range(count)}
+    for name in ("lfs", "a.b"):
+        for var in ("clean", "smudge", "process"):
+            assert pins[f"filter.{name}.{var}"] == ""
+        assert pins[f"filter.{name}.required"] == "false"

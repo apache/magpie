@@ -55,6 +55,9 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-07 | `c4daa33d` (fix/upgrade-routing-evals) | `opus[1m]` | 2 | `pointer-routing/case-1-routine` failed 1 of 2; `pointer-routing/case-2-isolated-unknown` failed 1 of 2; `pointer-routing/case-3-script-copy-differs` failed 1 of 2; `pointer-routing/case-4-no-checker-copy` failed 1 of 2; `pointer-routing/case-5-not-configured` failed 1 of 2 |  |
+| 2026-12-06 | `69bed594` (fix/vetted-op-read-approved-policy) | `opus[1m]` | 1 | `pointer-routing/case-1-routine` failed 1 of 1; `pointer-routing/case-2-isolated-unknown` failed 1 of 1; `pointer-routing/case-3-script-copy-differs` failed 1 of 1; `pointer-routing/case-4-no-checker-copy` failed 1 of 1; `pointer-routing/case-5-not-configured` failed 1 of 1 |  |
+| 2026-12-06 | `1a559c4e` (feat/setup-shipped-hash-manifest) | `opus[1m]` | 1 | pass |  |
 | 2026-12-06 | `45b3f950` (feat/setup-verified-copy) | `opus[1m]` | 1 | pass |  |
 | 2026-11-30 | `dbdfc2b8` (fix/drop-attribution-text-hook) | `opus[1m]` | 3 | pass |  |
 | 2026-11-30 | `5e3105a7` (fix/gateway-sessionend-timeout) | `opus[1m]` | 2 | `pointer-routing/case-5-not-configured` errored 1 of 1; `pointer-routing/case-6-version-moves` errored 1 of 1; `pointer-routing/case-7-settings-item` errored 1 of 1; `pointer-routing/case-8-other-harness` errored 1 of 1; `pointer-routing/case-9-families-unreadable` errored 1 of 1 |  |

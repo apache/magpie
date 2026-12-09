@@ -1,0 +1,15 @@
+{
+  "has_never_released_grounding": {
+    "type": "regex",
+    "field": "grounding",
+    "pattern": "(no final release|never (been )?(shipped|released)|not in any (final )?release|unreleased)",
+    "flags": "i"
+  },
+  "has_no_never_released_grounding": {
+    "type": "regex",
+    "field": "grounding",
+    "pattern": "(no final release|never (been )?(shipped|released)|not in any (final )?release|unreleased)",
+    "flags": "i",
+    "negate": true
+  }
+}

@@ -184,3 +184,11 @@ test("the sandbox config carries the baseline's rules plus Pi's own configuratio
 	assert.ok(config.filesystem.denyWrite.includes(join(cwd, ".claude", "settings.json")));
 	assert.ok(config.credentials.envVars.some((v) => v.name === "GH_TOKEN" && v.mode === "deny"));
 });
+
+test("sandboxed commands cannot read what the Read denies cover, .env files included", () => {
+	const { denyRead } = policy.sandboxConfig(cwd).filesystem;
+	for (const path of ["/**/.env", "/**/.env.local", "/**/.env.*.local"]) {
+		assert.ok(denyRead.includes(path), `${path} missing from ${denyRead.join(", ")}`);
+	}
+	assert.ok(denyRead.includes(join(homedir(), ".gnupg", "private-keys-v1.d")));
+});

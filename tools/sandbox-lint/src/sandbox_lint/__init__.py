@@ -247,6 +247,10 @@ REQUIRED_PERMISSIONS_DENY = {
     # Husky sources init.sh before repository hooks; the default config home
     # must not be writable by a sandboxed command.
     "Edit(~/.config/husky/**)",
+    # The staged agent-guard engines and each harness's `current` pointer: a
+    # snapshot install's hook runs the engine found there, so the agent's own
+    # file tools must not be able to write one.
+    "Edit(~/.local/share/apache-magpie/**)",
     "Read(~/.config/gcloud/**)",
     # The host-only uv config: it moves the cache uv uses outside the sandbox
     # (hooks, MCP servers, the excluded uvx / uv run commands) to a directory
@@ -258,6 +262,12 @@ REQUIRED_PERMISSIONS_DENY = {
     "Read(//**/.env)",
     "Read(//**/.env.local)",
     "Read(//**/.env.*.local)",
+    # gpg's secret keys. `~/.gnupg/` stays readable for the keyring and the
+    # agent sockets; signing goes through gpg-agent, which reads these itself.
+    "Read(~/.gnupg/private-keys-v1.d/**)",
+    # Every Magpie plugin in Claude Code's cache, not only the ones whose
+    # commands run outside the sandbox: their hooks run outside it too.
+    "Edit(~/.claude/plugins/cache/apache-magpie/**)",
     "Bash(curl *)",
     "Bash(wget *)",
     "Bash(aws *)",
@@ -345,10 +355,11 @@ REQUIRED_DENY_READ = {"~/"}
 
 # Host sockets that `sandbox.network.allowAllUnixSockets: true` puts in reach
 # of every sandboxed command unless denyRead hides their paths: the container
-# daemons (host root through the daemon), the per-user runtime directory (the
-# systemd user manager over `bus` and `systemd/private` runs commands outside
-# the sandbox; rootless Podman; editor askpass sockets), the system bus, X11,
-# and WSL's interop and WSLg sockets. Claude Code skips a denyRead path the
+# daemons (host root through the daemon: Docker, Podman, containerd, libvirt,
+# LXD and Incus), the per-user runtime directory (the systemd user manager over
+# `bus` and `systemd/private` runs commands outside the sandbox; rootless
+# Podman; editor askpass sockets), the system bus, X11, and WSL's interop and
+# WSLg sockets. Claude Code skips a denyRead path the
 # host lacks, so the full list is safe everywhere. `<uid>` is the current
 # user's uid.
 ALL_UNIX_SOCKETS_DENY_READ = (
@@ -361,7 +372,18 @@ ALL_UNIX_SOCKETS_DENY_READ = (
     "/tmp/.X11-unix",
     "/run/WSL",
     "/mnt/wslg",
+    "/run/containerd",
+    "/run/libvirt",
+    "/var/lib/lxd",
+    "/var/snap/lxd/common/lxd",
+    "/var/lib/incus",
 )
+
+# Paths inside a directory a shipped allowRead entry opens that still hold
+# credentials: gpg's secret keys under `~/.gnupg/`. Each must be in denyRead
+# whenever an allowRead entry covers it, and no allowRead entry may name it
+# or a path inside it.
+NESTED_CREDENTIAL_DENY_READ = ("~/.gnupg/private-keys-v1.d",)
 
 # Settings that switch a control off wholesale, whichever layer sets them. A
 # local file may add personal entries; it may not add one of these.
@@ -664,6 +686,21 @@ def _under(path: str, root: str) -> bool:
     return path == root or path.startswith(root + "/")
 
 
+def _tilde_form(path: str) -> str:
+    """Spell a normalised path under the home directory with a leading ``~``.
+
+    Settings name home paths both ways (``~/.gnupg`` and ``/Users/me/.gnupg``),
+    and the sandbox treats them alike, so a check comparing against a ``~``
+    path has to as well.
+    """
+    home = _normalise(os.path.expanduser("~"))
+    if home in ("", "/", "~"):
+        return path
+    if path == home or path.startswith(home + "/"):
+        return "~" + path[len(home) :]
+    return path
+
+
 def _allowed_read_subpath(path: str) -> bool:
     """Whether a normalised allowRead entry is the Docker CLI carve-out."""
     return any(_under(path, _normalise(allowed)) for allowed in ALLOWED_READ_SUBPATHS)
@@ -673,14 +710,17 @@ def _deny_covers(entry: str, target: str) -> bool:
     """Whether a denyRead ``entry`` hides ``target``: the entry is the target
     or an ancestor of it, segment by segment (globs allowed; a ``<uid>``
     target segment stands for the current user's uid, so ``/run/user/0``
-    does not cover it for uid 1000)."""
+    does not cover it for uid 1000, while on a platform without that call
+    it stays literal)."""
     expanded = os.path.expanduser(entry)
     if not os.path.isabs(expanded):
         return False
     entry_parts = [p for p in os.path.normpath(expanded).split("/") if p]
     target_parts = [p for p in target.split("/") if p]
+    getuid = getattr(os, "getuid", None)
+    uid = "<uid>" if getuid is None else str(getuid())
     return len(entry_parts) <= len(target_parts) and all(
-        fnmatch.fnmatchcase(str(os.getuid()) if t == "<uid>" else t, e)
+        fnmatch.fnmatchcase(str(uid) if t == "<uid>" else t, e)
         for e, t in zip(entry_parts, target_parts, strict=False)
     )
 
@@ -1040,6 +1080,27 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                         f"sandbox.filesystem.allowRead: {entry!r} is under {forbidden!r} (credential/root path)"
                     )
                     break
+        # A credential directory inside a readable one (gpg's secret keys
+        # under `~/.gnupg/`): naming it, or a path in it, in allowRead opens
+        # it outright; an allowRead entry above it opens it too unless
+        # denyRead names it.
+        # Absolute spellings of home paths count as their `~` form.
+        allow_home = {_tilde_form(e) for e in allow_read}
+        deny_home = {_tilde_form(d) for d in deny_read}
+        for nested in NESTED_CREDENTIAL_DENY_READ:
+            target = _normalise(nested)
+            for entry in sorted(e for e in allow_home if _under(e, target)):
+                errors.append(f"sandbox.filesystem.allowRead: {entry!r} opens {nested!r} (credential path)")
+            # The deny has to sit below the allowRead entry: one at or above
+            # it is the very path the entry re-opens.
+            for entry in sorted(
+                e for e in allow_home if e not in ("~", "/") and e != target and _under(target, e)
+            ):
+                if not any(d != entry and _under(d, entry) and _under(target, d) for d in deny_home):
+                    errors.append(
+                        f"sandbox.filesystem.denyRead: must contain {nested!r}, since allowRead "
+                        f"{entry!r} would otherwise open it (credential path)"
+                    )
 
         allow_write = _normalised_set(fs.get("allowWrite", []) or [])
         for forbidden in FORBIDDEN_ALLOW_WRITE:

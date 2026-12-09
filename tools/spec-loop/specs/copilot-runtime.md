@@ -59,7 +59,11 @@ machine and the other on shared cloud infrastructure.
 - `.github/hooks/magpie.json` - the `preToolUse` guard hook, which starts
   the engine as `PYTHONPATH=tools/agent-guard/src magpie-python -m
   agent_guard --copilot` and blocks with exit 2, printing the install
-  commands, when `magpie-python` is missing (#2488).
+  commands, when `magpie-python` is missing (#2488). A snapshot install
+  registers the `copilot` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
+  instead, which starts the user-staged read-only copy of the snapshot's
+  version under `~/.local/share/apache-magpie/copilot/agent-guard/` and blocks
+  with a JSON deny while it is missing (`docs/setup/staged-guard-engine.md`).
 - `tools/adversarial-review/` - Copilot CLI as an adversarial reviewer
   backend (see [adversarial review](adversarial-review.md)).
 

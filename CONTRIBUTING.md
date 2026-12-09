@@ -453,7 +453,7 @@ repo root pins versions across all packages.
 The packages require Python 3.14, and the workspace runs on it (the root
 `.python-version` pins it for `uv`, locally and in CI). Nothing runs on the
 machine's own `python3`: every tool, hook and skill step starts Python through
-the `magpie-python` launcher (`plugins/magpie-setup/bin/magpie-python`), which
+the `magpie-python` launcher (`plugins/magpie-setup/launcher/magpie-python`), which
 runs an installed 3.14 and never a project `.venv`, uv config or uv cache.
 Inside this repository, prek and CI run that file in place; adopters install it
 to `~/.local/bin` (`/magpie-setup:upgrade` gives the command). The
@@ -485,7 +485,7 @@ uv run --project tools/cve-tool-vulnogram/generate-cve-json generate-cve-json <N
 `skill-evals` is a special case — pure stdlib, no `uv` needed:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 ```
 
@@ -928,7 +928,7 @@ ISSUE_TRACKER_URL=https://issues.apache.org/jira \
 To run skill-evals for one skill:
 
 ```bash
-PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/bin/magpie-python -m skill_evals.runner \
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     tools/skill-evals/evals/security-issue-import/
 ```
 
@@ -952,6 +952,10 @@ bump goes out. Check `tools/spec-loop/.last-sync` against the `main` tip; if it 
 behind, run `tools/spec-loop/loop.sh update` (or update the affected specs and
 `.last-sync` by hand for a small gap) and merge that `sync-specs` PR before
 starting the workflow. The workflow cannot do this itself: the sync needs an agent.
+In an interactive session, `/magpie-utilities:pre-release-sweep areas:A` does the
+same sync and publishes the PR through the vetted operations, so it also works under
+the [secure setup](docs/setup/secure-agent-setup.md), where `loop.sh` stops at a local
+commit for you to push.
 
 Start it from the Actions tab — **bump dev version** -> *Run workflow*.
 There is no automatic trigger: whether a bump is wanted is a judgement,

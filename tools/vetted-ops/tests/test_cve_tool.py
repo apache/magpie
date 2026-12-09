@@ -166,6 +166,27 @@ def test_allocate_reads_its_title_from_a_workspace_file(policy: config.Config, w
     ]
 
 
+def test_an_inline_title_is_refused_as_a_title_not_a_body(policy: config.Config, workspace: Path) -> None:
+    """The title travels as a file; passing the title text says so, never "body file"."""
+    with pytest.raises(ops.ParamError) as refused:
+        cli._validate_params(
+            ops.resolve("cve-allocate"), ["airflow", "Config API: section aliases bypass masking"], policy
+        )
+    message = str(refused.value)
+    assert "body" not in message
+    assert message.startswith("title file must live under the workspace")
+    assert "not the title itself" in message
+    assert str(workspace / "title.txt") in message
+
+
+@pytest.mark.parametrize("name", ["missing.txt", "../outside.txt"])
+def test_a_bad_title_path_is_named_as_a_title_file(policy: config.Config, workspace: Path, name: str) -> None:
+    with pytest.raises(ops.ParamError, match=r"^title file ") as refused:
+        cli._validate_params(ops.resolve("cve-allocate"), ["airflow", str(workspace / name)], policy)
+    assert "body" not in str(refused.value)
+    assert "not the title itself" not in str(refused.value)
+
+
 @pytest.mark.parametrize(
     "bad", ["CVE-2026-1", "cve-2026-12345", "CVE-2026-12345 --allow-state-downgrade", "--credentials"]
 )
@@ -314,7 +335,7 @@ def test_writes_are_unreachable_from_the_read_only_entry_point() -> None:
 
 
 def test_the_read_runs_with_the_scrubbed_env_and_no_shell(
-    policy_path: Path, monkeypatch: pytest.MonkeyPatch
+    policy_path: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
 ) -> None:
     seen: dict[str, Any] = {}
 
@@ -325,16 +346,16 @@ def test_the_read_runs_with_the_scrubbed_env_and_no_shell(
 
     monkeypatch.setenv("VULNOGRAM_SESSION", "/tmp/agent-session.json")
     monkeypatch.setattr(cli.subprocess, "run", fake_run)
-    code = cli.main_read(
+    code = discovered(
+        cli.main_read,
         [
             "--caller",
             "security-cve-allocate",
             "cve-record-fetch",
             "airflow",
             CVE,
-            "--config",
-            str(policy_path),
-        ]
+        ],
+        policy_path,
     )
     assert code == 0
     assert seen["command"] == [*_prefix(), "vulnogram-api-record-fetch", "--pmc", "airflow", "--cve-id", CVE]

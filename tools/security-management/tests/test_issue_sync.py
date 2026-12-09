@@ -456,6 +456,78 @@ def test_case_2_no_cve_yet(capsys, tmp_path):
     assert out["bare_refs"] == []
 
 
+def test_recap_offers_model_update_after_recorded_decisions(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "render-recap",
+        {"tracker": TRACKER, "issue": 301, "applied": ["label `invalid` added"], "next_step": "nothing left.",
+         "decisions": [{"issue": 301, "disposition": "invalid"},
+                       {"issue": 302, "disposition": "VALID", "announced": False},
+                       {"issue": 303, "disposition": "valid", "announced": True}]},
+    )  # fmt: skip
+    text = out["text"]
+    assert "**Model update:**" in text
+    assert "`security-model-update`" in text
+    assert "since the model's last revision date" in text
+    assert "Nothing runs unless you ask" in text
+    assert "suggest_model_update: false" in text
+    assert f"INVALID: [{TRACKER}#301](https://github.com/{TRACKER}/issues/301)" in text
+    assert (
+        f"VALID decisions are not proposed as model entries; each joins the update's regression check only once its announcement is published; still waiting: [{TRACKER}#302]"
+        in text
+    )
+    assert out["model_update_offer"] == {
+        "offer": True, "reason": None, "decisions": 3, "waiting": [f"[{TRACKER}#302](https://github.com/{TRACKER}/issues/302)"],
+    }  # fmt: skip
+    assert out["bare_refs"] == []
+
+
+@pytest.mark.parametrize(
+    ("case", "extra", "reason"),
+    [
+        (
+            "no decision",
+            {"decisions": [{"issue": 301, "disposition": "needs triage"}]},
+            "no decision recorded",
+        ),
+        ("declined", {"declined": True}, "declined this session"),
+        ("user.md block", {"user": {"suggest_model_update": False}}, "turned off in user.md"),
+        (
+            "whole user.md",
+            {"user": {"security_issue_sync": {"suggest_model_update": False}}},
+            "turned off in user.md",
+        ),
+    ],
+)
+def test_recap_withholds_model_update_offer(capsys, tmp_path, case, extra, reason):
+    data = {"tracker": TRACKER, "issue": 301, "next_step": "nothing left.",
+            "decisions": [{"issue": 301, "disposition": "duplicate"}], **extra}  # fmt: skip
+    out = ok(capsys, tmp_path, "render-recap", data)
+    assert "Model update" not in out["text"]
+    assert out["model_update_offer"]["offer"] is False
+    assert out["model_update_offer"]["reason"] == reason
+
+
+def test_model_update_offer_for_bulk_recap(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "model-update-offer",
+        {"tracker": TRACKER,
+         "decisions": [{"issue": 410, "disposition": "DEFENSE_IN_DEPTH"}, {"issue": 411, "disposition": "info only"},
+                       {"issue": 412, "disposition": "VALID"}]},
+    )  # fmt: skip
+    assert out["offer"] is True
+    assert "DEFENSE-IN-DEPTH: [" in out["text"]
+    assert "INFO-ONLY: [" in out["text"]
+    assert out["waiting"] == [f"[{TRACKER}#412](https://github.com/{TRACKER}/issues/412)"]
+    assert (
+        "VALID decisions are not proposed as model entries; each joins the update's regression check only once its announcement is published; still waiting:"
+        in out["text"]
+    )
+    assert "Decisions on trackers not yet announced" not in out["text"]
+    assert out["bare_refs"] == []
+    quiet = ok(capsys, tmp_path, "model-update-offer", {"tracker": TRACKER, "decisions": []})
+    assert (quiet["offer"], quiet["text"]) == (False, "")
+
+
 # --- Guardrails --------------------------------------------------------------
 
 
@@ -593,3 +665,27 @@ def test_own_packages_are_not_other_asf_projects(capsys, tmp_path, text, flagged
          "surfaces": [{"kind": "email", "text": text}]},
     )  # fmt: skip
     assert (out["violations"] != []) is flagged
+
+
+def test_bucket_an_open_defense_in_depth_tracker_is_never_cve_affecting(capsys, tmp_path):
+    update = ["PR with the fix — populate with apache/airflow#68102"]
+    reports = [
+        {"issue": 460, "proposed_body_field_updates": update, "defense_in_depth": True},
+        {"issue": 461, "proposed_body_field_updates": update},
+    ]
+    out = ok(capsys, tmp_path, "bucket", {"reports": reports})
+    assert (out["cve_affecting"], out["non_cve_affecting"]) == ([461], [460])
+
+
+def test_bucket_never_queues_a_cve_push_for_a_defense_in_depth_tracker(capsys, tmp_path):
+    reports = [
+        {
+            "issue": 462,
+            "proposed_label_add": ["fix released"],
+            "cve_id": "CVE-2026-0001",
+            "defense_in_depth": True,
+        },
+        {"issue": 463, "proposed_label_add": ["fix released"], "cve_id": "CVE-2026-0002"},
+    ]
+    out = ok(capsys, tmp_path, "bucket", {"reports": reports})
+    assert out["review_ready_push"] == [463]

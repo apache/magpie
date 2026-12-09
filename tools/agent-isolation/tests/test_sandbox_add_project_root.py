@@ -884,6 +884,81 @@ class TestGitignoreSafetyCheck:
                 assert not any(path.startswith(str(fake_main.resolve())) for path in reads)
                 assert not any(path.startswith(str(secret.resolve())) for path in reads)
 
+    @staticmethod
+    def _repo_with_worktree(tmp_path: Path) -> tuple[Path, Path]:
+        repo = _make_git_repo(tmp_path)
+        subprocess.run(["git", "-C", str(repo), "add", ".gitignore"], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.email=t@e.st", "-c", "user.name=t",
+             "-c", "commit.gpgsign=false", "commit", "-m", "init"],
+            check=True,
+            capture_output=True,
+        )
+        wt = tmp_path / "wt"
+        subprocess.run(
+            ["git", "-C", str(repo), "worktree", "add", "-q", str(wt), "-b", "wt"],
+            check=True,
+            capture_output=True,
+        )
+        return repo, wt
+
+    def test_a_listed_worktree_whose_git_file_points_elsewhere_is_skipped(self, tmp_path: Path) -> None:
+        repo, wt = self._repo_with_worktree(tmp_path)
+        elsewhere = tmp_path / "writable" / "gitdir"
+        elsewhere.mkdir(parents=True)
+        (wt / ".git").write_text(f"gitdir: {elsewhere}\n")
+        env = {**_no_global_git_config(tmp_path), "GIT_DIR": _git_dir_of(repo)}
+        result = _run(repo, ["--all-worktrees"], extra_env=env)
+        assert result.returncode == 0
+        assert not (wt / ".claude" / "settings.local.json").exists()
+        assert "does not point into this repository's worktrees" in result.stderr
+        assert (repo / ".claude" / "settings.local.json").exists()
+
+    def test_a_listed_worktree_whose_git_is_a_symlink_is_skipped(self, tmp_path: Path) -> None:
+        repo, wt = self._repo_with_worktree(tmp_path)
+        real = tmp_path / "git-file"
+        real.write_text((wt / ".git").read_text())
+        (wt / ".git").unlink()
+        (wt / ".git").symlink_to(real)
+        env = {**_no_global_git_config(tmp_path), "GIT_DIR": _git_dir_of(repo)}
+        assert _run(repo, ["--all-worktrees"], extra_env=env).returncode == 0
+        assert not (wt / ".claude" / "settings.local.json").exists()
+
+    def test_a_linked_worktree_of_this_repository_is_still_written(self, tmp_path: Path) -> None:
+        repo, wt = self._repo_with_worktree(tmp_path)
+        env = {**_no_global_git_config(tmp_path), "GIT_DIR": _git_dir_of(repo)}
+        result = _run(repo, ["--all-worktrees"], extra_env=env)
+        assert result.returncode == 0, result.stderr
+        assert (wt / ".claude" / "settings.local.json").exists()
+        assert "skipping it" not in result.stderr
+
+
+class TestGitConfigPins:
+    def test_git_runs_with_the_pinned_configuration(self, tmp_path: Path) -> None:
+        """A fake git on PATH records the configuration each call sees."""
+        real_git = shutil.which("git")
+        if not real_git:
+            pytest.skip("git not available")
+        repo = _make_git_repo(tmp_path)
+        subprocess.run(["git", "-C", str(repo), "config", "core.sshCommand", "other"], check=True)
+        log = tmp_path / "git.log"
+        fake_bin = tmp_path / "fake_bin"
+        fake_bin.mkdir()
+        (fake_bin / "git").write_text(
+            "#!/bin/sh\n"
+            f'"{real_git}" config --show-scope core.sshCommand >> "{log}" 2>/dev/null\n'
+            f'echo "lazy=$GIT_NO_LAZY_FETCH protocol=$("{real_git}" config protocol.allow)" >> "{log}"\n'
+            f'exec "{real_git}" "$@"\n'
+        )
+        (fake_bin / "git").chmod(0o755)
+        env = {"PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}", "GIT_CONFIG_COUNT": "x"}
+        assert _run(repo, extra_env=env).returncode == 0
+        lines = log.read_text().splitlines()
+        assert lines
+        assert "local\tother" not in lines
+        assert "command\tssh" in lines
+        assert "lazy=1 protocol=never" in lines
+
 
 # ---------------------------------------------------------------------------
 # missing jq

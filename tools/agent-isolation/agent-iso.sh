@@ -205,6 +205,28 @@ _agent_iso_trusted_path_dirs() {
   printf '%s' "$out"
 }
 
+# PATH for the launched agent: the entries _agent_iso_trusted_path_dirs keeps
+# first, then the rest (relative entries and directories a sandboxed command
+# can write, such as an active virtualenv's bin), each once and in their own
+# order (`$1` is the checkout). The agent's hooks and excluded commands run
+# outside the sandbox and look commands up on this PATH, so a git or python3
+# written into a sandbox-writable directory must not come before the system
+# one; tools found only there still resolve.
+_agent_iso_ordered_path() {
+  local trusted rest="$PATH:" entry out
+  trusted="$(_agent_iso_trusted_path_dirs "$1")"
+  out="$trusted"
+  while [[ -n "$rest" ]]; do
+    entry="${rest%%:*}"
+    rest="${rest#*:}"
+    # An empty entry means the current directory.
+    entry="${entry:-.}"
+    [[ ":$out:" != *":$entry:"* ]] || continue
+    out="${out:+$out:}$entry"
+  done
+  printf '%s' "$out"
+}
+
 # Approval is once per checkout, as Claude Code's setup proposes the same grant
 # once per project. The first launch asks on the terminal, Enter meaning yes,
 # and keeps the answer in ~/.gemini/config/magpie-agy-asf, outside every
@@ -596,6 +618,7 @@ PY
   local var val
   for var in "${passthrough[@]}"; do
     eval "val=\${$var-}"
+    [[ "$var" == PATH && -n "$val" ]] && val="$(_agent_iso_ordered_path "$PWD")"
     if [[ -n "$val" ]]; then
       env_args+=("${var}=${val}")
     fi

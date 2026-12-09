@@ -342,17 +342,17 @@ AGENT_GUARD_ENGINE = "tools/agent-guard/src/agent_guard/__init__.py"
 # The launcher every hook starts Python through, copied into the plugin so a
 # hook that finds none installed can name an install source the sandbox cannot
 # have written (the plugin directory).
-LAUNCHER = "plugins/magpie-setup/bin/magpie-python"
+LAUNCHER = "plugins/magpie-setup/launcher/magpie-python"
 # The /magpie-skills mod runs list_skills.py through this plugin-local copy,
 # just as magpie-setup's mods do. A marketplace install has no repository copy.
-FAMILY_COPIES = {"magpie-utilities": {"bin/magpie-python": LAUNCHER}}
+FAMILY_COPIES = {"magpie-utilities": {"launcher/magpie-python": LAUNCHER}}
 _GUARD_ROOT = "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"
 # Fail closed: a missing launcher blocks the call (exit 2) and prints the two
 # install commands itself, since the blocked agent cannot run a skill for them.
 # Kept on one line, so the check and its fix read together (check-no-bare-python tests this).
 _LAUNCHER_MISSING = "command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"@LAUNCHER@\" >&2; exit 2; }; "
 AGENT_GUARD_HOOK_COMMAND = (
-    _LAUNCHER_MISSING.replace("@LAUNCHER@", f"{_GUARD_ROOT}/bin/magpie-python")
+    _LAUNCHER_MISSING.replace("@LAUNCHER@", f"{_GUARD_ROOT}/launcher/magpie-python")
     + f'PYTHONPATH="{_GUARD_ROOT}/tools/agent-guard/src" exec magpie-python -m agent_guard'
 )
 # The dispatcher's entry point. `vetted-ops` publishes no hook — it is invoked
@@ -482,6 +482,9 @@ def _security_tool_copies() -> dict[str, str]:
         # shipped copy, which the sandbox cannot write: the checkout's own copy
         # is code the agent can edit, so it cannot vouch for that checkout.
         "tools/agent-isolation/verified-copy.sh",
+        # The SHA-256 of every released version of those scripts, which the
+        # upgrade reads to tell an older shipped copy from local edits.
+        "tools/agent-isolation/shipped-hashes.json",
         # audit-report's default schema, read framework-relative
         # (release_management/audit_report/record.py DEFAULT_SCHEMA).
         "plugins/magpie-release-management/skills/audit-report/audit-record-schema.md",
@@ -532,11 +535,11 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
         # may drop symlinks whose targets escape the plugin root.
         "copies": {
             "tools/agent-guard/src/agent_guard": "tools/agent-guard/src/agent_guard",
-            "bin/magpie-python": LAUNCHER,
+            "launcher/magpie-python": LAUNCHER,
         },
         "links": {},
         # Files that must exist inside the generated plugin for the hook to fire.
-        "must_resolve": (AGENT_GUARD_ENGINE, "bin/magpie-python"),
+        "must_resolve": (AGENT_GUARD_ENGINE, "launcher/magpie-python"),
         "hook_config": {
             "description": "Apache Magpie agent guard",
             "hooks": {
@@ -594,7 +597,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
             "tools/skill-lock/README.md": "tools/skill-lock/README.md",
             # The launcher the session-start hook publishes through, and the
             # install source its missing-launcher message names.
-            "bin/magpie-python": LAUNCHER,
+            "launcher/magpie-python": LAUNCHER,
         },
         # The entry points skills invoke, and the hook that keeps the fixed paths
         # permission rules name (~/.claude/magpie/vetted-ops, ~/.claude/magpie/skill-lock)

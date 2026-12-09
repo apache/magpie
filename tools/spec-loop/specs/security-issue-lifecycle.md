@@ -178,7 +178,8 @@ publication, with a human gate and an audit-log entry at every step.
   import-as-tracker bucket creates a tracker, renders the per-scan and
   cross-scan triage report, parses the operator's decision and lists the
   scrub hits of a public report without rewriting it; bucketing and its
-  grounding stay with the model.
+  grounding stay with the model. An otherwise import-as-tracker finding
+  whose release check is `never-released` goes to defense-in-depth.
   For `security-issue-triage` it resolves the selector into its `gh`
   query (CVE token, undeclared scope label and bare `--retriage` are
   hard errors), applies the Step 1 stop cases (empty, the 1000 cap, a
@@ -186,7 +187,13 @@ publication, with a human gate and an audit-log entry at every step.
   GraphQL batches, decides the four-rule pre-flight skip (the mail
   rule in a second pass, the thread field read through
   github-body-field), turns rated precedents into the Step 2.6 signal,
-  picks at most 3 roster handles by the routing priorities, renders
+  picks at most 3 roster handles by the routing priorities, decides the
+  release check (`released`: from the upstream release tags matching
+  `release_tag_pattern`, default `^v?\d+(\.\d+){1,2}$`, and the per-tag
+  path and commit evidence the agent read in the local clone,
+  `never-released` only when every final release was checked and holds
+  neither, `released` when any holds either, otherwise `unknown`, so no
+  final release at all is `unknown`), renders
   the proposal (its two markers, the DEFENSE-IN-DEPTH sentence, the
   FIX-ALREADY-PUBLIC reply draft; a CVSS severity, an off-roster handle
   or an unknown canned heading refused), replaces bare names, parses the
@@ -215,7 +222,10 @@ publication, with a human gate and an audit-log entry at every step.
   Step 1 blockers (closed, a CVE in the field or the `cve allocated`
   label unless it is the override already wired in, `duplicate`, not
   exactly one scope label, an undecided field; `needs triage` warns only
-  when nothing blocks), strips the title by the project's names and
+  when nothing blocks, and so does the release check: a `never-released`
+  verdict passed as `released` is a warning that needs the user's explicit
+  confirmation that a CVE is still wanted, `unknown` a soft warning that
+  the check was not done, and it never blocks), strips the title by the project's names and
   tracker prefixes (an over-strip warning under 3 words, and a length
   warning over the title's budget: 100 characters, less when the CVE tool's
   product prefix leaves less of the record's 256), maps the API
@@ -369,6 +379,10 @@ publication, with a human gate and an audit-log entry at every step.
   the sandbox, so a caller-supplied `credentials_path` must be a `.json`
   file directly in `~/.config/apache-magpie/` or in the directory of
   `$GMAIL_OAUTH_CREDENTIALS`, reached through no symlink (#1795).
+  `setup` Step 9d registers it from the installed plugin
+  (`uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp`),
+  never from the materialised copy under `~/.cache/apache-magpie/framework/`,
+  and `isolated-setup-update` reports a registration that still names that copy.
 - `tools/asf-security-dash` (`magpie-asf-security-dash`, `**Organization:**
   ASF`) — the read-only bridge to `dash.security.apache.org` behind
   `security-issue-sync`'s dashboard mode (#1780; see
@@ -641,6 +655,24 @@ publication, with a human gate and an audit-log entry at every step.
   Bcc so the governance body sees what reporters are told.
   The private list is dropped from To and Cc, and a `security_list` naming it counts as no dedicated list
   (the CC falls back to the foundation address, with a warning, while list reads still use it).
+  `security-issue-import`'s non-import and reject-without-tracker replies (canned replies, fix-already-public) are addressed like its Step 7 receipt:
+  `security_cc` in Cc, `security_bcc` in Bcc, never the private list in To or Cc,
+  and on a backend that takes no Bcc (`maildir`) the proposal names the Bcc for the human to add (#2733).
+- **PonyMail searches use the configured security list (#2736, #2743).**
+  `security-issue-import` (the Step 1 paired check and the Step 2b prior-rejection search)
+  and `security-issue-sync` (the gather search and the CVE-record notification search)
+  call `search_list` with the configured `<security-list>` split at the `@` into `list` and `domain`,
+  never a hard-coded `security` on the project domain, so a `private@` fallback or a list on a dedicated subdomain is searched where it lives.
+  With `security_list` unset or a placeholder the archive search is skipped (import says so in its Step 5 proposal; sync uses Gmail),
+  never run against a guessed list.
+- **Sync closes a run that recorded decisions with a model-update offer (#2738).**
+  When a `security-issue-sync` run applied or recorded a VALID, DEFENSE-IN-DEPTH, INVALID, INFO-ONLY or duplicate disposition,
+  the recap ends by offering `security-model-update` over the decisions since the model's last revision date
+  (`issue-sync/model-update-offer.md`): `<sm> render-recap` adds it for a single tracker given `decisions`,
+  and the new `<sm> model-update-offer` prints it for the bulk-mode recap.
+  VALID trackers not yet `announced` are listed as waiting, since `security-model-update` uses a VALID decision only in its regression check, after the announcement.
+  The offer never runs anything; a decline withholds it for the rest of the session,
+  and `security_issue_sync.suggest_model_update: false` in `user.md` turns it off.
 - **Reporter drafts thread by `Message-ID` when there is no Gmail thread (#2408).**
   A report seen only in the PonyMail archive has no Gmail `threadId`; the tracker's mailing-thread field
   keeps its ``Root Message-ID:`` line, and `shared.drafting` then anchors an `oauth_curl` draft by
@@ -703,6 +735,22 @@ publication, with a human gate and an audit-log entry at every step.
   `defense-in-depth` close ends on *file the public hardening PR*. The close
   state stays `not planned`. Triage's recap routes DEFENSE-IN-DEPTH and
   INFO-ONLY to `security-issue-invalidate <N> as <reason>`.
+- **A defense-in-depth tracker stays open until its hardening lands.**
+  `defense-in-depth` takes a mode, `as defense-in-depth fix` or `… close`;
+  a plain one, and `invalidate proposed`, take
+  `invalidate.defense_in_depth_default` (`fix` when unset). `fix` adds
+  `defense-in-depth` (never `wontfix`), removes only `needs triage`, neither
+  closes nor archives, and records *Defense-in-depth: hardening in progress
+  (no CVE)* with next step `security-issue-fix <N>`. `close` is the
+  `not planned` close, except on a tracker with `pr merged` and a recorded
+  fix PR: that *landed* close names the PR, keeps `pr merged`, adds no
+  `wontfix` and closes as `completed`. `issue-fix tracker-plan` drops every
+  CVE step on such a tracker and makes the milestone optional;
+  `issue-sync hardening` proposes `pr created` / `pr merged` without the
+  six-field CVE check, never a CVE, release or release-manager step, and the
+  landed close after the merge; the bulk state summary lists open ones
+  under *Hardening in progress*, and the bulk buckets never count them
+  CVE-affecting.
 - **Zero-day issue-sync settings hold.** An explicit `0` for
   `grace_period_days` or `timeout_days` is honoured; only a missing value
   takes the default, and a non-positive `window_days` stays at 90 (#1911).
@@ -1054,6 +1102,14 @@ publication, with a human gate and an audit-log entry at every step.
    before disclosure (#1786). When the mail ships an encrypted archive,
    triage reads the archive's full reports, and nothing in the archive
    is ever executed.
+10. The release check moves a report away from a CVE only on complete
+    evidence: triage proposes DEFENSE-IN-DEPTH instead of VALID, and scan
+    bucketing defense-in-depth instead of import-as-tracker, only on a
+    `never-released` verdict, which needs at least one final release, every
+    one from the upstream tag list (never the clone's own tags) checked and
+    none holding the affected path or commit. A check that could not run is
+    `unknown` and moves no class; CVE allocation asks for explicit
+    confirmation on `never-released` and never blocks on the check.
 
 ## Validation
 

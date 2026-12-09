@@ -208,6 +208,10 @@ by swapping the adapter, not the skill.
   also holds ordinary issues that are not trackers (#2569).
   `view` reports `milestone` as the first fix version and `fix_versions` as
   all of them (#2568).
+  `link` adds a web link with `POST /issue/KEY/remotelink`, upserted by `globalId = url=<url>` and `https` only;
+  the Jira-only vetted operation `issue-add-link number thread title` fixes its target to
+  `https://lists.apache.org/thread/<thread>`, with the thread a validated 32-character archive id,
+  so a skill can point a tracker at a list thread without a free-form URL (#2570).
   Body fields go through a byte-identical copy of github-body-field's
   parser, with wiki `h1.`–`h3.` headings outside closed code blocks read
   as `### <Heading>`; `body` exports exactly those fields. The CLI takes
@@ -227,7 +231,11 @@ by swapping the adapter, not the skill.
   container-heading decisions it will not make, and reads and writes
   refuse an ambiguous field, #1672; the rules are the language-neutral
   `tools/body-field-contract/` (`contract:body-field`), whose conformance
-  cases every implementation passes) and `tools/github-rollup/` (`contract:tracker`,
+  cases every implementation passes; top-level `<details>` blocks that end
+  the body after a blank line belong to no field, so reading the last field
+  leaves them out and setting it keeps them byte for byte, BF-SEL-5 /
+  BF-REP-6, and the local-files and Jira backends add a new field before
+  them, #2734) and `tools/github-rollup/` (`contract:tracker`,
   stdlib-only), which maintains the single status-rollup comment on a
   tracker issue in a subprocess so the growing rollup body never enters
   agent context.
@@ -239,6 +247,7 @@ by swapping the adapter, not the skill.
   writer's entry is never overwritten), `fold` (moves one legacy bot comment
   into the rollup with its own date and author, then deletes it; refuses to
   fold the rollup itself), `list`, and `latest`.
+  An `append --now` that is not an ISO-8601 timestamp is an argument error, not a traceback (#2761).
   An existing rollup is found by the canonical
   `<!-- apache-magpie: status-rollup v<N> -->` marker, preferred when a
   tracker carries both, or by the legacy `<!-- <name> status rollup v<N>`

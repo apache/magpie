@@ -68,8 +68,10 @@ COMMANDS = {
     "staleness": "Step 1c: whether the reporter thread is stale (JSON: now, messages, timeout_days)",
     "closed-announced": "Step 1g: the cve.org state, the security-pages markers and the advisory records",
     "release-vote": "Step 1h: an open [VOTE] thread matching the fix-PR milestone",
+    "hardening": "Step 1f: an open defense-in-depth tracker: its no-CVE label changes and next step",
     "advisory-archive": "Step 1d: whether an archive URL is the advisory itself on the public advisory list",
     "render-recap": "Step 6: the recap",
+    "model-update-offer": "Step 6 (bulk): the model-update offer for the decisions the run recorded",
 }
 
 
@@ -122,8 +124,10 @@ def dispatch(args: argparse.Namespace) -> int:
         "staleness": state.staleness,
         "closed-announced": state.closed_announced,
         "release-vote": state.release_vote,
+        "hardening": state.hardening,
         "advisory-archive": state.advisory_archive,
         "render-recap": render.recap,
+        "model-update-offer": render.offer,
     }
     result = handlers[args.command](data)
     if result.get("ok") is False:

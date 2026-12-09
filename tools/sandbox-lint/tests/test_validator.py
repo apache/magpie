@@ -621,6 +621,89 @@ def test_invariant_allow_read_rejects_paths_under_credential_roots(
     assert any(entry.rstrip("/") in e and "is under" in e for e in errors)
 
 
+GPG_SECRET_KEYS = "~/.gnupg/private-keys-v1.d"
+
+
+def _nested_errors(settings: dict[str, Any]) -> list[str]:
+    return [e for e in check_invariants(settings) if "private-keys-v1.d" in e]
+
+
+def test_baseline_reads_the_gpg_keyring_but_not_its_secret_keys(baseline: dict[str, Any]) -> None:
+    fs = baseline["sandbox"]["filesystem"]
+    assert "~/.gnupg/" in fs["allowRead"]
+    assert GPG_SECRET_KEYS in fs["denyRead"]
+    assert _nested_errors(baseline) == []
+
+
+@pytest.mark.parametrize("deny", [[], ["~/.gnupg"], ["~/.gnupg/"]])
+def test_allow_read_above_gpg_secret_keys_needs_a_deny_below_it(
+    baseline: dict[str, Any], deny: list[str]
+) -> None:
+    # A deny at or above the allowRead entry is the path the entry re-opens.
+    settings = copy.deepcopy(baseline)
+    fs = settings["sandbox"]["filesystem"]
+    fs["denyRead"] = ["~/", *deny]
+    errors = _nested_errors(settings)
+    assert errors == [
+        (
+            f"sandbox.filesystem.denyRead: must contain {GPG_SECRET_KEYS!r}, since allowRead "
+            "'~/.gnupg' would otherwise open it (credential path)"
+        )
+    ], errors
+
+
+@pytest.mark.parametrize("deny", [GPG_SECRET_KEYS, f"{GPG_SECRET_KEYS}/", "~/.gnupg/./private-keys-v1.d"])
+def test_deny_read_spellings_of_gpg_secret_keys_pass(baseline: dict[str, Any], deny: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["denyRead"] = ["~/", deny]
+    assert _nested_errors(settings) == []
+
+
+@pytest.mark.parametrize("entry", [GPG_SECRET_KEYS, f"{GPG_SECRET_KEYS}/", f"{GPG_SECRET_KEYS}/ABCD.key"])
+def test_allow_read_of_gpg_secret_keys_is_rejected(baseline: dict[str, Any], entry: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(entry)
+    errors = _nested_errors(settings)
+    assert any(e.startswith("sandbox.filesystem.allowRead:") and "opens" in e for e in errors), errors
+
+
+def _absolute_home(path: str) -> str:
+    return os.path.expanduser("~") + path[1:]
+
+
+def test_absolute_allow_read_above_gpg_secret_keys_needs_the_deny(baseline: dict[str, Any]) -> None:
+    # Live settings often spell home paths absolutely; the sandbox reads them alike.
+    settings = copy.deepcopy(baseline)
+    fs = settings["sandbox"]["filesystem"]
+    fs["allowRead"] = [_absolute_home(e) if e == "~/.gnupg/" else e for e in fs["allowRead"]]
+    fs["denyRead"] = ["~/"]
+    errors = _nested_errors(settings)
+    assert any(e.startswith("sandbox.filesystem.denyRead: must contain") for e in errors), errors
+
+
+def test_absolute_allow_read_of_gpg_secret_keys_is_rejected(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(_absolute_home(GPG_SECRET_KEYS))
+    errors = _nested_errors(settings)
+    assert any(e.startswith("sandbox.filesystem.allowRead:") and "opens" in e for e in errors), errors
+
+
+def test_absolute_deny_read_of_gpg_secret_keys_passes(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    fs = settings["sandbox"]["filesystem"]
+    fs["allowRead"] = [_absolute_home(e) if e == "~/.gnupg/" else e for e in fs["allowRead"]]
+    fs["denyRead"] = ["~/", _absolute_home(GPG_SECRET_KEYS)]
+    assert _nested_errors(settings) == []
+
+
+def test_gpg_secret_keys_deny_is_not_required_without_gnupg_reads(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    fs = settings["sandbox"]["filesystem"]
+    fs["allowRead"].remove("~/.gnupg/")
+    fs["denyRead"] = ["~/"]
+    assert _nested_errors(settings) == []
+
+
 @pytest.mark.parametrize("entry", ["~/.docker/bin/docker", "~/.docker/cli-plugins/docker-compose"])
 def test_invariant_allow_read_keeps_docker_cli_subpaths(baseline: dict[str, Any], entry: str) -> None:
     settings = copy.deepcopy(baseline)
@@ -721,7 +804,7 @@ def test_invariant_deny_read_normalises_required_root(baseline: dict[str, Any], 
     settings = copy.deepcopy(baseline)
     settings["sandbox"]["filesystem"]["denyRead"] = [spelling]
     errors = check_invariants(settings)
-    assert not any("sandbox.filesystem.denyRead: must contain" in e for e in errors)
+    assert not any("sandbox.filesystem.denyRead: must contain '~/'" in e for e in errors)
 
 
 @pytest.mark.parametrize("spelling", ["./~", "a/../~/"])
@@ -806,6 +889,9 @@ def test_invariant_allow_write_does_not_resolve_parent_segments(
         "Read(~/.ssh/**)",
         "Read(~/.netrc)",
         "Edit(~/.config/husky/**)",
+        "Edit(~/.local/share/apache-magpie/**)",
+        "Edit(~/.claude/plugins/cache/apache-magpie/**)",
+        "Read(~/.gnupg/private-keys-v1.d/**)",
         "Bash(curl *)",
         "Bash(wget *)",
         "Bash(aws *)",
@@ -1364,8 +1450,13 @@ _HOST_SOCKETS = [
     "/tmp/.X11-unix",
     "/run/WSL",
     "/mnt/wslg",
+    "/run/containerd",
+    "/run/libvirt",
+    "/var/lib/lxd",
+    "/var/snap/lxd/common/lxd",
+    "/var/lib/incus",
 ]
-_UID = os.getuid()
+_UID = os.getuid() if hasattr(os, "getuid") else 0
 
 
 def _all_unix_sockets(baseline: dict[str, Any], deny: list[str]) -> dict[str, Any]:

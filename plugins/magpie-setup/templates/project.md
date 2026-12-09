@@ -30,6 +30,7 @@
     - [Security cross-reference](#security-cross-reference)
     - [Tracker](#tracker)
     - [Report store](#report-store)
+    - [Release plans](#release-plans)
     - [Advisory records](#advisory-records)
     - [Scope detection](#scope-detection)
     - [Invalidate](#invalidate)
@@ -562,6 +563,9 @@ tracker:
     pr_merged: "pr merged"
     cve_allocated: "cve allocated"
     not_cve_worthy: "not cve worthy"
+    # No-CVE hardening kept open until its public PR lands
+    # (security-issue-invalidate `as defense-in-depth`, then -fix and -sync).
+    defense_in_depth: "defense-in-depth"
     # Label on the single open "rejected without tracker" ledger issue
     # (see below). NOT the security_marker label.
     rejections_ledger: "rejections-ledger"
@@ -614,6 +618,21 @@ report_store:
   #   its wiki enabled with one page, and the vetted-ops wiki-page-* grants).
   # gist: a secret gist (shareable-secret: anyone holding the link); public
   #   sources only, scrubbed first.
+  backend: TODO
+```
+
+### Release plans
+
+Where the per-release plan pages are kept: one page per upcoming version, naming its cut date, release manager and trackers
+(the second page kind of the [report-store contract](../../../tools/report-store/README.md#release-plans)).
+A plan is data a skill reads, never an instruction.
+Unset or `TODO` means no plan store: the release-manager lookup uses its other sources.
+
+```yaml
+release_plans:
+  # unset or TODO (default): no plan store; the release-manager lookup uses its other sources.
+  # github-wiki: one page per upcoming version under release-plans/ in the private tracker's wiki
+  #   (needs a GitHub tracker, its wiki enabled, and the vetted-ops release-plan-* grants).
   backend: TODO
 ```
 
@@ -710,7 +729,10 @@ scope_detection:
 Per-project — labels `security-issue-invalidate` adds and leaves on a
 tracker it closes. It closes with one of three reasons (`invalid`, the
 default; `defense-in-depth`; `info-only`), each adding its own labels;
-`reason_labels` overrides them per reason. By default it removes
+`reason_labels` overrides them per reason. A `defense-in-depth` decision
+either keeps the tracker open until its public hardening PR lands (`fix`)
+or closes it now (`close`); `defense_in_depth_default` picks the mode a
+plain `as defense-in-depth` and `invalidate proposed` take. By default it removes
 `needs triage`, the scope label and `pr created` / `pr merged`; list in
 `keep_labels` the ones to keep (e.g. so archived closed trackers stay
 filterable by component):
@@ -731,6 +753,10 @@ invalidate:
     invalid: [invalid]
     defense-in-depth: [defense-in-depth, wontfix]
     info-only: [info-only]
+  # `fix` keeps a defense-in-depth tracker open as no-CVE work until its
+  # hardening PR lands (no `wontfix`); `close` closes it now. Default: fix.
+  # Consumed by: security-issue-invalidate (Inputs, bulk `invalidate proposed`).
+  defense_in_depth_default: fix
 ```
 
 ### Release process
@@ -747,6 +773,11 @@ release_process:
   stale_milestones:
     - "<stale-milestone-1>"
     - "<stale-milestone-2>"
+
+  # Optional. Regex a tag must match to count as a final release in the release check
+  # (was the affected code ever released?). Default: '^v?\d+(\.\d+){1,2}$', so RC tags never count.
+  # Consumed by: security-issue-triage, security-issue-import-from-scan, security-cve-allocate.
+  # release_tag_pattern: '^v?\d+(\.\d+){1,2}$'
 
   # Whether the upstream repo uses a changelog-fragment tool, and which one.
   # Consumed by: security-issue-fix, issue-fix-workflow.

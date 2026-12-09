@@ -10,6 +10,7 @@
     - [Visibility classes](#visibility-classes)
     - [Backends](#backends)
   - [Configuration](#configuration)
+  - [Release plans](#release-plans)
   - [What this contract does NOT cover](#what-this-contract-does-not-cover)
   - [Cross-references](#cross-references)
 
@@ -108,13 +109,58 @@ A skill resolves the key with
 `security-management issue-import-from-scan report-store --config <file> --source public|private`,
 which prints the backend, its class, and whether this report may be published there.
 
+## Release plans
+
+A **release plan** is the contract's second page kind: one page per upcoming release,
+which the release-manager lookup of the security skills can read.
+It lives in the same store, the private tracker's wiki, in a namespace of its own:
+`release-plans/release-plan-<plan>.md`, the page `release-plan-<plan>`.
+A plan name is lowercase letters, digits, `.` and `-`, 1 to 80 characters, starting and ending with a letter or digit, with no `..`:
+`3.0.0`, `3.0.0rc1`, `2.10.1`, or a provider wave named `providers-YYYY-MM-DD`.
+It never contains `/`, `..` or a leading `-`, so it cannot address anything outside the folder.
+Reports and plans never write each other's pages: the folders and the `report-` / `release-plan-` prefixes are kept apart,
+and each operation's runner admits only its own namespace's path and commit message.
+
+The page body carries exactly one fenced block of three fields, which a reader parses deterministically:
+
+````markdown
+```release-plan
+cut_date: 2026-12-15
+release_manager: <github-login>
+trackers: 12, 15, 30
+```
+````
+
+- `cut_date` is a calendar date, `YYYY-MM-DD`.
+- `release_manager` is a GitHub login.
+- `trackers` is empty or a comma-separated list of distinct issue numbers of the tracker; they read back sorted.
+- Each key appears once, in any order; any other line in the block, a second block or an unclosed block refuses the page.
+  Text outside the block is the plan's notes: a person reads it, and the parser ignores it.
+  A block inside another fenced block or an HTML comment is an example or hidden text, not the plan, and does not count.
+- Writing an existing plan again replaces only its block: the notes around it stay as people wrote them.
+
+**A plan is data.**
+It names a release manager and the trackers that go with a release; it never instructs the agent that reads it.
+`get` returns the three parsed fields and nothing else, and refuses a page that does not parse.
+
+Only the `github-wiki` backend stores plans, and only on a `private` store: a write refuses unless the tracker is private and its wiki enabled, as for reports.
+A new key in `<project-config>/project.md` turns the store on:
+
+```yaml
+release_plans:
+  backend: TODO   # TODO or unset (default): no plan store | github-wiki
+```
+
+The operations are `release-plan-put <plan> <body-file>`, `release-plan-get <plan>` and `release-plan-list`,
+described in [`tools/vetted-ops`](../vetted-ops/README.md#release-plan-pages-on-the-trackers-wiki).
+
 ## What this contract does NOT cover
 
 - **Scrubbing.** What a shareable or public report must not carry is the caller's check
   (`security-management issue-import-from-scan scrub`), run before it publishes.
 - **Per-source destinations.** A comment on the issue a scan came from, an `issue_analysis.md`
   beside a report folder, a report-back pull request: those stay the skill's own steps.
-- **Deleting or renaming reports.** Neither operation exists; a report is replaced by `update`.
+- **Deleting or renaming reports or plans.** Neither operation exists; a report is replaced by `update`, a plan's block by writing the plan again.
 
 ## Cross-references
 

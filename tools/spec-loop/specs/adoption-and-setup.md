@@ -444,11 +444,26 @@ committed version with drift detection.
   each directory a plan item would write to (the nearest existing parent for
   one not created yet), and a write outside that scope carries `[bypass]`
   (#1816, #1817).
-  A user-scope script copy that differs from its framework source is told
+  A user-scope script copy is refreshed only from the installed
+  `magpie-security-tools` plugin (`~/.claude/magpie/security-tools/agent-isolation/<file>`,
+  written with `install -m 0755`) or from a framework checkout through
+  `verified-copy.sh` as the plugin ships it, never the checkout's own copy;
+  with no plugin link the copy goes under *Run these yourself* (#2728).
+  The helper fetches upstream `main` into a new, empty repository with the
+  global and system git config ignored (`GIT_CONFIG_GLOBAL=/dev/null`,
+  `GIT_CONFIG_NOSYSTEM=1`, no template), refuses a modified, untracked or
+  ignored file or one that differs from that `main`, reads nothing from the
+  checkout's own repository, and writes the copy from the fetched blobs;
+  `--check` reports without copying (#2728, #2730).
+  A copy that differs from its framework source is first looked up by SHA-256
+  in `tools/agent-isolation/shipped-hashes.json` (shipped in the plugin too),
+  which lists each inventoried source's hash at every final release tag:
+  a listed hash is an older shipped version (#2731).
+  Otherwise it is told
   apart by its `git hash-object` blob: found in the framework's full history
   it is a stale shipped version (*Update*, or *Fix* for a security fix); not
   found, it carries local edits and goes under *Still open* with its diff.
-  With no history, or a shallow clone's, the copy becomes an item ending
+  With neither a manifest match nor full history, the copy becomes an item ending
   `(replaces N lines only this copy has)` whose bypassed call backs the old
   copy up first.
   A script entry that is not a plain-content copy is routed to the
@@ -598,10 +613,39 @@ committed version with drift detection.
   project hook, `.grok/hooks/magpie-agent-guard.json`, derived from
   `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, which starts
   the guard as `PYTHONPATH=… magpie-python -m agent_guard --grok` and blocks
-  with exit 2 when the launcher is missing (#2488); for a pinned snapshot only
-  its two framework paths change, the engine's `PYTHONPATH` and the launcher
-  copy its missing-launcher message compares against, to sit under
-  `$GROK_WORKSPACE_ROOT/.apache-magpie/`.
+  with exit 2 when the launcher is missing (#2488); a pinned snapshot uses
+  the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json` instead.
+- **Staged guard engine on snapshot installs.** Every snapshot-install guard
+  registration (the Claude Code `settings.local.json` hook, Codex, Copilot
+  CLI, Grok) is an entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`: it reads
+  the snapshot's version from `.apache-magpie/pyproject.toml` and starts the
+  read-only copy under
+  `~/.local/share/apache-magpie/<harness>/agent-guard/<version>/`, never the
+  snapshot's own engine, and blocks every shell command when that
+  copy is missing. The operator stages it in their own terminal by running
+  `tools/agent-guard/stage-engine.sh` from a fresh download of the pinned
+  version (`docs/setup/staged-guard-engine.md`), which copies the engine and
+  every plugin's skills (guards, `SKILL.md` and the Markdown the `--caller`
+  check reads). `install` and `update` print that command before
+  wiring or refreshing (update fetches the new snapshot into
+  `.apache-magpie.next/`, and the operator stages the version read from its
+  `pyproject.toml`, from the ref actually fetched, and swaps it in, in one
+  command; the swap handles a missing old snapshot and a leftover
+  `.apache-magpie.prev/`). Staging always replaces a copy of the same version,
+  records its provenance in `STAGED`, and points the harness's user-scope
+  `current` file at it, flipping every named harness only after all their
+  copies are in place and putting a replaced copy back if the new one cannot
+  move in; it leaves the agent-guard directory, its versions and `current`
+  read-only; the hook loads only that version, and only while the
+  snapshot is the same version, so the workspace cannot select an older
+  staged copy; each
+  failure path answers with the harness's own blocking form (Claude exit 2,
+  Codex and Copilot a JSON deny, Grok a JSON deny with exit 2), and Codex and
+  Copilot find the project root by walking up to `.apache-magpie/`, without
+  git; `verify`, `setup-upgrade` and `setup-isolated-setup-update`
+  report a missing or writable copy, a hook still loading the snapshot's
+  engine, and copies of other versions. Plugin installs and the framework
+  checkout keep their own registrations.
   `install`, `update` and `uninstall` touch only that file, surface a diff
   before replacing or removing a hand-edited copy, leave every other
   `.grok/hooks/*` file and `.grok/config.toml` alone, and never grant or
@@ -1162,8 +1206,10 @@ committed version with drift detection.
     and it is the only one at the root; with both a `.git` and a Subversion
     working copy there, or a VCS directory another user owns, every copy of
     `unadopted_home` falls back to the in-tree `.apache-magpie-local/`.
-    agent-guard runs its own git commands with `core.fsmonitor=false` and an
-    empty `core.hooksPath`, so a crafted `.git/config` runs no program.
+    agent-guard runs its own git commands with `core.fsmonitor=false`, an
+    empty `core.hooksPath`, `core.sshCommand=ssh`, only the https and ssh
+    transports allowed, `submodule.recurse=false` and `GIT_NO_LAZY_FETCH=1`,
+    so a crafted `.git/config` runs no program.
 41. `setup_preflight.isolated` answers two questions apart (#2146):
     `installed` (the personal layer's stamp first, an explicit
     `enabled: false` meaning opted out; unstamped, any managed, main-worktree,

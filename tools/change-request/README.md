@@ -348,11 +348,11 @@ contract is the interface those call sites resolve through.
 
 | Skill | Verbs used |
 |---|---|
-| [`pr-management-triage`](../../skills/pr-management-triage/SKILL.md) | `list_open`, `get`, `get_discussion`, `status`, `post_review` (comment), `reject` (close). **Never** `land` — triage does not merge. |
-| [`pr-management-code-review`](../../skills/pr-management-code-review/SKILL.md) | `get`, `get_discussion`, `post_review` (approve / request-changes). |
-| [`pr-management-merge-candidates`](../../skills/pr-management-merge-candidates/SKILL.md) | `list_open`, `get`, `status`, `post_review` (approve), `land` (on per-PR confirmation). |
-| [`pr-management-thread-mentor`](../../skills/pr-management-thread-mentor/SKILL.md) | `get`, `get_discussion`, `post_review` (comment). |
-| [`pr-management-stats`](../../skills/pr-management-stats/SKILL.md) | `list_open` (read-only queue metrics). |
+| [`pr-management-triage`](../../plugins/magpie-pr-management/skills/pr-triage/SKILL.md) | `list_open`, `get`, `get_discussion`, `status`, `post_review` (comment), `reject` (close). **Never** `land` — triage does not merge. |
+| [`pr-management-code-review`](../../plugins/magpie-pr-management/skills/code-review/SKILL.md) | `get`, `get_discussion`, `post_review` (approve / request-changes). |
+| [`pr-management-merge-candidates`](../../plugins/magpie-pr-management/skills/merge-candidates/SKILL.md) | `list_open`, `get`, `status`, `post_review` (approve), `land` (on per-PR confirmation). |
+| [`pr-management-thread-mentor`](../../plugins/magpie-pr-management/skills/thread-mentor/SKILL.md) | `get`, `get_discussion`, `post_review` (comment). |
+| [`pr-management-stats`](../../plugins/magpie-pr-management/skills/stats/SKILL.md) | `list_open` (read-only queue metrics). |
 | `contributor-*` skills and `committer-onboarding` | `list_authored`, `list_reviews_given`, `list_authored_commits` — read-only; see [Contributor-activity queries](#contributor-activity-queries-read-only). |
 
 `pr-management-triage` is refactored in this PR to name the contract
