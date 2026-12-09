@@ -204,7 +204,7 @@ repos:
   # .gitignore inside `.venv`, so a synced workspace stays out of the
   # walk: it covers the same files the list did.
   - repo: https://github.com/crate-ci/typos
-    rev: v1.52.2
+    rev: v1.53.0
     hooks:
       - id: typos
         name: typos
@@ -284,7 +284,7 @@ repos:
       - id: check-no-bare-python
         name: check-no-bare-python (framework code starts through uv)
         language: system
-        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-no-bare-python.py
+        entry: uv run --project tools/dev --group dev python tools/dev/check-no-bare-python.py
         files: \.(md|sh|yml|yaml|json|py)$
   # Claude Code has no `/plugin update` session command (it only opens the
   # plugin screen): the in-session marketplace update moves the plugins, and a

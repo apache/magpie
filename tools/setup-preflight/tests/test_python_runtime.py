@@ -17,7 +17,6 @@
 """`magpie-python`: the launcher every Magpie start goes through, and its checks."""
 
 import os
-import pwd
 import re
 import shutil
 import subprocess
@@ -33,7 +32,12 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 LAUNCHER = REPO_ROOT / "plugins/magpie-setup/launcher/magpie-python"
 #: The suite's conftest points HOME at a temporary directory; the launcher
 #: tells home from a checkout by HOME, so it runs with the real one.
-REAL_HOME = pwd.getpwuid(os.getuid()).pw_dir
+if os.name == "posix":
+    import pwd
+
+    REAL_HOME = pwd.getpwuid(os.getuid()).pw_dir
+else:
+    REAL_HOME = str(Path.home())
 
 
 def _runner(stdout: str, returncode: int = 0) -> Any:
@@ -390,7 +394,7 @@ def _unwritable_cache(tmp_path: Path) -> Path:
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes a read-only directory")
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs POSIX permissions, not root")
 def test_an_unwritable_uv_cache_still_finds_the_installed_python(tmp_path: Path) -> None:
     # A sandbox can leave ~/.cache/uv read-only; uv then fails before it
     # looks, unless the launcher passes --no-cache.

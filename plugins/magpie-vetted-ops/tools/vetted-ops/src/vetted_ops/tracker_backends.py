@@ -225,6 +225,9 @@ NOT_ON_BACKEND: dict[str, str] = {
     "wiki-page-put": "the wiki report store needs a GitHub tracker; set report_store.backend to local",
     "wiki-page-get": "the wiki report store needs a GitHub tracker; set report_store.backend to local",
     "wiki-page-list": "the wiki report store needs a GitHub tracker; set report_store.backend to local",
+    "release-plan-put": "the wiki release-plan store needs a GitHub tracker; leave release_plans unset",
+    "release-plan-get": "the wiki release-plan store needs a GitHub tracker; leave release_plans unset",
+    "release-plan-list": "the wiki release-plan store needs a GitHub tracker; leave release_plans unset",
 }
 
 #: Listing operations that, on Jira, are scoped to issues at the security level:

@@ -25,6 +25,7 @@ import {
   FRAMEWORK_REPO,
 } from './forbidden-terms.js';
 import { register as registerSecurityTriageQueuePane } from './security-triage-queue-pane.js';
+import { register as registerScanCurationPane } from './scan-curation-pane.js';
 
 /**
  * Single canonical forbidden-term regexes for public surfaces, derived directly
@@ -3223,6 +3224,7 @@ export function register(on: any): void {
   });
 
   registerSecurityTriageQueuePane(on);
+  registerScanCurationPane(on);
 }
 
 export default register;
