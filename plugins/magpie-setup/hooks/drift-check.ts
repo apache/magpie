@@ -21,6 +21,7 @@ import { atom, read, update } from 'claude-code';
 import { executeMagpieStatus } from './status-command.js';
 import { executeWelcomeGuide } from './welcome-guide-command.js';
 import { executeMagpieModDoctor } from './mod-doctor.js';
+import { evaluateLockWrite } from './lock-write-guard.js';
 import { SIGNING_WAIT_TOAST, isSigningGitCommand } from './signing-wait-toast.js';
 import {
   SANDBOX_BYPASS_TOAST,
@@ -578,6 +579,16 @@ export function register(on: any): void {
   // takes one hook per event, so its hooks are registered here; session.start
   // and the AbovePrompt band below also serve it.
   on('tool.call', { tool: 'Bash' }, warnSandboxBypass);
+
+  // 0b. The committed framework pin is updated through `setup reconcile`, never
+  // by a direct file write, so refuse one before it lands.
+  on('tool.call', { tool: 'Write' }, async ($: any, e: any, next: any) => {
+    const guard = evaluateLockWrite(e?.file_path ?? e?.path);
+    if (guard.blocked) {
+      return { decision: 'deny', reason: guard.reason };
+    }
+    return typeof next === 'function' ? next(e) : undefined;
+  });
 
   // 1. Hook session.start to check for lockfile drift and register slash commands
   on('session.start', async ($: any, e: any, next: any) => {
