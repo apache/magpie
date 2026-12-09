@@ -413,8 +413,7 @@ Delete any of them a failed or abandoned write left behind, so they do not accum
 
 ### 5f — Loop progress
 
-After every finding lands, print a short one-liner so the user can
-see progress on long batches:
+After each finding lands, print progress (mirrored in `AbovePrompt` when the `magpie-security` mod is active):
 
 ```text
 [K/N] <tracker>#NNN — <finding title>
