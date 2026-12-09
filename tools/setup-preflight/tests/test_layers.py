@@ -752,20 +752,22 @@ CONFIG_DOC = REPO_ROOT / "plugins" / "magpie-setup" / "skills" / "setup" / "conf
 def test_config_install_command_agrees_with_layers(
     tmp_path: Path, where: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`config` Step 2a uses the shipped command, which picks the same install
-    directory as `checker_install_dir` and records the project's identity
-    beside a per-project install."""
+    """`config` Step 2a picks the same install directory as `checker_install_dir`
+    and records the project's identity beside a per-project install: the shipped
+    command from a known framework location, the stdlib-only one-liner from
+    every other source, so no code from the source being installed is imported."""
     import os
 
-    command = next(
-        line
-        for line in CONFIG_DOC.read_text(encoding="utf-8").splitlines()
-        if "-m setup_preflight.layers --install-source" in line
-    )
-    command = command.replace(
+    lines = CONFIG_DOC.read_text(encoding="utf-8").splitlines()
+    shipped = next(line for line in lines if "-m setup_preflight.layers --install-source" in line)
+    shipped = shipped.replace(
         "<this skill's directory>",
         str(REPO_ROOT / "plugins" / "magpie-setup" / "skills" / "setup"),
     )
+    one_liner = next(
+        line for line in lines if line.startswith("magpie-python -I -c 'import hashlib,os,sys;s,h,d,i,*k=")
+    )
+    command = shipped if where == "plugin" else one_liner
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
     root = _project(tmp_path, "git")
@@ -789,11 +791,12 @@ def test_config_install_command_agrees_with_layers(
         check=True,
     )
     expected = layers.checker_install_dir(root, source)
-    assert json.loads(done.stdout)["install_dir"] == str(expected)
     shared = where == "plugin"
     assert (expected == layers.checker_home()) is shared
     if not shared:
+        assert done.stdout.strip() == str(expected)
         (expected / "setup_preflight").mkdir()
-        assert layers.import_dir(root) == expected, "the command recorded the identity"
+        assert layers.import_dir(root) == expected, "the one-liner recorded the identity"
     else:
+        assert json.loads(done.stdout)["install_dir"] == str(expected)
         assert not (expected / "root-id").exists()
