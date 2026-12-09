@@ -284,7 +284,7 @@ repos:
       - id: check-no-bare-python
         name: check-no-bare-python (framework code starts through uv)
         language: system
-        entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-no-bare-python.py
+        entry: uv run --project tools/dev --group dev python tools/dev/check-no-bare-python.py
         files: \.(md|sh|yml|yaml|json|py)$
   # Claude Code has no `/plugin update` session command (it only opens the
   # plugin screen): the in-session marketplace update moves the plugins, and a

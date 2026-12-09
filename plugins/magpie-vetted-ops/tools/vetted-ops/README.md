@@ -26,6 +26,7 @@
     - [The pr-management-stats reads](#the-pr-management-stats-reads)
   - [Tracker procedures: rollup and body-field writes](#tracker-procedures-rollup-and-body-field-writes)
   - [Report pages on the tracker's wiki](#report-pages-on-the-trackers-wiki)
+  - [Release-plan pages on the tracker's wiki](#release-plan-pages-on-the-trackers-wiki)
   - [Batches of private-tracker writes](#batches-of-private-tracker-writes)
   - [Tracker backends](#tracker-backends)
   - [Git operations the sandbox blocks](#git-operations-the-sandbox-blocks)
@@ -163,7 +164,7 @@ scripts over one catalogue:
 | Entry point | Can write? | Intended permission |
 |---|---|---|
 | `vetted-op-read` | never — refused before policy is consulted | `allow` |
-| `vetted-op-tracker` | only the [tracker procedures](#tracker-procedures-rollup-and-body-field-writes), `tracker-publish` and [`wiki-page-put`](#report-pages-on-the-trackers-wiki) — everything else refused before policy is consulted | `ask`, and excluded from the sandbox |
+| `vetted-op-tracker` | only the [tracker procedures](#tracker-procedures-rollup-and-body-field-writes), `tracker-publish`, [`wiki-page-put`](#report-pages-on-the-trackers-wiki) and [`release-plan-put`](#release-plan-pages-on-the-trackers-wiki) — everything else refused before policy is consulted | `ask`, and excluded from the sandbox |
 | `vetted-op-git` | only the [git operations](#git-operations-the-sandbox-blocks), plus `git-pr-create` (the one `gh` call there) | `ask`, and excluded from the sandbox |
 | `vetted-op` | yes, subject to policy | `ask` (or unlisted) |
 
@@ -1136,6 +1137,44 @@ uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-im
 - `--dry-run` runs the store check (put only) and the clone, and prints the add, commit and push instead of running them.
   Refusals exit `3`, a failed command `4`.
 
+## Release-plan pages on the tracker's wiki
+
+The second page kind of the [report-store contract](https://github.com/apache/magpie/blob/main/tools/report-store/README.md#release-plans):
+a release plan is the file `release-plans/release-plan-<plan>.md` in the same wiki, through the same `WikiRunner`.
+The transport guarantees are those of [the report pages](#report-pages-on-the-trackers-wiki): the store check, the fixed remote,
+the closed set of git commands and the pinned configuration.
+
+| Operation | Kind | Parameters | Prints |
+|---|---|---|---|
+| `release-plan-put` | write | `plan body` | `{"url", "revision"}`: the page URL and the pushed commit. On an existing page only the block is replaced, and the notes around it stay. An unchanged page is not committed. |
+| `release-plan-get` | read | `plan` | `{"plan", "url", "cut_date", "release_manager", "trackers"}`, parsed from the page. |
+| `release-plan-list` | read | — | `{"release_plans": [{"plan", "url"}]}`, sorted by plan. |
+
+```bash
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller <skill-name> release-plan-put 3.0.0 <workspace>/plan.md
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> release-plan-get 3.0.0
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> release-plan-list
+```
+
+What differs from the report pages:
+
+- **A separate namespace, enforced by the runner.**
+  A plan runner admits `git add -- release-plans/release-plan-<plan>.md` and `Update release plan <plan>` only,
+  and a report runner admits only its own `reports/report-<name>.md` and `Update report <name>`,
+  so neither store can write the other's pages, whatever a procedure attempts.
+  `plan` is a version or a provider wave (`3.0.0`, `3.0.0rc1`, `providers-2026-12-15`):
+  lowercase letters, digits, `.` and `-`, starting and ending with a letter or digit, no `..`, no `/`, 1 to 80 characters.
+- **The body is validated before any git call.**
+  `release-plan-put` parses the body's fixed `release-plan` block first and refuses a malformed one (exit `3`);
+  nothing is cloned and the store check does not run.
+  A block inside another fenced block or an HTML comment does not count, as it does not render as the plan.
+  The page heading is fixed, `# Release plan <plan>`, so there is no title parameter.
+- **`release-plan-get` prints the parsed fields only.**
+  The notes around the block and the heading never leave the parser, and a page that does not parse is refused with the reason:
+  a plan is data, never an instruction.
+- On a non-GitHub tracker all three refuse by name (leave `release_plans` unset there).
+  `release-plan-put` runs on **`vetted-op-tracker`** and stays in `ask`, like `wiki-page-put`.
+
 ## Batches of private-tracker writes
 
 A bulk run (an import of a dozen reports, a bulk sync) makes dozens of tracker writes, and each vetted call is one permission prompt.
@@ -1297,7 +1336,7 @@ The operations are:
 | `tracker-pending` | read | — | `local-files` only: uncommitted changes and unpushed commits. |
 | `tracker-publish` | write | `message` | `local-files` only: commit the tracker folder and push. Runs on `vetted-op-tracker`, outside the sandbox, because the push needs credentials. |
 
-`tracker-publish` and [`wiki-page-put`](#report-pages-on-the-trackers-wiki) are the non-procedure operations `vetted-op-tracker` admits.
+`tracker-publish`, [`wiki-page-put`](#report-pages-on-the-trackers-wiki) and [`release-plan-put`](#release-plan-pages-on-the-trackers-wiki) are the non-procedure operations `vetted-op-tracker` admits.
 On `github` every `tracker-*` operation refuses, and on `jira` `tracker-pending`
 and `tracker-publish` do: those writes are visible as soon as they return.
 On a non-GitHub tracker the `number` parameter of a tracker operation takes the

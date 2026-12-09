@@ -51,10 +51,26 @@ export interface SecurityTriageQueueState {
   updatedAt: string;
 }
 
+export interface ScanCurationFindingItem {
+  id: string;
+  title: string;
+  severity: string;
+  bucket: string;
+  decision: 'undecided' | 'import-as-tracker' | 'pr-or-skip' | 'skip';
+}
+
+export interface ScanCurationState {
+  findings: ScanCurationFindingItem[];
+  cursor: number;
+  bucketFilter: string;
+  confirmed: boolean;
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'magpie-security': {
       triageQueueState: SecurityTriageQueueState | null;
+      scanCuration: ScanCurationState | null;
     };
   }
 }

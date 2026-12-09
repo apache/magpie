@@ -5,6 +5,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -27,6 +28,41 @@ from contributor_metrics.floors import DEFAULT_RELAXATION, propose_floors
 from contributor_metrics.model import Item, Weights
 from contributor_metrics.repos import active_repos
 from contributor_metrics.score import score
+
+
+def _positive_float(value: str) -> float:
+    try:
+        number = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be a finite number greater than 0, got {value!r}") from None
+    if not math.isfinite(number) or number <= 0.0:
+        raise argparse.ArgumentTypeError(f"must be a finite number greater than 0, got {value!r}")
+    return number
+
+
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be an integer of at least 1, got {value!r}") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be an integer of at least 1, got {value!r}")
+    return number
+
+
+def _relaxation(value: str) -> float:
+    number = _positive_float(value)
+    if number > 1.0:
+        raise argparse.ArgumentTypeError(f"must be in (0, 1], got {value!r}")
+    return number
+
+
+def _iso_date(value: str) -> str:
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be a date in YYYY-MM-DD form, got {value!r}") from None
+    return value
 
 
 def _since(end: str, months: int) -> str:
@@ -193,12 +229,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     fl.add_argument(
         "--rows", required=True, help="JSON list of {target, outcome, vote_date, metrics, capped}"
     )
-    fl.add_argument("--today", default=date.today().isoformat())
-    fl.add_argument("--halflife", type=float, default=2.0)
-    fl.add_argument("--min-elected", type=int, default=5)
+    fl.add_argument("--today", type=_iso_date, default=date.today().isoformat())
+    fl.add_argument("--halflife", type=_positive_float, default=2.0)
+    fl.add_argument("--min-elected", type=_positive_int, default=5)
     fl.add_argument(
         "--relaxation",
-        type=float,
+        type=_relaxation,
         default=DEFAULT_RELAXATION,
         help="scale the elected p25 down by this factor, in (0, 1]; deliberately surfaces more people",
     )

@@ -22,6 +22,11 @@ The report store on the tracker's GitHub wiki (``tools/report-store/README.md``)
 ``vetted-op-tracker``, outside the sandbox, because the push needs the user's
 SSH key. ``wiki-page-get`` and ``wiki-page-list`` are reads. All three run
 through ``wiki.WikiRunner``, which admits only git calls on the tracker's wiki.
+
+The release-plan store is the contract's second page kind, in the same wiki and
+through the same runner: ``release-plan-put`` (writes, ``vetted-op-tracker``),
+``release-plan-get`` and ``release-plan-list`` (reads) work on
+``release-plans/release-plan-<plan>.md`` only.
 """
 
 from collections.abc import Callable
@@ -70,5 +75,38 @@ _register(
         backend="wiki",
         summary="List the report pages under reports/ in the private tracker's wiki, as JSON.",
         build=_wiki_plan("wiki-page-list"),
+    )
+)
+
+_register(
+    Op(
+        name="release-plan-put",
+        params=("plan", "body"),
+        backend="wiki",
+        writes=True,
+        tracker_entry=True,
+        summary="Write a release-plan page release-plans/release-plan-<plan>.md to the private tracker's wiki and push it.",
+        body_files=("body",),
+        build=_wiki_plan("release-plan-put"),
+    )
+)
+
+_register(
+    Op(
+        name="release-plan-get",
+        params=("plan",),
+        backend="wiki",
+        summary="Print the parsed fields of the release plan release-plans/release-plan-<plan>.md from the private tracker's wiki, as JSON.",
+        build=_wiki_plan("release-plan-get"),
+    )
+)
+
+_register(
+    Op(
+        name="release-plan-list",
+        params=(),
+        backend="wiki",
+        summary="List the release-plan pages under release-plans/ in the private tracker's wiki, as JSON.",
+        build=_wiki_plan("release-plan-list"),
     )
 )

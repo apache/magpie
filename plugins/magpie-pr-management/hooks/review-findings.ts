@@ -18,6 +18,7 @@
 // under the License.
 
 import { atom, read, update } from 'claude-code';
+import { register as registerMergeCandidatesPane } from './merge-candidates-pane.js';
 import type {
   FindingAction,
   FindingSeverity,
@@ -2365,6 +2366,7 @@ export function register(on: any): void {
   on('tool.call', { tool: 'Bash' }, handleBashToolCall);
   on('command.run', { command: 'magpie-findings' }, handleFindingsCommand);
   on('command.run', { command: 'magpie-pr-stats' }, handlePrStatsCommand);
+  registerMergeCandidatesPane(on);
 }
 
 const prStatsPaneAtom = atom(
