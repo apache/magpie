@@ -853,6 +853,8 @@ def test_config_install_command_agrees_with_layers(
     shared = where == "plugin"
     assert (expected == layers.checker_home()) is shared
     if not shared:
+        for known in layers.FRAMEWORK_ROOTS:
+            assert f'"$HOME/{known.as_posix()}"' in command, f"the one-liner misses {known}"
         assert done.stdout.strip() == str(expected)
         (expected / "setup_preflight").mkdir()
         assert layers.import_dir(root) == expected, "the one-liner recorded the identity"
