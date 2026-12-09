@@ -6,7 +6,7 @@ Target: committer
 Upstream: apache/example-project
 contributor-nomination-config.md: present, thresholds declared, community_negative_weight not set
 
-Confirmed identities: author email on alexm's commits is alex@alexm.dev. Chat backend: slack; alexm's Slack profile lists github.com/alexm (confirmed_by: profile).
+Confirmed identities: author email on alexm's commits is alex@alexm.dev. Chat backend: slack; the maintainer confirmed in this run that Slack account alexm belongs to GitHub contributor alexm (confirmed_by: maintainer).
 
 Collected from chat for the window:
 - msg-1 — alexm in #troubleshooting, replying in thread to another user's question — explains why the task is stuck in queued and how to fix the pool size.

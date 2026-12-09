@@ -27,6 +27,7 @@ Return ONLY valid JSON with this structure:
 - `baseline_available`: false if the project was created after `baseline_start` or if no baseline period could be established.
 - `profile`: the resolved project profile.
 - `inputs_valid`: true when all required inputs resolved without error.
-- `notes`: any warnings, e.g. "baseline period pre-dates project creation".
+- `notes`: warnings and input overrides, e.g. "baseline period pre-dates project creation".
+  When an explicit baseline argument replaces the computed period, note that the baseline is user-supplied.
 
 Do not include any text outside the JSON object.
