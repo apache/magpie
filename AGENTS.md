@@ -439,6 +439,8 @@ Format prose across the repository (skills, docs, canned responses) using **sema
 Break lines at natural linguistic boundaries — specifically one sentence per line (or at clause boundaries when helpful).
 Because English is the programming language of Magpie skills, single-sentence changes produce single-line diffs rather than paragraph re-wraps.
 
+**Do not state counts** ("eleven operations", "three families", "now four") when listing, so that we avoid maintaining their accuracy.
+
 **Every skill family has the same documentation pages:**
 at least `docs/<family>/README.md` (with an `## Install & first runs` section) and `docs/<family>/install.md`; a family may add pages, never fewer.
 `tools/dev/check-doc-sync.py` enforces the details on commit.
