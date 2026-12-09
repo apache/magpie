@@ -18,6 +18,14 @@
 // under the License.
 
 import { atom, read, update } from 'claude-code';
+import {
+  IDENTITY_MAP_COMMAND,
+  IDENTITY_MAP_PANE_ID,
+  type IdentityMapState,
+  handleIdentityMapCommand,
+  handleIdentityMapPress,
+  handleRenderIdentityMapPane,
+} from './identity-map-pane.js';
 import type {
   ContributorCandidateItem,
   ContributorLauncherSkill,
@@ -31,6 +39,8 @@ export const contributorSweepState = atom(
   { plugin: 'magpie-contributor-growth', key: 'contributorSweepState' },
   null as ContributorSweepState | null
 );
+
+let localIdentityMapState: IdentityMapState | null = null;
 
 export const CONTRIBUTOR_QUEUE_STATE_KEY = 'magpie-contributor-growth.contributorSweepState';
 export const CONTRIBUTOR_QUEUE_COMMAND = 'magpie-contributor-queue';
@@ -984,6 +994,25 @@ export function register(on: any): void {
 
   on(
     'command.run',
+    { command: 'magpie-identity-map' },
+    async ($: any, _e: any, _next: any) => {
+      const res = await handleIdentityMapCommand(
+        '.',
+        (p) => $.fs.read(p),
+        localIdentityMapState
+      );
+      if (res.nextState) {
+        localIdentityMapState = res.nextState;
+      }
+      if (res.render) {
+        await $.ui.open({ component: 'Pane' }).catch(() => {});
+      }
+      return { text: res.text };
+    }
+  );
+
+  on(
+    'command.run',
     { command: CONTRIBUTOR_QUEUE_COMMAND },
     async ($: any, _e: any, _next: any) => {
       const text = await handleContributorQueueCommand($);
@@ -991,13 +1020,39 @@ export function register(on: any): void {
     }
   );
 
-  on('ui.render', { component: 'Pane' }, ($: any, e: any, next: any) =>
-    handleRenderContributorSweepPane($, e, next)
-  );
+  on('ui.render', { component: 'Pane' }, ($: any, e: any, next: any) => {
+    if (e?.id === IDENTITY_MAP_PANE_ID) {
+      return handleRenderIdentityMapPane(e, next, localIdentityMapState);
+    }
+    return handleRenderContributorSweepPane($, e, next);
+  });
 
-  on('ui.press', ($: any, e: any, next: any) =>
-    handleContributorSweepPress($, e, next)
-  );
+  on('ui.press', ($: any, e: any, next: any) => {
+    if (e?.id === IDENTITY_MAP_PANE_ID) {
+      const { effect, nextState } = handleIdentityMapPress(
+        e,
+        localIdentityMapState
+      );
+      if (nextState) {
+        localIdentityMapState = nextState;
+      }
+      if (effect.type === 'write-and-close') {
+        void $.fs.write(effect.path, effect.payload).catch(() => {});
+        $.ui.close('Pane');
+        return;
+      }
+      if (effect.type === 'close') {
+        $.ui.close('Pane');
+        return;
+      }
+      if (effect.type === 'render') {
+        $.ui.invalidate({ component: 'Pane' });
+        return;
+      }
+      return next();
+    }
+    return handleContributorSweepPress($, e, next);
+  });
 
   on('tool.call', { tool: 'Write' }, ($: any, e: any, next: any) =>
     handleContributorSweepWriteToolCall($, e, next)

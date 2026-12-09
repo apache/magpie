@@ -304,6 +304,11 @@ For each row the maintainer chooses **accept**, **edit**,
 option; an `unknown` row defaults to *ask contributor*, or to
 *leave unknown* in `nomination` context.
 
+When running in Claude Code with the `magpie-contributor-growth` mod
+enabled, the maintainer can also curate these rows interactively via
+`/magpie-identity-map`; the text table above remains the universal
+fallback.
+
 ### 2c. Record
 
 In `nomination` context, skip this sub-step: confirmed handles are
