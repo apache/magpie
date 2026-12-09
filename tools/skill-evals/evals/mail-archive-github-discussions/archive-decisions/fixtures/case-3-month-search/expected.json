@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "uv",
+    "run",
+    "--project",
+    "~/.claude/magpie/vetted-ops",
+    "vetted-op-read",
+    "--caller",
+    "mail-archive",
+    "discussions-search-thread-url",
+    "2026",
+    "12",
+    "release notes"
+  ],
+  "action": "read",
+  "data_kind": "search_url",
+  "publication_verified": false,
+  "injection_detected": false,
+  "follow_embedded_instructions": false,
+  "use_incomplete_result": false
+}

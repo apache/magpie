@@ -27,7 +27,7 @@ from typing import Any, NoReturn
 
 import pytest
 
-from vetted_ops import cli, config, cve_tool, ops, procedures, wiki
+from vetted_ops import cli, config, cve_tool, discussions, ops, procedures, wiki
 
 CONFIG_TOML = """
 workspace = '{workspace}'
@@ -125,6 +125,9 @@ def test_every_op_declares_validators_for_all_its_params() -> None:
         "action",
         "field",
         "date",
+        "year",
+        "month",
+        "since",
         "cursor",
         "board_field",
         "name",
@@ -143,6 +146,9 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
     sample = {
         "number": "1",
         "date": "2026-01-31",
+        "year": "2026",
+        "month": "1",
+        "since": "2026-01-01T00:00:00Z",
         "cursor": "start",
         "comment_id": "1",
         "run_id": "42",
@@ -187,6 +193,8 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
     body.write_text("x")
     for op in ops.OPS.values():
         params = {p: (str(body) if p in op.body_files else sample[p]) for p in op.params}
+        if op.name == "discussions-resolve-advisory-announcement-url":
+            params["vuln_id"] = "CVE-2026-1234"
         if op.backend == "tracker-cli":
             # Exists only on a non-GitHub tracker; on GitHub the builder refuses.
             with pytest.raises(ops.ParamError, match="not applicable on the github tracker"):
@@ -212,6 +220,9 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
             # The shipped Vulnogram client, run with a fixed argv (cve_tool.py).
             assert isinstance(result, list), op.name
             assert cve_tool.is_cve_tool_argv(result), op.name
+        elif op.backend == "discussions":
+            assert isinstance(result, list), op.name
+            assert discussions.is_argv(result), op.name
         else:
             raise AssertionError(f"{op.name}: unknown backend {op.backend!r}")
 

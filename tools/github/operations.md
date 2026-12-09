@@ -303,7 +303,8 @@ GitHub search returns at most 1000 results: slice the date range when `issueCoun
 | tracker `list_created(since, until)` | `gh api "repos/<upstream>/issues?state=all&per_page=100&since=<since>" --paginate --jq '[.[] \| {number, kind: (if .pull_request then "change" else "issue" end), created_at, author_association}]'`; `author_first_time` is `author_association` `FIRST_TIME_CONTRIBUTOR` or `FIRST_TIMER` |
 | tracker `first_reply(<N>)` | `gh api "repos/<upstream>/issues/<N>/comments?per_page=10" --jq '[.[] \| select(.author_association == "COLLABORATOR" or .author_association == "MEMBER" or .author_association == "OWNER")] \| first'`, skipping logins that end in `[bot]` or match `dependabot`, `github-actions`, `renovate`, `greenkeeper` |
 
-Discussions are GitHub-only and belong to no contract: the optional community signal in [`community-signals.md`](../../plugins/magpie-contributor-growth/skills/nomination/community-signals.md) reads them with `gh api graphql` over `repository(owner, name) { discussions(…) }`.
+Public Discussions thread reads implement [`contract:mail-archive`](../mail-archive/README.md) through the [Discussions adapter](../mail-archive-github-discussions/README.md).
+The optional contributor signal in [`community-signals.md`](../../plugins/magpie-contributor-growth/skills/nomination/community-signals.md) reads Discussions directly with `gh api graphql`.
 
 ## GraphQL (Projects V2)
 

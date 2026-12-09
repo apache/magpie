@@ -56,6 +56,17 @@ A release plan's body carries one fixed `release-plan` block (`cut_date`, `relea
 Only a block that renders as the plan counts (not one inside another fenced block or an HTML comment), and a write to an existing page replaces only its block, keeping the notes around it.
 `release-plan-put` runs on `vetted-op-tracker` behind confirmation, the reads on `vetted-op-read`; the write needs a private tracker with its wiki enabled, as for reports.
 
+**Public Discussions archive reads.**
+Five `discussions-*` operations implement the mail-archive verbs through the
+`discussions` backend, which cannot register a write.
+They run the adapter shipped beside the installed dispatcher, not a caller-selected
+tool, with `[repos] upstream` and optional `[values] discussions_category` pinning the
+channel. Fetch takes a discussion number, not a URL or global node ID.
+Arguments cannot override the host, queries or default request/message budgets.
+The child environment keeps GitHub token variables and the account's default stored
+credentials, but drops Python/uv and gh configuration-directory overrides.
+The installed plugin includes the standalone adapter without workspace-only dev dependencies.
+
 **Where the policy is read from** (#1787).
 Without `--config`, the dispatcher reads the committed
 `.apache-magpie-overrides/tools/vetted-ops/config.toml` first, then

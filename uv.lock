@@ -30,6 +30,7 @@ members = [
     "magpie-fossil",
     "magpie-gitlab",
     "magpie-local-tracker",
+    "magpie-mail-archive-github-discussions",
     "magpie-maildir",
     "magpie-skills",
     "magpie-sourcehut",
@@ -788,6 +789,11 @@ dev = [{ name = "magpie-dev", editable = "tools/dev" }]
 name = "magpie-local-tracker"
 version = "0.1.0"
 source = { editable = "tools/local-tracker" }
+
+[[package]]
+name = "magpie-mail-archive-github-discussions"
+version = "0.1.0"
+source = { editable = "tools/mail-archive-github-discussions" }
 
 [[package]]
 name = "magpie-maildir"

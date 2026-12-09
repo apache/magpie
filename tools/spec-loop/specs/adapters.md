@@ -12,7 +12,7 @@ source: >
   scope (extensible adapter layer). Implemented in tools/gmail/,
   tools/ponymail/, tools/jira/, tools/github/, tools/bitbucket/, tools/mail-source/,
   tools/sourcehut/, tools/maildir/, tools/vcs/, tools/change-request/,
-  tools/asf-svn/, tools/mail-archive/, tools/mail-patch/,
+  tools/asf-svn/, tools/mail-archive/, tools/mail-archive-github-discussions/, tools/mail-patch/,
   tools/jira-patch/, tools/forwarder-relay/, tools/github-body-field/,
   tools/github-rollup/, tools/gitlab/, tools/chat/, tools/chat-slack/,
   tools/chat-discord/, tools/forgejo/, tools/discourse/, tools/fossil/, tools/asf-nexus/, tools/typed-decision/,
@@ -97,6 +97,25 @@ by swapping the adapter, not the skill.
   `publication_signal_url`; the ASF default backend is PonyMail). It is not a
   local-archive reader — a static mbox / Maildir / `.eml` export is
   `tools/maildir/` above, under `contract:mail-source`.
+- `tools/mail-archive-github-discussions/` — standalone `magpie-github-discussions`
+  CLI implementing all five `mail-archive` verbs for public GitHub.com
+  repository or category channels through fixed read-only `gh` GraphQL queries.
+  It preserves gh's credential selection, fixes the host to GitHub.com and
+  disables child-process prompts, update checks, telemetry and HTTP debug logs.
+  Standalone child gh processes inherit the caller's sandbox; secure-agent reads
+  use five fixed vetted operations running the adapter shipped beside the installed
+  dispatcher, with upstream and optional category bound to policy and no CLI passthrough.
+  Thread reads paginate comments and replies independently, preserve reply
+  parents and Markdown, normalize timestamps to UTC, and sort by creation time.
+  Recent-thread scans count the root and all comments/replies, filter and order
+  by actual message creation time rather than edit/activity timestamps.
+  Their lower bound accepts ISO dates/timestamps or positive whole hours, days
+  and weeks (`24h`, `7d`, `2w`), resolved once against the UTC clock before scanning.
+  Advisory resolution scans root titles in the configured channel for an exact
+  CVE/GHSA announcement subject; it returns a candidate only and fails on ambiguity.
+  Public visibility is checked before content reads and on subsequent responses.
+  Request/message budgets, response validation and pagination checks fail rather
+  than return truncated results; diagnostics exclude bodies and raw API errors.
 - `tools/jira/` — issue-tracker adapter for projects on Jira.
   Its `jira-bridge` CLI goes through the shared `jira_bridge.rest` client:
   it refuses a non-HTTPS base URL, sends the token only to its confirmed

@@ -63,7 +63,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import batch as batch_mod
-from . import cve_tool, procedures, tracker_backends, transient, trust, wiki
+from . import cve_tool, discussions, procedures, tracker_backends, transient, trust, wiki
 from . import ops as ops_mod
 from .config import Config, ConfigError, approval_status, describe, load, unapproved_policy_error
 from .safe_read import unlink_regular_file
@@ -181,6 +181,12 @@ def _validate_params(
             resolved[name] = ops_mod.pmc(raw)
         elif name == "date":
             resolved[name] = ops_mod.date(raw)
+        elif name == "year":
+            resolved[name] = ops_mod.year(raw)
+        elif name == "month":
+            resolved[name] = ops_mod.month(raw)
+        elif name == "since":
+            resolved[name] = ops_mod.since(raw)
         elif name == "cursor":
             resolved[name] = ops_mod.cursor(raw)
         elif name == "action":
@@ -271,6 +277,13 @@ def build_argv(
             or not cve_tool.is_cve_tool_argv(result)
         ):
             raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed CVE-tool argv")
+    elif op.backend == "discussions":
+        if (
+            not isinstance(result, list)
+            or not all(isinstance(a, str) for a in result)
+            or not discussions.is_argv(result)
+        ):
+            raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed Discussions argv")
     else:
         raise ops_mod.ParamError(f"operation {op.name!r} has unknown backend {op.backend!r}")
     return result
@@ -645,7 +658,7 @@ def _dispatch(
             if not isinstance(command, list):
                 raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
             print(" ".join(_without_file_titles(op, params, command)))
-        elif op.backend == "cve-tool":
+        elif op.backend in {"cve-tool", "discussions"}:
             if not isinstance(command, list):
                 raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
             # Like a gh title, a file-read title shows only as its size.
@@ -698,23 +711,23 @@ def _dispatch(
             code = _run_http(command, body=body, sink=sink)
             return code if code != EXIT_OK else _save(args.save, bytes(sink), config)
         return _run_http(command, body=body)
-    elif op.backend == "cve-tool":
+    elif op.backend in {"cve-tool", "discussions"}:
         if not isinstance(command, list):
             raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
-        # No shell; the record travels on stdin as the bytes validated above, and
-        # the child cannot be pointed at another session file (cve_tool.child_env).
+        # Shipped CLI only, with a scrubbed environment. CVE records travel on
+        # stdin as the validated bytes; Discussions reads have no input body.
         stdin = body if body is not None else b""
+        env = discussions.child_env() if op.backend == "discussions" else cve_tool.child_env()
+        label = "Discussions" if op.backend == "discussions" else "CVE tool"
         if args.save is not None:
-            captured = subprocess.run(
-                command, check=False, input=stdin, stdout=subprocess.PIPE, env=cve_tool.child_env()
-            )
+            captured = subprocess.run(command, check=False, input=stdin, stdout=subprocess.PIPE, env=env)
             if captured.returncode != EXIT_OK:
-                print(f"vetted-op: {op.name} failed (CVE tool exit {captured.returncode})", file=sys.stderr)
+                print(f"vetted-op: {op.name} failed ({label} exit {captured.returncode})", file=sys.stderr)
                 return EXIT_COMMAND
             return _save(args.save, captured.stdout, config)
-        completed = subprocess.run(command, check=False, input=stdin, env=cve_tool.child_env())
+        completed = subprocess.run(command, check=False, input=stdin, env=env)
         if completed.returncode != EXIT_OK:
-            print(f"vetted-op: {op.name} failed (CVE tool exit {completed.returncode})", file=sys.stderr)
+            print(f"vetted-op: {op.name} failed ({label} exit {completed.returncode})", file=sys.stderr)
             return EXIT_COMMAND
         return EXIT_OK
     else:  # pragma: no cover
