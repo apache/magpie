@@ -189,6 +189,13 @@ the analogous draft/promote convention and document it in
 the `dist/dev` URL **and** uploaded to `atr_platform_url` for the
 checks + vote; promotion is still `svn mv` to the `release` bucket.
 
+An ASF podling (`project_stage: incubating`) stages and releases under
+`incubator/<podling>`, which the Incubator expects for its vote. Set
+`release_dist_url_template` to
+`https://dist.apache.org/repos/dist/<bucket>/incubator/foo/<version>/`
+and `archive_url_template` to
+`https://archive.apache.org/dist/incubator/foo/`.
+
 ## Signing
 
 | Key | Value |
