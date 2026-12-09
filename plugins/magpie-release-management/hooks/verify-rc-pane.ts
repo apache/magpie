@@ -27,6 +27,7 @@ import type {
   OverallVerifyStatus,
   VoteTallyState,
 } from './types.js';
+import { evaluateGpgCommand } from './gpg-passphrase-guard.js';
 import {
   renderVoteTallyBandComponent,
   processVoteCommand,
@@ -658,6 +659,11 @@ export async function handleBashToolCall($: any, e: any, next: any): Promise<any
         : '';
   if (!command) {
     return typeof next === 'function' ? next(e) : undefined;
+  }
+
+  const gpgGuard = evaluateGpgCommand(command);
+  if (gpgGuard.blocked) {
+    return { decision: 'deny', reason: gpgGuard.reason };
   }
 
   const stepId = mapCliSubcommandToStepId(command);
