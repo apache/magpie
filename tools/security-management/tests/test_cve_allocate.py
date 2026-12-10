@@ -131,6 +131,8 @@ def test_cves_maps_each_tracker_and_leaves_the_rest_pending(capsys, tmp_path):
     [
         ("CVE-2026-1001", "does not say which tracker"),
         ("242: CVE-26-1", "not of the form"),
+        ("242: CVE 2026 12345", "names tracker 242 without a CVE-YYYY-NNNNN"),
+        ("245 = cve_2026_12345", "names tracker 245 without a CVE-YYYY-NNNNN"),
         ("242: CVE-2026-1001 CVE-2026-1002", "exactly one CVE ID"),
         ("999: CVE-2026-1001", "not in this batch"),
         ("242: CVE-2026-1001\n242: CVE-2026-1002", "named twice"),

@@ -362,9 +362,15 @@ def cves(data: Mapping[str, Any]) -> dict[str, Any]:
     allocated: dict[int, str] = {}
     owner: dict[str, int] = {}
     for line in str(data.get("text") or "").splitlines():
+        match = _CVES_LINE.match(line)
+        if match and int(match.group("issue")) in issues and not _CVE_LIKE.search(line):
+            # `245: CVE 2026 1234` names a tracker of the batch but carries no CVE- token: refuse, never leave it pending.
+            return {
+                "ok": False,
+                "refused": f"{line.strip()!r} names tracker {match.group('issue')} without a CVE-YYYY-NNNNN: ask again",
+            }
         if not _CVE_LIKE.search(line):
             continue
-        match = _CVES_LINE.match(line)
         if not match:
             return {
                 "ok": False,
