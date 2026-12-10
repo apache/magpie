@@ -19,6 +19,7 @@
 
 import { atom, read, update } from 'claude-code';
 import { register as registerMergeCandidatesPane } from './merge-candidates-pane.js';
+import { handlePreFirstPrCheckCommand } from './pre-first-pr-check-command.js';
 import type {
   FindingAction,
   FindingSeverity,
@@ -2366,6 +2367,15 @@ export function register(on: any): void {
   on('tool.call', { tool: 'Bash' }, handleBashToolCall);
   on('command.run', { command: 'magpie-findings' }, handleFindingsCommand);
   on('command.run', { command: 'magpie-pr-stats' }, handlePrStatsCommand);
+  on('command.run', { command: 'magpie-pre-first-pr-check' }, async ($: any) =>
+    handlePreFirstPrCheckCommand(
+      async (args) => {
+        const res = await $.proc.run('git', args);
+        return typeof res?.stdout === 'string' ? res.stdout : '';
+      },
+      (p) => $.fs.read(p)
+    )
+  );
   registerMergeCandidatesPane(on);
 }
 
