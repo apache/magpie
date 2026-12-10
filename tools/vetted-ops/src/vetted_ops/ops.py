@@ -43,7 +43,7 @@ from typing import cast
 from . import cve_tool, procedures
 from .procedures import Plan
 from .safe_read import TamperedPath, read_regular_file, symlink_free
-from .wiki_plan import REPORT_NAME, WikiPlan
+from .wiki_plan import REPORT_NAME, WikiPlan, is_plan_name
 
 # --------------------------------------------------------------------------
 # Parameter types
@@ -215,6 +215,16 @@ def login(value: str) -> str:
 def report_name(value: str) -> str:
     """A report-store name: a plain slug (`wiki_plan.REPORT_NAME`)."""
     return _check(REPORT_NAME, value, "report name (a slug of [a-z0-9-], 1 to 80 characters)")
+
+
+def plan_name(value: str) -> str:
+    """A release-plan name: a version or provider wave (`wiki_plan.is_plan_name`)."""
+    if not is_plan_name(value):
+        raise ParamError(
+            "invalid release plan name (lowercase letters, digits, '.' and '-', starting and ending "
+            f"with a letter or digit, no '..', 1 to 80 characters): {value!r}"
+        )
+    return value
 
 
 def team(value: str) -> str:
@@ -1715,6 +1725,19 @@ _register(
         summary="Add a web link to a mailing-list thread on lists.apache.org to a tracker issue (Jira only).",
         build=_not_on_github(
             "issue-add-link", "GitHub issues have no web-link field; mention the URL in a comment"
+        ),
+    )
+)
+
+_register(
+    Op(
+        name="issue-list-fix-version",
+        params=("state", "milestone"),
+        backend="tracker-cli",
+        summary="List tracker issues in a given state that carry one configured fix version (Jira only).",
+        enums={"state": "issue_states", "milestone": "milestones"},
+        build=_not_on_github(
+            "issue-list-fix-version", "GitHub issues have one milestone; use issue-list and filter"
         ),
     )
 )

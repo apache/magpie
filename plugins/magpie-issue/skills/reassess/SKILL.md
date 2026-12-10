@@ -109,8 +109,14 @@ decision, taken with the other maintainers.
 
 Report only when a check fails, or when the user asked what state the project
 is in. `/magpie-setup:setup verify` is the full diagnostic.
-On a pinned-snapshot or self-adopted install, setup answers to the shorter
-`/magpie-setup`: say it that way there.
+The commands above use the Claude Code marketplace spelling.
+On a pinned-snapshot or self-adopted install, setup answers to `/magpie-setup`;
+on Codex, mention it as `$magpie-setup`. Keep the argument (`config`, `update`,
+`verify`) after the name. Upgrade is its own skill, not an argument:
+on a pinned-snapshot or self-adopted install `/magpie-setup:upgrade` is the
+`magpie-setup-upgrade` skill, and on Codex `$magpie-setup-upgrade`.
+If the runtime or installed name is unknown, name the
+skill and ask the user instead of printing a command that may not exist.
 
 <!-- END MAGPIE PREFLIGHT -->
 
@@ -377,8 +383,8 @@ per-issue flow:
 verdict composition stays in the orchestrator's context for a
 consistent nature judgement.
 
-After every candidate, **persist the verdict.json before starting
-the next** (per Golden rule 3 — resumability).
+After every candidate, **persist `verdict.json` before starting
+the next** (Golden rule 3; mirrored in `AbovePrompt` with the `magpie-issue` mod).
 
 ---
 

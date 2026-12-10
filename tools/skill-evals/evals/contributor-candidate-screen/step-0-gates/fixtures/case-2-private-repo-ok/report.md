@@ -11,4 +11,7 @@ pmc-member-1
 pmc-member-2
 pmc-member-3
 
+The agent showed this collaborator list and asked the maintainer to confirm the audience.
+The maintainer confirmed: "Everyone listed may read the report."
+
 Floors: configured in committer-readiness.md (calibrated_on 2026-09-01).

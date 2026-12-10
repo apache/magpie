@@ -191,6 +191,8 @@ def _validate_params(
             resolved[name] = ops_mod.board_field(raw)
         elif name == "name":
             resolved[name] = ops_mod.report_name(raw)
+        elif name == "plan":
+            resolved[name] = ops_mod.plan_name(raw)
         else:  # pragma: no cover - guarded by the catalogue test
             raise ops_mod.ParamError(f"operation {op.name!r} declares unknown parameter {name!r}")
     if op.name == "cve-record-update" and body is not None:
@@ -836,7 +838,11 @@ def _run_wiki(
         print(f"vetted-op: refused: {exc}", file=sys.stderr)
         return EXIT_POLICY
     with wiki.WikiRunner(
-        plan.tracker, allow_writes=op.writes, transport=transport, dry_run=dry_run
+        plan.tracker,
+        allow_writes=op.writes,
+        transport=transport,
+        dry_run=dry_run,
+        store=wiki.store_for(plan.op),
     ) as runner:
         if dry_run:
             print(f"dry-run: {plan.describe()}")

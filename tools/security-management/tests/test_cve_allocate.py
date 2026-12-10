@@ -82,12 +82,66 @@ def test_selector_reads_the_tracker_and_the_override(capsys, tmp_path, invocatio
         ("242 CVE-2025-12", "not a CVE ID"),
         ("242 CVE-2025-31187 CVE-2025-31188", "more than one CVE ID"),
         ("CVE-2025-31187", "no tracker given"),
-        ("242 243", "one tracker at a time"),
+        ("242 243 CVE-2025-31187", "one CVE for one tracker"),
+        ("1-21", "more than one batch of 20"),
         ("other/repo#242", "not airflow-s/airflow-s"),
     ],
 )
 def test_selector_refuses_what_it_cannot_place(capsys, tmp_path, invocation, why):
     code, out = run(capsys, tmp_path, "selector", {"invocation": invocation, "tracker": TRACKER})
+    assert code == 2
+    assert why in out["refused"]
+
+
+def test_selector_reads_several_trackers_as_one_batch(capsys, tmp_path):
+    out = ok(capsys, tmp_path, "selector", {"invocation": "242, #245 250", "tracker": TRACKER})
+    assert out["batch"] is True
+    assert out["resume_step"] == 1
+    assert out["cve_override"] is None
+    assert [i["issue"] for i in out["issues"]] == [242, 245, 250]
+    for entry in out["issues"]:
+        n = entry["issue"]
+        assert entry["commands"][0].startswith(f"gh issue view {n} --repo {TRACKER} --json")
+        assert entry["commands"][1].endswith(f'body-field-get {n} "CVE tool link"')
+
+
+def test_selector_keeps_one_tracker_out_of_batch_mode(capsys, tmp_path):
+    out = ok(capsys, tmp_path, "selector", {"invocation": "242", "tracker": TRACKER})
+    assert "batch" not in out
+    assert out["issue"] == 242
+
+
+# --- Step 3, batch: the paste-back -------------------------------------------
+
+
+def test_cves_maps_each_tracker_and_leaves_the_rest_pending(capsys, tmp_path):
+    text = "Done:\n242: CVE-2026-1001\n- #250 = cve-2026-1003\nthanks"
+    out = ok(
+        capsys, tmp_path, "cves", {"text": text, "issues": [242, 245, 250], "record_url_template": RECORD}
+    )
+    assert out["allocated"] == [
+        {"issue": 242, "cve_id": "CVE-2026-1001", "record_url": RECORD.replace("<CVE-ID>", "CVE-2026-1001")},
+        {"issue": 250, "cve_id": "CVE-2026-1003", "record_url": RECORD.replace("<CVE-ID>", "CVE-2026-1003")},
+    ]
+    assert out["pending"] == [245]
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        ("CVE-2026-1001", "does not say which tracker"),
+        ("242: CVE-26-1", "not of the form"),
+        ("242: CVE 2026 12345", "names tracker 242 without a CVE-YYYY-NNNNN"),
+        ("245 = cve_2026_12345", "names tracker 245 without a CVE-YYYY-NNNNN"),
+        ("242: CVE-2026-1001 CVE-2026-1002", "exactly one CVE ID"),
+        ("999: CVE-2026-1001", "not in this batch"),
+        ("242: CVE-2026-1001\n242: CVE-2026-1002", "named twice"),
+        ("242: CVE-2026-1001\n245: CVE-2026-1001", "given to both 242 and 245"),
+        ("nothing yet", "no `<N>: CVE-YYYY-NNNNN` line"),
+    ],
+)
+def test_cves_refuses_what_it_cannot_map(capsys, tmp_path, text, why):
+    code, out = run(capsys, tmp_path, "cves", {"text": text, "issues": [242, 245]})
     assert code == 2
     assert why in out["refused"]
 
@@ -307,6 +361,22 @@ def test_preflight_picks_the_step_3_path(capsys, tmp_path, data, path, setup):
             out["setup_command"]
             == "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool setup --pmc airflow"
         )
+        steps = out["setup_handoff"].splitlines()
+        assert [line.split(".")[0] for line in steps] == ["1", "2", "3", "4", "5", "6"]
+        assert "own terminal" in steps[0] and "not as a `!` command" in steps[0]
+        assert out["setup_command"] in steps[0]
+        assert "cve-tool check --allocate --pmc airflow" in steps[4]
+    else:
+        assert out["setup_handoff"] is None
+
+
+def test_expired_token_at_allocation_hands_over_the_setup_steps(capsys, tmp_path):
+    out = ok(capsys, tmp_path, "allocate-result", {"pmc": "airflow", "exit": 1, "stdout": "", "stderr": ""})
+    assert out["next"] == "setup"
+    assert out["rerun_allocate"] is True
+    assert "hand the operator the setup steps" in out["message"]
+    assert out["setup_handoff"].startswith("1. In your own terminal")
+    assert "--pmc airflow" in out["setup_handoff"]
 
 
 def test_preflight_allocate_check_names_the_pmc(capsys, tmp_path):

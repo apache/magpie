@@ -48,6 +48,14 @@ change.
 
 Shipping implementation: [`tools/vetted-ops`](../../vetted-ops/README.md).
 
+**Wiki page stores** (#2669).
+The private tracker's wiki holds two page kinds, reports (`reports/report-<name>.md`) and release plans (`release-plans/release-plan-<plan>.md`), through one `WikiRunner`.
+A `Store` names each kind's folder, page prefix, commit message and name rule, and a runner admits only its own store's `git add` path and commit message,
+so neither kind can write the other's pages.
+A release plan's body carries one fixed `release-plan` block (`cut_date`, `release_manager`, `trackers`), validated before any git call on a write and parsed on a read, which prints those fields only: a plan is data, never an instruction.
+Only a block that renders as the plan counts (not one inside another fenced block or an HTML comment), and a write to an existing page replaces only its block, keeping the notes around it.
+`release-plan-put` runs on `vetted-op-tracker` behind confirmation, the reads on `vetted-op-read`; the write needs a private tracker with its wiki enabled, as for reports.
+
 **Where the policy is read from** (#1787).
 Without `--config`, the dispatcher reads the committed
 `.apache-magpie-overrides/tools/vetted-ops/config.toml` first, then
@@ -647,7 +655,10 @@ the index, `HEAD` or a commit the operation checks out, since Git LFS takes its
 server from it (`git-worktree-add` refuses a start commit holding one whatever
 the configuration) (#2716); pinned
 config (no fsmonitor/gc, `https`/`ssh` only, attributes read from the empty
-tree, hooks never run, `--no-verify`); validated directories held by
+tree, hooks never run, `--no-verify`, every configured filter driver switched
+off on each call, no submodule recursion, no lazy fetch); refusal of a Git LFS
+repository (an `lfs` store, or `filter=lfs` in a `.gitattributes` of the index,
+`HEAD` or a commit checked out); validated directories held by
 descriptor and git given the validated git directory; and every `GIT_*`
 variable dropped with `HOME` taken from the password database
 (`Path.home()` on Windows, where the workspace's POSIX owner and mode checks

@@ -155,6 +155,15 @@ TRANSLATIONS: dict[str, Translate] = {
     "issue-view": lambda p: ["view", p["number"]],
     "issue-list": lambda p: ["list", "--state", p["state"], "--limit", "1000"],
     "issue-list-label": lambda p: ["list", "--state", p["state"], "--label", p["label"], "--limit", "1000"],
+    "issue-list-fix-version": lambda p: [
+        "list",
+        "--state",
+        p["state"],
+        "--fix-version",
+        p["milestone"],
+        "--limit",
+        "1000",
+    ],
     "issue-comments": lambda p: ["view", p["number"], "--comments"],
     "issue-search": lambda p: ["list", "--state", "all", f"--search={p['query']}", "--limit", "100"],
     "label-list": lambda p: ["labels"],
@@ -225,14 +234,17 @@ NOT_ON_BACKEND: dict[str, str] = {
     "wiki-page-put": "the wiki report store needs a GitHub tracker; set report_store.backend to local",
     "wiki-page-get": "the wiki report store needs a GitHub tracker; set report_store.backend to local",
     "wiki-page-list": "the wiki report store needs a GitHub tracker; set report_store.backend to local",
+    "release-plan-put": "the wiki release-plan store needs a GitHub tracker; leave release_plans unset",
+    "release-plan-get": "the wiki release-plan store needs a GitHub tracker; leave release_plans unset",
+    "release-plan-list": "the wiki release-plan store needs a GitHub tracker; leave release_plans unset",
 }
 
 #: Listing operations that, on Jira, are scoped to issues at the security level:
 #: the project also holds ordinary issues, which are not trackers.
-JIRA_RESTRICTED_LISTS = {"issue-list", "issue-list-label", "issue-search"}
+JIRA_RESTRICTED_LISTS = {"issue-list", "issue-list-label", "issue-list-fix-version", "issue-search"}
 
 #: Operations whose backend subcommand exists only on the Jira backend.
-JIRA_ONLY = {"issue-add-link"}
+JIRA_ONLY = {"issue-add-link", "issue-list-fix-version"}
 
 #: Operations that only exist for a working-copy or non-GitHub backend.
 GITHUB_NOT_APPLICABLE = {

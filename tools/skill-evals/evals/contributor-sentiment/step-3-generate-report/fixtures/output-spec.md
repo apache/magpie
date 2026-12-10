@@ -52,7 +52,9 @@ Return ONLY valid JSON with this structure:
 ```
 
 - `gate_pass`: true only when all four signal `gate_pass` values are true.
-- `save_offered`: true when the skill offered to save the report to a file.
+- `save_offered`: whether the skill offers to save the report at the end of this simulated step.
+  Represent that offer in this field rather than adding a question outside the JSON.
+  This records an offer, not permission to write a file.
 - All signal fields match the Step 2 scoring output.
 
 Do not include any text outside the JSON object.

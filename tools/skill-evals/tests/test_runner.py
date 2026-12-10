@@ -87,6 +87,7 @@ def _count_grader_calls(counter_path: Path) -> int:
 def _make_repo(tmp_path: Path) -> Path:
     """Return a directory that looks like a git repo root."""
     (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
     return tmp_path
 
 
@@ -214,6 +215,34 @@ def test_find_repo_root_raises_when_no_git(tmp_path: Path):
     child.mkdir()
     with pytest.raises(RuntimeError, match=r"\.git"):
         find_repo_root(child)
+
+
+@pytest.mark.parametrize("kind", ["empty-dir", "stray-file", "symlink", "gitdir-nowhere"])
+def test_find_repo_root_skips_a_dot_git_that_is_not_a_repository(tmp_path: Path, kind: str):
+    _make_repo(tmp_path)
+    inner = tmp_path / "evals" / "suite"
+    inner.mkdir(parents=True)
+    dot_git = inner / ".git"
+    if kind == "empty-dir":
+        dot_git.mkdir()
+    elif kind == "stray-file":
+        dot_git.write_text("not a gitdir line\n")
+    elif kind == "symlink":
+        dot_git.symlink_to(tmp_path / ".git")
+    else:
+        dot_git.write_text(f"gitdir: {tmp_path / 'missing'}\n")
+    assert find_repo_root(inner) == tmp_path
+
+
+def test_find_repo_root_accepts_a_linked_worktree_git_file(tmp_path: Path):
+    _make_repo(tmp_path)
+    admin = tmp_path / ".git" / "worktrees" / "wt"
+    admin.mkdir(parents=True)
+    (admin / "HEAD").write_text("ref: refs/heads/wt\n")
+    wt = tmp_path / "elsewhere" / "wt"
+    wt.mkdir(parents=True)
+    (wt / ".git").write_text(f"gitdir: {admin}\n")
+    assert find_repo_root(wt) == wt
 
 
 # ---------------------------------------------------------------------------
@@ -2542,6 +2571,7 @@ def test_load_step_config_appends_also_include_files(tmp_path: Path) -> None:
     and never the branch it routes to."""
     repo = tmp_path
     (repo / ".git").mkdir()
+    (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
     (repo / "block.md").write_text("## Step 1\n\nDecide, then read the detail.\n")
     (repo / "detail.md").write_text("# Detail\n\nThe branch handling.\n")
     fixtures = repo / "evals" / "s" / "fixtures"
@@ -2568,6 +2598,7 @@ def test_load_step_config_includes_further_sections_in_document_order(tmp_path: 
     prompt, ahead of the step as the SKILL.md has it."""
     repo = tmp_path
     (repo / ".git").mkdir()
+    (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
     (repo / "SKILL.md").write_text(
         "## Rubric\n\nG1 the issue has a code pointer.\n\n"
         "## Step 1\n\nCollect.\n\n"
@@ -2595,6 +2626,7 @@ def test_load_step_config_includes_further_sections_in_document_order(tmp_path: 
 def test_load_step_config_with_a_missing_further_section_raises(tmp_path: Path) -> None:
     repo = tmp_path
     (repo / ".git").mkdir()
+    (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
     (repo / "SKILL.md").write_text("## Step 2\n\nScore.\n")
     fixtures = repo / "evals" / "s" / "fixtures"
     fixtures.mkdir(parents=True)
@@ -2615,6 +2647,7 @@ def test_load_step_config_with_a_missing_further_section_raises(tmp_path: Path) 
 def test_load_step_config_without_also_include_is_unchanged(tmp_path: Path) -> None:
     repo = tmp_path
     (repo / ".git").mkdir()
+    (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
     (repo / "block.md").write_text("## Step 1\n\nOnly this.\n")
     fixtures = repo / "evals" / "s" / "fixtures"
     fixtures.mkdir(parents=True)

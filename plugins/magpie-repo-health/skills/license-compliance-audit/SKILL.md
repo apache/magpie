@@ -102,8 +102,14 @@ decision, taken with the other maintainers.
 
 Report only when a check fails, or when the user asked what state the project
 is in. `/magpie-setup:setup verify` is the full diagnostic.
-On a pinned-snapshot or self-adopted install, setup answers to the shorter
-`/magpie-setup`: say it that way there.
+The commands above use the Claude Code marketplace spelling.
+On a pinned-snapshot or self-adopted install, setup answers to `/magpie-setup`;
+on Codex, mention it as `$magpie-setup`. Keep the argument (`config`, `update`,
+`verify`) after the name. Upgrade is its own skill, not an argument:
+on a pinned-snapshot or self-adopted install `/magpie-setup:upgrade` is the
+`magpie-setup-upgrade` skill, and on Codex `$magpie-setup-upgrade`.
+If the runtime or installed name is unknown, name the
+skill and ask the user instead of printing a command that may not exist.
 
 <!-- END MAGPIE PREFLIGHT -->
 
@@ -283,16 +289,19 @@ type supports files up to the contents API's maximum size. If the raw fetch
 fails, record the file as **uninspected** and continue. An unavailable API
 response is never evidence that the source file lacks an SPDX header.
 
+Write the sampled paths, one per line, to `/tmp/lca-sample.txt`, and read them from there:
+never substitute a path into the command text.
+
 ```bash
-# Run once per file (batch up to 20 parallel requests).
-if raw=$(gh api \
-  -H "Accept: application/vnd.github.raw+json" \
-  "repos/<upstream>/contents/<file_path>" 2>/dev/null); then
-  header=$(printf '%s' "$raw" | awk 'NR <= 10')
-  printf '%s\n' "$header" | grep -F "SPDX-License-Identifier"
-else
-  printf 'UNINSPECTED\t%s\n' "<file_path>"
-fi
+while IFS= read -r path; do
+  if raw=$(gh api -H "Accept: application/vnd.github.raw+json" \
+      "repos/<upstream>/contents/$path" 2>/dev/null); then
+    spdx=$(printf '%s\n' "$raw" | awk 'NR <= 10' | grep -F "SPDX-License-Identifier" | head -1)
+    printf '%s\t%s\n' "$path" "${spdx:-MISSING}"
+  else
+    printf '%s\tUNINSPECTED\n' "$path"
+  fi
+done < /tmp/lca-sample.txt > /tmp/lca-remote-headers.txt
 ```
 
 ### Local checkout

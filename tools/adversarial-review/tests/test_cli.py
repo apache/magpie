@@ -23,6 +23,7 @@ import pytest
 
 from adversarial_review import main
 from adversarial_review.cli import build_parser
+from adversarial_review.prompt import pinned_git_env
 
 
 def test_help_lists_subcommands(capsys):
@@ -616,7 +617,8 @@ def test_git_variables_reach_neither_the_diff_nor_the_reviewers(stub_bin, git_re
     report = json.loads(capsys.readouterr().out)
     assert code == 0
     assert report["files"] == ["app.py"]
-    assert seen.read_text(encoding="utf-8") == ""
+    # Only the pins reach the reviewers, never GIT_DIR or GIT_WORK_TREE.
+    assert seen.read_text(encoding="utf-8") == ",".join(sorted(pinned_git_env({})))
 
 
 @pytest.mark.parametrize(("reviewer", "expected"), [("antigravity", 2), ("codex", 0)])

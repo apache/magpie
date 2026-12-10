@@ -18,6 +18,19 @@
 // under the License.
 
 import { atom, read, update } from 'claude-code';
+import { register as registerMergeCandidatesPane } from './merge-candidates-pane.js';
+import { handlePreFirstPrCheckCommand } from './pre-first-pr-check-command.js';
+import {
+  STALE_PR_ACTION_FILENAME,
+  STALE_PR_QUEUE_FILENAME,
+  buildStalePrAction,
+  getStalePrSweepState,
+  moveStalePrCursor,
+  parseStalePrQueue,
+  renderStalePrLines,
+  setStalePrDisposition,
+  setStalePrSweepState,
+} from './pr-stale-sweep-pane.js';
 import type {
   FindingAction,
   FindingSeverity,
@@ -2365,6 +2378,61 @@ export function register(on: any): void {
   on('tool.call', { tool: 'Bash' }, handleBashToolCall);
   on('command.run', { command: 'magpie-findings' }, handleFindingsCommand);
   on('command.run', { command: 'magpie-pr-stats' }, handlePrStatsCommand);
+  on('command.run', { command: 'magpie-pre-first-pr-check' }, async ($: any) =>
+    handlePreFirstPrCheckCommand(
+      async (args) => {
+        const res = await $.proc.run('git', args);
+        return typeof res?.stdout === 'string' ? res.stdout : '';
+      },
+      (p) => $.fs.read(p)
+    )
+  );
+  on('command.run', { command: 'magpie-pr-stale-sweep' }, async ($: any) => {
+    try {
+      const raw = JSON.parse(await $.fs.read(STALE_PR_QUEUE_FILENAME));
+      const parsed = parseStalePrQueue(raw);
+      if (parsed) {
+        setStalePrSweepState(parsed);
+        await $.ui.open({ component: 'Pane' }).catch(() => {});
+        return { text: renderStalePrLines(parsed).join('\n') };
+      }
+    } catch {
+      // fall through when queue file is absent
+    }
+    return {
+      text: `No ${STALE_PR_QUEUE_FILENAME} found. Run pr-stale-sweep first to populate candidates.`,
+    };
+  });
+  on('ui.render', { component: 'Pane', id: 'magpie-pr-stale-sweep' }, (_$: any, e: any, next: any) => {
+    const state = getStalePrSweepState();
+    if (!state) return typeof next === 'function' ? next() : undefined;
+    return { ...e, title: 'Stale PR Sweep', lines: renderStalePrLines(state) };
+  });
+  on('ui.press', { component: 'Pane', id: 'magpie-pr-stale-sweep' }, ($: any, e: any, _next: any) => {
+    const state = getStalePrSweepState();
+    const key = String(e?.key ?? '').toLowerCase();
+    if (!state) {
+      if (key === 'q' || key === 'escape') $.ui.close('Pane');
+      return;
+    }
+    if (key === 'up' || key === 'k') setStalePrSweepState(moveStalePrCursor(state, -1));
+    else if (key === 'down' || key === 'j') setStalePrSweepState(moveStalePrCursor(state, 1));
+    else if (key === 'd') setStalePrSweepState(setStalePrDisposition(state, 'draft'));
+    else if (key === 'c') setStalePrSweepState(setStalePrDisposition(state, 'close'));
+    else if (key === 's') setStalePrSweepState(setStalePrDisposition(state, 'skip'));
+    else if (key === 'return' || key === 'enter') {
+      const payload = JSON.stringify(buildStalePrAction(state), null, 2) + '\n';
+      void $.fs.write(STALE_PR_ACTION_FILENAME, payload).catch(() => {});
+      setStalePrSweepState({ ...state, submitted: true });
+      $.ui.close('Pane');
+      return;
+    } else if (key === 'q' || key === 'escape') {
+      $.ui.close('Pane');
+      return;
+    }
+    $.ui.invalidate({ component: 'Pane' });
+  });
+  registerMergeCandidatesPane(on);
 }
 
 const prStatsPaneAtom = atom(

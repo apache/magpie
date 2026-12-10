@@ -25,6 +25,13 @@ import {
   FRAMEWORK_REPO,
 } from './forbidden-terms.js';
 import { register as registerSecurityTriageQueuePane } from './security-triage-queue-pane.js';
+import { register as registerScanCurationPane } from './scan-curation-pane.js';
+import {
+  getImportMdState,
+  observeImportMdBashCommand,
+  renderImportMdAbovePrompt,
+  setImportMdState,
+} from './import-md-progress-band.js';
 
 /**
  * Single canonical forbidden-term regexes for public surfaces, derived directly
@@ -3215,6 +3222,16 @@ export function register(on: any): void {
 
       const denial = denyFor(evaluation);
       if (denial) return denial;
+
+      const observed = observeImportMdBashCommand(command, getImportMdState());
+      if (observed.changed) {
+        setImportMdState(observed.nextState);
+        try {
+          $.ui.invalidate({ component: 'AbovePrompt' });
+        } catch {
+          // $.ui may be absent in mock harnesses
+        }
+      }
     }
 
     if (typeof next === 'function') {
@@ -3222,7 +3239,18 @@ export function register(on: any): void {
     }
   });
 
+  on('ui.render', { component: 'AbovePrompt' }, (_$: any, _e: any, next: any) => {
+    const rendered = renderImportMdAbovePrompt(getImportMdState());
+    if (rendered) {
+      return rendered;
+    }
+    if (typeof next === 'function') {
+      return next();
+    }
+  });
+
   registerSecurityTriageQueuePane(on);
+  registerScanCurationPane(on);
 }
 
 export default register;

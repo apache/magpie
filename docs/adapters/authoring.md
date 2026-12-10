@@ -8,6 +8,7 @@
 - [Authoring an adapter](#authoring-an-adapter)
   - [Three homes for an adapter](#three-homes-for-an-adapter)
   - [Authoring a tool adapter](#authoring-a-tool-adapter)
+    - [Choosing an implementation](#choosing-an-implementation)
   - [Authoring an organization](#authoring-an-organization)
   - [After authoring](#after-authoring)
 
@@ -51,25 +52,52 @@ A tool adapter fulfils a capability *contract* for one backend.
    for a CNA tool, [`tools/mail-archive/`](../../tools/mail-archive/) for
    an archive). Its README enumerates the methods/verbs your adapter must
    provide. If no contract exists for the capability, propose one first.
-2. **Create the adapter directory** — `tools/<contract>-<backend>/` (in
+2. **Choose an implementation** for the required operations using the
+   [criteria below](#choosing-an-implementation).
+3. **Create the adapter directory** — `tools/<contract>-<backend>/` (in
    tree) or a directory in your own repo (external). Implement the
    contract's operations.
-3. **Declare the metadata** the validator requires (see
+4. **Declare the metadata** the validator requires (see
    [`tools/AGENTS.md`](../../tools/AGENTS.md)):
    - a `**Capability:** contract:NAME` (or `substrate:NAME`) line in the README;
    - a `## Prerequisites` section (runtime, CLIs, credentials, network);
    - optionally an `**Organization:** <org>` line if the adapter belongs
      to a specific organization.
-4. **Wire it in.** Point your `<project-config>/project.md` *Tools
+5. **Wire it in.** Point your `<project-config>/project.md` *Tools
    enabled* manifest (or the relevant capability key, e.g.
    `cve_authority.tool`) at the adapter. Skill bodies never change.
-5. **Add an eval** ([§9](../../PRINCIPLES.md#9-eval-is-a-release-blocking-discipline))
+6. **Add an eval** ([§9](../../PRINCIPLES.md#9-eval-is-a-release-blocking-discipline))
    under `tools/skill-evals/evals/` so the adapter's behaviour is graded,
    not just demoed.
 
 The [`write-skill`](../../plugins/magpie-utilities/skills/write-skill/SKILL.md) flow and
 [`CONTRIBUTING.md`](../../CONTRIBUTING.md) walk the conventions in detail;
 `skill-and-tool-validate` enforces the capability + prerequisites lines.
+
+### Choosing an implementation
+
+For an HTTP API, default to a small client built on Python's standard library, as the [`vetted-ops` HTTP operations](../../tools/vetted-ops/README.md#prerequisites) do with `urllib.request`.
+This avoids adding a CLI or SDK to install and pin.
+Use an existing CLI only when it has an approved execution path using host credentials outside the sandbox, as [`gh`](../../tools/github/README.md#prerequisites) does, or provides substantial functionality beyond basic HTTP requests that a client would otherwise need to reimplement, as `git` does.
+The shipped Claude Code [secure setup](../setup/secure-agent-setup.md#the-frameworks-own-claudesettingsjson) denies `curl` commands and limits in-sandbox network access to allowlisted hosts.
+
+For either choice, read the [vetted-operation execution routes](harnesses/vetted-operations.md) and [their guarantees and limits](../../tools/vetted-ops/README.md#what-it-actually-guarantees) before implementing.
+`vetted-ops` limits calls to defined operations and validates their inputs.
+The dispatcher enforces `--caller` grants and checks the policy against the checkout's approved copy before writes.
+The read and write entry points are separate; caller names are not a security boundary.
+The agent harness handles required user confirmation.
+
+Check:
+
+- The required operations, inputs and outputs, and read or write scope.
+- Where the adapter runs, whether its dependencies are available, and whether commands and network destinations are permitted.
+- How credentials are supplied and scoped, and how the execution path restricts operations and protects credentials.
+
+Test the required operations in the supported agent environment, including success and failure handling.
+Use recorded fixtures for offline CI tests; run live checks separately in the supported agent environment.
+
+In the adapter's README, below `## Prerequisites`, record the choice, its main trade-offs, and any setup or integration that still needs verification.
+Revisit the choice when required operations or execution routes change.
 
 ## Authoring an organization
 
