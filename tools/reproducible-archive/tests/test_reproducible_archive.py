@@ -39,9 +39,6 @@ import pytest
 import reproducible_archive as ra
 
 EPOCH = 1_700_000_000
-# Windows Git does not record the executable bit, so `chmod 0o755` reaches the
-# archive as `0o644` there.
-EXECUTABLE_MODE = 0o644 if sys.platform == "win32" else 0o755
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -160,7 +157,8 @@ def test_tar_gz_applies_every_rule(repo: Path) -> None:
         assert (m.uid, m.gid, m.uname, m.gname) == (0, 0, "", "")  # 3. ownership
         assert not set(m.pax_headers) & set(ra._PAX_TIME_KEYS)  # 5. no atime/ctime
     by_name = {m.name: m for m in members}
-    assert by_name["p/run.sh"].mode == EXECUTABLE_MODE  # 4. a=rX,u+w keeps the executable bit
+    expected_exec = 0o755 if sys.platform != "win32" else 0o644
+    assert by_name["p/run.sh"].mode == expected_exec  # 4. a=rX,u+w keeps the executable bit
     assert by_name["p/LICENSE"].mode == 0o644
     assert by_name["p/src"].mode == 0o755 and by_name["p/src"].isdir()
     assert by_name["p/link"].issym() and by_name["p/link"].linkname == "src/a.txt"
@@ -179,7 +177,8 @@ def test_zip_applies_every_rule(repo: Path) -> None:
         assert info.date_time == ra._dos_time(EPOCH)  # 1. UTC timestamp from the epoch
         assert info.create_system == 3
     modes = {i.filename: (i.external_attr >> 16) & 0o7777 for i in infos}
-    assert modes["p/run.sh"] == EXECUTABLE_MODE and modes["p/LICENSE"] == 0o644 and modes["p/src/"] == 0o755
+    expected_exec = 0o755 if sys.platform != "win32" else 0o644
+    assert modes["p/run.sh"] == expected_exec and modes["p/LICENSE"] == 0o644 and modes["p/src/"] == 0o755
     assert all(r.status != "FAIL" for r in ra.check_zip(data, EPOCH))
 
 
