@@ -31,13 +31,14 @@ from security_management.cve_allocate import apply, confirm, draft, gate, recipe
 FAMILY = "cve-allocate"
 
 COMMANDS = {
-    "selector": "Inputs: the tracker and an optional CVE-ID override (JSON: invocation, tracker, platform)",
+    "selector": "Inputs: the tracker(s) and an optional CVE-ID override (JSON: invocation, tracker, platform)",
     "blockers": "Step 1: the blocker checks (JSON: state, labels, cve_tool_link, scope_labels)",
     "preflight": "Step 0 item 5: the API pre-flight exits as the Step 3 path",
     "title": "Step 2: the CVE-ready title and the over-strip warning (JSON: title, project_names)",
     "recipe": "Step 3: the API proposal, the self-service recipe or the relay message",
     "allocate-result": "Step 3: what a cve-tool allocate exit means next",
     "cve": "Step 3: the one CVE ID in the user's paste-back (JSON: text)",
+    "cves": "Step 3, batch: the `<N>: CVE-…` lines of the paste-back (JSON: text, issues)",
     "draft-plan": "Step 4 item 5: whether the reporter gets a draft, to whom and how",
     "check-draft": "Step 4 item 5: grep a composed draft for the CVE-tool URL and other leaks",
     "proposal": "Step 4: the numbered items 1-5",
@@ -69,6 +70,7 @@ def dispatch(args: argparse.Namespace) -> int:
         "recipe": recipe.render,
         "allocate-result": gate.allocate_result,
         "cve": gate.cve,
+        "cves": gate.cves,
         "draft-plan": draft.plan,
         "check-draft": draft.check,
         "proposal": render.proposal,
