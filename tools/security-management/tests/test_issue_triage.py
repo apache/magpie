@@ -1266,3 +1266,65 @@ def test_released_refuses_what_it_cannot_read(capsys, tmp_path, data, why):
     assert code == 2
     assert out["ok"] is False
     assert why in out["refused"]
+
+
+# --- Step 6: post plan ---------------------------------------------------------
+
+WS = "/home/u/.cache/apache-magpie/vetted-ops-workspace"
+
+
+@pytest.mark.parametrize(
+    ("approval", "numbers"),
+    [("each", [212, 214]), ("batch", [212]), ("none", [212]), (None, [212, 214])],
+)
+def test_post_plan_keeps_single_calls_without_batching_or_for_one(capsys, tmp_path, approval, numbers):
+    data: dict[str, Any] = {"numbers": numbers, "workspace": WS}
+    if approval is not None:
+        data["approval"] = approval
+    code, out = run(capsys, tmp_path, "post-plan", data)
+    assert code == 0, out
+    assert out["mode"] == "single"
+    assert [c["number"] for c in out["commands"]] == numbers
+    for c in out["commands"]:
+        assert c["file"] == f"{WS}/triage-{c['number']}.md"
+        assert c["command"].endswith(f"issue-comment {c['number']} {WS}/triage-{c['number']}.md")
+
+
+@pytest.mark.parametrize(
+    ("approval", "entry"),
+    [("batch", "vetted-op-tracker-batch "), ("none", "vetted-op-tracker-batch-unprompted ")],
+)
+def test_post_plan_batches_two_or_more(capsys, tmp_path, approval, entry):
+    code, out = run(
+        capsys,
+        tmp_path,
+        "post-plan",
+        {"numbers": [212, 214, 218], "workspace": WS + "/", "approval": approval},
+    )
+    assert code == 0, out
+    assert out["mode"] == "batch"
+    assert out["manifest_path"] == f"{WS}/batch-triage-post.json"
+    assert out["manifest"] == {
+        "version": 1,
+        "ops": [{"op": "issue-comment", "params": [str(n), f"{WS}/triage-{n}.md"]} for n in (212, 214, 218)],
+    }
+    assert out["check"].endswith(f"--caller security-issue-triage batch-check {WS}/batch-triage-post.json")
+    assert entry in out["run"]
+    assert "--caller security-issue-triage --expect <digest>" in out["run"]
+
+
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        ({"numbers": [212], "workspace": WS, "approval": "sometimes"}, "is not one of"),
+        ({"numbers": [212]}, "workspace is empty"),
+        ({"numbers": [], "workspace": WS}, "nothing was confirmed"),
+        ({"numbers": ["x"], "workspace": WS}, "issue numbers"),
+        ({"numbers": [212, 212], "workspace": WS, "approval": "batch"}, "listed twice"),
+        ({"numbers": list(range(1, 202)), "workspace": WS, "approval": "batch"}, "exceed one batch"),
+    ],
+)
+def test_post_plan_refuses(capsys, tmp_path, data, why):
+    code, out = run(capsys, tmp_path, "post-plan", data)
+    assert code == 2
+    assert why in out["refused"]
