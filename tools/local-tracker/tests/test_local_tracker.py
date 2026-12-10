@@ -1085,8 +1085,9 @@ def test_attributes_from_the_working_tree_cannot_start_a_filter(
     write(root / ".gitattributes", "* filter=evil\n")
     new_report(capsys, root, tmp_path)
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    code, out = run(capsys, root, "publish", "--message-file", str(msg))
-    assert code == 0 and out["committed"]
+    # The tracker's files carry a filter the step switches off: refused, and nothing ran.
+    code, _out = run(capsys, root, "publish", "--message-file", str(msg))
+    assert code != 0
     assert not marker.exists()
 
 
@@ -1116,24 +1117,13 @@ def test_status_runs_no_filter_the_configuration_defines(
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
-@pytest.mark.parametrize("where", ["lfs store", "info/attributes", "tracked .gitattributes"])
-def test_a_git_lfs_repository_is_refused(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], where: str
-) -> None:
+def test_a_git_lfs_store_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from magpie_local_tracker import vcs
 
     _remote, repo = _repo_with_remote(tmp_path)
     root = repo / "security"
     run(capsys, root, "init", "--access-restricted")
-    lfs_line = "*.bin filter=lfs diff=lfs merge=lfs -text\n"
-    if where == "lfs store":
-        (repo / ".git" / "lfs" / "objects").mkdir(parents=True)
-    elif where == "info/attributes":
-        write(repo / ".git" / "info" / "attributes", lfs_line)
-    else:
-        write(repo / "assets" / ".gitattributes", lfs_line)
-        _git(repo, "add", "assets/.gitattributes")
-        _git(repo, "commit", "-q", "-m", "lfs")
+    (repo / ".git" / "lfs" / "objects").mkdir(parents=True)
     wc = vcs.detect(root)
     with pytest.raises(vcs.VcsRefused, match="Git LFS"):
         wc.status(root)
@@ -1141,17 +1131,78 @@ def test_a_git_lfs_repository_is_refused(
         wc.publish(root, "security: import\n", [], push=False)
 
 
+def _filter_attribute(repo: Path, home: Path, where: str, line: str) -> None:
+    if where == "working tree":
+        write(repo / "security" / ".gitattributes", line)
+    elif where == "info/attributes":
+        write(repo / ".git" / "info" / "attributes", line)
+    else:
+        write(home / ".config" / "git" / "attributes", line)
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
-def test_other_filter_attributes_are_not_git_lfs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("where", ["working tree", "info/attributes", "global attributes file"])
+@pytest.mark.parametrize(("driver", "message"), [("lfs", "Git LFS"), ("crypt", "filter=crypt")])
+def test_publish_refuses_a_filter_on_a_tracker_file(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    where: str,
+    driver: str,
+    message: str,
+) -> None:
+    from magpie_local_tracker import vcs
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    _filter_attribute(repo, home, where, f"*.json filter={driver}\n")
+    with pytest.raises(vcs.VcsRefused, match=message):
+        vcs.detect(root).publish(root, "security: import\n", [], push=False)
+    assert not _git(repo, "diff", "--cached", "--name-only")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("where", ["working tree", "info/attributes", "global attributes file"])
+def test_move_refuses_a_filter_on_a_tracker_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    from magpie_local_tracker import vcs
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    write(root / "open" / "1" / "issue.md", "hi\n")
+    _git(repo, "add", "security")
+    _git(repo, "commit", "-q", "-m", "issue")
+    _filter_attribute(repo, home, where, "**/closed/** filter=crypt\n")
+    with pytest.raises(vcs.VcsRefused, match="filter=crypt"):
+        vcs.detect(root).move(root / "open" / "1", root / "closed" / "1")
+    assert (root / "open" / "1" / "issue.md").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_a_filter_outside_the_tracker_root_is_not_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     from magpie_local_tracker import vcs
 
     _remote, repo = _repo_with_remote(tmp_path)
     root = repo / "security"
     run(capsys, root, "init", "--access-restricted")
-    write(repo / ".gitattributes", "*.md filter=lfsish\n# filter=lfs in a comment is not an assignment\n")
-    _git(repo, "add", ".gitattributes")
+    write(
+        repo / ".gitattributes", "assets/** filter=lfs\n# *.md filter=lfs in a comment is not an assignment\n"
+    )
+    write(repo / "assets" / "logo.md", "x\n")
+    _git(repo, "add", ".gitattributes", "assets")
     _git(repo, "commit", "-q", "-m", "attrs")
-    vcs.detect(root).status(root)
+    result = vcs.detect(root).publish(root, "security: import\n", [], push=False)
+    assert result["committed"] is True
 
 
 def test_filter_pins_switch_off_each_named_driver() -> None:
@@ -2465,7 +2516,9 @@ def test_svn_working_copy_path_with_a_control_character_is_refused(tmp_path: Pat
     wc = WorkingCopy("svn", top, svn_repos_root="https://svn.example.org/repo")
     calls = []
 
-    def no_svn(*args: str, check: bool = True) -> str:
+    def no_svn(
+        *args: str, check: bool = True, stdin: str | None = None, worktree_attributes: bool = False
+    ) -> str:
         calls.append(args)
         raise AssertionError(f"svn ran: {args}")
 

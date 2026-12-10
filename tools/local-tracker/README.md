@@ -204,7 +204,8 @@ That check runs before every git command, and git reads attributes from the empt
 so no `.gitattributes` can switch on a filter, diff or merge driver, even one configured after the check.
 Every filter driver configured in any scope, the user's global configuration included, also gets an empty `clean`, `smudge` and `process` command and `required=false`,
 which covers `.git/info/attributes`, a global attributes file and git before 2.42.
-So a repository that uses Git LFS is refused: an `lfs` store in its git directory, or `filter=lfs` in `info/attributes` or a tracked `.gitattributes`, would otherwise have whole files committed where Git LFS stores pointers.
+So before `publish` or `move` stages anything, `git check-attr filter` reads the attributes of the files it is about to add, from the working tree's `.gitattributes`, `info/attributes` and the global attributes file, and refuses the step when any of them has a `filter` (Git LFS, git-crypt, transcrypt, …): the file would be committed without it.
+A repository with an `lfs` store in its git directory is refused as well.
 Submodules are not recursed into, and a partial clone fetches no missing object (`GIT_NO_LAZY_FETCH=1`).
 The working copy is the nearest directory whose `.git` is a git directory or a `gitdir:` file naming one; an empty directory or any other file named `.git` is passed over, and a symbolic link there is refused.
 Automatic `gc` and maintenance are off, only the `https` and `ssh` transports are allowed, and `publish` pushes only to an `https://` / `ssh://` remote: a local-path remote would run that repository's receive hooks here.
