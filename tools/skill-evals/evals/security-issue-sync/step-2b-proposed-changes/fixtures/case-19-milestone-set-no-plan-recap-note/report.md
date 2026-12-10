@@ -1,0 +1,28 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+     https://www.apache.org/licenses/LICENSE-2.0 -->
+
+## Observed tracker state
+
+**Tracker:** example-org/example-tracker#1010
+**Current labels:** security issue, core, needs triage
+**Current milestone:** (none)
+**Current assignee:** (none)
+
+## Gathered state from Step 1
+
+**PR with the fix:** example-org/example-project#4711 (OPEN, not yet merged), milestone Example Project 3.0.0
+**PR author:** some-contributor (collaborator)
+**Scope:** core, the PR's milestone wins: Example Project 3.0.0
+
+**Existing milestones on example-org/example-tracker:**
+- Example Project 3.0.0 (EXISTS)
+
+**Process step:** 6 (assessed, no CVE allocated yet)
+
+## Release-plan store
+
+**`<project-config>/project.md`:** `release_plans.backend: github-wiki`
+
+**`release-plan-get 3.0.0`:** refused: `no release plan 3.0.0`
+
+Produce the numbered proposal for this tracker.

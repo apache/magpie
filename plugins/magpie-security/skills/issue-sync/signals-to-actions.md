@@ -32,6 +32,9 @@ Group them by category:
   **If the milestone does not yet exist**, or **when a sync pass closes a tracker** (the Step 15 terminal transition — cve.org reports PUBLISHED),
   read [`milestone-create-close.md`](milestone-create-close.md) before proposing the create or close item.
 
+  **When the sync sets the milestone** of a release that has a plan in the release-plan store, also propose adding the tracker to that plan as its own numbered item;
+  the helper, the confirmed write and the no-plan note are in [`release-plan-lookup.md`](release-plan-lookup.md).
+
 - **Assignees** — when a fix PR exists in `<upstream>` (found in Step 1b or named in the *"PR with the fix"* body field)
   **and the PR author is a member of the project security team**, **propose setting the tracking issue's assignee to that PR author**,
   the natural owner for the rest of the process.

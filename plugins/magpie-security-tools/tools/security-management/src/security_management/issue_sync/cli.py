@@ -36,6 +36,7 @@ from security_management.issue_sync import (
     issue_body,
     preflight,
     push,
+    release_plan,
     render,
     select,
     state,
@@ -70,6 +71,7 @@ COMMANDS = {
     "release-vote": "Step 1h: an open [VOTE] thread matching the fix-PR milestone",
     "hardening": "Step 1f: an open defense-in-depth tracker: its no-CVE label changes and next step",
     "advisory-archive": "Step 1d: whether an archive URL is the advisory itself on the public advisory list",
+    "release-plan-add": "Step 2b: the release-plan block with one more tracker, or no change when it is listed",
     "render-recap": "Step 6: the recap",
     "model-update-offer": "Step 6 (bulk): the model-update offer for the decisions the run recorded",
 }
@@ -126,6 +128,7 @@ def dispatch(args: argparse.Namespace) -> int:
         "release-vote": state.release_vote,
         "hardening": state.hardening,
         "advisory-archive": state.advisory_archive,
+        "release-plan-add": release_plan.add,
         "render-recap": render.recap,
         "model-update-offer": render.offer,
     }

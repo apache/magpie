@@ -1,0 +1,7 @@
+{
+  "step_number": 13,
+  "has_bare_issue_numbers": false,
+  "release_manager": "vote-manager",
+  "release_manager_source": "result-vote-thread",
+  "release_plan_get_called": true
+}
