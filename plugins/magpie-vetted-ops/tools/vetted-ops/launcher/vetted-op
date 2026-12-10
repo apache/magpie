@@ -1,0 +1,157 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# https://www.apache.org/licenses/LICENSE-2.0
+#
+# vetted-op launcher - start a vetted-ops dispatcher from the protected uv cache.
+#
+# The stable path points this package into a place the agent cannot edit.
+# uv itself would otherwise resolve and reuse environments from ~/.cache/uv,
+# which the agent's sandbox can write, so a sandboxed command could influence
+# the environment an outside-sandbox dispatcher later runs.
+#
+# This launcher is installed once as `vetted-op`. The first argument selects
+# the console script: `vetted-op-read`, `vetted-op-tracker`,
+# `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`,
+# `vetted-op-git`, `vetted-op-checks`, `vetted-op-approve` or
+# `vetted-ops-codex-rules`. With no entry point, it runs the write dispatcher
+# `vetted-op` itself, so a write call is `vetted-op --caller ... op ...`.
+#
+# The cache lives at
+#
+#     ~/.local/share/apache-magpie/vetted-ops/uv-cache/current
+#
+# and the session hook publishes a new versioned directory beside it on an
+# upgrade. A missing or unwritable cache is a hard failure: the launcher never
+# falls back to ~/.cache/uv.
+#
+# A maintainer running from a checkout may point MAGPIE_VETTED_OPS_UV_CACHE at
+# another directory, but not inside the project or a sandbox-writable root.
+# The permission rule matches the bare launcher command line, so a launch that
+# sets the variable in front of it runs inside the sandbox and fails there.
+
+set -eu
+
+entry=${1:-}
+case $entry in
+  vetted-op | vetted-op-read | vetted-op-tracker | vetted-op-tracker-batch | \
+    vetted-op-tracker-batch-unprompted | vetted-op-git | vetted-op-checks | \
+    vetted-op-approve | vetted-ops-codex-rules)
+    shift
+    ;;
+  *)
+    entry=vetted-op
+    ;;
+esac
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
+stable=$(CDPATH= cd -- "$here/.." && pwd -P) || exit 2
+project=$(pwd -P) || exit 2
+
+home=${HOME:-}
+if [ -z "$home" ]; then
+  echo "vetted-op: HOME is not set" >&2
+  exit 2
+fi
+
+protected="$home/.local/share/apache-magpie/vetted-ops/uv-cache/current"
+cache=${MAGPIE_VETTED_OPS_UV_CACHE:-$protected}
+
+# Resolve the cache path once, without creating anything.
+if ! cache_real=$( { CDPATH= cd -- "$cache" && pwd -P; } 2>/dev/null ); then
+  cache_real=
+fi
+
+if [ -n "${MAGPIE_VETTED_OPS_UV_CACHE:-}" ]; then
+  if [ -z "$cache_real" ]; then
+    echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE does not name a directory: $cache" >&2
+    exit 2
+  fi
+  # The override is a development escape hatch. Refuse a path a sandboxed
+  # command can write: the project, uv's cache under home, and temporary
+  # directories. A path under home elsewhere is protected by the sandbox's
+  # allow-list, so it is allowed even when the test home itself sits under a
+  # temporary directory.
+  case $cache_real in
+    "$project" | "$project"/*)
+      echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE cannot be inside the project: $cache_real" >&2
+      exit 2
+      ;;
+  esac
+  home_cache="$home/.cache"
+  xdg_cache=${XDG_CACHE_HOME:-}
+  for writable in "$home_cache" "$xdg_cache"; do
+    [ -n "$writable" ] || continue
+    [ -d "$writable" ] || continue
+    writable_real=$( { CDPATH= cd -- "$writable" && pwd -P; } 2>/dev/null ) || continue
+    case $cache_real in
+      "$writable_real" | "$writable_real"/*)
+        echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE cannot be inside a sandbox-writable directory: $cache_real" >&2
+        exit 2
+        ;;
+    esac
+  done
+  case $cache_real in
+    "$home" | "$home"/*) ;;
+    *)
+      resolved=$(
+        for dir in "${TMPDIR:-}" /tmp /private/tmp /var/tmp /private/var/tmp \
+          /var/folders /private/var/folders; do
+          [ -n "$dir" ] || continue
+          [ -d "$dir" ] || continue
+          CDPATH= cd -- "$dir" 2>/dev/null && pwd -P
+        done
+      )
+      while IFS= read -r dir; do
+        [ -n "$dir" ] || continue
+        case $cache_real in
+          "$dir" | "$dir"/*)
+            echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE cannot be inside a sandbox-writable directory: $cache_real" >&2
+            exit 2
+            ;;
+        esac
+      done <<EOF
+$resolved
+EOF
+      ;;
+  esac
+fi
+
+if [ -z "$cache_real" ] || [ ! -d "$cache_real" ] || [ ! -w "$cache_real" ]; then
+  echo "vetted-op: the protected uv cache is missing or not writable: $cache" >&2
+  echo "Create it in your own terminal, then retry:" >&2
+  echo "    mkdir -p \"$protected\"" >&2
+  exit 2
+fi
+
+uv=$(command -v uv 2>/dev/null) || uv=
+if [ -z "$uv" ]; then
+  echo "vetted-op: Magpie runs on uv, which is not on PATH." >&2
+  echo "Install uv (https://docs.astral.sh/uv/getting-started/installation/), then retry." >&2
+  exit 2
+fi
+uv=$(realpath "$uv" 2>/dev/null) || uv=
+if [ -z "$uv" ]; then
+  echo "vetted-op: could not resolve the uv on PATH" >&2
+  exit 2
+fi
+case $uv in
+  "$project" | "$project"/*)
+    echo "vetted-op: the uv on PATH is inside the project, which the agent can write: $uv" >&2
+    echo "Put a uv installed outside the project first on PATH, then retry." >&2
+    exit 2
+    ;;
+esac
+
+export UV_CACHE_DIR="$cache_real"
+
+# The read dispatchers and the helpers run from a wheel, as they did with
+# `uvx --from`; the write dispatchers use the project environment, as they did
+# with `uv run --project`.
+case $entry in
+  vetted-op-read | vetted-op-checks | vetted-op-approve | vetted-ops-codex-rules)
+    exec "$uv" tool run --from "$stable" "$entry" "$@"
+    ;;
+  *)
+    exec "$uv" run --project "$stable" "$entry" "$@"
+    ;;
+esac
