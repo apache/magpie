@@ -475,7 +475,7 @@ It points at the engine inside the installed Magpie plugin:
 
 Antigravity runs the hook command through a shell, so `${HOME}` expands and the file carries no username.
 For a framework checkout or snapshot instead of the plugin, replace the path with that tree's engine.
-Verified against Antigravity CLI 1.3.6 on macOS: `agy plugin install` staged the engine at the path above, the hook received the event, a deny blocked the command with the reason shown to the model, and an allow fell through to the permission prompt.
+Verified against Antigravity CLI 1.3.6 and 1.5.23 on macOS: `agy plugin install` staged the engine at the path above, the hook received the event, a deny blocked the command with the reason shown to the model, and an allow fell through to the permission prompt.
 
 A missing interpreter or script leaves the session running, so verify a known denial after installation.
 The hook covers shell commands; native file, browser and MCP tools still need the permission rules, and shell execution still needs the terminal sandbox.
