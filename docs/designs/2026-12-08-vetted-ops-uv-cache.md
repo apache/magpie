@@ -19,13 +19,17 @@
 
 # A protected uv cache for vetted operations
 
-**Status:** Proposed, not built. Tracks [apache/magpie#2176](https://github.com/apache/magpie/issues/2176).
+**Status:** Proposed, not built.
+Tracks [apache/magpie#2176](https://github.com/apache/magpie/issues/2176).
 **Family:** `tools` (vetted-ops), `setup`.
 **Capability:** `substrate:sandbox`.
 
 ## Problem
 
-`vetted-op` and the tools it starts run outside the agent's sandbox. They use `uv`, which resolves and reuses environments from `~/.cache/uv`. The agent's sandbox can write that cache, so a sandboxed command can change the environment an outside-sandbox process later executes. That breaks the boundary vetted-ops otherwise holds: a fixed argv, the shipped client only, an allowlisted environment.
+`vetted-op` and the tools it starts run outside the agent's sandbox.
+They use `uv`, which resolves and reuses environments from `~/.cache/uv`.
+The agent's sandbox can write that cache, so a sandboxed command can change the environment an outside-sandbox process later executes.
+That breaks the boundary vetted-ops otherwise holds: a fixed argv, the shipped client only, an allowlisted environment.
 
 The affected launches are:
 
@@ -37,23 +41,38 @@ A per-tool patch is not enough: the parent launch happens before vetted-ops code
 
 ## Decision
 
-1. **A protected cache under the user's data directory.** The cache lives at `~/.local/share/apache-magpie/vetted-ops/uv-cache/`. The existing sandbox rules already deny writes to `~/.local/share/apache-magpie/**`; the cache inherits that boundary. The operator's normal shell can still write it, which is what an install needs.
-2. **A launcher the skills invoke, not a bare `uv run`.** The stable path gains a small `vetted-op` launcher that sets `UV_CACHE_DIR` to the protected cache and then execs the real `uv run`/`uvx` command. The launcher is the only supported entry point; the settings and skills change from `uv run --project ~/.claude/magpie/vetted-ops vetted-op…` to the launcher form. That covers the parent `uv` process, not only its children.
-3. **Child tools inherit the same cache.** `tracker_backends.py` and `cve_tool.py` pass the launcher's `UV_CACHE_DIR` through to their own `uv` calls. No child chooses its own cache.
-4. **The launcher fails closed.** If the protected cache is missing or not writable by the operator, the launcher stops with the one command that creates it. It never falls back to `~/.cache/uv`.
-5. **An explicit escape hatch for development.** A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but the launcher refuses a path inside the project or inside a sandbox-writable root.
-   The launcher reads `MAGPIE_VETTED_OPS_UV_CACHE` only from the operator's host environment and never accepts or forwards it from a sandboxed agent's environment, so a sandboxed process cannot redirect the cache.
+1. **A protected cache under the user's data directory.**
+   The cache lives at `~/.local/share/apache-magpie/vetted-ops/uv-cache/`.
+   The existing sandbox rules already deny writes to `~/.local/share/apache-magpie/**`; the cache inherits that boundary.
+   The operator's normal shell can still write it, which is what an install needs.
+2. **A launcher the skills invoke, not a bare `uv run`.**
+   The stable path gains a small `vetted-op` launcher that sets `UV_CACHE_DIR` to the protected cache and then execs the real `uv run`/`uvx` command.
+   The launcher is the only supported entry point; the settings and skills change from `uv run --project ~/.claude/magpie/vetted-ops vetted-op…` to the launcher form.
+   That covers the parent `uv` process, not only its children.
+3. **Child tools inherit the same cache.**
+   `tracker_backends.py` and `cve_tool.py` pass the launcher's `UV_CACHE_DIR` through to their own `uv` calls.
+   No child chooses its own cache.
+4. **The launcher fails closed.**
+   If the protected cache is missing or not writable by the operator, the launcher stops with the one command that creates it.
+   It never falls back to `~/.cache/uv`.
+5. **An explicit escape hatch for development.**
+   A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but the launcher refuses a path inside the project or inside a sandbox-writable root.
+   The launcher cannot tell where a variable in its environment came from, so the override is safe only because of how the launch leaves the sandbox:
+   the exclusion matches the bare launcher command line, so a launch with `MAGPIE_VETTED_OPS_UV_CACHE=…` set in front of it runs inside the sandbox and fails there, and agent-guard's `excluded-chain` check refuses the chained form.
    This is the same shape as the existing policy-source override.
 
 ## Why the wrapper, not only the child processes
 
-`uv run --project ~/.claude/magpie/vetted-ops vetted-op…` starts `uv` before Python imports `vetted_ops`. A child-only fix leaves that first `uv` reading `~/.cache/uv`, so the dispatcher's own environment is still influenceable from inside the sandbox. The wrapper is the smallest point that sees the whole launch.
+`uv run --project ~/.claude/magpie/vetted-ops vetted-op…` starts `uv` before Python imports `vetted_ops`.
+A child-only fix leaves that first `uv` reading `~/.cache/uv`, so the dispatcher's own environment is still influenceable from inside the sandbox.
+The wrapper is the smallest point that sees the whole launch.
 
 The wrapper also gives the upgrade path one place to change, instead of every skill and settings file.
 
 ## Upgrades without a broken window
 
-`uv` writes into its cache as it resolves and builds. Replacing a cache in place can leave a half-installed environment if the network or the build fails.
+`uv` writes into its cache as it resolves and builds.
+Replacing a cache in place can leave a half-installed environment if the network or the build fails.
 
 Use versioned directories and an atomic link:
 
@@ -64,35 +83,48 @@ Use versioned directories and an atomic link:
     current -> 2026-12-08-<hash>
 ```
 
-The upgrade builds the new directory beside the old one, runs a smoke command through the launcher against it, and only then swaps `current` with `os.replace` (an atomic rename on the same filesystem). A failed build leaves `current` untouched. The launcher reads `current` on every run, so the next command uses the new cache and an in-flight command keeps the directory it started with.
+The upgrade builds the new directory beside the old one, runs a smoke command through the launcher against it, and only then swaps `current` with `os.replace` (an atomic rename on the same filesystem).
+A failed build leaves `current` untouched.
+The launcher reads `current` on every run, so the next command uses the new cache and an in-flight command keeps the directory it started with.
 
 The setup skill records the cache version in the local lock, so a second machine or a reinstall can tell whether it already has the current one.
 
 ## Sandbox rules
 
-The reference settings already deny writes to `~/.local/share/apache-magpie/**`. The design adds an explicit entry for the cache in the setup documentation and a `sandbox-lint` check that the deny is present when the launcher is configured. A deny is enough: the sandbox does not need to read the cache.
+The reference settings already deny writes to `~/.local/share/apache-magpie/**`.
+The design adds an explicit entry for the cache in the setup documentation and a `sandbox-lint` check that the deny is present when the launcher is configured.
+A deny is enough: the sandbox does not need to read the cache.
 
-The launcher's own path is under `~/.claude/magpie/vetted-ops/`, which is also `Edit`-denied. The cache stays outside that directory so an upgrade can replace it without touching the launcher.
+The launcher's own path is under `~/.claude/magpie/vetted-ops/`, which is also `Edit`-denied.
+The cache stays outside that directory so an upgrade can replace it without touching the launcher.
 
 ## Tests
 
 - A unit test with a fake `uv` on `PATH` records `UV_CACHE_DIR` and asserts the launcher sets the protected path for both `uv run` and `uvx` forms.
 - A unit test asserts a missing or non-writable cache fails closed and names the create command.
 - A test asserts `MAGPIE_VETTED_OPS_UV_CACHE` cannot point inside the project or a sandbox-writable root.
+- A `sandbox-lint` check asserts that a launch with `MAGPIE_VETTED_OPS_UV_CACHE` set in front of the launcher is not excluded from the sandbox.
 - A test for the versioned upgrade: a failed build leaves `current` unchanged; a successful one swaps it atomically.
 - A `sandbox-lint` fixture that omits the deny fails the new check.
 - An integration test starts a fake child backend through the launcher and asserts the child sees the same `UV_CACHE_DIR`.
 
 ## Alternatives
 
-- **Set `UV_CACHE_DIR` in the harness `env` block.** Rejected: it applies to every `uv` command, including sandboxed ones that need a writable cache, and would break ordinary development.
-- **Patch only the child `uv` calls in `tracker_backends.py` and `cve_tool.py`.** Rejected: the parent `uv run` that starts the dispatcher remains on the writable cache.
-- **A hash-pinned environment installed by the SessionStart hook and run with `--offline --no-sync`.** Not rejected on security grounds, but it needs a hook on every harness and a separate upgrade path. The protected cache is smaller and uses the launcher the skills already have. It can be layered on later if a fully offline run is needed.
-- **A cache inside the project.** Rejected: a repository can carry it, and the sandbox can write the project.
+- **Set `UV_CACHE_DIR` in the harness `env` block.**
+  Rejected: it applies to every `uv` command, including sandboxed ones that need a writable cache, and would break ordinary development.
+- **Patch only the child `uv` calls in `tracker_backends.py` and `cve_tool.py`.**
+  Rejected: the parent `uv run` that starts the dispatcher remains on the writable cache.
+- **A hash-pinned environment installed by the SessionStart hook and run with `--offline --no-sync`.**
+  Not rejected on security grounds, but it needs a hook on every harness and a separate upgrade path.
+  The protected cache is smaller and uses the launcher the skills already have.
+  It can be layered on later if a fully offline run is needed.
+- **A cache inside the project.**
+  Rejected: a repository can carry it, and the sandbox can write the project.
 
 ## Risks
 
 - A protected cache that the operator cannot write makes every vetted operation fail; the launcher must name the create command and not fall back silently.
 - The versioned symlink must be on the same filesystem for the atomic swap; the design keeps it under one directory.
-- The wrapper changes the invocation shape that `sandbox.excludedCommands` matches. The settings and skills must change together, and the setup verify check must prove the new form is excluded.
+- The wrapper changes the invocation shape that `sandbox.excludedCommands` matches.
+  The settings and skills must change together, and the setup verify check must prove the new form is excluded.
 - Windows has no `os.replace` directory swap guarantee for a symlink; the design should document the supported platforms and fall back to a rename-with-retry where needed.
