@@ -307,6 +307,22 @@ def test_preflight_picks_the_step_3_path(capsys, tmp_path, data, path, setup):
             out["setup_command"]
             == "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool setup --pmc airflow"
         )
+        steps = out["setup_handoff"].splitlines()
+        assert [line.split(".")[0] for line in steps] == ["1", "2", "3", "4", "5", "6"]
+        assert "own terminal" in steps[0] and "not as a `!` command" in steps[0]
+        assert out["setup_command"] in steps[0]
+        assert "cve-tool check --allocate --pmc airflow" in steps[4]
+    else:
+        assert out["setup_handoff"] is None
+
+
+def test_expired_token_at_allocation_hands_over_the_setup_steps(capsys, tmp_path):
+    out = ok(capsys, tmp_path, "allocate-result", {"pmc": "airflow", "exit": 1, "stdout": "", "stderr": ""})
+    assert out["next"] == "setup"
+    assert out["rerun_allocate"] is True
+    assert "hand the operator the setup steps" in out["message"]
+    assert out["setup_handoff"].startswith("1. In your own terminal")
+    assert "--pmc airflow" in out["setup_handoff"]
 
 
 def test_preflight_allocate_check_names_the_pmc(capsys, tmp_path):

@@ -35,6 +35,7 @@ import {
   observeReassessWrite,
   setReassessState,
 } from './reassess-progress-band.js';
+import { handleBacklogStatsCommand } from './backlog-stats-command.js';
 
 export const duplicatePickerState = atom(
   { plugin: 'magpie-issue', key: 'duplicatePickerState' },
@@ -1340,6 +1341,12 @@ export function register(hooks: any): void {
     }
   });
 
+  hooks('command.run', { command: 'magpie-backlog-stats' }, async ($: any) =>
+    handleBacklogStatsCommand(async (args) => {
+      const res = await $.proc.run('gh', args);
+      return typeof res?.stdout === 'string' ? res.stdout : '';
+    })
+  );
   hooks('ui.render', { component: 'AbovePrompt' }, handleRenderAbovePrompt);
   hooks('tool.call', { tool: 'Bash' }, handleBashToolCall);
   hooks('tool.call', { tool: 'Write' }, handleWriteToolCall);
