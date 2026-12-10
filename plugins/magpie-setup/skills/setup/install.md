@@ -1460,8 +1460,17 @@ their symlinks; the `.apache-magpie-sources/` snapshot dir and
 
 ## Step 9 — Scaffold `.apache-magpie-overrides/` (FRESH only)
 
-Create `<repo-root>/.apache-magpie-overrides/` (directory) and scaffold the configuration by copying the template files from `<snapshot-dir>/projects/_template/` into it (excluding `.gitignore` and `pr-management-triage-ci-check-map.md` by default, to keep the committed override surface minimal).
+Create `<repo-root>/.apache-magpie-overrides/` and scaffold it with the shipped `setup-scaffold` command, which copies the template files from `<snapshot-dir>/projects/_template/` (excluding `.gitignore` and `pr-management-triage-ci-check-map.md` by default, to keep the committed override surface minimal).
 Never copy the five contributor-growth files — `committer-onboarding-config.md`, `committer-readiness.md`, `contributor-identities.md`, `contributor-nomination-config.md` and `contributor-sentiment-config.md`: that configuration is personal and is never committed ([`adopt.md`](adopt.md#magpie-contributor-growth-is-not-adoptable-by-default)).
+
+```bash
+uv run --project tools/setup-preflight setup-scaffold \
+  --template <snapshot-dir>/projects/_template \
+  --dest .apache-magpie-overrides --write
+```
+
+On an installed copy, run the same command through the installed pre-flight package selector in [`config.md` Step 0](config.md#step-0--pre-flight), replacing `-m setup_preflight` with `-m setup_preflight.scaffold`.
+The command reports what it copied, skipped because it already exists, and excluded; it never overwrites an existing file and refuses a symlink in the template.
 
 Create `.apache-magpie-overrides/README.md` with the following content:
 
