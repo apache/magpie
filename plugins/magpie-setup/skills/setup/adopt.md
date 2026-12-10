@@ -115,10 +115,29 @@ if one is already committed there, name it in the recap and recommend moving it 
 
 ## Step 2 — Write the floor lock
 
-The floor from Step 1 is recorded in `.apache-magpie.lock`, committed
-at the repo root. This is the project's adoption record, and it is
-harness-neutral: write it on **every** client, including the ones that
-cannot express the derived wiring in Step 3.
+The floor from Step 1 is written to `.apache-magpie.lock`, committed
+at the repo root, by the shipped `setup-lock-write` command. This is the
+project's adoption record, and it is harness-neutral: run it on **every**
+client, including the ones that cannot express the derived wiring in
+Step 3.
+
+Run it from the framework checkout:
+
+```bash
+uv run --project tools/setup-preflight setup-lock-write --write \
+  --min-version <version> \
+  --plugin magpie-setup --plugin magpie-utilities \
+  --plugin magpie-agent-guard --plugin magpie-vetted-ops
+```
+
+On an installed copy, run the same command through the installed
+pre-flight package selector from
+[Step 3](#step-3--write-the-derived-wiring), replacing
+`-m setup_preflight.settings_merge` with `-m setup_preflight.lock_write`.
+
+Without `--write` it reports the change and leaves the file alone. It
+preserves the `reconciled:` block and the comment lines above plugin
+entries, and it refuses to lower `min_version`. It writes this shape:
 
 ```text
 # .apache-magpie.lock — committed; the project's floor.
@@ -137,7 +156,7 @@ plugins:
 - **`min_version` is the Magpie version installed on this machine right
   now** — the version the maintainer is actually validating against.
   Read it from `claude plugin list --json`, or from the running agent's
-  equivalent. Record it **verbatim**: a `.devNNNN` build adopted
+  equivalent. Pass it **verbatim**: a `.devNNNN` build adopted
   mid-cycle is written as it stands, not rounded up or down to a
   release. [`locks.md`](locks.md#method-marketplace--the-adoption-floor)
   explains why PEP 440 makes that correct.
@@ -148,7 +167,7 @@ plugins:
 - **`url` is `apache/magpie`.** See
   [`locks.md`](locks.md#url-is-a-security-boundary) — a floor naming
   any other marketplace loses the pre-flight's automatic behaviour, so
-  do not write one unless the user has a reason and knows the cost.
+  do not name one unless the user has a reason and knows the cost.
 
 **If a lock already exists**, this is a re-adoption. Show the diff
 between the existing floor and the one Step 1 produced, and let the

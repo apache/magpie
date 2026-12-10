@@ -10,6 +10,7 @@
   - [Why it is installed into the project](#why-it-is-installed-into-the-project)
   - [Invocation](#invocation)
   - [Derived wiring merge](#derived-wiring-merge)
+  - [Floor lock write](#floor-lock-write)
   - [Output](#output)
     - [The scopes](#the-scopes)
   - [Two rules that are the reason this is code](#two-rules-that-are-the-reason-this-is-code)
@@ -189,6 +190,33 @@ A `plugins:` entry the `apache/magpie` marketplace does not ship is refused
 too: the lock is a committed file anyone can edit, so the set of plugins the
 merge may enable is closed.
 Without `--write` nothing is written.
+
+## Floor lock write
+
+`setup adopt` Step 2 writes the marketplace floor in `.apache-magpie.lock`.
+That write is a named operation too:
+
+```bash
+uv run --project tools/setup-preflight setup-lock-write --write \
+  --min-version 0.3.0 \
+  --plugin magpie-setup --plugin magpie-utilities \
+  --plugin magpie-agent-guard --plugin magpie-vetted-ops
+```
+
+The copied checker runs the same command as a module:
+
+```bash
+PYTHONPATH="<checker-dir>" magpie-python -P -m setup_preflight.lock_write --write \
+  --min-version 0.3.0 --plugin magpie-setup
+```
+
+It writes only the floor. It carries over the `reconciled:` block and the
+comment lines above plugin entries, refuses to lower `min_version`, refuses a
+plugin the `apache/magpie` marketplace does not ship, and refuses any other
+marketplace until `--accept-marketplace` confirms it.
+Without `--write` it reports the change and leaves the file alone.
+The report names the action, the plugins, whether the reconciliation block was
+preserved, and which comments were kept or dropped.
 
 ## Output
 
