@@ -344,6 +344,32 @@ def test_status_runs_no_filter_the_configuration_defines(
     assert not marker.exists()
 
 
+def test_a_filter_driver_added_during_an_operation_runs_nothing(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """A driver and an attributes line that both appear after the check are still switched off."""
+    marker = tmp_path / "filter-ran"
+    (repo / "note.md").write_text("hi\n")
+    _git(repo, "add", "note.md")
+    _git(repo, "commit", "-q", "-m", "note")
+    _git(repo, "branch", "other")
+    plain = _runner(os.devnull)
+
+    def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        # The branch lookup runs after `check_repository_config` and before the status check.
+        if "refs/heads/other^{commit}" in argv:
+            _git(repo, "config", "filter.fresh.clean", f"touch {marker}; cat")
+            (repo / ".git" / "info").mkdir(exist_ok=True)
+            (repo / ".git" / "info" / "attributes").write_text("*.md filter=fresh\n")
+        return plain(argv, env, cwd_fd)
+
+    (repo / "note.md").write_text("ho\n")
+    git = Git(runner=racing, protocols=("https", "ssh", "file"))
+    with pytest.raises(GitRefused, match="uncommitted changes"):
+        _switch(git, policy, repo, "other")
+    assert not marker.exists()
+
+
 def test_filter_drivers_lists_every_driver_and_pins_each(repo: Path, tmp_path: Path) -> None:
     global_config = tmp_path / "gitconfig"
     global_config.write_text('[filter "lfs"]\n\tclean = x\n[filter "dot.ted"]\n\tsmudge = y\n')
@@ -3056,6 +3082,47 @@ def test_a_working_tree_that_cannot_be_listed_counts_as_holding_a_lfsconfig(
 
 def test_a_lfsconfig_is_accepted_without_the_lfs_filter(git: Git, policy: LocalPolicy, repo: Path) -> None:
     (repo / ".lfsconfig").write_text("[lfs]\n\turl = https://example.org/lfs\n")
+    _git(repo, "branch", "topic")
+    _push(git, policy, repo, "topic", "fork", "topic", "new")
+    assert _remote_head(policy, "me/project", "topic") == _git(repo, "rev-parse", "topic")
+
+
+_LFS_RULE = "*.bin filter=lfs diff=lfs merge=lfs -text\n"
+
+
+@pytest.mark.parametrize("where", ["lfs store", "index", "HEAD", "nested directory"])
+def test_a_git_lfs_repository_is_refused(git: Git, policy: LocalPolicy, repo: Path, where: str) -> None:
+    if where == "lfs store":
+        (repo / ".git" / "lfs" / "objects").mkdir(parents=True)
+    else:
+        name = "assets/.gitattributes" if where == "nested directory" else ".gitattributes"
+        (repo / name).parent.mkdir(exist_ok=True)
+        (repo / name).write_text(_LFS_RULE)
+        _git(repo, "add", name)
+        if where != "index":
+            _git(repo, "commit", "-q", "-m", "lfs")
+    _git(repo, "branch", "topic")
+    with pytest.raises(GitRefused, match="uses Git LFS"):
+        _push(git, policy, repo, "topic", "fork", "topic", "new")
+
+
+def test_a_commit_checked_out_that_uses_git_lfs_is_refused(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic")
+    (repo / ".gitattributes").write_text(_LFS_RULE)
+    _git(repo, "add", ".gitattributes")
+    _git(repo, "commit", "-q", "-m", "lfs")
+    _git(repo, "checkout", "-q", "main")
+    with pytest.raises(GitRefused, match="uses Git LFS"):
+        _switch(git, policy, repo, "topic")
+
+
+def test_other_filter_attributes_are_not_git_lfs(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    (repo / ".gitattributes").write_text(
+        "*.md filter=lfsish\n# filter=lfs in a comment is not an assignment\n"
+    )
+    _git(repo, "add", ".gitattributes")
+    _git(repo, "commit", "-q", "-m", "attributes")
     _git(repo, "branch", "topic")
     _push(git, policy, repo, "topic", "fork", "topic", "new")
     assert _remote_head(policy, "me/project", "topic") == _git(repo, "rev-parse", "topic")

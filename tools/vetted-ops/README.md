@@ -1561,11 +1561,15 @@ What makes running git unsandboxed acceptable here:
   only `https` and `ssh` transports, `core.sshCommand` set to the user's global
   value (or `ssh`), and hooks off wherever they are not wanted. Attributes are
   read from the empty tree, so no `.gitattributes` can switch on a filter
-  (the cost: a worktree is checked out without LFS smudging or line-ending
-  conversion). Every filter driver the configuration defines, the user's
-  global and system ones included, also gets an empty `clean`, `smudge` and
-  `process` command and `required=false`, so no filter runs from the user's own
-  attributes file or from a `.git/info/attributes` created after the check.
+  (the cost: a worktree is checked out without line-ending conversion).
+  Every filter driver the configuration defines, the user's global and system
+  ones included, also gets an empty `clean`, `smudge` and `process` command and
+  `required=false`; the list is read again for every git call, so no filter
+  runs from the user's own attributes file, or from a driver and a
+  `.git/info/attributes` that appear after the check. A repository that uses
+  Git LFS is refused: an `lfs` store in its git directory, or `filter=lfs` in a
+  `.gitattributes` in the index, `HEAD` or a commit the operation checks out,
+  since a file would be staged whole and a push would not upload its objects.
   Submodules are not entered (`submodule.recurse=false`, and the clean-tree
   check passes `--ignore-submodules=dirty`), and a partial clone fetches no
   missing object (`GIT_NO_LAZY_FETCH=1`). A push sends the one ref, never

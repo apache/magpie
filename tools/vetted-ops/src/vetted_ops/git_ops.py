@@ -760,9 +760,6 @@ class Git:
     #: The validated working tree the user's configuration is read for (see
     #: `_user_config`), so an ``includeIf`` section that matches it applies.
     config_root: Path | None = None
-    #: The filter drivers the configuration defines (see `filter_drivers`); read
-    #: again after every `check_repository_config`.
-    _filters: tuple[str, ...] | None = field(default=None, repr=False)
     #: Set once the object format is known (see `check_repository_config`).
     attr_source: str | None = None
     #: The repository's object format (`sha1` or `sha256`), set with `attr_source`.
@@ -837,30 +834,28 @@ class Git:
         if self.config_root != directory:
             self.config_root = directory
             self._signing_pins = None
-        self._filters = None
 
     def filter_drivers(self) -> tuple[str, ...]:
         """The filter drivers git's configuration defines, from every scope.
 
-        Read where `_user_config` reads (so an ``includeIf`` section applies)
-        and switched off on every call (see `_env`). Reading configuration
-        runs nothing.
+        Read where `_user_config` reads (so an ``includeIf`` section applies),
+        afresh for every git call (see `_env`): a driver the repository's
+        configuration gains in the middle of an operation is switched off too.
+        Reading configuration runs nothing.
         """
-        if self._filters is None:
-            root = self.config_root
-            where = ["-C", "/"] if root is None else self._where(root)
-            argv = ["git", *where, "config", "--name-only", "-z", "--get-regexp", r"^filter\."]
-            found = self.runner(argv, clean_env(), None if root is None else self.anchors.get(root))
-            # Exit 1 with no output: no filter driver is configured.
-            if found.returncode not in (0, 1) or (found.returncode == 1 and found.stdout):
-                raise GitRefused(
-                    "the configured filter drivers could not be read: "
-                    f"{(found.stderr or '').strip() or 'git config exited ' + str(found.returncode)}"
-                )
-            keys = (found.stdout or "").split("\0") if found.returncode == 0 else []
-            # filter.<name>.<var>: the name may itself contain dots.
-            self._filters = tuple(sorted({key[7 : key.rfind(".")] for key in keys if key.count(".") >= 2}))
-        return self._filters
+        root = self.config_root
+        where = ["-C", "/"] if root is None else self._where(root)
+        argv = ["git", *where, "config", "--name-only", "-z", "--get-regexp", r"^filter\."]
+        found = self.runner(argv, clean_env(), None if root is None else self.anchors.get(root))
+        # Exit 1 with no output: no filter driver is configured.
+        if found.returncode not in (0, 1) or (found.returncode == 1 and found.stdout):
+            raise GitRefused(
+                "the configured filter drivers could not be read: "
+                f"{(found.stderr or '').strip() or 'git config exited ' + str(found.returncode)}"
+            )
+        keys = (found.stdout or "").split("\0") if found.returncode == 0 else []
+        # filter.<name>.<var>: the name may itself contain dots.
+        return tuple(sorted({key[7 : key.rfind(".")] for key in keys if key.count(".") >= 2}))
 
     def _where(self, directory: Path) -> list[str]:
         """How a command names ``directory``: by descriptor when anchored, and its git directory when known."""
@@ -1217,6 +1212,7 @@ def check_repository_config(git: Git, worktree: Worktree, targets: Sequence[str]
     for directory in dict.fromkeys((worktree.path, worktree.checkout)):
         _check_config_in(git, directory)
     _check_lfs_config(git, worktree, targets)
+    _check_not_lfs(git, worktree, targets)
     object_format = git.run(worktree.path, "rev-parse", "--show-object-format").strip()
     if object_format not in EMPTY_TREE:
         raise GitRefused(f"unsupported object format {object_format!r}")
@@ -1289,6 +1285,53 @@ def _lfsconfig_in_commits(git: Git, directory: Path, revisions: Sequence[str]) -
         ):
             return "HEAD" if revision == "HEAD" else f"commit {revision}"
     return None
+
+
+#: An attribute that hands a path to Git LFS, on an attributes line.
+_LFS_ATTRIBUTE = re.compile(r"\sfilter=lfs(?:\s|$)")
+#: Every `.gitattributes`, at the top and in any directory.
+_ATTRIBUTES_FILES = ":(glob)**/.gitattributes"
+
+
+def _assigns_lfs(text: str) -> bool:
+    """An attributes file that assigns ``filter=lfs`` on a line that is not a comment."""
+    return any(_LFS_ATTRIBUTE.search(line) for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def _check_not_lfs(git: Git, worktree: Worktree, targets: Sequence[str] = ()) -> None:
+    """Refuse a repository that uses Git LFS.
+
+    Every filter driver is switched off here (see `Git._env`) and hooks do not
+    run, so a file would be staged whole where Git LFS stores a pointer, and a
+    push would not upload the objects. It counts as one when the common git
+    directory holds an ``lfs`` store, or a ``.gitattributes`` in the index,
+    ``HEAD`` or a commit the operation checks out (``targets``) assigns
+    ``filter=lfs``. The files are read as objects, never through a filter.
+    """
+    store = worktree.checkout / ".git" / "lfs"
+    where = f"{str(store)!r}" if os.path.isdir(store) else None
+    if where is None:
+        listed = git.run(worktree.path, "ls-files", "-z", "--", _ATTRIBUTES_FILES)
+        sources = [(f":{name}", f"{name} in the index") for name in listed.split("\0") if name]
+        head = git._call(worktree.path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")[1]
+        for revision in [*(["HEAD"] if head.returncode == 0 else []), *targets]:
+            # ls-tree takes no glob pathspec: every path, matched here by name.
+            tree = git.run(worktree.path, "ls-tree", "-r", "-z", "--name-only", revision)
+            label = "HEAD" if revision == "HEAD" else f"commit {revision}"
+            sources += [
+                (f"{revision}:{name}", f"{name} in {label}")
+                for name in tree.split("\0")
+                if name.rpartition("/")[2] == ".gitattributes"
+            ]
+        for spec, label in sources:
+            if _assigns_lfs(git.run(worktree.path, "cat-file", "blob", spec)):
+                where = label
+                break
+    if where:
+        raise GitRefused(
+            f"this repository uses Git LFS ({where}); vetted-op-git does not support Git LFS repositories, "
+            "since it runs no filter driver and no hook. Run this git step by hand"
+        )
 
 
 #: Directories of a git directory that git writes into by name, following a
