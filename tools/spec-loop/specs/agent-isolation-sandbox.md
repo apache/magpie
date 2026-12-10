@@ -718,8 +718,11 @@ The reference model is four layers, layered:
    install skills read the runtime version with `command claude --version`
    for the same reason (#1384).
 2. **Filesystem + network sandbox** — Linux `bubblewrap` + `socat` SNI
-   proxy; macOS `sandbox-exec`. Default-deny reads outside the tree and
-   egress to non-allowed hosts.
+   proxy; macOS `sandbox-exec`. Optionally a container-level backend
+   (Eclipse Enclave) isolating the whole session instead of each
+   subprocess — documented as an option, not yet wired; see
+   `docs/setup/secure-agent-internals.md`. Default-deny reads outside
+   the tree and egress to non-allowed hosts.
    `sandbox.network.allowUnixSockets` is macOS-only: on Linux Claude Code's
    seccomp filter rejects every `AF_UNIX` socket, so the container gateway
    and ssh-agent signing need a per-machine `allowAllUnixSockets: true`,
@@ -1021,6 +1024,12 @@ uv run --project tools/setup-preflight --group dev pytest \
   session has not yet been exercised.
   Unverified: no evidence either way was found in the tree on the
   2026-11-29 and 2026-12-06 syncs.
+  <!-- gap-closes-when: none (narrative) -->
+- **The container-level Layer 2 backend is documented, not implemented.**
+  Eclipse Enclave is incubating with no released artefact, so there is no
+  pin entry, no backend selector in `agent-iso.sh`, and no check in
+  `setup-isolated-setup-verify`. The framework states the contract it
+  needs; wiring follows a stable Enclave release.
   <!-- gap-closes-when: none (narrative) -->
 
 ## Antigravity setup lifecycle
