@@ -32,6 +32,7 @@ dependencies = []
 [project.scripts]
 setup-preflight = "setup_preflight.cli:main"
 setup-settings-merge = "setup_preflight.settings_merge:main"
+setup-user-write = "setup_preflight.user_write:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/setup_preflight"]
