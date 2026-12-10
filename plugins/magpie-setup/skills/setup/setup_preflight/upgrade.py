@@ -347,15 +347,17 @@ def isolated_summary(root: Path, today: date | None = None, home: Path | None = 
     interval = isolated.interval_days(root)
     updated = _day(block.get("updated_at"))
     due = interval > 0 and (updated is None or ((today or date.today()) - updated).days >= interval)
+    stale_copies = isolated.stale_script_copies(root, home)
     return {
         "state": state,
         "recorded": recorded if isinstance(recorded, str) else None,
         "current": current,
         "changed": changed,
+        "stale_copies": stale_copies,
         "updated_at": updated.isoformat() if updated else None,
         "interval_days": interval,
         "due": due,
-        "attention": state == "in-use" and (changed or due),
+        "attention": state == "in-use" and (changed or due or bool(stale_copies)),
     }
 
 
