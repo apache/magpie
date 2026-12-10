@@ -69,8 +69,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ArchiveError as error:
         print(f"GitHub Discussions: {error}", file=sys.stderr)
         return 1
-    print(json.dumps(result, ensure_ascii=True))
-    return 0
+    else:
+        print(json.dumps(result, ensure_ascii=True))
+        return 0
 
 
 if __name__ == "__main__":
