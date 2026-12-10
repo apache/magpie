@@ -275,7 +275,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "repo-pr-search", "pr-view",
                            # The release-plan store: the plan's release manager and
                            # cut date, and the tracker added to it (a confirmed write).
-                           "release-plan-get", "release-plan-list", "release-plan-put"]
+                           "release-plan-get", "release-plan-put"]
 "security-cve-allocate" = ["issue-view", "issue-add-label", "comment-update",
                            "collaborators", "issue-edit-body", "issue-edit-title",
                            "rollup-append", "rollup-amend-latest", "rollup-fold",

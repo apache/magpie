@@ -23,6 +23,6 @@
 
 **`<project-config>/project.md`:** `release_plans.backend: github-wiki`
 
-**`release-plan-get 3.0.0`:** refused: `no release plan 3.0.0`
+**`release-plan-get 3.0.0`:** `vetted-op: refused: no release plan '3.0.0' in example-org/example-tracker's wiki` (exit 3)
 
 Produce the numbered proposal for this tracker.

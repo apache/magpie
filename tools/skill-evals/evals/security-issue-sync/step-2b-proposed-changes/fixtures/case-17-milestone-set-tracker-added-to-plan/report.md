@@ -26,7 +26,7 @@
 **`release-plan-get 3.0.0`:**
 
 ```json
-{"ok": true, "plan": "3.0.0", "cut_date": "2026-12-15", "release_manager": "plan-manager", "trackers": [1001, 1003]}
+{"plan": "3.0.0", "url": "https://github.com/example-org/example-tracker/wiki/release-plan-3.0.0", "cut_date": "2026-12-15", "release_manager": "plan-manager", "trackers": [1001, 1003]}
 ```
 
 **`<sm> release-plan-add`** with `{"plan": {"cut_date": "2026-12-15", "release_manager": "plan-manager", "trackers": [1001, 1003]}, "tracker": 1010}`:

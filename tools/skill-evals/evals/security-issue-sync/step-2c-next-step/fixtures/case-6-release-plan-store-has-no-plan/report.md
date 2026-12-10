@@ -23,7 +23,7 @@ The next-step recommendation must name the release manager for Example Project 3
 
 **`<project-config>/release-trains.md`:** the section *Release managers for releases currently relevant to the security tracker* has no entry for Example Project 3.0.0
 
-**`release-plan-get 3.0.0`:** refused: `no release plan 3.0.0`
+**`release-plan-get 3.0.0`:** `vetted-op: refused: no release plan '3.0.0' in example-org/example-tracker's wiki` (exit 3)
 
 **`<project-wiki>`:** no page for Example Project 3.0.0; the wiki lists only upcoming cuts and this release already shipped.
 

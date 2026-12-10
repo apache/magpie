@@ -83,6 +83,7 @@ Use:
   and deletes the legacy comment only after the append succeeded.
 - **Release-manager hand-off and publication-ready notification comments:** apply them per
   [`release-manager-comments.md` § *Step 4*](release-manager-comments.md#step-4--apply-the-release-manager-comments).
+- **Release-plan item** ("add #N to release plan `<plan>`"): apply it per [`release-plan-lookup.md` § *Adding the tracker to the plan*](release-plan-lookup.md#adding-the-tracker-to-the-plan): read the plan again, and write only what the fresh read gives.
 - **Team nudge comment:** write the body (first line `<!-- apache-magpie: team-nudge v1 -->`, then the one-line question, the link to the question comment and the `@`-mentions, minus `do_not_ping`) to a temp file and POST it:
   `gh issue comment <N> --repo <tracker> --body-file <tmpfile>`.
   Never PATCH an earlier nudge; a new question gets a new nudge. Add a one-line rollup entry linking the posted comment.

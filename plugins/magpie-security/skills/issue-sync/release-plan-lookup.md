@@ -37,15 +37,22 @@ When the sync proposes or applies a milestone for a release that has a plan:
    The helper formats the block and checks whether the tracker is listed, never the model.
 2. `changed: false` (the tracker is already listed): nothing to propose.
 3. `changed: true`: one numbered proposal in Step 2b, "add #N to release plan `<plan>`", with `<tracker>` linked as everywhere else.
-   Only after the user confirms that item, write `block` verbatim with the Write tool to `<scratch>/release-plan-<plan>.md` and run
+   Only after the user confirms that item, and right before writing, read the plan again with the same `release-plan-get` command and run `<sm> release-plan-add` on those fresh fields.
+   The proposal's block is never written: another run may have changed the plan since.
+   - Fresh `changed: true`: write the fresh `block` verbatim with the Write tool to `<scratch>/release-plan-<plan>.md` and run
 
-   ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync release-plan-put <plan> <scratch>/release-plan-<plan>.md
-   ```
+     ```bash
+     uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync release-plan-put <plan> <scratch>/release-plan-<plan>.md
+     ```
 
-   It asks for permission again.
-   Never run it unconfirmed, and never batch it with another write.
-   The store keeps the page's notes and replaces only the block, and re-validates the block before it writes.
+     It asks for permission again.
+     Never run it unconfirmed, and never batch it with another write.
+     The store keeps the page's notes and replaces only the block, and re-validates the block before it writes.
+   - Fresh `changed: false`: the tracker is already listed, so skip the write and say so in the recap.
+   - A refusal from the fresh read ("no release plan" included) or from the helper: skip the write and put the reason in the recap.
+     Never run `release-plan-put` on a plan the fresh read did not find: the store would create the page.
+   - No new confirmation is needed: the fresh block differs from the page only by #N, which the user confirmed.
+   - Several confirmed plan items: apply them one at a time, each after its own fresh read.
 4. The helper refuses: no proposal, and the reason goes to the recap.
 5. No plan for the release: write nothing and create nothing.
    Add one line to the recap's `skipped` list: "no release plan for `<release>`; create it with `prepare plan`".

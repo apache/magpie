@@ -315,8 +315,14 @@ publication, with a human gate and an audit-log entry at every step.
   the tracker added (sorted, deduplicated, or `changed: false` when it is
   listed) and the run proposes it as one numbered "add the tracker to the
   plan" item; the write is a `release-plan-put` only after the user confirms
-  that item. With no plan the run writes nothing and leaves one recap note
-  pointing at `prepare plan`, which alone creates plans.
+  that item, and it first re-reads the plan (`release-plan-get`) and re-runs
+  `release-plan-add` on the fresh fields, writing only the fresh block. When
+  the fresh read says the tracker is listed (`changed: false`) or finds no
+  plan, or the helper refuses, nothing is written and the recap says why;
+  several confirmed plan items are applied one at a time, each after its own
+  fresh read. With no plan the run writes nothing and leaves one recap note
+  pointing at `prepare plan`, which alone creates plans; the sync never
+  creates a plan.
   The conditional Step 1 sub-steps live in `cve-record-comments.md` (1e),
   `closed-tracker-check.md` (1g) and `release-vote-detection.md` (1h), read
   when `gather.md` says so.

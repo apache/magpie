@@ -26,7 +26,7 @@ The next-step recommendation must name the release manager for Example Project 3
 **`release-plan-get 3.0.0`:**
 
 ```json
-{"ok": true, "plan": "3.0.0", "cut_date": "2026-12-15", "release_manager": "plan-manager", "trackers": [1001, 1003]}
+{"plan": "3.0.0", "url": "https://github.com/example-org/example-tracker/wiki/release-plan-3.0.0", "cut_date": "2026-12-15", "release_manager": "plan-manager", "trackers": [1001, 1003]}
 ```
 
 **`<project-wiki>`:** not read (an earlier source answered).
