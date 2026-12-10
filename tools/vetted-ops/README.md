@@ -433,7 +433,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 # Do not duplicate TOML keys or grant every operation to every caller.
 "security-issue-invalidate" = ["rollup-append", "rollup-amend-latest",
                                # The closing comment on a GHSA-relay-only report.
-                               "advisory-comment"]
+                               "advisory-comment",
+                               # Steps 6b-6e: closing comment, labels, close and board archive.
+                               "issue-comment", "issue-add-label", "issue-remove-label",
+                               "issue-close", "board-archive-item"]
 "security-issue-triage" = ["issue-view", "issue-comments",
                            # Step 1: the `needs triage` queue, and the CVE selector.
                            "issue-list-label", "issue-search",

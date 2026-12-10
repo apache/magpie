@@ -34,42 +34,45 @@ Keep it: the closing comment's permalink uses that comment ID.
 ### 6b — Post the closing comment
 
 ```bash
-gh issue comment <N> --repo <tracker> --body-file <scratch>/invalidate-<N>-close.md
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate issue-comment <N> <workspace>/invalidate-<N>-close.md
 ```
 
-Body is the Step 5b shape with comment IDs substituted.
+Body is the Step 5b shape with comment IDs substituted. The file must be one the vetted operation's workspace can read.
 
 ### 6c — Apply labels
 
+Run the `commands` `<sm> labels` prints, one per label:
+
 ```bash
-gh issue edit <N> --repo <tracker> \
-  --add-label '<reason-label>' \
-  --remove-label '<scope-label>' \
-  --remove-label 'needs triage' \
-  --remove-label 'pr created' \
-  --remove-label 'pr merged'
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate issue-add-label <N> '<reason-label>'
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate issue-remove-label <N> '<scope-label>'
 ```
 
-One `--add-label` per label of the close reason (`invalid`; `defense-in-depth` and `wontfix`; `info-only`; or the reason's `invalidate.reason_labels` entry).
-`gh issue edit` ignores `--remove-label` for labels that aren't set, so listing all candidates is safe and idempotent;
-`<sm> labels` prints the command with only the labels actually set, minus those `invalidate.keep_labels` in `<project-config>/project.md` keeps (Step 5a).
+One add per label of the close reason (`invalid`; `defense-in-depth` and `wontfix`; `info-only`; or the reason's `invalidate.reason_labels` entry).
+`gh issue edit --remove-label` ignores a label the issue does not carry, so the removals stay idempotent;
+`<sm> labels` prints only the labels actually set, minus those `invalidate.keep_labels` in `<project-config>/project.md` keeps (Step 5a).
 
 ### 6d — Close the tracker
 
 ```bash
-gh issue close <N> --repo <tracker> --reason 'not planned'
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate issue-close <N> 'not planned'
 ```
 
 Use `not planned`, never `completed`, for every reason: the report was not resolved as a security fix.
-The one exception is the landed `defense-in-depth` close, which closes with `--reason completed`: the hardening landed as a public fix.
+The one exception is the landed `defense-in-depth` close, which closes with the `completed` reason: the hardening landed as a public fix.
 A `defense-in-depth` `fix` skips 6d and 6e: the tracker stays open and on the board ([`defense-in-depth.md`](defense-in-depth.md)).
 
 ### 6e — Archive the project-board item
 
-Run the introspection query and the `archiveProjectV2Item` mutation from Step 5c.
+Run the `archive.command` that `<sm> board` prints for the item, which is the vetted `board-archive-item` operation:
+
+```bash
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate board-archive-item <item_id>
+```
+
 Capture the returned `isArchived: true`, and record in the rollup if it differs.
 
-Use `archiveProjectV2Item`, not `deleteProjectV2Item`: the archived item keeps its history,
+Use `board-archive-item`, never `deleteProjectV2Item`: the archived item keeps its history,
 and the team finds precedent for a future invalid close through the *Archived items* filter.
 
 ### 6f — Create the Gmail draft (security@-imported only)

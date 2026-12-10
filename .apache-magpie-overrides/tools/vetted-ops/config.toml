@@ -589,6 +589,11 @@ pmcs = ["magpie"]
 ]
 "security-issue-invalidate" = [
     "advisory-comment",
+    "board-archive-item",
+    "issue-add-label",
+    "issue-close",
+    "issue-comment",
+    "issue-remove-label",
     "rollup-amend-latest",
     "rollup-append",
 ]

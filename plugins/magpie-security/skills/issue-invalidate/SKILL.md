@@ -350,7 +350,7 @@ Surface every change to the user before any write.
 The `security issue` label **stays**: it pins the tracker to the board's filter and keeps it findable for closed-class history.
 `invalidate.keep_labels` in `<project-config>/project.md` keeps removable labels (`scope`, `pr`, or a literal name);
 `needs triage` is always removed and the reason's labels always added.
-`<sm> labels` (`{labels, scope_labels, keep_labels, reason, reason_labels, did_mode, fix_pr, tracker, number}`) prints the `outcome`, the lists, any `labels_kept` and `warnings`, and the `gh issue edit` command; run that command as printed, never edit its flags.
+`<sm> labels` (`{labels, scope_labels, keep_labels, reason, reason_labels, did_mode, fix_pr, tracker, number}`) prints the `outcome`, the lists, any `labels_kept` and `warnings`, and the vetted `issue-add-label` / `issue-remove-label` `commands`; run each as printed, never edit its flags.
 
 ### 5b — Closing comment on the tracker
 
@@ -361,7 +361,7 @@ Post the rollup first (6a) so its comment ID exists. Shape: [`outcomes/closing-c
 ### 5c — Project-board archive
 
 `<sm> board` (`{tracker, number, scratch, project_number, project_node_id}`) prints the [introspection](../../../../tools/github/project-board.md#introspection--find-the-itemid-and-current-column) query file and command;
-run it again with the returned `items` for the [archive](../../../../tools/github/project-board.md#archive-recipe) mutation (`pid` from [`project.md`](../../../../<project-config>/project.md#github-project-board)), or its `not on the board` note.
+run it again with the returned `items` for the vetted `board-archive-item` command, or its `not on the board` note.
 
 If the introspection query returns no item, skip the archive and note in the rollup that the tracker was already off the board — informational, not a blocker.
 
