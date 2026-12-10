@@ -20,7 +20,9 @@ The source release candidate every release-* skill takes (`<version>` plus
 `rcN`, tagged `<version>-rcN`) has one format everywhere: a dotted version of
 two or more numeric parts with no `.postN`, or a calendar date `YYYY-MM-DD`
 for projects that name a release wave by date (Airflow's providers waves),
-and `rcN` with N >= 1.
+and `rcN` with N >= 1. An ASF podling's version carries `-incubating` after
+either shape (`2.11.0-incubating`, `2026-10-06-incubating`), so its RC tag
+reads `<version>-rcN` with the suffix included, e.g. `2.11.0-incubating-rc1`.
 
 Convenience (non-source) artefacts may carry their own version (the optional
 `version` field of each `release-build.md § Convenience artefacts` entry,

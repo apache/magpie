@@ -231,7 +231,7 @@ the full list is in [`prerequisites.md`](prerequisites.md). Step 0 checks each o
 
 | Selector | Resolves to |
 |---|---|
-| `<version>-rc<N>` (positional) | Version string and RC number of the release candidate to promote (a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), then `-rcN` with N ≥ 1, e.g. `2.11.0-rc1`) |
+| `<version>-rc<N>` (positional) | Version string and RC number of the release candidate to promote (a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling (e.g. `2.11.0-incubating`), then `-rcN` with N ≥ 1, e.g. `2.11.0-rc1`, `2.11.0-incubating-rc1`) |
 | `--planning-issue <url>` | Explicit planning issue URL (auto-detected from `<upstream>` if omitted) |
 | `--result-vote-url <url>` | Archive URL of the `[RESULT] [VOTE]` thread (used in the `svn mv -m` message for `release_dist_backend = svnpubsub`; auto-read from planning issue if present) |
 

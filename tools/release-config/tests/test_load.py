@@ -136,6 +136,7 @@ def test_shipped_org_manifests_automated_signing():
         ("2026-10-06", "rc1", True),
         ("2026-10-06", "rc0", False),
         ("2026-10-06-incubating", "rc1", True),
+        ("2026-02-30-incubating", "rc1", False),
         ("2026-13-01", "rc1", False),
         ("2026-02-30", "rc1", False),
         ("26-10-06", "rc1", False),

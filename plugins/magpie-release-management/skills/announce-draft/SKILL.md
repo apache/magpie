@@ -224,7 +224,7 @@ the full list is in [`prerequisites.md`](prerequisites.md). Step 0 checks each o
 
 | Selector | Resolves to |
 |---|---|
-| `<version>` (positional) | Release version string to announce (a dotted version of two or more numeric parts, no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), e.g. `2.11.0`) |
+| `<version>` (positional) | Release version string to announce (a dotted version of two or more numeric parts, no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling, e.g. `2.11.0`, `2.11.0-incubating`) |
 | `--planning-issue <url>` | Explicit planning issue URL (auto-detected if omitted) |
 | `--promote-timestamp <ISO-8601>` | Override promote timestamp (when not in planning issue body) |
 | `--download-page <url>` | Override or supply the canonical Download Page URL |
