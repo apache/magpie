@@ -16,9 +16,6 @@
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
-<!-- SPDX-License-Identifier: Apache-2.0
-     https://www.apache.org/licenses/LICENSE-2.0 -->
-
 # OpenSandbox as the whole-agent boundary for 1.0
 
 **Status:** Proposed, not built. Tracks [apache/magpie#2551](https://github.com/apache/magpie/issues/2551).
