@@ -23,10 +23,14 @@
 # A directory on the way that is a symbolic link on purpose (a ~/.cache on
 # another disk, say) is accepted when its exact path is listed in
 # MAGPIE_TRUSTED_SYMLINK_DIRS (colon-separated) and the link leads to a
-# directory the user owns. The variable comes from the environment the agent
-# starts with (a shell profile, or `env` in the user's agent settings), which
-# sandboxed code cannot write. Each refusal is reported on stderr and, as a
-# `systemMessage`, on stdout, so the user sees it when the session starts.
+# directory the user owns. The variable can come from a shell profile or the
+# user's agent settings, but also from the `env` of an opened project's
+# committed settings, so it never applies at or under ~/.claude: the stable
+# link there is what code outside the sandbox runs from, and it keeps the
+# strict check. The opt-out can only relax the path to the writable copy,
+# which only sandboxed tools load from. Each refusal is reported on stderr
+# and, as a `systemMessage`, on stdout, so the user sees it when the session
+# starts.
 #
 # Runs every session, so a marketplace upgrade materialises the new version and
 # moves the link without anyone re-pointing it. It only ever replaces a symlink;
@@ -70,10 +74,19 @@ emit_notes() {
 }
 trap emit_notes EXIT
 
-# trusted_link <path>: <path> is listed in MAGPIE_TRUSTED_SYMLINK_DIRS.
+# no_opt_out <path>: <path> is at or under ~/.claude, where
+# MAGPIE_TRUSTED_SYMLINK_DIRS never applies.
+no_opt_out() {
+  case "$1" in "$HOME/.claude" | "$HOME/.claude/"*) return 0 ;; esac
+  return 1
+}
+
+# trusted_link <path>: <path> is listed in MAGPIE_TRUSTED_SYMLINK_DIRS, and
+# is not at or under ~/.claude.
 trusted_link() {
   local entry
   local -a entries
+  no_opt_out "$1" && return 1
   IFS=: read -r -a entries <<<"${MAGPIE_TRUSTED_SYMLINK_DIRS:-}"
   for entry in "${entries[@]}"; do
     case "$entry" in "~/"*) entry="$HOME/${entry#"~/"}" ;; esac
@@ -127,7 +140,9 @@ point() {
 # unsafe_parent <dir>: report and succeed when <dir> fails `safe_dirs`.
 unsafe_parent() {
   safe_dirs "$1" && return 1
-  if [ -L "$bad_path" ]; then
+  if [ -L "$bad_path" ] && no_opt_out "$bad_path"; then
+    report "$bad_path is a symbolic link, so $1 was left untouched and Magpie's framework tools may not be found. Paths under $HOME/.claude must be real directories; replace the link with the directory it points at and start a new session."
+  elif [ -L "$bad_path" ]; then
     report "$bad_path is a symbolic link, so $1 was left untouched and Magpie's framework tools may not be found. If you made that link on purpose, list it in MAGPIE_TRUSTED_SYMLINK_DIRS (colon-separated, e.g. export MAGPIE_TRUSTED_SYMLINK_DIRS=\"$bad_path\" in your shell profile) and start a new session."
   else
     report "$bad_path is not a directory or is owned by another user, so $1 was left untouched and Magpie's framework tools may not be found."

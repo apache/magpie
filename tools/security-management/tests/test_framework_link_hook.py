@@ -288,3 +288,27 @@ def test_listing_a_parent_does_not_trust_a_link_below_it(tmp_path: Path) -> None
     out = _run_out(home, _plugin(tmp_path, "1.0"), trusted=str(home / ".cache"))
     assert "MAGPIE_TRUSTED_SYMLINK_DIRS" in json.loads(out)["systemMessage"]
     assert list(elsewhere.iterdir()) == []
+
+
+@pytest.mark.parametrize("listed", ["~/.claude/magpie", "~/.claude", "~/.claude/magpie/security-tools"])
+def test_the_opt_out_never_applies_under_the_claude_directory(tmp_path: Path, listed: str) -> None:
+    home = tmp_path / "home"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "magpie").symlink_to(elsewhere)
+    out = _run_out(home, _plugin(tmp_path, "1.0.0"), trusted=listed)
+    assert list(elsewhere.iterdir()) == []
+    message = json.loads(out)["systemMessage"]
+    assert "must be real directories" in message
+    assert "MAGPIE_TRUSTED_SYMLINK_DIRS" not in message
+    # The opt-out still covers the writable copy in the same run.
+    assert (home / ".cache" / "apache-magpie" / "framework" / "current").is_symlink()
+
+
+def test_a_listed_cache_link_still_works_beside_a_listed_claude_path(tmp_path: Path) -> None:
+    home, elsewhere = _linked_cache(tmp_path)
+    trusted = f"~/.claude/magpie:{home / '.cache' / 'apache-magpie'}"
+    out = _run_out(home, _plugin(tmp_path, "1.0"), trusted=trusted)
+    assert out == ""
+    assert (elsewhere / "framework" / "1.0" / ".complete").is_file()

@@ -256,7 +256,9 @@ adopter-facing page.
   otherwise it leaves the path untouched and reports it on stderr and as a
   `systemMessage`, naming the directory that failed. A symbolic link on the
   way is accepted only when its exact path is listed in
-  `MAGPIE_TRUSTED_SYMLINK_DIRS` and it leads to a directory the user owns.
+  `MAGPIE_TRUSTED_SYMLINK_DIRS` and it leads to a directory the user owns,
+  and never at or under `~/.claude`: project settings can set the variable
+  as well, and the stable link there is what runs outside the sandbox.
   The plugin also ships `organizations/*/organization.md`, which the hook
   copies into that tree, and `release_config` looks for organization manifests
   under `~/.cache/apache-magpie/framework/current` too, so a project
