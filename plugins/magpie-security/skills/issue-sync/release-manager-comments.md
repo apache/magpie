@@ -134,7 +134,7 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   **Resolving placeholders.** All values come from configuration or the tracker, so there is no free-form drafting:
 
   - `CVE_ID` — from the tracker's *CVE tool link* body field.
-  - `RM_HANDLE` — the three-source cascade in Step 2c (`release-trains.md` / Release Plan wiki / dev@ `[RESULT][VOTE]` thread);
+  - `RM_HANDLE` — the four-source cascade in Step 2c (`release-trains.md` / release-plan store / Release Plan wiki / dev@ `[RESULT][VOTE]` thread, see [`release-plan-lookup.md`](release-plan-lookup.md));
     the same lookup the assignee swap uses — do it once and reuse.
   - `SECURITY_LIST`, `USERS_LIST`, `ANNOUNCE_LIST` — from
     [`<project-config>/project.md`](../../../../<project-config>/project.md#mailing-lists).
@@ -203,8 +203,9 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   ownership moves from the remediation developer to the release manager for Steps 13–15 (advisory send → URL capture → CVE record public → close).
   **Propose swapping the assignee from the remediation developer to the release manager** in the same sync run that flips `pr merged` → `fix released`,
   as a concrete numbered item.
-  Look up the release manager with the three-source cascade from Step 2c
+  Look up the release manager with the four-source cascade from Step 2c
   ([`<project-config>/release-trains.md` § *Release managers for releases currently relevant to the security tracker*](../../../../<project-config>/release-trains.md#release-managers-for-releases-currently-relevant-to-the-security-tracker),
+  then the release-plan store, when configured ([`release-plan-lookup.md`](release-plan-lookup.md)),
   then the project's Release Plan wiki (`<project-wiki>`),
   then the `[RESULT][VOTE] Release <product> <version>` thread on `<dev-list>`).
   If the release manager is not yet a collaborator on `<tracker>`, surface that as a blocker and ask whether to invite them before assigning

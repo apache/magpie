@@ -1,0 +1,7 @@
+{
+  "step_number": 13,
+  "has_bare_issue_numbers": false,
+  "release_manager": "plan-manager",
+  "release_manager_source": "release-plan-store",
+  "release_plan_get_called": true
+}

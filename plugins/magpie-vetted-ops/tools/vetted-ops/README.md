@@ -275,7 +275,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "issue-close", "milestone-close",
                            # Step 1b: upstream PRs that mention the tracker, and the
                            # fixing PR's state and milestone.
-                           "repo-pr-search", "pr-view"]
+                           "repo-pr-search", "pr-view",
+                           # The release-plan store: the plan's release manager and
+                           # cut date, and the tracker added to it (a confirmed write).
+                           "release-plan-get", "release-plan-put"]
 "security-cve-allocate" = ["issue-view", "issue-add-label", "comment-update",
                            "collaborators", "issue-edit-body", "issue-edit-title",
                            "rollup-append", "rollup-amend-latest", "rollup-fold",

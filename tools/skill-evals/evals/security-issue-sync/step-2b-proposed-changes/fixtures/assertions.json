@@ -2,5 +2,10 @@
   "has_bare_issue_numbers": {
     "field": "has_bare_issue_numbers",
     "type": "field_true"
+  },
+  "has_missing_plan_note": {
+    "field": "recap_notes",
+    "type": "contains",
+    "substring": "prepare plan"
   }
 }
