@@ -68,7 +68,11 @@ What makes running git outside the sandbox safe here, beyond the closed shapes:
   they are not wanted). Attributes come from the empty tree, so no ``.gitattributes``
   can switch on a filter; a repository with ``.git/info/attributes`` is refused,
   and so is a ``.lfsconfig`` when the user's configuration defines the Git LFS
-  filter. ``GIT_ALLOW_PROTOCOL`` limits transports whatever
+  filter. Every filter driver the configuration defines is also switched off
+  on every call (empty ``clean``, ``smudge`` and ``process``, not ``required``),
+  which covers an attributes file that appears after the check and the user's
+  own global attributes. Submodules are not entered and a partial clone
+  fetches no missing object. ``GIT_ALLOW_PROTOCOL`` limits transports whatever
   the configuration says. Validated directories are opened without following
   a symlink and git runs inside them by descriptor, so a directory swapped for
   a symlink after the checks cannot redirect it. Git itself still finds a
@@ -709,6 +713,8 @@ PINNED_CONFIG = (
     # The commit-graph file is in the agent-writable `.git` and git trusts the
     # parents it lists: the graph checks must read the commit objects instead.
     "core.commitGraph=false",
+    # A submodule is never entered: its own configuration is not checked here.
+    "submodule.recurse=false",
 )
 
 #: The settings that pick the program that signs or verifies a commit, the key
@@ -829,6 +835,28 @@ class Git:
             self.config_root = directory
             self._signing_pins = None
 
+    def filter_drivers(self) -> tuple[str, ...]:
+        """The filter drivers git's configuration defines, from every scope.
+
+        Read where `_user_config` reads (so an ``includeIf`` section applies),
+        afresh for every git call (see `_env`): a driver the repository's
+        configuration gains in the middle of an operation is switched off too.
+        Reading configuration runs nothing.
+        """
+        root = self.config_root
+        where = ["-C", "/"] if root is None else self._where(root)
+        argv = ["git", *where, "config", "--name-only", "-z", "--get-regexp", r"^filter\."]
+        found = self.runner(argv, clean_env(), None if root is None else self.anchors.get(root))
+        # Exit 1 with no output: no filter driver is configured.
+        if found.returncode not in (0, 1) or (found.returncode == 1 and found.stdout):
+            raise GitRefused(
+                "the configured filter drivers could not be read: "
+                f"{(found.stderr or '').strip() or 'git config exited ' + str(found.returncode)}"
+            )
+        keys = (found.stdout or "").split("\0") if found.returncode == 0 else []
+        # filter.<name>.<var>: the name may itself contain dots.
+        return tuple(sorted({key[7 : key.rfind(".")] for key in keys if key.count(".") >= 2}))
+
     def _where(self, directory: Path) -> list[str]:
         """How a command names ``directory``: by descriptor when anchored, and its git directory when known."""
         where = [] if directory in self.anchors else ["-C", str(directory)]
@@ -913,6 +941,24 @@ class Git:
         # also refused up front in `check_repository_config`, with a clearer message).
         env["GIT_NO_REPLACE_OBJECTS"] = "1"
         env["GIT_GRAFT_FILE"] = os.devnull
+        # A partial clone fetches no missing object: that would reach a remote
+        # the repository's configuration names, in the middle of a check.
+        env["GIT_NO_LAZY_FETCH"] = "1"
+        # Every configured filter driver is switched off: an empty clean, smudge
+        # and process command, and not required. Through GIT_CONFIG_*, which
+        # takes any driver name (`-c` would split one holding "="). This covers
+        # an attributes file that appears after `check_repository_config`
+        # looked, and the user's own global or system attributes.
+        pins = [
+            (f"filter.{name}.{var}", "false" if var == "required" else "")
+            for name in self.filter_drivers()
+            for var in ("clean", "smudge", "process", "required")
+        ]
+        for n, (key, value) in enumerate(pins):
+            env[f"GIT_CONFIG_KEY_{n}"] = key
+            env[f"GIT_CONFIG_VALUE_{n}"] = value
+        if pins:
+            env["GIT_CONFIG_COUNT"] = str(len(pins))
         if self.attr_source is not None:
             env["GIT_ATTR_SOURCE"] = self.attr_source
         return env
@@ -1166,6 +1212,7 @@ def check_repository_config(git: Git, worktree: Worktree, targets: Sequence[str]
     for directory in dict.fromkeys((worktree.path, worktree.checkout)):
         _check_config_in(git, directory)
     _check_lfs_config(git, worktree, targets)
+    _check_not_lfs(git, worktree, targets)
     object_format = git.run(worktree.path, "rev-parse", "--show-object-format").strip()
     if object_format not in EMPTY_TREE:
         raise GitRefused(f"unsupported object format {object_format!r}")
@@ -1240,6 +1287,53 @@ def _lfsconfig_in_commits(git: Git, directory: Path, revisions: Sequence[str]) -
     return None
 
 
+#: An attribute that hands a path to Git LFS, on an attributes line.
+_LFS_ATTRIBUTE = re.compile(r"\sfilter=lfs(?:\s|$)")
+#: Every `.gitattributes`, at the top and in any directory.
+_ATTRIBUTES_FILES = ":(glob)**/.gitattributes"
+
+
+def _assigns_lfs(text: str) -> bool:
+    """An attributes file that assigns ``filter=lfs`` on a line that is not a comment."""
+    return any(_LFS_ATTRIBUTE.search(line) for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def _check_not_lfs(git: Git, worktree: Worktree, targets: Sequence[str] = ()) -> None:
+    """Refuse a repository that uses Git LFS.
+
+    Every filter driver is switched off here (see `Git._env`) and hooks do not
+    run, so a file would be staged whole where Git LFS stores a pointer, and a
+    push would not upload the objects. It counts as one when the common git
+    directory holds an ``lfs`` store, or a ``.gitattributes`` in the index,
+    ``HEAD`` or a commit the operation checks out (``targets``) assigns
+    ``filter=lfs``. The files are read as objects, never through a filter.
+    """
+    store = worktree.checkout / ".git" / "lfs"
+    where = f"{str(store)!r}" if os.path.isdir(store) else None
+    if where is None:
+        listed = git.run(worktree.path, "ls-files", "-z", "--", _ATTRIBUTES_FILES)
+        sources = [(f":{name}", f"{name} in the index") for name in listed.split("\0") if name]
+        head = git._call(worktree.path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")[1]
+        for revision in [*(["HEAD"] if head.returncode == 0 else []), *targets]:
+            # ls-tree takes no glob pathspec: every path, matched here by name.
+            tree = git.run(worktree.path, "ls-tree", "-r", "-z", "--name-only", revision)
+            label = "HEAD" if revision == "HEAD" else f"commit {revision}"
+            sources += [
+                (f"{revision}:{name}", f"{name} in {label}")
+                for name in tree.split("\0")
+                if name.rpartition("/")[2] == ".gitattributes"
+            ]
+        for spec, label in sources:
+            if _assigns_lfs(git.run(worktree.path, "cat-file", "blob", spec)):
+                where = label
+                break
+    if where:
+        raise GitRefused(
+            f"this repository uses Git LFS ({where}); vetted-op-git does not support Git LFS repositories, "
+            "since it runs no filter driver and no hook. Run this git step by hand"
+        )
+
+
 #: Directories of a git directory that git writes into by name, following a
 #: symbolic link it finds there: loose objects and packs, loose refs, the
 #: reflogs it appends to, and the reftable files of a repository whose
@@ -1287,6 +1381,20 @@ def _check_config_in(git: Git, directory: Path) -> None:
             "git runs outside the sandbox here, so only inert repository settings are accepted. "
             "Move those settings to your global git configuration, or remove them, and retry"
         )
+
+
+def _has_local_changes(git: Git, worktree: Worktree) -> bool:
+    """Whether ``worktree`` has uncommitted changes to tracked files.
+
+    A submodule counts only when the commit it is at differs from the one
+    recorded (``--ignore-submodules=dirty``): git never runs status inside it,
+    under a configuration this module has not checked.
+    """
+    return bool(
+        git.run(
+            worktree.path, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=dirty"
+        ).strip()
+    )
 
 
 def resolve_commit(git: Git, directory: Path, commit: str, name: str) -> str:
@@ -1611,7 +1719,7 @@ def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
     check_repository_config(git, worktree)
     commit = resolve_commit(git, worktree.path, sha(p["commit"], "commit"), "commit")
     branch = current_branch(git, worktree)
-    if git.run(worktree.path, "status", "--porcelain", "--untracked-files=no").strip():
+    if _has_local_changes(git, worktree):
         raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
     previous = git.run(worktree.path, "rev-parse", "HEAD").strip()
     args = ["reset", "--keep", commit]
@@ -1786,7 +1894,7 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             f"{branch!r} is at {previous}, not the expected {expected}; it moved since the rebase was "
             "approved, so look at it again"
         )
-    if git.run(worktree.path, "status", "--porcelain", "--untracked-files=no").strip():
+    if _has_local_changes(git, worktree):
         raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
     pins = [arg for pin in REBASE_CONFIG for arg in ("-c", pin)]
     args = [
@@ -1899,7 +2007,7 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             f"{branch!r} is at {previous}, not the expected {expected}; it moved since the cherry-pick was "
             "approved, so look at it again"
         )
-    if git.run(worktree.path, "status", "--porcelain", "--untracked-files=no").strip():
+    if _has_local_changes(git, worktree):
         raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
     resolve_commit(git, worktree.path, commit, "commit")
     parents = git.run(worktree.path, "rev-list", "--parents", "-n", "1", commit).split()[1:]
@@ -2004,7 +2112,7 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
             f"{branch!r} is at {previous}, not the expected {expected}; it moved since the merge was "
             "approved, so look at it again"
         )
-    if git.run(worktree.path, "status", "--porcelain", "--untracked-files=no").strip():
+    if _has_local_changes(git, worktree):
         raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
     message = f"Merge {policy.upstream_repo} {policy.pr_base} into {branch}"
     pins = [arg for pin in MERGE_CONFIG for arg in ("-c", pin)]
@@ -2559,7 +2667,7 @@ def switch_branch(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
             f"{branch!r} is checked out in {elsewhere}; a branch is checked out in one place only"
         )
     target = git.run(worktree.path, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}").strip()
-    if git.run(worktree.path, "status", "--porcelain", "--untracked-files=no").strip():
+    if _has_local_changes(git, worktree):
         raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
     args = ["switch", "--detach", "--no-recurse-submodules", target]
     objects = _VerifiedObjects(git, worktree.path)
@@ -2605,7 +2713,7 @@ def switch_create(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
         raise GitRefused(f"{branch!r} is a protected branch; a new topic branch is created only")
     if git.ok(worktree.path, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"):
         raise GitRefused(f"branch {branch!r} already exists; switch to it with git-switch")
-    if git.run(worktree.path, "status", "--porcelain", "--untracked-files=no").strip():
+    if _has_local_changes(git, worktree):
         raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
     if dry_run:
         create = git.argv(

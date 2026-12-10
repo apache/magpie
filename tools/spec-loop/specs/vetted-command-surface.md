@@ -655,7 +655,10 @@ the index, `HEAD` or a commit the operation checks out, since Git LFS takes its
 server from it (`git-worktree-add` refuses a start commit holding one whatever
 the configuration) (#2716); pinned
 config (no fsmonitor/gc, `https`/`ssh` only, attributes read from the empty
-tree, hooks never run, `--no-verify`); validated directories held by
+tree, hooks never run, `--no-verify`, every configured filter driver switched
+off on each call, no submodule recursion, no lazy fetch); refusal of a Git LFS
+repository (an `lfs` store, or `filter=lfs` in a `.gitattributes` of the index,
+`HEAD` or a commit checked out); validated directories held by
 descriptor and git given the validated git directory; and every `GIT_*`
 variable dropped with `HOME` taken from the password database
 (`Path.home()` on Windows, where the workspace's POSIX owner and mode checks
