@@ -49,25 +49,33 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
     workspace = str(data.get("workspace") or "").rstrip("/")
     if not workspace:
         return {"ok": False, "refused": "workspace is empty: pass the policy's vetted-ops workspace"}
-    try:
-        numbers = [int(n) for n in data.get("numbers") or []]
-    except TypeError, ValueError:
-        return {"ok": False, "refused": "numbers must be the confirmed trackers' issue numbers"}
+    raw = data.get("numbers")
+    if raw is not None and not isinstance(raw, list):
+        return {"ok": False, "refused": "numbers must be a list of the confirmed trackers' issue numbers"}
+    numbers: list[int] = []
+    for value in raw or []:
+        # A bool, a float or a non-positive number is not an issue number: never coerce one into another tracker.
+        if isinstance(value, bool) or not isinstance(value, int | str):
+            return {"ok": False, "refused": f"{value!r} is not an issue number"}
+        text = str(value).strip().lstrip("#")
+        if not text.isdigit() or int(text) < 1:
+            return {"ok": False, "refused": f"{value!r} is not an issue number"}
+        numbers.append(int(text))
     if not numbers:
         return {"ok": False, "refused": "numbers is empty: nothing was confirmed"}
     if len(set(numbers)) != len(numbers):
         return {"ok": False, "refused": "a tracker is listed twice: post one proposal per tracker"}
-    if len(numbers) > MAX_ENTRIES:
-        return {
-            "ok": False,
-            "refused": f"{len(numbers)} proposals exceed one batch of {MAX_ENTRIES}: split them",
-        }
     targets = [(n, *comment_target({"workspace": workspace}, n)) for n in numbers]
     if approval == "each" or len(numbers) == 1:
         return {
             "ok": True,
             "mode": "single",
             "commands": [{"number": n, "file": path, "command": command} for n, path, command in targets],
+        }
+    if len(numbers) > MAX_ENTRIES:
+        return {
+            "ok": False,
+            "refused": f"{len(numbers)} proposals exceed one batch of {MAX_ENTRIES}: split them",
         }
     manifest_path = f"{workspace}/batch-triage-post.json"
     entry = "vetted-op-tracker-batch-unprompted" if approval == "none" else "vetted-op-tracker-batch"

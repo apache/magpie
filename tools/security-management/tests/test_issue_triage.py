@@ -1319,7 +1319,12 @@ def test_post_plan_batches_two_or_more(capsys, tmp_path, approval, entry):
         ({"numbers": [212], "workspace": WS, "approval": "sometimes"}, "is not one of"),
         ({"numbers": [212]}, "workspace is empty"),
         ({"numbers": [], "workspace": WS}, "nothing was confirmed"),
-        ({"numbers": ["x"], "workspace": WS}, "issue numbers"),
+        ({"numbers": ["x"], "workspace": WS}, "not an issue number"),
+        ({"numbers": "123", "workspace": WS, "approval": "batch"}, "must be a list"),
+        ({"numbers": [0], "workspace": WS}, "not an issue number"),
+        ({"numbers": [-5], "workspace": WS}, "not an issue number"),
+        ({"numbers": [True, 2], "workspace": WS}, "not an issue number"),
+        ({"numbers": [3.7], "workspace": WS}, "not an issue number"),
         ({"numbers": [212, 212], "workspace": WS, "approval": "batch"}, "listed twice"),
         ({"numbers": list(range(1, 202)), "workspace": WS, "approval": "batch"}, "exceed one batch"),
     ],
@@ -1328,3 +1333,12 @@ def test_post_plan_refuses(capsys, tmp_path, data, why):
     code, out = run(capsys, tmp_path, "post-plan", data)
     assert code == 2
     assert why in out["refused"]
+
+
+def test_post_plan_has_no_cap_on_single_calls(capsys, tmp_path):
+    code, out = run(
+        capsys, tmp_path, "post-plan", {"numbers": list(range(1, 202)), "workspace": WS, "approval": "each"}
+    )
+    assert code == 0, out
+    assert out["mode"] == "single"
+    assert len(out["commands"]) == 201
