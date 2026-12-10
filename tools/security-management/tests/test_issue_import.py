@@ -748,6 +748,23 @@ def test_comment_plan_batches_two_or_more(capsys, tmp_path, approval, entry):
     [
         ({"comments": LEDGER_POSTS, "workspace": WS, "approval": "later"}, "is not one of"),
         ({"comments": LEDGER_POSTS}, "workspace is empty"),
+        ({"comments": LEDGER_POSTS, "workspace": "relative/ws"}, "relative"),
+        ({"comments": "x", "workspace": WS}, "must be a list"),
+        ({"comments": [{"number": 0, "file": f"{WS}/a.md"}], "workspace": WS}, "issue number"),
+        ({"comments": [{"number": -5, "file": f"{WS}/a.md"}], "workspace": WS}, "issue number"),
+        ({"comments": [{"number": True, "file": f"{WS}/a.md"}], "workspace": WS}, "issue number"),
+        ({"comments": [{"number": 7.9, "file": f"{WS}/a.md"}], "workspace": WS}, "issue number"),
+        (
+            {"comments": [{"number": 7, "file": f"{WS}/sub/a.md"}], "workspace": WS},
+            "not a body file in the workspace",
+        ),
+        (
+            {
+                "comments": [{"number": 7, "file": f"{WS}/a.md"}, {"number": 8, "file": f"{WS}//a.md"}],
+                "workspace": WS,
+            },
+            "listed twice",
+        ),
         ({"comments": [], "workspace": WS}, "nothing to post"),
         ({"comments": ["x"], "workspace": WS}, "{number, file}"),
         ({"comments": [{"number": "x", "file": f"{WS}/a.md"}], "workspace": WS}, "issue number"),
@@ -780,3 +797,26 @@ def test_comment_plan_refuses(capsys, tmp_path, data, why):
     code, out = comment_plan(capsys, tmp_path, data)
     assert code == 2
     assert why in out["refused"]
+
+
+def test_comment_plan_takes_backend_ids_and_has_no_cap_on_single_calls(capsys, tmp_path):
+    many = [{"number": "SEC-0012", "file": f"{WS}/r{i}.md"} for i in range(201)]
+    code, out = comment_plan(capsys, tmp_path, {"comments": many, "workspace": WS, "approval": "each"})
+    assert code == 0, out
+    assert out["mode"] == "single"
+    assert len(out["commands"]) == 201
+    assert out["commands"][0]["command"].endswith(f"issue-comment SEC-0012 {WS}/r0.md")
+    code, out = comment_plan(
+        capsys,
+        tmp_path,
+        {
+            "comments": [
+                {"number": "#212", "file": f"{WS}/a.md"},
+                {"number": "SEC-0012", "file": f"{WS}/b.md"},
+            ],
+            "workspace": WS,
+            "approval": "batch",
+        },
+    )
+    assert code == 0, out
+    assert [e["params"][0] for e in out["manifest"]["ops"]] == ["212", "SEC-0012"]

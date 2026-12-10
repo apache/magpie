@@ -110,8 +110,12 @@ write `{comments: [{number, file}], workspace, approval}` (every record and cros
 
 - **`mode: batch`** (two or more comments, and the policy batches private-tracker writes): write its `manifest` to its `manifest_path` with the Write tool,
   run its `check`, show the user the summary it prints, and on their yes run its `run` with the `digest` `check` printed.
-  On a `stopped` report, read the ledger or tracker of the `unknown` entry (`issue-comments <N>`) before anything else,
-  then resume as [vetted-ops: Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes) describes: never post a record twice.
+  On a `stopped` report, check whether the `unknown` entry landed before anything else, with the read this caller is granted:
+  `issue-comments-contain <N> "<threadId>"` on its ledger issue or tracker (every record and cross-link names its thread id).
+  Then resume as [vetted-ops: Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes) describes,
+  with the renamed manifest and `--start-at`, never a rebuilt one: a record must not post twice.
 - **`mode: single`** (one comment, or `approval` is `each`): run each of its `commands`, as a command line of its own.
 
 The ledger lookup and the `issue-comments-contain` skip above still run first: a thread the ledger already records gets no entry here.
+If the run stops after the drafts and before this batch, the comments are not posted yet and a re-run would not see them on the ledger:
+post the pending comments (their body files are still in the workspace) before importing again.

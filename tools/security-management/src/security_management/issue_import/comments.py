@@ -29,6 +29,8 @@ comments may go on the same tracker (several records on the ledger), but no
 body file is used twice: the operation consumes each one it posts.
 """
 
+import posixpath
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -40,42 +42,66 @@ MAX_ENTRIES = 200
 SINGLE = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import issue-comment"
 TRACKER = "uv run --project ~/.claude/magpie/vetted-ops"
 READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
+# A Jira or local-files tracker ID (`SEC-0012`); a GitHub issue is a positive number.
+_BACKEND_ID = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*-\d+$")
+
+
+def _tracker_id(value: Any) -> int | str | None:
+    """A positive issue number, or a backend tracker ID; None for anything else (bools, floats, 0)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str):
+        text = value.strip().lstrip("#")
+        if text.isdigit() and int(text) > 0:
+            return int(text)
+        if _BACKEND_ID.match(text):
+            return text
+    return None
 
 
 def plan(data: Mapping[str, Any]) -> dict[str, Any]:
     approval = str(data.get("approval") or "each").strip().lower()
     if approval not in APPROVALS:
         return {"ok": False, "refused": f"approval {approval!r} is not one of {', '.join(APPROVALS)}"}
-    workspace = str(data.get("workspace") or "").rstrip("/")
-    if not workspace:
-        return {"ok": False, "refused": "workspace is empty: pass the policy's vetted-ops workspace"}
-    comments: list[tuple[int, str]] = []
-    for item in data.get("comments") or []:
+    workspace = str(data.get("workspace") or "").strip()
+    if not workspace.startswith("/"):
+        return {
+            "ok": False,
+            "refused": "workspace is empty or relative: pass the policy's vetted-ops workspace",
+        }
+    workspace = posixpath.normpath(workspace)
+    items = data.get("comments")
+    if items is not None and not isinstance(items, list):
+        return {"ok": False, "refused": "comments must be a list of {number, file}"}
+    comments: list[tuple[int | str, str]] = []
+    for item in items or []:
         if not isinstance(item, Mapping):
             return {"ok": False, "refused": "each comment is {number, file}"}
-        try:
-            number = int(item.get("number"))
-        except TypeError, ValueError:
-            return {"ok": False, "refused": "each comment needs the issue number it goes on"}
-        path = str(item.get("file") or "")
-        if not path.startswith(workspace + "/") or "/../" in path or "\n" in path:
-            return {"ok": False, "refused": f"{path!r} is not a body file in the workspace {workspace}"}
+        number = _tracker_id(item.get("number"))
+        if number is None:
+            return {"ok": False, "refused": "each comment needs the issue number (or tracker ID) it goes on"}
+        raw = str(item.get("file") or "")
+        path = posixpath.normpath(raw)
+        if "\n" in raw or not path.startswith(workspace + "/") or posixpath.dirname(path) != workspace:
+            return {"ok": False, "refused": f"{raw!r} is not a body file in the workspace {workspace}"}
         comments.append((number, path))
     if not comments:
         return {"ok": False, "refused": "comments is empty: nothing to post"}
     files = [path for _, path in comments]
     if len(set(files)) != len(files):
         return {"ok": False, "refused": "a body file is listed twice: each comment has its own file"}
-    if len(comments) > MAX_ENTRIES:
-        return {
-            "ok": False,
-            "refused": f"{len(comments)} comments exceed one batch of {MAX_ENTRIES}: split them",
-        }
     if approval == "each" or len(comments) == 1:
         return {
             "ok": True,
             "mode": "single",
             "commands": [{"number": n, "file": p, "command": f"{SINGLE} {n} {w(p)}"} for n, p in comments],
+        }
+    if len(comments) > MAX_ENTRIES:
+        return {
+            "ok": False,
+            "refused": f"{len(comments)} comments exceed one batch of {MAX_ENTRIES}: split them",
         }
     manifest_path = f"{workspace}/batch-import-comments.json"
     entry = "vetted-op-tracker-batch-unprompted" if approval == "none" else "vetted-op-tracker-batch"
