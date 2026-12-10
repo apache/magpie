@@ -1090,6 +1090,113 @@ def test_attributes_from_the_working_tree_cannot_start_a_filter(
     assert not marker.exists()
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("attributes", [".gitattributes", ".git/info/attributes"])
+def test_status_runs_no_filter_the_configuration_defines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attributes: str
+) -> None:
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    marker = tmp_path / "filtered"
+    # A required driver with a dotted name in the account's global configuration.
+    home = tmp_path / "home"
+    write(home / ".gitconfig", f'[filter "dot.ted"]\n\tclean = touch {marker}; cat\n\trequired = true\n')
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    root = repo / "security"
+    write(root / "note.md", "hi\n")
+    _git(repo, "add", "security/note.md")
+    _git(repo, "commit", "-q", "-m", "note")
+    write(repo / attributes, "*.md filter=dot.ted\n")
+    # The same size: git has to read the file to see the change, which runs a clean filter.
+    write(root / "note.md", "ho\n")
+    changed = vcs.detect(root).status(root)
+    assert {"status": "M", "path": "security/note.md"} in changed
+    assert not marker.exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("where", ["lfs store", "info/attributes", "tracked .gitattributes"])
+def test_a_git_lfs_repository_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    lfs_line = "*.bin filter=lfs diff=lfs merge=lfs -text\n"
+    if where == "lfs store":
+        (repo / ".git" / "lfs" / "objects").mkdir(parents=True)
+    elif where == "info/attributes":
+        write(repo / ".git" / "info" / "attributes", lfs_line)
+    else:
+        write(repo / "assets" / ".gitattributes", lfs_line)
+        _git(repo, "add", "assets/.gitattributes")
+        _git(repo, "commit", "-q", "-m", "lfs")
+    wc = vcs.detect(root)
+    with pytest.raises(vcs.VcsRefused, match="Git LFS"):
+        wc.status(root)
+    with pytest.raises(vcs.VcsRefused, match="Git LFS"):
+        wc.publish(root, "security: import\n", [], push=False)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_other_filter_attributes_are_not_git_lfs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    write(repo / ".gitattributes", "*.md filter=lfsish\n# filter=lfs in a comment is not an assignment\n")
+    _git(repo, "add", ".gitattributes")
+    _git(repo, "commit", "-q", "-m", "attrs")
+    vcs.detect(root).status(root)
+
+
+def test_filter_pins_switch_off_each_named_driver() -> None:
+    from magpie_local_tracker import vcs
+
+    assert vcs.filter_pins(["lfs", "dot.ted"]) == [
+        ("filter.lfs.clean", ""),
+        ("filter.lfs.smudge", ""),
+        ("filter.lfs.process", ""),
+        ("filter.lfs.required", "false"),
+        ("filter.dot.ted.clean", ""),
+        ("filter.dot.ted.smudge", ""),
+        ("filter.dot.ted.process", ""),
+        ("filter.dot.ted.required", "false"),
+    ]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("dot_git", ["empty directory", "plain file", "gitdir to nowhere"])
+def test_a_dot_git_that_is_not_a_repository_is_passed_over(tmp_path: Path, dot_git: str) -> None:
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    inner = repo / "security"
+    inner.mkdir()
+    if dot_git == "empty directory":
+        (inner / ".git").mkdir()
+    elif dot_git == "plain file":
+        write(inner / ".git", "not a repository\n")
+    else:
+        write(inner / ".git", f"gitdir: {tmp_path / 'missing'}\n")
+    assert vcs.detect(inner).top == repo.resolve()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_a_linked_worktree_is_a_repository_root(tmp_path: Path) -> None:
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    linked = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "-b", "side", str(linked))
+    wc = vcs.detect(linked)
+    assert (wc.kind, wc.top) == ("git", linked.resolve())
+
+
 def _decoy_repo(tmp_path: Path) -> tuple[Path, str]:
     """Another repository with one commit of its own; returns it and that commit."""
     decoy = tmp_path / "decoy"
@@ -1217,7 +1324,14 @@ def test_git_env_drops_git_variables_in_any_case(monkeypatch: pytest.MonkeyPatch
     env = vcs.git_env(
         {"PATH": "/bin", "git_dir": "/x", "Git_Work_Tree": "/y", "UserProfile": "/p", "xdg_config_home": "/z"}
     )
-    assert set(env) == {"PATH", "HOME", "GIT_TERMINAL_PROMPT", "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE"}
+    assert set(env) == {
+        "PATH",
+        "HOME",
+        "GIT_TERMINAL_PROMPT",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_GRAFT_FILE",
+        "GIT_NO_LAZY_FETCH",
+    }
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
@@ -1295,6 +1409,7 @@ def test_git_env_drops_every_git_variable(monkeypatch: pytest.MonkeyPatch) -> No
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_NO_REPLACE_OBJECTS": "1",
         "GIT_GRAFT_FILE": os.devnull,
+        "GIT_NO_LAZY_FETCH": "1",
     }
 
 
@@ -1472,6 +1587,7 @@ def test_git_env_takes_the_windows_home_from_the_account(monkeypatch: pytest.Mon
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_NO_REPLACE_OBJECTS": "1",
         "GIT_GRAFT_FILE": os.devnull,
+        "GIT_NO_LAZY_FETCH": "1",
     }
 
 
