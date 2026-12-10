@@ -307,6 +307,93 @@ def test_attributes_cannot_switch_on_a_filter(policy: LocalPolicy, repo: Path, t
     assert not marker.exists()
 
 
+@pytest.mark.parametrize("attributes", [".gitattributes", ".git/info/attributes", "core.attributesFile"])
+def test_status_runs_no_filter_the_configuration_defines(
+    policy: LocalPolicy, repo: Path, tmp_path: Path, attributes: str
+) -> None:
+    """A same-size edit makes git read the file, which runs a clean filter, unless every driver is off."""
+    marker = tmp_path / "filter-ran"
+    global_config = tmp_path / "gitconfig"
+    # A required driver with a dotted name, in the user's own configuration.
+    config = f'[filter "dot.ted"]\n\tclean = touch {marker}; cat\n\trequired = true\n'
+    rules = "*.md filter=dot.ted\n"
+    if attributes == "core.attributesFile":
+        user_attributes = tmp_path / "attributes"
+        user_attributes.write_text(rules)
+        config += f"[core]\n\tattributesFile = {user_attributes}\n"
+    global_config.write_text(config)
+    (repo / "note.md").write_text("hi\n")
+    _git(repo, "add", "note.md")
+    _git(repo, "commit", "-q", "-m", "note")
+    _git(repo, "branch", "other")
+    if attributes == ".gitattributes":
+        (repo / ".gitattributes").write_text(rules)
+    plain = _runner(str(global_config))
+
+    def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        # `.git/info/attributes` is refused when the checks run; this one appears after them.
+        if attributes == ".git/info/attributes" and "status" in argv:
+            (repo / ".git" / "info").mkdir(exist_ok=True)
+            (repo / ".git" / "info" / "attributes").write_text(rules)
+        return plain(argv, env, cwd_fd)
+
+    (repo / "note.md").write_text("ho\n")
+    git = Git(runner=racing, protocols=("https", "ssh", "file"))
+    with pytest.raises(GitRefused, match="uncommitted changes"):
+        _switch(git, policy, repo, "other")
+    assert not marker.exists()
+
+
+def test_filter_drivers_lists_every_driver_and_pins_each(repo: Path, tmp_path: Path) -> None:
+    global_config = tmp_path / "gitconfig"
+    global_config.write_text('[filter "lfs"]\n\tclean = x\n[filter "dot.ted"]\n\tsmudge = y\n')
+    git = Git(runner=_runner(str(global_config)))
+    assert git.filter_drivers() == ("dot.ted", "lfs")
+    env = git._env()
+    pinned = {
+        env[f"GIT_CONFIG_KEY_{n}"]: env[f"GIT_CONFIG_VALUE_{n}"] for n in range(int(env["GIT_CONFIG_COUNT"]))
+    }
+    assert pinned == {
+        f"filter.{name}.{var}": ("false" if var == "required" else "")
+        for name in ("dot.ted", "lfs")
+        for var in ("clean", "smudge", "process", "required")
+    }
+    assert env["GIT_NO_LAZY_FETCH"] == "1"
+
+
+def test_no_filter_driver_sets_no_config_pins(tmp_path: Path) -> None:
+    git = Git(runner=_runner(os.devnull))
+    assert git.filter_drivers() == ()
+    assert "GIT_CONFIG_COUNT" not in git._env()
+
+
+def test_an_unreadable_filter_list_is_refused() -> None:
+    def failing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 3, stdout="", stderr="bad config")
+
+    with pytest.raises(GitRefused, match="filter drivers could not be read"):
+        Git(runner=failing).filter_drivers()
+
+
+def test_a_dirty_submodule_does_not_count_as_a_local_change(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """The clean-tree check does not run status inside a submodule."""
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    _git(sub, "init", "-q", "-b", "main")
+    _commit(sub, "s")
+    _git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), "sub")
+    _git(repo, "commit", "-q", "-m", "submodule")
+    # The checkout's own `submodule.*` keys are refused; git status still reports the populated submodule.
+    _git(repo, "config", "--remove-section", "submodule.sub")
+    _git(repo, "branch", "other")
+    (repo / "sub" / "s").write_text("dirty")
+    _upstream_main(repo)
+    out = _switch(git, policy, repo, "other")
+    assert "to other" in out
+
+
 def test_clean_env_takes_home_from_the_account_and_drops_xdg() -> None:
     env = git_ops.clean_env({"HOME": "/tmp/fake", "XDG_CONFIG_HOME": "/tmp/fake", "PATH": "/bin"})
     assert env["HOME"] == str(account_home())
