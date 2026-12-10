@@ -17,9 +17,6 @@
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
-<!-- SPDX-License-Identifier: Apache-2.0
-     https://www.apache.org/licenses/LICENSE-2.0 -->
-
 # A protected uv cache for vetted operations
 
 **Status:** Proposed, not built. Tracks [apache/magpie#2176](https://github.com/apache/magpie/issues/2176).
@@ -44,7 +41,9 @@ A per-tool patch is not enough: the parent launch happens before vetted-ops code
 2. **A launcher the skills invoke, not a bare `uv run`.** The stable path gains a small `vetted-op` launcher that sets `UV_CACHE_DIR` to the protected cache and then execs the real `uv run`/`uvx` command. The launcher is the only supported entry point; the settings and skills change from `uv run --project ~/.claude/magpie/vetted-ops vetted-op…` to the launcher form. That covers the parent `uv` process, not only its children.
 3. **Child tools inherit the same cache.** `tracker_backends.py` and `cve_tool.py` pass the launcher's `UV_CACHE_DIR` through to their own `uv` calls. No child chooses its own cache.
 4. **The launcher fails closed.** If the protected cache is missing or not writable by the operator, the launcher stops with the one command that creates it. It never falls back to `~/.cache/uv`.
-5. **An explicit escape hatch for development.** A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but the launcher refuses a path inside the project or inside a sandbox-writable root. This is the same shape as the existing policy-source override.
+5. **An explicit escape hatch for development.** A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but the launcher refuses a path inside the project or inside a sandbox-writable root.
+   The launcher reads `MAGPIE_VETTED_OPS_UV_CACHE` only from the operator's host environment and never accepts or forwards it from a sandboxed agent's environment, so a sandboxed process cannot redirect the cache.
+   This is the same shape as the existing policy-source override.
 
 ## Why the wrapper, not only the child processes
 
