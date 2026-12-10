@@ -27,6 +27,7 @@ media / cross-thread-followup / fix-already-public):
 2. If it is a cross-thread follow-up, optionally post a comment on the
    existing `<tracker>` issue cross-linking the new Gmail
    thread ID so the next sync picks it up.
+   Write it to `<workspace>/crosslink-<N>-<threadId>.md` and post it with the run's other comments ([below](#posting-the-runs-comments)).
 3. **Never comment on the public PR** for `fix-already-public` dispositions,
    per [`security-issue-import-from-pr`'s no-outreach rule](../issue-import-from-pr/SKILL.md#reporter-credit-policy-for-public-pr-imports):
    revealing that a security report came in about the PR leaks private-channel content into a public surface.
@@ -83,6 +84,8 @@ media / cross-thread-followup / fix-already-public):
    if the thread is not yet indexed, leave `archive` out
    and keep the mailbox `thread:` id so a later run can backfill it.
 
+   Post it with the run's other comments ([below](#posting-the-runs-comments)); on its own it is
+
    ```bash
    uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import issue-comment <ledger-N> <workspace>/rejection-<threadId>.md
    ```
@@ -98,3 +101,17 @@ media / cross-thread-followup / fix-already-public):
    enable the stat"*) and continue — never fall back to creating a tracker.
    **Note:** closes handled by [`security-issue-invalidate`](../issue-invalidate/SKILL.md) are **not** ledger entries —
    they are *tracked* closes the dashboard already counts, so adding them would double-count.
+
+## Posting the run's comments
+
+The ledger records and cross-link comments were confirmed with the rest of the import, so they post together, after the Gmail drafts are created:
+write `{comments: [{number, file}], workspace, approval}` (every record and cross-link of the run, in proposal order;
+`approval` is `approval.private_tracker_writes` from `vetted-op-read policy`) and run `<sm> comment-plan`.
+
+- **`mode: batch`** (two or more comments, and the policy batches private-tracker writes): write its `manifest` to its `manifest_path` with the Write tool,
+  run its `check`, show the user the summary it prints, and on their yes run its `run` with the `digest` `check` printed.
+  On a `stopped` report, read the ledger or tracker of the `unknown` entry (`issue-comments <N>`) before anything else,
+  then resume as [vetted-ops: Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes) describes: never post a record twice.
+- **`mode: single`** (one comment, or `approval` is `each`): run each of its `commands`, as a command line of its own.
+
+The ledger lookup and the `issue-comments-contain` skip above still run first: a thread the ledger already records gets no entry here.

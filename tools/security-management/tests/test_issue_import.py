@@ -687,3 +687,96 @@ def test_check_draft_flags_leaks_and_the_private_list(capsys, tmp_path) -> None:
         organization="independent",
     )  # fmt: skip
     assert {h["kind"] for h in out["hits"]} == {"tracker-reference", "private-list-recipient"}
+
+
+# --- Step 7 non-import: comment plan ------------------------------------------
+
+WS = "/home/u/.cache/apache-magpie/vetted-ops-workspace"
+LEDGER_POSTS = [
+    {"number": 7, "file": f"{WS}/rejection-1a2b.md"},
+    {"number": 7, "file": f"{WS}/rejection-3c4d.md"},
+    {"number": 212, "file": f"{WS}/crosslink-212.md"},
+]
+
+
+def comment_plan(capsys, tmp_path, data):
+    return run(capsys, "comment-plan", "--input", write(tmp_path, "comment-plan.json", data))
+
+
+@pytest.mark.parametrize(
+    ("approval", "comments"),
+    [("each", LEDGER_POSTS), ("batch", LEDGER_POSTS[:1]), (None, LEDGER_POSTS)],
+)
+def test_comment_plan_keeps_single_calls_without_batching_or_for_one(capsys, tmp_path, approval, comments):
+    data = {"comments": comments, "workspace": WS}
+    if approval is not None:
+        data["approval"] = approval
+    code, out = comment_plan(capsys, tmp_path, data)
+    assert code == 0, out
+    assert out["mode"] == "single"
+    assert [c["command"] for c in out["commands"]] == [
+        f"uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import issue-comment "
+        f"{c['number']} {c['file']}"
+        for c in comments
+    ]
+
+
+@pytest.mark.parametrize(
+    ("approval", "entry"),
+    [("batch", "vetted-op-tracker-batch "), ("none", "vetted-op-tracker-batch-unprompted ")],
+)
+def test_comment_plan_batches_two_or_more(capsys, tmp_path, approval, entry):
+    code, out = comment_plan(
+        capsys, tmp_path, {"comments": LEDGER_POSTS, "workspace": WS + "/", "approval": approval}
+    )
+    assert code == 0, out
+    assert out["mode"] == "batch"
+    assert out["manifest_path"] == f"{WS}/batch-import-comments.json"
+    assert out["manifest"] == {
+        "version": 1,
+        "ops": [{"op": "issue-comment", "params": [str(c["number"]), c["file"]]} for c in LEDGER_POSTS],
+    }
+    assert out["check"].endswith(
+        f"--caller security-issue-import batch-check {WS}/batch-import-comments.json"
+    )
+    assert entry in out["run"]
+    assert "--caller security-issue-import --expect <digest>" in out["run"]
+
+
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        ({"comments": LEDGER_POSTS, "workspace": WS, "approval": "later"}, "is not one of"),
+        ({"comments": LEDGER_POSTS}, "workspace is empty"),
+        ({"comments": [], "workspace": WS}, "nothing to post"),
+        ({"comments": ["x"], "workspace": WS}, "{number, file}"),
+        ({"comments": [{"number": "x", "file": f"{WS}/a.md"}], "workspace": WS}, "issue number"),
+        (
+            {"comments": [{"number": 7, "file": "/tmp/a.md"}], "workspace": WS},
+            "not a body file in the workspace",
+        ),
+        (
+            {"comments": [{"number": 7, "file": f"{WS}/../a.md"}], "workspace": WS},
+            "not a body file in the workspace",
+        ),
+        (
+            {
+                "comments": [{"number": 7, "file": f"{WS}/a.md"}, {"number": 8, "file": f"{WS}/a.md"}],
+                "workspace": WS,
+            },
+            "listed twice",
+        ),
+        (
+            {
+                "comments": [{"number": 7, "file": f"{WS}/r{i}.md"} for i in range(201)],
+                "workspace": WS,
+                "approval": "batch",
+            },
+            "exceed one batch",
+        ),
+    ],
+)
+def test_comment_plan_refuses(capsys, tmp_path, data, why):
+    code, out = comment_plan(capsys, tmp_path, data)
+    assert code == 2
+    assert why in out["refused"]
