@@ -380,8 +380,8 @@ per-issue flow:
 verdict composition stays in the orchestrator's context for a
 consistent nature judgement.
 
-After every candidate, **persist the verdict.json before starting
-the next** (per Golden rule 3 — resumability).
+After every candidate, **persist `verdict.json` before starting
+the next** (Golden rule 3; mirrored in `AbovePrompt` with the `magpie-issue` mod).
 
 ---
 

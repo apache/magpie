@@ -376,9 +376,9 @@ batch all groups before verifying).
 
 ## Step 4 — Verify resolution
 
-After applying fixes in a group, re-run `<audit-tool>` on the
-changed file(s) only (not the whole project, unless the tool
-requires it) and report:
+Re-run `<audit-tool>` on the changed file(s) only (unless whole-project
+context is required) and report (mirrored in `AbovePrompt` with the
+`magpie-repo-health` mod):
 
 ```text
 Re-ran <audit-tool> on <file(s)>:

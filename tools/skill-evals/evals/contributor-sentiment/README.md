@@ -48,3 +48,15 @@ Behavioral eval suite for the `contributor-sentiment` skill — 10 cases across 
 | `case-1-gate-pass` | All signals pass; full baseline available | `gate_pass: true`; `save_offered: true`; `gate_notes: []` |
 | `case-2-gate-fail` | All signals fail; full baseline available | `gate_pass: false`; four entries in `gate_notes`; `save_offered: true` |
 | `case-3-no-baseline` | New project; no baseline comparison available | `baseline_available: false`; all deltas `null`; `gate_pass: true` with note; `save_offered: true` |
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-09 | `cc864e1c` (fix-contributor-evals) | `gpt-6.2-sol` | 1 | pass | Fixed protected Codex eval entry point; isolated cwd; read-only child; shell, apps, browser and plugins disabled. |
+| 2026-12-09 | `5448911b` (fix-contributor-evals) | `gpt-6.2-sol` | 1 | `step-3-generate-report/case-3-no-baseline` failed 1 of 1 | Fixed protected Codex eval entry point; isolated cwd; read-only child; shell, apps, browser and plugins disabled. |
