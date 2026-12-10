@@ -115,4 +115,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-10 | `961cc266` (fix/1172-incubating-version) | `opus` | 1 | pass | re-run after the docs sync for -incubating (#2805) |
 | 2026-11-29 | `8c88325e` (fix/skill-evals-missing-field) | `opus[1m]` | 1 | pass |  |

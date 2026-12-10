@@ -76,6 +76,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-10 | `961cc266` (fix/1172-incubating-version) | `opus` | 1 | pass | re-run after the docs sync for -incubating (#2805) |
 | 2026-11-29 | `a05805a9` (opt/budget-upgrade-release) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `9d208a41` (worktree-agent-a512ec9d46d9d810f) | `opus[1m]` | 2 | pass |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 1 | pass |  |
