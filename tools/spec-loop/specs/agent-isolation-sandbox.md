@@ -404,6 +404,11 @@ See `docs/adapters/harnesses/junie.md`.
   `GIT_CONFIG_*` and `GIT_NO_LAZY_FETCH=1`; with `--all-worktrees` it
   skips, with a warning, a listed worktree whose `.git` is a symlink or
   does not point directly under the repository's `<common-dir>/worktrees/`.
+  A main checkout made with `--separate-git-dir` (a `.git` file naming the
+  common directory itself) gets its own project root, added from the
+  checkout the run starts in since git lists the git directory instead;
+  it is never the trusted main checkout, so its linked worktrees get no
+  inherited reads from it.
   It also adds the scratch root `/tmp/claude-<uid>`, which the skills
   read on every run, to `permissions.additionalDirectories` of the same
   file, resolved to a literal absolute path, because with
