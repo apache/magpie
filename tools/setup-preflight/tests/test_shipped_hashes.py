@@ -96,6 +96,28 @@ def test_symlinked_copy_is_followed(tmp_path: Path) -> None:
     assert findings[0]["copy"] == ".claude/scripts/claude-term-bg.sh"
 
 
+def test_denied_copy_is_reported_unreadable(tmp_path: Path, monkeypatch) -> None:
+    """A copy the sandbox denies (EPERM on stat and read) lands in `unreadable`, not skipped."""
+    framework, home = _setup_tree(tmp_path, b"new-version\n", b"old-shipped-version\n")
+    denied = home / ".claude" / "scripts" / "claude-term-bg.sh"
+    real_read_bytes = Path.read_bytes
+    real_is_file = Path.is_file
+
+    def read_bytes(self: Path) -> bytes:
+        if self == denied:
+            raise PermissionError(1, "Operation not permitted", str(self))
+        return real_read_bytes(self)
+
+    def is_file(self: Path, *, follow_symlinks: bool = True) -> bool:
+        return False if self == denied else real_is_file(self, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    monkeypatch.setattr(Path, "is_file", is_file)
+    stale, unreadable = isolated.stale_script_copies_status(framework, home=home)
+    assert stale == []
+    assert unreadable == [".claude/scripts/claude-term-bg.sh"]
+
+
 def test_malformed_manifest_is_silent(tmp_path: Path) -> None:
     framework, home = _setup_tree(tmp_path, b"new-version\n", b"old-shipped-version\n")
     (framework / "tools" / "agent-isolation" / "shipped-hashes.json").write_bytes(b"\xff\xfe[bad")

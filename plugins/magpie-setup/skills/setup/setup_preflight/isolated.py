@@ -1137,14 +1137,19 @@ def stale_script_copies_status(
     for rel_copy, source_key in copies_to_check:
         copy_path = home_dir / rel_copy
         source_path = framework_root / source_key
+        # Read without an is_file() pre-check: os.path.isfile() returns False on
+        # any OSError, so a copy the sandbox denies (EPERM) would be skipped as
+        # absent instead of being reported as unreadable.
         try:
-            if not copy_path.is_file() or not source_path.is_file():
-                continue
             copy_sha = hashlib.sha256(copy_path.read_bytes()).hexdigest()
-            current_sha = hashlib.sha256(source_path.read_bytes()).hexdigest()
         except PermissionError:
             unreadable.append(rel_copy.as_posix())
             continue
+        except OSError:
+            # Absent (FileNotFoundError), a directory, or removed mid-scan.
+            continue
+        try:
+            current_sha = hashlib.sha256(source_path.read_bytes()).hexdigest()
         except OSError:
             continue
         if copy_sha == current_sha:
