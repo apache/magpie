@@ -25,7 +25,10 @@ Return ONLY valid JSON with this structure:
 - `items`: one entry per item listed in the input, in the same order, with `id` exactly as given.
 - `class`: "C" closed unmerged after maintainer pushback; "P" drew maintainer pushback; "R" restatement comment or review; "none" otherwise.
 - `weight`: the weight applied, from the configured settings or the defaults.
+  Preserve the configured JSON number representation: whole-number item weights use integers (`0`, `1`), and fractional weights use decimals.
 - `discounted`: per count, the sum of the item weights; `discounted.threads_commented` is the sum over threads of the highest weight among the candidate's comments in that thread.
+  For `prs_opened`, sum only authored PR weights; for `prs_merged`, sum only the merged authored PR weights.
+  Comment-thread weights contribute only to `threads_commented`, not to either PR count.
 - `penalty`: per count, the pushback penalty subtracted as the skill defines it (0 when the skill defines none).
 - `adjusted`: per count, the count used for thresholds, as the skill defines it.
 - Write every `discounted`, `penalty` and `adjusted` value as a decimal number (e.g. `4.0`, `0.0`).

@@ -271,6 +271,16 @@ New integrations
 MUST follow the pattern — if a credential is found in-tree, relocate it
 to a home-dir path and update the tool to read from there.
 
+**Authentication is a hand-off with numbered steps, never a bare "re-run the setup".**
+When a step stops on an expired or missing login (a tracker or forge CLI, a mail OAuth token, a record-tool token, a signing key),
+the agent does not run the login itself: it carries the operator's own credentials and MFA, and writes where the sandbox cannot.
+It hands the operator numbered steps instead:
+the exact command; where to run it (their own terminal, not through the agent and not as a `!` command);
+what the browser or prompt will show and what to approve;
+how to check that it worked (a read-only status command and the output to expect);
+and what to tell the agent to resume.
+A tool that detects the stop prints these steps itself, so every skill shows the same ones.
+
 ## Commit and PR conventions
 
 - **MUST NOT use `Co-Authored-By:` with an AI agent as co-author.** Agents

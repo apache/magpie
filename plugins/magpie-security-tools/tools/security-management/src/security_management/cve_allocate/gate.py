@@ -212,6 +212,28 @@ def _check(scope: str, data: Mapping[str, Any]) -> str:
     return cve_tool.command(data, "check", "--allocate", *(("--pmc", pmc) if pmc else ()))
 
 
+def setup_handoff(data: Mapping[str, Any]) -> str:
+    """The numbered steps the operator follows to approve a token: the agent never runs the setup.
+
+    The approval carries the operator's own login and MFA, and the token file
+    sits where the sandbox can neither read nor write, so the setup runs in the
+    operator's own terminal and browser, and the agent resumes on their word.
+    """
+    pmc = one_line(data.get("pmc")) or "<pmc>"
+    setup = cve_tool.command(data, "setup", "--pmc", pmc)
+    check = _check("allocate", {**dict(data), "pmc": pmc})
+    return "\n".join(
+        [
+            f"1. In your own terminal (not through the agent, and not as a `!` command), run: `{setup}`",
+            "2. Your regular browser opens the tool's approval page; if it does not, open the URL the command prints.",
+            f"3. Log in with your own account (MFA included) and approve the tokens offered for `{pmc}`; you may be asked to approve twice.",
+            "4. The command stores the token itself: there is nothing to copy or paste into the session.",
+            f"5. Check it: `{check}` should print `valid` and `allocate token for {pmc}`.",
+            "6. Tell the agent the token is done; it re-runs the check and carries on.",
+        ]
+    )
+
+
 _NO_TOOL = {
     20: "no `cve_authority.tool` declared anywhere; take the recipe path and say which key is missing",
     21: "the configured CVE tool has no adapter; take the recipe path",
@@ -231,6 +253,7 @@ def preflight(data: Mapping[str, Any]) -> dict[str, Any]:
             "reason": why,
             "offer_setup": offer_setup,
             "setup_command": setup if offer_setup else None,
+            "setup_handoff": setup_handoff(data) if offer_setup else None,
             "command": command,
         }
 
@@ -258,12 +281,16 @@ def preflight(data: Mapping[str, Any]) -> dict[str, Any]:
             return out("api", f"a live allocate token for {pmc}")
         return out(
             None,
-            f"the live allocate token is not for {pmc or '<pmc>'}: run the setup for it",
+            f"the live allocate token is not for {pmc or '<pmc>'}: hand the operator the setup steps for it",
             offer_setup=True,
         )
     if code in (1, 2):
         state = "expired" if code == 1 else "not-configured"
-        return out(None, f"allocate token {state}: offer the setup, then re-run the check", offer_setup=True)
+        return out(
+            None,
+            f"allocate token {state}: hand the operator the setup steps, then re-run the check",
+            offer_setup=True,
+        )
     if code == 4:
         return out("recipe", "unsupported: the server answers HTML")
     if code in _NO_TOOL:
@@ -332,9 +359,10 @@ def allocate_result(data: Mapping[str, Any]) -> dict[str, Any]:
     if code == 1:
         result = out(
             "setup",
-            "the token expired and nothing was sent: re-run the setup, then allocate once more after a fresh yes",
+            "the token expired and nothing was sent: hand the operator the setup steps, then allocate once more after a fresh yes",
         )
         result["rerun_allocate"] = True
+        result["setup_handoff"] = setup_handoff(data)
         return result
     if code == 4:
         return out(
