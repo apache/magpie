@@ -780,7 +780,7 @@ End of observations.
       };
 
       register(fakeOn);
-      assertStrictEqual(registered.length, 11);
+      assertStrictEqual(registered.length, 14);
       assertStrictEqual(registered[0]?.event, 'session.start');
       assertStrictEqual(registered[1]?.event, 'ui.render');
       assertStrictEqual(registered[1]?.opts?.component, 'Pane');
