@@ -122,4 +122,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-09 | `5448911b` (fix-contributor-evals) | `gpt-6.2-sol` | 2 | `step-5-render/case-6-existing-apache-committer-pmc` failed 1 of 2 | Fixed protected Codex eval entry point; isolated cwd; read-only child; shell, apps, browser and plugins disabled. |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 4 | `step-5-render/case-2-docs-dominant-leads-docs` failed 1 of 3 |  |
