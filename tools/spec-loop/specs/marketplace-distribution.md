@@ -250,6 +250,13 @@ adopter-facing page.
   wanted target and retries a few times before reporting an error
   (#2494; `tools/security-management/tests/test_framework_link_hook.py`
   starts eight hooks at once).
+  It writes only through directories that are real directories owned by the
+  user (or absent), each of them and every parent below `$HOME`, and checks
+  that again right after each `mkdir -p` and right before each `ln` and `mv`;
+  otherwise it leaves the path untouched and reports it on stderr and as a
+  `systemMessage`, naming the directory that failed. A symbolic link on the
+  way is accepted only when its exact path is listed in
+  `MAGPIE_TRUSTED_SYMLINK_DIRS` and it leads to a directory the user owns.
   The plugin also ships `organizations/*/organization.md`, which the hook
   copies into that tree, and `release_config` looks for organization manifests
   under `~/.cache/apache-magpie/framework/current` too, so a project
