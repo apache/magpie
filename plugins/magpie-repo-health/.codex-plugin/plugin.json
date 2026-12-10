@@ -1,0 +1,14 @@
+{
+  "name": "magpie-repo-health",
+  "version": "0.9.0.dev202612080116",
+  "description": "Apache Magpie — Repo Health: dependency vulnerability & license audits, license compliance, workflow security & optimization, CI runner audits, flaky test triage, and audit-finding fixes.",
+  "author": {
+    "name": "Apache Magpie",
+    "url": "https://magpie.apache.org/"
+  },
+  "homepage": "https://magpie.apache.org/",
+  "repository": "https://github.com/apache/magpie",
+  "license": "Apache-2.0",
+  "skills": "./skills/",
+  "hooks": "./hooks/codex-hooks.json"
+}
