@@ -60,4 +60,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-11 | `db625a0b` (license-audit-workspace-files) | `opus[1m]` | 1 | pass |  |
 | 2026-12-10 | `4b76e0c0` (license-audit-vetted-reads) | `opus[1m]` | 1 | pass |  |
