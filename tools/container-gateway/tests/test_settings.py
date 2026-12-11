@@ -40,8 +40,10 @@ def test_proposal_uses_absolute_unix_urls_and_both_sockets(tmp_path: Path) -> No
     assert p["env"] == {
         "CONTAINER_HOST": f"unix://{run}/podman.sock",
         "DOCKER_HOST": f"unix://{run}/docker.sock",
+        "BUILDX_CONFIG": str(run / "buildx"),
     }
     assert p["env"]["CONTAINER_HOST"].startswith("unix:///")  # never unix://./relative
+    assert Path(p["env"]["BUILDX_CONFIG"]).is_absolute()
     assert p["sandbox"] == {"network": {"allowUnixSockets": [f"{run}/podman.sock", f"{run}/docker.sock"]}}
 
 
@@ -55,7 +57,7 @@ def test_apply_creates_an_absent_file(tmp_path: Path) -> None:
     result = settings.apply(target, _prop(tmp_path / "run"))
     assert result.status == "written"
     data = json.loads(target.read_text())
-    assert set(data["env"]) == {"CONTAINER_HOST", "DOCKER_HOST"}
+    assert set(data["env"]) == {"CONTAINER_HOST", "DOCKER_HOST", "BUILDX_CONFIG"}
     assert len(data["sandbox"]["network"]["allowUnixSockets"]) == 2
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
@@ -98,6 +100,18 @@ def test_apply_is_idempotent_and_never_rewrites_an_unchanged_file(tmp_path: Path
     assert result.status == "unchanged" and result.added_env == {} and result.added_sockets == []
     assert target.stat().st_mtime_ns == before
     assert len(json.loads(target.read_text())["sandbox"]["network"]["allowUnixSockets"]) == 2
+
+
+def test_different_existing_buildx_config_is_a_conflict_never_overwritten(tmp_path: Path) -> None:
+    target = tmp_path / "settings.local.json"
+    target.write_text(json.dumps({"env": {"BUILDX_CONFIG": "/custom/buildx"}}))
+    result = settings.apply(target, _prop(tmp_path / "run"))
+    data = json.loads(target.read_text())
+    assert data["env"]["BUILDX_CONFIG"] == "/custom/buildx"
+    assert result.conflicts["BUILDX_CONFIG"] == {
+        "current": "/custom/buildx",
+        "proposed": str(tmp_path / "run" / "buildx"),
+    }
 
 
 def test_a_different_existing_env_value_is_a_conflict_never_overwritten(tmp_path: Path) -> None:

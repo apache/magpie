@@ -3496,7 +3496,8 @@ use its absolute path in place of `<project>/.apache-magpie-local` in the block 
 {
   "env": {
     "CONTAINER_HOST": "unix:///<project>/.apache-magpie-local/run/podman.sock",
-    "DOCKER_HOST": "unix:///<project>/.apache-magpie-local/run/docker.sock"
+    "DOCKER_HOST": "unix:///<project>/.apache-magpie-local/run/docker.sock",
+    "BUILDX_CONFIG": "<project>/.apache-magpie-local/run/buildx"
   },
   "sandbox": {
     "network": {

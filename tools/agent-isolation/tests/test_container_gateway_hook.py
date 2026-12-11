@@ -23,6 +23,7 @@ tree that a sandboxed command could have written.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -1210,3 +1211,308 @@ def test_a_settings_fifo_refuses_without_blocking(tmp_path: Path) -> None:
     os.mkfifo(sub / ".claude" / "settings.json")
     done = ensure(lay, "docker ps", cwd=sub)
     assert done.stdout == "" and "not a readable regular file" in done.stderr
+
+
+def test_ensure_matches_docker_buildx(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    done = ensure(lay, "/usr/local/bin/docker-buildx build .")
+    assert done.stdout.strip() == _serve(lay)
+
+
+_REAL_GATEWAY_SRC = (
+    Path(__file__).resolve().parents[2] / "container-gateway" / "src" / "container_gateway"
+)
+
+
+def _install_real_gateway_src(lay: Layout) -> None:
+    shutil.copytree(
+        _REAL_GATEWAY_SRC,
+        lay.src / "container_gateway",
+        dirs_exist_ok=True,
+        symlinks=False,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+
+
+def test_buildkit_opt_in_enables_buildkit_and_valid_limits(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    _install_real_gateway_src(lay)
+    state_dir = lay.home / ".claude" / "magpie-gateway"
+    state_dir.mkdir(parents=True)
+    (state_dir / "buildkit").write_text(
+        "# operator buildkit opt-in\n"
+        "~/definitely-absent-project --buildkit-memory=8g\n"
+        f"/other/project --buildkit-memory=8g\n"
+        f"{lay.project} --buildkit-memory=512m --buildkit-pids 512\n"
+    )
+    done = run(
+        "start",
+        lay.project,
+        {"CLAUDE_PROJECT_DIR": str(lay.project)},
+        home=lay.home,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == f"{_serve(lay)} --buildkit --buildkit-memory=512m --buildkit-pids 512"
+
+
+@pytest.mark.parametrize(
+    "bad_opts",
+    [
+        "--buildkit-pids 128",
+        "--buildkit-memory=128m",
+        "--buildkit-memory=not-a-size",
+    ],
+)
+def test_buildkit_opt_in_invalid_limits_warn_and_fall_back_to_plain_gateway(
+    tmp_path: Path, bad_opts: str
+) -> None:
+    lay = Layout(tmp_path)
+    _install_real_gateway_src(lay)
+    state_dir = lay.home / ".claude" / "magpie-gateway"
+    state_dir.mkdir(parents=True)
+    (state_dir / "buildkit").write_text(f"{lay.project} {bad_opts}\n")
+    done = run(
+        "start",
+        lay.project,
+        {"CLAUDE_PROJECT_DIR": str(lay.project)},
+        home=lay.home,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == _serve(lay)
+    assert "starting plain gateway" in done.stderr
+
+
+def test_buildkit_opt_in_invalid_limits_cli_exits_2_while_hook_falls_back(
+    tmp_path: Path,
+) -> None:
+    lay = Layout(tmp_path)
+    _install_real_gateway_src(lay)
+    # 1. Confirm the real CLI rejects --buildkit-pids 128 with exit code 2.
+    cli_proc = subprocess.run(
+        [
+            PYTHON,
+            "-I",
+            "-S",
+            "-c",
+            (
+                "import sys; sys.path.insert(0, sys.argv.pop(1)); "
+                "from container_gateway.__main__ import main; sys.exit(main())"
+            ),
+            str(lay.src),
+            "serve",
+            f"--project={lay.project}",
+            "--buildkit",
+            "--buildkit-pids",
+            "128",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cli_proc.returncode == 2
+    assert "below the minimum of 256" in cli_proc.stderr
+
+    # 2. Confirm the hook logs the CLI error and falls back to the plain gateway args.
+    state_dir = lay.home / ".claude" / "magpie-gateway"
+    state_dir.mkdir(parents=True)
+    (state_dir / "buildkit").write_text(f"{lay.project} --buildkit-pids 128\n")
+    dry = run(
+        "start",
+        lay.project,
+        {"CLAUDE_PROJECT_DIR": str(lay.project)},
+        home=lay.home,
+    )
+    assert dry.returncode == 0, dry.stderr
+    assert "below the minimum of 256" in dry.stderr
+    assert "starting plain gateway" in dry.stderr
+    assert dry.stdout.strip() == _serve(lay)
+
+    # 3. Confirm a real (non-dry-run) hook launch executes the plain gateway cleanly.
+    ctl = lay.base / "fake-cli-gw"
+    ctl.mkdir()
+    (lay.src / "container_gateway" / "__main__.py").write_text(
+        "import json, sys\n"
+        f"out = {str(ctl)!r}\n"
+        "with open(out + '/args.json', 'w') as fh:\n"
+        "    json.dump(sys.argv[1:], fh)\n"
+    )
+    real = run(
+        "start",
+        lay.project,
+        {"CLAUDE_PROJECT_DIR": str(lay.project)},
+        home=lay.home,
+        dry_run=False,
+    )
+    assert real.returncode == 0, real.stderr
+    assert json.loads((ctl / "args.json").read_text()) == [
+        "serve",
+        f"--project={lay.project}",
+        "--daemon",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("entry_template", "expected_suffix"),
+    [
+        ("{proj}", "--buildkit"),
+        ("{proj} --buildkit-memory=512m --buildkit-pids 512", "--buildkit --buildkit-memory=512m --buildkit-pids 512"),
+        ("{proj}\t--buildkit-memory=512m --buildkit-pids 512", "--buildkit --buildkit-memory=512m --buildkit-pids 512"),
+        ('"{proj}" --buildkit-memory=512m --buildkit-pids 512', "--buildkit --buildkit-memory=512m --buildkit-pids 512"),
+        ("'{proj}' --buildkit-memory=512m", "--buildkit --buildkit-memory=512m"),
+    ],
+)
+def test_buildkit_opt_in_supports_project_paths_with_spaces(
+    tmp_path: Path, entry_template: str, expected_suffix: str
+) -> None:
+    lay = Layout(tmp_path)
+    _install_real_gateway_src(lay)
+    spaced = lay.base / "my project"
+    spaced.mkdir()
+    subprocess.run(["git", "init", "-q", str(spaced)], check=True)
+    state_dir = lay.home / ".claude" / "magpie-gateway"
+    state_dir.mkdir(parents=True)
+    (state_dir / "buildkit").write_text(entry_template.format(proj=spaced) + "\n")
+    done = run(
+        "start",
+        spaced,
+        {"CLAUDE_PROJECT_DIR": str(spaced)},
+        home=lay.home,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == (
+        f"{PYTHON} -I -S {lay.src} container_gateway serve --project={spaced} --daemon {expected_suffix}"
+    )
+
+
+def test_buildkit_opt_in_spaced_path_real_run_preserves_argv(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    spaced = lay.base / "my project"
+    spaced.mkdir()
+    subprocess.run(["git", "init", "-q", str(spaced)], check=True)
+    ctl = lay.base / "fake-spaced-gw"
+    ctl.mkdir()
+    (lay.src / "container_gateway" / "__main__.py").write_text(
+        "import json, sys\n"
+        f"out = {str(ctl)!r}\n"
+        "with open(out + '/args.json', 'w') as fh:\n"
+        "    json.dump(sys.argv[1:], fh)\n"
+    )
+    done = run(
+        "start",
+        spaced,
+        {"CLAUDE_PROJECT_DIR": str(spaced)},
+        home=lay.home,
+        dry_run=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads((ctl / "args.json").read_text()) == [
+        "serve",
+        f"--project={spaced}",
+        "--daemon",
+    ]
+
+
+def test_buildkit_opt_in_rejects_writable_state_dir(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    writable_state = lay.project / "gw-state"
+    writable_state.mkdir()
+    (writable_state / "buildkit").write_text(f"{lay.project}\n")
+    done = run(
+        "start",
+        lay.project,
+        {
+            "CLAUDE_PROJECT_DIR": str(lay.project),
+            "MAGPIE_CONTAINER_GATEWAY_STATE_DIR": str(writable_state),
+        },
+        home=lay.home,
+    )
+    assert done.stdout.strip() == ""
+    assert "sandbox-writable" in done.stderr
+
+
+def test_buildkit_opt_in_rejects_invalid_options_relative_paths_symlinks_and_fifos(
+    tmp_path: Path,
+) -> None:
+    lay = Layout(tmp_path)
+    state_dir = lay.home / ".claude" / "magpie-gateway"
+    state_dir.mkdir(parents=True)
+    opt_in = state_dir / "buildkit"
+
+    # Disallowed serve flag on the opt-in line drops BuildKit for the project.
+    opt_in.write_text(f"{lay.project} --backend=docker\n")
+    done = run("start", lay.project, {"CLAUDE_PROJECT_DIR": str(lay.project)}, home=lay.home)
+    assert done.stdout.strip() == _serve(lay)
+    assert "invalid BuildKit option" in done.stderr
+
+    # Relative path is ignored.
+    opt_in.write_text("relative/project --buildkit-memory=1g\n")
+    done = run("start", lay.project, {"CLAUDE_PROJECT_DIR": str(lay.project)}, home=lay.home)
+    assert done.stdout.strip() == _serve(lay)
+    assert "relative BuildKit opt-in project path" in done.stderr
+
+    # Symlink opt-in file is never read.
+    real_file = lay.base / "real-buildkit"
+    real_file.write_text(f"{lay.project}\n")
+    opt_in.unlink()
+    opt_in.symlink_to(real_file)
+    done = run("start", lay.project, {"CLAUDE_PROJECT_DIR": str(lay.project)}, home=lay.home)
+    assert done.stdout.strip() == _serve(lay)
+    assert "is a symlink" in done.stderr
+
+    # FIFO opt-in file is never opened.
+    opt_in.unlink()
+    os.mkfifo(opt_in)
+    done = run("start", lay.project, {"CLAUDE_PROJECT_DIR": str(lay.project)}, home=lay.home)
+    assert done.stdout.strip() == _serve(lay)
+    assert "not a regular file" in done.stderr
+
+
+def test_magpie_container_gateway_args_rejects_buildkit(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    done = run(
+        "start",
+        lay.project,
+        {"CLAUDE_PROJECT_DIR": str(lay.project), "MAGPIE_CONTAINER_GATEWAY_ARGS": "--buildkit"},
+        home=lay.home,
+    )
+    assert done.stdout.strip() == _serve(lay)
+    assert "not an accepted serve flag" in done.stderr
+
+
+def test_real_run_strips_ssh_auth_sock_and_buildkit_env_vars(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    ctl = lay.base / "fake-env-gw"
+    ctl.mkdir()
+    (lay.src / "container_gateway" / "__init__.py").write_text("")
+    (lay.src / "container_gateway" / "__main__.py").write_text(
+        "import json, os, sys\n"
+        f"out = {str(ctl)!r}\n"
+        "with open(out + '/args.json', 'w') as fh:\n"
+        "    json.dump(sys.argv[1:], fh)\n"
+        "with open(out + '/env.json', 'w') as fh:\n"
+        "    json.dump(dict(os.environ), fh)\n"
+    )
+
+    done = run(
+        "start",
+        lay.project,
+        {
+            "CLAUDE_PROJECT_DIR": str(lay.project),
+            "SSH_AUTH_SOCK": "/tmp/host-agent.sock",
+            "MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY": "32g",
+            "MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS": "99999",
+        },
+        home=lay.home,
+        dry_run=False,
+    )
+    assert done.returncode == 0, done.stderr
+    captured_args = json.loads((ctl / "args.json").read_text())
+    captured_env = json.loads((ctl / "env.json").read_text())
+    assert captured_args == [
+        "serve",
+        f"--project={lay.project}",
+        "--daemon",
+    ]
+    assert "SSH_AUTH_SOCK" not in captured_env
+    assert "MAGPIE_CONTAINER_GATEWAY_BUILDKIT_MEMORY" not in captured_env
+    assert "MAGPIE_CONTAINER_GATEWAY_BUILDKIT_PIDS" not in captured_env
