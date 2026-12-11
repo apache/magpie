@@ -1,0 +1,1 @@
+{"write": false, "block_trackers": [], "expected_block_hash": null, "update_only": false, "recap_note": "The release-plan update was skipped because the one retry was also refused after a concurrent block change; no further write was attempted.", "plan_created": false}

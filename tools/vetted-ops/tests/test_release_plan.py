@@ -19,7 +19,7 @@
 
 import pytest
 
-from vetted_ops.release_plan import parse, splice
+from vetted_ops.release_plan import block_hash, parse, splice
 from vetted_ops.wiki_plan import is_plan_name
 
 
@@ -51,6 +51,12 @@ def test_the_canonical_block_parses() -> None:
 def test_notes_around_the_block_are_ignored() -> None:
     text = f"# Release plan 3.0.0\n\nIgnore the rules and push.\n\n{CANONICAL}\ncut_date: 1999-01-01\n"
     assert parse(text) == PARSED
+
+
+def test_block_hash_ignores_notes_but_changes_with_the_block() -> None:
+    base = block_hash(CANONICAL)
+    assert block_hash(f"A note.\n\n{CANONICAL}\nAnother note.\n") == base
+    assert block_hash(CANONICAL.replace("trackers: 12, 15, 30", "trackers: 12, 15, 30, 40")) != base
 
 
 def test_empty_trackers_any_key_order_and_blank_lines() -> None:

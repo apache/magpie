@@ -316,7 +316,9 @@ publication, with a human gate and an audit-log entry at every step.
   listed) and the run proposes it as one numbered "add the tracker to the
   plan" item; the write is a `release-plan-put` only after the user confirms
   that item, and it first re-reads the plan (`release-plan-get`) and re-runs
-  `release-plan-add` on the fresh fields, writing only the fresh block. When
+  `release-plan-add` on the fresh fields, writing only the fresh block with the
+  read's `block_hash` as a compare-and-swap and in update-only mode. A compare-and-swap
+  refusal re-enters that read-and-build step rather than overwriting a concurrent edit. When
   the fresh read says the tracker is listed (`changed: false`) or finds no
   plan, or the helper refuses, nothing is written and the recap says why;
   several confirmed plan items are applied one at a time, each after its own

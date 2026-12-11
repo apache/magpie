@@ -430,6 +430,14 @@ def test_invalid_commits_are_refused(invalid_commit: str) -> None:
         ops.commit_hash(invalid_commit)
 
 
+def test_a_sha256_is_exactly_64_lowercase_hex_characters() -> None:
+    digest = "a1" * 32
+    assert ops.sha256(digest) == digest
+    for invalid in ("a" * 63, "a" * 65, "A" * 64, "g" * 64):
+        with pytest.raises(ops.ParamError):
+            ops.sha256(invalid)
+
+
 @pytest.mark.parametrize(
     "valid_cve",
     [
