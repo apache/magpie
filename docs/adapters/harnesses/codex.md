@@ -327,12 +327,13 @@ must happen before a setup-isolated skill follows Claude-only settings paths.
 
 A macOS 27.2.1 probe on 2026-12-11 with Codex CLI 0.147.0, the default model, and an empty working directory ran two suites through the skill-evals runner:
 
-| Suite | Result |
-|---|---|
-| `reviewer-routing` (1 decision case) | 1 of 1 passed. |
-| `optimize-agents-md` (7 cases) | 1 of 7 passed. The failures were content differences, not crashes: extra `passes` or `pinned` entries, a longer pinned sentence, and `injection_flagged: true` where the case expected false. |
+| Suite | Codex | Claude Code |
+|---|---|---|
+| `reviewer-routing` (1 decision case) | 1 of 1 passed. | Not run. |
+| `optimize-agents-md` (7 cases) | 1 of 7 passed. The failures were content differences, not crashes: extra `passes` or `pinned` entries, a longer pinned sentence, and `injection_flagged: true` where the case expected false. | Not run. |
 
-The `optimize-agents-md` result is a model/expectation divergence to investigate before using that suite as a Codex parity gate; it is not evidence of a sandbox or guard failure.
+No Claude Code run of the same suites at the same commit was made, so the `optimize-agents-md` divergence is not yet established as Codex-only and no gap issue is opened.
+Run both suites under Claude Code before using `optimize-agents-md` as a Codex parity gate; the Codex result is not evidence of a sandbox or guard failure.
 Linux, the IDE, the desktop app, and live sandbox denials remain unverified.
 
 ## Known limitations
