@@ -237,7 +237,7 @@ Config files, upstream access, the planning-issue labels each sub-command needs,
 | Selector | Resolves to |
 |---|---|
 | `[prep \| post \| automated-signing]` (optional first argument) | Sub-command: `prep` = Step 2, `post` = Step 14, `automated-signing` = Step A (🪶 ASF-only, no `<version>`), omit = Step 1 |
-| `<version>` (positional) | Target release version string (a dotted version of two or more numeric parts, no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), e.g. `2.11.0`) |
+| `<version>` (positional) | Target release version string (a dotted version of two or more numeric parts, no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling, e.g. `2.11.0`, `2.11.0-incubating`) |
 | `--planning-issue <url>` | Explicit planning issue URL (auto-detected if omitted) |
 | `--release-branch <branch>` | Override the base branch for the prep or post PR |
 | `--previous-tag <tag>` | Override the previous release tag for the merged-PR query |

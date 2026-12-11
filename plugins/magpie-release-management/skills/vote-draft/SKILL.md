@@ -225,7 +225,7 @@ the full list is in [`prerequisites.md`](prerequisites.md). Step 0 checks each o
 
 | Selector | Resolves to |
 |---|---|
-| `<version>-rcN` (positional) | RC identifier (a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), then `-rcN` with N ≥ 1, e.g. `2.11.0-rc1`); must match a staged RC |
+| `<version>-rcN` (positional) | RC identifier (a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling (e.g. `2.11.0-incubating`), then `-rcN` with N ≥ 1, e.g. `2.11.0-rc1`, `2.11.0-incubating-rc1`); must match a staged RC |
 | `--skip-verify-check <reason>` | Override the verify-rc gate; reason is logged |
 | `--expedited <reason>` | Allow `vote_window_hours` < 72; reason appears in the vote body |
 | `--planning-issue <url>` | Explicit planning issue URL (auto-detected if omitted) |

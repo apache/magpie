@@ -58,5 +58,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-10 | `961cc266` (fix/1172-incubating-version) | `opus` | 1 | pass | re-run after the docs sync for -incubating (#2805) |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | pass |  |
 | 2026-11-15 | `1087814b` (fix/release-product-name) | `opus[1m]` | 1 | pass |  |

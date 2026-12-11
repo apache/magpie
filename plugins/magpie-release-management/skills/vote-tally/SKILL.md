@@ -231,7 +231,7 @@ the full list is in [`prerequisites.md`](prerequisites.md). Step 0 checks each o
 
 | Selector | Resolves to |
 |---|---|
-| `<version>-rcN` (positional) | RC identifier (a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), then `-rcN` with N ≥ 1, e.g. `2.11.0-rc2`); must match the planning issue |
+| `<version>-rcN` (positional) | RC identifier (a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling (e.g. `2.11.0-incubating`), then `-rcN` with N ≥ 1, e.g. `2.11.0-rc2`, `2.11.0-incubating-rc2`); must match the planning issue |
 | `--force-close <reason>` | Proceed even if the window has not elapsed; reason logged in outputs |
 | `--planning-issue <url>` | Explicit planning issue URL (auto-detected if omitted) |
 
