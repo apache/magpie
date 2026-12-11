@@ -55,7 +55,7 @@
 #   $HOME/.claude/scripts/container-gateway/python (an operator pin, one line),
 #   then fixed Homebrew and system locations, then uv-managed CPython under
 #   $HOME/.local/share/uv/python (newest minor first). The first one outside every
-#   writable root that is Python 3.11 or newer wins; none means the hook logs one
+#   writable root that is Python 3.14 or newer wins; none means the hook logs one
 #   line and does nothing.
 #
 #   The gateway source is looked up in $MAGPIE_CONTAINER_GATEWAY_SRC (development
@@ -627,7 +627,7 @@ if [[ -r $pin ]] && ! under_writable_root "$pin"; then
 fi
 python_candidates+=(/opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3)
 # uv-managed CPython, newest minor first; the free-threaded builds are left out.
-for minor in 14 13 12 11; do
+for minor in 15 14; do
     found=()
     for uv_python in "$uv_python_dir"/cpython-3."$minor".*/bin/python3."$minor"; do
         [[ -x $uv_python && $uv_python != *freethreaded* ]] && found+=("$uv_python")
@@ -637,7 +637,7 @@ for minor in 14 13 12 11; do
         python_candidates+=("${found[i]}")
     done
 done
-for minor in 14 13 12 11; do
+for minor in 15 14; do
     python_candidates+=("/opt/homebrew/bin/python3.$minor" "/usr/local/bin/python3.$minor" "/usr/bin/python3.$minor")
 done
 
@@ -682,7 +682,7 @@ for candidate in "${python_candidates[@]}"; do
         fi
     done < <(find "$stdlib_dir" -type l -print0 2>/dev/null; find "$prefix/lib" -maxdepth 1 -type l -print0 2>/dev/null)
     (( runtime_ok )) || continue
-    "$canonical" -I -S -c 'import sys; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1 || continue
+    "$canonical" -I -S -c 'import sys; sys.exit(sys.version_info < (3, 14))' >/dev/null 2>&1 || continue
     # Where the interpreter really loads its standard library from.
     runtime_ok=1
     while IFS= read -r dir; do
@@ -693,7 +693,7 @@ for candidate in "${python_candidates[@]}"; do
     break
 done
 if [[ -z $python ]]; then
-    log "no trusted Python 3.11+ found outside sandbox-writable directories; not starting the container gateway (pin one in $pin)"
+    log "no trusted Python 3.14+ found outside sandbox-writable directories; not starting the container gateway (pin one in $pin)"
     exit 0
 fi
 
