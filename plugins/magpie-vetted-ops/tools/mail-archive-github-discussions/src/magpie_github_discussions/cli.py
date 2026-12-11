@@ -27,6 +27,20 @@ from collections.abc import Sequence
 from . import ArchiveError, GitHubDiscussions
 
 
+def _dispatch(adapter: GitHubDiscussions, args: argparse.Namespace) -> object:
+    match args.operation:
+        case "search-thread-url":
+            return adapter.search_thread_url(args.year, args.month, args.query)
+        case "fetch-thread-by-url":
+            return adapter.fetch_thread_by_url(args.url)
+        case "list-recent-threads":
+            return adapter.list_recent_threads(args.since)
+        case "resolve-advisory-announcement-url":
+            return adapter.resolve_advisory_announcement_url(args.advisory_id)
+        case _:
+            return adapter.publication_signal_url()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Read a public GitHub Discussions mail archive")
     parser.add_argument("--list", required=True, help="github.com repository Discussions or category URL")
@@ -53,17 +67,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         adapter = GitHubDiscussions(args.list, max_requests=args.max_requests, max_messages=args.max_messages)
-        match args.operation:
-            case "search-thread-url":
-                result = adapter.search_thread_url(args.year, args.month, args.query)
-            case "fetch-thread-by-url":
-                result = adapter.fetch_thread_by_url(args.url)
-            case "list-recent-threads":
-                result = adapter.list_recent_threads(args.since)
-            case "resolve-advisory-announcement-url":
-                result = adapter.resolve_advisory_announcement_url(args.advisory_id)
-            case _:
-                result = adapter.publication_signal_url()
+        result = _dispatch(adapter, args)
     except ValueError as error:
         parser.error(str(error))
         return 2
