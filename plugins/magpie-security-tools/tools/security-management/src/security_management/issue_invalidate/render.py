@@ -31,7 +31,9 @@ comment (with `fast_tracked: true`, a triage fast-track decision rather
 than a team consensus) and the rollup, and says where the reporter reply is (never the
 reasoning). The rollup entry carries at most 5 verbatim quotes, the canned
 section, exactly one *Reporter notification* line (refused when no case
-applies), the board state and the terminal next step, every line at column
+applies, or when a GHSA case lacks the advisory id or, for `ghsa_comment`,
+the posted comment's URL, rather than rendering a placeholder in their place;
+a quote missing its `author`, `quote` or `comment` is refused too), the board state and the terminal next step, every line at column
 0. The recap links every permalink and ends with the hand-off line.
 """
 
@@ -192,12 +194,51 @@ def _notification(n: Mapping[str, Any], upstream: str) -> str | None:
     return line
 
 
+_QUOTE_KEYS = ("author", "quote", "comment")
+
+
+def _incomplete_ghsa(n: Mapping[str, Any]) -> str | None:
+    """Why a GHSA notification would render a placeholder in its place, or None when it is complete."""
+    case = str(n.get("case") or "")
+    if case not in ("ghsa_comment", "ghsa_forwarder"):
+        return None
+    if not one_line(n.get("ghsa_id")):
+        return f"the `{case}` notification needs `notification.ghsa_id`, the advisory the reporter wrote on"
+    if case == "ghsa_comment" and not one_line(n.get("ghsa_comment_url")):
+        return (
+            "the `ghsa_comment` notification needs `notification.ghsa_comment_url`: post the closing comment "
+            "on the advisory first, then render the rollup entry with its URL"
+        )
+    if case == "ghsa_comment" and not one_line(n.get("ghsa_state")):
+        return (
+            "the `ghsa_comment` notification needs `notification.ghsa_state`, the advisory's state after the "
+            "close (`withdrawn`, or as it was left), rather than a recorded state change that did not happen"
+        )
+    if case == "ghsa_forwarder" and not one_line(n.get("forwarder_contact")):
+        return "the `ghsa_forwarder` notification needs `notification.forwarder_contact`, who the relay draft goes to"
+    return None
+
+
+def _incomplete_quote(quotes: Sequence[Mapping[str, Any]]) -> str | None:
+    for index, quote in enumerate(quotes, start=1):
+        missing = [key for key in _QUOTE_KEYS if not one_line(quote.get(key))]
+        if missing:
+            return (
+                f"quote {index} lacks {', '.join(f'`{key}`' for key in missing)}: each quote is "
+                "`{author, quote, comment}`, with `comment` the source comment's URL or id"
+            )
+    return None
+
+
 def rollup_entry(data: Mapping[str, Any]) -> dict[str, Any]:
     tracker = str(data["tracker"])
     reason = reasons.normalise(data.get("reason"))
     result = _outcome(data, reason)
     label = reasons.action_label(reason, result)
-    note = _notification(data.get("notification") or {}, str(data.get("upstream") or "<upstream>"))
+    notification_in = data.get("notification") or {}
+    if why := _incomplete_ghsa(notification_in):
+        return {"ok": False, "refused": why}
+    note = _notification(notification_in, str(data.get("upstream") or "<upstream>"))
     if note is None:
         return {
             "ok": False,
@@ -209,6 +250,8 @@ def rollup_entry(data: Mapping[str, Any]) -> dict[str, Any]:
             "ok": False,
             "refused": "no reasoning quote: mine the discussion (Step 3) or record the user's reason",
         }
+    if why := _incomplete_quote(quotes):
+        return {"ok": False, "refused": why}
     canned = one_line(data.get("canned_section"))
     if not canned:
         return {"ok": False, "refused": "the canned response selected in Step 4 is required"}
