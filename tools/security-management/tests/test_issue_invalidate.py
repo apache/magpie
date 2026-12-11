@@ -547,6 +547,53 @@ def test_rollup_entry_refuses_without_a_notification_case_and_caps_quotes(capsys
     assert out["needs_amend"] is True
 
 
+GHSA = "GHSA-qq37-659p-6376"
+GHSA_COMMENT = f"https://github.com/apache/airflow/security/advisories/{GHSA}#advisory-comment-1"
+
+
+@pytest.mark.parametrize(
+    ("notification", "refused"),
+    [
+        ({"case": "ghsa_comment", "ghsa_comment_url": GHSA_COMMENT}, "notification.ghsa_id"),
+        ({"case": "ghsa_comment", "ghsa_id": GHSA}, "notification.ghsa_comment_url"),
+        ({"case": "ghsa_forwarder", "forwarder_contact": "relay@example.org"}, "notification.ghsa_id"),
+    ],
+    ids=["comment-without-id", "comment-without-url", "forwarder-without-id"],
+)
+def test_rollup_entry_refuses_a_ghsa_case_it_would_fill_with_a_placeholder(
+    capsys, tmp_path, notification, refused
+):
+    code, out = entry(capsys, tmp_path, 1, notification, [("triager-a", 1)])
+    assert code == 2 and refused in out["refused"]
+
+
+def test_rollup_entry_names_the_ghsa_advisory_and_comment(capsys, tmp_path):
+    notification = {
+        "case": "ghsa_comment",
+        "ghsa_id": GHSA,
+        "ghsa_comment_url": GHSA_COMMENT,
+        "ghsa_state": "open",
+    }
+    code, out = entry(capsys, tmp_path, 1, notification, [("triager-a", 1)])
+    assert code == 0
+    assert f"(`{GHSA}`) — closure communicated as GHSA comment {GHSA_COMMENT}" in out["text"]
+    assert "GHSA-XXXX" not in out["text"] and "<URL>" not in out["text"]
+
+
+@pytest.mark.parametrize("dropped", ["author", "quote", "comment"])
+def test_rollup_entry_refuses_a_quote_missing_a_key(capsys, tmp_path, dropped):
+    data = {
+        "tracker": TRACKER,
+        "date": "2025-05-16",
+        "decision_comment": f"https://github.com/{TRACKER}/issues/1#issuecomment-1004",
+        "quotes": [{k: v for k, v in {"author": "a", "quote": "q", "comment": 7}.items() if k != dropped}],
+        "canned_section": "Negative Assessment response",
+        "notification": {"case": "indeterminate"},
+    }
+    code, out = run(capsys, tmp_path, "render-rollup", data)
+    assert code == 2 and f"quote 1 lacks `{dropped}`" in out["refused"]
+
+
 # --- step-5f-confirm ---------------------------------------------------------------
 
 
