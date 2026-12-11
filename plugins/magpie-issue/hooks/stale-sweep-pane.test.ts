@@ -68,6 +68,6 @@ describe('stale-sweep-pane mod', () => {
     await chooseStaleSweepDecision(test$, 12, 'CLOSE-STALE');
     const current = await getStaleSweepPaneState(test$);
     assert(current?.decisions[12] === 'CLOSE-STALE', 'decision was not stored');
-    assert(writes.length === 1 && writes[0].includes('CLOSE-STALE'), 'decision file was not staged');
+    assert(writes.length === 1 && writes[0]?.includes('CLOSE-STALE'), 'decision file was not staged');
   });
 });
