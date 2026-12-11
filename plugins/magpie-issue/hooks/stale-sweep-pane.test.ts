@@ -38,7 +38,7 @@ describe('stale-sweep-pane mod', () => {
     ] }));
     assert(parsed !== null, 'expected candidate payload');
     assert(parsed.candidates.length === 1, 'invalid candidates must be discarded');
-    assert(parsed.candidates[0].issue_number === 12, 'wrong candidate retained');
+    assert(parsed.candidates[0]?.issue_number === 12, 'wrong candidate retained');
   });
 
   test('pane renders all three safe curation actions', async () => {
