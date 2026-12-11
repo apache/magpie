@@ -20,7 +20,7 @@ when_to_use: |
   reconciles the tracker with dash.security.apache.org.
 argument-hint: "[issue-number]"
 capability: capability:intake
-surface_hash: sha256:9e306a148fdc6ffd
+surface_hash: sha256:3096430f71d94061
 license: Apache-2.0
 ---
 
@@ -104,8 +104,14 @@ decision, taken with the other maintainers.
 
 Report only when a check fails, or when the user asked what state the project
 is in. `/magpie-setup:setup verify` is the full diagnostic.
-On a pinned-snapshot or self-adopted install, setup answers to the shorter
-`/magpie-setup`: say it that way there.
+The commands above use the Claude Code marketplace spelling.
+On a pinned-snapshot or self-adopted install, setup answers to `/magpie-setup`;
+on Codex, mention it as `$magpie-setup`. Keep the argument (`config`, `update`,
+`verify`) after the name. Upgrade is its own skill, not an argument:
+on a pinned-snapshot or self-adopted install `/magpie-setup:upgrade` is the
+`magpie-setup-upgrade` skill, and on Codex `$magpie-setup-upgrade`.
+If the runtime or installed name is unknown, name the
+skill and ask the user instead of printing a command that may not exist.
 
 <!-- END MAGPIE PREFLIGHT -->
 

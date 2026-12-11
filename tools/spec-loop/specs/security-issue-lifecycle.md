@@ -303,6 +303,26 @@ publication, with a human gate and an audit-log entry at every step.
   the push is a recap blocker that posts nothing about the hand-off that run.
   The stage-specific Step 2b bullets live in `release-manager-comments.md`
   and `post-advisory-records.md`, read when `signals-to-actions.md` says so.
+  When `release_plans.backend` is `github-wiki`, the release-manager lookup
+  of Step 2c reads the release-plan store (`vetted-op-read release-plan-get`)
+  as its second source, after `release-trains.md` and before the project
+  wiki and the `[RESULT][VOTE]` thread, and the same lookup gives a provider
+  wave milestone its cut date and release manager (`release-plan-lookup.md`);
+  unset, the lookup is unchanged. A refusal "no release plan" falls through to the
+  next source, any other refusal is surfaced in the recap, and a value the
+  plan lacks is never guessed. When the sync sets a milestone for a release
+  that has a plan, `issue-sync release-plan-add` builds the plan block with
+  the tracker added (sorted, deduplicated, or `changed: false` when it is
+  listed) and the run proposes it as one numbered "add the tracker to the
+  plan" item; the write is a `release-plan-put` only after the user confirms
+  that item, and it first re-reads the plan (`release-plan-get`) and re-runs
+  `release-plan-add` on the fresh fields, writing only the fresh block. When
+  the fresh read says the tracker is listed (`changed: false`) or finds no
+  plan, or the helper refuses, nothing is written and the recap says why;
+  several confirmed plan items are applied one at a time, each after its own
+  fresh read. With no plan the run writes nothing and leaves one recap note
+  pointing at `prepare plan`, which alone creates plans; the sync never
+  creates a plan.
   The conditional Step 1 sub-steps live in `cve-record-comments.md` (1e),
   `closed-tracker-check.md` (1g) and `release-vote-detection.md` (1h), read
   when `gather.md` says so.

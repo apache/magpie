@@ -14,6 +14,12 @@ on a marketplace install), once, and say which reason applies:
 - **`isolated-setup-update-due`** — `days_since` days since it last ran or was
   last suggested, against an interval of `interval_days`. The pinned sandbox
   tools and the agent harness move upstream even when this repository does not.
+- **`isolated-setup-stale-scripts`** — one or more user-scope script copies
+  (`copies` in `facts`) match an older shipped version in `shipped-hashes.json`
+  (not local edits). Propose `/magpie-setup:upgrade` to refresh them; if
+  `unreadable` is present in `facts`, note that those copies could not be read
+  from inside the sandbox. To keep the current copies as-is instead, record
+  `record-keep-script-edits` (`magpie-python -P -m setup_preflight.isolated record-keep-script-edits`).
 
 Then record that it was shown, whether or not the user takes it:
 
