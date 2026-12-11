@@ -1041,12 +1041,13 @@ publication, with a human gate and an audit-log entry at every step.
   `Generated-by: <agent name and version>` (`--agent`); one is required.
   `--backfill DIR` proposes one change, and one pull request, adding every
   published record in `DIR` that the site does not hold yet (`cve-json-file`).
-- **The CVE record is published only after the advisory ships (#1795).**
-  Sync's `REVIEW → PUBLIC` move through `vulnogram-api-record-publish`
-  runs only in the *advisory archived* combined apply, and the CLI refuses
-  (exit `4`) a record with no `references[]` entry tagged
-  `vendor-advisory`, so the CVE JSON is re-pushed with the archived URL
-  first ([CVE tooling](cve-tooling.md)).
+- **Sync never moves a CVE record to `PUBLIC` (#1795).**
+  The *advisory archived* combined apply re-pushes the regenerated record
+  at `READY`, with the archived URL as a `vendor-advisory` reference, and
+  stops: the CVE tool administrators' `READY → PUBLIC` move is the
+  `cve.org` submission. Both write paths refuse a move into `PUBLIC`
+  unless `cve.org` already has the record `PUBLISHED`
+  ([CVE tooling](cve-tooling.md)).
   The converse holds too: a re-push never walks a record already `PUBLIC`
   back to `REVIEW` / `READY`. A reviewer may publish by hand before the
   tracker carries the public advisory URL, so sync's push step reads the

@@ -110,10 +110,12 @@ page is the two-minute summary.
    The release manager for the cut that carries the fix sends the
    public advisory to the project's users + announce lists, captures
    the archive URL (the page declared in
-   `archive_system.advisory_publication_signal_url`), and promotes
-   the CVE record from `publish-ready` to `public` in the project's
-   CVE tool (the adapter named in `cve_authority.tool`; the
-   generic state sequence is declared in `cve_authority.states`).
+   `archive_system.advisory_publication_signal_url`), and the CVE
+   record is left at `publish-ready` in the project's CVE tool (the
+   adapter named in `cve_authority.tool`; the generic state sequence
+   is declared in `cve_authority.states`). For Vulnogram the move to
+   `public` is the CVE tool administrators': it is the `cve.org`
+   submission, and nobody on the project makes it.
 
 6. **Continuous improvement.**
    The security team encourages responsible vulnerability disclosure
