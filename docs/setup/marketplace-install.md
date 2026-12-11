@@ -185,7 +185,7 @@ The repository root is the plugin: Antigravity reads the root `plugin.json`
 and the skills under `skills/`, so the whole framework arrives as one plugin
 and there is nothing further to pick. Plugins installed in the Antigravity App
 sync to the CLI. Verify with `agy plugin list`, or `/plugin` inside a session;
-every skill is also a slash command (`/magpie-setup`). To refresh, run the same
+every skill is also a slash command (`/magpie:setup`). To refresh, run the same
 install command again.
 
 Coming from Gemini CLI with the old Magpie extension installed?
