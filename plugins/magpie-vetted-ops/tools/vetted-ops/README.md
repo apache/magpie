@@ -758,7 +758,7 @@ That would let a sandboxed command influence the environment an outside-sandbox 
 The stable path carries a `vetted-op` launcher that sets `UV_CACHE_DIR` to the protected cache and then starts uv:
 
 ```bash
-~/.claude/magpie/vetted-ops/vetted-op vetted-op-read --caller pr-triage pr-view 12
+~/.claude/magpie/vetted-ops/vetted-op vetted-op-read --caller pr-management-triage pr-view 12
 ~/.claude/magpie/vetted-ops/vetted-op vetted-op-tracker --caller security-issue-sync rollup-fold 212 2890012345 "Legacy status"
 ~/.claude/magpie/vetted-ops/vetted-op --caller security-issue-sync issue-comment 212 <workspace>/comment.md
 ```
