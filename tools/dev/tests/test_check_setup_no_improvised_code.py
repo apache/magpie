@@ -51,6 +51,11 @@ def test_flags_compose_and_hand_write() -> None:
     assert mod.findings_in("step.md", "Hand-write the lock file.\n")
 
 
+def test_a_negator_elsewhere_does_not_exempt_the_imperative() -> None:
+    assert mod.findings_in("step.md", "If the harness CLI is not installed, write the file yourself to the same rules.\n")
+    assert mod.findings_in("step.md", "Compose a script that does not touch the lock.\n")
+
+
 def test_an_inline_code_span_is_a_quotation() -> None:
     assert mod.findings_in("step.md", "The old text said `write the file yourself`.\n") == []
 

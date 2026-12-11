@@ -46,9 +46,18 @@ FORBIDDEN = (
     re.compile(r"\bhand-write\s+(?:a|the)\s+(?:\w+\s+){0,2}(?:file|script)\b", re.IGNORECASE),
     re.compile(r"\binline\s+(?:python|code|script)\b", re.IGNORECASE),
 )
-PROHIBITION = re.compile(r"\b(?:never|not|don't|do not|must not|avoid|instead of|without)\b", re.IGNORECASE)
+PROHIBITION = re.compile(r"\b(?:never|don't|do not|must not|avoid)\b", re.IGNORECASE)
+IMMEDIATE_PROHIBITION = re.compile(r"\b(?:instead of|without)\s+$", re.IGNORECASE)
 CODE_SPAN = re.compile(r"`[^`]*`")
 FENCE = re.compile(r"^\s*(?:```|~~~)")
+
+
+def is_prohibited(prose: str, start: int) -> bool:
+    """True when a negator just before ``start`` governs the imperative."""
+    before = prose[:start]
+    if IMMEDIATE_PROHIBITION.search(before):
+        return True
+    return bool(PROHIBITION.search(" ".join(before.split()[-5:])))
 
 
 def findings_in(path: str, text: str) -> list[str]:
@@ -65,11 +74,9 @@ def findings_in(path: str, text: str) -> list[str]:
         if stripped.startswith("<!--") or stripped.startswith("#!"):
             continue
         prose = CODE_SPAN.sub("", line)
-        if PROHIBITION.search(prose):
-            continue
         for pattern in FORBIDDEN:
             match = pattern.search(prose)
-            if match:
+            if match and not is_prohibited(prose, match.start()):
                 out.append(
                     f"{path}:{number}: {match.group(0)!r} asks the agent to compose code; "
                     "use a shipped setup operation instead"
