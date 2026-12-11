@@ -54,6 +54,17 @@ def _setup_tree(tmp_path: Path, current_bytes: bytes, copy_bytes: bytes) -> tupl
     return framework, home
 
 
+def _deny_reads(monkeypatch, denied: set[Path]) -> None:
+    real_read_bytes = Path.read_bytes
+
+    def read_bytes(self: Path) -> bytes:
+        if self in denied:
+            raise PermissionError(1, "Operation not permitted", str(self))
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+
+
 def test_old_shipped_hash_raises_upgrade_finding(tmp_path: Path) -> None:
     framework, home = _setup_tree(tmp_path, b"new-version\n", b"old-shipped-version\n")
     findings = isolated.stale_script_copies(framework, home=home)
@@ -100,22 +111,186 @@ def test_denied_copy_is_reported_unreadable(tmp_path: Path, monkeypatch) -> None
     """A copy the sandbox denies (EPERM on stat and read) lands in `unreadable`, not skipped."""
     framework, home = _setup_tree(tmp_path, b"new-version\n", b"old-shipped-version\n")
     denied = home / ".claude" / "scripts" / "claude-term-bg.sh"
-    real_read_bytes = Path.read_bytes
     real_is_file = Path.is_file
-
-    def read_bytes(self: Path) -> bytes:
-        if self == denied:
-            raise PermissionError(1, "Operation not permitted", str(self))
-        return real_read_bytes(self)
 
     def is_file(self: Path, *, follow_symlinks: bool = True) -> bool:
         return False if self == denied else real_is_file(self, follow_symlinks=follow_symlinks)
 
-    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    _deny_reads(monkeypatch, {denied})
     monkeypatch.setattr(Path, "is_file", is_file)
     stale, unreadable = isolated.stale_script_copies_status(framework, home=home)
     assert stale == []
     assert unreadable == [".claude/scripts/claude-term-bg.sh"]
+
+
+def test_core_unreadable_copy_without_stale_copy_is_gated_by_reminder(tmp_path: Path, monkeypatch) -> None:
+    from datetime import date
+
+    from setup_preflight import core
+
+    framework, home = _setup_tree(tmp_path, b"current-version\n", b"current-version\n")
+    denied = home / ".claude" / "scripts" / "claude-term-bg.sh"
+    _deny_reads(monkeypatch, {denied})
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(isolated, "installed", lambda root, home=None: True)
+    monkeypatch.setattr(isolated, "current", lambda root, home=None: None)
+
+    [finding] = core.isolated_setup_findings(framework)
+    assert finding.code == "isolated-setup-stale-scripts"
+    assert finding.facts == {
+        "copies": [],
+        "unreadable": [".claude/scripts/claude-term-bg.sh"],
+    }
+
+    isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    assert core.isolated_setup_findings(framework) == []
+
+
+def test_core_changed_unreadable_set_re_raises(tmp_path: Path, monkeypatch) -> None:
+    from datetime import date
+
+    from setup_preflight import core
+
+    framework, home = _setup_tree(tmp_path, b"current-version\n", b"current-version\n")
+    first = home / ".claude" / "scripts" / "claude-term-bg.sh"
+    second = home / ".claude" / "scripts" / "sandbox-status-line.sh"
+    second.write_bytes(b"current-version\n")
+    denied = {first}
+    _deny_reads(monkeypatch, denied)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(isolated, "installed", lambda root, home=None: True)
+    monkeypatch.setattr(isolated, "current", lambda root, home=None: None)
+
+    assert len(core.isolated_setup_findings(framework)) == 1
+    isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    assert core.isolated_setup_findings(framework) == []
+
+    denied.add(second)
+    [finding] = core.isolated_setup_findings(framework)
+    assert finding.facts["copies"] == []
+    assert finding.facts["unreadable"] == [
+        ".claude/scripts/sandbox-status-line.sh",
+        ".claude/scripts/claude-term-bg.sh",
+    ]
+
+
+def test_core_unreadable_set_cleared_then_reappearing_re_raises(tmp_path: Path, monkeypatch) -> None:
+    from datetime import date
+
+    from setup_preflight import core
+
+    framework, home = _setup_tree(tmp_path, b"current-version\n", b"current-version\n")
+    denied_copy = home / ".claude" / "scripts" / "claude-term-bg.sh"
+    denied = {denied_copy}
+    _deny_reads(monkeypatch, denied)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(isolated, "installed", lambda root, home=None: True)
+    monkeypatch.setattr(isolated, "current", lambda root, home=None: None)
+
+    assert len(core.isolated_setup_findings(framework)) == 1
+    isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    assert core.isolated_setup_findings(framework) == []
+
+    denied.clear()
+    block = isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    assert "acknowledged_unreadable_copies" not in block
+
+    denied.add(denied_copy)
+    [finding] = core.isolated_setup_findings(framework)
+    assert finding.facts == {
+        "copies": [],
+        "unreadable": [".claude/scripts/claude-term-bg.sh"],
+    }
+
+
+def test_record_update_acknowledges_current_unreadable_set(tmp_path: Path, monkeypatch) -> None:
+    from datetime import date
+
+    from setup_preflight import core
+
+    framework, home = _setup_tree(tmp_path, b"current-version\n", b"current-version\n")
+    denied = home / ".claude" / "scripts" / "claude-term-bg.sh"
+    _deny_reads(monkeypatch, {denied})
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(isolated, "installed", lambda root, home=None: True)
+    monkeypatch.setattr(isolated, "current", lambda root, home=None: None)
+
+    isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    block = isolated.record(framework, "update", today=date(2026, 12, 10))
+
+    assert block["acknowledged_unreadable_copies"] == [".claude/scripts/claude-term-bg.sh"]
+    assert core.isolated_setup_findings(framework) == []
+
+
+def test_record_update_clears_acknowledged_unreadable_set_when_empty(tmp_path: Path, monkeypatch) -> None:
+    from datetime import date
+
+    framework, home = _setup_tree(tmp_path, b"current-version\n", b"current-version\n")
+    denied = {home / ".claude" / "scripts" / "claude-term-bg.sh"}
+    _deny_reads(monkeypatch, denied)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+    seeded = isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    assert seeded["acknowledged_unreadable_copies"] == [".claude/scripts/claude-term-bg.sh"]
+
+    denied.clear()
+    block = isolated.record(framework, "update", today=date(2026, 12, 10))
+
+    assert "acknowledged_unreadable_copies" not in block
+
+
+def test_changed_unreadable_set_does_not_relist_acknowledged_stale_copies(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from datetime import date
+
+    from setup_preflight import core
+
+    framework, home = _setup_tree(tmp_path, b"new-version\n", b"old-shipped-version\n")
+    first = home / ".claude" / "scripts" / "sandbox-status-line.sh"
+    second = home / ".claude" / "scripts" / "sandbox-bypass-warn.sh"
+    first.write_bytes(b"old-shipped-version\n")
+    second.write_bytes(b"old-shipped-version\n")
+    denied = {first}
+    _deny_reads(monkeypatch, denied)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(isolated, "installed", lambda root, home=None: True)
+    monkeypatch.setattr(isolated, "current", lambda root, home=None: None)
+
+    isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    denied.add(second)
+
+    [finding] = core.isolated_setup_findings(framework)
+    assert finding.facts["copies"] == []
+    assert finding.facts["unreadable"] == [
+        ".claude/scripts/sandbox-bypass-warn.sh",
+        ".claude/scripts/sandbox-status-line.sh",
+    ]
+
+
+def test_core_stale_and_unreadable_copies_keep_combined_finding(tmp_path: Path, monkeypatch) -> None:
+    from setup_preflight import core
+
+    framework, home = _setup_tree(tmp_path, b"new-version\n", b"old-shipped-version\n")
+    denied = home / ".claude" / "scripts" / "sandbox-status-line.sh"
+    denied.write_bytes(b"old-shipped-version\n")
+    _deny_reads(monkeypatch, {denied})
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(isolated, "installed", lambda root, home=None: True)
+    monkeypatch.setattr(isolated, "current", lambda root, home=None: None)
+
+    [finding] = core.isolated_setup_findings(framework)
+    copies = finding.facts["copies"]
+    assert isinstance(copies, list)
+    assert copies[0]["copy"] == ".claude/scripts/claude-term-bg.sh"
+    assert finding.facts["unreadable"] == [".claude/scripts/sandbox-status-line.sh"]
 
 
 def test_malformed_manifest_is_silent(tmp_path: Path) -> None:

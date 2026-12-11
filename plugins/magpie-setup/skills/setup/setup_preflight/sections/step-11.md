@@ -16,9 +16,15 @@ on a marketplace install), once, and say which reason applies:
   tools and the agent harness move upstream even when this repository does not.
 - **`isolated-setup-stale-scripts`** — one or more user-scope script copies
   (`copies` in `facts`) match an older shipped version in `shipped-hashes.json`
-  (not local edits). Propose `/magpie-setup:upgrade` to refresh them; if
-  `unreadable` is present in `facts`, note that those copies could not be read
-  from inside the sandbox. To keep the current copies as-is instead, record
+  (not local edits), or `unreadable` names copies that could not be checked from
+  inside the sandbox. `copies` is empty when only unreadable copies caused the
+  finding. Tell the user which copies could not be checked and that
+  `setup-isolated-setup-update` is the skill that compares user-scope copies
+  with the framework (its user-scope script-copy drift step). That skill also
+  runs inside the sandbox, so a copy the sandbox hides may need to be compared
+  by hand from the user's own terminal. When `copies`
+  is non-empty, propose `/magpie-setup:upgrade` to
+  refresh those stale copies. To keep stale copies as-is instead, record
   `record-keep-script-edits` (`magpie-python -P -m setup_preflight.isolated record-keep-script-edits`).
 
 Then record that it was shown, whether or not the user takes it:
@@ -28,8 +34,9 @@ PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=
   magpie-python -P -m setup_preflight.isolated record-reminder
 ```
 
-That re-arms the timer and this particular change, so the same suggestion is
-not repeated inside one window. Never write the fingerprint by hand.
+That re-arms the timer and records the stale and unreadable copy sets, so the
+same suggestion is not repeated while those sets are unchanged. Never write
+the fingerprint by hand.
 
 Do not run the update unasked, and do not block on it: make the suggestion in
 one or two lines and carry on with the work the user asked for. The update

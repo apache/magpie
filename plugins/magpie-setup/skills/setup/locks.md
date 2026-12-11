@@ -267,7 +267,9 @@ file. It records the last `setup-isolated-setup-update` run here (its
 secure-setup `fingerprint` and `updated_at`), the last time the
 pre-flight suggested it (`reminded_at`), and the fingerprint that
 suggestion was shown against (`acknowledged`); `"enabled": false` opts
-the machine out. Only `magpie-python -m setup_preflight.isolated
+the machine out. `acknowledged_stale_copies` and
+`acknowledged_unreadable_copies` gate unchanged script-copy findings. Only
+`magpie-python -m setup_preflight.isolated
 record-update` / `record-reminder` write it — see
 [`isolated-setup-update`](../isolated-setup-update/SKILL.md#when-the-pre-flight-proposes-this-skill).
 

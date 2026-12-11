@@ -334,7 +334,9 @@ committed version with drift detection.
   `tools/setup-preflight/tests/test_attribution.py`).
   It also checks user-scope isolated-setup script copies against
   `tools/agent-isolation/shipped-hashes.json` (`isolated-setup-stale-scripts`
-  in `step-11`), gating repeats via `acknowledged_stale_copies`, supporting
+  in `step-11`), including copies unreadable from inside the sandbox even when
+  none are stale. It gates repeats via the acknowledged stale and unreadable
+  sets, supporting
   `record-keep-script-edits` per copy path and hash, and counting stale
   copies toward `upgrade.isolated_summary()` attention (tests in
   `tools/setup-preflight/tests/test_shipped_hashes.py`).
