@@ -216,6 +216,9 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller license-com
 ```
 
 Run every `vetted-op-read` in this skill exactly as written: one bare command, with the literal `~`, nothing chained to it.
+`<workspace>` is the vetted-ops workspace, which `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read policy` prints;
+the scan's own files (`lca-*.txt`) go there too, for a local checkout scan as well, since `/tmp` is not writable in the secure sandbox.
+Without vetted-ops, use `$TMPDIR` in its place.
 Reads too large to show go to `<workspace>/saved/` with `--save`.
 That directory must exist and hold a `.vetted-ops-save` marker;
 if a save refuses for lack of one, ask the maintainer to create it once (the refusal names the workspace path):
@@ -260,17 +263,18 @@ Find the root LICENSE and NOTICE files in the saved tree:
 grep -i -E '^(LICENSE|NOTICE)[^/]*$' <workspace>/saved/lca-tree.txt
 ```
 
-Fetch each one that exists, as its own command, with the name exactly as the tree lists it.
+Fetch each one that exists, as its own command, with `<license-file>` and `<notice-file>` the names exactly as the tree lists them
+(`LICENSE`, `LICENSE.txt`, `NOTICE.md`, ...) and the save name to match.
 `repo-file` answers with the base64 content, which is decoded locally:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller license-compliance-audit --save lca-LICENSE.b64 repo-file LICENSE HEAD
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller license-compliance-audit --save lca-NOTICE.b64 repo-file NOTICE HEAD
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller license-compliance-audit --save 'lca-<license-file>.b64' repo-file '<license-file>' HEAD
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller license-compliance-audit --save 'lca-<notice-file>.b64' repo-file '<notice-file>' HEAD
 ```
 
 ```bash
-tr -d '\n' < <workspace>/saved/lca-LICENSE.b64 | base64 --decode | head -10
-tr -d '\n' < <workspace>/saved/lca-NOTICE.b64 | base64 --decode
+tr -d '\n' < '<workspace>/saved/lca-<license-file>.b64' | base64 --decode | head -10
+tr -d '\n' < '<workspace>/saved/lca-<notice-file>.b64' | base64 --decode
 ```
 
 ### Local checkout
@@ -298,15 +302,15 @@ The check inspects the first **10 lines** of each source file.
 ```bash
 grep -E '\.(py|java|go|rs|ts|js|jsx|tsx|c|h|cpp|cc|cs|rb|scala|kt|sh|bash)$' <workspace>/saved/lca-tree.txt \
   | grep -Ev '^(vendor|node_modules|dist|build|target|\.git|__pycache__|\.venv|venv)/' \
-  > /tmp/lca-source-files.txt
-wc -l /tmp/lca-source-files.txt   # surface count to user
+  > <workspace>/lca-source-files.txt
+wc -l <workspace>/lca-source-files.txt   # surface count to user
 ```
 
 Each sampled file is one `repo-file` read, so a remote audit samples at most **50** files
 (prioritise files in `src/`, the root, and any `main.*` or `app.*` file) and notes the sampling in the report.
 For a larger sample, audit a local checkout.
 
-Write the sampled paths, one per line, to `/tmp/lca-sample.txt`.
+Write the sampled paths, one per line, to `<workspace>/lca-sample.txt`.
 Fetch each as its own command, numbering the saves by the path's line in that file,
 with the path in single quotes:
 
@@ -333,7 +337,7 @@ while IFS= read -r path; do
   else
     printf '%s\tUNINSPECTED\n' "$path"
   fi
-done < /tmp/lca-sample.txt > /tmp/lca-remote-headers.txt
+done < <workspace>/lca-sample.txt > <workspace>/lca-remote-headers.txt
 ```
 
 ### Local checkout
@@ -355,13 +359,13 @@ find <path> -type f \
   -not -path "*/__pycache__/*" \
   -not -path "*/.venv/*" \
   -not -path "*/venv/*" \
-  > /tmp/lca-source-files.txt
-wc -l /tmp/lca-source-files.txt
+  > <workspace>/lca-source-files.txt
+wc -l <workspace>/lca-source-files.txt
 
 # Files missing SPDX header (check first 10 lines of each)
 while IFS= read -r f; do
   head -10 "$f" | grep -qF "SPDX-License-Identifier" || echo "$f"
-done < /tmp/lca-source-files.txt > /tmp/lca-missing-spdx.txt
+done < <workspace>/lca-source-files.txt > <workspace>/lca-missing-spdx.txt
 
 # Files with wrong SPDX expression (grep for any SPDX line, then filter)
 while IFS= read -r f; do
@@ -369,7 +373,7 @@ while IFS= read -r f; do
   if [ -n "$spdx" ] && ! echo "$spdx" | grep -qF "<declared-spdx>"; then
     echo "$f: $spdx"
   fi
-done < /tmp/lca-source-files.txt > /tmp/lca-wrong-spdx.txt
+done < <workspace>/lca-source-files.txt > <workspace>/lca-wrong-spdx.txt
 ```
 
 ---
@@ -450,7 +454,7 @@ Present findings in a structured report with this order:
    ```
 
    For a **local checkout scan**, the final column may cite
-   `/tmp/lca-missing-spdx.txt`, because that scan path writes the artifact.
+   `<workspace>/lca-missing-spdx.txt`, because that scan path writes the artifact.
    For a **GitHub repo scan**, never cite that local-only path; list the first
    five paths and state how many additional findings were omitted.
 
