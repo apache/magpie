@@ -222,6 +222,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-11 | `ddb9322f` (triage-batch-fix) | `opus[1m]` | 1 | pass |  |
 | 2026-12-07 | `a0156e0d` (feat/security-did-fix-path) | `opus[1m]` | 1 | pass |  |
 | 2026-12-07 | `d1dd9257` (feat/security-fanout-gatherer-v2) | `opus[1m]` | 1 | pass |  |
 | 2026-12-06 | `24e0cd01` (feat/security-fanout-gatherer-v2) | `opus[1m]` | 1 | pass |  |
