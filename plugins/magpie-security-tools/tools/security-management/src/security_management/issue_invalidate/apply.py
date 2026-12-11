@@ -47,7 +47,10 @@ from security_management.shell import dq, w
 
 KEEP = "security issue"
 PR_LABELS = ("pr created", "pr merged")
+# The rollup procedures (6a, the 6f amend) run through the tracker dispatcher; it refuses every
+# gh-backed operation, so the comment, label, close and board writes go through `vetted-op`.
 VETTED = "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate"
+VETTED_OP = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate"
 
 BOARD_READ = """query($n: Int!) {
   repository(owner: "{owner}", name: "{name}") {
@@ -144,8 +147,8 @@ def labels(data: Mapping[str, Any]) -> dict[str, Any]:
         out["warnings"] = warnings
     if data.get("number") and data.get("tracker"):
         number = int(data["number"])
-        out["commands"] = [f"{VETTED} issue-add-label {number} {dq(lbl)}" for lbl in add] + [
-            f"{VETTED} issue-remove-label {number} {dq(lbl)}" for lbl in remove
+        out["commands"] = [f"{VETTED_OP} issue-add-label {number} {dq(lbl)}" for lbl in add] + [
+            f"{VETTED_OP} issue-remove-label {number} {dq(lbl)}" for lbl in remove
         ]
     return out
 
@@ -178,7 +181,7 @@ def board(data: Mapping[str, Any]) -> dict[str, Any]:
         else:
             item = str(match[0]["id"])
             out["item_id"] = item
-            out["archive"] = {"command": f"{VETTED} board-archive-item {w(item)}"}
+            out["archive"] = {"command": f"{VETTED_OP} board-archive-item {w(item)}"}
     return out
 
 
@@ -201,12 +204,12 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
         {
             "step": "6b",
             "write": close_file,
-            "command": f"{VETTED} issue-comment {number} {w(close_file)}",
+            "command": f"{VETTED_OP} issue-comment {number} {w(close_file)}",
         },
         {"step": "6c", "commands": label_plan["commands"]},
         {
             "step": "6d",
-            "command": f"{VETTED} issue-close {number} {dq(str(label_plan['close_reason']))}",
+            "command": f"{VETTED_OP} issue-close {number} {dq(str(label_plan['close_reason']))}",
         },
         {
             "step": "6e",

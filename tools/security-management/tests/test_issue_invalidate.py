@@ -36,7 +36,7 @@ from security_management.cli import main
 TRACKER = "airflow-s/airflow-s"
 SCOPES = ["airflow", "providers", "chart"]
 ROSTER = ["triager-a", "triager-b", "triager-c"]
-VETTED = "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate"
+VETTED = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate"
 
 
 def label_commands(number: int, add: list[str], remove: list[str]) -> list[str]:
@@ -289,6 +289,45 @@ def test_apply_plan_honours_keep_labels(capsys, tmp_path):
     )
     step = next(s for s in out["steps"] if s["step"] == "6c")
     assert step["commands"] == label_commands(7, ["invalid"], ["needs triage"])
+
+
+TRACKER_PROCEDURES = ("rollup-append", "rollup-amend-latest")
+
+
+def test_apply_plan_runs_each_write_through_the_dispatcher_that_accepts_it(capsys, tmp_path):
+    # `vetted-op-tracker` runs only the rollup / body-field procedures and refuses every gh-backed
+    # operation as "not a tracker procedure", so 6b-6e must go through `vetted-op`.
+    _, out = run(
+        capsys,
+        tmp_path,
+        "apply-plan",
+        {
+            "tracker": TRACKER,
+            "number": 7,
+            "scratch": "/s",
+            "labels": FULL,
+            "scope_labels": SCOPES,
+            "project_number": 2,
+            "items": [{"id": "PVTI_1", "isArchived": False, "project": {"number": 2}}],
+        },
+    )
+    commands = []
+    for step in out["steps"]:
+        commands += step.get("commands") or [step["command"]]
+    vetted = [c for c in commands if c.startswith("uv run --project ~/.claude/magpie/vetted-ops ")]
+    assert {c.split()[7] for c in vetted} >= {
+        "rollup-append",
+        "issue-comment",
+        "issue-add-label",
+        "issue-remove-label",
+        "issue-close",
+        "board-archive-item",
+        "rollup-amend-latest",
+    }
+    for command in vetted:
+        dispatcher, operation = command.split()[4], command.split()[7]
+        expected = "vetted-op-tracker" if operation in TRACKER_PROCEDURES else "vetted-op"
+        assert dispatcher == expected, command
 
 
 def test_apply_plan_writes_body_files_inside_the_workspace(capsys, tmp_path):

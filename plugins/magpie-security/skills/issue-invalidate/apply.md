@@ -34,18 +34,20 @@ Keep it: the closing comment's permalink uses that comment ID.
 ### 6b — Post the closing comment
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate issue-comment <N> <workspace>/invalidate-<N>-close.md
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-comment <N> <workspace>/invalidate-<N>-close.md
 ```
 
 Body is the Step 5b shape with comment IDs substituted. The file must be one the vetted operation's workspace can read.
+
+6b-6e run through `vetted-op`, not `vetted-op-tracker`: the tracker dispatcher runs only the rollup and body-field procedures (6a and the 6f amend), and refuses `issue-comment`, the label operations, `issue-close` and `board-archive-item` as *not a tracker procedure*.
 
 ### 6c — Apply labels
 
 Run the `commands` `<sm> labels` prints, one per label:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate issue-add-label <N> '<reason-label>'
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate issue-remove-label <N> '<scope-label>'
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-add-label <N> '<reason-label>'
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-remove-label <N> '<scope-label>'
 ```
 
 One add per label of the close reason (`invalid`; `defense-in-depth` and `wontfix`; `info-only`; or the reason's `invalidate.reason_labels` entry).
@@ -56,7 +58,7 @@ A label, scope label or `reason_labels` value the policy does not list exits `5`
 ### 6d — Close the tracker
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate issue-close <N> 'not planned'
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-close <N> 'not planned'
 ```
 
 Use `not planned`, never `completed`, for every reason: the report was not resolved as a security fix.
@@ -68,7 +70,7 @@ A `defense-in-depth` `fix` skips 6d and 6e: the tracker stays open and on the bo
 Run the `archive.command` that `<sm> board` prints for the item, which is the vetted `board-archive-item` operation:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate board-archive-item <item_id>
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate board-archive-item <item_id>
 ```
 
 Check that the operation succeeded and returned the item id, and record it in the rollup if it differs.
