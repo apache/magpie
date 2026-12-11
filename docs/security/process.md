@@ -494,17 +494,17 @@ one pass sync:
 5. Re-pushes the regenerated JSON via the
    [`<cve-tool>`](../../tools/cve-tool/README.md) adapter's
    `push_update()` method.
-6. Promotes the record from `publish-ready` to `public` via the
-   adapter's `publish()` method — the CNA-feed dispatch to
-   [`cve.org`](https://cve.org), formerly a manual UI click but
-   now driven by sync since the archive URL is the real-world
-   signal that the advisory has shipped. The exact wire
-   mechanism depends on the adapter (`cve_authority.publication_propagation`
-   declares whether sync `poll`s for the result, awaits a
-   `webhook`, or treats the move as `manual`); sync runs
-   `cve-tool publish`, which for the Vulnogram adapter calls
-   [`vulnogram-api-record-publish`](../../tools/cve-tool-vulnogram/oauth-api/README.md)
-   under `poll`.
+6. Leaves the record at `publish-ready`. Sync **never** promotes it
+   to `public`: in the ASF CVE tool the administrators' `READY` →
+   `PUBLIC` move *is* the submission to [`cve.org`](https://cve.org),
+   and a move to `PUBLIC` made by anyone else submits nothing and
+   takes the record out of the queue the administrators work from.
+   Both write paths refuse it: the push refuses any move into
+   `public`, and `cve-tool publish` (for Vulnogram,
+   [`vulnogram-api-record-publish`](../../tools/cve-tool-vulnogram/oauth-api/README.md))
+   refuses unless `cve.org` already has the record `PUBLISHED`. Sync
+   then `poll`s `cve.org` (`cve_authority.publication_propagation`)
+   until the record resolves there.
 7. Moves the project-board column to `Announced`.
 8. Closes the tracker as `completed`.
 9. Archives the tracker from the `Announced` column via the
@@ -523,14 +523,13 @@ one pass sync:
 
 Until *Public advisory URL* is populated, the sync skill will
 not propose `announced` or any of the downstream steps —
-promoting a CVE record to `public` with an empty
+staging a CVE record for submission with an empty
 `vendor-advisory` reference would leak a broken record into
 [`cve.org`](https://cve.org).
 
 When the adapter's write path is not available (no credentials,
 expired session, transient HTTP error on the `push_update()` or
-`publish()` call), the JSON re-push and the
-`publish-ready → public` promotion and the tracker close all
+`publish()` call), the JSON re-push and the tracker close
 defer to the next sync that resolves the push issue; the
 manual-paste variant of the publication-ready notification
 comment is posted in that case explaining the deferral.

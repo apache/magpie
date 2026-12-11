@@ -88,7 +88,7 @@ Use:
   `gh issue comment <N> --repo <tracker> --body-file <tmpfile>`.
   Never PATCH an earlier nudge; a new question gets a new nudge. Add a one-line rollup entry linking the posted comment.
 - **Advisory close-out items:** when the confirmed items include the *Advisory archived on `<users-list>`* combined apply
-  (the wrap-up comment, the `review-ready → public` state transition, the short-summary extraction) or an advisory-records update,
+  (the wrap-up comment, the record left at `publish-ready` and never moved to `public`, the short-summary extraction) or an advisory-records update,
   read [`advisory-closeout-apply.md`](advisory-closeout-apply.md) and apply those items from it.
 - **Close / reopen:** `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync issue-close <N> completed`
   (or `"not planned"`; the reason must be one of the policy's `close_reasons`).

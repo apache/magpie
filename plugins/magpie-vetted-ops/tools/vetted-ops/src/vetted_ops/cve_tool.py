@@ -36,7 +36,9 @@ and the rest. These operations instead run each command with a fixed argv:
   default file and nothing the caller exports changes what Python or uv load.
 
 Publishing a record (``vulnogram-api-record-publish``) is deliberately absent:
-it is the release manager's terminal step and stays a hand-run command.
+the move to ``PUBLIC`` is the CVE tool administrators' (it is the cve.org
+submission), and the client refuses it unless cve.org already has the record,
+so it stays a hand-run catch-up command.
 """
 
 import os
