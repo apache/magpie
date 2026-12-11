@@ -66,6 +66,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = adapter.publication_signal_url()
     except ValueError as error:
         parser.error(str(error))
+        return 2
     except ArchiveError as error:
         print(f"GitHub Discussions: {error}", file=sys.stderr)
         return 1

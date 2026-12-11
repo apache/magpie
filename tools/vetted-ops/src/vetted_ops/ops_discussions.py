@@ -34,7 +34,7 @@ def channel(cfg: dict[str, str]) -> str:
 
 
 def fetch(cfg: dict[str, str], number: str) -> list[str]:
-    if len(number) > 10 or not 1 <= int(number) <= 2_147_483_647:
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", number) or int(number) > 2_147_483_647:
         raise ParamError("discussion number must be a positive GraphQL Int")
     url = f"https://github.com/{cfg['upstream_repo']}/discussions/{number}"
     return discussions.argv(channel(cfg), "fetch-thread-by-url", url)

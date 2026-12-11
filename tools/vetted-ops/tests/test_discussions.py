@@ -150,6 +150,28 @@ def test_invalid_inputs_refused_before_execution(invoke, args, monkeypatch, caps
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.parametrize(
+    "number",
+    ["", "abc", "1_0", "+5", " 7", "7\n", "0", "01", "-1", "\u0661", "2147483648", "12345678901"],
+)
+def test_invalid_discussion_number_is_parameter_error(policy, invoke, number, monkeypatch, capsys):
+    operation = ops.resolve("discussions-fetch-thread")
+    with pytest.raises(ops.ParamError, match="discussion number"):
+        cli.build_argv(operation, {"number": number}, config.load(policy))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("must refuse before execution"))
+    assert invoke("discussions-fetch-thread", number) == cli.EXIT_POLICY
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "vetted-op: refused:" in captured.err
+
+
+@pytest.mark.parametrize("number", ["1", "2147483647"])
+def test_discussion_number_boundaries(policy, number):
+    command = cli.build_argv(ops.resolve("discussions-fetch-thread"), {"number": number}, config.load(policy))
+    assert isinstance(command, list)
+    assert command[-1] == f"https://github.com/acme/product/discussions/{number}"
+
+
 @pytest.mark.parametrize("duration", ["24h", "7d", "2w"])
 def test_relative_duration_reaches_fixed_adapter(invoke, duration, monkeypatch, capsys):
     def child(command, **kwargs):

@@ -555,6 +555,9 @@ def test_cli_json_null_string_and_usage_error(capsys):
     with pytest.raises(SystemExit) as error:
         main(["--list", CHANNEL, "--max-requests", "0", "publication-signal-url"])
     assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "max_requests must be between 1 and 10000" in captured.err
 
 
 def test_disappearing_thread_does_not_erase_other_scan_results(gh, capsys):
