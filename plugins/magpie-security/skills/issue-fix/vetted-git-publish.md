@@ -60,3 +60,10 @@ submits from the browser, and a push to a repository other than the
 policy's upstream and fork is a command the user runs.
 
 <!-- END MAGPIE BLOCK: vetted-git-publish -->
+
+## Auto-merge
+
+Never turn auto-merge on when the pull request opens.
+Once a reviewer approves, the user turns it on pinned to the reviewed head: `gh pr merge <N> --auto --match-head-commit <reviewed-sha>`.
+A later push from the same account leaves auto-merge on, so before any push to an open pull request read `gh pr view <N> --json autoMergeRequest,headRefOid`;
+when auto-merge is on, propose `gh pr merge <N> --disable-auto` until the new head is reviewed.
