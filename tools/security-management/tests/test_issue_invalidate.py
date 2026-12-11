@@ -1056,6 +1056,24 @@ def test_labels_close_mode_on_a_landed_hardening_closes_completed(capsys, tmp_pa
     assert out["outcome"] == "close"
 
 
+def test_labels_close_mode_warns_when_a_recorded_fix_pr_lacks_pr_merged(capsys, tmp_path):
+    # The fix PR merged upstream, but no sync has added `pr merged` yet: the close would be
+    # `not planned` + `wontfix` for hardening that actually landed, so say how to get the landed close.
+    current = ["security issue", "providers", "needs triage"]
+    out = label_plan(capsys, tmp_path, current, 7, reason=DID, did_mode="close", fix_pr=FIX_PR)
+    assert (out["outcome"], out["close_reason"]) == ("close", "not planned")
+    assert len(out["warnings"]) == 1
+    assert FIX_PR in out["warnings"][0] and "`pr merged` is not set" in out["warnings"][0]
+    # once `pr merged` is there it is the landed close, with no warning
+    out = label_plan(
+        capsys, tmp_path, [*current, "pr merged"], 7, reason=DID, did_mode="close", fix_pr=FIX_PR
+    )
+    assert out["outcome"] == "landed" and "warnings" not in out
+    # `fix` mode keeps the tracker open whatever the PR state: nothing to warn about
+    out = label_plan(capsys, tmp_path, current, 7, reason=DID, did_mode="fix", fix_pr=FIX_PR)
+    assert "warnings" not in out
+
+
 def apply_did(capsys, tmp_path, labels: list[str], **extra: Any) -> dict[str, Any]:
     data = {"tracker": TRACKER, "number": 9, "scratch": "/s", "labels": labels, "reason": DID, **extra}
     _, out = run(capsys, tmp_path, "apply-plan", data)

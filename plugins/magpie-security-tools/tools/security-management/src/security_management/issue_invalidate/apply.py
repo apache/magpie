@@ -128,6 +128,17 @@ def labels(data: Mapping[str, Any]) -> dict[str, Any]:
             "`pr merged` is set but no fix PR is recorded: this closes as `not planned`; "
             "record the PR (security-issue-sync) for the landed close"
         )
+    if (
+        reason == reasons.DEFENSE_IN_DEPTH
+        and result == reasons.CLOSE
+        and reasons.PR_MERGED not in current
+        and str(data.get("fix_pr") or "").strip()
+    ):
+        warnings.append(
+            f"a fix PR is recorded ({str(data['fix_pr']).strip()}) but `pr merged` is not set: this closes as "
+            "`not planned` with `wontfix`; if that PR has merged, sync the tracker (security-issue-sync) or "
+            "add `pr merged` first for the landed close (`completed`)"
+        )
     out: dict[str, Any] = {
         "reason": reason,
         "did_mode": did_mode,
