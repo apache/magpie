@@ -48,6 +48,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-11 | `2938c542` (invalidate-rollup-workspace) | `opus[1m]` | 1 | pass |  |
 | 2026-12-07 | `a0156e0d` (feat/security-did-fix-path) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `7ba04297` (fix/vulnogram-pmc-followups) | `opus[1m]` | 1 | pass |  |

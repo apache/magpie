@@ -281,6 +281,7 @@ def test_apply_plan_honours_keep_labels(capsys, tmp_path):
             "tracker": TRACKER,
             "number": 7,
             "scratch": "/s",
+            "workspace": "/w",
             "labels": FULL,
             "scope_labels": SCOPES,
             "keep_labels": ["scope", "pr"],
@@ -645,6 +646,7 @@ def test_board_and_apply_plan(capsys, tmp_path):
         "tracker": TRACKER,
         "number": 312,
         "scratch": "/s",
+        "workspace": "/w",
         "project_number": 2,
         "project_node_id": "PVT_x",
     }
@@ -664,11 +666,33 @@ def test_board_and_apply_plan(capsys, tmp_path):
     )
     assert [s["step"] for s in out["steps"]] == ["6a", "6b", "6c", "6d", "6e", "6f", "6f-amend", "6g"]
     assert out["steps"][0]["command"].endswith(
-        'rollup-append 312 "Closed as invalid" /s/invalidate-312-rollup.md'
+        'rollup-append 312 "Closed as invalid" /w/invalidate-312-rollup.md'
     )
     assert (
         out["steps"][3]["command"] == "gh issue close 312 --repo airflow-s/airflow-s --reason 'not planned'"
     )
+    assert out["steps"][-1]["command"] == "delete /s/invalidate-312-* and /w/invalidate-312-rollup.md"
+
+
+@pytest.mark.parametrize("workspace", [None, "", "w", "./w"])
+def test_apply_plan_refuses_without_an_absolute_workspace(capsys, tmp_path, workspace):
+    data: dict[str, Any] = {"tracker": TRACKER, "number": 9, "scratch": "/s", "labels": ["needs triage"]}
+    if workspace is not None:
+        data["workspace"] = workspace
+    code, out = run(capsys, tmp_path, "apply-plan", data)
+    assert code == 2 and out["ok"] is False and "vetted-ops workspace" in out["refused"]
+
+
+def test_apply_plan_normalises_the_workspace(capsys, tmp_path):
+    data = {
+        "tracker": TRACKER,
+        "number": 9,
+        "scratch": "/s",
+        "workspace": "/w/x/../",
+        "labels": ["needs triage"],
+    }
+    _, out = run(capsys, tmp_path, "apply-plan", data)
+    assert out["steps"][0]["write"] == "/w/invalidate-9-rollup.md"
 
 
 # --- step-7-recap -----------------------------------------------------------------------
@@ -962,14 +986,15 @@ def test_apply_plan_rollup_label_per_reason(capsys, tmp_path, reason):
             "tracker": TRACKER,
             "number": 9,
             "scratch": "/s",
+            "workspace": "/w",
             "labels": ["needs triage"],
             "reason": reason,
             "did_mode": "close",
         },
     )
     steps = {s["step"]: s["command"] for s in out["steps"]}
-    assert steps["6a"].endswith(f'rollup-append 9 "Closed as {reason}" /s/invalidate-9-rollup.md')
-    assert steps["6f-amend"].endswith(f'rollup-amend-latest 9 "Closed as {reason}" /s/invalidate-9-rollup.md')
+    assert steps["6a"].endswith(f'rollup-append 9 "Closed as {reason}" /w/invalidate-9-rollup.md')
+    assert steps["6f-amend"].endswith(f'rollup-amend-latest 9 "Closed as {reason}" /w/invalidate-9-rollup.md')
     assert steps["6d"] == "gh issue close 9 --repo airflow-s/airflow-s --reason 'not planned'"
     assert out["labels"]["labels_to_add"] == REASON_LABELS[reason]
 
@@ -1137,7 +1162,15 @@ def test_labels_close_mode_warns_when_a_recorded_fix_pr_lacks_pr_merged(capsys, 
 
 
 def apply_did(capsys, tmp_path, labels: list[str], **extra: Any) -> dict[str, Any]:
-    data = {"tracker": TRACKER, "number": 9, "scratch": "/s", "labels": labels, "reason": DID, **extra}
+    data = {
+        "tracker": TRACKER,
+        "number": 9,
+        "scratch": "/s",
+        "workspace": "/w",
+        "labels": labels,
+        "reason": DID,
+        **extra,
+    }
     _, out = run(capsys, tmp_path, "apply-plan", data)
     return out
 
@@ -1149,7 +1182,7 @@ def test_apply_plan_fix_mode_neither_closes_nor_archives(capsys, tmp_path):
     assert "6d" not in steps and "6e" not in steps
     assert [s["step"] for s in out["skipped"]] == ["6d", "6e"]
     assert steps["6a"].endswith(
-        'rollup-append 9 "Defense-in-depth: hardening in progress (no CVE)" /s/invalidate-9-rollup.md'
+        'rollup-append 9 "Defense-in-depth: hardening in progress (no CVE)" /w/invalidate-9-rollup.md'
     )
     assert not any("issue close" in str(c) for c in steps.values())
 
@@ -1160,7 +1193,7 @@ def test_apply_plan_landed_closes_completed(capsys, tmp_path):
     assert out["outcome"] == "landed" and out["skipped"] == []
     assert steps["6d"].endswith("close 9 --repo airflow-s/airflow-s --reason completed")
     assert steps["6a"].endswith(
-        'rollup-append 9 "Closed as defense-in-depth (hardening landed)" /s/invalidate-9-rollup.md'
+        'rollup-append 9 "Closed as defense-in-depth (hardening landed)" /w/invalidate-9-rollup.md'
     )
     out = apply_did(capsys, tmp_path, ["needs triage"], did_mode="close")
     assert {s["step"]: s["command"] for s in out["steps"]}["6d"].endswith("--reason 'not planned'")
