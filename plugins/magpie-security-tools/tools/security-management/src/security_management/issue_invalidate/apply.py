@@ -39,6 +39,7 @@ archive, and the draft-id amend; a `fix` outcome skips the close and the
 archive.
 """
 
+import posixpath
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -210,7 +211,16 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
     tracker = str(data["tracker"])
     number = int(data["number"])
     scratch = str(data["scratch"]).rstrip("/")
-    rollup_file = f"{scratch}/invalidate-{number}-rollup.md"
+    # rollup-append reads its body file only from the vetted-ops workspace,
+    # by an absolute path, so the rollup body goes there and not to scratch.
+    workspace = str(data.get("workspace") or "").strip()
+    if not workspace.startswith("/"):
+        return {
+            "ok": False,
+            "refused": "workspace is empty or relative: pass the policy's vetted-ops workspace",
+        }
+    workspace = posixpath.normpath(workspace)
+    rollup_file = f"{workspace}/invalidate-{number}-rollup.md"
     close_file = f"{scratch}/invalidate-{number}-close.md"
     label_plan = labels({**data, "tracker": tracker, "number": number})
     result = label_plan["outcome"]
@@ -242,7 +252,7 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
             "command": f"{VETTED} rollup-amend-latest {number} {action} {w(rollup_file)}",
             "when": "6a ran with the `<pending>` draft id",
         },
-        {"step": "6g", "command": f"delete {scratch}/invalidate-{number}-*"},
+        {"step": "6g", "command": f"delete {scratch}/invalidate-{number}-* and {rollup_file}"},
     ]
     skipped: list[dict[str, str]] = []
     if result == reasons.FIX:

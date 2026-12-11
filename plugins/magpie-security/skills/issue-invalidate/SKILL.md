@@ -397,7 +397,7 @@ Sequenced: each sub-step depends on the previous one.
 If any sub-step fails, **stop**; do not silently retry it.
 **In bulk mode**, read the one-tracker-at-a-time loop and what to surface on a failure in [`bulk.md`](bulk.md#step-6--bulk-apply) before applying.
 
-Sub-steps 6a (rollup entry) through 6g (cleanup), with their commands: [`apply.md`](apply.md); `<sm> apply-plan` prints them in order for one tracker.
+Sub-steps 6a (rollup entry) through 6g (cleanup), with their commands: [`apply.md`](apply.md); `<sm> apply-plan` (`{tracker, number, scratch, workspace, …}`) prints them in order for one tracker.
 
 ---
 

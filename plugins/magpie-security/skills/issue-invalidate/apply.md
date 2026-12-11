@@ -8,6 +8,7 @@
 ### 6a — Post the rollup entry first
 
 `<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.
+`<workspace>` is the policy's vetted-ops workspace as the absolute path `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read policy` prints, never `<scratch>`: `rollup-append` and `rollup-amend-latest` read their body file only from there.
 
 Post the rollup first, so the closing comment can link to its permalink.
 Write the Step 5e entry body to `<workspace>/invalidate-<N>-rollup.md` with the Write tool and append it per the upsert recipe in
@@ -111,4 +112,4 @@ It keeps the entry's date and author, and refuses if someone else's entry has la
 
 ### 6g — Cleanup
 
-Delete `<scratch>/invalidate-<N>-*.md`.
+Delete `<scratch>/invalidate-<N>-*.md` and `<workspace>/invalidate-<N>-rollup.md`.
