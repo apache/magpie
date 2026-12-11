@@ -218,9 +218,12 @@ upstream = "acme/product"
 
 [values]
 labels        = ["needs triage", "security issue", "cve allocated", "pr merged",
-                 "defense-in-depth"]
+                 "invalid", "defense-in-depth", "wontfix", "info-only"]
 # Issues *and* PRs. List every label a skill may set, by name: a publishing
 # skill labels the pull request it opened with pr-add-label, one per call.
+# `security-issue-invalidate` adds `invalid`, `defense-in-depth`, `wontfix`
+# and `info-only` by default, and removes the tracker's scope labels, so an
+# adopter also lists its scope labels and any `invalidate.reason_labels` here.
 # `pr-management-triage` adds three of these by name: mark-ready and
 # promote-bot-draft add "ready for maintainer review", flag-suspicious
 # "suspicious changes detected", and close the multiple-violations one.

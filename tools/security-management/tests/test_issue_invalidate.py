@@ -291,6 +291,27 @@ def test_apply_plan_honours_keep_labels(capsys, tmp_path):
     assert step["commands"] == label_commands(7, ["invalid"], ["needs triage"])
 
 
+def test_apply_plan_writes_body_files_inside_the_workspace(capsys, tmp_path):
+    _, out = run(
+        capsys,
+        tmp_path,
+        "apply-plan",
+        {
+            "tracker": TRACKER,
+            "number": 7,
+            "scratch": "/s",
+            "workspace": "/workspace",
+            "labels": FULL,
+            "scope_labels": SCOPES,
+        },
+    )
+    steps = {s["step"]: s for s in out["steps"]}
+    assert steps["6a"]["write"] == "/workspace/invalidate-7-rollup.md"
+    assert "/workspace/invalidate-7-rollup.md" in steps["6a"]["command"]
+    assert steps["6b"]["write"] == "/workspace/invalidate-7-close.md"
+    assert "/workspace/invalidate-7-close.md" in steps["6b"]["command"]
+
+
 # --- step-5b-closing-comment -----------------------------------------------------
 
 

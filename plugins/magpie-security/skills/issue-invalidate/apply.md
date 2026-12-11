@@ -49,6 +49,7 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security
 ```
 
 One add per label of the close reason (`invalid`; `defense-in-depth` and `wontfix`; `info-only`; or the reason's `invalidate.reason_labels` entry).
+A label, scope label or `reason_labels` value the policy does not list exits `5`: follow [`unlisted-value-ask.md`](unlisted-value-ask.md) for that write.
 `gh issue edit --remove-label` ignores a label the issue does not carry, so the removals stay idempotent;
 `<sm> labels` prints only the labels actually set, minus those `invalidate.keep_labels` in `<project-config>/project.md` keeps (Step 5a).
 
@@ -70,7 +71,7 @@ Run the `archive.command` that `<sm> board` prints for the item, which is the ve
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate board-archive-item <item_id>
 ```
 
-Capture the returned `isArchived: true`, and record in the rollup if it differs.
+Check that the operation succeeded and returned the item id, and record it in the rollup if it differs.
 
 Use `board-archive-item`, never `deleteProjectV2Item`: the archived item keeps its history,
 and the team finds precedent for a future invalid close through the *Archived items* filter.
