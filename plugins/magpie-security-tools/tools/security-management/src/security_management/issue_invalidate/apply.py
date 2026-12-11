@@ -31,12 +31,12 @@ on the board; `landed` (mode `close` on a tracker with `pr merged` and a
 recorded `fix_pr`), which adds the labels without `wontfix`, keeps
 `pr merged`, and closes as `completed`.
 
-The board read and the `archiveProjectV2Item` mutation are written as query files and run with
-`-F query=@<file>` (never `deleteProjectV2Item`). The apply plan is the 6a-6f
-order for one tracker: rollup first (its URL feeds the closing comment),
-then comment, labels, close as `not planned` (`completed` when landed),
-archive, and the draft-id amend; a `fix` outcome skips the close and the
-archive.
+The board read is written as a query file and run with `-F query=@<file>`;
+the archive is the vetted `board-archive-item` operation (never
+`deleteProjectV2Item`). The apply plan is the 6a-6f order for one tracker:
+rollup first (its URL feeds the closing comment), then the vetted comment,
+label, close and archive operations, and the draft-id amend; a `fix` outcome
+skips the close and the archive.
 """
 
 from collections.abc import Mapping, Sequence
@@ -47,7 +47,10 @@ from security_management.shell import dq, w
 
 KEEP = "security issue"
 PR_LABELS = ("pr created", "pr merged")
+# The rollup procedures (6a, the 6f amend) run through the tracker dispatcher; it refuses every
+# gh-backed operation, so the comment, label, close and board writes go through `vetted-op`.
 VETTED = "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate"
+VETTED_OP = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate"
 
 BOARD_READ = """query($n: Int!) {
   repository(owner: "{owner}", name: "{name}") {
@@ -56,12 +59,6 @@ BOARD_READ = """query($n: Int!) {
         nodes { id isArchived project { number } }
       }
     }
-  }
-}
-"""
-BOARD_ARCHIVE = """mutation($pid: ID!, $iid: ID!) {
-  archiveProjectV2Item(input: { projectId: $pid, itemId: $iid }) {
-    item { id isArchived }
   }
 }
 """
@@ -160,10 +157,10 @@ def labels(data: Mapping[str, Any]) -> dict[str, Any]:
     if warnings:
         out["warnings"] = warnings
     if data.get("number") and data.get("tracker"):
-        parts = [f"gh issue edit {int(data['number'])} --repo {w(str(data['tracker']))}"]
-        parts += [f"--add-label {dq(lbl)}" for lbl in add]
-        parts += [f"--remove-label {dq(lbl)}" for lbl in remove]
-        out["command"] = " ".join(parts)
+        number = int(data["number"])
+        out["commands"] = [f"{VETTED_OP} issue-add-label {number} {dq(lbl)}" for lbl in add] + [
+            f"{VETTED_OP} issue-remove-label {number} {dq(lbl)}" for lbl in remove
+        ]
     return out
 
 
@@ -194,15 +191,8 @@ def board(data: Mapping[str, Any]) -> dict[str, Any]:
             out["item_id"] = match[0]["id"]
         else:
             item = str(match[0]["id"])
-            archive_file = f"{scratch}/invalidate-{number}-archive.graphql"
             out["item_id"] = item
-            out["archive"] = {
-                "file": archive_file,
-                "query": BOARD_ARCHIVE,
-                "command": (
-                    f"gh api graphql -F query=@{w(archive_file)} -F pid={w(str(data['project_node_id']))} -F iid={w(item)}"
-                ),
-            }
+            out["archive"] = {"command": f"{VETTED_OP} board-archive-item {w(item)}"}
     return out
 
 
@@ -210,8 +200,9 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
     tracker = str(data["tracker"])
     number = int(data["number"])
     scratch = str(data["scratch"]).rstrip("/")
-    rollup_file = f"{scratch}/invalidate-{number}-rollup.md"
-    close_file = f"{scratch}/invalidate-{number}-close.md"
+    workspace = str(data.get("workspace") or scratch).rstrip("/")
+    rollup_file = f"{workspace}/invalidate-{number}-rollup.md"
+    close_file = f"{workspace}/invalidate-{number}-close.md"
     label_plan = labels({**data, "tracker": tracker, "number": number})
     result = label_plan["outcome"]
     action = dq(reasons.action_label(label_plan["reason"], result))
@@ -224,14 +215,22 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
         {
             "step": "6b",
             "write": close_file,
-            "command": f"gh issue comment {number} --repo {w(tracker)} --body-file {w(close_file)}",
+            "command": f"{VETTED_OP} issue-comment {number} {w(close_file)}",
         },
-        {"step": "6c", "command": label_plan["command"]},
+        {"step": "6c", "commands": label_plan["commands"]},
         {
             "step": "6d",
-            "command": f"gh issue close {number} --repo {w(tracker)} --reason {w(str(label_plan['close_reason']))}",
+            "command": f"{VETTED_OP} issue-close {number} {dq(str(label_plan['close_reason']))}",
         },
-        {"step": "6e", "command": "the board archive from `board` (skip when not on the board)"},
+        {
+            "step": "6e",
+            "command": (
+                (board(data).get("archive") or {}).get("command")
+                or "the board archive from `board` (skip when not on the board)"
+            )
+            if "project_number" in data
+            else "the board archive from `board` (skip when not on the board)",
+        },
         {
             "step": "6f",
             "command": "create the draft (Step 5d plan) when one is owed",

@@ -109,7 +109,7 @@ upstream_labels = [
     "substrate:setup",
 ]
 close_reasons = ["completed", "not planned"]
-labels = ["needs triage", "security issue", "cve allocated", "pr created", "fix released", "pr merged", "announced"]
+labels = ["needs triage", "security issue", "cve allocated", "pr created", "fix released", "pr merged", "announced", "invalid", "defense-in-depth", "wontfix", "info-only"]
 pmcs = ["magpie"]
 
 [callers]
@@ -589,6 +589,11 @@ pmcs = ["magpie"]
 ]
 "security-issue-invalidate" = [
     "advisory-comment",
+    "board-archive-item",
+    "issue-add-label",
+    "issue-close",
+    "issue-comment",
+    "issue-remove-label",
     "rollup-amend-latest",
     "rollup-append",
 ]

@@ -36,6 +36,13 @@ from security_management.cli import main
 TRACKER = "airflow-s/airflow-s"
 SCOPES = ["airflow", "providers", "chart"]
 ROSTER = ["triager-a", "triager-b", "triager-c"]
+VETTED = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate"
+
+
+def label_commands(number: int, add: list[str], remove: list[str]) -> list[str]:
+    return [f'{VETTED} issue-add-label {number} "{lbl}"' for lbl in add] + [
+        f'{VETTED} issue-remove-label {number} "{lbl}"' for lbl in remove
+    ]
 
 
 def run(capsys, tmp_path: Path, command: str, data: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -212,10 +219,7 @@ def test_step5a_case_1_full_label_cleanup(capsys, tmp_path):
         "labels_to_remove": ["needs triage", "airflow"],
         "security_issue_stays": True,
     }
-    assert out["command"] == (
-        'gh issue edit 312 --repo airflow-s/airflow-s --add-label "invalid" '
-        '--remove-label "needs triage" --remove-label "airflow"'
-    )
+    assert out["commands"] == label_commands(312, ["invalid"], ["needs triage", "airflow"])
 
 
 def test_step5a_case_2_pr_created_also_present(capsys, tmp_path):
@@ -226,7 +230,6 @@ def test_step5a_case_2_pr_created_also_present(capsys, tmp_path):
 
 
 FULL = ["security issue", "providers", "needs triage", "pr created", "pr merged"]
-EDIT_7 = 'gh issue edit 7 --repo airflow-s/airflow-s --add-label "invalid" '
 
 
 def test_step5a_default_without_keep_labels_is_unchanged(capsys, tmp_path):
@@ -240,9 +243,7 @@ def test_step5a_keep_scope(capsys, tmp_path):
     out = label_plan(capsys, tmp_path, FULL, 7, keep_labels=["scope"])
     assert out["labels_to_remove"] == ["needs triage", "pr created", "pr merged"]
     assert out["labels_kept"] == ["providers"]
-    assert out["command"] == (
-        EDIT_7 + '--remove-label "needs triage" --remove-label "pr created" --remove-label "pr merged"'
-    )
+    assert out["commands"] == label_commands(7, ["invalid"], ["needs triage", "pr created", "pr merged"])
 
 
 def test_step5a_keep_pr(capsys, tmp_path):
@@ -254,7 +255,7 @@ def test_step5a_keep_pr(capsys, tmp_path):
 def test_step5a_keep_scope_and_pr(capsys, tmp_path):
     out = label_plan(capsys, tmp_path, FULL, 7, keep_labels=["scope", "pr"])
     assert out["labels_to_remove"] == ["needs triage"]
-    assert out["command"] == EDIT_7 + '--remove-label "needs triage"'
+    assert out["commands"] == label_commands(7, ["invalid"], ["needs triage"])
 
 
 def test_step5a_keep_literal_label(capsys, tmp_path):
@@ -287,7 +288,67 @@ def test_apply_plan_honours_keep_labels(capsys, tmp_path):
         },
     )
     step = next(s for s in out["steps"] if s["step"] == "6c")
-    assert step["command"] == EDIT_7 + '--remove-label "needs triage"'
+    assert step["commands"] == label_commands(7, ["invalid"], ["needs triage"])
+
+
+TRACKER_PROCEDURES = ("rollup-append", "rollup-amend-latest")
+
+
+def test_apply_plan_runs_each_write_through_the_dispatcher_that_accepts_it(capsys, tmp_path):
+    # `vetted-op-tracker` runs only the rollup / body-field procedures and refuses every gh-backed
+    # operation as "not a tracker procedure", so 6b-6e must go through `vetted-op`.
+    _, out = run(
+        capsys,
+        tmp_path,
+        "apply-plan",
+        {
+            "tracker": TRACKER,
+            "number": 7,
+            "scratch": "/s",
+            "labels": FULL,
+            "scope_labels": SCOPES,
+            "project_number": 2,
+            "items": [{"id": "PVTI_1", "isArchived": False, "project": {"number": 2}}],
+        },
+    )
+    commands = []
+    for step in out["steps"]:
+        commands += step.get("commands") or [step["command"]]
+    vetted = [c for c in commands if c.startswith("uv run --project ~/.claude/magpie/vetted-ops ")]
+    assert {c.split()[7] for c in vetted} >= {
+        "rollup-append",
+        "issue-comment",
+        "issue-add-label",
+        "issue-remove-label",
+        "issue-close",
+        "board-archive-item",
+        "rollup-amend-latest",
+    }
+    for command in vetted:
+        dispatcher, operation = command.split()[4], command.split()[7]
+        expected = "vetted-op-tracker" if operation in TRACKER_PROCEDURES else "vetted-op"
+        assert dispatcher == expected, command
+
+
+def test_apply_plan_writes_body_files_inside_the_workspace(capsys, tmp_path):
+    _, out = run(
+        capsys,
+        tmp_path,
+        "apply-plan",
+        {
+            "tracker": TRACKER,
+            "number": 7,
+            "scratch": "/s",
+            "workspace": "/workspace",
+            "labels": FULL,
+            "scope_labels": SCOPES,
+        },
+    )
+    steps = {s["step"]: s for s in out["steps"]}
+    assert steps["6a"]["write"] == "/workspace/invalidate-7-rollup.md"
+    assert "/workspace/invalidate-7-rollup.md" in steps["6a"]["command"]
+    assert steps["6b"]["write"] == "/workspace/invalidate-7-close.md"
+    assert "/workspace/invalidate-7-close.md" in steps["6b"]["command"]
 
 
 # --- step-5b-closing-comment -----------------------------------------------------
@@ -652,8 +713,7 @@ def test_board_and_apply_plan(capsys, tmp_path):
     assert out["read"]["command"] == "gh api graphql -F query=@/s/invalidate-312-board.graphql -F n=312"
     items = [{"id": "PVTI_1", "isArchived": False, "project": {"number": 2}}]
     _, out = run(capsys, tmp_path, "board", {**base, "items": items})
-    assert out["archive"]["command"].endswith("-F pid=PVT_x -F iid=PVTI_1")
-    assert "archiveProjectV2Item" in out["archive"]["query"] and "delete" not in out["archive"]["query"]
+    assert out["archive"]["command"] == f"{VETTED} board-archive-item PVTI_1"
     _, out = run(capsys, tmp_path, "board", {**base, "items": []})
     assert out["archive"] is None and "not on the board" in out["note"]
     _, out = run(
@@ -666,9 +726,7 @@ def test_board_and_apply_plan(capsys, tmp_path):
     assert out["steps"][0]["command"].endswith(
         'rollup-append 312 "Closed as invalid" /s/invalidate-312-rollup.md'
     )
-    assert (
-        out["steps"][3]["command"] == "gh issue close 312 --repo airflow-s/airflow-s --reason 'not planned'"
-    )
+    assert out["steps"][3]["command"] == f'{VETTED} issue-close 312 "not planned"'
 
 
 # --- step-7-recap -----------------------------------------------------------------------
@@ -839,13 +897,16 @@ def test_labels_per_reason(capsys, tmp_path, reason):
     assert out["reason"] == reason
     assert out["labels_to_add"] == REASON_LABELS[reason]
     assert out["labels_to_remove"] == ["needs triage", "providers", "pr created", "pr merged"]
-    adds = " ".join(f'--add-label "{lbl}"' for lbl in REASON_LABELS[reason])
-    assert out["command"].startswith(f"gh issue edit 7 --repo airflow-s/airflow-s {adds} --remove-label")
+    assert out["commands"] == label_commands(
+        7, REASON_LABELS[reason], ["needs triage", "providers", "pr created", "pr merged"]
+    )
 
 
 def test_labels_default_reason_is_invalid_regression(capsys, tmp_path):
     assert label_plan(capsys, tmp_path, FULL, 7) == label_plan(capsys, tmp_path, FULL, 7, reason="invalid")
-    assert label_plan(capsys, tmp_path, FULL, 7)["command"].startswith(EDIT_7)
+    assert label_plan(capsys, tmp_path, FULL, 7)["commands"] == label_commands(
+        7, ["invalid"], ["needs triage", "providers", "pr created", "pr merged"]
+    )
 
 
 def test_labels_reason_labels_override_and_keep_labels(capsys, tmp_path):
@@ -967,10 +1028,10 @@ def test_apply_plan_rollup_label_per_reason(capsys, tmp_path, reason):
             "did_mode": "close",
         },
     )
-    steps = {s["step"]: s["command"] for s in out["steps"]}
+    steps = {s["step"]: s.get("command") or s.get("commands") for s in out["steps"]}
     assert steps["6a"].endswith(f'rollup-append 9 "Closed as {reason}" /s/invalidate-9-rollup.md')
     assert steps["6f-amend"].endswith(f'rollup-amend-latest 9 "Closed as {reason}" /s/invalidate-9-rollup.md')
-    assert steps["6d"] == "gh issue close 9 --repo airflow-s/airflow-s --reason 'not planned'"
+    assert steps["6d"] == f'{VETTED} issue-close 9 "not planned"'
     assert out["labels"]["labels_to_add"] == REASON_LABELS[reason]
 
 
@@ -1085,9 +1146,7 @@ def test_labels_fix_mode_keeps_scope_and_pr_labels_and_adds_no_wontfix(capsys, t
     assert out["close_reason"] is None
     assert out["labels_to_add"] == [DID]
     assert out["labels_to_remove"] == ["needs triage"]
-    assert out["command"] == (
-        'gh issue edit 7 --repo airflow-s/airflow-s --add-label "defense-in-depth" --remove-label "needs triage"'
-    )
+    assert out["commands"] == label_commands(7, [DID], ["needs triage"])
     # a configured label list loses only its `wontfix`
     out = label_plan(capsys, tmp_path, FULL, 7, reason=DID, reason_labels={DID: ["hardening", "wontfix"]})
     assert out["labels_to_add"] == ["hardening"]
@@ -1109,7 +1168,7 @@ def test_labels_close_mode_on_a_landed_hardening_closes_completed(capsys, tmp_pa
     assert (out["outcome"], out["close_reason"], out["archive"]) == ("landed", "completed", True)
     assert out["labels_to_add"] == [DID]
     assert out["labels_to_remove"] == ["providers"]
-    assert "wontfix" not in out["command"] and "pr merged" not in out["command"]
+    assert out["commands"] == label_commands(7, [DID], ["providers"])
     # without a recorded fix PR it stays the not-planned close, with a warning
     out = label_plan(capsys, tmp_path, current, 7, reason=DID, did_mode="close")
     assert out["outcome"] == "close" and "no fix PR is recorded" in out["warnings"][0]
@@ -1144,7 +1203,7 @@ def apply_did(capsys, tmp_path, labels: list[str], **extra: Any) -> dict[str, An
 
 def test_apply_plan_fix_mode_neither_closes_nor_archives(capsys, tmp_path):
     out = apply_did(capsys, tmp_path, ["needs triage", "airflow"])
-    steps = {s["step"]: s["command"] for s in out["steps"]}
+    steps = {s["step"]: s.get("command") or s.get("commands") for s in out["steps"]}
     assert out["outcome"] == "fix"
     assert "6d" not in steps and "6e" not in steps
     assert [s["step"] for s in out["skipped"]] == ["6d", "6e"]
@@ -1156,14 +1215,16 @@ def test_apply_plan_fix_mode_neither_closes_nor_archives(capsys, tmp_path):
 
 def test_apply_plan_landed_closes_completed(capsys, tmp_path):
     out = apply_did(capsys, tmp_path, [DID, "pr merged"], did_mode="close", fix_pr=FIX_PR)
-    steps = {s["step"]: s["command"] for s in out["steps"]}
+    steps = {s["step"]: s.get("command") or s.get("commands") for s in out["steps"]}
     assert out["outcome"] == "landed" and out["skipped"] == []
-    assert steps["6d"].endswith("close 9 --repo airflow-s/airflow-s --reason completed")
+    assert steps["6d"] == f'{VETTED} issue-close 9 "completed"'
     assert steps["6a"].endswith(
         'rollup-append 9 "Closed as defense-in-depth (hardening landed)" /s/invalidate-9-rollup.md'
     )
     out = apply_did(capsys, tmp_path, ["needs triage"], did_mode="close")
-    assert {s["step"]: s["command"] for s in out["steps"]}["6d"].endswith("--reason 'not planned'")
+    assert {s["step"]: s.get("command") or s.get("commands") for s in out["steps"]}["6d"] == (
+        f'{VETTED} issue-close 9 "not planned"'
+    )
 
 
 def close_did(capsys, tmp_path, **extra: Any) -> tuple[int, dict[str, Any]]:
