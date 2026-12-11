@@ -970,7 +970,7 @@ def test_every_stable_magpie_path_a_skill_runs_is_linked_by_vetted_ops(tmp_path)
     home.mkdir()
     hook = plugin / "tools" / "vetted-ops" / "hooks" / "link-stable-path.sh"
     subprocess.run(
-        ["bash", str(hook)],
+        ["bash", hook.as_posix()],
         cwd=tmp_path,
         env=_hook_env(tmp_path, home, plugin),
         input="",

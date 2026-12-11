@@ -41,7 +41,7 @@ def _plugin(tmp_path: Path, version: str) -> Path:
 
 def _run(home: Path, root: Path) -> None:
     env = {**os.environ, "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(root)}
-    subprocess.run(["bash", str(HOOK)], env=env, input="", check=True, text=True)
+    subprocess.run(["bash", HOOK.as_posix()], env=env, input="", check=True, text=True)
 
 
 def test_the_copy_is_writable_and_current_follows_upgrades(tmp_path: Path) -> None:
@@ -87,7 +87,7 @@ def test_concurrent_first_starts_publish_one_tree(tmp_path: Path) -> None:
     # the race with "File exists" about once in four rounds of eight.
     runs = [
         subprocess.Popen(
-            ["bash", str(HOOK)], env=env, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+            ["bash", HOOK.as_posix()], env=env, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
         )
         for _ in range(8)
     ]
