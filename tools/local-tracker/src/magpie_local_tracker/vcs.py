@@ -468,6 +468,18 @@ class WorkingCopy:
                     "and retry"
                 )
 
+    def _check_not_lfs(self) -> None:
+        """Refuse a repository with a Git LFS store in its git directory: every
+        filter driver is switched off here, so a commit would store whole files
+        where Git LFS stores pointers. A ``filter=lfs`` attribute on a file the
+        step adds is refused by `_check_no_filter`."""
+        common = self._rev_parse_path("--git-common-dir")
+        if (common / "lfs").is_dir():
+            raise VcsRefused(
+                f"this repository uses Git LFS ({common / 'lfs'}); the tracker does not support Git LFS "
+                "repositories. Keep the tracker in a repository without Git LFS"
+            )
+
     def _check_no_filter(self, paths: Sequence[str]) -> None:
         """Refuse when a ``filter`` attribute applies to any of ``paths``.
 
@@ -495,8 +507,8 @@ class WorkingCopy:
                 continue
             if value == "lfs":
                 raise VcsRefused(
-                    f"{path!r} is stored with Git LFS (filter=lfs); the tracker's files cannot use Git LFS. "
-                    "Remove the attribute from the tracker's files; the rest of the repository may keep it"
+                    f"{path!r} is stored with Git LFS (filter=lfs); the tracker does not support Git LFS "
+                    "repositories. Keep the tracker in a repository without Git LFS"
                 )
             raise VcsRefused(
                 f"{path!r} has the attribute filter={value}; filter drivers are switched off here, so it "
@@ -657,6 +669,7 @@ class WorkingCopy:
 
     def status(self, root: Path) -> list[dict[str, str]]:
         if self.kind == "git":
+            self._check_not_lfs()
             out = self._run(
                 "git",
                 "status",
@@ -832,6 +845,7 @@ class WorkingCopy:
     def move(self, src: Path, dst: Path) -> None:
         dst.parent.mkdir(parents=True, exist_ok=True)
         if self.kind == "git" and self._tracked(src):
+            self._check_not_lfs()
             rel_src, rel_dst = self.rel(src), self.rel(dst)
             moved = self._files_under(rel_src)
             self._check_no_filter([*moved, *(rel_dst + name[len(rel_src) :] for name in moved)])
@@ -901,6 +915,7 @@ class WorkingCopy:
     def publish(self, root: Path, message: str, trailers: list[str], push: bool) -> dict[str, object]:
         rel_root = self.rel(root)
         if self.kind == "git":
+            self._check_not_lfs()
             self._check_no_filter(self._files_under(rel_root))
             if push:
                 self._check_outgoing_scoped(rel_root)

@@ -1117,9 +1117,7 @@ def test_status_runs_no_filter_the_configuration_defines(
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
-def test_a_git_lfs_store_for_other_files_is_not_refused(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_git_lfs_store_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from magpie_local_tracker import vcs
 
     _remote, repo = _repo_with_remote(tmp_path)
@@ -1127,8 +1125,10 @@ def test_a_git_lfs_store_for_other_files_is_not_refused(
     run(capsys, root, "init", "--access-restricted")
     (repo / ".git" / "lfs" / "objects").mkdir(parents=True)
     wc = vcs.detect(root)
-    assert {"status": "??", "path": "security/.magpie-tracker.json"} in wc.status(root)
-    assert wc.publish(root, "security: import\n", [], push=False)["committed"] is True
+    with pytest.raises(vcs.VcsRefused, match="Git LFS"):
+        wc.status(root)
+    with pytest.raises(vcs.VcsRefused, match="Git LFS"):
+        wc.publish(root, "security: import\n", [], push=False)
 
 
 def _filter_attribute(repo: Path, home: Path, where: str, line: str) -> None:
@@ -1195,12 +1195,16 @@ def test_a_filter_outside_the_tracker_root_is_not_refused(
     _remote, repo = _repo_with_remote(tmp_path)
     root = repo / "security"
     run(capsys, root, "init", "--access-restricted")
-    # Where git-lfs is installed, the `git add` below runs it and creates
-    # `.git/lfs`: LFS for the repository's other files is fine.
-    write(repo / ".gitattributes", "assets/** filter=lfs\n")
+    write(
+        repo / ".gitattributes", "assets/** filter=lfs\n# *.md filter=lfs in a comment is not an assignment\n"
+    )
     write(repo / "assets" / "logo.md", "x\n")
-    _git(repo, "add", ".gitattributes", "assets")
-    _git(repo, "commit", "-q", "-m", "attrs")
+    # Keep an installed git-lfs from running on this commit: it would create
+    # the `.git/lfs` store, which is refused on its own.
+    no_lfs = [arg for key, value in vcs.filter_pins(["lfs"]) for arg in ("-c", f"{key}={value}")]
+    _git(repo, *no_lfs, "add", ".gitattributes", "assets")
+    _git(repo, *no_lfs, "commit", "-q", "-m", "attrs")
+    assert not (repo / ".git" / "lfs").exists()
     result = vcs.detect(root).publish(root, "security: import\n", [], push=False)
     assert result["committed"] is True
 
