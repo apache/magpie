@@ -180,12 +180,12 @@ proceed with the documented flow. See the absolute rule in
 
 <!-- BEGIN MAGPIE BLOCK: adopter-overrides — generated from tools/dev/blocks/adopter-overrides.md -->
 
-Before its default behaviour, this skill applies any agent-readable overrides in
+Before running its default behaviour, this skill consults
 `good-first-issue-author.md` in the personal layer
-(`.apache-magpie-local/` when adopted, else the main checkout's in a linked worktree,
-or `<git-common-dir>/apache-magpie/` when Magpie is only installed; first match wins) and
+(`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
+or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
 [`.apache-magpie-overrides/good-first-issue-author.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
-in the adopter repo, if present.
+in the adopter repo, if present, and applies any agent-readable overrides it finds.
 See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.

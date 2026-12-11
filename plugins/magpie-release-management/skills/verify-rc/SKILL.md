@@ -184,12 +184,12 @@ A partial match (e.g. a dev suffix present in one file) is a FAIL, not a warning
 
 <!-- BEGIN MAGPIE BLOCK: adopter-overrides — generated from tools/dev/blocks/adopter-overrides.md -->
 
-Before its default behaviour, this skill applies any agent-readable overrides in
+Before running its default behaviour, this skill consults
 `release-verify-rc.md` in the personal layer
-(`.apache-magpie-local/` when adopted, else the main checkout's in a linked worktree,
-or `<git-common-dir>/apache-magpie/` when Magpie is only installed; first match wins) and
+(`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
+or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
 [`.apache-magpie-overrides/release-verify-rc.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
-in the adopter repo, if present.
+in the adopter repo, if present, and applies any agent-readable overrides it finds.
 See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
