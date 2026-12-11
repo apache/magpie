@@ -554,11 +554,25 @@ GHSA_COMMENT = f"https://github.com/apache/airflow/security/advisories/{GHSA}#ad
 @pytest.mark.parametrize(
     ("notification", "refused"),
     [
-        ({"case": "ghsa_comment", "ghsa_comment_url": GHSA_COMMENT}, "notification.ghsa_id"),
-        ({"case": "ghsa_comment", "ghsa_id": GHSA}, "notification.ghsa_comment_url"),
+        (
+            {"case": "ghsa_comment", "ghsa_comment_url": GHSA_COMMENT, "ghsa_state": "open"},
+            "notification.ghsa_id",
+        ),
+        ({"case": "ghsa_comment", "ghsa_id": GHSA, "ghsa_state": "open"}, "notification.ghsa_comment_url"),
+        (
+            {"case": "ghsa_comment", "ghsa_id": GHSA, "ghsa_comment_url": GHSA_COMMENT},
+            "notification.ghsa_state",
+        ),
         ({"case": "ghsa_forwarder", "forwarder_contact": "relay@example.org"}, "notification.ghsa_id"),
+        ({"case": "ghsa_forwarder", "ghsa_id": GHSA}, "notification.forwarder_contact"),
     ],
-    ids=["comment-without-id", "comment-without-url", "forwarder-without-id"],
+    ids=[
+        "comment-without-id",
+        "comment-without-url",
+        "comment-without-state",
+        "forwarder-without-id",
+        "forwarder-without-contact",
+    ],
 )
 def test_rollup_entry_refuses_a_ghsa_case_it_would_fill_with_a_placeholder(
     capsys, tmp_path, notification, refused

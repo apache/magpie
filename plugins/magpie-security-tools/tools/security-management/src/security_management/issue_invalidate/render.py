@@ -209,6 +209,13 @@ def _incomplete_ghsa(n: Mapping[str, Any]) -> str | None:
             "the `ghsa_comment` notification needs `notification.ghsa_comment_url`: post the closing comment "
             "on the advisory first, then render the rollup entry with its URL"
         )
+    if case == "ghsa_comment" and not one_line(n.get("ghsa_state")):
+        return (
+            "the `ghsa_comment` notification needs `notification.ghsa_state`, the advisory's state after the "
+            "close (`withdrawn`, or as it was left), rather than a recorded state change that did not happen"
+        )
+    if case == "ghsa_forwarder" and not one_line(n.get("forwarder_contact")):
+        return "the `ghsa_forwarder` notification needs `notification.forwarder_contact`, who the relay draft goes to"
     return None
 
 
