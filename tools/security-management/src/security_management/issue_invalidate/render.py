@@ -31,9 +31,11 @@ comment (with `fast_tracked: true`, a triage fast-track decision rather
 than a team consensus) and the rollup, and says where the reporter reply is (never the
 reasoning). The rollup entry carries at most 5 verbatim quotes, the canned
 section, exactly one *Reporter notification* line (refused when no case
-applies, or when a GHSA case lacks the advisory id or, for `ghsa_comment`,
-the posted comment's URL, rather than rendering a placeholder in their place;
-a quote missing its `author`, `quote` or `comment` is refused too), the board state and the terminal next step, every line at column
+applies, or when a GHSA case lacks its GHSA id or, for `ghsa_forwarder`, the
+forwarder contact, rather than rendering a placeholder in their place; a
+`ghsa_comment` posted after the rollup renders its URL and state `<pending>`
+for the amend, like the draft id; a quote missing its `author`, `quote` or
+`comment` is refused too), the board state and the terminal next step, every line at column
 0. The recap links every permalink and ends with the hand-off line.
 """
 
@@ -173,8 +175,8 @@ def _notification(n: Mapping[str, Any], upstream: str) -> str | None:
         ),
         "ghsa_comment": (
             f"GHSA-relay-only reporter channel ({ghsa}) — closure communicated as GHSA comment "
-            f"{one_line(n.get('ghsa_comment_url') or '<URL>')} / advisory state set to "
-            f"`{one_line(n.get('ghsa_state') or 'withdrawn')}`; no Gmail reply needed."
+            f"{one_line(n.get('ghsa_comment_url') or '<pending>')} / advisory state set to "
+            f"`{one_line(n.get('ghsa_state') or '<pending>')}`; no Gmail reply needed."
         ),
         "ghsa_forwarder": (
             f"GHSA-relay-only reporter channel ({ghsa}); operator lacks GHSA-write access on `{upstream}`. "
@@ -198,22 +200,16 @@ _QUOTE_KEYS = ("author", "quote", "comment")
 
 
 def _incomplete_ghsa(n: Mapping[str, Any]) -> str | None:
-    """Why a GHSA notification would render a placeholder in its place, or None when it is complete."""
+    """Why a GHSA notification lacks a value known before 6a, or None.
+
+    The posted comment's URL and the resulting state exist only once that comment is posted, which may
+    follow the rollup (6a runs first): those render `<pending>` and set `needs_amend`, like the draft id.
+    """
     case = str(n.get("case") or "")
     if case not in ("ghsa_comment", "ghsa_forwarder"):
         return None
     if not one_line(n.get("ghsa_id")):
-        return f"the `{case}` notification needs `notification.ghsa_id`, the advisory the reporter wrote on"
-    if case == "ghsa_comment" and not one_line(n.get("ghsa_comment_url")):
-        return (
-            "the `ghsa_comment` notification needs `notification.ghsa_comment_url`: post the closing comment "
-            "on the advisory first, then render the rollup entry with its URL"
-        )
-    if case == "ghsa_comment" and not one_line(n.get("ghsa_state")):
-        return (
-            "the `ghsa_comment` notification needs `notification.ghsa_state`, the advisory's state after the "
-            "close (`withdrawn`, or as it was left), rather than a recorded state change that did not happen"
-        )
+        return f"the `{case}` notification needs `notification.ghsa_id`, the GHSA the reporter wrote on"
     if case == "ghsa_forwarder" and not one_line(n.get("forwarder_contact")):
         return "the `ghsa_forwarder` notification needs `notification.forwarder_contact`, who the relay draft goes to"
     return None
@@ -308,7 +304,7 @@ def rollup_entry(data: Mapping[str, Any]) -> dict[str, Any]:
         "text": text,
         "quotes_dropped": max(0, len(quotes) - MAX_QUOTES),
         "needs_amend": "<pending>" in text
-        and bool(notification.get("case", "").startswith(("direct", "via", "ghsa_f"))),
+        and bool(notification.get("case", "").startswith(("direct", "via", "ghsa"))),
         "bare_refs": refs.bare_refs(text),
     }
 

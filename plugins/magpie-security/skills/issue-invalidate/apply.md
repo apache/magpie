@@ -100,8 +100,8 @@ Use the backend chosen in Step 5d:
   draft path stands in for the `draftId`.
 
 Capture the returned `draftId`.
-If 6a ran with a placeholder draft ID in the *Reporter notification* line,
-rewrite `<workspace>/invalidate-<N>-rollup.md` with the real ID and run
+If 6a ran with a `<pending>` draft ID, GHSA comment URL or GHSA state in the *Reporter notification* line,
+rewrite `<workspace>/invalidate-<N>-rollup.md` with the real values (re-run `<sm> render-rollup` with them) and run
 
 ```bash
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate rollup-amend-latest <N> "Closed as <reason>" <workspace>/invalidate-<N>-rollup.md
