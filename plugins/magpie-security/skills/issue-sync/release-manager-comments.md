@@ -168,7 +168,7 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
 - **Publication-ready notification comment** — when this pass proposes populating the *Public advisory URL* body field
   (Step 14 — the *Advisory archived on `<users-list>`* row of the Step 1d table),
   **also** propose a separate publication-ready notification comment telling the release manager that the archive URL is captured,
-  the JSON is regenerated with it as a `vendor-advisory` reference, and the final paste + `publish-ready` → `public` move is unblocked.
+  the JSON is regenerated with it as a `vendor-advisory` reference, and the final push is unblocked (the record stays at `publish-ready`; the CVE tool administrators make the move to `public`).
 
   **Why a second comment instead of one comment with two states.**
   The Step 12 hand-off ends at `publish-ready` and points to this follow-up for `public`;

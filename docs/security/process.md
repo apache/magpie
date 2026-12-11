@@ -434,8 +434,9 @@ hand-off comment, all of it single clicks in the CVE tool —
    adapter, that is the record's `#email` tab.)
 3. **Stop.** Sync drives the rest at the archive-URL trigger
    (Step 14). The RM does not paste JSON anywhere, does not
-   promote the record from `publish-ready` to `public`, does
-   not close the tracker.
+   close the tracker, and does not promote the record from
+   `publish-ready` to `public` — nor does sync: that move is the
+   CVE tool administrators' `cve.org` submission.
 4. **Update the project's public security pages** with the
    advisory once the email has shipped — the
    [ASF security-committers policy](https://www.apache.org/security/committers.html)
