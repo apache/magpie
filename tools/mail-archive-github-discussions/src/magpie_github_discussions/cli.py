@@ -28,17 +28,15 @@ from . import ArchiveError, GitHubDiscussions
 
 
 def _dispatch(adapter: GitHubDiscussions, args: argparse.Namespace) -> object:
-    match args.operation:
-        case "search-thread-url":
-            return adapter.search_thread_url(args.year, args.month, args.query)
-        case "fetch-thread-by-url":
-            return adapter.fetch_thread_by_url(args.url)
-        case "list-recent-threads":
-            return adapter.list_recent_threads(args.since)
-        case "resolve-advisory-announcement-url":
-            return adapter.resolve_advisory_announcement_url(args.advisory_id)
-        case _:
-            return adapter.publication_signal_url()
+    if args.operation == "search-thread-url":
+        return adapter.search_thread_url(args.year, args.month, args.query)
+    if args.operation == "fetch-thread-by-url":
+        return adapter.fetch_thread_by_url(args.url)
+    if args.operation == "list-recent-threads":
+        return adapter.list_recent_threads(args.since)
+    if args.operation == "resolve-advisory-announcement-url":
+        return adapter.resolve_advisory_announcement_url(args.advisory_id)
+    return adapter.publication_signal_url()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
