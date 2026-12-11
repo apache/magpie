@@ -19,6 +19,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
+<a id="local-code-review-skill-family"></a>
 <a id="agentic-pairing-skill-family"></a>
 # Local code review
 
@@ -32,7 +33,7 @@ so the eventual human-to-human conversation between contributor and
 maintainer stays on design, reasoning, and the trade-offs the project
 cares about.
 
-**Mentorship is intrinsic.** Agentic Pairing skills are not a replacement for
+**Mentorship is intrinsic.** Local code review skills are not a replacement for
 human code review; they are a pre-flight filter that separates
 implementation-detail nits (formatting, convention violations, obvious
 logical gaps) from the design-level conversation the project's
@@ -90,7 +91,7 @@ instead.
 
 ## Adopter contract
 
-The Agentic Pairing skills read local git state and write nothing: no PR is
+The local code review skills read local git state and write nothing: no PR is
 opened, no comment posted, and the working tree is never mutated. They resolve
 `<upstream>` and `<project-config>` placeholders when the project defines
 them, and run without either.

@@ -232,7 +232,7 @@ The full list, with every key read, is in [`prerequisites.md`](prerequisites.md)
 
 | Selector | Resolves to |
 |---|---|
-| `<version>` (positional, required) | Release version string: a dotted version of two or more numeric parts, no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date) (e.g. `2.11.0`) |
+| `<version>` (positional, required) | Release version string: a dotted version of two or more numeric parts, no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling (e.g. `2.11.0`, `2.11.0-incubating`) |
 | `rc<N>` (positional, required) | RC suffix `rcN` with N ≥ 1 (e.g. `rc1`; `rc0` is rejected) |
 | `--planning-issue <url>` | Explicit planning issue URL (auto-detected if omitted) |
 | `--release-branch <branch>` | Override release branch (default from `release_branch_base` in config) |

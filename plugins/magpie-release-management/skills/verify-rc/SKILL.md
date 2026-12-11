@@ -216,7 +216,7 @@ the full list, with every key read, is in [`prerequisites.md`](prerequisites.md)
 
 | Selector | Resolves to |
 |---|---|
-| `<version>-rcN` (positional) | RC identifier to verify: a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), then `-rcN` with N ≥ 1 (e.g. `2.11.0-rc1`) |
+| `<version>-rcN` (positional) | RC identifier to verify: a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling (e.g. `2.11.0-incubating`), then `-rcN` with N ≥ 1 (e.g. `2.11.0-rc1`, `2.11.0-incubating-rc1`) |
 | `--post-to <url>` | Planning issue URL; if present, draft a comment for RM confirmation (never auto-posts) |
 | `--skip-repro` | Skip Step 9 even when `reproducibility_source` is `on`; ignored (Step 9 stays mandatory) when the project has `automated_release_signing: enabled` |
 | `--trusted-hardware` | The committer asserts this run executes on hardware they control, not on CI. 🪶 ASF-specific: required for the trusted-hardware attestation the `--post-to` comment carries under `automated_release_signing: enabled`; the skill can state the assertion, never make it |
