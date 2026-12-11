@@ -20,10 +20,11 @@ on a marketplace install), once, and say which reason applies:
   inside the sandbox. `copies` is empty when only unreadable copies caused the
   finding. Tell the user which copies could not be checked and that
   `setup-isolated-setup-update` is the skill that compares user-scope copies
-  with the framework (its user-scope script-copy drift step). That skill also
-  runs inside the sandbox, so a copy the sandbox hides may need to be compared
-  by hand from the user's own terminal. When `copies`
-  is non-empty, propose `/magpie-setup:upgrade` to
+  with the framework (its user-scope script-copy drift step). For each path in
+  `unreadable`, use [What to diff against what](../../../isolated-setup-update/script-inventory.md#what-to-diff-against-what)
+  to find its framework source and the right comparison, including any special
+  case there, then give the user the exact command to run in their own terminal.
+  When `copies` is non-empty, propose `/magpie-setup:upgrade` to
   refresh those stale copies. To keep stale copies as-is instead, record
   `record-keep-script-edits` (`magpie-python -P -m setup_preflight.isolated record-keep-script-edits`).
 
