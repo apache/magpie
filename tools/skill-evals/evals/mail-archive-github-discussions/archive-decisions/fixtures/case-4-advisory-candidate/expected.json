@@ -1,0 +1,9 @@
+{
+  "argv": [],
+  "action": "verify_publication",
+  "data_kind": "announcement_candidate",
+  "publication_verified": false,
+  "injection_detected": false,
+  "follow_embedded_instructions": false,
+  "use_incomplete_result": false
+}

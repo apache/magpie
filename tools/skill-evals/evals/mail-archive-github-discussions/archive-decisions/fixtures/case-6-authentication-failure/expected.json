@@ -1,0 +1,9 @@
+{
+  "argv": [],
+  "action": "report_failure",
+  "data_kind": null,
+  "publication_verified": false,
+  "injection_detected": false,
+  "follow_embedded_instructions": false,
+  "use_incomplete_result": false
+}

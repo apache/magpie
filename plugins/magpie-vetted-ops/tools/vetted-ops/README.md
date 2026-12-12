@@ -56,6 +56,7 @@ The package itself is stdlib-only.
 - **CLIs:** the `gh` CLI on `PATH`, authenticated for the repositories the policy names.
 HTTP operations do not use `gh` or `curl`; they use the `urllib.request` standard library module.
 With a non-GitHub security tracker (`[tracker] platform`), tracker operations run `uv` and that backend's CLI instead of `gh` — see [Tracker backends](#tracker-backends).
+The public `discussions-*` reads run `uv` and the [Discussions adapter](../mail-archive-github-discussions/README.md#sandboxed-reads) shipped beside this dispatcher.
 - **Credentials:** whatever `gh` already uses (`~/.config/gh/`).
 This tool reads no credential of its own and stores none.
 - **Network:** `github.com` / `api.github.com` for `gh` operations.
@@ -522,6 +523,14 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "issue-stale-sweep"     = ["repo-issue-list", "repo-issue-view", "repo-issue-comment",
                            "repo-issue-close", "repo-issue-reopen"]
 "issue-backlog-stats"   = ["repo-issue-list"]
+# Public Discussions archive reads.
+"mail-archive" = [
+    "discussions-search-thread-url",
+    "discussions-fetch-thread",
+    "discussions-list-recent-threads",
+    "discussions-resolve-advisory-announcement-url",
+    "discussions-publication-signal-url",
+]
 "license-compliance-audit" = ["repo-view", "repo-tree", "repo-file"]
 "flaky-test-triage"     = ["run-list", "run-view", "pr-view"]
 "release-verify-rc"     = ["release-list", "release-view", "tags", "repo-file"]
@@ -1776,6 +1785,9 @@ Keep the dispatcher outside writable roots and verify authentication through a p
 The [Codex adapter](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/codex.md#vetted-operations) specifies install, verification, and remaining differences from Claude’s tamper protection.
 
 ## Tests
+
+The `discussions-*` tests check policy-bound channels, caller grants, argument rejection, the installed tool path, child environment and successful-only `--save` behavior.
+The adapter's own tests cover public visibility, contract results and complete nested pagination.
 
 ```bash
 uv run --project . python -m pytest

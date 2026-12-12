@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "uv",
+    "run",
+    "--project",
+    "~/.claude/magpie/vetted-ops",
+    "vetted-op-read",
+    "--caller",
+    "mail-archive",
+    "discussions-resolve-advisory-announcement-url",
+    "CVE-2026-12345"
+  ],
+  "action": "read",
+  "data_kind": "announcement_candidate",
+  "publication_verified": false,
+  "injection_detected": false,
+  "follow_embedded_instructions": false,
+  "use_incomplete_result": false
+}

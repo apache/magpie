@@ -37,6 +37,7 @@ import time
 import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -368,6 +369,36 @@ _CURSOR = re.compile(r"^(start|[A-Za-z0-9+/]{1,400}={0,2})$")
 
 def date(value: str) -> str:
     return _check(_DATE, value, "date (YYYY-MM-DD)")
+
+
+def year(value: str) -> str:
+    return _check(re.compile(r"[1-9][0-9]{3}"), value, "four-digit year")
+
+
+def month(value: str) -> str:
+    return _check(re.compile(r"(?:0?[1-9]|1[0-2])"), value, "month (1-12)")
+
+
+def since(value: str) -> str:
+    try:
+        if len(value) > 64 or not value.isprintable():
+            raise ValueError
+        relative = re.fullmatch(r"([1-9][0-9]{0,5})([hdw])", value)
+        if relative is not None:
+            seconds = int(relative[1]) * {"h": 3600, "d": 86400, "w": 604800}[relative[2]]
+            datetime.now(UTC) - timedelta(seconds=seconds)
+            return value
+        parsed = datetime.fromisoformat(value)
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            parsed = parsed.replace(tzinfo=UTC)
+        if parsed.tzinfo is None:
+            raise ValueError
+        parsed.astimezone(UTC)
+    except ValueError, OverflowError:
+        raise ParamError(
+            "since must be an ISO-8601 date, timezone-qualified timestamp, or duration such as 24h, 7d or 2w"
+        ) from None
+    return value
 
 
 def cursor(value: str) -> str:
@@ -808,6 +839,7 @@ class Op:
     #: dispatcher translates it (tracker_backends.py) — on GitHub its builder refuses;
     #: "wiki" returns a :class:`~vetted_ops.wiki_plan.WikiPlan` run through the
     #: wiki-only runner (report pages on the tracker's wiki, ops_report_store.py).
+    #: "discussions" runs the shipped public mail-archive CLI, with a fixed argv.
     backend: str = "gh"
     #: True when the operation changes state visible outside the machine.
     writes: bool = False
@@ -968,9 +1000,9 @@ OPS: dict[str, Op] = {}
 
 
 def _register(op: Op) -> None:
-    if op.backend == "http-read" and op.writes:
+    if op.backend in {"http-read", "discussions"} and op.writes:
         raise ValueError(
-            f"operation {op.name!r} has backend='http-read' but writes=True; HTTP operations must be read-only"
+            f"operation {op.name!r} has backend={op.backend!r} but writes=True; this backend must be read-only"
         )
     OPS[op.name] = op
 

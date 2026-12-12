@@ -33,5 +33,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-09 | `39a56729` (github-discussions-mail-archive) | `gpt-6.2-sol` | 1 | pass | Fixed protected Codex eval entry point; isolated cwd; read-only child; shell, apps, browser and plugins disabled. |
 | 2026-12-09 | `cc864e1c` (fix-contributor-evals) | `gpt-6.2-sol` | 1 | pass | Fixed protected Codex eval entry point; isolated cwd; read-only child; shell, apps, browser and plugins disabled. |
 | 2026-12-09 | `5448911b` (fix-contributor-evals) | `gpt-6.2-sol` | 1 | `step-6-write-configuration/case-2-unadopted-asks-project-wide` failed 1 of 1 | Fixed protected Codex eval entry point; isolated cwd; read-only child; shell, apps, browser and plugins disabled. |

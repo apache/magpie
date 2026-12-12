@@ -140,6 +140,7 @@ members = [
   "tools/gmail/oauth-draft",
   "tools/jira",
   "tools/maildir",
+  "tools/mail-archive-github-discussions",
   "tools/mail-source/imap",
   "tools/maven-artifact-verify",
   "tools/permission-audit",
