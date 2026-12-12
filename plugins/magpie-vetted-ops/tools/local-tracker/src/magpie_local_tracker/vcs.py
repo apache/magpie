@@ -214,6 +214,7 @@ def run_git(
     text: bool = True,
     extra_env: dict[str, str] | None = None,
     config: Sequence[tuple[str, str]] = (),
+    stdin: str | None = None,
 ) -> subprocess.CompletedProcess[Any]:
     """Run git with `git_env` (plus ``extra_env``), output captured, never raising on its exit code.
 
@@ -228,7 +229,9 @@ def run_git(
             env[f"GIT_CONFIG_VALUE_{n}"] = value
         if config:
             env["GIT_CONFIG_COUNT"] = str(len(config))
-        return subprocess.run(list(args), cwd=cwd, capture_output=True, text=text, check=False, env=env)
+        return subprocess.run(
+            list(args), cwd=cwd, capture_output=True, text=text, check=False, env=env, input=stdin
+        )
 
 
 def _has_control_byte(data: bytes) -> bool:
@@ -293,15 +296,6 @@ def _refuse_links_in_git_dir(git_dir: Path) -> None:
                     for entry in entries
                     if entry.is_symlink() or entry.is_dir(follow_symlinks=False)
                 )
-
-
-#: An attribute that hands a path to Git LFS, on an attributes line.
-_LFS_ATTRIBUTE = re.compile(r"\sfilter=lfs(?:\s|$)")
-
-
-def _assigns_lfs(text: str) -> bool:
-    """An attributes file that assigns ``filter=lfs`` on a line that is not a comment."""
-    return any(_LFS_ATTRIBUTE.search(line) for line in text.splitlines() if not line.lstrip().startswith("#"))
 
 
 #: The empty tree, per object format: attributes are read from it (see `_run`).
@@ -475,32 +469,61 @@ class WorkingCopy:
                 )
 
     def _check_not_lfs(self) -> None:
-        """Refuse a repository that uses Git LFS: every filter driver is
-        switched off here, so a commit would store whole files where Git LFS
-        stores pointers. It counts as one when the git directory holds an
-        ``lfs`` store, or ``info/attributes`` or a tracked ``.gitattributes``
-        assigns ``filter=lfs``."""
+        """Refuse a repository with a Git LFS store in its git directory: every
+        filter driver is switched off here, so a commit would store whole files
+        where Git LFS stores pointers. A ``filter=lfs`` attribute on a file the
+        step adds is refused by `_check_no_filter`."""
         common = self._rev_parse_path("--git-common-dir")
-        own = self._rev_parse_path("--absolute-git-dir")
-        found = str(common / "lfs") if (common / "lfs").is_dir() else None
-        candidates = [git_dir / "info" / "attributes" for git_dir in dict.fromkeys((common, own))]
-        listed = self._run("git", "ls-files", "-z", "--", ":(glob)**/.gitattributes")
-        candidates += [self.top / name for name in listed.split("\0") if name]
-        for path in candidates:
-            if found:
-                break
-            if _redirects(path) or not path.is_file():
-                continue
-            with contextlib.suppress(OSError):
-                if _assigns_lfs(path.read_text(encoding="utf-8", errors="replace")):
-                    found = str(path)
-        if found:
+        if (common / "lfs").is_dir():
             raise VcsRefused(
-                f"this repository uses Git LFS ({found}); the tracker does not support Git LFS "
+                f"this repository uses Git LFS ({common / 'lfs'}); the tracker does not support Git LFS "
                 "repositories. Keep the tracker in a repository without Git LFS"
             )
 
-    def _run(self, *args: str, check: bool = True) -> str:
+    def _check_no_filter(self, paths: Sequence[str]) -> None:
+        """Refuse when a ``filter`` attribute applies to any of ``paths``.
+
+        Every filter driver is switched off here, so a file with a filter (Git
+        LFS, git-crypt, transcrypt, ...) would be committed as it is in the
+        working tree, not as the filter would store it. The attributes are read
+        where git reads them when it adds a file: the working tree's
+        ``.gitattributes``, ``info/attributes`` and the global attributes file,
+        so this one call goes without the empty-tree pin. ``check-attr`` runs no
+        driver."""
+        if not paths:
+            return
+        out = self._run(
+            "git",
+            "check-attr",
+            "-z",
+            "--stdin",
+            "filter",
+            stdin="".join(f"{path}\0" for path in paths),
+            worktree_attributes=True,
+        )
+        fields = out.split("\0")
+        for path, _attr, value in zip(fields[0::3], fields[1::3], fields[2::3], strict=False):
+            if value in ("unspecified", "unset"):
+                continue
+            if value == "lfs":
+                raise VcsRefused(
+                    f"{path!r} is stored with Git LFS (filter=lfs); the tracker does not support Git LFS "
+                    "repositories. Keep the tracker in a repository without Git LFS"
+                )
+            raise VcsRefused(
+                f"{path!r} has the attribute filter={value}; filter drivers are switched off here, so it "
+                "would be committed without that filter. Remove the attribute from the tracker's files, "
+                "or keep the tracker where no filter applies"
+            )
+
+    def _files_under(self, rel: str) -> list[str]:
+        """Tracked and untracked (not ignored) files under ``rel``, from the top."""
+        out = self._run("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", rel)
+        return [name for name in out.split("\0") if name]
+
+    def _run(
+        self, *args: str, check: bool = True, stdin: str | None = None, worktree_attributes: bool = False
+    ) -> str:
         git = bool(args) and args[0] == "git"
         if git:
             # Checked before *every* git command, not once: the window between
@@ -520,8 +543,9 @@ class WorkingCopy:
                 proc = run_git(
                     args,
                     self.top,
-                    extra_env={"GIT_ATTR_SOURCE": self._empty_tree},
+                    extra_env=None if worktree_attributes else {"GIT_ATTR_SOURCE": self._empty_tree},
                     config=filter_pins(self._filters),
+                    stdin=stdin,
                 )
             else:
                 proc = subprocess.run(args, cwd=self.top, capture_output=True, text=True, check=False)
@@ -822,7 +846,10 @@ class WorkingCopy:
         dst.parent.mkdir(parents=True, exist_ok=True)
         if self.kind == "git" and self._tracked(src):
             self._check_not_lfs()
-            self._run("git", "mv", self.rel(src), self.rel(dst))
+            rel_src, rel_dst = self.rel(src), self.rel(dst)
+            moved = self._files_under(rel_src)
+            self._check_no_filter([*moved, *(rel_dst + name[len(rel_src) :] for name in moved)])
+            self._run("git", "mv", rel_src, rel_dst)
         elif self.kind == "svn" and self._tracked(src):
             self.check_move(src, dst)
             self._run(
@@ -889,6 +916,7 @@ class WorkingCopy:
         rel_root = self.rel(root)
         if self.kind == "git":
             self._check_not_lfs()
+            self._check_no_filter(self._files_under(rel_root))
             if push:
                 self._check_outgoing_scoped(rel_root)
             self._run("git", "add", "-A", "--", rel_root)

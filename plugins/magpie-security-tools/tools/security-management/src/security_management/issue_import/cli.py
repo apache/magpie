@@ -30,6 +30,7 @@ from typing import Any
 from security_management.cli import emit, read_json, read_object, refuse
 from security_management.issue_import import (
     ack,
+    comments,
     dedup,
     draft,
     governance,
@@ -109,6 +110,11 @@ def add_parsers(sub: Any) -> None:
     )
     command("render-rollup", "Step 7.5: the import rollup entry", ("--input", "JSON: see the README"))
     command("render-ledger", "Step 7 non-import 4: the rejection v1 record", ("--input", "JSON"))
+    command(
+        "comment-plan",
+        "Step 7 non-import: the ledger records and cross-thread comments as single posts or one batch",
+        ("--input", "JSON: comments[{number, file}], workspace, approval"),
+    )
     command("render-fix-public-reply", "Step 5: the fix-already-public reply", ("--input", "JSON"))
     command("ack-decision", "Step 7.4: receipt draft or not, and what to record", ("--input", "JSON"))
     command(
@@ -248,6 +254,7 @@ def dispatch(args: argparse.Namespace) -> int:
     renderers = {
         "render-rollup": rollup.import_mail,
         "render-ledger": replies.ledger,
+        "comment-plan": comments.plan,
         "render-fix-public-reply": replies.fix_public_reply,
     }
     result = renderers[command](data)

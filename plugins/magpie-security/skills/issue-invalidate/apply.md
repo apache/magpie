@@ -8,6 +8,7 @@
 ### 6a — Post the rollup entry first
 
 `<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.
+`<workspace>` is the policy's vetted-ops workspace as the absolute path `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read policy` prints, never `<scratch>`: `rollup-append` and `rollup-amend-latest` read their body file only from there.
 
 Post the rollup first, so the closing comment can link to its permalink.
 Write the Step 5e entry body to `<workspace>/invalidate-<N>-rollup.md` with the Write tool and append it per the upsert recipe in
@@ -100,8 +101,8 @@ Use the backend chosen in Step 5d:
   draft path stands in for the `draftId`.
 
 Capture the returned `draftId`.
-If 6a ran with a placeholder draft ID in the *Reporter notification* line,
-rewrite `<workspace>/invalidate-<N>-rollup.md` with the real ID and run
+If 6a ran with a `<pending>` draft ID, GHSA comment URL or GHSA state in the *Reporter notification* line,
+rewrite `<workspace>/invalidate-<N>-rollup.md` with the real values (re-run `<sm> render-rollup` with them) and run
 
 ```bash
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate rollup-amend-latest <N> "Closed as <reason>" <workspace>/invalidate-<N>-rollup.md
@@ -111,4 +112,4 @@ It keeps the entry's date and author, and refuses if someone else's entry has la
 
 ### 6g — Cleanup
 
-Delete `<scratch>/invalidate-<N>-*.md`.
+Delete `<scratch>/invalidate-<N>-*.md` and `<workspace>/invalidate-<N>-rollup.md`.

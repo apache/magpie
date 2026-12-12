@@ -778,6 +778,19 @@ leaving the working tree on the new commit and HEAD and the index on the old.
 File restores, `--abort` / `--continue` of a rebase or merge under way and other `git` commands are not asked about;
 the deny-only adapters let it through, and `MAGPIE_ALLOW_SANDBOXED_GIT=1` skips it.
 
+## Running git outside the sandbox
+
+Any framework code that runs `git` outside the sandbox (`vetted-op-git`, the local tracker's backend, an export for a review) follows the same rules,
+because a repository's configuration and files can otherwise make git start a program:
+
+- Pin every setting that starts a program (`core.fsmonitor`, hooks, `core.sshCommand`, the allowed transports, and so on) on each call, so the repository's own configuration cannot replace it.
+- Switch off every configured filter driver through `GIT_CONFIG_*` (empty `clean`, `smudge` and `process`, `required` false), reading the configured drivers again on each call.
+- Set `GIT_ATTR_SOURCE` to the empty tree, so the working tree's attributes assign no filter, and `GIT_NO_LAZY_FETCH=1`, so a partial clone fetches nothing.
+- Set `submodule.recurse=false`, and pass `--ignore-submodules` to `status`, so git never runs inside a submodule.
+- Accept only a real `.git` directory, or a `.git` file whose `gitdir:` line names one.
+- Fail closed: when the configuration cannot be read, refuse rather than run git without the pins.
+- Test the filter pins with an edit that keeps the file's size, which makes git read the file and so run a clean filter, rather than one that changes the size, which git notices without running it.
+
 ## Every harness
 
 `docs/adapters/harnesses/vetted-operations.md` makes vetted-ops the default

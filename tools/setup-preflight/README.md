@@ -331,9 +331,10 @@ when one of the paths it inherits from the main checkout (`.apache-magpie-local`
 or sits under one: `sandbox-add-project-root.sh` grants those reads only while they are not, and drops the grant on its next run.
 
 **`machine`** findings are about the isolated (secure agent) setup on
-this machine, reported only where it is used: `isolated-setup-changed`, `isolated-setup-stale-scripts`
-when the fingerprint of the secure-setup files differs from the one the
-last `setup-isolated-setup-update` run recorded, and
+this machine, reported only where it is used: `isolated-setup-changed` when
+the fingerprint of the secure-setup files differs from the one the last
+`setup-isolated-setup-update` run recorded, `isolated-setup-stale-scripts`
+when a user-scope script copy is stale or unreadable from inside the sandbox, and
 `isolated-setup-update-due` when that run or its last reminder is older
 than `isolated_setup_update_interval_days` (default 7). The fingerprint
 is computed on demand from the framework source, never committed:

@@ -919,8 +919,10 @@ overrides. Three operations run it instead, outside the sandbox through
   its `cveMetadata.cveId` is the target id (the client posts to `--cve-id`
   whatever the document says), and refuses a top-level `go` key, which Vulnogram
   reads as a request envelope rather than record content.
-- Publishing (`vulnogram-api-record-publish`) has no operation. It is the
-  release manager's terminal step and stays a hand-run command. For the same
+- Publishing (`vulnogram-api-record-publish`) has no operation. The move to
+  `PUBLIC` is the CVE tool administrators' (it is the `cve.org` submission),
+  and the client refuses it unless `cve.org` already has the record, so it
+  stays a hand-run catch-up command. For the same
   reason `cve-record-update` always passes `--no-promote-to-public`: a push
   that would move `CNA_private.state` to `PUBLIC` from any other state
   (including a first push) is refused, while re-pushing a record that is

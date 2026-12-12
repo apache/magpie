@@ -166,7 +166,7 @@ this checkout nor an `.apache-magpie/` snapshot is used — the project root is
 always writable from the sandbox, and the hook runs outside it.
 
 The hook also never takes `python3` from `PATH`, which project settings can
-set. It runs the first Python 3.11+ outside every writable directory among
+set. It runs the first Python 3.14+ outside every writable directory among
 `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and uv's managed
 interpreters under `~/.local/share/uv/python`, by its real path with `-I -S`.
 The uv interpreters count only while `~/.local/share/uv` is read-only to the

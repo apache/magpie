@@ -18,7 +18,7 @@ when_to_use: |
   `import last 30d` / `import all` for a backlog).
 argument-hint: "[import] [last Nd|all] [skip threadId]"
 capability: capability:intake
-surface_hash: sha256:cd42d402c036cba1
+surface_hash: sha256:bec32ecd4df391b8
 license: Apache-2.0
 ---
 

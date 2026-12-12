@@ -30,4 +30,6 @@ Before anything else, read the tracker for it (`issue-list-with-bodies` or `issu
 Then fix the cause and propose a new manifest with the `not_run` entries, plus the unknown one only if it did not take effect: their body files are still in the workspace.
 The old manifest is gone after the run; never rebuild it whole, or the entries that succeeded run twice.
 With `each`, a refusal saying batching is off, or a single import, run each write as its own call as below.
-Rejections-ledger comments, fold-ins and `advisory-comment` receipts are not part of either batch.
+Rejections-ledger records and cross-thread comments post as their own batch, per [apply-non-import.md](apply-non-import.md#posting-the-runs-comments).
+Fold-ins (another finder's credit added to an existing tracker) are not part of any batch yet.
+`advisory-comment` receipts are not part of any batch: the batch runner refuses outbound writes by name ([vetted-ops: Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes)), so they keep their own confirmation.

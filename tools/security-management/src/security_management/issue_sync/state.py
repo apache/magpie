@@ -44,8 +44,8 @@
   merged (without the six-field CVE check), never a CVE, release or
   release-manager step, and the landed close as the next step after the merge.
 - `advisory_archive` (1d): whether a candidate archive URL may be proposed
-  as the *Public advisory URL*, the field whose capture moves the CVE
-  record to `PUBLIC`. A text search for the CVE ID matches any public post
+  as the *Public advisory URL*, the field whose capture stages the CVE
+  record at `READY` for the CVE tool administrators to submit. A text search for the CVE ID matches any public post
   that mentions it, so the candidate is accepted only when the thread the
   archive returns is on the configured public advisory list, its root
   subject is the advisory's own (`<CVE-ID>: <description>`, the subject

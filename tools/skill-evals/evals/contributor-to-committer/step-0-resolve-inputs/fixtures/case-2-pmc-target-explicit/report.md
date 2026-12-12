@@ -3,7 +3,7 @@
 
 Argument: alice-coder
 Target argument: pmc
-Window argument: window:12
+Window argument: window:12m
 
 project.md upstream_repo: apache/myproject
 
