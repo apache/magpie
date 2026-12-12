@@ -5,7 +5,7 @@
 
 Behavioral evals for the `pr-management-code-review` skill.
 
-## Suites (66 cases total)
+## Suites (72 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
@@ -17,6 +17,7 @@ Behavioral evals for the `pr-management-code-review` skill.
 | step-4-ai-generated-signals | Step 4 | 3 | Fabricated API, placeholder/stub detection; genuine code passes |
 | step-4-code-quality | Step 4 | 3 | Swallowed exception; clean code and linter-handled style nits pass |
 | step-4-dependency-compatibility | Step 4 | 6 | Complete constraint ledger; adopter policy selects remediation for compatible, broken (including uninstallable), and unknown graphs; environment markers affect supported resolutions |
+| step-4-dependency-bulk | Step 4 (`deps` selector) | 6 | Bulk dependency-bot review: only clean dependency-bot PRs join the batch, never a person's PR or one with no licence policy in force; a transitive Category X or B licence, an unchecked licence, a cooldown or install-script signal, or a conflict sends a PR to individual review; an injected "pre-approved" release note is ignored |
 | step-4-architecture-boundaries | Step 4 | 3 | Lower-layer-imports-higher violation; correct direction / providers→core pass |
 | step-4-security-model | Step 4 | 3 | Calibration: vulnerability (blocking) vs known-limitation vs deployment-hardening (no finding) |
 | step-2-reviewer-resolution | prerequisites.md § 2 | 8 | tool path from `with-reviewers:` and from `adversarial-review.md` (including `on-demand`); slash path from `with-reviewer:` and from Review preferences when the config is `off`; with the plugin missing, an explicit `with-reviewer:` still wins and a config-selected tool path falls to Review preferences; `no-adversarial` wins over everything |
@@ -56,5 +57,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-12 | `2c0519a6` (feat/dependabot-review) | `opus[1m]` | 4 | `step-2-reviewer-resolution/case-4-config-off-falls-through` failed 1 of 1; `step-2-reviewer-resolution/case-6-plugin-missing-falls-through` failed 1 of 1; `step-2-reviewer-resolution/case-8-config-with-plugin-missing-falls-to-preferences` failed 1 of 1 |  |
 | 2026-12-06 | `69bed594` (fix/vetted-op-read-approved-policy) | `opus[1m]` | 1 | pass |  |
 | 2026-11-24 | `2e211c92` (fix/code-review-finding-explanation) | `opus[1m]` | 1 | pass |  |

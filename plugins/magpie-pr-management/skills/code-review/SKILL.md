@@ -187,6 +187,7 @@ is no group-confirm; findings and dispositions are never
 folded across PRs. Code review demands attention; batching
 multiple PRs' findings into one decision invites blind-stamp
 mistakes.
+The only exceptions are the cases listed in [`batch-confirmation.md`](classifications/batch-confirmation.md), each with the per-PR context a batch must show; nothing else may be batched.
 
 What the skill *does* run in parallel is **background analysis
 subagents** on upcoming PRs in the queue while the maintainer
@@ -301,7 +302,7 @@ a team; mentions `@<viewer>`; the viewer already submitted a real review — tri
 do not count). They are unioned, each contributes a match chip, and the list is ordered by
 last update with PRs whose real CI never ran last.
 
-Selectors (`pr:<N>`, `area:<LBL>`, `collab:true|false`, `team:<NAME>`, `ready`,
+Selectors (`pr:<N>`, `area:<LBL>`, `collab:true|false`, `team:<NAME>`, `ready`, `deps`,
 `*-only` / `no-*`, `since:<window>`, `max:<N>`, `dry-run`, `inline:off`,
 `with-reviewers:<list>`, `with-reviewer:<command>`, `no-adversarial`, `repo:<owner>/<name>`,
 `lookahead:<N>`, `no-prefetch`) compose by AND; `pr:<N>` (or a list, `pr:<N>,<M>` / `pr:<N>-<M>`) overrides the rest. `code-review

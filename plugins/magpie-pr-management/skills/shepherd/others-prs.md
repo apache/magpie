@@ -19,9 +19,8 @@ The same mistake in already-merged code is a separate fix PR, not part of the co
 
 ## A bot's lock-file bump
 
-Check that each new version is past the project's cooldown and that CI passed.
-Then run the whole-tree check for the bumped tool locally before approving: the bump's own CI checks only the lock file, so a linter or formatter release that flags untouched files fails only on <default-branch>, after the merge.
-Route the approval through `pr-management-code-review` (an `APPROVE`, with auto-merge where the repository allows it).
+Route it through `pr-management-code-review`, whose [dependency-update check](../code-review/classifications/dependency-update.md) covers the cooldown, the transitive changes, every changed package's licence and the supply-chain signals; several bot PRs go through its `deps` selector together.
+Before approving, also run the whole-tree check for the bumped tool locally: the bump's own CI checks only the lock file, so a linter or formatter release that flags untouched files fails only on <default-branch>, after the merge.
 
 ## Already approved and `CLEAN`
 
