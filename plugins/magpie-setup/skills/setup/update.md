@@ -790,6 +790,10 @@ for this upgrade as:
   effective set on this run, and the addition is **written back
   to `<committed-lock>`** (same fields as
   [`install.md` Step 4](install.md#step-4--write-committed-lock-fresh-only)).
+  Before that write, create the setup-write marker the lock guard reads
+  (`mkdir -p .apache-magpie-local && : > .apache-magpie-local/setup-write-ok`)
+  and remove it once the write is done, or before stopping on any failure;
+  the guard refuses a direct write of an existing lock without it.
   Surface the added family in the upgrade summary so the
   operator sees it; do not prompt — per the framework's
   policy each opt-in family is maintainer-grade and an
@@ -1296,6 +1300,10 @@ If `bump-committed` was passed, update
 `<committed-lock>.ref` (and per-method extras: `commit` for
 tag, `sha512` for svn-zip) to the new fetch. Surface the
 diff to the user before writing.
+Before writing, create the setup-write marker the lock guard reads
+(`mkdir -p .apache-magpie-local && : > .apache-magpie-local/setup-write-ok`)
+and remove it once the write is done, or before stopping on any failure;
+the guard refuses a direct write of an existing lock without it.
 
 Without `bump-committed`, the committed lock is unchanged —
 this upgrade is a *local* sync to the project pin.
