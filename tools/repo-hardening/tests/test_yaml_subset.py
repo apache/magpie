@@ -135,7 +135,13 @@ def test_unreadable_lines_raise(text):
 def test_yaml11_resolves_more_booleans():
     text = "a: Yes\nb: off\nc: [on, NO, 'yes']\nd: TRUE\ne: Null\n"
     assert loads(text) == {"a": "Yes", "b": "off", "c": ["on", "NO", "yes"], "d": True, "e": None}
-    assert loads(text, yaml11=True) == {"a": True, "b": False, "c": [True, False, "yes"], "d": True, "e": None}
+    assert loads(text, yaml11=True) == {
+        "a": True,
+        "b": False,
+        "c": [True, False, "yes"],
+        "d": True,
+        "e": None,
+    }
 
 
 def test_strict_reads_the_plain_subset():
