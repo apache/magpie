@@ -40,13 +40,20 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _today(parser: argparse.ArgumentParser, value: str | None) -> date:
+    """The date opt-outs are checked against: `--today`, or the current UTC date."""
+    if not value:
+        return datetime.now(UTC).date()
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        parser.error(f"--today must be YYYY-MM-DD, got {value!r}")
+
+
 def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
     parser = _parser()
     args = parser.parse_args(argv)
-    try:
-        today = date.fromisoformat(args.today) if args.today else datetime.now(UTC).date()
-    except ValueError:
-        parser.error(f"--today must be YYYY-MM-DD, got {args.today!r}")
+    today = _today(parser, args.today)
     if args.file:
         path = Path(args.file)
         if not path.is_file():
