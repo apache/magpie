@@ -57,6 +57,8 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-tr
 uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label <M> "suspicious changes detected"
 ```
 
+If the close is refused or fails, surface it and stop for this PR before labelling it; never retry it with plain `gh`.
+
 The label goes through the vetted operation, so it passes the policy's `[values] upstream_labels` allowlist like every other label write: an unlisted value exits `5`. Collect this author's set's refusals into the run's single [unlisted-value question](../unlisted-value-ask.md) instead of asking on the spot — the question is asked once for the whole run, de-duplicated across every group, and only the values the maintainer adds are retried ([`interaction-loop.md`](../interaction-loop.md), one question per run); never retry with plain `gh`.
 
 The note is short and non-accusatory: the action is the message, the note is the receipt.
