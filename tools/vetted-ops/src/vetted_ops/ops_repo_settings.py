@@ -22,10 +22,12 @@ Every operation addresses the policy's upstream repository; none takes a
 repository parameter. The reads cover rulesets, classic branch protection,
 environments and their deployment branch policies, secret and variable *names*,
 the Actions permissions, the fork pull request approval policy, the merge and
-security settings, immutable releases and the viewer's own permissions. The
-writes change one setting each, and every value they send is either a fixed
-choice declared here or a JSON document whose shape is checked before anything
-runs (`check_ruleset`, `check_environment`).
+security settings, immutable releases and the viewer's own permissions.
+
+The writes only add or tighten protection. Each changes one setting, and every
+value it sends is either a fixed choice declared here or a JSON document whose
+shape is checked before anything runs (`check_ruleset`, `check_environment`);
+a value that would loosen the repository is refused.
 
 Secret reads never print a value: the API does not return one, and the `--jq`
 projection keeps only the names. Variable reads project to names as well,
@@ -61,9 +63,21 @@ def environment(value: str) -> str:
 
 
 def branch_pattern(value: str) -> str:
-    """A deployment branch policy pattern such as `main`, `release/*` or `v*`."""
+    """
+    A deployment branch policy pattern with a literal prefix: `main`, `v*-stable`, `release/*`.
+
+    Adding a pattern widens which branches or tags may deploy to the
+    environment, so a pattern that starts with a wildcard (`*`, `**`,
+    `*-release`) is refused: it would let a branch of almost any name deploy.
+    A pattern must start with a letter or digit, which also rules out a
+    pattern made only of wildcards.
+    """
     if ".." in value or "//" in value or value.endswith("/"):
         raise ParamError(f"invalid branch pattern: {value!r}")
+    if not value[:1].isascii() or not value[:1].isalnum():
+        raise ParamError(
+            f"branch pattern must start with a literal letter or digit, not a wildcard: {value!r}"
+        )
     return _ops._check(_BRANCH_PATTERN, value, "branch pattern")
 
 
@@ -78,21 +92,23 @@ def choice(*allowed: str) -> Callable[[str], str]:
     return _validate
 
 
-#: The repository fields `repo-set-pr-option` may change, each a boolean.
-MERGE_OPTIONS = (
-    "allow_auto_merge",
-    "allow_update_branch",
-    "delete_branch_on_merge",
-    "allow_merge_commit",
-    "allow_squash_merge",
-    "allow_rebase_merge",
-)
+#: The repository fields `repo-set-pr-option` may change, each mapped to the
+#: values it may be set to. None of them is a review requirement: the merge
+#: buttons choose which merge methods exist and auto-merge only merges once
+#: every required check and review has passed, so both directions are allowed.
+#: Deleting head branches after merge and offering branch updates are only
+#: ever turned on.
+PR_OPTIONS: dict[str, tuple[str, ...]] = {
+    "allow_auto_merge": ("true", "false"),
+    "allow_merge_commit": ("true", "false"),
+    "allow_squash_merge": ("true", "false"),
+    "allow_rebase_merge": ("true", "false"),
+    "allow_update_branch": ("true",),
+    "delete_branch_on_merge": ("true",),
+}
 
-#: The features `repo-set-security-feature` may switch on or off.
+#: The features `repo-enable-security-feature` may turn on (never off).
 SECURITY_FEATURES = ("secret_scanning", "secret_scanning_push_protection", "dependabot_alerts")
-
-_BOOLEAN = choice("true", "false")
-_STATUS = choice("enabled", "disabled")
 
 # --------------------------------------------------------------------------
 # Body checks
@@ -105,7 +121,8 @@ MAX_DOCUMENT_BYTES = 256 * 1024
 RULESET_KEYS = frozenset({"name", "target", "enforcement", "bypass_actors", "conditions", "rules"})
 RULESET_REQUIRED = ("name", "target", "enforcement", "rules")
 RULESET_TARGETS = frozenset({"branch", "tag", "push"})
-RULESET_ENFORCEMENTS = frozenset({"disabled", "active", "evaluate"})
+#: Only `active`: a ruleset created `disabled` or `evaluate` protects nothing.
+RULESET_ENFORCEMENTS = frozenset({"active"})
 #: Bypass actors a ruleset may name. A role, a deploy key, an app and the
 #: organisation's admins; never a team or a single user.
 BYPASS_ACTOR_TYPES = frozenset({"RepositoryRole", "DeployKey", "Integration", "OrganizationAdmin"})
@@ -141,10 +158,10 @@ def _is_int(value: object) -> TypeIs[int]:
 
 def check_ruleset(body: bytes, _params: dict[str, str] | None = None) -> None:
     """
-    Refuse a ruleset document that is not one GitHub's ruleset endpoints take.
+    Refuse a ruleset document that is not an active ruleset GitHub's create endpoint takes.
 
-    It must be a JSON object holding `name`, `target`, `enforcement` and
-    `rules`, and no key outside `RULESET_KEYS`. Every bypass actor must be one
+    It must be a JSON object holding `name`, `target`, `enforcement` (`active`)
+    and `rules`, and no key outside `RULESET_KEYS`. Every bypass actor must be one
     of `BYPASS_ACTOR_TYPES`: a ruleset that a named team or user could bypass
     is refused here, before it reaches the API.
     """
@@ -161,7 +178,7 @@ def check_ruleset(body: bytes, _params: dict[str, str] | None = None) -> None:
     if document["target"] not in RULESET_TARGETS:
         raise ParamError(f"ruleset target must be one of {sorted(RULESET_TARGETS)}")
     if document["enforcement"] not in RULESET_ENFORCEMENTS:
-        raise ParamError(f"ruleset enforcement must be one of {sorted(RULESET_ENFORCEMENTS)}")
+        raise ParamError("ruleset enforcement must be 'active'; 'disabled' and 'evaluate' enforce nothing")
     rules = document["rules"]
     if not isinstance(rules, list) or not all(
         isinstance(rule, dict) and isinstance(rule.get("type"), str) for rule in rules
@@ -191,53 +208,60 @@ def check_ruleset(body: bytes, _params: dict[str, str] | None = None) -> None:
 
 def check_environment(body: bytes, _params: dict[str, str] | None = None) -> None:
     """
-    Refuse an environment document outside the create-or-update request's shape.
+    Refuse an environment document that is malformed or would leave the environment unprotected.
 
-    Only `ENVIRONMENT_KEYS` may appear: a wait timer in minutes (0 to 43200),
-    whether a deployer may approve their own run, at most six reviewers (each a
-    `User` or `Team` with a numeric id), and the deployment branch policy
-    (`null`, or both booleans with at most one of them true).
+    Every key of `ENVIRONMENT_KEYS` must be present, and no other. GitHub's
+    reference does not say what the create-or-update call does with a key it
+    omits, so a document never relies on that: it states the whole protection.
+
+    - `wait_timer`: minutes, 0 to 43200.
+    - `prevent_self_review`: `true`; a deployer may never approve their own run.
+    - `reviewers`: one to six entries, each a `User` or `Team` with a numeric id;
+      no document clears the reviewers.
+    - `deployment_branch_policy`: both booleans, exactly one of them `true`;
+      `null` (any branch may deploy) is refused.
     """
     document = _document(body, "environment document")
     unknown = sorted(set(document) - ENVIRONMENT_KEYS)
     if unknown:
         raise ParamError(f"environment document has keys the environment API does not take: {unknown}")
-    if "wait_timer" in document:
-        timer = document["wait_timer"]
-        if not _is_int(timer) or not 0 <= timer <= MAX_WAIT_TIMER:
-            raise ParamError(f"wait_timer must be a whole number of minutes from 0 to {MAX_WAIT_TIMER}")
-    if "prevent_self_review" in document and not isinstance(document["prevent_self_review"], bool):
-        raise ParamError("prevent_self_review must be true or false")
-    if "reviewers" in document:
-        reviewers = document["reviewers"]
-        if reviewers is not None:
-            if not isinstance(reviewers, list) or len(reviewers) > MAX_REVIEWERS:
-                raise ParamError(f"reviewers must be a list of at most {MAX_REVIEWERS} entries, or null")
-            for index, reviewer in enumerate(reviewers):
-                if (
-                    not isinstance(reviewer, dict)
-                    or set(reviewer) != {"type", "id"}
-                    or reviewer["type"] not in REVIEWER_TYPES
-                    or not _is_int(reviewer["id"])
-                    or reviewer["id"] <= 0
-                ):
-                    raise ParamError(
-                        f"reviewers[{index}] must be {{'type': 'User' or 'Team', 'id': <positive integer>}}"
-                    )
-    if "deployment_branch_policy" in document:
-        policy = document["deployment_branch_policy"]
-        if policy is not None:
-            if (
-                not isinstance(policy, dict)
-                or set(policy) != BRANCH_POLICY_KEYS
-                or not all(isinstance(policy[key], bool) for key in BRANCH_POLICY_KEYS)
-            ):
-                raise ParamError(
-                    "deployment_branch_policy must be null or "
-                    "{'protected_branches': bool, 'custom_branch_policies': bool}"
-                )
-            if policy["protected_branches"] and policy["custom_branch_policies"]:
-                raise ParamError("deployment_branch_policy may set only one of its two booleans to true")
+    missing = sorted(ENVIRONMENT_KEYS - set(document))
+    if missing:
+        raise ParamError(
+            f"environment document lacks {missing}: every key is required, so the call never "
+            "depends on what GitHub does with an omitted one"
+        )
+    timer = document["wait_timer"]
+    if not _is_int(timer) or not 0 <= timer <= MAX_WAIT_TIMER:
+        raise ParamError(f"wait_timer must be a whole number of minutes from 0 to {MAX_WAIT_TIMER}")
+    if document["prevent_self_review"] is not True:
+        raise ParamError("prevent_self_review must be true")
+    reviewers = document["reviewers"]
+    if not isinstance(reviewers, list) or not 1 <= len(reviewers) <= MAX_REVIEWERS:
+        raise ParamError(f"reviewers must be a list of 1 to {MAX_REVIEWERS} entries")
+    for index, reviewer in enumerate(reviewers):
+        if (
+            not isinstance(reviewer, dict)
+            or set(reviewer) != {"type", "id"}
+            or reviewer["type"] not in REVIEWER_TYPES
+            or not _is_int(reviewer["id"])
+            or reviewer["id"] <= 0
+        ):
+            raise ParamError(
+                f"reviewers[{index}] must be {{'type': 'User' or 'Team', 'id': <positive integer>}}"
+            )
+    policy = document["deployment_branch_policy"]
+    if (
+        not isinstance(policy, dict)
+        or set(policy) != BRANCH_POLICY_KEYS
+        or not all(isinstance(policy[key], bool) for key in BRANCH_POLICY_KEYS)
+    ):
+        raise ParamError(
+            "deployment_branch_policy must be {'protected_branches': bool, 'custom_branch_policies': bool}; "
+            "null would let any branch deploy"
+        )
+    if policy["protected_branches"] == policy["custom_branch_policies"]:
+        raise ParamError("deployment_branch_policy must set exactly one of its two booleans to true")
 
 
 # --------------------------------------------------------------------------
@@ -401,14 +425,16 @@ for _op in _READS:
 # --------------------------------------------------------------------------
 # Writes
 # --------------------------------------------------------------------------
+#
+# Every write adds or tightens protection; none can loosen it. There is no
+# ruleset update or delete (a new active ruleset layers on the existing ones),
+# no way to turn a security feature off, no wider token permission, and the
+# environment and branch-policy checks below refuse what would widen who can
+# deploy.
 
 
 def _ruleset_create(cfg: dict[str, str], body: str) -> list[str]:
     return ["gh", "api", "--method", "POST", f"repos/{_upstream(cfg)}/rulesets", "--input", body]
-
-
-def _ruleset_update(cfg: dict[str, str], ruleset_id: str, body: str) -> list[str]:
-    return ["gh", "api", "--method", "PUT", f"repos/{_upstream(cfg)}/rulesets/{ruleset_id}", "--input", body]
 
 
 def _environment_put(cfg: dict[str, str], environment: str, body: str) -> list[str]:
@@ -437,12 +463,18 @@ def _branch_policy_add(cfg: dict[str, str], environment: str, pattern: str, patt
     ]
 
 
-def _merge_option(cfg: dict[str, str], setting: str, enabled: str) -> list[str]:
+def _pr_option(cfg: dict[str, str], setting: str, enabled: str) -> list[str]:
+    allowed = PR_OPTIONS[setting]
+    if enabled not in allowed:
+        raise ParamError(
+            f"{setting}={enabled} is refused: only {' or '.join(allowed)} is allowed for {setting}, "
+            "so the operation never loosens the repository"
+        )
     # `-F` sends `true` / `false` as JSON booleans; the setting is a fixed name.
     return ["gh", "api", "--method", "PATCH", f"repos/{_upstream(cfg)}", "-F", f"{setting}={enabled}"]
 
 
-def _workflow_permissions(cfg: dict[str, str], permission: str, approve: str) -> list[str]:
+def _restrict_workflow_permissions(cfg: dict[str, str]) -> list[str]:
     return [
         "gh",
         "api",
@@ -450,18 +482,17 @@ def _workflow_permissions(cfg: dict[str, str], permission: str, approve: str) ->
         "PUT",
         f"repos/{_upstream(cfg)}/actions/permissions/workflow",
         "-f",
-        f"default_workflow_permissions={permission}",
+        "default_workflow_permissions=read",
         "-F",
-        f"can_approve_pull_request_reviews={approve}",
+        "can_approve_pull_request_reviews=false",
     ]
 
 
-def _security_feature(cfg: dict[str, str], feature: str, status: str) -> list[str]:
+def _enable_security_feature(cfg: dict[str, str], feature: str) -> list[str]:
     repo = f"repos/{_upstream(cfg)}"
     if feature == "dependabot_alerts":
-        # Its own endpoint: PUT turns the alerts on, DELETE turns them off.
-        method = "PUT" if status == "enabled" else "DELETE"
-        return ["gh", "api", "--method", method, f"{repo}/vulnerability-alerts"]
+        # Its own endpoint: PUT turns the alerts on. There is no operation that turns them off.
+        return ["gh", "api", "--method", "PUT", f"{repo}/vulnerability-alerts"]
     return [
         "gh",
         "api",
@@ -469,7 +500,7 @@ def _security_feature(cfg: dict[str, str], feature: str, status: str) -> list[st
         "PATCH",
         repo,
         "-f",
-        f"security_and_analysis[{feature}][status]={status}",
+        f"security_and_analysis[{feature}][status]=enabled",
     ]
 
 
@@ -478,26 +509,16 @@ _WRITES: tuple[Op, ...] = (
         name="ruleset-create",
         params=("body",),
         writes=True,
-        summary="Create an upstream ruleset from a checked JSON document in the workspace.",
+        summary="Create an active upstream ruleset from a checked JSON document in the workspace.",
         body_files=("body",),
         check_body=check_ruleset,
         build=_ruleset_create,
     ),
     Op(
-        name="ruleset-update",
-        params=("ruleset_id", "body"),
-        writes=True,
-        summary="Replace one upstream ruleset from a checked JSON document in the workspace.",
-        body_files=("body",),
-        validators={"ruleset_id": _ops.database_id},
-        check_body=check_ruleset,
-        build=_ruleset_update,
-    ),
-    Op(
         name="environment-put",
         params=("environment", "body"),
         writes=True,
-        summary="Create or update an upstream environment from a checked JSON document in the workspace.",
+        summary="Create or update an upstream environment with reviewers, self-review blocked and a branch policy.",
         body_files=("body",),
         validators=_ENV,
         check_body=check_environment,
@@ -507,7 +528,7 @@ _WRITES: tuple[Op, ...] = (
         name="environment-branch-policy-add",
         params=("environment", "pattern", "pattern_type"),
         writes=True,
-        summary="Add a branch or tag name pattern to an environment's custom deployment policies.",
+        summary="Add a branch or tag pattern with a literal prefix to an environment's deployment policies.",
         validators={**_ENV, "pattern": branch_pattern, "pattern_type": choice("branch", "tag")},
         build=_branch_policy_add,
     ),
@@ -518,25 +539,24 @@ _WRITES: tuple[Op, ...] = (
         name="repo-set-pr-option",
         params=("setting", "enabled"),
         writes=True,
-        summary="Turn one upstream merge option on or off (auto-merge, update branch, delete on merge, merge buttons).",
-        validators={"setting": choice(*MERGE_OPTIONS), "enabled": _BOOLEAN},
-        build=_merge_option,
+        summary="Set one upstream pull request option to a value that cannot loosen the repository (see PR_OPTIONS).",
+        validators={"setting": choice(*PR_OPTIONS), "enabled": choice("true", "false")},
+        build=_pr_option,
     ),
     Op(
-        name="actions-set-workflow-permissions",
-        params=("permission", "approve"),
+        name="actions-restrict-workflow-permissions",
+        params=(),
         writes=True,
-        summary="Set the default GITHUB_TOKEN permissions (read or write) and whether workflows may approve PRs.",
-        validators={"permission": choice("read", "write"), "approve": _BOOLEAN},
-        build=_workflow_permissions,
+        summary="Set the default GITHUB_TOKEN to read-only and stop workflows approving pull requests.",
+        build=_restrict_workflow_permissions,
     ),
     Op(
-        name="repo-set-security-feature",
-        params=("feature", "status"),
+        name="repo-enable-security-feature",
+        params=("feature",),
         writes=True,
-        summary="Turn secret scanning, push protection or Dependabot alerts on or off for the upstream repository.",
-        validators={"feature": choice(*SECURITY_FEATURES), "status": _STATUS},
-        build=_security_feature,
+        summary="Turn on secret scanning, push protection or Dependabot alerts for the upstream repository.",
+        validators={"feature": choice(*SECURITY_FEATURES)},
+        build=_enable_security_feature,
     ),
 )
 

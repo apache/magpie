@@ -103,10 +103,7 @@ OWN_VALIDATOR_SAMPLES = {
     "pattern_type": "branch",
     "setting": "allow_auto_merge",
     "enabled": "true",
-    "permission": "read",
-    "approve": "false",
     "feature": "secret_scanning",
-    "status": "enabled",
 }
 
 

@@ -211,20 +211,19 @@
     "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
     "rules": [{"type": "deletion"}, {"type": "update"}]
   },
-  "PUT repos/acme/product/rulesets/42": {
-    "id": 42,
-    "name": "main protection",
-    "target": "branch",
-    "source_type": "Repository",
-    "source": "acme/product",
-    "enforcement": "active",
-    "bypass_actors": [{"actor_id": 4, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
-    "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}]
-  },
   "PUT repos/acme/product/environments/production": {
     "id": 161088068,
     "name": "production",
-    "protection_rules": [{"id": 3736, "type": "wait_timer", "wait_timer": 30}],
+    "protection_rules": [
+      {"id": 3736, "type": "wait_timer", "wait_timer": 30},
+      {
+        "id": 3755,
+        "type": "required_reviewers",
+        "prevent_self_review": true,
+        "reviewers": [{"type": "User", "reviewer": {"login": "alice", "id": 1001, "type": "User"}}]
+      },
+      {"id": 3756, "type": "branch_policy"}
+    ],
     "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
   },
   "POST repos/acme/product/environments/production/deployment-branch-policies": {
@@ -241,6 +240,5 @@
     "security_and_analysis": {"secret_scanning": {"status": "enabled"}}
   },
   "PUT repos/acme/product/actions/permissions/workflow": null,
-  "PUT repos/acme/product/vulnerability-alerts": null,
-  "DELETE repos/acme/product/vulnerability-alerts": null
+  "PUT repos/acme/product/vulnerability-alerts": null
 }

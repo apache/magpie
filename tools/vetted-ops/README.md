@@ -554,9 +554,11 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "actions-workflow-permissions", "actions-fork-pr-approval",
                            "repo-settings", "immutable-releases", "dependabot-alerts-status",
                            "repo-viewer-permissions"]
-"repo-hardening-apply"  = ["ruleset-create", "ruleset-update", "environment-put",
-                           "environment-branch-policy-add", "repo-set-pr-option",
-                           "actions-set-workflow-permissions", "repo-set-security-feature",
+# Writes that only add or tighten protection. `environment-put` is left out on
+# purpose: it can lower a wait timer (see "Repository settings").
+"repo-hardening-apply"  = ["ruleset-create", "environment-branch-policy-add",
+                           "repo-set-pr-option", "actions-restrict-workflow-permissions",
+                           "repo-enable-security-feature",
                            # Read-back after each write.
                            "ruleset-get", "environment-get", "environment-branch-policies",
                            "actions-workflow-permissions", "repo-settings",
@@ -1085,40 +1087,59 @@ uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply r
 | `dependabot-alerts-status` | read | — | `GET /repos/{o}/{r}/vulnerability-alerts`: exit `0` when on, `4` when off or unreadable |
 | `repo-viewer-permissions` | read | — | `GET /repos/{o}/{r}`, projected to `.permissions` (`admin`, `maintain`, `push`, …) |
 | `ruleset-create` | write | `body` | `POST /repos/{o}/{r}/rulesets`, the checked document on stdin |
-| `ruleset-update` | write | `ruleset_id body` | `PUT /repos/{o}/{r}/rulesets/{id}`, the checked document on stdin |
 | `environment-put` | write | `environment body` | `PUT /repos/{o}/{r}/environments/{name}`, the checked document on stdin |
 | `environment-branch-policy-add` | write | `environment pattern pattern_type` | `POST …/environments/{name}/deployment-branch-policies` |
 | `repo-set-pr-option` | write | `setting enabled` | `PATCH /repos/{o}/{r}` with one boolean |
-| `actions-set-workflow-permissions` | write | `permission approve` | `PUT …/actions/permissions/workflow` |
-| `repo-set-security-feature` | write | `feature status` | `PATCH /repos/{o}/{r}` (`security_and_analysis`), or `PUT` / `DELETE …/vulnerability-alerts` |
+| `actions-restrict-workflow-permissions` | write | — | `PUT …/actions/permissions/workflow` with `read` and `false` |
+| `repo-enable-security-feature` | write | `feature` | `PATCH /repos/{o}/{r}` (`security_and_analysis`), or `PUT …/vulnerability-alerts` |
 
 **Names, never values.**
 The secret reads print one name per line: the API never returns a secret's value.
 The variable reads do get values from the API, and their `--jq` projection keeps only the names, so a value never reaches the caller.
 
-**Every value a write sends is declared here.**
+**Writes only add or tighten protection.**
+No write can loosen the repository, whatever its parameters:
 
-- `setting` is one of `allow_auto_merge`, `allow_update_branch`, `delete_branch_on_merge`, `allow_merge_commit`, `allow_squash_merge` and `allow_rebase_merge`; `enabled` is `true` or `false`.
+- There is no operation that updates or deletes a ruleset, turns a security feature off, or widens the token's permissions.
+  A new ruleset is created `active` and layers on the existing ones, so it cannot weaken them.
+- `actions-restrict-workflow-permissions` takes no parameter: it sets the default `GITHUB_TOKEN` to `read` and stops workflows approving pull requests.
+- `repo-enable-security-feature` takes one `feature` (`secret_scanning`, `secret_scanning_push_protection` or `dependabot_alerts`) and only turns it on.
+- `repo-set-pr-option` allows one value per key, or both where neither loosens review:
+
+  | `setting` | Allowed `enabled` | Why |
+  |---|---|---|
+  | `delete_branch_on_merge` | `true` | Head branches do not linger after merge. |
+  | `allow_update_branch` | `true` | Offering branch updates keeps pull requests current; it removes no check. |
+  | `allow_auto_merge` | `true`, `false` | Auto-merge waits for every required review and check, so either value keeps them. |
+  | `allow_merge_commit`, `allow_squash_merge`, `allow_rebase_merge` | `true`, `false` | They choose which merge methods exist, not what a merge requires. |
+
   No other repository field is reachable: not visibility, not the name, not archiving.
   The operation changes which merge methods the repository offers and merges nothing, hence its name.
-- `permission` is `read` or `write`; `approve` is `true` or `false`.
-- `feature` is `secret_scanning`, `secret_scanning_push_protection` or `dependabot_alerts`; `status` is `enabled` or `disabled`.
-- `pattern_type` is `branch` or `tag`.
+- `environment-branch-policy-add` takes a `pattern` with a literal prefix: it starts with a letter or digit (`main`, `v*-stable`, `release/*`).
+  Adding a pattern widens which branches or tags may deploy, so a pattern that starts with a wildcard (`*`, `**`, `*-release`) is refused: it would let a branch of almost any name, one anybody with push access can create, deploy.
+  `pattern_type` is `branch` or `tag`.
 - `ruleset_id` is a number.
   `branch` is a git ref under the usual rules.
   `environment` is letters, digits, `.`, `_` and `-`, starting with a letter or digit, at most 100 characters, and never `..`.
   `pattern` is letters, digits, `.`, `_`, `-`, `/` and `*`, with no `..`, no `//` and no trailing `/`.
 
 **The documents are checked before anything runs.**
-`ruleset-create`, `ruleset-update` and `environment-put` take a JSON file from the workspace, read once like any body and sent on stdin (`gh api --input -`).
+`ruleset-create` and `environment-put` take a JSON file from the workspace, read once like any body and sent on stdin (`gh api --input -`).
 The dispatcher parses it first and refuses, with exit `3`, a document outside the shape:
 
-- A ruleset is a JSON object of at most 256 KiB with `name`, `target` (`branch`, `tag` or `push`), `enforcement` (`disabled`, `active` or `evaluate`) and `rules` (a list of objects, each with a `type`).
+- A ruleset is a JSON object of at most 256 KiB with `name`, `target` (`branch`, `tag` or `push`), `enforcement` and `rules` (a list of objects, each with a `type`).
+  `enforcement` must be `active`: a `disabled` or `evaluate` ruleset enforces nothing.
   It may also carry `conditions` and `bypass_actors`, and no other key, so a document read back with `ruleset-get` has its `id`, `source` and timestamps removed before it is sent.
 - Every bypass actor's `actor_type` is `RepositoryRole`, `DeployKey`, `Integration` or `OrganizationAdmin`.
   A ruleset that a team or a single user could bypass is refused.
-- An environment document may carry only `wait_timer` (0 to 43200 minutes), `prevent_self_review` (a boolean), `reviewers` (at most six `{"type": "User" | "Team", "id": <number>}`) and `deployment_branch_policy` (`null`, or both `protected_branches` and `custom_branch_policies`, at most one of them `true`).
-  `{}` creates the environment with no protection rules.
+- An environment document carries exactly `wait_timer` (0 to 43200 minutes), `prevent_self_review` (`true`), `reviewers` (one to six `{"type": "User" | "Team", "id": <number>}`) and `deployment_branch_policy` (both `protected_branches` and `custom_branch_policies`, exactly one of them `true`).
+  `null` reviewers, an empty reviewer list, `null` branch policy (any branch may deploy) and `prevent_self_review: false` are refused.
+- GitHub's reference for the environment call does not say what an omitted key does to an existing protection rule.
+  So every key is required: the document states the whole protection, and the call never depends on how an omitted key is treated.
+
+**`environment-put` is not granted to `repo-hardening-apply`.**
+One call cannot compare the document with the environment's current state, so it can set a shorter wait timer than the one in place, or replace the reviewers with others.
+Grant it only to a caller whose skill reads the environment with `environment-get` first and shows the change to the user.
 
 **Writes stay behind confirmation.**
 The writes run through `vetted-op`, which stays in `ask`.

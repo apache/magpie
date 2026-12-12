@@ -65,12 +65,11 @@ READS = (
 )
 WRITES = (
     "ruleset-create",
-    "ruleset-update",
     "environment-put",
     "environment-branch-policy-add",
     "repo-set-pr-option",
-    "actions-set-workflow-permissions",
-    "repo-set-security-feature",
+    "actions-restrict-workflow-permissions",
+    "repo-enable-security-feature",
 )
 
 POLICY = """
@@ -207,10 +206,7 @@ SAMPLE = {
     "pattern_type": "branch",
     "setting": "allow_auto_merge",
     "enabled": "true",
-    "permission": "read",
-    "approve": "false",
     "feature": "secret_scanning",
-    "status": "enabled",
 }
 
 
@@ -371,14 +367,6 @@ def test_ruleset_create_sends_the_checked_document_on_stdin(
     assert json.loads(capsys.readouterr().out)["id"] == 43
 
 
-def test_ruleset_update_replaces_one_ruleset(policy: config.Config, gh: FakeGh) -> None:
-    body = _document(policy, "ruleset.json", RULESET)
-    assert _run(policy, "ruleset-update", "42", body) == cli.EXIT_OK
-    ((argv, stdin),) = gh.calls
-    assert argv == ["gh", "api", "--method", "PUT", "repos/acme/product/rulesets/42", "--input", "-"]
-    assert stdin == Path(body).read_bytes()
-
-
 def test_environment_put_sends_the_checked_document_on_stdin(policy: config.Config, gh: FakeGh) -> None:
     body = _document(policy, "environment.json", ENVIRONMENT)
     assert _run(policy, "environment-put", "production", body) == cli.EXIT_OK
@@ -395,12 +383,19 @@ def test_environment_put_sends_the_checked_document_on_stdin(policy: config.Conf
     assert json.loads(stdin or b"") == ENVIRONMENT
 
 
-def test_an_empty_environment_document_creates_the_environment(policy: config.Config, gh: FakeGh) -> None:
-    assert _run(policy, "environment-put", "production", _document(policy, "env.json", {})) == cli.EXIT_OK
+def test_an_environment_limited_to_protected_branches_is_accepted() -> None:
+    document = {
+        **ENVIRONMENT,
+        "deployment_branch_policy": {"protected_branches": True, "custom_branch_policies": False},
+    }
+    ops_repo_settings.check_environment(json.dumps(document).encode())
 
 
-def test_branch_policy_add(policy: config.Config, gh: FakeGh, capsys: pytest.CaptureFixture[str]) -> None:
-    assert _run(policy, "environment-branch-policy-add", "production", "release/*", "branch") == cli.EXIT_OK
+@pytest.mark.parametrize("pattern", ["main", "release/*", "v*-stable", "v*", "release-1.2.x", "2026*"])
+def test_branch_policy_add_takes_a_pattern_with_a_literal_prefix(
+    policy: config.Config, gh: FakeGh, capsys: pytest.CaptureFixture[str], pattern: str
+) -> None:
+    assert _run(policy, "environment-branch-policy-add", "production", pattern, "branch") == cli.EXIT_OK
     ((argv, _),) = gh.calls
     assert argv == [
         "gh",
@@ -409,22 +404,44 @@ def test_branch_policy_add(policy: config.Config, gh: FakeGh, capsys: pytest.Cap
         "POST",
         "repos/acme/product/environments/production/deployment-branch-policies",
         "-f",
-        "name=release/*",
+        f"name={pattern}",
         "-f",
         "type=branch",
     ]
-    assert json.loads(capsys.readouterr().out)["name"] == "release/*"
+    assert json.loads(capsys.readouterr().out)["type"] == "branch"
 
 
-@pytest.mark.parametrize("setting", ops_repo_settings.MERGE_OPTIONS)
-def test_merge_options_send_one_boolean(policy: config.Config, gh: FakeGh, setting: str) -> None:
-    assert _run(policy, "repo-set-pr-option", setting, "false") == cli.EXIT_OK
+ALLOWED_PR_OPTIONS = [
+    ("allow_auto_merge", "true"),
+    ("allow_auto_merge", "false"),
+    ("allow_merge_commit", "true"),
+    ("allow_merge_commit", "false"),
+    ("allow_squash_merge", "true"),
+    ("allow_squash_merge", "false"),
+    ("allow_rebase_merge", "true"),
+    ("allow_rebase_merge", "false"),
+    ("allow_update_branch", "true"),
+    ("delete_branch_on_merge", "true"),
+]
+
+
+@pytest.mark.parametrize(("setting", "value"), ALLOWED_PR_OPTIONS)
+def test_pr_options_send_one_allowed_boolean(
+    policy: config.Config, gh: FakeGh, setting: str, value: str
+) -> None:
+    assert _run(policy, "repo-set-pr-option", setting, value) == cli.EXIT_OK
     ((argv, _),) = gh.calls
-    assert argv == ["gh", "api", "--method", "PATCH", "repos/acme/product", "-F", f"{setting}=false"]
+    assert argv == ["gh", "api", "--method", "PATCH", "repos/acme/product", "-F", f"{setting}={value}"]
 
 
-def test_workflow_permissions(policy: config.Config, gh: FakeGh) -> None:
-    assert _run(policy, "actions-set-workflow-permissions", "read", "false") == cli.EXIT_OK
+def test_the_allowed_pr_options_are_exactly_the_table() -> None:
+    table = {(key, value) for key, values in ops_repo_settings.PR_OPTIONS.items() for value in values}
+    assert table == set(ALLOWED_PR_OPTIONS)
+
+
+def test_restrict_workflow_permissions_takes_no_parameter(policy: config.Config, gh: FakeGh) -> None:
+    assert ops.OPS["actions-restrict-workflow-permissions"].params == ()
+    assert _run(policy, "actions-restrict-workflow-permissions") == cli.EXIT_OK
     ((argv, _),) = gh.calls
     assert argv == [
         "gh",
@@ -440,11 +457,10 @@ def test_workflow_permissions(policy: config.Config, gh: FakeGh) -> None:
 
 
 @pytest.mark.parametrize(
-    ("feature", "status", "expected"),
+    ("feature", "expected"),
     [
         (
             "secret_scanning",
-            "enabled",
             [
                 "--method",
                 "PATCH",
@@ -455,25 +471,143 @@ def test_workflow_permissions(policy: config.Config, gh: FakeGh) -> None:
         ),
         (
             "secret_scanning_push_protection",
-            "disabled",
             [
                 "--method",
                 "PATCH",
                 "repos/acme/product",
                 "-f",
-                "security_and_analysis[secret_scanning_push_protection][status]=disabled",
+                "security_and_analysis[secret_scanning_push_protection][status]=enabled",
             ],
         ),
-        ("dependabot_alerts", "enabled", ["--method", "PUT", "repos/acme/product/vulnerability-alerts"]),
-        ("dependabot_alerts", "disabled", ["--method", "DELETE", "repos/acme/product/vulnerability-alerts"]),
+        ("dependabot_alerts", ["--method", "PUT", "repos/acme/product/vulnerability-alerts"]),
     ],
 )
-def test_security_features(
-    policy: config.Config, gh: FakeGh, feature: str, status: str, expected: list[str]
+def test_security_features_are_only_turned_on(
+    policy: config.Config, gh: FakeGh, feature: str, expected: list[str]
 ) -> None:
-    assert _run(policy, "repo-set-security-feature", feature, status) == cli.EXIT_OK
+    assert _run(policy, "repo-enable-security-feature", feature) == cli.EXIT_OK
     ((argv, _),) = gh.calls
     assert argv == ["gh", "api", *expected]
+
+
+# --- no write can loosen the repository ----------------------------------------
+
+
+def test_no_write_updates_or_deletes_and_none_sends_a_disabled_status(policy: config.Config) -> None:
+    """The writes only add or tighten: no ruleset update, no DELETE, no `disabled` status."""
+    assert "ruleset-update" not in ops.OPS
+    assert "repo-set-security-feature" not in ops.OPS
+    assert "actions-set-workflow-permissions" not in ops.OPS
+    ruleset = _document(policy, "ruleset.json", RULESET)
+    environment = _document(policy, "environment.json", ENVIRONMENT)
+    for name in WRITES:
+        op = ops.OPS[name]
+        validators = op.validators
+        choices: list[list[str]] = []
+        for p in op.params:
+            if p in op.body_files:
+                choices.append([ruleset if name.startswith("ruleset") else environment])
+            elif p == "setting":
+                choices.append(list(ops_repo_settings.PR_OPTIONS))
+            elif p == "enabled":
+                choices.append(["true", "false"])
+            elif p == "feature":
+                choices.append(list(ops_repo_settings.SECURITY_FEATURES))
+            else:
+                choices.append([SAMPLE[p]])
+            assert p in validators or p in op.body_files, (name, p)
+        combos: list[list[str]] = [[]]
+        for options in choices:
+            combos = [[*c, o] for c in combos for o in options]
+        for values in combos:
+            try:
+                argv = _argv(policy, name, *values)
+            except ops.ParamError:
+                continue
+            assert "DELETE" not in argv, (name, argv)
+            assert not any(a.endswith("=disabled") for a in argv), (name, argv)
+            assert "default_workflow_permissions=write" not in argv, (name, argv)
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [("allow_update_branch", "false"), ("delete_branch_on_merge", "false")],
+)
+def test_pr_options_refuse_every_loosening_value(policy: config.Config, setting: str, value: str) -> None:
+    with pytest.raises(ops.ParamError, match="refused"):
+        _argv(policy, "repo-set-pr-option", setting, value)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        ("secret_scanning", "disabled"),
+        ("dependabot_alerts", "disabled"),
+        ("secret_scanning_push_protection",),
+    ],
+)
+def test_security_features_refuse_a_status_parameter(policy: config.Config, values: tuple[str, ...]) -> None:
+    if len(values) == 1:
+        # The one-parameter form is the valid call; a status is never a second parameter.
+        assert _argv(policy, "repo-enable-security-feature", *values)
+        return
+    with pytest.raises(ops.ParamError, match="takes 1 parameter"):
+        _argv(policy, "repo-enable-security-feature", *values)
+
+
+@pytest.mark.parametrize("values", [("write", "false"), ("read", "true"), ("write",)])
+def test_workflow_permissions_take_no_value_that_could_widen_them(
+    policy: config.Config, values: tuple[str, ...]
+) -> None:
+    with pytest.raises(ops.ParamError, match="takes 0 parameter"):
+        _argv(policy, "actions-restrict-workflow-permissions", *values)
+
+
+@pytest.mark.parametrize("enforcement", ["disabled", "evaluate"])
+def test_a_ruleset_that_is_not_active_is_refused(policy: config.Config, gh: FakeGh, enforcement: str) -> None:
+    body = _document(policy, "ruleset.json", {**RULESET, "enforcement": enforcement})
+    with pytest.raises(ops.ParamError, match="must be 'active'"):
+        _run(policy, "ruleset-create", body)
+    assert gh.calls == []
+
+
+@pytest.mark.parametrize(
+    ("change", "match"),
+    [
+        ({"prevent_self_review": False}, "prevent_self_review must be true"),
+        ({"prevent_self_review": None}, "prevent_self_review must be true"),
+        ({"reviewers": []}, "1 to 6"),
+        ({"reviewers": None}, "1 to 6"),
+        ({"deployment_branch_policy": None}, "null would let any branch deploy"),
+        (
+            {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": False}},
+            "exactly one",
+        ),
+    ],
+)
+def test_environment_documents_that_loosen_protection_are_refused(
+    policy: config.Config, gh: FakeGh, change: dict[str, object], match: str
+) -> None:
+    body = _document(policy, "environment.json", {**ENVIRONMENT, **change})
+    with pytest.raises(ops.ParamError, match=match):
+        _run(policy, "environment-put", "production", body)
+    assert gh.calls == []
+
+
+@pytest.mark.parametrize("key", sorted(ops_repo_settings.ENVIRONMENT_KEYS))
+def test_an_environment_document_missing_any_key_is_refused(
+    policy: config.Config, gh: FakeGh, key: str
+) -> None:
+    body = _document(policy, "environment.json", {k: v for k, v in ENVIRONMENT.items() if k != key})
+    with pytest.raises(ops.ParamError, match="every key is required"):
+        _run(policy, "environment-put", "production", body)
+    assert gh.calls == []
+
+
+@pytest.mark.parametrize("pattern", ["*", "**", "*/*", "*-release", "**/main", "*main"])
+def test_branch_patterns_starting_with_a_wildcard_are_refused(policy: config.Config, pattern: str) -> None:
+    with pytest.raises(ops.ParamError, match="literal letter or digit"):
+        _argv(policy, "environment-branch-policy-add", "production", pattern, "branch")
 
 
 # --- refusals: entry points and grants ----------------------------------------
@@ -519,6 +653,14 @@ def test_a_dry_run_prints_the_argv_and_sends_nothing(
     assert gh.calls == []
 
 
+def test_a_dry_run_of_a_loosening_value_is_refused_too(
+    cfg_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["--caller", "repo-hardening-apply", "--config", str(cfg_path), "--dry-run"]
+    assert cli.main([*argv, "repo-set-pr-option", "delete_branch_on_merge", "false"]) == cli.EXIT_POLICY
+    assert "refused" in capsys.readouterr().err
+
+
 # --- refusals: parameters ------------------------------------------------------
 
 
@@ -546,10 +688,8 @@ def test_a_dry_run_prints_the_argv_and_sends_nothing(
         ("repo-set-pr-option", ("name", "true")),
         ("repo-set-pr-option", ("allow_auto_merge", "yes")),
         ("repo-set-pr-option", ("allow_auto_merge", "True")),
-        ("actions-set-workflow-permissions", ("admin", "false")),
-        ("actions-set-workflow-permissions", ("read", "1")),
-        ("repo-set-security-feature", ("advanced_security", "enabled")),
-        ("repo-set-security-feature", ("secret_scanning", "on")),
+        ("repo-enable-security-feature", ("advanced_security",)),
+        ("repo-enable-security-feature", ("dependabot_security_updates",)),
         ("ruleset-list", ("extra",)),
         ("repo-settings", ("acme/other",)),
     ],
@@ -625,9 +765,8 @@ def test_ruleset_documents_outside_the_shape_are_refused(
     policy: config.Config, gh: FakeGh, document: object, match: str
 ) -> None:
     body = _document(policy, "ruleset.json", document)
-    for name, values in (("ruleset-create", (body,)), ("ruleset-update", ("42", body))):
-        with pytest.raises(ops.ParamError, match=match):
-            _run(policy, name, *values)
+    with pytest.raises(ops.ParamError, match=match):
+        _run(policy, "ruleset-create", body)
     assert gh.calls == []
 
 
@@ -644,17 +783,17 @@ def test_an_oversized_document_is_refused() -> None:
 
 
 @pytest.mark.parametrize(
-    ("document", "match"),
+    ("change", "match"),
     [
-        ("[]", "JSON object"),
-        ({**ENVIRONMENT, "name": "other"}, "does not take"),
-        ({**ENVIRONMENT, "can_admins_bypass": True}, "does not take"),
+        ({"name": "other"}, "does not take"),
+        ({"can_admins_bypass": True}, "does not take"),
         ({"wait_timer": 43201}, "wait_timer"),
         ({"wait_timer": -1}, "wait_timer"),
         ({"wait_timer": True}, "wait_timer"),
         ({"wait_timer": "30"}, "wait_timer"),
+        ({"wait_timer": None}, "wait_timer"),
         ({"prevent_self_review": "true"}, "prevent_self_review"),
-        ({"reviewers": [{"type": "User", "id": n} for n in range(1, 8)]}, "at most 6"),
+        ({"reviewers": [{"type": "User", "id": n} for n in range(1, 8)]}, "1 to 6"),
         ({"reviewers": {"type": "User", "id": 1}}, "reviewers"),
         ({"reviewers": [{"type": "Organization", "id": 1}]}, "reviewers"),
         ({"reviewers": [{"type": "User", "id": "1001"}]}, "reviewers"),
@@ -663,7 +802,7 @@ def test_an_oversized_document_is_refused() -> None:
         ({"deployment_branch_policy": {"protected_branches": True}}, "deployment_branch_policy"),
         (
             {"deployment_branch_policy": {"protected_branches": True, "custom_branch_policies": True}},
-            "only one",
+            "exactly one",
         ),
         (
             {"deployment_branch_policy": {"protected_branches": "yes", "custom_branch_policies": False}},
@@ -672,13 +811,14 @@ def test_an_oversized_document_is_refused() -> None:
     ],
 )
 def test_environment_documents_outside_the_shape_are_refused(
-    policy: config.Config, gh: FakeGh, document: object, match: str
+    policy: config.Config, gh: FakeGh, change: dict[str, object], match: str
 ) -> None:
-    body = _document(policy, "environment.json", document)
+    body = _document(policy, "environment.json", {**ENVIRONMENT, **change})
     with pytest.raises(ops.ParamError, match=match):
         _run(policy, "environment-put", "production", body)
     assert gh.calls == []
 
 
-def test_null_reviewers_and_branch_policy_are_accepted() -> None:
-    ops_repo_settings.check_environment(b'{"reviewers": null, "deployment_branch_policy": null}')
+def test_a_non_object_environment_document_is_refused(policy: config.Config) -> None:
+    with pytest.raises(ops.ParamError, match="JSON object"):
+        _run(policy, "environment-put", "production", _document(policy, "environment.json", "[]"))
