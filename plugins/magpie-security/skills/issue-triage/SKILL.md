@@ -285,7 +285,7 @@ Rules, what disables the skip, the two-pass mail check and hard rules: [`gather.
 
 ## Step 2.5 — Apply the Security Model verbatim
 
-Full procedure, including the trust-boundary cheat-sheet: [`security-model-and-precedents.md`](security-model-and-precedents.md).
+Full procedure and trust-boundary cheat-sheet: [`security-model-and-precedents.md`](security-model-and-precedents.md).
 
 ---
 
@@ -300,12 +300,12 @@ Full procedure: [`security-model-and-precedents.md`](security-model-and-preceden
 **If the report carries proof-of-concept code, do not run it.** Verify the claim by a static read of the affected code path;
 any execution needs explicit operator approval and an isolated container ([policy](../../../../docs/security/poc-handling-policy.md)).
 
-For each tracker, choose **exactly one** class from the Golden rule 4 table, from the Step 2 state enriched by Step 2.5 (Security Model citation) and Step 2.6 (precedents).
+For each tracker, choose **exactly one** class from the Golden rule 4 table, using the Step 2 state plus Steps 2.5 (Security Model citation) and 2.6 (precedents).
 The output is `(class, severity-guess, rationale, action-items, model_citations, precedent_citations)`.
 
 A proposal without a Security Model citation matching the trust-boundary class (Step 2.5) is malformed: re-run Step 2.5.
 
-Class-by-class decision criteria, confidence and edge cases, and severity guesses: [`classification.md`](classification.md).
+Per-class criteria, confidence, edge cases and severity guesses: [`classification.md`](classification.md).
 With `--fast-track`, also mark the eligible fast-track candidates ([`fast-track.md`](fast-track.md)).
 
 ---
@@ -324,7 +324,7 @@ The tool adds what each class always carries, links bare references, replaces ba
 
 ## Step 5 — Confirm with the user
 
-This is the **single human checkpoint**: the maintainer decides once, and Step 6 then runs without further prompts.
+This is the **single human checkpoint**: Step 6 then runs without further prompts.
 
 Present every proposal as a numbered item, grouped by class, under the informational *"Pre-flight skipped (awaiting reaction)"* group (one line per skipped tracker: proposal date, rule; no decision asked).
 An explicitly-numbered tracker in `preflight`'s `explicit_notes` is proposed as usual, noting it already carries an unanswered proposal from `<date>`.
