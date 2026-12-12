@@ -149,6 +149,23 @@
           "install": "brew install kenn-io/tap/roborev\nroborev skills install"
         }
       }
+    },
+    {
+      "id": "threat-model",
+      "title": "Alpha-Omega threat model",
+      "vendor": "Alpha-Omega",
+      "url": "https://github.com/alpha-omega-security/threat-model",
+      "what": "The skill set behind the threat-model rubric: recon, surface, interview, authoring, backtest, sidecar and triage, producing a model in the §1.1–§1.19 structure.",
+      "why": {
+        "security": "Strongly recommended. model-prepare, model-verify and model-update write and check a model against this rubric, and issue-triage and issue-invalidate route reports through the model's dispositions; with it installed they delegate to the maintained skills instead of following the rubric by URL."
+      },
+      "harnesses": {
+        "claude-code": {
+          "marketplace": "alpha-omega-security/threat-model",
+          "install": "/plugin install threat-model@threat-model"
+        }
+      },
+      "note": "The one companion Magpie recommends outright, as a deliberate exception to the neutrality above: the security family's model skills are built on this rubric, so a model is only as current as the copy installed. Claude Code only, installed at user scope so every project's model is measured against the same copy. The security family's pre-flight reminds when it is missing, behind its marketplace, or newer than the rubric a model records."
     }
   ]
 }

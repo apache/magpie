@@ -11,6 +11,7 @@
   - [Code Review](#code-review)
   - [roborev](#roborev)
   - [Superpowers](#superpowers)
+  - [Alpha-Omega threat model](#alpha-omega-threat-model)
   - [Adding to this page](#adding-to-this-page)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -185,6 +186,30 @@ clone the skills you want into .opencode/skills/ from github.com/obra/superpower
 ```
 
 Not available on Kiro CLI.
+
+## [Alpha-Omega threat model](https://github.com/alpha-omega-security/threat-model)
+
+**Vendor:** Alpha-Omega · **Pairs with:** `security`
+
+The skill set behind the threat-model rubric: recon, surface, interview, authoring, backtest, sidecar and triage, producing a model in the §1.1–§1.19 structure.
+
+The one companion Magpie recommends outright, as a deliberate exception to the neutrality above: the security family's model skills are built on this rubric, so a model is only as current as the copy installed. Claude Code only, installed at user scope so every project's model is measured against the same copy. The security family's pre-flight reminds when it is missing, behind its marketplace, or newer than the rubric a model records.
+
+**Claude Code**
+
+First point Claude Code at the marketplace this package is published in. It is **not** Magpie's — adding it is a trust decision, so it is a step of its own:
+
+```text
+/plugin marketplace add alpha-omega-security/threat-model
+```
+
+Then:
+
+```text
+/plugin install threat-model@threat-model
+```
+
+Not available on OpenAI Codex CLI, VS Code / GitHub Copilot, Google Antigravity, Cursor, OpenCode, Kiro CLI.
 
 ## Adding to this page
 

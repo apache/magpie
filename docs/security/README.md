@@ -91,6 +91,18 @@ the lifecycle and the rationale.
 The rubric these skills measure against is maintained externally by
 Alpha-Omega (<https://github.com/alpha-omega-security/threat-model>) and
 referenced by URL; Magpie keeps no local copy.
+On Claude Code its plugin is a strongly recommended companion, installed at user scope:
+
+```text
+/plugin marketplace add alpha-omega-security/threat-model
+/plugin install threat-model@threat-model
+```
+
+With it installed the model skills delegate to the maintained rubric skills,
+and each model records the rubric it was written against in its §1.1 header (`Alpha-Omega threat-model <version> @ <commit>`).
+The pre-flight of `security-model-prepare`, `security-model-verify`, `security-model-update`, `security-issue-triage` and `security-issue-invalidate`
+reminds once when the plugin is missing, behind its marketplace, or newer than the rubric the model records;
+it never installs anything ([companion page](../setup/companion-skills.md)).
 
 ### Supporting tools
 

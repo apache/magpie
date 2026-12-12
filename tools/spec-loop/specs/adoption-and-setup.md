@@ -1288,6 +1288,17 @@ committed version with drift detection.
     `--dangerously-skip-permissions` ancestor or a `bypassPermissions`
     default mode, and shows none otherwise
     (`tools/agent-isolation/tests/test_sandbox_status_line.py`).
+46. The Alpha-Omega threat-model plugin is the security family's strongly recommended
+    companion, a deliberate exception to the companion page's vendor neutrality
+    (`tools/dev/companion-skills.json`, id `threat-model`, Claude Code only).
+    For `model-prepare`, `model-verify`, `model-update`, `issue-triage` and
+    `issue-invalidate` only, and only under Claude Code, the pre-flight reports
+    `threat-model-missing`, `threat-model-stale` (installed version or commit differs
+    from the local marketplace clone) or `threat-model-rubric-changed` (the model's
+    §1.1 `Rubric` row pins another copy), rules section `threat-model-companion`.
+    It reads files only, stays silent when they cannot be read, never installs, and
+    `setup_preflight.threat_model_companion record-reminder` silences the same facts
+    until they change (`tools/setup-preflight/tests/test_threat_model_companion.py`).
 
 ## Validation
 
