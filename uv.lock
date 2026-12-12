@@ -46,6 +46,7 @@ members = [
     "release-management",
     "release-verify",
     "repo-hardening",
+    "repo-health-config",
     "reproducible-archive",
     "sandbox-lint",
     "secret-prompt",
@@ -1383,6 +1384,21 @@ dev = [{ name = "magpie-dev", editable = "tools/dev" }]
 name = "repo-hardening"
 version = "0.1.0"
 source = { editable = "tools/repo-hardening" }
+
+[package.dev-dependencies]
+dev = [
+    { name = "magpie-dev" },
+]
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [{ name = "magpie-dev", editable = "tools/dev" }]
+
+[[package]]
+name = "repo-health-config"
+version = "0.1.0"
+source = { editable = "tools/repo-health-config" }
 
 [package.dev-dependencies]
 dev = [
