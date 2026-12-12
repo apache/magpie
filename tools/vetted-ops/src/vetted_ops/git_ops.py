@@ -1711,6 +1711,16 @@ def push_pr_head(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) 
     return f"pushed {commit} to {repo} {remote_branch}, the head of #{number} (was {expected})"
 
 
+def _refuse_moved_tip(git: Git, worktree: Worktree, branch: str, tip: str, when: str) -> None:
+    """Refuse unless ``branch`` is still checked out in ``worktree`` at ``tip``."""
+    now = git.run(worktree.path, "symbolic-ref", "--quiet", "HEAD").strip()
+    head = git.run(worktree.path, "rev-parse", "HEAD").strip()
+    if now != f"refs/heads/{branch}" or head != tip:
+        raise GitRefused(
+            f"{worktree.path} moved from {branch} at {tip} to {now or 'a detached HEAD'} at {head} {when}"
+        )
+
+
 def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
     """Move a clean worktree's branch to a commit (``reset --keep``).
 
@@ -1767,7 +1777,18 @@ def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
     check_repository_config(git, worktree, [commit])
+    # The upstream checks above took network round trips: the branch must still
+    # be the one checked out, at the commit the checks started from.
+    _refuse_moved_tip(git, worktree, branch, previous, "while it was checked; look at it again")
     git.run(worktree.path, *args)
+    # `reset --keep` takes no expected tip: if the branch moved in the last
+    # instant, say where it was, and leave putting it back to the user.
+    before = git.run(worktree.path, "rev-parse", "--verify", "--quiet", "ORIG_HEAD").strip()
+    if before != previous:
+        raise GitRefused(
+            f"{branch} in {worktree.path} moved to {before} just before the reset, which then moved it to "
+            f"{commit}; check it by hand before running anything there"
+        )
     note = _verify_harness_written(
         git, policy, worktree, found, objects, f"moved {branch} in {worktree.path} to {commit}"
     )

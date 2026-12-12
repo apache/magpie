@@ -778,6 +778,25 @@ def test_worktree_sync_moves_the_main_checkout_only_to_upstream_commits(
     assert _git(repo, "rev-parse", "HEAD") == start
 
 
+def test_worktree_sync_refuses_a_main_checkout_that_moved_during_the_checks(
+    policy: LocalPolicy, repo: Path
+) -> None:
+    """A commit made while upstream is asked is not dropped by the reset."""
+    tip = _upstream_ahead(repo)
+    inner = _runner(os.devnull)
+    moved: list[str] = []
+
+    def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        if "ls-remote" in argv and not moved:
+            moved.append(_commit(repo, "made-meanwhile"))
+        return inner(argv, env, cwd_fd)
+
+    racing = Git(runner=runner, protocols=("https", "ssh", "file"))
+    with pytest.raises(GitRefused, match="while it was checked"):
+        _sync(racing, policy, repo, tip)
+    assert _git(repo, "rev-parse", "HEAD") == moved[0]
+
+
 @pytest.mark.parametrize(
     "where",
     [
