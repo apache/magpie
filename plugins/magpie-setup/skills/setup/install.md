@@ -1462,6 +1462,7 @@ their symlinks; the `.apache-magpie-sources/` snapshot dir and
 
 Create `<repo-root>/.apache-magpie-overrides/` (directory) and scaffold the configuration by copying the template files from `<snapshot-dir>/projects/_template/` into it (excluding `.gitignore` and `pr-management-triage-ci-check-map.md` by default, to keep the committed override surface minimal).
 Never copy the five contributor-growth files — `committer-onboarding-config.md`, `committer-readiness.md`, `contributor-identities.md`, `contributor-nomination-config.md` and `contributor-sentiment-config.md`: that configuration is personal and is never committed ([`adopt.md`](adopt.md#magpie-contributor-growth-is-not-adoptable-by-default)).
+Never copy `user.md` either: it is personal, and [Step 9b](#step-9b--scaffold-usermd-fresh-only) places it with `setup-user-write`.
 
 Create `.apache-magpie-overrides/README.md` with the following content:
 

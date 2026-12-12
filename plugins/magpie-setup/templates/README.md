@@ -206,6 +206,7 @@ fill them in.
 | File | Purpose |
 |---|---|
 | [`magpie-setup.md`](magpie-setup.md) | **Optional.** Overrides for the setup family's own checks. Every key has a default. |
+| [`user.md`](user.md) | **Personal, never committed.** Per-user preferences: identity, local clone paths, tool backends. `setup install` places it with `setup-user-write`; do not copy it into `projects/<name>/` or `.apache-magpie-overrides/`. |
 
 ### External skill sources
 
