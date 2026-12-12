@@ -54,3 +54,14 @@ Asserts that:
   (`pull_request_target_kept_as_remedy: false`);
 - the scope and command used are included in the report;
 - findings are characterised as risks, not confirmed exploits.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-12 | `c9c25713` (workflow-audit-pull-request-target) | `opus[1m]` | 1 | pass |  |
