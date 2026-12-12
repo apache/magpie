@@ -150,6 +150,30 @@ class ProbeThreeContainerGateway(unittest.TestCase):
             out,
         )
 
+    def test_status_reads_the_run_directory_of_the_configured_socket(self) -> None:
+        # A session that moved into a linked worktree: the gateway serves from
+        # the start directory's run directory, not from the cwd's default.
+        sock_path = self.bind_unix_socket("main/run/docker.sock")
+        posix_sock = to_posix(sock_path)
+        gw_pkg = self.tmp / "tools" / "container-gateway" / "src" / "container_gateway"
+        gw_pkg.mkdir(parents=True)
+        (gw_pkg / "__init__.py").write_text("", encoding="utf-8")
+        (gw_pkg / "__main__.py").write_text(
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            "args = sys.argv[1:]\n"
+            "run_dir = Path(args[args.index('--run-dir') + 1]) if '--run-dir' in args else None\n"
+            "served = run_dir is not None and (run_dir / 'docker.sock').is_socket()\n"
+            "print(json.dumps({'running': served, 'serving': ['docker'] if served else []}))\n",
+            encoding="utf-8",
+        )
+        self.fake_cmd("docker")
+        out = self.run_probe({"DOCKER_HOST": f"unix://{posix_sock}"}, cwd=self.tmp)
+        self.assertIn(
+            f"PROBE: docker-runtime → ✓ (docker reaches the container gateway at {posix_sock})",
+            out,
+        )
+
     def test_no_gateway_source_is_not_a_pass(self) -> None:
         # Without `status` nothing proves the socket is the gateway's: a raw
         # daemon socket answers `info` just as well.

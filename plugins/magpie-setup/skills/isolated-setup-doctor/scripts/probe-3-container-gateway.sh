@@ -45,14 +45,22 @@ elif ! launcher_err=$(magpie-python -c pass 2>&1 > /dev/null); then
 else
   launcher_err=""
 fi
-if [ -z "$launcher_err" ] && [ -d "$gw_src/container_gateway" ]; then
-  if [ -r "$gw_src/container_gateway/__main__.py" ]; then
-    status_json=$(PYTHONPATH="$gw_src" magpie-python -m container_gateway status --project "$PWD" 2>/dev/null)
-    status_rc=$?
-  else
-    gw_unreadable=1
-  fi
+if [ -d "$gw_src/container_gateway" ] && [ ! -r "$gw_src/container_gateway/__main__.py" ]; then
+  gw_unreadable=1
 fi
+
+# The run directory `status` reads is the one the configured socket is in, not
+# the default of the cwd: a session that moved into a linked worktree still
+# talks to the gateway its start directory was wired to, and the worktree's own
+# default run directory has never served anything.
+gw_status() {  # $1=socket path; sets status_json and status_rc
+  status_json=""
+  status_rc=""
+  if [ -z "$launcher_err" ] && [ -z "$gw_unreadable" ] && [ -d "$gw_src/container_gateway" ]; then
+    status_json=$(PYTHONPATH="$gw_src" magpie-python -m container_gateway status --project "$PWD" --run-dir "$(dirname "$1")" 2>/dev/null)
+    status_rc=$?
+  fi
+}
 
 gw_state() {  # $1=backend -> serving | not-serving | not-running | refused | unknown
   # No status is unknown, not "not running": no gateway source at all, or a
@@ -120,6 +128,7 @@ for rt in podman docker; do
     echo "PROBE: ${rt}-runtime → ✗ (the Magpie launcher cannot start, so gateway status cannot run — $launcher_err; run \`magpie-python -c pass\` for the fix)"
     continue
   fi
+  gw_status "$sock"
   case "$(gw_state "$rt")" in
     unknown)
       # Only `status` can vouch for the socket: a raw daemon socket answers
