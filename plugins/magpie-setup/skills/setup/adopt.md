@@ -156,6 +156,10 @@ maintainer confirm. Never lower `min_version`: if the existing floor is
 *higher* than the installed version, keep the existing value and say
 so — a floor going backwards would silently withdraw a requirement the
 project already made.
+Before rewriting the existing lock, create the setup-write marker the lock
+guard reads (`mkdir -p .apache-magpie-local && : > .apache-magpie-local/setup-write-ok`),
+and remove it once the lock is staged, or before stopping on any failure:
+the guard refuses a direct write of an existing lock without it.
 
 `git add` the lock. **Never commit** — the floor lands through the
 project's normal review process, like any other committed file.

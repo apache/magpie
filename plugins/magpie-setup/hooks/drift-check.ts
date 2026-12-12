@@ -21,6 +21,7 @@ import { atom, read, update } from 'claude-code';
 import { executeMagpieStatus } from './status-command.js';
 import { executeWelcomeGuide } from './welcome-guide-command.js';
 import { executeMagpieModDoctor } from './mod-doctor.js';
+import { evaluateLockWrite } from './lock-write-guard.js';
 import { SIGNING_WAIT_TOAST, isSigningGitCommand } from './signing-wait-toast.js';
 import {
   SANDBOX_BYPASS_TOAST,
@@ -570,6 +571,41 @@ export async function checkSetupDrift(
   }
 }
 
+const SETUP_WRITE_MARKER = '.apache-magpie-local/setup-write-ok';
+const SETUP_WRITE_MARKER_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Allow a lock write only when the lock is being created, or when reconcile
+ * just set its short-lived setup-write marker. A stale marker is ignored.
+ */
+async function lockWriteGuard($: any, e: any, next: any): Promise<any> {
+  const target = e?.file_path ?? e?.path;
+  const guard = evaluateLockWrite(target);
+  if (!guard.blocked) {
+    return typeof next === 'function' ? next(e) : undefined;
+  }
+  try {
+    const root = await $.session.root();
+    try {
+      const marker = await $.fs.stat(`${root}/${SETUP_WRITE_MARKER}`);
+      if (Date.now() - marker.mtimeMs <= SETUP_WRITE_MARKER_TTL_MS) {
+        return typeof next === 'function' ? next(e) : undefined;
+      }
+    } catch {
+      // No active setup-write marker; fall through to the existence check.
+    }
+    try {
+      await $.fs.stat(target);
+    } catch {
+      // The lock does not exist yet: adoption and install may create it.
+      return typeof next === 'function' ? next(e) : undefined;
+    }
+  } catch {
+    // Fall through to the refusal rather than letting an unknown state through.
+  }
+  return { deny: guard.reason };
+}
+
 /**
  * Event hook registration entry point for Claude Code.
  */
@@ -578,6 +614,11 @@ export function register(on: any): void {
   // takes one hook per event, so its hooks are registered here; session.start
   // and the AbovePrompt band below also serve it.
   on('tool.call', { tool: 'Bash' }, warnSandboxBypass);
+
+  // 0b. The committed framework pin is updated through `setup reconcile`, never
+  // by a direct file write, so refuse one before it lands.
+  on('tool.call', { tool: 'Write' }, lockWriteGuard);
+  on('tool.call', { tool: 'Edit' }, lockWriteGuard);
 
   // 1. Hook session.start to check for lockfile drift and register slash commands
   on('session.start', async ($: any, e: any, next: any) => {
