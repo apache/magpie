@@ -51,6 +51,7 @@ from . import backends as _backends
 from .builder import BUILDER_MEMORY_BYTES, BUILDER_PIDS_LIMIT, BuilderManager
 from .labels import project_slug
 from .layers import LOCAL_DIR, git_common_dir, main_worktree, personal_dir, personal_layers
+from .ledger import ImageLedger, default_ledger_path
 from .policy import PolicyContext, write_protected_paths
 from .relay import Handler, Relay, serve_unix, unix_connector
 
@@ -113,6 +114,20 @@ def builder_for(
     if manager is None:
         manager = builders[key] = make()
     return manager
+
+
+def ledger_for(ledgers: dict[Path, ImageLedger], ledger_path: Path | None) -> ImageLedger | None:
+    """One ``ImageLedger`` per resolved ledger path, shared across relays in a daemon."""
+    if ledger_path is None:
+        return None
+    try:
+        key = Path(os.path.realpath(ledger_path))
+    except OSError, ValueError:
+        key = ledger_path
+    ledger = ledgers.get(key)
+    if ledger is None:
+        ledger = ledgers[key] = ImageLedger(ledger_path)
+    return ledger
 
 
 def paths(run_dir: Path) -> dict[str, Path]:
@@ -739,6 +754,14 @@ async def run(
 
         servers: list[asyncio.AbstractServer] = []
         builders: dict[Path, BuilderManager] = {}
+        ledgers: dict[Path, ImageLedger] = {}
+        project_ledger = ledger_for(
+            ledgers,
+            default_ledger_path(
+                cfg.project_root,
+                excluded_roots=(cfg.project_root, cfg.run_dir, *cfg.extra_bind_roots),
+            ),
+        )
         bound_sockets: list[Path] = []
         activity = _Activity()
         handlers = _Handlers()
@@ -773,6 +796,7 @@ async def run(
                     ctx,
                     backend_label=str(backend.socket),
                     backend_timeout=cfg.backend_timeout,
+                    ledger=project_ledger,
                 )
                 if cfg.buildkit:
                     # One builder per daemon: when the docker socket is

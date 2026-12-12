@@ -915,8 +915,13 @@ PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
   `--ssh` / `--allow` and an internal builder network are not built yet.
   <!-- gap-closes-when: none (narrative) -->
 - An image loaded from the builder carries no project label, so the
-  project cannot remove or retag it through the gateway; a per-project
-  ledger of loaded image IDs is not built yet.
+  gateway tracks newly loaded, unlabelled image IDs from
+  `POST /images/load` in a per-project ledger under the operator's
+  `~/.claude/magpie-gateway/loaded-images/` (snapshot-verified and
+  cryptographically matched against the uploaded load archive before
+  closing the response, refusing pre-existing or foreign-labelled
+  images and passing `noprune=1` on Docker deletes) to permit
+  retagging, deletion, and dangling `image prune`.
   <!-- gap-closes-when: none (narrative) -->
 - `podman compose` shells out to an external compose provider whose
   own socket handling (e.g. `docker-compose` reading `DOCKER_HOST`) is
