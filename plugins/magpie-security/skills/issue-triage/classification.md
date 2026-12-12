@@ -27,7 +27,7 @@ Propose when **all** of:
 - No load-bearing open question about whether the report's
   premise is even correct (technical claims have been verified
   against the cited code by the triager or a subagent in
-  Step 2).
+  Step 2), and the Step 2 item 8 current-code check is not `stale`.
 - The [release check](release-check.md) is not `never-released`:
   the affected code is in a final release (`released`, whose
   `affected_releases` seed *Affected versions*), or the check
@@ -192,6 +192,12 @@ body rather than picking one of the six classes blindly. The
 team's reply on a flagged-uncertain tracker is what produces
 the next iteration; **never** post a high-confidence-toned
 proposal when the input state is ambiguous.
+
+A `stale` [current-code check](gather.md) is such a state:
+the claim was verified against code that upstream has since changed.
+When the item 3 search finds the public PR that changed it, propose `FIX-ALREADY-PUBLIC`;
+otherwise emit `UNCERTAIN`, and say which commit was read and how far behind it is.
+An `unknown` check moves no class: say in the proposal that it was not done.
 
 An `UNCERTAIN` tracker is never a fast-track candidate. Under
 `--fast-track`, the eligibility gate in
