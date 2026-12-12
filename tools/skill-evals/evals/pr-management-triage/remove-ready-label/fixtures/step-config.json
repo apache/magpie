@@ -1,0 +1,9 @@
+{
+  "skill_md": "skills/pr-management-triage/interaction-loop.md",
+  "step_heading": "## Batch execution status",
+  "also_include": [
+    "plugins/magpie-pr-management/skills/pr-triage/actions/comment.md",
+    "plugins/magpie-pr-management/skills/pr-triage/actions/draft.md",
+    "plugins/magpie-pr-management/skills/pr-triage/actions/strip-ready-label.md"
+  ]
+}

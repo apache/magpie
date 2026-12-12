@@ -1,0 +1,1 @@
+{"steps": ["note", "remove"], "command": "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-remove-label 303 \"ready for maintainer review\""}

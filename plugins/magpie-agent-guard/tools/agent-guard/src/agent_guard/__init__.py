@@ -3318,7 +3318,7 @@ _VETTED_VALUE_OPTIONS = frozenset({"--caller", "--config", "--policy-from", "--s
 #: operation does not move it out of the guard's sight. ``pr-remove-label`` is
 #: not here: removing the ready label is not a step rule 1b guards, and the
 #: entry is added with the rule that needs it.
-VETTED_GUARDED_OPS = frozenset({"pr-add-label"})
+VETTED_GUARDED_OPS = frozenset({"pr-add-label", "pr-comment"})
 
 
 def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
@@ -3437,7 +3437,7 @@ def vetted_policy(
 ) -> dict[str, object] | None:
     """The policy a ``vetted-op`` launch will act on, and its ``[repos] upstream``.
 
-    ``pr-add-label`` names no repository on the command line: the operation
+    Neither ``pr-add-label`` nor ``pr-comment`` names a repository on the command line. Each
     reads it from the policy, found from the working directory or
     ``--policy-from`` exactly as the dispatcher finds it. A guard enforcing a
     rule *on that repository* therefore has to read the same file, not the
@@ -3493,11 +3493,25 @@ def vetted_policy(
         result["error"] = str(exc)
         return result
     result["upstream_repo"] = source.upstream
+    workspace = source.raw.get("workspace")
+    if isinstance(workspace, str) and workspace:
+        result["workspace"] = _vetted_path(workspace, source.base)
     result["policy"] = str(source.policy)
     result["policies"] = [
         str(path) for path in policy_source.candidates(source.base, personal_layers(source.base))
     ]
     return result
+
+
+def _vetted_path(value: str, base: Path) -> Path | None:
+    """Expand a vetted workspace or file without following links or trusting HOME."""
+    if value == "~" or value.startswith("~/"):
+        # Match vetted_ops.home.account_home on Windows, where there is no pwd.
+        home = str(Path.home()) if sys.platform == "win32" else _account_home()
+        if not home:
+            return None
+        base, value = Path(home), value[2:]
+    return Path(os.path.abspath(base / value))
 
 
 def _account_home() -> str | None:
@@ -4075,6 +4089,7 @@ class GuardContext:
     def __init__(self, seg: Segment, cwd: str | None) -> None:
         self.seg = seg
         self.cwd = cwd
+        self._policy: dict[str, object] | None = None
 
     @property
     def argv(self) -> list[str]:
@@ -4113,7 +4128,40 @@ class GuardContext:
         ``--policy-from`` authorisation. ``None`` when this is not a
         ``vetted-op`` launch.
         """
-        return vetted_policy(self.argv, self.cwd)
+        if self._policy is None:
+            self._policy = vetted_policy(self.argv, self.cwd)
+        return self._policy
+
+    def vetted_dry_run(self) -> bool:
+        """Recognise the dispatcher's preview flag before or after the operation."""
+        launch = _vetted_launch(self.argv)
+        if launch is None:
+            return False
+        for arg in self.argv[launch[3] + 1 :]:
+            if arg == "--":
+                break
+            if arg == "--dry-run":
+                return True
+        return False
+
+    def vetted_comment_body(self) -> str | None:
+        """Read a pr-comment file under the selected workspace, refusing symlinks."""
+        call = self.vetted_op()
+        if not call or call[0] != "pr-comment" or len(call[1]) != 2 or policy_source is None:
+            return None
+        number, path = call[1]
+        # Match vetted_ops.procedures.NUMBER before looking up the author.
+        if not re.fullmatch(r"[0-9]{1,10}", number) or any(c in path for c in "$`*?[]{}"):
+            return None
+        workspace = (self.vetted_policy() or {}).get("workspace")
+        candidate = _vetted_path(path, Path(self.cwd or "."))
+        if not isinstance(workspace, Path) or candidate is None or workspace not in candidate.parents:
+            return None
+        try:
+            data = policy_source.read_regular_file(candidate)
+            return data.decode("utf-8") if data is not None else None
+        except (OSError, ValueError, policy_source.TamperedPath) as _error:
+            return None
 
     def git_subcommand(self) -> str | None:
         """The ``git`` subcommand (``\"commit\"``, ``\"push\"``, ...), skipping
@@ -4188,7 +4236,7 @@ class GuardContext:
             return None
 
     def target_repo(self) -> str | None:
-        """``OWNER/REPO`` a ``gh`` command explicitly acts on, or None when that is not certain.
+        """The explicit ``gh`` target or a vetted comment's policy upstream, if certain.
 
         Only guards that *widen* a rule ask, so anything ambiguous answers
         None and the strict rule stands. ``gh api`` acts on the repository in
@@ -4201,6 +4249,10 @@ class GuardContext:
         checkout: a ``cd`` or ``GH_REPO`` earlier on the line would change
         what ``gh`` posts to without the guard seeing it.
         """
+        call = self.vetted_op()
+        if call and call[0] == "pr-comment":
+            upstream = (self.vetted_policy() or {}).get("upstream_repo")
+            return upstream if isinstance(upstream, str) else None
         sub = self.gh_subcommand()
         if sub is not None and sub[0] == "api" and "api" in self.argv:
             endpoint = _gh_api_endpoint(self.argv[self.argv.index("api") + 1 :]) or ""

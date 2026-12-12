@@ -263,7 +263,7 @@ same directory; the behaviour is unchanged.
   The agent-guard `mention` guard checks only bodies triage rendered: those
   carrying the `<!-- pr-triage -->` comment marker (the first line of every
   triage comment) or a `pr-triage-fold` block. On those it checks
-  `gh pr|issue comment`, folded notes, and every value a non-GET `gh api`
+  `pr-comment`, `gh pr|issue comment`, folded notes, and every value a non-GET `gh api`
   call sends (each `-f` / `-F` / `--raw-field` / `--field` spelling, `@file`
   reads, `--input`); reviews and other skills' posts pass. A comment, body
   edit or API write whose text it cannot read (stdin, an unreadable file) is
@@ -271,7 +271,9 @@ same directory; the behaviour is unchanged.
   The guard takes the allowlist only from `.apache-magpie-overrides/` as GitHub
   serves it from the target repository's default branch — never the local
   checkout — so only a reviewed, merged change widens what may be mentioned.
-  The target must be explicit and unambiguous (`--repo` in any spelling,
+  For `pr-comment`, read the rendered file under the selected policy's workspace
+  and check the author and allowlist against that policy's upstream.
+  For direct `gh` writes the target must be explicit and unambiguous (`--repo` in any spelling,
   including attached `-R`, and/or a PR or issue URL selector, all agreeing,
   or a plain `repos/OWNER/REPO/…` endpoint); arguments are parsed by flag
   arity, an unreadable line names no target, and GraphQL writes get no
@@ -338,6 +340,22 @@ same directory; the behaviour is unchanged.
   `=` form, and CSV lists with or without double quotes) through
   `GuardContext.opts()`, so the ready label cannot slip past bundled with
   another label (#1525).
+- **Triage removes the ready label through `pr-remove-label`.**
+  The vetted write precedes the note for `comment` and the conversion for `draft`.
+  In `strip-ready-label` it follows the audit note.
+  A policy refusal is distinct from a GitHub response that the label is already absent.
+- **Confirmed PR and CI actions use the triage caller's vetted writes.**
+  After the existing guards pass, `pr-draft` must succeed before delivering the note
+  and `pr-ready` before adding the ready label.
+  A GitHub 422 on `pr-update-branch` routes to draft.
+  `run-rerun-failed` reruns only failed jobs.
+  Only GitHub's 403 “This workflow run is not waiting for approval” on `workflow-approve`
+  triggers a full rerun. A policy refusal never triggers a direct retry.
+- **Triage posts rendered notes through `pr-comment`.**
+  Keep previews and description edits in session scratch.
+  For comments, prepare a private workspace directory before the action's first write and stop if that fails.
+  Record the comment ID from the returned URL for recovery.
+  Unconfirmed delivery stops assignment and, for suspicious changes, closing and labelling.
 - **Unlisted labels are collected for one question per triage run.** After
   the groups finish, deduplicate the values and retry only those the maintainer
   added to the policy.
@@ -527,11 +545,13 @@ same directory; the behaviour is unchanged.
   Under Claude Code, `hooks/triage-progress-band.ts` keeps a session atom of sweep progress
   for `pr-triage` / `pr-stale-sweep` and renders it above the prompt
   (`ui.render` on `AbovePrompt`) with no model turn (#2221).
-  It reads only the Bash commands the agent runs, never their output:
+  It uses the Bash commands and their success or failure, never the response body:
   a triage invocation or `gh pr list` starts the sweep (total from `--limit` / `-L`, default 10),
   `gh pr view` / `checkout` moves the focus,
-  and `gh pr edit --add-label`, `gh pr close` and `gh pr comment` count a labelled, closed or nudged PR once each;
-  a completed sweep resets on the next command that is not a follow-up.
+  and successful label additions, closes and comments count each PR once toward completion.
+  `pr-add-label` and `pr-comment` count like their `gh` equivalents.
+  Label removal, previews and failed writes leave the counts unchanged.
+  The last PR's label and comment follow-ups preserve the completed sweep until the next unrelated command.
   PR titles shown in the band are stripped of ANSI escapes, bidirectional overrides, control characters and markup,
   and a progress file it accepts must be named `.magpie-pr-triage-<id>.json` and stay inside the working directory.
   Runtimes without mods run the sweep unchanged.
