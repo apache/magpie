@@ -34,7 +34,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 - Planned skills: `plugins/magpie-repo-health/skills/repo-hardening-audit/` (with `catalogue.yaml`, `checks/` and `scripts/cloud/`) and `plugins/magpie-repo-health/skills/repo-hardening-apply/`.
 - Planned configuration: the `repo_health.hardening` block in `plugins/magpie-setup/templates/repo-health-config.md`.
 - Planned state: `repo-health-state.json` in the personal layer.
-- Planned preflight change: `setup_preflight`, following `isolated-setup-update/preflight-proposal.md`.
+- Preflight suggestion: `plugins/magpie-setup/skills/setup/setup_preflight/repo_hardening.py` (the `repo-hardening-due` item, its `repo-hardening` section and the `record-suggestion` command), following `isolated-setup-update/preflight-proposal.md`.
 
 ## Behaviour & contract
 

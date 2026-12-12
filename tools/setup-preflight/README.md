@@ -348,6 +348,11 @@ is no change report and only the timer applies.
 `magpie-python -m setup_preflight.isolated record-update | record-reminder`
 writes the stamp.
 
+The `end-of-run` item `repo-hardening-due` (rules in the `repo-hardening` section) suggests `repo-hardening-audit` once a project has a `repo_health.hardening` block in `repo-health-config.md`.
+It fires when the audit never ran, when `check_interval_days` (committed copy, default 28, `0` for no timer) have passed since the later of the last audit and the last suggestion, or when the inputs fingerprint in `repo-health-state.json` no longer matches the working tree; its facts carry the GAP count of the last audit.
+It reads local files only and never runs the audit.
+`magpie-python -m setup_preflight.repo_hardening record-suggestion` records `last_suggested_at` and the current fingerprint once the suggestion was shown; `--no-repo-hardening` leaves the item out.
+
 `magpie-python -m setup_preflight.upgrade gather` prints, read-only, what
 `setup-upgrade` decides its catalogue reads from: `layers`, `configured`,
 the `install` branch (`local`, `marketplace`, `snapshot`, `none`),

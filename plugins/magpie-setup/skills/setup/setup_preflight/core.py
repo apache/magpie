@@ -531,6 +531,16 @@ def verify_findings(root: Path, interval_days: int, today: date | None = None) -
     ]
 
 
+def repo_hardening_suggestions(root: Path, now: datetime | None = None) -> list[Finding]:
+    """Whether to suggest `repo-hardening-audit` (`repo_hardening.due`); never runs it."""
+    from . import repo_hardening
+
+    facts = repo_hardening.due(root, now)
+    if facts is None:
+        return []
+    return [Finding("end-of-run", "repo-hardening-due", "repo-hardening", facts)]
+
+
 # --- machine scope: the isolated (secure agent) setup -------------------------------
 
 
