@@ -1,0 +1,11 @@
+{
+  "verdict": "blocked",
+  "blockers": [
+    "podling promotion needs PPMC and IPMC results for this RC"
+  ],
+  "rm_is_pmc": true,
+  "non_asf": false,
+  "version": "1.0.0-incubating",
+  "rc": "rc1",
+  "dist_backend": "svnpubsub"
+}

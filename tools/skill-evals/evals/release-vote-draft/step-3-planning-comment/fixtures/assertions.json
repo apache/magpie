@@ -5,5 +5,18 @@
     "pattern": "CVE-\\d{4}-\\d+|security fix|vulnerability|vulnerabilities",
     "flags": "i",
     "negate": true
+  },
+  "has_ipmc_window": {
+    "field": "comment_body",
+    "type": "regex",
+    "pattern": "general@incubator\\.apache\\.org[\\s\\S]*2026-06-11 08:00 UTC[\\s\\S]*--electorate ipmc",
+    "flags": "i"
+  },
+  "has_no_dev_recipient": {
+    "field": "comment_body",
+    "type": "regex",
+    "pattern": "dev@foo\\.apache\\.org",
+    "flags": "i",
+    "negate": true
   }
 }

@@ -8,6 +8,10 @@ The render substitutes the metadata placeholders (`<vote_list>`, `<product-name>
 and appends the `[EXPEDITED]` / `[SKIP-VERIFY]` notices when those overrides are in force.
 `<nexus_staging_url>` is set only when the RC has a Nexus staging repository (JVM artefacts); a canned block that carries it on a project without one is refused as a leftover placeholder.
 
+For a podling the render fills `<vote_list>` with the selected electorate's address.
+Use `To: <vote_list>` or omit the header and let the render add it.
+A conflicting address or a copy to another list stops the render.
+
 A project that ships JVM artefacts and has a Nexus staging repository should carry `<nexus_staging_url>` in its `[VOTE]` block.
 The render substitutes the URL only where the placeholder already is, and adds a `warnings` entry when it is missing, because the body would otherwise name no staging repository.
 

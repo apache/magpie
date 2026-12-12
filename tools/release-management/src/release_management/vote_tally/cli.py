@@ -26,6 +26,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from release_management import podling
 from release_management.cli import emit
 from release_management.vote_tally import render, tally
 
@@ -58,6 +59,8 @@ def add_parsers(sub: Any) -> None:
     archive = commands.add_parser("archive-url", help="Step 1: render mail_archive_url_template")
     archive.add_argument("--load", required=True)
 
+    archive.add_argument("--electorate", choices=podling.ELECTORATES)
+
     pre = commands.add_parser("preclassify", help="Step 1: the parsed value of every bare vote line")
     pre.add_argument("--replies", required=True, help="JSON list of {from, date, raw_vote_line}")
 
@@ -71,6 +74,9 @@ def add_parsers(sub: Any) -> None:
     count.add_argument(
         "--login-map", help="with --pr-reviews: JSON file mapping GitHub login to roster Primary email"
     )
+    count.add_argument("--load", help="vote-tally load for this RC, required for a podling electorate")
+    count.add_argument("--electorate", choices=podling.ELECTORATES)
+    count.add_argument("--thread-url", help="HTTPS archive URL of this electorate's vote thread")
     count.add_argument("--roster", required=True, help="approver roster markdown file")
     count.add_argument(
         "--overrides",
@@ -84,6 +90,7 @@ def add_parsers(sub: Any) -> None:
     result = commands.add_parser("render", help="Step 3: the [RESULT] [VOTE] subject and body")
     result.add_argument("--load", required=True)
     result.add_argument("--tally", required=True, help="file holding what `vote-tally tally` printed")
+    result.add_argument("--other-tally", help="the other podling electorate's tally for this RC")
     result.add_argument("--product-name", help="the project's display name (project.md)")
     result.add_argument(
         "--result", choices=["PASSED", "FAILED"], help="non-list mechanisms: the rule's outcome"
@@ -113,9 +120,20 @@ def _tally(args: argparse.Namespace) -> int:
         if not roster:
             raise tally.InputError("roster has no rows with an Apache ID / Primary email header")
         out = tally.tally(votes, roster, overrides, args.force_close, args.mechanism, args.min_approvals)
+        if args.load or args.electorate or args.thread_url:
+            if not args.load:
+                raise tally.InputError("podling tally needs --load")
+            loaded = _json(args.load)
+            if not isinstance(loaded, dict):
+                raise tally.InputError("--load must hold an object")
+            if reviewers is not None and podling.is_podling(loaded):
+                raise tally.InputError("PR reviews cannot stand in for podling mailing-list votes")
+            podling.bind_vote(
+                loaded, out, electorate=args.electorate, thread_url=args.thread_url, roster=args.roster
+            )
         if reviewers is not None:
             out["pr_reviewers"] = reviewers
-    except (tally.InputError, OSError, json.JSONDecodeError) as exc:
+    except (tally.InputError, OSError, ValueError) as exc:
         emit({"error": str(exc)})
         return 2
     emit(out)
@@ -135,7 +153,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 ambiguous_note_acknowledged=args.ambiguous_note_acknowledged,
             )
         elif args.command == "archive-url":
-            out = render.archive_url(_json(args.load))
+            out = render.archive_url(_json(args.load), electorate=args.electorate)
         elif args.command == "preclassify":
             replies = _json(args.replies)
             if not isinstance(replies, list):
@@ -145,12 +163,13 @@ def dispatch(args: argparse.Namespace) -> int:
             out = render.result_draft(
                 _json(args.load),
                 _json(args.tally),
+                other_tally=_json(args.other_tally) if args.other_tally else None,
                 product_name=args.product_name,
                 result=args.result,
                 rule=args.rule,
                 rm_name=args.rm_name,
             )
-    except render.RenderError as exc:
+    except (ValueError, OSError) as exc:
         emit({"ok": False, "refused": str(exc)})
         return 2
     emit(out)

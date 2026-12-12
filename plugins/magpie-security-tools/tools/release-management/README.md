@@ -128,6 +128,10 @@ Until it has every input a step needs, it prints `status: null` and `pending`, n
 Refused (exit `2`): a missing staging, tag, changelog or KEYS URL; no `--svn-revision` under `svnpubsub`; no `--atr-candidate-url` under `atr`; a staging id from `--nexus-staging-repo` or `release-build.md` that is not a `<name>-NNNN` id (for example `maven-2471`) or a URL carrying one; a window below 72 hours without `--expedited`.
 An `--expedited` reason naming a CVE or a security fix comes back as a `warnings` entry: rewording it is the agent's judgement.
 
+For ASF projects declaring `project_stage: incubating`, render Steps 2 and 3 once per `--electorate ppmc` and `--electorate ipmc`.
+Use the opening time of each thread. Both votes must pass on the same candidate, as specified by the [Incubator release guide](https://incubator.apache.org/guides/releasemanagement.html).
+The manual backend supports both orders and concurrent voting.
+
 ### `vote-tally`
 
 | Command | Prints |
@@ -138,7 +142,15 @@ An `--expedited` reason naming a CVE or a security fix comes back as a `warnings
 | `tally (--votes F \| --pr-reviews F [--login-map F]) --roster F [--mechanism M] [--force-close] [--overrides J] [--min-approvals N]` | `--pr-reviews` takes the release PR's gh `reviews` JSON: each reviewer's latest review is their vote (`APPROVED` +1, `CHANGES_REQUESTED` -1, `DISMISSED` none; `COMMENTED` skipped), logins mapped to roster emails by `--login-map`, with `pr_reviewers` saying what decided each. Binding resolution against the roster, one person one vote, fractional votes non-binding, `AMBIGUOUS` never counted (a halt without `--force-close`), and the pass rule: the ASF baseline, strengthened only, for `dev-list-vote`; `approval_pr_min_approvals` for `pr-approval`. `github-discussion` and `maintainer-roster` have no specified rule, so `result` is `null` for the agent. Reply text never reaches it. Formerly `vote-tally/scripts/tally.py`; its own `parse_roster`, not release-config's. |
 | `render --load F --tally F [--product-name N] [--result R --rule T] [--rm-name N]` | The `[RESULT] [VOTE]` subject (`result_subject_template`) and body: PASSED / FAILED, the counts, the outcome lines and proposed label, the per-voter table (no reply text). Refuses a halted tally, and a `null` result without `--result` and `--rule`. |
 
+For podlings use `--electorate` on `archive-url` and `tally`.
+Pass the same `--load` file, that committee's `--roster` and the archived `--thread-url` to `tally`.
+Pass the second tally to `render` with `--other-tally`. A single passing tally keeps the release pending.
+Save the combined render output and check the archived votes before using it. The tool does not fetch or authenticate mail.
+
 ### `promote`
+
+For a podling `verdict` requires both the label and `--podling-results F` from the combined render.
+The verdict and final render each check both electorates, distinct threads, project list and exact RC.
 
 | Command | Prints |
 |---|---|

@@ -353,6 +353,12 @@ also prompts you to run `/magpie-setup:upgrade`.
 Adding the marketplace from a tag rather than untagged pins which version the
 install tracks — see [Versioning](#versioning).
 
+With the security family, also install the Alpha-Omega threat-model plugin at user scope,
+the one third-party companion Magpie recommends outright (its rubric is the one the security model skills write and check against):
+`/plugin marketplace add alpha-omega-security/threat-model`, then `/plugin install threat-model@threat-model`.
+Adding that marketplace is your decision; `setup` offers it and never adds it unasked
+([companion page](companion-skills.md#alpha-omega-threat-model)).
+
 ### OpenAI Codex CLI
 
 Commands: [**Prerequisite → OpenAI Codex CLI**](marketplace-install.md#openai-codex-cli).

@@ -96,7 +96,10 @@ Rules more than one skill applies have one implementation, so every skill gives 
   An invalid version under a validated scheme is a blocker; any other scheme name is accepted and reported as `unvalidated` with a warning, so the RM decides; an absent field is `unvalidated` with a warning suggesting the field.
   Add a scheme by adding a `Scheme` to `SCHEMES`.
   `rc-cut`, `verify-rc` and `promote` run the check.
-- **Approver roster.** One key, `release_approver_roster_path`, default `<project-config>/pmc-roster.md`, read by `promote`, `vote-tally` and `audit-report`.
+- **ASF podlings.** With `project_stage: incubating`, the manual vote uses a separate `release_ipmc_roster_path` (default `<project-config>/ipmc-roster.md`) for the Incubator PMC.
+  The project roster covers the PPMC. The tally preflight checks both files and the load returns the resolved paths under `metadata.vote_rosters`.
+  Promotion checks the RM against the IPMC roster. A missing IPMC roster means a hand-off. ATR dual voting is unsupported.
+- **Approver roster.** The project key is `release_approver_roster_path`, default `<project-config>/pmc-roster.md`, read by `promote`, `vote-tally` and `audit-report`.
   `vote-tally` and `audit-report` block when it is unreadable or has no rows; `promote` treats an unreadable roster as a hand-off.
 - **`keyserver`.** Defaults to `keys.openpgp.org` everywhere; no skill requires it.
 - **ASF identity and `non_asf`.** `project.md` → `organization: ASF` is the only ASF test; `non_asf` is its negation in every skill (there is no `--non-asf` flag and no `is_asf_tlp` key).

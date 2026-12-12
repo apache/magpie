@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from release_management.podling import vote_list
 from release_management.product import fill_product
 from release_management.shell import dq, w
 
@@ -200,9 +201,12 @@ class VoteDraft:
     product_name: str
     meta: dict[str, Any]
     config: dict[str, Any] = field(default_factory=dict)
+    electorate: str | None = None
 
     @classmethod
-    def from_load(cls, loaded: dict[str, Any], *, product_name: str) -> VoteDraft:
+    def from_load(
+        cls, loaded: dict[str, Any], *, product_name: str, electorate: str | None = None
+    ) -> VoteDraft:
         meta = loaded.get("metadata") or {}
         version, rc = meta.get("version"), meta.get("rc_number")
         if not version or not rc:
@@ -211,7 +215,13 @@ class VoteDraft:
             )
         if not product_name:
             raise RenderError("--product-name is required (the project's display name, from project.md)")
-        return cls(str(version), str(rc), product_name, meta, loaded.get("config") or {})
+        try:
+            recipient = vote_list(loaded, electorate)
+        except ValueError as exc:
+            raise RenderError(str(exc)) from exc
+        if electorate:
+            meta = meta | {"vote_list": recipient}
+        return cls(str(version), str(rc), product_name, meta, loaded.get("config") or {}, electorate)
 
     @property
     def tag(self) -> str:
@@ -425,6 +435,11 @@ def step2(
     subject = draft.subject
     verify = verify_section(draft, record, atr_candidate_url=atr_candidate_url, planning_issue=planning_issue)
     notices = []
+    if draft.electorate:
+        notices.append(
+            f"Only {draft.electorate.upper()} members cast binding votes on this list. "
+            f"Both the PPMC and IPMC votes must pass for {draft.tag}."
+        )
     if expedited:
         notices.append(
             _notice(
@@ -470,6 +485,18 @@ def step2(
                 + ", ".join(leftover)
                 + " — pass the value it needs (never invented), or remove it from the project's canned [VOTE] block"
             )
+        if draft.electorate:
+            # A project template can hard-code the dev list. It must never redirect the IPMC vote.
+            headers = re.findall(
+                r"^(?:To|Cc|Bcc|Reply-To):.*(?:\n[ \t]+.*)*", body, re.IGNORECASE | re.MULTILINE
+            )
+            recipient = f"To: {draft.vote_list}"
+            if not headers:
+                body = f"{recipient}\n\n{body}"
+            elif headers != [recipient]:
+                raise RenderError(
+                    "a podling canned_body must address only the selected list with To: <vote_list>"
+                )
         body = body.rstrip("\n")
         canned_missing_nexus = nexus_url is not None and nexus_url not in body
         if VERIFY_HEADING.lower() not in body.lower():
@@ -628,7 +655,14 @@ def step3(
             f"sent to `{draft.vote_list}` on {_utc(sent)}.",
             f"Vote window closes: {_utc(closes)} (minimum).",
         ]
-    lines += ["", "Next step: `release-vote-tally` after the window closes."]
+    if draft.electorate:
+        lines += [
+            "",
+            f"{draft.electorate.upper()} vote for {draft.tag}. Both the PPMC and IPMC votes must pass for this RC.",
+            f"Next step: `release-vote-tally` with `--electorate {draft.electorate}` after this window closes.",
+        ]
+    else:
+        lines += ["", "Next step: `release-vote-tally` after the window closes."]
     comment = "\n".join(lines)
     return {
         "comment_body": comment,
