@@ -523,7 +523,7 @@ When the approved policy sets `[approval] private_tracker_writes` to `batch` or 
 (default `each`: the batch entry point refuses), a skill writes those writes into one JSON manifest in the workspace
 (`{"version": 1, "ops": [{"op": …, "params": […]}, …]}`, 1–200 entries, positional parameters exactly as a single call takes them).
 `vetted-op-read --caller <skill> batch-check <manifest>` checks it against the approved policy and prints one line per entry
-(bodies and file titles by size only) and a digest; it runs nothing.
+(bodies by size and SHA-256 prefix, file titles by size; no content but a reporter-visible comment's first line) and a digest; it runs nothing.
 The digest binds the destination and what runs: the approved policy's hash, tracker, tracker backend, board id, resolved workspace and mode,
 the manifest, every body and title it names, and every entry's built command, so a manifest checked under one policy is refused under another.
 `vetted-op-tracker-batch --caller <skill> --expect <digest> <manifest>` checks the manifest again,
@@ -538,10 +538,15 @@ After a stop the manifest is renamed `<name>.stopped-at-<N>.json` (same bytes, s
 `--expect` still has to match the whole manifest's digest. After a full run the manifest is removed.
 `vetted-op-tracker-batch-unprompted` takes the same arguments and refuses, before it reads the manifest, any policy not set to `none`.
 Every check runs before the first write, and one failure refuses the whole batch:
-batching on, the schema, every operation in the closed `BATCHABLE` list of private-tracker writes
-(public and outbound writes — `pr-*`, `repo-issue-*`, `advisory-comment`, the CVE-tool operations, `tracker-publish`, `vetted-op-git` — are refused by name, even when granted),
+batching on, the schema, every operation in the closed `BATCHABLE` list of private-tracker writes or the closed `OUTBOUND_BATCHABLE` pair
+(other public and outbound writes — `pr-*`, `repo-issue-*`, `cve-allocate`, `tracker-publish`, `vetted-op-git` — are refused by name, even when granted),
 the caller's grants, the single-call parameter checks and builder, a built argv that addresses the tracker or the policy's board,
 and, on GitHub, the forge reporting the tracker private and a touched board not public.
+`OUTBOUND_BATCHABLE` is `advisory-comment`, whose argv must be exactly the comment `POST` on the policy's upstream repository,
+and `cve-record-update`, whose argv must be exactly the vetted client command with `--no-promote-to-public` and no override flag,
+and whose record may not carry `CNA_private.state` `PUBLIC` (refused before anything runs: a batch never moves a record to `PUBLIC`).
+Their summary lines say where they write (the reporter-visible comment's first line, the record's id, PMC and state), every body shows its size and a SHA-256 prefix,
+and a manifest holding either runs only on `vetted-op-tracker-batch`: `-unprompted` refuses it.
 The prompt is the harness's: both batch dispatchers are excluded from the sandbox and on `ask` like the other write dispatchers.
 sandbox-lint accepts `allow` for `vetted-op-tracker-batch-unprompted` alone, which an adopter writes only under `none`;
 since that script runs no other mode, an `allow` for one project cannot run another approved project's `batch` policy unprompted, whichever policy `--policy-from` or `cd` selects.

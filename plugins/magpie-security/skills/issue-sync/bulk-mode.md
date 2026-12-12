@@ -289,12 +289,19 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    Run `batch-check` on it, show the user its summary next to the merged proposal they confirmed, and on their yes run the batch with the printed digest
    (`vetted-op-tracker-batch` under `batch`, `vetted-op-tracker-batch-unprompted` under `none`;
    [vetted-ops → Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes)).
-   Everything else keeps its own confirmation, in the order [apply-and-push.md](apply-and-push.md) gives it:
-   the whole CVE-affecting bucket (body-field edits that change the record, the regen and the `cve-record-update` push, and the rollup entry recording them),
-   Gmail drafts, advisory comments, and anything on a public repository.
-   The batch entry point refuses those by name, so a manifest that holds one is a bug in the run, not a policy question.
+   The CVE-affecting body-field edits keep their own confirmation, in the order [apply-and-push.md](apply-and-push.md) gives it.
+   Then run every tracker's regen ([cve-regen-push.md](cve-regen-push.md); one generator run writes both the body and the record),
+   and collect its write-backs into a second manifest, `<workspace>/batch-sync-regen-<date>.json`, per tracker in ascending order:
+   the `issue-edit-body`, the `cve-record-update` push, each confirmed `advisory-comment` reply, and the rollup entry recording them.
+   A reply's `html_url` and the `ghsa-discussion` marker are known only once it is posted:
+   after `done`, add them with one more manifest of `rollup-amend-latest` entries ([github-advisory.md](github-advisory.md#reporter-reply--api-post-primary-browser-paste-and-relay-fallbacks)).
+   Check and show it like the first, and run it with `vetted-op-tracker-batch` under both `batch` and `none`:
+   `-unprompted` refuses a manifest with a push or an advisory comment, and the batch refuses any record carrying `PUBLIC`.
+   Gmail drafts and anything on a public repository keep their own confirmation;
+   the batch entry point refuses those by name, so a manifest that holds one is a bug in the run, not a policy question.
    On a `stopped` report, the `unknown` entry may or may not have taken effect: first read that tracker's state for it
-   (`issue-view` for labels, milestone and assignees, `body-field-get`, `board-item`, `issue-comments` for a rollup entry),
+   (`issue-view` for labels, milestone, assignees and a rewritten body, `body-field-get`, `board-item`, `issue-comments` for a rollup entry,
+   `cve-record-fetch` for a push, `advisory-comments` for a reply),
    then tell the user which entries succeeded, what the unknown one turned out to be, and which did not run,
    and propose a new manifest with the `not_run` entries, plus the unknown one only if it did not take effect.
    Every body file is still in the workspace; the old manifest is gone, and is never rebuilt whole.

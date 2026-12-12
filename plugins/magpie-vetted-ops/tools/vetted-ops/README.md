@@ -927,6 +927,8 @@ overrides. Three operations run it instead, outside the sandbox through
   that would move `CNA_private.state` to `PUBLIC` from any other state
   (including a first push) is refused, while re-pushing a record that is
   already `PUBLIC` is unaffected.
+- `cve-record-update` may also be an entry of a [batch](#batches-of-private-tracker-writes),
+  which refuses any record carrying `PUBLIC` before anything runs.
 
 Grant them to the callers that push records or allocate:
 `cve-record-fetch` and `cve-record-update` to `security-issue-sync` and
@@ -1239,7 +1241,8 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller se
 ```
 
 1. `batch-check` runs nothing and never prompts.
-   It checks every entry against the approved policy and prints one line per entry (bodies and file titles by size, never by content), then a JSON line with the `digest`.
+   It checks every entry against the approved policy and prints one line per entry (bodies by size and the first 12 hex digits of their SHA-256, file titles by size; no content but the first line of a comment the reporter sees, below),
+   then a JSON line with the `digest`.
    Show the user that summary as the proposal.
 2. `vetted-op-tracker-batch` checks the manifest again, refuses unless its digest equals `--expect`, and runs the entries in order.
    The digest binds the destination as well as the content: the approved policy's hash, its tracker, tracker backend, board and resolved workspace,
@@ -1266,12 +1269,28 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller se
 The whole batch is refused, with nothing run, when any of these fails:
 batching is on in the approved policy and the policy declares a tracker;
 the manifest matches the schema (exactly `version` and `ops`, each entry exactly `op` and `params`, 1–200 entries);
-every operation is a private-tracker write (`issue-create`, `issue-create-labeled`, the `issue-*` label, milestone, assignee, comment, body, title, close and reopen writes, `comment-update`, `milestone-create`, `milestone-close`, the four procedure writes, and `board-add-item`, `board-set-status`, `board-set-area`, `board-set-product`, `board-clear-field`, `board-archive-item`);
+every operation is a private-tracker write (`issue-create`, `issue-create-labeled`, the `issue-*` label, milestone, assignee, comment, body, title, close and reopen writes, `comment-update`, `milestone-create`, `milestone-close`, the four procedure writes, and `board-add-item`, `board-set-status`, `board-set-area`, `board-set-product`, `board-clear-field`, `board-archive-item`),
+or one of the two outbound writes below;
 the caller is granted every one of them;
-every entry passes the same parameter checks and builder as a single call, and the built command addresses the tracker or the policy's board;
+every entry passes the same parameter checks and builder as a single call (the same workspace rule for every body and record file), and the built command addresses the tracker or the policy's board;
 and, on GitHub, the tracker reports itself private and the board, when a board write is present, not public.
-Public and outbound writes (`pr-*`, `repo-issue-*`, `advisory-comment`, `cve-allocate`, `cve-record-update`, `tracker-publish`, every `vetted-op-git` operation) are refused by name, even when granted: they keep their own confirmation.
+Other public and outbound writes (`pr-*`, `repo-issue-*`, `cve-allocate`, `tracker-publish`, every `vetted-op-git` operation) are refused by name, even when granted: they keep their own confirmation.
 No grant is needed for the batch itself; the caller needs the grants for the operations in it.
+
+Two outbound writes may ride in a batch, because a bulk sync repeats them per tracker right after the tracker writes:
+
+| Operation | Checked on the built command | Its summary line adds |
+|---|---|---|
+| `advisory-comment` | exactly the `POST repos/<upstream>/security-advisories/<GHSA>/comments` call, on the policy's upstream repository | `-> comment the reporter sees, on <upstream> advisory <GHSA>: "<first line>"` (72 characters at most) |
+| `cve-record-update` | exactly the vetted client command with `--no-promote-to-public` and no override flag | `-> CVE tool record <CVE-ID> (<pmc>), state <CNA_private.state>, never to PUBLIC` |
+
+- A batch never pushes a record to `PUBLIC`: an entry whose record carries `CNA_private.state` `PUBLIC` (any case) is refused before anything runs.
+  The move to `PUBLIC` is the CVE tool administrators' (it is the `cve.org` submission); the client's own `--no-promote-to-public` and `cve.org` checks still apply at run time.
+  A record already `PUBLIC` is re-pushed at `READY`, which the push keeps `PUBLIC`.
+- A manifest with either one runs only on `vetted-op-tracker-batch`: `vetted-op-tracker-batch-unprompted` refuses it, so a `none` policy never reaches a reporter or the CVE tool without a prompt.
+  Its summary header counts the writes outside the tracker, and `batch-check`'s JSON line adds `"outside_tracker": <n>, "prompted_only": true`.
+- After a stop on one of them, read its destination before resuming: `advisory-comments <GHSA>` or `cve-record-fetch <pmc> <CVE-ID>`.
+- `generate-cve-json --issue-json … --attach --output-body <body-file> --output <record-file>` writes the tracker body and the record in one run, so a body rewrite and its record push need one generator run even though each write consumes its file.
 
 A batch cannot refer to a number an earlier entry creates.
 A skill that creates trackers and then labels, boards or annotates them runs two batches: the creates, then the rest with the numbers the first one printed.

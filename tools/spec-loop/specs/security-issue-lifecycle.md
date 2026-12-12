@@ -384,9 +384,11 @@ publication, with a human gate and an audit-log entry at every step.
   (`vetted-op-read batch-check`, then `vetted-op-tracker-batch`, or
   `vetted-op-tracker-batch-unprompted` under `none`), one
   confirmation per batch; an import runs two batches (the creates, then
-  board moves and rollup entries on the new numbers). Gmail drafts, CVE-tool
-  pushes, advisory comments and public comments stay one confirmation each,
-  and the batch entry point refuses them by name.
+  board moves and rollup entries on the new numbers). A bulk sync runs a
+  second manifest after the regeneration: the body rewrites, CVE-tool record
+  pushes (never to `PUBLIC`) and confirmed advisory replies, on the prompted
+  entry point only. Gmail drafts and public comments stay one confirmation
+  each, and the batch entry point refuses them by name.
   A batch that stops mid-way keeps its manifest as
   `<name>.stopped-at-<N>.json` and resumes with `--start-at` under the same
   `--expect` digest, so no entry runs twice (#2676). With the default `each`

@@ -32,4 +32,6 @@ The old manifest is gone after the run; never rebuild it whole, or the entries t
 With `each`, a refusal saying batching is off, or a single import, run each write as its own call as below.
 Rejections-ledger records and cross-thread comments post as their own batch, per [apply-non-import.md](apply-non-import.md#posting-the-runs-comments).
 Fold-ins (another finder's credit added to an existing tracker) are not part of any batch yet.
-`advisory-comment` receipts are not part of any batch: the batch runner refuses outbound writes by name ([vetted-ops: Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes)), so they keep their own confirmation.
+`advisory-comment` receipts may join the phase 4 manifest (*The rest*) when the caller is granted `advisory-comment`
+([vetted-ops: Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes)):
+each summary line shows the advisory and the receipt's first line, and such a manifest runs only on `vetted-op-tracker-batch`, never `-unprompted`.
