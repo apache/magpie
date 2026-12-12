@@ -641,14 +641,19 @@ pmcs = ["magpie"]
     "rollup-fold",
 ]
 "security-issue-triage" = [
+    "compare-behind",
+    "cr-path-commits",
     "issue-comment",
     "issue-comments",
     "issue-list-label",
     "issue-search",
+    "issue-triage-replies",
     "issue-view",
     "label-list",
+    "release-list",
     "repo-code-search",
     "repo-pr-search",
+    "tags",
 ]
 "security-submit-to-oss-scan" = [
     "git-cherry-pick",
