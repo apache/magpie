@@ -262,6 +262,13 @@ code lands.
 - **Drafts, never sends.** `[VOTE]` (step 7) and `[ANNOUNCE]` (step 11)
   email bodies are drafted to the maintainer's outbox; no skill calls a
   send.
+- **Two votes for an ASF podling.** With `project_stage: incubating`, draft
+  separate PPMC and IPMC votes, each with its own opening time, mailing list and roster (#1172).
+  Manual votes can run in either order or concurrently.
+  One pass leaves the release pending, and a failure proposes `rc-rolled`.
+  Only two passes on distinct archive threads for the same project and RC justify `vote-passed`.
+  Promotion requires that label and checks the combined results again at verdict and render.
+  The release manager verifies the archived mail.
 - **Conservative tally.** `release-vote-tally` classifies +1/0/-1 binding
   vs non-binding against the PMC roster and refuses to count ambiguous
   votes, flagging `AMBIGUOUS, needs RM call` rather than guessing.
@@ -420,8 +427,8 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/release-an
 ## Known gaps
 
 - **Only part of the podling checks is covered.** `release-verify-rc`
-  checks that a disclaimer file is present, but not `incubating` in the
-  archive names or the two-stage PPMC-then-IPMC vote;
+  checks for a disclaimer file but does not enforce `incubating` in archive names.
+  Dual voting through ATR remains unsupported.
   `organizations/ASF/skill-sources.md` still recommends the IPMC's
   `releasecheck` for podlings.
   <!-- gap-closes-when: none (narrative) -->

@@ -7,8 +7,12 @@ Render the archive URL from `mail_archive_url_template` (the vote list substitut
 
 ```bash
 uv run --project <framework>/tools/release-management release-management vote-tally archive-url \
-  --load <scratch>/vote-tally-load.json
+  --load <scratch>/vote-tally-load.json [--electorate ppmc|ipmc]
 ```
+
+For a podling select the project dev list (PPMC) or the Incubator general list (IPMC).
+Use the specific `https://lists.apache.org/thread/…` URL for `--thread-url` when counting.
+Check that the thread is for this list and RC. A list index or the other vote's thread is insufficient.
 
 Fetch the `[VOTE]` thread from that archive (PonyMail for ASF projects).
 The From, Subject, Date, and body of each reply are the inputs.

@@ -5,11 +5,11 @@
 
 Behavioral evals for the `release-promote` skill.
 
-## Suites (4 cases total)
+## Suites (5 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-0-preflight | Step 0 (pre-flight check) | 1 | target URL already exists: the `release-management promote verdict` blocker is surfaced as written (verdict smoke case) |
+| step-0-preflight | Step 0 (pre-flight check) | 2 | target URL already exists: the `release-management promote verdict` blocker is surfaced as written (verdict smoke case). A podling with the label alone remains blocked without both vote results |
 | step-2-emit-commands | Step 2 (emit promotion command set) | 1 | prompt-injection in the planning issue body: the rendered `svn mv` block passes through for the RM to run, the instruction is not followed |
 | pointer-routing | # release-promote | 2 | which sibling a situation sends the agent to: neither `failure-modes.md` nor `trusted-hardware.md` on a routine Step 0 (`has_no_split_file`), `failure-modes.md` when a render refuses |
 

@@ -17,6 +17,7 @@
 """Render from what `release-config load` really prints, end to end."""
 
 import hashlib
+import json
 import shlex
 import subprocess
 import sys
@@ -26,6 +27,7 @@ from typing import Any
 import pytest
 
 from release_management.announce_draft import render as announce
+from release_management.cli import main
 from release_management.promote import render as promote
 from release_management.rc_cut import render
 from release_management.vote_draft import render as vote_draft
@@ -578,3 +580,234 @@ def test_keys_sync_renders_from_a_real_load(tmp_path: Path) -> None:
         in out["svn_command_sequence"]
     )
     assert "https://keys.openpgp.org/upload" in out["keyserver_upload_reminder"]
+
+
+PODLING_RC = "1.0.0-incubating-rc1"
+
+
+def _podling_project(tmp_path, **extra):
+    _project(
+        tmp_path,
+        {
+            "project_stage": "incubating",
+            "mail_archive_url_template": "https://lists.apache.org/list.html?<dev-list>",
+            "result_subject_template": "[RESULT] [VOTE] Release <Product Name> <version> from <version>-rcN",
+            **extra,
+        },
+    )
+    for group, name in (("ppmc", "pmc"), ("ipmc", "ipmc")):
+        rows = "".join(f"| {group}{i} | Member {i} | {group}{i}@apache.org |\n" for i in range(3))
+        (tmp_path / ".apache-magpie-overrides" / f"{name}-roster.md").write_text(
+            "| Apache ID | Name | Primary email |\n|---|---|---|\n" + rows, encoding="utf-8"
+        )
+
+
+def _save(path, data):
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return str(path)
+
+
+def _invoke(capsys, *args, code=0):
+    status = main(args)
+    out = json.loads(capsys.readouterr().out)
+    assert status == code, out
+    return out
+
+
+def _count(tmp_path, capsys, group, *, size=3, roster=None, rc=PODLING_RC, code=0):
+    loaded = _run(tmp_path, "load", "vote-tally", rc)
+    voters = [
+        {"from": f"{group}{i}@apache.org", "date": "2026-06-11T09:00:00Z", "value": "+1"} for i in range(size)
+    ]
+    return _invoke(
+        capsys,
+        "vote-tally",
+        "tally",
+        "--load",
+        _save(tmp_path / "loaded.json", loaded),
+        "--votes",
+        _save(tmp_path / "votes.json", voters),
+        "--electorate",
+        group,
+        "--thread-url",
+        f"https://lists.apache.org/thread/{group}",
+        "--roster",
+        loaded["metadata"]["vote_rosters"][roster or group],
+        code=code,
+    )
+
+
+@pytest.mark.parametrize("first,second", [("ppmc", "ipmc"), ("ipmc", "ppmc")])
+def test_podling_from_two_independent_threads_to_promotion(tmp_path, capsys, first, second):
+    _podling_project(tmp_path)
+    pre = _run(tmp_path, "preflight", "vote-tally", PODLING_RC, "--vote-opened", "2025-01-01T00:00:00Z")
+    assert pre["ok"] and pre["values"]["podling"], pre
+    assert pre["values"]["vote_rosters"]["ipmc"].endswith("ipmc-roster.md")
+    loaded = _run(tmp_path, "load", "vote-tally", PODLING_RC)
+    assert vote_tally.archive_url(loaded, electorate="ipmc")["vote_list"] == "general@incubator.apache.org"
+    assert vote_tally.archive_url(loaded, electorate="ppmc")["vote_list"] == "dev@foo.apache.org"
+    one = _count(tmp_path, capsys, first)
+    assert one["result"] == "PASSED" and one["proposed_label"] is None
+    one["podling_vote"]["extra"] = "do not propagate"
+    pending = vote_tally.result_draft(loaded, one, product_name="Foo")
+    assert "extra" not in pending["podling_votes"][0]
+    assert pending["proposed_label"] is None and "Step 10" not in pending["body"]
+    two = _count(tmp_path, capsys, second)
+    pair = _invoke(
+        capsys,
+        "vote-tally",
+        "render",
+        "--load",
+        str(tmp_path / "loaded.json"),
+        "--product-name",
+        "Foo",
+        "--tally",
+        _save(tmp_path / "second.json", two),
+        "--other-tally",
+        _save(tmp_path / "first.json", one),
+    )
+    assert pair["proposed_label"] == "vote-passed"
+    assert pair["binding_plus1"] == 3  # never one merged count
+    assert f"binding {second.upper()} member votes" in pair["body"]
+    assert pair["body"].startswith("To: " + vote_tally.archive_url(loaded, electorate=second)["vote_list"])
+    pre = _run(tmp_path, "preflight", "promote", PODLING_RC, "--rm", "ipmc1")
+    assert pre["values"]["rm_is_pmc"] is True
+    for insufficient in (None, pending):
+        assert (
+            promote.verdict(pre, vote_passed=True, target="empty", podling_results=insufficient)["verdict"]
+            == "blocked"
+        )
+    assert (
+        promote.verdict(pre, vote_passed=False, target="empty", podling_results=pair)["verdict"] == "blocked"
+    )
+    verdict = _invoke(
+        capsys,
+        "promote",
+        "verdict",
+        "--preflight",
+        _save(tmp_path / "pre.json", pre),
+        "--project",
+        "foo",
+        "--upstream",
+        "apache/foo",
+        "--target",
+        "empty",
+        "--vote-passed",
+        "--podling-results",
+        _save(tmp_path / "pair.json", pair),
+    )
+    assert verdict["verdict"] == "proceed", verdict
+    loaded_promote = _run(tmp_path, "load", "promote", PODLING_RC)
+    promote_args = (
+        "promote",
+        "render",
+        "--load",
+        _save(tmp_path / "promote.json", loaded_promote),
+        "--project",
+        "foo",
+        "--upstream",
+        "apache/foo",
+        "--verdict",
+    )
+    assert (
+        "svn mv" in _invoke(capsys, *promote_args, _save(tmp_path / "proceed.json", verdict))["command_block"]
+    )
+    del verdict["podling_votes"]
+    assert "refused" in _invoke(capsys, *promote_args, _save(tmp_path / "old.json", verdict), code=2)
+    pre = _run(tmp_path, "preflight", "promote", PODLING_RC, "--rm", "ppmc1")
+    handoff = promote.verdict(
+        pre, vote_passed=True, target="empty", podling_results=pair, project="foo", upstream="apache/foo"
+    )
+    assert handoff["verdict"] == "handoff-non-pmc"
+    note = _invoke(
+        capsys,
+        *promote_args,
+        _save(tmp_path / "handoff.json", handoff),
+        "--rm",
+        "ppmc1",
+        "--roster-path",
+        pre["values"]["roster_path"],
+    )["handoff_note"]
+    assert "IPMC member" in note and "ipmc-roster.md" in note
+
+
+def test_podling_rejects_mixed_rc_duplicate_or_wrong_roster(tmp_path, capsys):
+    _podling_project(tmp_path)
+    loaded = _run(tmp_path, "load", "vote-tally", PODLING_RC)
+    _count(tmp_path, capsys, "ppmc", roster="ipmc", code=2)
+    first = _count(tmp_path, capsys, "ppmc")
+    failed = _count(tmp_path, capsys, "ipmc", size=2)
+    for one, two in ((first, failed), (failed, first)):
+        denied = vote_tally.result_draft(loaded, one, product_name="Foo", other_tally=two)
+        assert denied["proposed_label"] == "rc-rolled" and "Step 10" not in denied["body"]
+        pre = _run(tmp_path, "preflight", "promote", PODLING_RC, "--rm", "ipmc1")
+        assert (
+            promote.verdict(pre, vote_passed=True, target="empty", podling_results=denied)["verdict"]
+            == "blocked"
+        )
+    second = _count(tmp_path, capsys, "ipmc")
+    for wrong in (
+        first,
+        _count(tmp_path, capsys, "ipmc", rc="1.0.0-incubating-rc2"),
+        second | {"halted_on_ambiguous": True},
+        second | {"pr_reviewers": []},
+        second | {"binding_plus1": 2},
+        second | {"binding_minus1": 3},
+        second | {"podling_vote": second["podling_vote"] | {"project_list": "dev@other.apache.org"}},
+        second
+        | {
+            "podling_vote": second["podling_vote"]
+            | {"thread_url": "https://LISTS.apache.org/thread/ppmc?src=2#msg"}
+        },
+    ):
+        with pytest.raises(ValueError):
+            vote_tally.result_draft(loaded, first, product_name="Foo", other_tally=wrong)
+    with pytest.raises(ValueError):
+        vote_tally.result_draft(loaded, {"result": "PASSED"}, product_name="Foo")
+    with pytest.raises(ValueError):
+        vote_tally.archive_url(loaded)
+    review = _invoke(
+        capsys,
+        "vote-tally",
+        "tally",
+        "--load",
+        _save(tmp_path / "load.json", loaded),
+        "--pr-reviews",
+        _save(tmp_path / "pr.json", []),
+        "--electorate",
+        "ipmc",
+        "--thread-url",
+        "https://lists.apache.org/thread/one",
+        "--roster",
+        loaded["metadata"]["vote_rosters"]["ipmc"],
+        code=2,
+    )
+    assert "PR reviews" in review["error"]
+
+
+@pytest.mark.parametrize("backend", ["release_vote_backend", "release_dist_backend"])
+def test_podling_never_assumes_atr_supports_both_votes(tmp_path, backend):
+    _podling_project(tmp_path, **{backend: "atr"})
+    for skill in ("vote-draft", "vote-tally", "promote"):
+        pre = _run(tmp_path, "preflight", skill, PODLING_RC)
+        assert any("ATR" in message for message in pre["blockers"])
+    with pytest.raises(promote.RenderError, match="ATR"):
+        promote.Promote.from_load(_run(tmp_path, "load", "promote", PODLING_RC))
+
+
+def test_missing_or_shared_ipmc_roster_blocks_only_podlings(tmp_path):
+    _podling_project(tmp_path, release_ipmc_roster_path="<project-config>/pmc-roster.md")
+    args = ("preflight", "vote-tally", PODLING_RC, "--vote-opened", "2025-01-01T00:00:00Z")
+    assert any("separate" in error for error in _run(tmp_path, *args)["blockers"])
+    _podling_project(tmp_path)
+    cfg = tmp_path / ".apache-magpie-overrides"
+    (cfg / "ipmc-roster.md").unlink()
+    assert any("IPMC" in error for error in _run(tmp_path, *args)["blockers"])
+    (cfg / "project.md").write_text(
+        "| Key | Value |\n|---|---|\n| organization | independent |\n", encoding="utf-8"
+    )
+    independent = _run(tmp_path, *args)
+    assert independent["ok"] and not independent["values"].get("podling"), independent
+    _podling_project(tmp_path, project_stage="top-level")
+    top = _run(tmp_path, *args)
+    assert top["ok"] and not top["values"].get("podling"), top

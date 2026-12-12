@@ -321,8 +321,37 @@ def check_rc_cut(cfg: Loaded, args: argparse.Namespace, result: Result) -> None:
     )
 
 
+def _podling(cfg: Loaded, result: Result) -> bool:
+    """Only an ASF adopter explicitly in incubation needs the two electorates."""
+    if not cfg.is_asf:
+        return False
+    stage = str(cfg.raw.get("project_stage") or "").strip().lower()
+    if stage in ("", "<project-stage>", "top-level"):
+        return False
+    if stage != "incubating":
+        result.block("project_stage must be incubating or top-level")
+        return False
+    result.values.update(podling=True, vote_backend=cfg.get("release_vote_backend"), vote_dev_list=cfg.raw.get("vote_dev_list"))
+    if cfg.get("release_vote_backend") != "manual" or cfg.get("release_dist_backend") == "atr":
+        result.block("podling votes require the manual backend: two independent ATR votes are not supported")
+    _require_keys(result, cfg, ("vote_dev_list",))
+    return True
+
+
+def _ipmc_ref(cfg: Loaded) -> str:
+    return str(cfg.raw.get("release_ipmc_roster_path") or "<project-config>/ipmc-roster.md")
+
+
+def _vote_rosters(cfg: Loaded) -> dict[str, str | None]:
+    return {
+        name: str(path.resolve()) if (path := cfg.resolver.resolve_ref(ref)) else None
+        for name, ref in (("ppmc", cfg.approver_roster_path), ("ipmc", _ipmc_ref(cfg)))
+    }
+
+
 def check_vote_draft(cfg: Loaded, args: argparse.Namespace, result: Result) -> None:
     version, rc = _source_rc_id(result, args)
+    _podling(cfg, result)
     _require_keys(result, cfg, ("vote_window_hours", "vote_dev_list"))
     window: int | None = None
     if cfg.present("vote_window_hours"):
@@ -357,6 +386,14 @@ def check_vote_tally(cfg: Loaded, args: argparse.Namespace, result: Result) -> N
         result.block(f"an ASF project (project.md → organization: ASF) requires release_approval_mechanism=dev-list-vote; config has {mechanism}")
     if cfg.sources.get(RMC) is not None:
         _roster(result, cfg)
+    if _podling(cfg, result):
+        result.values["vote_rosters"] = _vote_rosters(cfg)
+        ipmc = cfg.resolver.resolve_ref(_ipmc_ref(cfg))
+        roster = md.parse_roster(ipmc)
+        if not roster or not roster.rows:
+            result.block("podling vote requires an IPMC roster with rows (release_ipmc_roster_path)")
+        elif ipmc and (ppmc := cfg.resolver.resolve_ref(cfg.approver_roster_path)) and ipmc.samefile(ppmc):
+            result.block("PPMC and IPMC votes require separate rosters")
     window_key = "vote_window_hours" if (mechanism or "dev-list-vote") == "dev-list-vote" else "approval_window_hours"
     window_raw = cfg.raw.get(window_key)
     window: int | None = None
@@ -444,9 +481,15 @@ def check_promote(cfg: Loaded, args: argparse.Namespace, result: Result) -> None
     if cfg.raw.get("release_dist_backend") == "self-hosted" and not cfg.raw.get("release_publish_command_template"):
         result.block("release_dist_backend is self-hosted but release_publish_command_template is unset — add the template to release-management-config.md")
     rm_is_pmc: bool | None = None
+    podling = _podling(cfg, result)
     if cfg.is_asf:
         identity = args.rm or _user_value(cfg, "apache_id") or _user_value(cfg, "release_manager.apache_id")
-        roster_ref = cfg.approver_roster_path
+        roster_ref = _ipmc_ref(cfg) if podling else cfg.approver_roster_path
+        if podling:
+            ppmc = cfg.resolver.resolve_ref(cfg.approver_roster_path)
+            ipmc = cfg.resolver.resolve_ref(roster_ref)
+            if ipmc and ppmc and ipmc.samefile(ppmc):
+                result.block("the IPMC promotion roster must be separate from the PPMC roster")
         roster_path = cfg.resolver.resolve_ref(roster_ref)
         roster = md.parse_roster(roster_path)
         result.values["roster_path"] = cfg.resolver.display(roster_path) if roster_path else roster_ref
@@ -454,7 +497,8 @@ def check_promote(cfg: Loaded, args: argparse.Namespace, result: Result) -> None
             result.block("RM identity unknown for the PMC gate: pass --rm <apache-id|email|github-handle> (or set apache_id in user.md)")
         elif roster is None:
             rm_is_pmc = False
-            result.warn(f"approver roster {roster_ref!r} (release_approver_roster_path) not found; treating the RM as not on the roster (hand-off)")
+            roster_key = "release_ipmc_roster_path" if podling else "release_approver_roster_path"
+            result.warn(f"approver roster {roster_ref!r} ({roster_key}) not found; treating the RM as not on the roster (hand-off)")
         else:
             rm_is_pmc = roster.contains(identity)
         result.values["rm_identity"] = identity
@@ -675,6 +719,8 @@ def metadata(skill: str | None, cfg: Loaded, args: argparse.Namespace) -> dict[s
     if not isinstance(fingerprint, str) or md.is_placeholder(fingerprint):
         fingerprint = _user_value(cfg, "release_manager.gpg_fingerprint")
     common = {"version": version, "signing_mode": cfg.signing_mode, "convenience_artefacts": build.convenience_artefacts}
+    if skill == "vote-tally" and cfg.is_asf and str(cfg.raw.get("project_stage")).strip().lower() == "incubating":
+        common["vote_rosters"] = _vote_rosters(cfg)
     if skill == "rc-cut":
         return common | {
             "rc_number": rc,

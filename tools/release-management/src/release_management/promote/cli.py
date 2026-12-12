@@ -45,6 +45,7 @@ def add_parsers(sub: Any) -> None:
     v.add_argument(
         "--preflight", required=True, help="file holding `release-config preflight --skill promote …`"
     )
+    v.add_argument("--podling-results", help="vote-tally render JSON with the two independent vote results")
     v.add_argument("--vote-passed", action="store_true", help="the planning issue carries `vote-passed`")
     v.add_argument("--no-planning-issue", action="store_true", help="no planning issue was found")
     v.add_argument(
@@ -97,10 +98,16 @@ def add_parsers(sub: Any) -> None:
 
 def dispatch(args: argparse.Namespace) -> int:
     if args.command == "verdict":
+        try:
+            results = _json(args.podling_results) if args.podling_results else None
+        except (OSError, ValueError) as exc:
+            emit({"verdict": "blocked", "blockers": [str(exc)]})
+            return 2
         emit(
             render.verdict(
                 _json(args.preflight),
                 vote_passed=args.vote_passed,
+                podling_results=results,
                 target=args.target,
                 attestation=args.attestation,
                 planning_issue_found=not args.no_planning_issue,

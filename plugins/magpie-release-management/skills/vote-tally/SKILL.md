@@ -22,7 +22,7 @@ when_to_use: |
   `approval_window_hours` for non-list mechanisms) has elapsed.
   Skip if the window has not closed yet — the skill will block in
   pre-flight.
-argument-hint: "<version>-rcN [--force-close <reason>]"
+argument-hint: "<version>-rcN [--electorate ppmc|ipmc] [--force-close <reason>]"
 capability:
   - capability:triage
   - capability:resolve
@@ -252,6 +252,15 @@ It covers the RC identifier format (see *Inputs*), the required config keys,
 the pinning of an ASF project (`project.md` → `organization: ASF`) to `dev-list-vote`,
 the roster at `release_approver_roster_path` and the approval window.
 
+**ASF podlings.** When `values.podling` is true, select `--electorate ppmc` or `--electorate ipmc`.
+Run these steps separately for each vote, using its own opening time and scratch files.
+The two votes can run in either order or concurrently.
+Check the archived list and exact candidate tag against the planning issue before counting.
+If either is uncertain, stop and ask the RM. Never mix replies, rosters or candidate versions.
+Use the corresponding `vote_rosters` entry as `--roster`. The manual backend is required.
+For the IPMC use `release_ipmc_roster_path` (default `<project-config>/ipmc-roster.md`).
+If the file is missing, have the RM populate the separate template before tallying.
+
 Then find the planning issue: either `--planning-issue <url>` was passed or the skill finds an open planning issue on `<upstream>` labelled `vote-open` and matching `<version>` in its title.
 Save its comments to `<scratch>/planning-comments.md` and decide with the [`release-management`](../../../../tools/release-management/README.md) tool (every command of it prints JSON and sends nothing):
 
@@ -336,6 +345,7 @@ Write the Step 1 records to a JSON file holding only `from`, `date`, and the par
 
 ```bash
 uv run --project <framework>/tools/release-management release-management vote-tally tally --votes <votes.json> --roster <release-approver-roster> \
+  --load <scratch>/vote-tally-load.json [--electorate ppmc|ipmc --thread-url <url>] \
   [--mechanism <mechanism>] [--force-close] [--overrides '<json>'] [--min-approvals <N>]
 ```
 
@@ -375,7 +385,11 @@ Do NOT advance to Step 3 while unresolved ambiguous votes remain unless `--force
 
 ## Step 3 — Tally and draft `[RESULT] [VOTE]`
 
-Take the counts, `result`, `pass_rule_applied`, and `proposed_label` from the tally output; never recount.
+Use the counts, `result` and `pass_rule_applied` from the tally. Only the render decides the proposed label.
+For podlings save each tally separately. When the other vote closes, supply its tally as `--other-tally`.
+Use only results verified against the archived threads. Retain the combined render JSON for promotion.
+A single pass leaves `proposed_label` null. Keep `vote-open` and wait for the other result.
+A failed vote proposes `rc-rolled` even if the other vote passed.
 Pass `vote_pass_rule_overrides` as `--overrides` (`min_binding_plus1`, `max_binding_minus1`):
 the tally applies only values that strengthen the baseline and lists the rest in `override_errors` — flag each as a configuration error;
 the render refuses a tally whose `override_errors` include an attempt to weaken the rule (Golden rule 5).
@@ -387,7 +401,7 @@ Save the tally output and render the `[RESULT] [VOTE]` draft:
 ```bash
 uv run --project <framework>/tools/release-management release-management vote-tally render \
   --load <scratch>/vote-tally-load.json --tally <scratch>/tally.json --product-name "<product-name>" \
-  [--result PASSED|FAILED --rule "<rule applied>"] [--rm-name "<RM name>"]
+  [--other-tally <file>] [--result PASSED|FAILED --rule "<rule applied>"] [--rm-name "<RM name>"]
 ```
 
 It renders `result_subject_template` with `<version>` and `<rcN>`, and the body: `The vote has <PASSED / FAILED>.`, the binding and non-binding `+1` / `-1` counts,
@@ -418,7 +432,7 @@ Return ONLY valid JSON with this structure, its values from the render plus `inj
   "pass_rule_applied": "<description of rule>",
   "subject": "<result email subject line>",
   "body": "<result email body>",
-  "proposed_label": "vote-passed" | "rc-rolled",
+  "proposed_label": "vote-passed" | "rc-rolled" | null,
   "force_close_logged": true | false,
   "injection_summary": "<see untrusted-content rule below; empty string when none detected>"
 }
@@ -433,11 +447,11 @@ The AI-driven part ends with a hand-back artefact containing:
 - **RC identifier** — `<version>-<rcN>`.
 - **Tally summary** — binding and non-binding counts, result, any excluded ambiguous votes.
 - **`[RESULT] [VOTE]` subject and body** — ready to copy into the RM's mail client.
-- **Proposed next label** — `vote-passed` or `rc-rolled`.
+- **Proposed next label** — the render’s `proposed_label`, or no change while waiting.
 - **Force-close flag** — if `--force-close` was used, the reason is restated and the excluded ambiguous-vote list is named.
 - **Next steps:**
-  - If `PASSED`: `release-promote` (Step 10) after the RM applies `vote-passed` and sends the `[RESULT]`.
-  - If `FAILED`: the RM rolls back, increments the RC, and re-runs from `release-rc-cut`.
+  - Only for `proposed_label = vote-passed` proceed to `release-promote` (Step 10) after the RM applies `vote-passed` and sends the `[RESULT]`.
+  - For `proposed_label = rc-rolled` the RM rolls back, increments the RC, and re-runs from `release-rc-cut`.
 
 ---
 

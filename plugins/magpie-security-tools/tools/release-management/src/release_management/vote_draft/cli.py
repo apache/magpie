@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from release_management.cli import emit
+from release_management.podling import ELECTORATES
 from release_management.vote_draft import render
 
 FAMILY = "vote-draft"
@@ -59,6 +60,9 @@ def add_parsers(sub: Any) -> None:
         "--load", required=True, help="file holding `release-config load --skill vote-draft …`"
     )
     render_p.add_argument("--product-name", required=True, help="the project's display name (project.md)")
+    render_p.add_argument(
+        "--electorate", choices=ELECTORATES, help="required for each ASF podling vote (Steps 2 and 3)"
+    )
     render_p.add_argument("--expedited", help="the neutral --expedited reason")
     render_p.add_argument("--staging-url", help="Step 2: the staging URL from the planning issue")
     render_p.add_argument("--tag-url", help="Step 2: the RC tag URL from the planning issue")
@@ -109,7 +113,7 @@ def dispatch(args: argparse.Namespace) -> int:
             )
             return 0
         loaded = json.loads(Path(args.load).read_text(encoding="utf-8"))
-        draft = render.VoteDraft.from_load(loaded, product_name=args.product_name)
+        draft = render.VoteDraft.from_load(loaded, product_name=args.product_name, electorate=args.electorate)
         if args.step == "2":
             out = render.step2(
                 draft,
