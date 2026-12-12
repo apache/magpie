@@ -298,7 +298,8 @@ def test_the_committed_policy_at_its_real_path(tmp_path, monkeypatch):
         root, home = _project(tmp_path)
     except PermissionError:
         pytest.skip("the sandbox denies writes to vetted-ops policy paths; CI runs this test")
-    assert ask(root, home, "git rebase upstream/main")
+    else:
+        assert ask(root, home, "git rebase upstream/main")
 
 
 def test_an_unapproved_policy_is_not_asked_about(tmp_path):
