@@ -428,11 +428,11 @@ fires a **single combined apply** that:
   writes it back to the *Short public summary for publish* body field;
 * flips labels `fix released → announced - emails sent + announced`;
 * regenerates and re-pushes the CVE JSON;
-* promotes the record from `publish-ready` to `public` in the project's
-  CVE tool (the adapter named in `cve_authority.tool`) — the act that
-  dispatches the record onto the public CNA feed at
-  [`cve.org`](https://cve.org). (For the Vulnogram adapter, that is the
-  State dropdown going `READY → PUBLIC` on the record.)
+* leaves the record at `publish-ready` in the project's CVE tool (the
+  adapter named in `cve_authority.tool`). It never promotes it to
+  `public`: for the Vulnogram adapter, the CVE tool administrators'
+  `READY → PUBLIC` move is the submission to
+  [`cve.org`](https://cve.org), and nobody else makes it;
 * moves the project board to the `Announced` column;
 * closes the tracker;
 * archives the tracker from the `Announced` column;

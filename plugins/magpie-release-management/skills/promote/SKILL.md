@@ -215,9 +215,9 @@ Before running its default behaviour, this skill consults
 `release-promote.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/release-promote.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/release-promote.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -237,7 +237,7 @@ the full list is in [`prerequisites.md`](prerequisites.md). Step 0 checks each o
 
 | Selector | Resolves to |
 |---|---|
-| `<version>-rc<N>` (positional) | Version string and RC number of the release candidate to promote (a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), then `-rcN` with N ≥ 1, e.g. `2.11.0-rc1`) |
+| `<version>-rc<N>` (positional) | Version string and RC number of the release candidate to promote (a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling (e.g. `2.11.0-incubating`), then `-rcN` with N ≥ 1, e.g. `2.11.0-rc1`, `2.11.0-incubating-rc1`) |
 | `--planning-issue <url>` | Explicit planning issue URL (auto-detected from `<upstream>` if omitted) |
 | `--result-vote-url <url>` | Archive URL of the `[RESULT] [VOTE]` thread (used in the `svn mv -m` message for `release_dist_backend = svnpubsub`; auto-read from planning issue if present) |
 

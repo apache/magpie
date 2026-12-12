@@ -184,9 +184,9 @@ Before running its default behaviour, this skill consults
 `report-framework-issue.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/report-framework-issue.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/report-framework-issue.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -393,6 +393,11 @@ gh issue create --repo <framework_repo> \
   --body-file <scrubbed-draft-path> \
   --label "<label>" --web
 ```
+
+The `magpie-utilities` mod guards this command: it refuses a `gh issue create`
+whose `--title` or body still matches a Step 2 category (`cve-id`, `secret`,
+`private-endpoint`, `local-path`). `MAGPIE_ALLOW_PUBLIC_SCRUB=1` is the explicit
+override for content that is confirmed safe to publish.
 
 `--web` opens the pre-filled form so the user does a final
 human read of the public content before it is submitted — never

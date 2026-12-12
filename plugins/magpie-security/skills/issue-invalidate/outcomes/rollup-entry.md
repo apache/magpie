@@ -5,6 +5,12 @@
 
 Read from [`SKILL.md` Step 5e](../SKILL.md#5e--status-rollup-entry); `<sm> render-rollup` renders it.
 
+Each `quotes` item is `{author, quote, comment}`, with `comment` the source comment's URL or id.
+`notification` carries `case` and that case's values: `draft_id`, `thread_id` and `message_id` for `direct`;
+`ghsa_id`, the posted `ghsa_comment_url` and the advisory's `ghsa_state` after the close for `ghsa_comment`; `ghsa_id` and `forwarder_contact` for `ghsa_forwarder`.
+The tool refuses a quote missing one of its keys, and a GHSA case missing `ghsa_id` or `forwarder_contact`, rather than rendering a placeholder in the entry.
+A `draft_id`, `ghsa_comment_url` or `ghsa_state` not known yet (the rollup is posted first, in 6a) renders as `<pending>` with `needs_amend: true`: amend the entry once the draft exists or the GHSA comment is posted (apply.md 6f).
+
 Append a new entry to the existing rollup comment
 (per
 [`tools/github/status-rollup.md`](../../../../../tools/github/status-rollup.md)

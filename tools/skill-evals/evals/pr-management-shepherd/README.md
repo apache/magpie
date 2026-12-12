@@ -31,4 +31,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-12 | `2c0519a6` (feat/dependabot-review) | `opus[1m]` | 2 | `step-3-triage/case-5-green-without-auto-merge` failed 1 of 2 |  |
 | 2026-11-15 | `23997eed` (feat/pr-management-shepherd) | `opus[1m]` | 2 | pass |  |

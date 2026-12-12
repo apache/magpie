@@ -21,6 +21,7 @@ import {
   ALWAYS_SCANNED_TERMS,
   CANONICAL_FORBIDDEN_TERMS,
   type CanonicalForbiddenTerm,
+  FRAMEWORK_ALLOWED_TERMS,
   FRAMEWORK_IDENTIFIERS,
   FRAMEWORK_REPO,
 } from './forbidden-terms.js';
@@ -73,11 +74,20 @@ export function isRepoContextRedirected(
  * issue or commit has to name its own skills and tools, which its public tree and diffs show
  * anyway. On any other repository they still block: in an adopter's public PR, a skill name such
  * as `security-cve-allocate` would itself reveal the security context. The list is exact names,
- * never a pattern or a phrase, and matching is case-sensitive: the bare word `CVE` and every
- * other term are unaffected, and ALWAYS_SCANNED_TERMS (a CVE id, security-fix framing) are
- * scanned on the text as written.
+ * never a pattern or a phrase, and matching is case-sensitive, so no term is relaxed by it;
+ * ALWAYS_SCANNED_TERMS (a CVE id, security-fix framing) are scanned on the text as written.
+ *
+ * On the same framework target only, the labels in FRAMEWORK_ALLOWED_TERMS (the bare word `CVE`
+ * and its plural) are not reported: the framework builds the tooling for these records and has
+ * to name them. A CVE id, security-fix framing and every other term still block there, and on
+ * any other repository the bare word still blocks.
  */
-export { ALWAYS_SCANNED_TERMS, FRAMEWORK_IDENTIFIERS, FRAMEWORK_REPO };
+export { ALWAYS_SCANNED_TERMS, FRAMEWORK_ALLOWED_TERMS, FRAMEWORK_IDENTIFIERS, FRAMEWORK_REPO };
+
+/** The labels a framework-target scan skips: FRAMEWORK_ALLOWED_TERMS, never an always-scanned one. */
+const FRAMEWORK_SKIPPED_TERMS: ReadonlySet<string> = new Set(
+  FRAMEWORK_ALLOWED_TERMS.filter((label) => !ALWAYS_SCANNED_TERMS.includes(label)),
+);
 
 const FRAMEWORK_IDENTIFIER_RULES: ReadonlyArray<RegExp> = [...FRAMEWORK_IDENTIFIERS]
   .sort((a, b) => b.length - a.length)
@@ -101,17 +111,28 @@ export function stripFrameworkIdentifiers(text: string): string {
  * Finds all unique forbidden embargo terms that appear in the candidate text.
  *
  * With `frameworkTarget`, exact framework identifiers ({@link FRAMEWORK_IDENTIFIERS})
- * are removed first, except for {@link ALWAYS_SCANNED_TERMS}; callers set it only for a
- * command aimed at {@link FRAMEWORK_REPO}.
+ * are removed first, except for {@link ALWAYS_SCANNED_TERMS}; callers set it only for a command
+ * aimed at {@link FRAMEWORK_REPO}. With `frameworkWords` as well, the labels in
+ * {@link FRAMEWORK_ALLOWED_TERMS} are not reported: that relaxes a real term, not only exact
+ * names, so callers set it only when the target is also trusted (a simple gh command that no
+ * environment or earlier segment can steer elsewhere).
  */
-export function findForbiddenTerms(text: string, options?: { frameworkTarget?: boolean }): string[] {
+export function findForbiddenTerms(
+  text: string,
+  options?: { frameworkTarget?: boolean; frameworkWords?: boolean },
+): string[] {
   if (!text || typeof text !== 'string') {
     return [];
   }
 
-  const scanned = options?.frameworkTarget ? stripFrameworkIdentifiers(text) : text;
+  const frameworkTarget = Boolean(options?.frameworkTarget);
+  const frameworkWords = frameworkTarget && Boolean(options?.frameworkWords);
+  const scanned = frameworkTarget ? stripFrameworkIdentifiers(text) : text;
   const matched: string[] = [];
   for (const rule of FORBIDDEN_TERM_RULES) {
+    if (frameworkWords && FRAMEWORK_SKIPPED_TERMS.has(rule.name)) {
+      continue;
+    }
     // A CVE id and security-fix framing are matched on the text as written, so cutting out a
     // framework identifier can never hide one.
     const subject = ALWAYS_SCANNED_TERMS.includes(rule.name) ? text : scanned;
@@ -2444,9 +2465,9 @@ export function generateBlockingReason(commandType: string, terms: string[]): st
 }
 
 /**
- * For a block caused only by framework names, says why the name did not pass.
+ * For a block caused only by framework names (or the bare word `CVE`), says why it did not pass.
  *
- * Framework names such as `generate-cve-json` pass only on a command that provably targets
+ * Framework names such as `generate-cve-json`, and the bare `CVE`, pass only on a command that provably targets
  * FRAMEWORK_REPO. When the target could not be established, a framework contributor otherwise
  * sees a bare "forbidden term" and rewords blind.
  *
@@ -2458,8 +2479,8 @@ export function generateBlockingReason(commandType: string, terms: string[]): st
  * - the command's directory was identified as a framework checkout (not the tracker), and
  *   nothing redirected the command (`GH_REPO`, `GIT_DIR`, an earlier command on the line, the
  *   tracker fallback): the text is not tracker text;
- * - every match lies inside a framework name: a real term (a CVE id, "vulnerability") gets the
- *   plain block.
+ * - every match lies inside a framework name or is a FRAMEWORK_ALLOWED_TERMS word (the bare
+ *   `CVE`): a real term (a CVE id, "vulnerability") gets the plain block.
  * In practice that is a session-root fallback inside a framework checkout.
  * It names no route to a repository (not a remote, a checkout or `--repo`): rewording always works.
  * Returns undefined when the hint does not apply.
@@ -2496,9 +2517,10 @@ export function frameworkNameHint(
   if (!context.remotesAreFramework || context.remotesAreTracker || context.redirected) return undefined;
   if (context.effectiveTarget !== undefined) return undefined;
   if (findForbiddenTerms(context.text).length === 0) return undefined;
-  if (findForbiddenTerms(context.text, { frameworkTarget: true }).length > 0) return undefined;
+  if (findForbiddenTerms(context.text, { frameworkTarget: true, frameworkWords: true }).length > 0) return undefined;
   return (
-    'Every matched term is part of a framework name (such as `generate-cve-json`). Framework names pass ' +
+    'Every matched term is part of a framework name (such as `generate-cve-json`) or a word the framework ' +
+    `repository allows (${FRAMEWORK_ALLOWED_TERMS.map((t) => `\`${t}\``).join(', ')}). These pass ` +
     `only where the command's repository is established as ${FRAMEWORK_REPO}, and this command's could not ` +
     'be. Describe the change neutrally instead (for example "the record generator").'
   );
@@ -3045,7 +3067,13 @@ export async function evaluatePublicSurfaceCommand(
     const frameworkTarget =
       !parsed.hasDynamicInput && !parsed.isGraphqlMutation && effectiveTarget === FRAMEWORK_REPO;
     const combinedText = candidateTexts.join('\n');
-    const matched = findForbiddenTerms(combinedText, { frameworkTarget });
+    // The bare record word passes only when the target is also trusted: unlike an exact framework
+    // name it is a real term, so a command whose repository an environment variable or an earlier
+    // segment could steer (`targetTrusted` false) keeps it blocked.
+    const matched = findForbiddenTerms(combinedText, {
+      frameworkTarget,
+      frameworkWords: frameworkTarget && targetTrusted,
+    });
 
     if (matched.length > 0) {
       const uniqueTerms = Array.from(new Set(matched));

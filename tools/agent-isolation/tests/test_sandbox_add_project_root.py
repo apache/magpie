@@ -911,7 +911,7 @@ class TestGitignoreSafetyCheck:
         result = _run(repo, ["--all-worktrees"], extra_env=env)
         assert result.returncode == 0
         assert not (wt / ".claude" / "settings.local.json").exists()
-        assert "does not point into this repository's worktrees" in result.stderr
+        assert "does not point at this repository or into its worktrees" in result.stderr
         assert (repo / ".claude" / "settings.local.json").exists()
 
     def test_a_listed_worktree_whose_git_is_a_symlink_is_skipped(self, tmp_path: Path) -> None:
@@ -931,6 +931,69 @@ class TestGitignoreSafetyCheck:
         assert result.returncode == 0, result.stderr
         assert (wt / ".claude" / "settings.local.json").exists()
         assert "skipping it" not in result.stderr
+
+
+    @staticmethod
+    def _separate_git_dir_repo(tmp_path: Path) -> tuple[Path, Path]:
+        """A main checkout made with --separate-git-dir: its .git is a file."""
+        repo = tmp_path / "repo"
+        git_dir = tmp_path / "store" / "repo.git"
+        git_dir.parent.mkdir()
+        subprocess.run(
+            ["git", "init", "-q", "--separate-git-dir", str(git_dir), str(repo)],
+            check=True,
+            capture_output=True,
+        )
+        (repo / ".gitignore").write_text("/.claude/settings.local.json\n")
+        subprocess.run(["git", "-C", str(repo), "add", ".gitignore"], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.email=t@e.st", "-c", "user.name=t",
+             "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"],
+            check=True,
+            capture_output=True,
+        )
+        assert (repo / ".git").is_file()
+        return repo, git_dir
+
+    def test_a_separate_git_dir_main_checkout_gets_its_project_root(self, tmp_path: Path) -> None:
+        repo, _git_dir = self._separate_git_dir_repo(tmp_path)
+        result = _run(repo, ["--all-worktrees"], extra_env=_no_global_git_config(tmp_path))
+        assert result.returncode == 0, result.stderr
+        assert "skipping it" not in result.stderr
+        settings = repo / ".claude" / "settings.local.json"
+        fs = _load(settings)["sandbox"]["filesystem"]
+        root = str(repo.resolve())
+        assert root in fs["allowRead"] and root in fs["allowWrite"]
+
+    def test_a_separate_git_dir_main_checkout_grants_its_worktrees_no_reads(
+        self, tmp_path: Path
+    ) -> None:
+        repo, _git_dir = self._separate_git_dir_repo(tmp_path)
+        (repo / ".apache-magpie-local").mkdir()
+        wt = tmp_path / "wt"
+        subprocess.run(
+            ["git", "-C", str(repo), "worktree", "add", "-q", str(wt), "-b", "wt"],
+            check=True,
+            capture_output=True,
+        )
+        result = _run(repo, ["--all-worktrees"], extra_env=_no_global_git_config(tmp_path))
+        assert result.returncode == 0, result.stderr
+        reads = _load(wt / ".claude" / "settings.local.json")["sandbox"]["filesystem"]["allowRead"]
+        assert not any(path.startswith(str(repo.resolve())) for path in reads)
+
+    def test_a_main_checkout_git_file_naming_another_repository_is_skipped(
+        self, tmp_path: Path
+    ) -> None:
+        repo, wt = self._repo_with_worktree(tmp_path)
+        other = tmp_path / "other"
+        subprocess.run(["git", "init", "-q", str(other)], check=True, capture_output=True)
+        # The linked worktree's .git now names another repository's git directory.
+        (wt / ".git").write_text(f"gitdir: {other / '.git'}\n")
+        env = {**_no_global_git_config(tmp_path), "GIT_DIR": _git_dir_of(repo)}
+        result = _run(repo, ["--all-worktrees"], extra_env=env)
+        assert result.returncode == 0
+        assert not (wt / ".claude" / "settings.local.json").exists()
+        assert "does not point at this repository or into its worktrees" in result.stderr
 
 
 class TestGitConfigPins:

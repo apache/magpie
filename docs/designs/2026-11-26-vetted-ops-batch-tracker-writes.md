@@ -11,6 +11,7 @@
   - [Manifest schema](#manifest-schema)
   - [Validation rules](#validation-rules)
   - [What stays individually confirmed](#what-stays-individually-confirmed)
+    - [Amendment: advisory comments and record pushes (2026-12)](#amendment-advisory-comments-and-record-pushes-2026-12)
   - [How approval maps to harness prompts](#how-approval-maps-to-harness-prompts)
   - [Selecting another checkout's policy](#selecting-another-checkouts-policy)
   - [Alternatives](#alternatives)
@@ -122,13 +123,28 @@ then proposes a new manifest with the not-run entries, plus the unknown one only
 Never batched, refused by name if they appear in a manifest:
 
 - every write to the public upstream repository (`pr-*`, `repo-issue-*`, `run-rerun*`, `workflow-approve`);
-- `advisory-comment` (GitHub advisory comments);
-- `cve-allocate` and `cve-record-update` (the CVE tool; a pushed record is public once published);
+- `cve-allocate` (the CVE tool);
 - `tracker-publish` (the local-files tracker's push to its remote);
 - everything `vetted-op-git` does;
 - email: Gmail drafts are not vetted operations at all and stay drafts the user sends by hand.
 
 A skill that mixes the two kinds splits them: tracker writes into the batch, the rest one call at a time in the order the skill already prescribes.
+
+### Amendment: advisory comments and record pushes (2026-12)
+
+`advisory-comment` and `cve-record-update` were in the list above at first.
+A real bulk sync then confirmed one batch of tracker writes and still prompted once per record push (sixteen of them) and once per advisory reply,
+the same write repeated per tracker, which is the prompt fatigue this design exists to remove.
+They are now `OUTBOUND_BATCHABLE`, under rules of their own:
+
+- each built argv must be exactly its one shape: the comment `POST` on the policy's upstream repository,
+  or the vetted client push with `--no-promote-to-public` and no override flag;
+- a record carrying `CNA_private.state` `PUBLIC` is refused before anything runs, so a batch never moves a record to `PUBLIC`
+  (the client's own `--no-promote-to-public` and `cve.org` checks still apply at run time);
+- the summary says where each one writes, with the comment's first line and the record's id, PMC and state;
+- a manifest holding either runs only on the prompted `vetted-op-tracker-batch`, never on `-unprompted`, whatever the policy's mode.
+
+The comment and the record still cannot be taken back; what changed is that one summary naming each of them, read once, replaces a dozen prompts that showed only a command line.
 
 ## How approval maps to harness prompts
 
@@ -184,6 +200,7 @@ Relative body and manifest paths still resolve against the process's working dir
 - **A dry run on the batch entry point instead of `batch-check`.** Under `ask` it would prompt too, making two prompts per batch. `batch-check` is a read on the allowlisted entry point; it loads only the approved policy and refuses `--config`, so it cannot be pointed at a planted policy's workspace.
 - **Rely on harness "don't ask again" grants.** Claude Code can remember a rule for a session, but the remembered rule is a prefix of the first command, broad (it would cover every later `vetted-op-tracker …` call) or useless (an exact command), and it leaves no reviewable summary.
 - **Batch outbound actions too.** Rejected by the request and by the confidentiality rules: a public comment, an email or a published record cannot be taken back, and each needs its own look.
+  Revisited for advisory comments and record pushes only; see the amendment above. Public-repository writes, allocations and email stay out.
 
 ## Risks
 

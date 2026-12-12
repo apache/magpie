@@ -153,6 +153,8 @@ release_plans:
 
 The operations are `release-plan-put <plan> <body-file>`, `release-plan-get <plan>` and `release-plan-list`,
 described in [`tools/vetted-ops`](https://github.com/apache/magpie/blob/main/tools/vetted-ops/README.md#release-plan-pages-on-the-trackers-wiki).
+`release-plan-get` includes a `block_hash`; pass it back with `--expected-block-hash` to refuse a
+concurrently changed block, and add `--update-only` to refuse instead of creating a missing plan.
 
 ## What this contract does NOT cover
 

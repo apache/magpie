@@ -44,6 +44,7 @@ everything you'd reasonably be expected to look at.
 | `collab:true|false` | restrict to PRs whose author is / isn't a collaborator |
 | `team:<NAME>` | restrict to PRs requesting review from a team `<viewer>` is on |
 | `ready` | source from the `ready for maintainer review` label instead of the default union |
+| `deps` | source the open PRs of the dependency bots (Dependabot, Renovate) instead of the default union, and review them in bulk: [`dependency-update.md`](classifications/dependency-update.md#bulk-mode-the-deps-selector) |
 | `requested-only` / `mine-only` / `codeowner-only` / `mentioned-only` / `reviewed-before-only` | use only one half of the my-reviews union |
 | `no-touching-mine` / `no-codeowner` / `no-mentioned` / `no-reviewed-before` | drop just one half; keep the rest |
 | `since:<window>` | tune the touching-mine main-branch recency window (default `30d`) |

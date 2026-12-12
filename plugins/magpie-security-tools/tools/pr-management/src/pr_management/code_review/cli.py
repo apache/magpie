@@ -29,14 +29,30 @@ import hashlib
 import json
 import re
 import shlex
+import subprocess
 from pathlib import Path
 from typing import Any
 
 from .. import ci as shared_ci
-from .. import config, mentions, model
+from .. import config, mentions, model, people
 from ..triage import guards as triage_guards
 from . import body as review_body
-from . import codeowners, criteria, data, deps, disposition, reviewers, runs, scans, selectors, session, slop
+from . import (
+    codeowners,
+    criteria,
+    data,
+    deps,
+    disposition,
+    licence_policy,
+    lockdiff,
+    pypi_licences,
+    reviewers,
+    runs,
+    scans,
+    selectors,
+    session,
+    slop,
+)
 from . import diff as difflib
 
 FAMILY = "code-review"
@@ -371,7 +387,10 @@ def _context(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         scans.compiled_artifacts(added, set(args.in_release or []))
         + scans.third_party_licences(files)
         + scans.licence_headers(files, [c.name for c in pr.contexts])
+        + lockdiff.action_pin_findings(files)
     )
+    lockfiles = [f.path for f in files if lockdiff.lockfile_kind(f.path)]
+    dependency_update = {"lockfiles": lockfiles, "bot": people.is_bot(pr.author)} if lockfiles else None
     if ai["finding"]:
         findings.append(
             {
@@ -408,6 +427,8 @@ def _context(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         docs.append("criteria/image-ip.md")
     if crit.is_backport(pr.base):
         docs.append("classifications/backport.md")
+    if dependency_update:
+        docs.append("classifications/dependency-update.md")
     if stack:
         docs.append("classifications/stacked-layer.md")
     outdated = data.outdated_threads(pr)
@@ -432,9 +453,95 @@ def _context(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         "ai_disclosure": ai,
         "images_to_judge": scans.images(added),
         "candidate_findings": findings,
+        "dependency_update": dependency_update,
         "outdated_threads": outdated,
         "docs": docs,
     }
+
+
+def _git_show(checkout: Path, rev: str, path: str) -> str:
+    """A file at `rev`, or "" where it does not exist there (a lockfile the PR adds or deletes)."""
+    done = subprocess.run(
+        ["git", "-C", str(checkout), "show", f"{rev}:{path}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.stdout if done.returncode == 0 else ""
+
+
+def _dependency_update(args: argparse.Namespace) -> dict[str, Any]:
+    saved: Path = args.saved_dir
+    n = args.pr
+    pr_path = _file(saved, f"cr-pr-{n}.json")
+    diff_path = _file(saved, f"diff-{n}.patch")
+    needs = []
+    if pr_path is None:
+        needs.append(_need("gql-cr-pr", [str(n)], f"cr-pr-{n}.json", "the PR in full"))
+    if diff_path is None:
+        needs.append(_need("pr-diff", [str(n)], f"diff-{n}.patch", "the unified diff"))
+    if pr_path is None or diff_path is None:
+        return {"pr": n, "needs": needs}
+    pr = data.load_pr(pr_path)
+    files = difflib.parse(diff_path.read_text(encoding="utf-8", errors="replace"))
+    head = args.head or pr.head_sha
+    merge_base = subprocess.run(
+        ["git", "-C", str(args.checkout), "merge-base", args.base, head],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if merge_base.returncode != 0:
+        return {
+            "pr": n,
+            "error": f"cannot find the merge base of {args.base} and {head} in {args.checkout}: "
+            f"fetch the PR head first ({merge_base.stderr.strip()})",
+        }
+    base = merge_base.stdout.strip()
+    lockfiles = {
+        f.path: (_git_show(args.checkout, base, f.old_path or f.path), _git_show(args.checkout, head, f.path))
+        for f in files
+        if lockdiff.lockfile_kind(f.path)
+    }
+    licences = json.loads(args.licences.read_text(encoding="utf-8")) if args.licences else {}
+    try:
+        policy = licence_policy.resolve(args.project_root, args.config_dir, args.licence_policy)
+    except (OSError, ValueError) as exc:
+        return {"pr": n, "error": f"cannot read the licence policy: {exc}"}
+    result = lockdiff.assess(
+        lockfiles,
+        title=pr.title,
+        body=pr.body,
+        licences=licences.get("licences", licences),
+        opened=pr.created,
+        cooldown_days=args.cooldown_days,
+        policy=policy,
+    )
+    result["findings"] += lockdiff.action_pin_findings(files)
+    result.update({"pr": n, "head_sha": head, "base_sha": base, "bot": people.is_bot(pr.author)})
+    if result["ask_licence_policy"]:
+        result["next_policy"] = (
+            "no licence policy is configured and the organization sets none: look for licence rules the "
+            "repository documents, else ask the maintainer which rules apply; write the answer to a policy "
+            "file and run this command again with --licence-policy <file> (see "
+            "classifications/dependency-update.md#which-licence-rules-apply)"
+        )
+    if result["needs_licences"]:
+        result["next"] = (
+            "run `code-review pypi-licences --needs <this output> --out <licences file>`, "
+            "then this command again with --licences <licences file>"
+        )
+    return result
+
+
+def _pypi_licences(args: argparse.Namespace) -> dict[str, Any]:
+    wanted = json.loads(args.needs.read_text(encoding="utf-8")).get("needs_licences") or []
+    have = json.loads(args.out.read_text(encoding="utf-8")) if args.out.exists() else {}
+    known = have.get("licences", {})
+    fetched = pypi_licences.fetch([w for w in wanted if f"{w['package']}@{w['version']}" not in known])
+    known.update(fetched["licences"])
+    args.out.write_text(json.dumps({"licences": known}, indent=2, sort_keys=True), encoding="utf-8")
+    return {"out": str(args.out), "fetched": len(fetched["licences"]), "errors": fetched["errors"]}
 
 
 def _doc_name(category: str) -> str:
@@ -913,6 +1020,33 @@ def add_parsers(sub: Any) -> None:
     dep = commands.add_parser("deps", help="classify a dependency constraint ledger")
     dep.add_argument("--ledger", type=Path, required=True)
 
+    upd = commands.add_parser(
+        "dependency-update", help="a dependency PR's full changeset, licences and supply-chain flags"
+    )
+    upd.add_argument("--saved-dir", type=Path, required=True)
+    upd.add_argument("--pr", type=int, required=True)
+    upd.add_argument(
+        "--checkout", type=Path, required=True, help="a checkout holding the base and head commits"
+    )
+    upd.add_argument("--base", required=True, help="the base branch ref, e.g. upstream/main")
+    upd.add_argument("--head", default=None, help="the head commit (default: the saved read's head SHA)")
+    upd.add_argument("--licences", type=Path, default=None, help="the pypi-licences output")
+    upd.add_argument("--cooldown-days", type=int, default=lockdiff.DEFAULT_COOLDOWN_DAYS)
+    upd.add_argument(
+        "--licence-policy",
+        default=None,
+        help="asf, none, or a file with the maintainer's answer (default: the configured policy, "
+        "else the organization's, else none)",
+    )
+
+    pyl = commands.add_parser(
+        "pypi-licences", help="read the licences dependency-update still needs from PyPI"
+    )
+    pyl.add_argument(
+        "--needs", type=Path, required=True, help="dependency-update output (its needs_licences)"
+    )
+    pyl.add_argument("--out", type=Path, required=True, help="the licences file, merged with what it holds")
+
     dis = commands.add_parser("disposition", help="Step 6: the auto-pick and the footer variant")
     dis.add_argument("--saved-dir", type=Path, required=True)
     dis.add_argument("--pr", type=int, required=True)
@@ -1070,6 +1204,10 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
         ledger = json.loads(args.ledger.read_text(encoding="utf-8"))
         ledgers = ledger if isinstance(ledger, list) else [ledger]
         return {"packages": [deps.classify(item) for item in ledgers]}
+    if command == "dependency-update":
+        return _dependency_update(args)
+    if command == "pypi-licences":
+        return _pypi_licences(args)
     if command == "disposition":
         return _disposition(args, cfg)
     if command == "reviewers":

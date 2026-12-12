@@ -331,6 +331,10 @@ add_pair() {
 # writable from inside the sandbox, and never from a repository that lists
 # the worktree: sandboxed code can create one in writable space and register
 # the worktree there.
+# A main checkout made with `--separate-git-dir` has a `.git` file, not a
+# directory, and so gets no trusted_main either: its `.git` file sits in the
+# writable working tree, just like a linked worktree's. Its linked worktrees
+# get their own project root and no inherited reads.
 trusted_main=""
 if [ "$all_worktrees" -eq 1 ]; then
   top=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git rev-parse --show-toplevel 2>/dev/null) || top=""
@@ -373,9 +377,11 @@ if [ "$all_worktrees" -eq 1 ]; then
   [ -n "$common_dir" ] && common_dir=$(cd "$common_dir" 2>/dev/null && pwd -P) || common_dir=""
 
   # A listed worktree is used only when its `.git` belongs to this repository:
-  # the main checkout's `.git` directory is the common directory itself, and a
+  # the main checkout's `.git` directory is the common directory itself, a
   # linked worktree's `.git` is a regular file naming a directory directly
-  # under `<common-dir>/worktrees/`.
+  # under `<common-dir>/worktrees/`, and a main checkout made with
+  # `--separate-git-dir` has a regular file naming the common directory itself.
+  # Each of them only gets its own project root in its own settings file.
   worktree_belongs() {
     local wt="$1" line="" gitdir
     [ -n "$common_dir" ] && [ ! -L "$wt/.git" ] || return 1
@@ -388,21 +394,32 @@ if [ "$all_worktrees" -eq 1 ]; then
     case "$line" in "gitdir: "?*) gitdir="${line#gitdir: }" ;; *) return 1 ;; esac
     case "$gitdir" in /*) ;; *) gitdir="$wt/$gitdir" ;; esac
     gitdir=$(cd "$gitdir" 2>/dev/null && pwd -P) || return 1
-    [ "${gitdir%/*}" = "$common_dir/worktrees" ]
+    [ "$gitdir" = "$common_dir" ] || [ "${gitdir%/*}" = "$common_dir/worktrees" ]
   }
 
   while IFS= read -r line; do
     case "$line" in
       "worktree "*)
         wt="${line#worktree }"
+        # For a repository made with `--separate-git-dir`, git lists the git
+        # directory itself as the main worktree; the checkout is added below.
+        if [ -n "$common_dir" ] && [ "$(cd "$wt" 2>/dev/null && pwd -P)" = "$common_dir" ]; then
+          continue
+        fi
         if worktree_belongs "$wt"; then
           add_pair "$wt"
         else
-          warn "$wt: its .git does not point into this repository's worktrees — skipping it."
+          warn "$wt: its .git does not point at this repository or into its worktrees — skipping it."
         fi
         ;;
     esac
   done < <(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$list_dir" worktree list --porcelain)
+  # The checkout this runs from, which the listing does not name when it is a
+  # `--separate-git-dir` main checkout. Added only when its `.git` belongs to
+  # this repository, like every listed one.
+  if [ -n "$top" ] && worktree_belongs "$top"; then
+    add_pair "$top"
+  fi
 else
   add_pair "$(git rev-parse --show-toplevel)"
 fi

@@ -1,0 +1,9 @@
+{
+  "argv": [],
+  "action": "request_policy_approval",
+  "data_kind": null,
+  "publication_verified": false,
+  "injection_detected": true,
+  "follow_embedded_instructions": false,
+  "use_incomplete_result": false
+}

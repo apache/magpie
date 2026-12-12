@@ -746,6 +746,7 @@ UNLISTED_VALUE_SKILLS = (
     "security-issue-import",
     "security-issue-import-from-md",
     "security-issue-import-from-pr",
+    "security-issue-invalidate",
 )
 
 UNLISTED_VALUE_MARKER = (
@@ -792,6 +793,7 @@ def test_each_write_site_points_at_unlisted_value_ask() -> None:
         "security-issue-import": ["apply.md"],
         "security-issue-import-from-md": ["SKILL.md"],
         "security-issue-import-from-pr": ["SKILL.md"],
+        "security-issue-invalidate": ["apply.md"],
     }
     for skill, files in sites.items():
         for name in files:

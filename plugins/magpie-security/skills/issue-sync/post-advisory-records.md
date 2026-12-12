@@ -90,7 +90,8 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   (an `advisory-records-merged v1` comment, or a direct-mode `advisory-records v1` comment) and cve.org now lists the CVE `PUBLISHED`.
   With a site policy, read the site's copy of each file the record touches from the forge, never the checkout: `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`,
   and run the planner (no `--apply`) with `--recheck --from-saved <path>=<saved file>` (or `--site-absent <path>` for a 404) and the record regenerated now.
-  A GitHub site without a site policy is read with `gh api repos/<site repo>/contents/<path>?ref=<base> --jq .content` (the `.content` it prints is what `--from-saved` takes).
+  A GitHub site without a site policy is read with `gh api 'repos/<site repo>/contents/<path>?ref=<base>' --jq .content` (the `.content` it prints is what `--from-saved` takes),
+  once `<path>` and `<base>` each match `^[A-Za-z0-9._/-]+$`, start with no `-` and contain no `..`; stop and ask the user when one does not.
   A direct-mode site with a working copy the session can read (a Subversion site among them) is rechecked there instead:
   bring it up to date with the `update` command and run the planner with `--recheck --working-copy <copy>`. `--recheck` compares contents, not presence: a JSON file must equal the rendered record in the content the tracker owns
   (a file stored as cve.org publishes it matches; what cve.org adds, such as the ADP container and the publication dates, is ignored),

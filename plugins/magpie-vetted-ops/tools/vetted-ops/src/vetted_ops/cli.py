@@ -63,7 +63,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import batch as batch_mod
-from . import cve_tool, procedures, tracker_backends, transient, trust, wiki
+from . import cve_tool, discussions, procedures, tracker_backends, transient, trust, wiki
 from . import ops as ops_mod
 from .config import Config, ConfigError, approval_status, describe, load, unapproved_policy_error
 from .safe_read import unlink_regular_file
@@ -119,6 +119,8 @@ def _validate_params(
             if name == "pmc":
                 # A listed PMC still has to be a PMC name: it becomes a token file name.
                 resolved[name] = ops_mod.pmc(resolved[name])
+        elif name in op.validators:
+            resolved[name] = op.validators[name](raw)
         elif name in op.body_files:
             # Read the content here and hand `gh` a "-" so it takes the body on
             # stdin. The bytes that were validated are then, necessarily, the
@@ -181,6 +183,12 @@ def _validate_params(
             resolved[name] = ops_mod.pmc(raw)
         elif name == "date":
             resolved[name] = ops_mod.date(raw)
+        elif name == "year":
+            resolved[name] = ops_mod.year(raw)
+        elif name == "month":
+            resolved[name] = ops_mod.month(raw)
+        elif name == "since":
+            resolved[name] = ops_mod.since(raw)
         elif name == "cursor":
             resolved[name] = ops_mod.cursor(raw)
         elif name == "action":
@@ -199,6 +207,10 @@ def _validate_params(
         # The record is pushed to the id on the command line; its own id has to be
         # that one, so content written for one record never lands on another.
         ops_mod.check_cve_record(body, resolved["cve_id"])
+    if op.check_body is not None and body is not None:
+        # The operation's own shape check (a ruleset or environment document),
+        # on the same bytes that will travel on stdin.
+        op.check_body(body, resolved)
     return resolved, body
 
 
@@ -271,6 +283,13 @@ def build_argv(
             or not cve_tool.is_cve_tool_argv(result)
         ):
             raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed CVE-tool argv")
+    elif op.backend == "discussions":
+        if (
+            not isinstance(result, list)
+            or not all(isinstance(a, str) for a in result)
+            or not discussions.is_argv(result)
+        ):
+            raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed Discussions argv")
     else:
         raise ops_mod.ParamError(f"operation {op.name!r} has unknown backend {op.backend!r}")
     return result
@@ -337,6 +356,16 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         "(only an approved policy is accepted from there, reads included)",
     )
     parser.add_argument("--dry-run", action="store_true", help="print the argv that would run, then exit")
+    parser.add_argument(
+        "--expected-block-hash",
+        metavar="SHA256",
+        help="for release-plan-put only, refuse unless the current plan block has this SHA-256",
+    )
+    parser.add_argument(
+        "--update-only",
+        action="store_true",
+        help="for release-plan-put only, refuse instead of creating a missing plan page",
+    )
     parser.add_argument(
         "--save",
         metavar="NAME",
@@ -469,6 +498,12 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
                 f"permitted: {', '.join(sorted(permitted)) or '(none)'}"
             )
         params, body = _validate_params(op, list(args.params), config)
+        if (args.expected_block_hash is not None or args.update_only) and op.name != "release-plan-put":
+            raise ops_mod.ParamError("--expected-block-hash and --update-only apply to release-plan-put only")
+        if args.expected_block_hash is not None:
+            params["expected_hash"] = ops_mod.sha256(args.expected_block_hash)
+        if args.update_only:
+            params["update_only"] = "true"
         command = build_argv(op, params, config)
         # A procedure or wiki dry run still runs its reads (which rollup comment
         # to patch, whether a field changes, what the store holds), so it runs
@@ -541,6 +576,8 @@ def _source(args: argparse.Namespace, prog: str) -> int:
         or args.caller is not None
         or args.save is not None
         or args.dry_run
+        or args.expected_block_hash is not None
+        or args.update_only
         or args.params
     ):
         print(f"{prog}: refused: {SOURCE} takes no options or parameters", file=sys.stderr)
@@ -563,6 +600,8 @@ def _batch_check(args: argparse.Namespace, prog: str) -> int:
             ("--config", args.config is not None),
             ("--save", args.save is not None),
             ("--dry-run", args.dry_run),
+            ("--expected-block-hash", args.expected_block_hash is not None),
+            ("--update-only", args.update_only),
         )
         if given
     ]
@@ -593,6 +632,8 @@ def _approval_status(args: argparse.Namespace, prog: str) -> int:
             ("--caller", args.caller is not None),
             ("--save", args.save is not None),
             ("--dry-run", args.dry_run),
+            ("--expected-block-hash", args.expected_block_hash is not None),
+            ("--update-only", args.update_only),
             ("parameters", bool(args.params)),
         )
         if given
@@ -645,7 +686,7 @@ def _dispatch(
             if not isinstance(command, list):
                 raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
             print(" ".join(_without_file_titles(op, params, command)))
-        elif op.backend == "cve-tool":
+        elif op.backend in {"cve-tool", "discussions"}:
             if not isinstance(command, list):
                 raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
             # Like a gh title, a file-read title shows only as its size.
@@ -698,23 +739,23 @@ def _dispatch(
             code = _run_http(command, body=body, sink=sink)
             return code if code != EXIT_OK else _save(args.save, bytes(sink), config)
         return _run_http(command, body=body)
-    elif op.backend == "cve-tool":
+    elif op.backend in {"cve-tool", "discussions"}:
         if not isinstance(command, list):
             raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
-        # No shell; the record travels on stdin as the bytes validated above, and
-        # the child cannot be pointed at another session file (cve_tool.child_env).
+        # Shipped CLI only, with a scrubbed environment. CVE records travel on
+        # stdin as the validated bytes; Discussions reads have no input body.
         stdin = body if body is not None else b""
+        env = discussions.child_env() if op.backend == "discussions" else cve_tool.child_env()
+        label = "Discussions" if op.backend == "discussions" else "CVE tool"
         if args.save is not None:
-            captured = subprocess.run(
-                command, check=False, input=stdin, stdout=subprocess.PIPE, env=cve_tool.child_env()
-            )
+            captured = subprocess.run(command, check=False, input=stdin, stdout=subprocess.PIPE, env=env)
             if captured.returncode != EXIT_OK:
-                print(f"vetted-op: {op.name} failed (CVE tool exit {captured.returncode})", file=sys.stderr)
+                print(f"vetted-op: {op.name} failed ({label} exit {captured.returncode})", file=sys.stderr)
                 return EXIT_COMMAND
             return _save(args.save, captured.stdout, config)
-        completed = subprocess.run(command, check=False, input=stdin, env=cve_tool.child_env())
+        completed = subprocess.run(command, check=False, input=stdin, env=env)
         if completed.returncode != EXIT_OK:
-            print(f"vetted-op: {op.name} failed (CVE tool exit {completed.returncode})", file=sys.stderr)
+            print(f"vetted-op: {op.name} failed ({label} exit {completed.returncode})", file=sys.stderr)
             return EXIT_COMMAND
         return EXIT_OK
     else:  # pragma: no cover

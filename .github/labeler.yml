@@ -238,6 +238,7 @@ capability:triage:
           - 'plugins/magpie-repo-health/skills/dependency-license-audit/**'
           - 'plugins/magpie-repo-health/skills/dependency-vulnerability-audit/**'
           - 'plugins/magpie-repo-health/skills/flaky-test-triage/**'
+          - 'plugins/magpie-repo-health/skills/hardening-audit/**'
           - 'plugins/magpie-repo-health/skills/license-compliance-audit/**'
           - 'plugins/magpie-repo-health/skills/workflow-optimization/**'
           - 'plugins/magpie-repo-health/skills/workflow-security-audit/**'
@@ -509,6 +510,7 @@ contract:mail-archive:
               - 'tools/discourse/**'
               - 'tools/gmail/**'
               - 'tools/mail-archive/**'
+              - 'tools/mail-archive-github-discussions/**'
               - 'tools/ponymail/**'
               - 'tools/sourcehut/**'
 
@@ -635,6 +637,7 @@ substrate:analytics:
               - 'tools/dashboard-generator/**'
               - 'tools/pr-management/**'
               - 'tools/preflight-audit/**'
+              - 'tools/repo-hardening/**'
               - 'tools/security-management/**'
               - 'tools/security-tracker-stats-dashboard/**'
               - 'tools/skill-token-count/**'
@@ -705,4 +708,5 @@ substrate:setup:
   - any:
       - changed-files:
           - any-glob-to-any-file:
+              - 'tools/repo-health-config/**'
               - 'tools/setup-preflight/**'

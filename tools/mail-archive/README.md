@@ -80,9 +80,9 @@ loaded in place of PonyMail. Skills do not change.
 - **CLIs:** None for the contract itself.
 - **Credentials / auth:** Per adapter. The shipping `ponymail`
   adapter needs ASF LDAP OAuth for private lists (`security@`,
-  `private@`) and anonymous read for public lists; the placeholder
-  adapters (Hyperkitty / Discourse / Google Groups / GitHub
-  Discussions / none) each bring their own auth model.
+  `private@`) and anonymous read for public lists.
+  GitHub Discussions uses an existing `gh` login for public GraphQL reads.
+  Other adapters document their own authentication requirements.
 - **Network:** Per adapter. The ASF default reaches
   `lists.apache.org`; the `none` adapter performs no network access.
 
@@ -94,21 +94,17 @@ loaded in place of PonyMail. Skills do not change.
 | `hyperkitty` | placeholder | not implemented | Mailman 3's archive UI. Same conceptual surface as PonyMail (per-list archive, search by month + query, per-thread permalink) but a different URL grammar and a different JSON API. |
 | `discourse` | partial | [`tools/discourse/`](../discourse/) | Topic reads, category activity lists and full-text search with matching post excerpts. Coverage is partial. `topic view` reuses `thread_data` fields in forum stream order, which may differ from chronological contract order. `topic list` reuses `thread_summary` fields in pinned/activity order, filters on `bumped_at` and keeps last-message time separate; it does not implement `list_recent_threads` or its ordering. Mega topics without an ID stream are unsupported; output does not classify visibility. All contract verbs remain follow-up work in [#307](https://github.com/apache/magpie/issues/307). |
 | `google-groups` | placeholder | not implemented | `groups.google.com` archives. Lacks a stable JSON read API; an adapter likely degrades to user-paste for the per-thread URL, the same way PonyMail does for private lists. |
-| `github-discussions` | placeholder | not implemented | GitHub's discussions feature, accessed via the GraphQL API the `gh` CLI already wraps. Useful for projects whose announcement channel is a `discussions` category rather than a mailing list. |
+| `github-discussions` | shipping | [`tools/mail-archive-github-discussions/`](../mail-archive-github-discussions/) | All five contract verbs for public GitHub.com repositories or categories through fixed `gh` GraphQL reads. Complete comment/reply pagination and chronological activity summaries. |
 | `none` | placeholder | not implemented | Explicit *"no archive backend"* declaration. Every verb returns `null` / no-op; the consuming skill falls back to user-paste or to a *"not available"* note in the tracker body field. Useful for projects that do not host their security discussions on an archived list at all (private-only intake forms, chat-channel intake). |
 
-The ASF default adapter is the only one that ships today. Every
-placeholder above is named, with a one-paragraph justification, so
-that an adopter who needs that backend can author the adapter
-without re-inventing the contract.
+PonyMail remains the ASF default; GitHub Discussions also ships as a callable contract implementation.
+The placeholders identify additional backends an adopter can implement without re-inventing the contract.
 
 The PonyMail adapter's `search_thread_url` template,
 `fetch_thread_by_url` recipes, `list_recent_threads` filter, and
 `publication_signal_url` all live in
-[`tools/ponymail/`](../ponymail/). This is the only mail-archive
-adapter shipping today; the contract above describes the interface
-for additional adapters (Hyperkitty / Discourse / Google Groups /
-GitHub Discussions / none).
+[`tools/ponymail/`](../ponymail/).
+The GitHub Discussions implementation is independently callable, including through vetted operations.
 
 The skills that consume this contract today are:
 

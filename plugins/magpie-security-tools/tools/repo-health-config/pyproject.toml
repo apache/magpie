@@ -1,0 +1,58 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "repo-health-config"
+version = "0.1.0"
+description = "Load, layer and check the repo_health.hardening block of repo-health-config.md, emitting JSON."
+readme = "README.md"
+requires-python = ">=3.14"
+license = { text = "Apache-2.0" }
+# stdlib-only on purpose: it parses the adopter's markdown config file and
+# applies fixed rules, nothing more.
+dependencies = []
+
+[project.scripts]
+repo-health-config = "repo_health_config.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/repo_health_config"]
+
+[tool.ruff]
+line-length = 160
+src = ["src", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "B", "SIM"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+addopts = "-ra -q"
+testpaths = ["tests"]
+
+[tool.magpie.checks]
+# Repository files consumed by this member's tests (paths are repo-relative).
+reads = [
+  "plugins/magpie-setup/templates/repo-health-config.md",
+]
+
+[tool.uv]
+exclude-newer = "7 days"

@@ -5,11 +5,14 @@
 
 Use the [action recording protocol](../recovery.md#action-recording-protocol) around every operation below; the parent action finishes only after all operations or its stop/error path.
 
-1. **Ready label, when `details.strip_ready_label` is set** — remove it first (a 422 is benign):
+1. **Ready label, when `details.strip_ready_label` is set** — remove it before the note unless `details.merit_discussion` is set:
 
    ```bash
-   gh pr edit <N> --repo <upstream> --remove-label "ready for maintainer review"
+   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-remove-label <N> "ready for maintainer review"
    ```
+
+   Handle [policy refusals](../interaction-loop.md#batch-execution-status) separately.
+   A GitHub 422 "label does not exist" is benign.
 
 2. **Deliver the note** — [`deliver-note.md`](deliver-note.md), action `comment`.
 

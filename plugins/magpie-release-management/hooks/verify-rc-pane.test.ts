@@ -576,7 +576,7 @@ describe('magpie-release-management verify-rc checklist mod (PR-1)', () => {
       };
 
       register(on);
-      assertStrictEqual(registrations.length, 3);
+      assertStrictEqual(registrations.length, 6);
       assertStrictEqual(registrations[0][0], 'session.start');
       assertStrictEqual(registrations[1][0], 'ui.render');
       assertStrictEqual(registrations[2][0], 'tool.call');
@@ -899,6 +899,24 @@ describe('magpie-release-management verify-rc checklist mod (PR-1)', () => {
         assertDeepStrictEqual(result, { stdout: 'branch main' });
         const state = await getVerifyRcState($);
         assertStrictEqual(state, null);
+      });
+
+      test('denies a gpg command that carries a passphrase', async () => {
+        const $ = createMockEngine();
+        let nextCalled = false;
+        const next = async (e: any) => {
+          nextCalled = true;
+          return { stdout: 'signed' };
+        };
+
+        const result = await handleBashToolCall(
+          $,
+          { command: 'gpg --passphrase hunter2 --detach-sign file' },
+          next
+        );
+
+        assertStrictEqual(nextCalled, false);
+        assertStrictEqual(typeof result.deny, 'string');
       });
 
       test('initializes VerifyRcState on release-config preflight command', async () => {

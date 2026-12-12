@@ -53,6 +53,9 @@ Cna = "Cna"
 # `Nd` is the placeholder for "N days" in date-filter syntax
 # (`newer_than:<Nd>`, `lte=Nd`, etc); not a typo of "And".
 Nd = "Nd"
+# `certifi` is the Python CA-bundle package, named in the dependency-review
+# evals and tests; not a typo of "certify".
+certifi = "certifi"
 # `mis-` prefix in `mis-allocation` is a legitimate compound, not a
 # typo of "miss" / "mist".
 mis = "mis"

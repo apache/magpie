@@ -133,12 +133,20 @@ dispatcher spelling, on for every project):
 | `excluded-chain` | A sandbox-excluded command — a `uv run --project` / `uvx --from` launch from `~/.claude/magpie/…`, or an excluded user-scope script — that is not the whole command line: chained with `&&`, `;` or a pipe, inside `$(…)`, or with a redirection | The exclusion applies only to a line that is that command alone; any other line runs it inside the sandbox, where it fails on something unrelated (uv cannot create its tool environment, `gh` cannot verify TLS). The refusal says to run it as a command of its own. Override: `MAGPIE_ALLOW_CHAINED_EXCLUSION=1` |
 | `vetted-git-redirect` (asks, Claude Code only) | a plain `git rebase`, `git merge`, `git pull`, `git switch` or `git checkout <branch>` / `-b` (also behind `-C` / `-c` globals, wrappers and in any part of a compound line) that Claude Code would run inside its sandbox (enabled in the settings, not a `dangerouslyDisableSandbox` call it allows, not a line `excludedCommands` covers), in a repository whose vetted-ops policy is an [approved copy](../vetted-ops/README.md#is-the-policy-approved) (found and compared byte for byte as the dispatcher does) and configures git operations (a `[git]` table, or the operator's `operator-git.toml` table for its upstream); an unapproved policy makes every vetted operation refuse, so it is not asked about. Not asked about: file restores (`git checkout -- <path>`, `git checkout <rev> <path>`, a lone word that is no ref, `-p`), `--abort` / `--continue` / `--quit` / `--skip` of a rebase or merge under way, `--help`, and every other `git` command | the sandbox keeps the harness files read-only (`.claude/` settings, hooks and skills, other harnesses' skill directories, `.mcp.json`, plugin manifests, the vetted-ops policy and its `harness_paths`), so such a command whose new commit changes one fails half-way and leaves the working tree out of step with HEAD and the index. The question names the `vetted-op-git` operation that does it outside the sandbox (`git-rebase`, `git-merge-upstream`, `git-fetch` + `git-rebase` or `git-worktree-sync`, `git-switch`, `git-switch-create`) with its parameters and the literal `~` launch. It asks rather than refuses, since a plain one is fine when no harness file differs between the two commits; the other adapters cannot ask or cannot tell whether the line runs sandboxed, so they let it through. Override: `MAGPIE_ALLOW_SANDBOXED_GIT=1` |
 
+**Gateway builds only.** The `buildx-security` rule checks visible `docker`, `docker-buildx` and `docker-compose` commands that select a Magpie gateway socket through `DOCKER_HOST` or Docker's `-H` / `--host`.
+It recognises both default run directories and a custom `docker.sock` paired with a sibling `BUILDX_CONFIG` directory named `buildx`. It does not resolve named contexts or saved builders.
+
+The rule refuses SSH forwarding, elevated entitlements and an active `SSH_AUTH_SOCK` during BuildKit builds. An explicit classic `DOCKER_BUILDKIT=0` or `false` exempts `docker [image] build` from the socket check.
+It also refuses Bake and Compose builds whose configuration it cannot inspect. Use `--no-build` for Compose `up`, `create` or `run`.
+Only the hook environment can grant overrides via `MAGPIE_ALLOW_BUILDX_SSH=1`, `MAGPIE_ALLOW_BUILDX_ALLOW=1` or `MAGPIE_ALLOW_BUILDX_CONFIG=1`.
+See the [gateway's SSH forwarding limit](../container-gateway/README.md#buildkit-builder).
+
 **Skill-owned** (each lives in its skill's `guards/` dir, discovered the same
 way — see [Contributing guards](#contributing-guards)):
 
 | Guard | Owner skill | Blocks | Rule it enforces |
 |---|---|---|---|
-| `mention` | `pr-management-triage` | only bodies triage rendered (a `<!-- pr-triage -->` comment marker or a `pr-triage-fold` block; every other post passes): `gh pr comment` / `gh issue comment` that `@`-mentions anyone other than the PR/issue author; **any** `@`-mention in `gh pr edit --body[-file]` | denoise: author-directed feedback never pings maintainers; body edits stay silent. Exempt: the operator commenting on their **own** PR/issue (author == authenticated `gh` user), and the `MAGPIE_ALLOW_MENTIONS=1` override |
+| `mention` | `pr-management-triage` | triage comments (`pr-comment`, `gh pr comment`, `gh issue comment`) and folded notes that mention anyone beyond the author and the project's merged allowlist | The vetted operation uses the policy upstream for author and allowlist checks. The operator's own PR/issue and an explicit `MAGPIE_ALLOW_MENTIONS=1` override are exempt. |
 | `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label` and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. Fails closed when the target repository or the check cannot be established; `MAGPIE_ALLOW_MARK_READY=1` overrides |
 | `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments). A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie`. Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
 | `lefthook-hooks-path` | `setup-isolated-setup-install` | `lefthook install --force` / `-f` or `--reset-hooks-path` / `-r` while the global `core.hooksPath` is the framework's, also behind global options and package runners (`npx`, `pnpm exec`, `yarn exec` / `dlx`, `bunx`, `corepack`), including a command line a runner hands to a shell (`npx -c`, `pnpm exec bash -c`) | the first writes over the dispatcher for every repository, the second unsets the whole-user setup; the shim hides the global path, so a plain `lefthook install` is all that is needed. Override: `MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1` |
@@ -475,7 +483,7 @@ It points at the engine inside the installed Magpie plugin:
 
 Antigravity runs the hook command through a shell, so `${HOME}` expands and the file carries no username.
 For a framework checkout or snapshot instead of the plugin, replace the path with that tree's engine.
-Verified against Antigravity CLI 1.3.6 on macOS: `agy plugin install` staged the engine at the path above, the hook received the event, a deny blocked the command with the reason shown to the model, and an allow fell through to the permission prompt.
+Verified against Antigravity CLI 1.3.6 and 1.5.23 on macOS: `agy plugin install` staged the engine at the path above, the hook received the event, a deny blocked the command with the reason shown to the model, and an allow fell through to the permission prompt.
 
 A missing interpreter or script leaves the session running, so verify a known denial after installation.
 The hook covers shell commands; native file, browser and MCP tools still need the permission rules, and shell execution still needs the terminal sandbox.
@@ -657,18 +665,20 @@ names.) A guard file is **import-free** — it defines:
 
 - `TRIGGERS` — optional list of command families to pre-filter on (`"gh"`,
   `"git:commit"`, `"git:push"`, …); omit to run on every guarded command.
-  A vetted label write is a family of its own (`"vetted-op:pr-add-label"`),
+  Vetted writes have their own families (`"vetted-op:pr-add-label"`, `"vetted-op:pr-comment"`),
   so a guard written for the `gh` form keeps its rule when the skill moves the
   call into the operation.
 - `guard(ctx)` — returns a deny-reason string to block, or `None` to allow.
   `ctx` is the `GuardContext`: `ctx.argv`, `ctx.raw`, `ctx.override(*names)`,
   `ctx.gh_subcommand()`, `ctx.vetted_op()` (`(operation, arguments)` for a
   `vetted-op` launch), `ctx.vetted_policy()` (the policy that launch acts on,
-  with its `upstream_repo` — the repository a `pr-add-label` write reaches,
+  with its `upstream_repo` — the repository a `pr-add-label` or `pr-comment` write reaches,
   which the command line never names; found and authorised as the dispatcher
   finds it, so a `--policy-from` directory is checked against the operator's own
   checkout list before anything in it is read), `ctx.opt(short, long)` (first value),
   `ctx.opts(short, long)` (every value of a repeated flag), `ctx.gh_body(...)`,
+  `ctx.vetted_dry_run()` (whether the dispatcher is only previewing a command),
+  `ctx.vetted_comment_body()` (the workspace file for `pr-comment`, or `None` if unreadable),
   `ctx.mentions(text)`, `ctx.positional_after(token)`, `ctx.repo_flag()`,
   `ctx.run(args)`, `ctx.ready_label`.
 

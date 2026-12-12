@@ -1,0 +1,437 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+"""Schema, defaults, validation, expiry and personal-layer precedence of the hardening block."""
+
+import json
+import textwrap
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from repo_health_config import cli
+from repo_health_config.hardening import (
+    DEFAULT_CHECK_INTERVAL_DAYS,
+    CategoryOptOut,
+    HardeningConfig,
+    OptOut,
+    load,
+    load_files,
+    read_block,
+    validate,
+)
+from repo_health_config.yamlish import loads
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+TEMPLATE = REPO_ROOT / "plugins/magpie-setup/templates/repo-health-config.md"
+
+FULL = """\
+management_model: delegated
+admin_contact: "#platform-team"
+check_interval_days: 14
+share_state: true
+opt_out:
+  H-BR-08:
+    reason: "web-UI merges are common; revisit next year"
+    until: 2027-06-30
+  H-MN-01: {reason: no monitoring service}
+opt_out_categories: [H-RL]
+priority_overrides: {H-MN-02: 1, H-BR-03: 4}
+cloud:
+  iac:
+    tool: opentofu
+    repository: "example/infra"
+    access_path: "cloud/access/"
+    workload_path: "cloud/workload"
+    environments: {plan: "cloud-plan", apply: "cloud-apply"}
+  aws:
+    accounts: ["123456789012"]
+    sso_profile: "magpie-audit"
+    identities: []
+    storage: ["s3://example-docs-live"]
+  gcp:
+    projects: ["example-project"]
+    impersonate: "magpie-audit@example-project.iam.gserviceaccount.com"
+    identities: ["ci-publisher"]
+    storage: ["gs://example-docs-live"]
+  azure:
+    subscriptions: ["00000000-0000-0000-0000-000000000000"]
+    tenant: "00000000-0000-0000-0000-000000000000"
+    identities: []
+    storage: ["https://exampledocs.blob.core.windows.net/live"]
+"""
+
+
+def _config_md(hardening_yaml: str, other: str = "  ci_runner_audit:\n    extra_repos: []\n") -> str:
+    """A repo-health-config.md whose fence holds `hardening_yaml` under repo_health.hardening."""
+    block = textwrap.indent(hardening_yaml, "    ") if hardening_yaml.strip() else ""
+    return f"# Repo-health audit configuration\n\nProse.\n\n```yaml\nrepo_health:\n{other}  hardening:\n{block}```\n"
+
+
+def _check(hardening_yaml: str) -> tuple[HardeningConfig, list[str]]:
+    return validate(loads(hardening_yaml), "cfg.md")
+
+
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+# --------------------------------------------------------------------------- defaults
+
+
+def test_absent_block_means_the_defaults() -> None:
+    config, errors = validate(None)
+    assert errors == []
+    assert config == HardeningConfig()
+    assert config.management_model is None
+    assert config.admin_contact is None
+    assert config.check_interval_days == DEFAULT_CHECK_INTERVAL_DAYS == 28
+    assert config.share_state is False
+    assert config.opt_out == {}
+    assert config.opt_out_categories == []
+    assert config.priority_overrides == {}
+    assert config.cloud.as_dict() == {"iac": None, "aws": None, "gcp": None, "azure": None}
+
+
+def test_null_values_take_the_defaults() -> None:
+    config, errors = _check("check_interval_days: null\nshare_state: ~\nopt_out:\ncloud: {}\n")
+    assert errors == []
+    assert config == HardeningConfig()
+
+
+def test_zero_interval_turns_the_suggestion_off() -> None:
+    config, errors = _check("check_interval_days: 0")
+    assert errors == []
+    assert config.check_interval_days == 0
+
+
+def test_full_block_is_read() -> None:
+    config, errors = _check(FULL)
+    assert errors == []
+    assert config.management_model == "delegated"
+    assert config.admin_contact == "#platform-team"
+    assert config.check_interval_days == 14
+    assert config.share_state is True
+    assert config.opt_out == {
+        "H-BR-08": OptOut("H-BR-08", "web-UI merges are common; revisit next year", date(2027, 6, 30)),
+        "H-MN-01": OptOut("H-MN-01", "no monitoring service"),
+    }
+    assert config.opt_out_categories == [CategoryOptOut("H-RL")]
+    assert config.priority_overrides == {"H-MN-02": 1, "H-BR-03": 4}
+    iac = config.cloud.iac
+    assert iac is not None
+    assert (iac.tool, iac.repository, iac.access_path, iac.workload_path) == ("opentofu", "example/infra", "cloud/access", "cloud/workload")
+    assert iac.environments == {"plan": "cloud-plan", "apply": "cloud-apply"}
+    assert config.cloud.aws is not None and config.cloud.aws.accounts == ["123456789012"]
+    assert config.cloud.gcp is not None and config.cloud.gcp.identities == ["ci-publisher"]
+    assert config.cloud.azure is not None and config.cloud.azure.tenant == "00000000-0000-0000-0000-000000000000"
+
+
+def test_a_provider_with_only_some_keys_gets_empty_defaults() -> None:
+    config, errors = _check("cloud:\n  aws: {sso_profile: audit}\n")
+    assert errors == []
+    assert config.cloud.aws is not None
+    assert (config.cloud.aws.accounts, config.cloud.aws.identities, config.cloud.aws.storage) == ([], [], [])
+    assert config.cloud.gcp is None
+
+
+def test_the_template_block_is_valid_and_all_defaults() -> None:
+    block = read_block(TEMPLATE)
+    assert block.present and block.errors == []
+    config, errors = validate(block.raw)
+    assert errors == []
+    assert config == HardeningConfig()
+
+
+def test_the_template_cloud_example_is_valid_once_uncommented() -> None:
+    lines = TEMPLATE.read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == "#   cloud:")
+    example: list[str] = []
+    for line in lines[start:]:
+        if not line.strip().startswith("#"):
+            break
+        example.append(line.strip()[2:])
+    config, errors = validate(loads("\n".join(example)))
+    assert errors == []
+    assert config.cloud.iac is not None and config.cloud.azure is not None
+
+
+# --------------------------------------------------------------------------- invalid values
+
+
+@pytest.mark.parametrize(
+    ("block", "key", "words"),
+    [
+        ("colour: blue", "colour", "unknown key"),
+        ("management_model: admin", "management_model", "must be one of asf, self-admin, delegated"),
+        ("admin_contact: ''", "admin_contact", "non-empty string"),
+        ("admin_contact: [a]", "admin_contact", "non-empty string"),
+        ("check_interval_days: -1", "check_interval_days", "whole number of days"),
+        ("check_interval_days: weekly", "check_interval_days", "whole number of days"),
+        ("check_interval_days: true", "check_interval_days", "whole number of days"),
+        ("share_state: yes", "share_state", "true or false"),
+        ("opt_out: [H-BR-08]", "opt_out", "must be a mapping"),
+        ("opt_out:\n  BR-08: {reason: x}", "opt_out.BR-08", "not a measure ID"),
+        ("opt_out:\n  H-XX-01: {reason: x}", "opt_out.H-XX-01", "unknown category H-XX"),
+        ("opt_out:\n  H-BR-08: {until: 2027-01-01}", "opt_out.H-BR-08.reason", "a reason is required"),
+        ("opt_out:\n  H-BR-08: {reason: '  '}", "opt_out.H-BR-08.reason", "a reason is required"),
+        ("opt_out:\n  H-BR-08: {reason: 7}", "opt_out.H-BR-08.reason", "a reason is required"),
+        ("opt_out:\n  H-BR-08:", "opt_out.H-BR-08.reason", "a reason is required"),
+        ("opt_out:\n  H-BR-08: because", "opt_out.H-BR-08", "must be a mapping"),
+        ("opt_out:\n  H-BR-08: {reason: x, until: next year}", "opt_out.H-BR-08.until", "ISO date"),
+        ("opt_out:\n  H-BR-08: {reason: x, until: 20270630}", "opt_out.H-BR-08.until", "ISO date"),
+        ("opt_out:\n  H-BR-08: {reason: x, until: 2027-02-30}", "opt_out.H-BR-08.until", "not a valid date"),
+        ("opt_out:\n  H-BR-08: {reason: x, by: me}", "opt_out.H-BR-08.by", "unknown key"),
+        ("opt_out_categories: H-BR", "opt_out_categories", "must be a list"),
+        ("opt_out_categories: [BR]", "opt_out_categories[0]", "unknown category"),
+        ("opt_out_categories: [H-BR, H-BR]", "opt_out_categories[1]", "listed twice"),
+        ("priority_overrides: {H-BR-01: 0}", "priority_overrides.H-BR-01", "1 or more"),
+        ("priority_overrides: {H-BR-01: high}", "priority_overrides.H-BR-01", "1 or more"),
+        ("priority_overrides: {first: 1}", "priority_overrides.first", "not a measure ID"),
+        ("cloud: [aws]", "cloud", "must be a mapping"),
+        ("cloud: {oracle: {}}", "cloud.oracle", "unknown key"),
+        ("cloud: {iac: {repository: a/b}}", "cloud.iac.tool", "is required"),
+        ("cloud: {iac: {tool: pulumi}}", "cloud.iac.tool", "terraform, opentofu"),
+        ("cloud: {iac: {tool: terraform, repository: infra}}", "cloud.iac.repository", "owner/name"),
+        ("cloud: {iac: {tool: terraform, access_path: /etc/cloud}}", "cloud.iac.access_path", "relative"),
+        ("cloud: {iac: {tool: terraform, workload_path: ../other}}", "cloud.iac.workload_path", "relative"),
+        ("cloud: {iac: {tool: terraform, access_path: c, workload_path: c/}}", "cloud.iac.workload_path", "must differ"),
+        ("cloud: {iac: {tool: terraform, environments: {plan: p}}}", "cloud.iac.environments.apply", "is required"),
+        ("cloud: {iac: {tool: terraform, environments: {plan: e, apply: e}}}", "cloud.iac.environments.apply", "must differ"),
+        ("cloud: {iac: {tool: terraform, environments: {plan: p, apply: a, check: c}}}", "cloud.iac.environments.check", "unknown key"),
+        ("cloud: {aws: {accounts: ['1234']}}", "cloud.aws.accounts[0]", "12-digit"),
+        ("cloud: {aws: {accounts: [12345678901]}}", "cloud.aws.accounts[0]", "quote it"),
+        ("cloud: {aws: {accounts: ['123456789012', '123456789012']}}", "cloud.aws.accounts[1]", "listed twice"),
+        ("cloud: {aws: {accounts: '123456789012'}}", "cloud.aws.accounts", "must be a list"),
+        ("cloud: {aws: {storage: ['https://bucket']}}", "cloud.aws.storage[0]", "s3://"),
+        ("cloud: {aws: {secret_key: x}}", "cloud.aws.secret_key", "unknown key"),
+        ("cloud: {gcp: {projects: [Bad_Project]}}", "cloud.gcp.projects[0]", "project ID"),
+        ("cloud: {gcp: {impersonate: audit}}", "cloud.gcp.impersonate", "service account email"),
+        ("cloud: {gcp: {storage: ['s3://x-bucket']}}", "cloud.gcp.storage[0]", "gs://"),
+        ("cloud: {azure: {subscriptions: [abc]}}", "cloud.azure.subscriptions[0]", "UUID"),
+        ("cloud: {azure: {tenant: contoso}}", "cloud.azure.tenant", "UUID"),
+        ("cloud: {azure: {storage: ['http://plain']}}", "cloud.azure.storage[0]", "https://"),
+        ("cloud: {azure: {identities: ['']}}", "cloud.azure.identities[0]", "non-empty string"),
+    ],
+)
+def test_each_invalid_value_is_named(block: str, key: str, words: str) -> None:
+    _, errors = _check(block)
+    wanted = f"cfg.md: repo_health.hardening.{key}: "
+    assert any(error.startswith(wanted) and words in error for error in errors), errors
+
+
+def test_a_non_mapping_block_is_refused() -> None:
+    _, errors = validate(["a"], "cfg.md")
+    assert errors == ["cfg.md: repo_health.hardening: must be a mapping, got a list"]
+
+
+def test_an_invalid_key_keeps_its_default_and_the_rest_is_read() -> None:
+    config, errors = _check("check_interval_days: -3\nshare_state: true\nopt_out: {H-BR-08: {reason: x}, H-BR-09: {}}")
+    assert len(errors) == 2
+    assert config.check_interval_days == 28
+    assert config.share_state is True
+    assert set(config.opt_out) == {"H-BR-08"}
+
+
+def test_contact_warning_for_models_that_route_requests(tmp_path: Path) -> None:
+    path = _write(tmp_path / "c.md", _config_md("management_model: asf\n"))
+    loaded = load_files(path, None)
+    assert loaded.ok
+    assert len(loaded.warnings) == 1 and "admin_contact: unset while management_model is asf" in loaded.warnings[0]
+    path = _write(tmp_path / "s.md", _config_md("management_model: self-admin\n"))
+    assert load_files(path, None).warnings == []
+
+
+# --------------------------------------------------------------------------- expiry
+
+
+def test_until_holds_through_its_day_and_expires_after() -> None:
+    entry = OptOut("H-BR-08", "x", date(2027, 6, 30))
+    assert not entry.expired(date(2027, 6, 29))
+    assert not entry.expired(date(2027, 6, 30))
+    assert entry.expired(date(2027, 7, 1))
+    assert not OptOut("H-BR-09", "x").expired(date(2999, 1, 1))
+
+
+def test_expired_opt_outs_lists_only_the_past_ones_sorted() -> None:
+    config, errors = _check(
+        "opt_out:\n"
+        "  H-SC-02: {reason: a, until: 2026-01-01}\n"
+        "  H-BR-08: {reason: b, until: 2026-12-11}\n"
+        "  H-BR-01: {reason: c, until: 2026-12-12}\n"
+        "  H-WF-04: {reason: d}\n"
+    )
+    assert errors == []
+    assert config.expired_opt_outs(date(2026, 12, 12)) == ["H-BR-08", "H-SC-02"]
+    assert config.expired_opt_outs(date(2025, 1, 1)) == []
+
+
+# --------------------------------------------------------------------------- reading files
+
+
+def test_block_is_found_only_under_repo_health(tmp_path: Path) -> None:
+    path = _write(tmp_path / "c.md", "```yaml\nother:\n  hardening:\n    share_state: true\n```\n")
+    assert read_block(path).present is False
+    assert load_files(path, None).config == HardeningConfig()
+
+
+def test_other_families_settings_are_not_parsed(tmp_path: Path) -> None:
+    other = "  ci_runner_audit:\n    weird: |\n      block scalar the subset refuses\n"
+    path = _write(tmp_path / "c.md", _config_md("share_state: true\n", other))
+    loaded = load_files(path, None)
+    assert loaded.ok, loaded.errors
+    assert loaded.config.share_state is True
+
+
+def test_yaml_errors_name_the_file_line(tmp_path: Path) -> None:
+    path = _write(tmp_path / "c.md", _config_md("share_state: true\nshare_state: false\n"))
+    loaded = load_files(path, None)
+    # Line 1 heading, 3 prose, 5 fence, 6 repo_health, 7-8 ci_runner_audit, 9 hardening, 10-11 the keys.
+    assert loaded.errors == [f"{path}: repo_health.hardening: line 11: duplicate key 'share_state'"]
+
+
+def test_unreadable_file_is_an_error(tmp_path: Path) -> None:
+    path = tmp_path / "c.md"
+    path.write_bytes(b"\xff\xfe\x00")
+    assert "cannot be read" in load_files(path, None).errors[0]
+
+
+# --------------------------------------------------------------------------- personal layer
+
+
+def _repo(tmp_path: Path, committed: str | None, personal: str | None) -> Path:
+    """An unadopted git repository: personal layer at <git-common-dir>/apache-magpie/."""
+    root = tmp_path / "repo"
+    (root / ".git").mkdir(parents=True)
+    if committed is not None:
+        _write(root / ".apache-magpie-overrides" / "repo-health-config.md", _config_md(committed))
+    if personal is not None:
+        _write(root / ".git" / "apache-magpie" / "repo-health-config.md", _config_md(personal))
+    return root
+
+
+COMMITTED = """\
+management_model: self-admin
+check_interval_days: 14
+opt_out:
+  H-BR-08: {reason: committed reason, until: 2027-06-30}
+opt_out_categories: [H-RL]
+priority_overrides: {H-BR-01: 2}
+"""
+
+
+def test_personal_copy_adds_opt_outs_marked_personal(tmp_path: Path) -> None:
+    root = _repo(tmp_path, COMMITTED, "opt_out:\n  H-MN-01: {reason: local runs only, until: 2027-01-31}\nopt_out_categories: [H-CL]\n")
+    loaded = load(root)
+    assert loaded.ok, loaded.errors
+    assert loaded.warnings == []
+    assert loaded.committed == ".apache-magpie-overrides/repo-health-config.md"
+    assert loaded.personal == ".git/apache-magpie/repo-health-config.md"
+    assert loaded.config.opt_out["H-BR-08"].personal is False
+    assert loaded.config.opt_out["H-MN-01"] == OptOut("H-MN-01", "local runs only", date(2027, 1, 31), personal=True)
+    assert loaded.config.opt_out_categories == [CategoryOptOut("H-RL"), CategoryOptOut("H-CL", personal=True)]
+    assert loaded.config.check_interval_days == 14
+
+
+def test_personal_copy_cannot_change_other_keys(tmp_path: Path) -> None:
+    personal = "management_model: delegated\ncheck_interval_days: 0\nshare_state: true\npriority_overrides: {H-BR-01: 1}\ncloud: {aws: {sso_profile: x}}\n"
+    loaded = load(_repo(tmp_path, COMMITTED, personal))
+    assert loaded.ok
+    config = loaded.config
+    assert (config.management_model, config.check_interval_days, config.share_state) == ("self-admin", 14, False)
+    assert config.priority_overrides == {"H-BR-01": 2}
+    assert config.cloud.aws is None
+    ignored = sorted(w.split("repo_health.hardening.")[1].split(":")[0] for w in loaded.warnings)
+    assert ignored == ["check_interval_days", "cloud", "management_model", "priority_overrides", "share_state"]
+
+
+def test_personal_copy_repeating_committed_values_is_quiet(tmp_path: Path) -> None:
+    loaded = load(_repo(tmp_path, COMMITTED, COMMITTED))
+    assert loaded.ok and loaded.warnings == []
+    assert all(not entry.personal for entry in loaded.config.opt_out.values())
+    assert loaded.config.opt_out_categories == [CategoryOptOut("H-RL")]
+
+
+def test_personal_copy_cannot_remove_or_rewrite_a_committed_opt_out(tmp_path: Path) -> None:
+    loaded = load(_repo(tmp_path, COMMITTED, "opt_out:\n  H-BR-08: {reason: mine, until: 2030-01-01}\nopt_out_categories: []\n"))
+    assert loaded.config.opt_out["H-BR-08"] == OptOut("H-BR-08", "committed reason", date(2027, 6, 30))
+    assert loaded.config.opt_out_categories == [CategoryOptOut("H-RL")]
+    assert len(loaded.warnings) == 1 and "opt_out.H-BR-08: ignored" in loaded.warnings[0]
+
+
+def test_personal_copy_with_errors_adds_nothing(tmp_path: Path) -> None:
+    loaded = load(_repo(tmp_path, COMMITTED, "opt_out:\n  H-MN-01: {reason: ok}\n  H-MN-02: {until: 2027-01-01}\n"))
+    assert not loaded.ok
+    assert loaded.errors[0].startswith(".git/apache-magpie/repo-health-config.md: repo_health.hardening.opt_out.H-MN-02.reason")
+    assert set(loaded.config.opt_out) == {"H-BR-08"}
+
+
+def test_personal_only_project_takes_its_opt_outs_and_defaults(tmp_path: Path) -> None:
+    loaded = load(_repo(tmp_path, None, "check_interval_days: 7\nopt_out: {H-MN-01: {reason: r}}\n"))
+    assert loaded.committed is None
+    assert loaded.config.check_interval_days == 28
+    assert loaded.config.opt_out["H-MN-01"].personal is True
+    assert len(loaded.warnings) == 1
+
+
+def test_no_files_at_all_is_valid_defaults(tmp_path: Path) -> None:
+    loaded = load(_repo(tmp_path, None, None))
+    assert loaded.ok and loaded.config == HardeningConfig()
+    assert (loaded.committed, loaded.personal) == (None, None)
+
+
+def test_adopted_repository_reads_the_in_tree_personal_layer(tmp_path: Path) -> None:
+    root = _repo(tmp_path, COMMITTED, None)
+    (root / ".apache-magpie.lock").write_text("lock\n")
+    _write(root / ".apache-magpie-local" / "repo-health-config.md", _config_md("opt_out: {H-DP-01: {reason: r}}\n"))
+    loaded = load(root)
+    assert loaded.personal == ".apache-magpie-local/repo-health-config.md"
+    assert loaded.config.opt_out["H-DP-01"].personal is True
+
+
+# --------------------------------------------------------------------------- CLI
+
+
+def test_cli_prints_config_and_expired_opt_outs(tmp_path: Path) -> None:
+    root = _repo(tmp_path, COMMITTED, None)
+    result, code = cli.run(["hardening", "--project-root", str(root), "--today", "2027-07-01"])
+    assert code == 0
+    assert result["ok"] is True
+    assert result["expired_opt_outs"] == ["H-BR-08"]
+    assert result["config"]["opt_out"]["H-BR-08"] == {"reason": "committed reason", "until": "2027-06-30", "personal": False}
+    json.dumps(result)
+
+
+def test_cli_exits_1_on_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = _write(tmp_path / "c.md", _config_md("share_state: maybe\n"))
+    assert cli.main(["hardening", "--file", str(path), "--today", "2026-12-12"]) == 1
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["ok"] is False and "share_state" in printed["errors"][0]
+
+
+def test_cli_checks_the_template() -> None:
+    result, code = cli.run(["hardening", "--file", str(TEMPLATE)])
+    assert code == 0 and result["errors"] == []
+
+
+@pytest.mark.parametrize("argv", [["hardening", "--today", "tomorrow"], ["hardening", "--file", "/nonexistent/x.md"], []])
+def test_cli_usage_errors_exit_2(argv: list[str]) -> None:
+    with pytest.raises(SystemExit) as caught:
+        cli.run(argv)
+    assert caught.value.code == 2

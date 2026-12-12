@@ -18,10 +18,10 @@ Suites are currently implemented for:
 - **pairing-multi-agent-review** — 15 cases across 6 steps (step-1-collect-diff, step-2a-correctness-pass, step-2b-security-pass, step-2c-conventions-pass, step-3-merge-findings, step-4-compose-report)
 - **pairing-self-review** — 20 cases across 2 steps (step-2-classify-findings, step-3-compose-report)
 - **security-issue-import** — 52 cases across 12 steps (pointer-routing, pointer-routing-propose and pointer-routing-apply among them); Steps 0, 6 and 7 are decided and pytest-tested in `tools/security-management`
-- **security-issue-triage** — 34 cases across 10 suites (2, 2 bulk dispatch, 2.5, 2.6, 3, 3 release check, 4, 6, item-failure-budget); Steps 1, 5 and 7 and the Step 6 bare-name scrub are decided and pytest-tested in `tools/security-management`
+- **security-issue-triage** — 38 cases across 11 suites (2, 2 bulk dispatch, 2.5, 2.6, 3, 3 release check, 3 current-code check, 4, 6, item-failure-budget); Steps 1, 5 and 7 and the Step 6 bare-name scrub are decided and pytest-tested in `tools/security-management`
 - **security-issue-deduplicate** — 5 cases across 2 steps (3, the merge inputs); Steps 1, 2, 3 (the merged body), 4, 5 and 6 are decided and pytest-tested in `tools/security-management`
 - **security-cve-allocate** — 12 cases across 3 steps (1, the release check; 4, the reporter draft); Steps 1 (the blockers), 2, 3, 4 (proposal and rollup), 5 and 7 are decided and pytest-tested in `tools/security-management`
-- **security-issue-sync**: 99 cases across 16 steps (bulk dispatch, 1d, 1f, 1f defense-in-depth, 2a, 2b, 2c, 5b judged gates, handoff-delegate, pointer-routing, pointer-routing-apply, pointer-routing-gather, pointer-routing-skill, D0 dashboard ASF-only gate, D4 dashboard proposals); bulk selection and pre-flight, the buckets, Steps 3 and 6, the Guardrails check, the security CC, the drafting backend, the GHSA tier and the Step 5b flow are decided and pytest-tested in `tools/security-management`
+- **security-issue-sync**: 114 cases across 17 steps (bulk dispatch, 1d, 1f, 1f defense-in-depth, 2a, 2b, 2c, 4 release-plan write, 5b judged gates, handoff-delegate, pointer-routing, pointer-routing-apply, pointer-routing-gather, pointer-routing-skill, D0 dashboard ASF-only gate, D4 dashboard proposals); bulk selection and pre-flight, the buckets, Steps 3 and 6, the Guardrails check, the security CC, the drafting backend, the GHSA tier and the Step 5b flow are decided and pytest-tested in `tools/security-management`
 - **security-issue-fix** — 48 cases across 11 steps (2, 3, 4 hand-off, 5b, 5d, 5g, 7, Subversion steps 8 and 9, 10 on a defense-in-depth tracker, and pointer-routing); the flow choice, 5a, 5c, 5e, 5f, 6 and 11 are decided and pytest-tested in `tools/security-management`
 - **security-issue-invalidate** — 14 cases across 4 steps (3, 4, 5 defense-in-depth outcome); Steps 2, 5a, 5b, 5d, 5e, 5f and 7 are decided and pytest-tested in `tools/security-management`
 - **security-issue-import-from-md** — 9 cases across 5 steps (1, 2, 4, 6); the Step 1 parser and Step 2 keyword clean are pytest-tested in `tools/security-management`
@@ -30,10 +30,10 @@ Suites are currently implemented for:
 - **issue-reproducer** — 36 cases across 9 suites (step-1-inventory, step-2-pick-candidate, step-2-runtime-select, step-3-classify-shape, step-5.5-confirm, step-7-verify, step-8-baselines, step-10-compose-verdict)
 - **issue-fix-workflow** — 20 cases across 7 steps (step-2-locate-area, step-6-scope-check, step-7-compose-commit, step-8-handback)
 - **issue-reassess-stats** — 8 cases across 3 steps (step-1-fetch-verdicts, step-2-classify, step-3-aggregate)
-- **pr-management-code-review** — 66 cases across 18 suites. The 13 scripted suites moved to `tools/pr-management/tests/code_review`.
+- **pr-management-code-review** — 72 cases across 19 suites. The 13 scripted suites moved to `tools/pr-management/tests/code_review`.
 - **pr-management-thread-mentor** — 6 cases across 2 steps (intervention, tone-checks); the hand-off triggers and deterministic tone rules are pytest-tested in `tools/pr-management`
 - **pr-management-stats** — 6 cases across 1 step (build-loop)
-- **pr-management-triage** — 56 cases across 9 steps (backport-check, classify-loop, deliver-note, guard-reroute, terminal-links, interaction-progress, action-journal, session-recovery, unlisted-value-batch); the pre-filters, decision table and pagination are pytest-tested in `tools/pr-management`
+- **pr-management-triage** — 68 cases across 11 steps (backport-check, classify-loop, deliver-note, guard-reroute, remove-ready-label, vetted-actions, terminal-links, interaction-progress, action-journal, session-recovery, unlisted-value-batch); the pre-filters, decision table and pagination are pytest-tested in `tools/pr-management`
 - **list-skills** — 12 cases across 2 steps (step-1-command, step-2-present)
 - **setup-isolated-setup-verify** — 51 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
 - **setup-isolated-setup-update** — 25 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
@@ -93,10 +93,11 @@ Suites are currently implemented for:
 - **setup-override-upstream** — 17 cases across 5 suites (step-0-preflight, step-1-pick-override, step-3-decide-upstreamable, step-6-pr-confirm, pointer-routing)
 - **setup-upstream-fix** — 24 cases across 5 suites (step-0-preflight, step-2-classify, step-3-dedup, step-5-adversarial-review, pointer-routing)
 - **skill-reconciler** — 12 cases across 2 suites (step-0-discover-pairs, step-2-classify)
-- **workflow-security-audit** — 8 cases across 2 suites (step-findings-report, step-scope-selection)
+- **workflow-security-audit** — 9 cases across 2 suites (step-findings-report, step-scope-selection)
 - **workflow-optimization** — 8 cases across 2 suites (step-2-classify, step-3-plan)
 - **write-skill** — 12 cases across 2 suites (step-2-mods, step-5-security-checklist)
 - **setup-privacy-llm** — 6 cases across 2 suites (step-1-resolve, step-4-gate)
+- **mail-archive-github-discussions** — 9 cases across 1 suite (archive-decisions); operation selection, result interpretation and sandbox/trust boundaries from the adapter documentation
 - **preflight-reconciliation** — 7 cases across 1 suite (step-reconciliation)
 - **contributor-calibrate** — 12 cases across 3 suites (step-1-find-nominations, step-4-propose-floors, step-6-write-configuration)
 - **contributor-candidate-screen** — 20 cases across 6 suites (step-0-gates, step-1-pool, step-2-pre-filter, step-3-measure, step-4-write-report, step-5-deliver)

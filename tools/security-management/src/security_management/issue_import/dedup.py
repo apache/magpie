@@ -85,7 +85,7 @@ def _recorded_thread_ids(field_value: str) -> set[str]:
         for match in archive.finditer(line):
             add(match.group(1), trim=True)
 
-        root_match = root.fullmatch(line)
+        root_match = root.fullmatch(threads.unescape_angle_brackets(line))
         if root_match:
             value = root_match.group(1)
             if not valid_ids([value])[1]:

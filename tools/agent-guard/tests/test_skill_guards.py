@@ -566,6 +566,113 @@ def in_checkout(cwd, monkeypatch, handler):
     return _dispatch
 
 
+VETTED_COMMENT = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+
+
+@pytest.mark.parametrize(
+    ("body", "denied"),
+    [
+        ("<!-- pr-triage --> @alice", False),
+        ("<!-- pr-triage --> @reviewer", True),
+        ("<!-- pr-triage --> @allowed", False),
+        ("Other skill @reviewer", False),
+    ],
+)
+def test_vetted_comment_checks_mentions_on_the_policy_upstream(tmp_path, monkeypatch, body, denied):
+    site = tmp_path / "site"
+    write_policy(tmp_path, "other/project")
+    policy = write_policy(site, "apache/up")
+    policy.write_text('workspace = "notes"\n' + policy.read_text())
+    write_operator(tmp_path / "home", [site])
+    with_home(tmp_path / "home", monkeypatch)
+    note = site / "notes" / "pr 5.md"
+    note.parent.mkdir()
+    note.write_text(body)
+    calls = []
+
+    def handler(args):
+        calls.append(args)
+        if args[:2] == ["gh", "api"] and args[2].startswith("repos/apache/up/contents/"):
+            return "| `mention_allowlist` | `allowed` |"
+        return gh_stub(author="alice")(args)
+
+    command = VETTED_COMMENT + f'--policy-from "{site}" pr-comment 5 "{note}"'
+    reason = in_checkout(tmp_path, monkeypatch, handler)(command)
+    if denied:
+        assert reason and "reviewer" in reason and "mention" in reason
+    else:
+        assert reason is None
+    if "pr-triage" not in body:
+        assert not calls
+    elif "@allowed" not in body:
+        assert any(args[:6] == ["gh", "pr", "view", "5", "--repo", "apache/up"] for args in calls)
+
+
+@pytest.fixture
+def comment_note(tmp_path):
+    policy = write_policy(tmp_path, "apache/up")
+    policy.write_text('workspace = "notes"\n' + policy.read_text())
+    note = tmp_path / "notes" / "pr.md"
+    note.parent.mkdir()
+    note.write_text("<!-- pr-triage --> @alice")
+    return note
+
+
+@pytest.mark.parametrize("number", ["1", "0005", "9999999999"])
+def test_vetted_comment_accepts_pr_number_boundaries(tmp_path, monkeypatch, comment_note, number):
+    command = VETTED_COMMENT + f'pr-comment {number} "{comment_note}"'
+    assert in_checkout(tmp_path, monkeypatch, gh_stub(author="alice"))(command) is None
+
+
+@pytest.mark.parametrize("number", ["other/repo#5", "10000000000", "+5", "5_0", "\N{FULLWIDTH DIGIT FIVE}"])
+def test_vetted_comment_refuses_bad_number_before_lookup(tmp_path, monkeypatch, comment_note, number):
+    calls = []
+    command = VETTED_COMMENT + f'pr-comment "{number}" "{comment_note}"'
+    reason = in_checkout(tmp_path, monkeypatch, calls.append)(command)
+    assert reason and "cannot be inspected" in reason
+    assert not calls
+
+
+def test_vetted_comment_preview_needs_no_lookup(tmp_path, monkeypatch, comment_note):
+    calls = []
+    check = in_checkout(tmp_path, monkeypatch, calls.append)
+    op = f'pr-comment 5 "{comment_note}"'
+    assert check(VETTED_COMMENT + "--dry-run " + op) is None
+    assert check(VETTED_COMMENT + op + " --dry-run") is None
+    assert not calls
+    # After -- this is a file name, not permission to skip the guard.
+    assert check(VETTED_COMMENT + "-- pr-comment 5 --dry-run")
+
+
+def test_vetted_comment_windows_workspace_uses_profile(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(agent_guard, "_account_home", lambda: None)
+    assert agent_guard._vetted_path("~/notes", tmp_path / "checkout") == tmp_path / "notes"
+
+
+@pytest.mark.parametrize("invalid", ["missing", "symlink", "outside", "unknown-policy"])
+def test_vetted_comment_refuses_an_uncertain_body_or_target(tmp_path, monkeypatch, invalid):
+    if invalid != "unknown-policy":
+        policy = write_policy(tmp_path, "apache/up")
+        policy.write_text('workspace = "notes"\n' + policy.read_text())
+    note = tmp_path / "notes" / "pr.md"
+    note.parent.mkdir()
+    outside = tmp_path / "other.md"
+    outside.write_text("<!-- pr-triage --> @reviewer")
+    if invalid == "symlink":
+        note.symlink_to(outside)
+    elif invalid == "outside":
+        note = outside
+    elif invalid != "missing":
+        note.write_text("<!-- pr-triage --> @alice")
+    calls = []
+    command = VETTED_COMMENT + f'pr-comment 5 "{note}"'
+    reason = in_checkout(tmp_path, monkeypatch, calls.append)(command)
+    assert reason and "cannot be inspected" in reason
+    assert not calls
+
+
 def write_operator(home, checkouts, upstream="apache/up"):
     """The operator's own git table, the only file that authorises a checkout."""
     path = home / ".config/apache-magpie/vetted-ops/operator-git.toml"

@@ -16,6 +16,7 @@
     - [`license-compliance-audit` (experimental)](#license-compliance-audit-experimental)
     - [`flaky-test-triage` (experimental)](#flaky-test-triage-experimental)
     - [`dependency-license-audit` (experimental)](#dependency-license-audit-experimental)
+    - [`repo-hardening-audit` (experimental)](#repo-hardening-audit-experimental)
   - [Status](#status)
   - [Adopter contract](#adopter-contract)
   - [Cross-references](#cross-references)
@@ -89,6 +90,10 @@ classes of issue:
 
 Output is a markdown audit report grouped by repo and by issue class.
 Read-only; no workflow files are modified.
+
+**Adopter contract**: reads `<project-config>/repo-health-config.md`
+(`ci_runner_audit`) for extra runner labels to flag on top of the built-in
+list and for repositories to audit alongside the upstream repository.
 
 ---
 
@@ -221,7 +226,7 @@ grouped report with a proposed remedy per finding (replace, remove, or
 request a relicense). Read-only; never edits a manifest or lock file.
 
 **Adopter contract**: reads `<project-config>/repo-health-config.md`
-(`dependency_license_audit`) for the policy model, explicit allow / forbid
+(`dependency_license_audit`) for the dependency managers, the policy model, explicit allow / forbid
 lists, whether to include transitive dependencies, and how to treat
 unknown-license dependencies.
 
@@ -243,9 +248,26 @@ policy: <https://www.apache.org/legal/resolved.html>.
 
 ---
 
+### `repo-hardening-audit` (experimental)
+
+Checks how a GitHub repository is set up against the repository-hardening catalogue
+([design](../designs/2026-12-12-repo-hardening.md)).
+Every run picks the management profile first: `asf` only when `project.md` declares `organization: ASF`, otherwise `self-admin` or `delegated` from the GitHub API admin check.
+It then filters the catalogue by `applies_to`, so a repository that is not ASF never sees an ASF-only measure.
+
+This version selects the profile and the measures and shows them; the checks per measure are not part of it yet.
+Read-only: it changes no file, setting or configuration.
+
+**Adopter contract**: reads `<project-config>/repo-health-config.md`
+(`repo_health.hardening`) for the recorded management model, opt-outs and priorities,
+and `<project-config>/project.md` for `organization`.
+The admin check runs through the `repo-viewer-permissions` vetted-ops read under the `repo-hardening-audit` caller.
+
+---
+
 ## Status
 
-**Experimental.** All eight skills shipped. No adopter-pilot evaluation
+**Experimental.** All nine skills shipped. No adopter-pilot evaluation
 has run end-to-end yet; shape may change between framework versions.
 
 To provide pilot feedback, copy
@@ -265,9 +287,9 @@ The shape of `repo-health-config.md`, which the table under
 ```yaml
 repo_health:
   ci_runner_audit:
-    # Runner label families to flag. Defaults to the GitHub-deprecated list.
-    deprecated_runner_labels: [ubuntu-18.04, ubuntu-20.04, windows-2019]
-    # Repos to audit; leave empty to audit only the project's own repos.
+    # Runner labels to flag on top of the built-in retired-label list.
+    deprecated_runner_labels: []
+    # Repos to audit alongside upstream_repo; leave empty to audit only it.
     extra_repos: []
 
   workflow_security_audit:
@@ -297,6 +319,9 @@ repo_health:
     # License policy model: "asf" applies the ASF category A/B/X model;
     # "allowlist" uses allowed_licenses only.
     policy: asf
+    # Dependency manager(s) to audit; empty detects them from the layout.
+    # Allowed values: pip, npm, cargo, maven, gradle, trivy
+    managers: []
     # SPDX expressions always allowed, regardless of policy.
     allowed_licenses: [Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC]
     # SPDX expressions always forbidden (category X).
@@ -311,6 +336,8 @@ repo_health:
 
 ## Cross-references
 
+- [Single sign-on access for the cloud CLIs](cloud-login.md) — the login guide
+  for AWS, Google Cloud and Azure, and what `vetted-op-cloud` refuses.
 - [`docs/modes.md` § Triage](../modes.md#triage) — mode taxonomy; repo-health
   skills are listed in the Triage table.
 - [`tools/spec-loop/specs/repo-health-family.md`](../../tools/spec-loop/specs/repo-health-family.md)

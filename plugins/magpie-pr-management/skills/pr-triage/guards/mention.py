@@ -25,7 +25,7 @@ those skills mention people on purpose.
 
 On a triage body, the PR author is the only login it may @-mention. This applies
 identically to the folded triage note (`gh pr edit --body` / `--body-file`) and
-to author-directed comments (`gh pr/issue comment`) — in both, the author's
+to author-directed comments (`pr-comment`, `gh pr/issue comment`) — in both, the author's
 @-mention is permitted (it is the intended "your move" signal) and any other
 @-mention (a maintainer: operator, reviewer, CODEOWNER, team) is blocked.
 Text a non-GET `gh api` call sends that carries a triage marker may @-mention
@@ -52,7 +52,7 @@ tools/agent-guard for the engine and the GuardContext API. Import-free:
 everything comes from ``ctx``.
 """
 
-TRIGGERS = ["gh"]
+TRIGGERS = ["gh", "vetted-op:pr-comment"]
 
 
 UNREADABLE = "\x00UNREADABLE_BODY_FILE\x00"
@@ -103,6 +103,16 @@ def _allowlist(ctx):
 
 
 def guard(ctx):
+    call = ctx.vetted_op()
+    if call and call[0] == "pr-comment":
+        if ctx.vetted_dry_run() or ctx.override("MAGPIE_ALLOW_MENTIONS"):
+            return None
+        body = ctx.vetted_comment_body()
+        repo = ctx.target_repo()
+        if body is None or not repo:
+            return _uninspectable("vetted PR comment")
+        return _check_post(ctx, body, "pr", call[1][0], ["--repo", repo], False)
+
     # Anything a non-GET `gh api` call sends, whatever the endpoint, when it is
     # a triage body. No author exemption here.
     api = ctx.gh_api_posted_text()
@@ -136,6 +146,11 @@ def guard(ctx):
     body = ctx.gh_body(read_files=True)
     if ctx.opt("-F", "--body-file") == "-" or UNREADABLE in body:
         return _uninspectable("folded triage note" if is_pr_body_edit else "comment")
+    target = ctx.positional_after("edit" if is_pr_body_edit else name)
+    return _check_post(ctx, body, group, target, ctx.repo_flag(), is_pr_body_edit)
+
+
+def _check_post(ctx, body, view, target, repo_flag, is_pr_body_edit):
     if not _is_triage(body):
         return None
     mentions = ctx.mentions(body)
@@ -144,12 +159,10 @@ def guard(ctx):
 
     # Both channels share one rule: only the PR/issue author may be @-mentioned.
     # Resolve the author from the target PR/issue number.
-    target = ctx.positional_after("edit" if is_pr_body_edit else name)
-    view = "pr" if group == "pr" else "issue"
     author = None
     if target:
         author = ctx.run(
-            ["gh", view, "view", target, *ctx.repo_flag(), "--json", "author", "--jq", ".author.login"]
+            ["gh", view, "view", target, *repo_flag, "--json", "author", "--jq", ".author.login"]
         )
     surface = "folded triage note" if is_pr_body_edit else "triage comment"
     if not author:

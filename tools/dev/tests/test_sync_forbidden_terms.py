@@ -23,6 +23,8 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 _SCRIPT = Path(__file__).resolve().parents[1] / "sync-forbidden-terms.py"
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TARGET_TS = REPO_ROOT / "plugins" / "magpie-security" / "hooks" / "forbidden-terms.ts"
@@ -60,6 +62,7 @@ def test_both_targets_carry_the_framework_exemption_data() -> None:
         assert '"github-advisory.md",' in content
         assert '"dependency-vulnerability-audit",' in content
         assert "ALWAYS_SCANNED_TERMS" in content and '"CVE id", "security fix"' in content
+        assert "FRAMEWORK_ALLOWED_TERMS" in content
 
 
 def test_generated_python_target_is_importable_and_matches_the_source(tmp_path: Path) -> None:
@@ -74,6 +77,28 @@ def test_generated_python_target_is_importable_and_matches_the_source(tmp_path: 
     assert generated.FRAMEWORK_REPO == mod.FRAMEWORK_REPO
     assert generated.FRAMEWORK_IDENTIFIERS == mod.FRAMEWORK_IDENTIFIERS
     assert generated.ALWAYS_SCANNED_TERMS == mod.ALWAYS_SCANNED_TERMS
+    assert generated.FRAMEWORK_ALLOWED_TERMS == mod.FRAMEWORK_ALLOWED_TERMS == ("CVE",)
+
+
+def test_framework_allowed_terms_reach_the_ts_target() -> None:
+    mod = _load()
+    content = mod.generate_ts_content(mod.generate_terms_data())
+    assert 'export const FRAMEWORK_ALLOWED_TERMS: ReadonlyArray<string> = ["CVE"];' in content
+
+
+def test_an_always_scanned_label_cannot_be_allowed(monkeypatch) -> None:
+    mod = _load()
+    mod.check_framework_allowed_terms()
+    monkeypatch.setattr(mod, "FRAMEWORK_ALLOWED_TERMS", ("CVE", "CVE id"))
+    with pytest.raises(ValueError, match="always-scanned"):
+        mod.check_framework_allowed_terms()
+
+
+def test_an_unknown_label_cannot_be_allowed(monkeypatch) -> None:
+    mod = _load()
+    monkeypatch.setattr(mod, "FRAMEWORK_ALLOWED_TERMS", ("no such term",))
+    with pytest.raises(ValueError, match="not in DEFAULT_TERMS"):
+        mod.check_framework_allowed_terms()
 
 
 def test_sync_script_check_passes_on_current_tree() -> None:

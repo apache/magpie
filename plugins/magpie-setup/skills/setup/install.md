@@ -44,7 +44,7 @@ skill recognises and routes between automatically:
 > **Note on the bootstrap recipe.** `setup` is **the
 > only framework artefact an adopter commits**. Getting it
 > *into* a fresh adopter repo is the chicken-and-egg the
-> [install-recipes](../../../../docs/quick-start/other-install-methods.md)
+> [install-recipes](https://magpie.apache.org/docs/quick-start/other-install-methods/)
 > doc resolves: copy-pasteable shell recipes per install
 > method that fetch the snapshot + place the `setup`
 > skill content + add `.gitignore` entries. Once that
@@ -129,7 +129,7 @@ anything — it runs in a worktree, and in a repo the user does not
 own.
 
 Per-agent reference (every supported client, pinning, updates):
-[`docs/setup/marketplace.md`](../../../../docs/setup/marketplace.md).
+[`docs/setup/marketplace.md`](https://magpie.apache.org/docs/setup/marketplace/).
 
 ### Step M1 — Is Magpie already plugin-installed?
 
@@ -177,14 +177,14 @@ floor [Step M0b](#step-m0b--pre-fill-from-the-committed-floor) reads.
 | Google Antigravity | `agy` on `PATH`, `~/.gemini/antigravity-cli/` | `agy plugin` |
 | Pi | `pi` on `PATH`, `~/.pi/agent/`; `PI_SESSION_ID` in the session | `pi install` (no marketplace) |
 | Goose | `goose` on `PATH`, `~/.agents/plugins/`; `AGENT_SESSION_ID` in the session | `goose plugin install` (no marketplace) |
-| Cursor, `microsoft/apm`, Kiro, OpenCode | per [`marketplace.md`](../../../../docs/setup/marketplace.md#supported-agents) | varies |
+| Cursor, `microsoft/apm`, Kiro, OpenCode | per [`marketplace.md`](https://magpie.apache.org/docs/setup/marketplace/#supported-agents) | varies |
 
 When the running agent is ambiguous, ask — one structured
 question, not a guess: the commands differ per client and a wrong
 one wastes the user's turn.
 
 **If the agent has no plugin mechanism at all** — the clients
-[`marketplace.md`](../../../../docs/setup/marketplace.md#not-supported)
+[`marketplace.md`](https://magpie.apache.org/docs/setup/marketplace/#not-supported)
 lists as unsupported, Windsurf among them — say so
 plainly, name it as the reason, and hand off to the pinned
 snapshot install at [Step 0](#step-0--pre-flight). That — not a
@@ -196,7 +196,7 @@ Ask which **skill families** the user wants, and install one
 plugin per family. Prefer the harness's structured-question tool
 (Claude Code's `AskUserQuestion`), multi-select, one option per
 family, each described by the problem it solves — the table in
-[`docs/quick-start.md`](../../../../docs/quick-start/families.md)
+[`docs/quick-start.md`](https://magpie.apache.org/docs/quick-start/families/)
 is the source text.
 
 Three rules for the recommendation:
@@ -361,7 +361,7 @@ pi install git:github.com/apache/magpie
 
 Goose, once per user — the plugin carries the guard hook, and its
 sandbox runtime is installed from the committed lockfile into the
-plugin (see [the Goose install](../../../../docs/adapters/harnesses/goose.md#install)):
+plugin (see [the Goose install](https://magpie.apache.org/docs/adapters/harnesses/goose/#install)):
 
 ```bash
 goose plugin install https://github.com/apache/magpie
@@ -386,7 +386,7 @@ reads as the agent declining to help.
 Skills are then invoked under the plugin namespace —
 `/magpie-<family>:<skill>`, **not** the `/magpie-<skill>` form
 the snapshot install produces
-([`marketplace.md`](../../../../docs/setup/marketplace.md#skill-names-differ-by-install-method)).
+([`marketplace.md`](https://magpie.apache.org/docs/setup/marketplace/#skill-names-differ-by-install-method)).
 
 ### Step M5 — Recap and what comes next
 
@@ -411,7 +411,7 @@ Tell the user, in this order:
    `magpie-agent-guard` from the baseline guards each command;
    this is what sandboxes the process around it.
 3. **Companions for the families just installed** — read the
-   [companion page](../../../../docs/setup/companion-skills.md) (a
+   [companion page](https://magpie.apache.org/docs/setup/companion-skills/) (a
    marketplace install ships no `docs/`, so fetch
    `https://raw.githubusercontent.com/apache/magpie/main/docs/setup/companion-skills.md`,
    which can be newer than the installed version; if neither can be read,
@@ -635,7 +635,7 @@ How it differs from a remote adoption:
   labels a repository skill with its frontmatter `name:` — the
   family-plugin alias — so the `/` menu and skill listings show
   the shorter `vote-tally`
-  ([naming](../../../../docs/setup/marketplace.md#skill-names-differ-by-install-method)).
+  ([naming](https://magpie.apache.org/docs/setup/marketplace/#skill-names-differ-by-install-method)).
 - **All skills, no family prompt.** Self-adoption links *every*
   skill under `skills/`, so the opt-in family prompt of
   [Step 5](#step-5--pick-the-skill-families-and-mcp-servers) is skipped.
@@ -804,7 +804,7 @@ this whole flow is unnecessary. Take their answer either way and
 do not ask twice.
 
 The verbatim shell that fetches per each method is in
-[`docs/setup/install-recipes.md`](../../../../docs/quick-start/other-install-methods.md).
+[`docs/setup/install-recipes.md`](https://magpie.apache.org/docs/quick-start/other-install-methods/).
 The skill at this point can either:
 
 - Tell the user "your manual recipe already ran — please
@@ -1067,24 +1067,24 @@ come from the snapshot, do not hard-code them):
   reproduce, fix-workflow, reassess, stale-sweep, deduplicate,
   backlog stats. For a general-issue tracker (JIRA, GitHub
   Issues, Bugzilla, GitLab) that is *not* the security tracker.
-  See [`docs/issue-management/README.md`](../../../../docs/issue-management/README.md).
+  See [`docs/issue-management/README.md`](https://magpie.apache.org/docs/issue-management/).
 - **`release-management`** — the ASF release lifecycle: prepare,
   RC cut + sign, `[VOTE]`, tally, promote, `[ANNOUNCE]`, archive,
   audit. Release-Manager-facing; the agent never holds the
-  signing key. See [`docs/release-management/README.md`](../../../../docs/release-management/README.md).
+  signing key. See [`docs/release-management/README.md`](https://magpie.apache.org/docs/release-management/).
 - **`repo-health`** — read-only repository-health audits: CI
   runner labels, Actions workflow security, dependency
   vulnerabilities, license/NOTICE compliance, flaky tests, and
-  audit-finding fixes. See [`docs/repo-health/README.md`](../../../../docs/repo-health/README.md).
+  audit-finding fixes. See [`docs/repo-health/README.md`](https://magpie.apache.org/docs/repo-health/).
 - **`pairing`** — pair a change with a structured self-review or
-  a multi-agent adversarial review. See [`docs/pairing/README.md`](../../../../docs/pairing/README.md).
+  a multi-agent adversarial review. See [`docs/pairing/README.md`](https://magpie.apache.org/docs/pairing/).
 - **`mentoring`** — newcomer-facing: first-contact welcome,
   newcomer-issue explainer, good-first-issue authoring and
-  backlog curation. See [`docs/mentoring/README.md`](../../../../docs/mentoring/README.md).
+  backlog curation. See [`docs/mentoring/README.md`](https://magpie.apache.org/docs/mentoring/).
 - **`contributor-growth`** — the path-to-committer track:
   activity sweep, nomination brief, sentiment signals, readiness
   tracking, committer / post-vote onboarding. See
-  [`docs/contributor-growth/README.md`](../../../../docs/contributor-growth/README.md).
+  [`docs/contributor-growth/README.md`](https://magpie.apache.org/docs/contributor-growth/).
 
 **MCP servers** (folded into the same choice — read
 [Step 9b](#step-9b--scaffold-usermd-fresh-only)'s `tools` contract for the
@@ -1109,7 +1109,7 @@ detail; install is walked in [Step 9c](#step-9c--comdev-mcp-prerequisites-asf-pr
   walked through in [Step 9e](#step-9e--maildir-draft-backend-optional-thunderbird-and-other-mail-clients).
 
 **Companion skill packages** (third-party, none required —
-[`docs/setup/companion-skills.md`](../../../../docs/setup/companion-skills.md)
+[`docs/setup/companion-skills.md`](https://magpie.apache.org/docs/setup/companion-skills/)
 is the registry, with an `install` and a `marketplace` per
 harness):
 
@@ -1281,7 +1281,7 @@ contents, and the symlink alike, so the main checkout is unaffected.
 The `/.apache-magpie-sources/` and
 `/.apache-magpie.sources.local.lock` lines keep the gitignored
 fetch of every [trusted external skill
-source](../../../../docs/skill-sources/README.md) and its per-machine
+source](https://magpie.apache.org/docs/skill-sources/) and its per-machine
 fetch fingerprint out of the tree — the source counterpart of
 `/.apache-magpie/` + `/.apache-magpie.local.lock`. The committed
 per-source pins (`.apache-magpie.sources.lock`) are **not** ignored;
@@ -1462,6 +1462,7 @@ their symlinks; the `.apache-magpie-sources/` snapshot dir and
 
 Create `<repo-root>/.apache-magpie-overrides/` and scaffold it with the shipped `setup-scaffold` command, which copies the template files from `<snapshot-dir>/projects/_template/` (excluding `.gitignore` and `pr-management-triage-ci-check-map.md` by default, to keep the committed override surface minimal).
 Never copy the five contributor-growth files — `committer-onboarding-config.md`, `committer-readiness.md`, `contributor-identities.md`, `contributor-nomination-config.md` and `contributor-sentiment-config.md`: that configuration is personal and is never committed ([`adopt.md`](adopt.md#magpie-contributor-growth-is-not-adoptable-by-default)).
+Never copy `user.md` either: it is personal, and [Step 9b](#step-9b--scaffold-usermd-fresh-only) places it with `setup-user-write`.
 
 ```bash
 uv run --project tools/setup-preflight setup-scaffold \
@@ -1485,7 +1486,7 @@ overrides the `pr-management-triage` skill).
 
 The framework skills consult this directory at run-time
 before executing default behaviour. See
-[`docs/setup/agentic-overrides.md`](https://github.com/apache/magpie/blob/main/docs/setup/agentic-overrides.md)
+[`docs/setup/agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/)
 in the framework for the full contract.
 
 **Hard rule**: never modify the snapshot under
@@ -1547,96 +1548,17 @@ The full resolution order (env override → per-user → per-project)
 is documented in [`AGENTS.md` → *Per-project and per-user
 configuration* → *`user.md` resolution order*](../../../../AGENTS.md#usermd-resolution-order).
 
-Use this project-agnostic template:
+Use the shipped template [`user.md`](../../../../plugins/magpie-setup/templates/user.md). Place it with the shipped command, then fill the `TODO` fields:
 
-```markdown
-# Per-user configuration for apache-magpie
-
-This file is committed in the adopter repo and holds preferences
-that vary per developer (GitHub handle, local clone paths, optional
-tool backends). It is **not** project-specific — those facts live in
-`<project-config>/project.md`. Fill in the fields that apply to your
-setup; the skills skip any block that is missing or marked `TODO`.
-
-## `role_flags`
-
-- `governance_member: TODO` — set to `true` if you are a member of the
-  adopting project's governing body (a PMC member at the ASF; whatever
-  the project's `governance.cve_allocation_gate` names elsewhere). Used
-  by `security-cve-allocate` to decide whether you can submit the CVE
-  allocation form directly or need to relay the request to a member.
-
-## `environment`
-
-- `upstream_clone: TODO` — absolute path to your local clone of the
-  public `<upstream>` repo. Used by `security-issue-fix` when it
-  writes changes and opens PRs. The skill validates that the clone
-  has a remote pointing at your fork before proceeding.
-- `upstream_fork_remote: TODO` — name of the git remote that points
-  at your personal fork (e.g. `fork`, `your-github-handle`). If
-  omitted, the skill uses the first non-`origin` remote that looks
-  like a fork. Explicitly setting this avoids ambiguity when you
-  have multiple remotes.
-- `advisory_records_clone: TODO` — only when the project configures
-  `advisory_records`: your working copy of the project's site
-  repository; wins over `advisory_records.working_copy`.
-- `advisory_records_fork: TODO` — only with `advisory_records.publish:
-  pull-request`: your fork of the site repository, as `owner/name`.
-  `security-issue-sync` pushes the record's branch there and opens the
-  pull request from it.
-- `advisory_records_fork_remote: TODO` — the remote of your site
-  working copy that points at that fork (default `fork`).
-
-## `security_issue_sync`
-
-- `do_not_ping: []` — GitHub handles of people who are away, for now.
-  `security-issue-sync` never `@`-mentions them in a nudge and never names them in its bulk state-summary email.
-  Personal and temporary, so it lives here and never in committed project config.
-
-## `tools`
-
-### `ponymail`
-
-- `enabled: false` — set to `true` if you have registered the
-  PonyMail MCP in your Claude Code `mcpServers` block. When enabled
-  and authenticated, the security skills use PonyMail as the primary
-  read backend for mailing-list archive queries; Gmail remains the
-  fallback for just-arrived inbound mail. PonyMail is read-only:
-  drafts go to Gmail or Maildir, per `mail_create` below.
-  **ASF projects:** PonyMail is a mandatory
-  prerequisite (the manifest declares it `mandatory: yes`), so set
-  this to `true` and complete the install in Step 9c — the
-  mail-reading skills refuse to run when it is unavailable or
-  unauthenticated.
-- `private_lists: []` — list of private mailing-list addresses that
-  PonyMail should query (e.g. `["security@<project>.apache.org"]`).
-  Only used when `enabled: true`.
-
-### `apache-projects`
-
-- `enabled: false` — set to `true` if you have registered the
-  Apache Projects MCP in your Claude Code `mcpServers` block. When
-  enabled, `contributor-nomination` and the roster-resolution paths
-  in the security skills read ASF rosters / people / releases
-  through it (read-only, no auth). **ASF projects:** this is a
-  mandatory prerequisite (the manifest declares
-  `project_metadata.mandatory: true`), so set this to `true` and
-  complete the install in Step 9c.
-
-### `mail_create`
-
-Only set this to draft differently from the project. It overrides the
-project's `mail_create` in `<project-config>/project.md`, key by key, and
-applies to every project on this machine.
-
-- `backend: TODO` — `gmail` (drafts in Gmail) or `maildir` (drafts in a
-  local Maildir that Thunderbird or another mail client shows; walked
-  through in Step 9e).
-- `drafts_path: TODO` — `maildir` only: the Drafts Maildir, e.g.
-  `~/Mail/<project>/Drafts`. `<project>` resolves to each project's
-  `short_name`.
-- `from_address: TODO` — `maildir` only: the `From:` of your drafts.
+```bash
+uv run --project tools/setup-preflight setup-user-write \
+  --template <snapshot-dir>/projects/_template/user.md \
+  --dest ~/.config/apache-magpie/user.md --write
 ```
+
+For the project-local fallback, pass `--dest .apache-magpie-overrides/user.md` instead.
+On an installed copy, run the same command through the installed pre-flight package selector in [`config.md` Step 0](config.md#step-0--pre-flight), replacing `-m setup_preflight` with `-m setup_preflight.user_write`.
+The command never overwrites an existing `user.md`; fill the fields after it lands.
 
 **Where to write the file.** Default to
 `~/.config/apache-magpie/user.md` for new adopters (the per-user
@@ -1648,10 +1570,9 @@ file as a fallback, no migration needed. If both exist, the
 per-user file wins; surface the conflict to the operator so they
 can pick one and delete the other.
 
-Create the parent directory with `mkdir -p ~/.config/apache-magpie/`
-before writing, then write the file at mode `0600` (the directory at
-`0700`) since it holds personal preferences and — eventually —
-identity that the operator may not want world-readable.
+The command creates the parent directory at mode `0700` and the file at
+`0600`, since it holds personal preferences and eventually identity that the
+operator may not want world-readable.
 
 Show the file to the user and offer to fill in the `TODO` fields.
 Do **not** ask one blind question per field — auto-detect what you
@@ -2189,7 +2110,7 @@ Four passes, in this order:
    `Co-Authored-By` trailer, mark a PR ready prematurely, leak
    security language publicly, or empty a PR via force-push.
    On a snapshot install every harness's hook loads the engine from a
-   [staged guard engine](../../../../docs/setup/staged-guard-engine.md): a read-only copy of the snapshot's version
+   [staged guard engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md): a read-only copy of the snapshot's version
    under `~/.local/share/apache-magpie/<harness>/agent-guard/<version>/`,
    never from `.apache-magpie/`. The hook registrations are the entries of
    [`snapshot-agent-guard-hooks.json`](../../templates/snapshot-agent-guard-hooks.json).
@@ -2203,7 +2124,7 @@ Four passes, in this order:
      and that `~/.local/share/apache-magpie/<harness>/agent-guard/current` names `<version>`
      (another project may have staged another version), with `<version>` from `.apache-magpie/pyproject.toml`.
      When either fails for any harness, print the staging command for this project's
-     lock method ([Stage a version](../../../../docs/setup/staged-guard-engine.md#stage-a-version)), filled in
+     lock method ([Stage a version](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#stage-a-version)), filled in
      with the committed lock's `url` / `ref` / `commit` / `sha512`, the
      version and the missing harnesses, and ask the operator to run it
      in their own terminal. The sandbox cannot write there, and the
@@ -2251,7 +2172,7 @@ Four passes, in this order:
    - Do not edit Codex project trust. Tell the operator to make the
      trust decision in Codex.
 
-   Follow the [Codex guard and vetted-operation install contract](../../../../docs/adapters/harnesses/codex.md#install) as well.
+   Follow the [Codex guard and vetted-operation install contract](https://magpie.apache.org/docs/adapters/harnesses/codex/#install) as well.
    Merge the native `PreToolUse` registration: in adopters, the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`, which loads the staged guard engine (staged first, as above); in local self-adoption, the framework's own `.codex/config.toml` entry, which loads the checkout's engine.
    Ask the operator to review the definition in `/hooks`; do not grant hook trust on their behalf.
    For marketplace installs use the `magpie-agent-guard` and `magpie-vetted-ops` plugins instead of adding a duplicate project hook.
@@ -2264,19 +2185,19 @@ Four passes, in this order:
    <repo-root>/.codex`. Both files are committed adopter
    configuration — nothing under `.codex/` is generated or
    gitignored. See
-   [the Codex adapter](../../../../docs/adapters/harnesses/codex.md).
+   [the Codex adapter](https://magpie.apache.org/docs/adapters/harnesses/codex/).
 
    **Antigravity writes no project profile.**
    Its sandbox, permission rules and guard are per user, in `~/.gemini/`;
-   when Antigravity is the selected runtime, point to `setup-isolated-setup-install` ([the Antigravity install](../../../../docs/adapters/harnesses/antigravity.md#install)) instead of writing anything into the repository.
+   when Antigravity is the selected runtime, point to `setup-isolated-setup-install` ([the Antigravity install](https://magpie.apache.org/docs/adapters/harnesses/antigravity/#install)) instead of writing anything into the repository.
 
    **Pi writes no project profile either.**
    Its guard, permission rules and bash sandbox ship in the per-user Pi package;
-   when Pi is the selected runtime, point to `setup-isolated-setup-install` ([the Pi install](../../../../docs/adapters/harnesses/pi.md#install)) instead of writing anything into the repository, and never record the package in the project's `.pi/settings.json`.
+   when Pi is the selected runtime, point to `setup-isolated-setup-install` ([the Pi install](https://magpie.apache.org/docs/adapters/harnesses/pi/#install)) instead of writing anything into the repository, and never record the package in the project's `.pi/settings.json`.
 
    **Goose writes no project profile either.**
    Its guard hook ships in the per-user Goose plugin and its sandbox comes from `agent-iso goose`;
-   when Goose is the selected runtime, point to `setup-isolated-setup-install` ([the Goose install](../../../../docs/adapters/harnesses/goose.md#install)) instead of writing anything into the repository, and never install the plugin into a project's `.agents/plugins/`.
+   when Goose is the selected runtime, point to `setup-isolated-setup-install` ([the Goose install](https://magpie.apache.org/docs/adapters/harnesses/goose/#install)) instead of writing anything into the repository, and never install the plugin into a project's `.agents/plugins/`.
    **Grok action guard (when Grok is the selected runtime).**
    First distinguish a marketplace/plugin install from a source or pinned-snapshot install.
    When `magpie-agent-guard` is already available as an enabled marketplace plugin, use that bundled hook and executable.
@@ -2297,7 +2218,7 @@ Four passes, in this order:
    Tell the operator to review and trust the hook in Grok after installation.
    Never invoke or automate Grok's hook-trust action on their behalf.
 
-   See [the Grok adapter lifecycle](../../../../docs/adapters/harnesses/grok.md#installation).
+   See [the Grok adapter lifecycle](https://magpie.apache.org/docs/adapters/harnesses/grok/#installation).
    Other selected runtimes do not install this profile.
 
 2. **Propagate to every worktree (run `worktree-init`
@@ -2355,7 +2276,7 @@ Four passes, in this order:
    true`** — the target file is in Claude Code's built-in
    sandbox `denyWithinAllow` set, so the Bash write is blocked
    without it — see
-   [`docs/setup/secure-agent-setup.md` → *Security rationale*](../../../../docs/setup/secure-agent-setup.md#security-rationale--why-project-local-is-safe-to-write-to):
+   [`docs/setup/secure-agent-setup.md` → *Security rationale*](https://magpie.apache.org/docs/setup/secure-agent-setup/#security-rationale--why-project-local-is-safe-to-write-to):
 
    <!-- BEGIN MAGPIE BLOCK: sandbox-allowlist-helper — generated from tools/dev/blocks/sandbox-allowlist-helper.md -->
 

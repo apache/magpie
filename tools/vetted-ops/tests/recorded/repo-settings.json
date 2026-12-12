@@ -1,0 +1,244 @@
+{
+  "_comment": "GitHub REST responses for the repository settings operations, keyed by API path without its query string. Shapes follow the documented examples; ids and names are sample data.",
+  "repos/acme/product/rulesets": [
+    {
+      "id": 42,
+      "name": "main protection",
+      "target": "branch",
+      "source_type": "Repository",
+      "source": "acme/product",
+      "enforcement": "active",
+      "node_id": "RRS_lACqUmVwb3NpdG9yec4AAAAqzgAAACo",
+      "_links": {"self": {"href": "https://api.github.com/repos/acme/product/rulesets/42"}},
+      "created_at": "2026-11-02T10:00:00Z",
+      "updated_at": "2026-11-20T09:30:00Z"
+    },
+    {
+      "id": 7,
+      "name": "org tag rules",
+      "target": "tag",
+      "source_type": "Organization",
+      "source": "acme",
+      "enforcement": "evaluate",
+      "node_id": "RRS_lACkVXNlcs4AAAAHzgAAAAc",
+      "_links": {"self": {"href": "https://api.github.com/orgs/acme/rulesets/7"}},
+      "created_at": "2026-10-01T08:00:00Z",
+      "updated_at": "2026-10-01T08:00:00Z"
+    }
+  ],
+  "repos/acme/product/rulesets/42": {
+    "id": 42,
+    "name": "main protection",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "acme/product",
+    "enforcement": "active",
+    "bypass_actors": [{"actor_id": 4, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+    "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+    "rules": [
+      {"type": "deletion"},
+      {"type": "non_fast_forward"},
+      {
+        "type": "pull_request",
+        "parameters": {
+          "required_approving_review_count": 1,
+          "dismiss_stale_reviews_on_push": true,
+          "require_code_owner_review": false,
+          "require_last_push_approval": true,
+          "required_review_thread_resolution": true
+        }
+      }
+    ],
+    "current_user_can_bypass": "always",
+    "created_at": "2026-11-02T10:00:00Z",
+    "updated_at": "2026-11-20T09:30:00Z"
+  },
+  "repos/acme/product/branches/main/protection": {
+    "url": "https://api.github.com/repos/acme/product/branches/main/protection",
+    "required_status_checks": {"strict": true, "contexts": ["ci"], "checks": [{"context": "ci", "app_id": null}]},
+    "required_pull_request_reviews": {
+      "dismiss_stale_reviews": true,
+      "require_code_owner_reviews": false,
+      "require_last_push_approval": false,
+      "required_approving_review_count": 1
+    },
+    "required_signatures": {"enabled": false},
+    "enforce_admins": {"enabled": true},
+    "required_linear_history": {"enabled": true},
+    "allow_force_pushes": {"enabled": false},
+    "allow_deletions": {"enabled": false},
+    "required_conversation_resolution": {"enabled": true},
+    "lock_branch": {"enabled": false},
+    "allow_fork_syncing": {"enabled": false}
+  },
+  "repos/acme/product/environments": {
+    "total_count": 2,
+    "environments": [
+      {
+        "id": 161088068,
+        "node_id": "MDExOkVudmlyb25tZW50MTYxMDg4MDY4",
+        "name": "production",
+        "url": "https://api.github.com/repos/acme/product/environments/production",
+        "html_url": "https://github.com/acme/product/deployments/activity_log?environments_filter=production",
+        "created_at": "2026-11-02T10:00:00Z",
+        "updated_at": "2026-11-02T10:00:00Z",
+        "can_admins_bypass": false,
+        "protection_rules": [
+          {"id": 3736, "node_id": "MDQ6R2F0ZTM3MzY=", "type": "wait_timer", "wait_timer": 30},
+          {
+            "id": 3755,
+            "node_id": "MDQ6R2F0ZTM3NTU=",
+            "prevent_self_review": true,
+            "type": "required_reviewers",
+            "reviewers": [{"type": "User", "reviewer": {"login": "alice", "id": 1001, "type": "User"}}]
+          },
+          {"id": 3756, "node_id": "MDQ6R2F0ZTM3NTY=", "type": "branch_policy"}
+        ],
+        "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
+      },
+      {
+        "id": 161088069,
+        "node_id": "MDExOkVudmlyb25tZW50MTYxMDg4MDY5",
+        "name": "staging",
+        "url": "https://api.github.com/repos/acme/product/environments/staging",
+        "html_url": "https://github.com/acme/product/deployments/activity_log?environments_filter=staging",
+        "created_at": "2026-11-02T10:00:00Z",
+        "updated_at": "2026-11-02T10:00:00Z",
+        "can_admins_bypass": true,
+        "protection_rules": [],
+        "deployment_branch_policy": null
+      }
+    ]
+  },
+  "repos/acme/product/environments/production": {
+    "id": 161088068,
+    "node_id": "MDExOkVudmlyb25tZW50MTYxMDg4MDY4",
+    "name": "production",
+    "url": "https://api.github.com/repos/acme/product/environments/production",
+    "html_url": "https://github.com/acme/product/deployments/activity_log?environments_filter=production",
+    "created_at": "2026-11-02T10:00:00Z",
+    "updated_at": "2026-11-02T10:00:00Z",
+    "can_admins_bypass": false,
+    "protection_rules": [
+      {"id": 3736, "node_id": "MDQ6R2F0ZTM3MzY=", "type": "wait_timer", "wait_timer": 30},
+      {"id": 3756, "node_id": "MDQ6R2F0ZTM3NTY=", "type": "branch_policy"}
+    ],
+    "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
+  },
+  "repos/acme/product/environments/production/deployment-branch-policies": {
+    "total_count": 2,
+    "branch_policies": [
+      {"id": 361471, "node_id": "MDE2OkdhdGVCcmFuY2hQb2xpY3kzNjE0NzE=", "name": "main", "type": "branch"},
+      {"id": 361472, "node_id": "MDE2OkdhdGVCcmFuY2hQb2xpY3kzNjE0NzI=", "name": "v*", "type": "tag"}
+    ]
+  },
+  "repos/acme/product/actions/secrets": {
+    "total_count": 2,
+    "secrets": [
+      {"name": "PYPI_TOKEN", "created_at": "2026-01-10T10:00:00Z", "updated_at": "2026-02-10T10:00:00Z"},
+      {"name": "SLACK_WEBHOOK", "created_at": "2026-01-11T10:00:00Z", "updated_at": "2026-01-11T10:00:00Z"}
+    ]
+  },
+  "repos/acme/product/environments/production/secrets": {
+    "total_count": 1,
+    "secrets": [{"name": "DEPLOY_KEY", "created_at": "2026-01-12T10:00:00Z", "updated_at": "2026-01-12T10:00:00Z"}]
+  },
+  "repos/acme/product/actions/variables": {
+    "total_count": 2,
+    "variables": [
+      {"name": "BUILD_IMAGE", "value": "sample-variable-value-1", "created_at": "2026-01-10T10:00:00Z", "updated_at": "2026-01-10T10:00:00Z"},
+      {"name": "REGION", "value": "sample-variable-value-2", "created_at": "2026-01-10T10:00:00Z", "updated_at": "2026-01-10T10:00:00Z"}
+    ]
+  },
+  "repos/acme/product/environments/production/variables": {
+    "total_count": 1,
+    "variables": [
+      {"name": "TARGET_URL", "value": "sample-variable-value-3", "created_at": "2026-01-10T10:00:00Z", "updated_at": "2026-01-10T10:00:00Z"}
+    ]
+  },
+  "repos/acme/product/actions/permissions": {
+    "enabled": true,
+    "allowed_actions": "selected",
+    "selected_actions_url": "https://api.github.com/repos/acme/product/actions/permissions/selected-actions",
+    "sha_pinning_required": true
+  },
+  "repos/acme/product/actions/permissions/selected-actions": {
+    "github_owned_allowed": true,
+    "verified_allowed": false,
+    "patterns_allowed": ["astral-sh/setup-uv@*"]
+  },
+  "repos/acme/product/actions/permissions/workflow": {
+    "default_workflow_permissions": "read",
+    "can_approve_pull_request_reviews": false
+  },
+  "repos/acme/product/actions/permissions/fork-pr-contributor-approval": {
+    "approval_policy": "all_external_contributors"
+  },
+  "repos/acme/product": {
+    "id": 1296269,
+    "name": "product",
+    "full_name": "acme/product",
+    "private": false,
+    "visibility": "public",
+    "default_branch": "main",
+    "allow_merge_commit": false,
+    "allow_squash_merge": true,
+    "allow_rebase_merge": true,
+    "allow_auto_merge": false,
+    "allow_update_branch": true,
+    "delete_branch_on_merge": true,
+    "web_commit_signoff_required": false,
+    "permissions": {"admin": true, "maintain": true, "push": true, "triage": true, "pull": true},
+    "security_and_analysis": {
+      "secret_scanning": {"status": "enabled"},
+      "secret_scanning_push_protection": {"status": "enabled"},
+      "dependabot_security_updates": {"status": "disabled"}
+    }
+  },
+  "repos/acme/product/immutable-releases": {
+    "enabled": true,
+    "enforced_by_owner": false
+  },
+  "repos/acme/product/vulnerability-alerts": null,
+  "POST repos/acme/product/rulesets": {
+    "id": 43,
+    "name": "release tags",
+    "target": "tag",
+    "source_type": "Repository",
+    "source": "acme/product",
+    "enforcement": "active",
+    "bypass_actors": [],
+    "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+    "rules": [{"type": "deletion"}, {"type": "update"}]
+  },
+  "PUT repos/acme/product/environments/production": {
+    "id": 161088068,
+    "name": "production",
+    "protection_rules": [
+      {"id": 3736, "type": "wait_timer", "wait_timer": 30},
+      {
+        "id": 3755,
+        "type": "required_reviewers",
+        "prevent_self_review": true,
+        "reviewers": [{"type": "User", "reviewer": {"login": "alice", "id": 1001, "type": "User"}}]
+      },
+      {"id": 3756, "type": "branch_policy"}
+    ],
+    "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
+  },
+  "POST repos/acme/product/environments/production/deployment-branch-policies": {
+    "id": 361473,
+    "node_id": "MDE2OkdhdGVCcmFuY2hQb2xpY3kzNjE0NzM=",
+    "name": "release/*",
+    "type": "branch"
+  },
+  "PATCH repos/acme/product": {
+    "id": 1296269,
+    "full_name": "acme/product",
+    "allow_auto_merge": true,
+    "delete_branch_on_merge": true,
+    "security_and_analysis": {"secret_scanning": {"status": "enabled"}}
+  },
+  "PUT repos/acme/product/actions/permissions/workflow": null,
+  "PUT repos/acme/product/vulnerability-alerts": null
+}

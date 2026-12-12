@@ -14,7 +14,7 @@ The one other entry allowed is `"<plugin>@apache-magpie": false` under `enabledP
 ## Gather and plan: commit attribution
 
 Claude Code adds the commit trailer named by its own `attribution.commit` setting.
-Magpie's convention is in `commit-attribution.toml` ([`docs/setup/commit-attribution.md`](../../../../docs/setup/commit-attribution.md)), so each worktree's `.claude/settings.local.json` carries the matching trailer.
+Magpie's convention is in `commit-attribution.toml` ([`docs/setup/commit-attribution.md`](https://magpie.apache.org/docs/setup/commit-attribution/)), so each worktree's `.claude/settings.local.json` carries the matching trailer.
 Ask the helper, with the pre-flight's `PYTHONPATH`, once per worktree:
 
 ```bash

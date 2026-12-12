@@ -18,11 +18,12 @@
 """The Claude Code settings a project needs to reach its container gateway.
 
 A sandboxed ``podman`` / ``docker`` reaches the gateway only when the
-per-machine ``.claude/settings.local.json`` carries two things
+per-machine ``.claude/settings.local.json`` carries these settings
 (docs/setup/secure-agent-setup.md § Container gateway):
 
 * ``env.CONTAINER_HOST`` / ``env.DOCKER_HOST`` as ``unix:///<absolute path>``
   to the gateway's sockets (a ``unix://./relative`` URL does not resolve);
+* ``env.BUILDX_CONFIG`` for buildx state in the project run directory;
 * both socket paths in ``sandbox.network.allowUnixSockets`` (macOS; Linux
   ignores the list and needs ``allowAllUnixSockets``, which is the operator's
   decision and never written here).
@@ -32,7 +33,7 @@ paths are the ones ``serve`` will actually bind. ``apply`` merges it into one
 settings file, and is written to be the only safe way to do that from an
 agent session:
 
-* **additive** — it adds the two env keys and two socket entries and touches
+* **additive** — it adds the three env keys and two socket entries and touches
   nothing else; an env key already set to a *different* value is a conflict
   that is reported, never overwritten, because the operator chose it;
 * **idempotent** — a file that already carries the block is not rewritten;
@@ -63,6 +64,8 @@ from pathlib import Path
 from typing import Any
 
 ENV_KEYS = {"podman": "CONTAINER_HOST", "docker": "DOCKER_HOST"}
+BUILDX_CONFIG_KEY = "BUILDX_CONFIG"
+BUILDX_DIR_NAME = "buildx"
 
 
 class SettingsError(Exception):
@@ -111,6 +114,7 @@ def proposal(run_dir: Path, socket_paths: dict[str, Path]) -> Proposal:
         sock = socket_paths[backend]
         env[key] = f"unix://{sock}"  # absolute path: unix:///abs/…
         sockets.append(str(sock))
+    env[BUILDX_CONFIG_KEY] = str(run_dir / BUILDX_DIR_NAME)
     return Proposal(run_dir=run_dir, env=env, sockets=sockets)
 
 

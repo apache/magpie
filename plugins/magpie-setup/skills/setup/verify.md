@@ -82,7 +82,7 @@ adopted or merely configured; they are not specific to this branch.
    so `claude plugin update <plugin>@apache-magpie` follows it, as it does for a plugin the session form left behind) — a plugin compares
    **version strings**, so a stale marketplace clone reports
    "already at the latest" indefinitely
-   ([`marketplace.md`](../../../../docs/setup/marketplace.md#automatic-upgrade-detection)).
+   ([`marketplace.md`](https://magpie.apache.org/docs/setup/marketplace/#automatic-upgrade-detection)).
    Check 12 below runs the actual per-plugin comparison this item
    only names the commands for.
 4. **No half-snapshot left behind.** ⚠ if `.apache-magpie/`,
@@ -463,7 +463,7 @@ a guard that never loads does not raise — it silently stops denying.
 2. **Snapshot install** — `<repo-root>/.claude/settings.local.json`
    has a `hooks.PreToolUse` entry (matcher `Bash`) whose command is
    the `claude` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`,
-   and the [staged guard engine](../../../../docs/setup/staged-guard-engine.md) for the snapshot's version
+   and the [staged guard engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md) for the snapshot's version
    (`.apache-magpie/pyproject.toml`) exists at
    `~/.local/share/apache-magpie/claude/agent-guard/<version>/tools/agent-guard/src/agent_guard/__init__.py`.
    - ✗ if the entry loads the engine from the project
@@ -476,12 +476,12 @@ a guard that never loads does not raise — it silently stops denying.
      harness's `~/.local/share/apache-magpie/<harness>/agent-guard/current`
      names another version: the hook
      blocks every `Bash` call. Print the staging command for this project
-     ([the staged guard engine](../../../../docs/setup/staged-guard-engine.md#stage-a-version)) for the operator to run in their own terminal.
+     ([the staged guard engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#stage-a-version)) for the operator to run in their own terminal.
    - Leftover `<repo-root>/.claude/hooks/agent-guard.py` and
      `guards.d/` from an older install are inert; report them as removable, do not fail.
    - Staged copies of other versions, for this or any other harness, are
      reported as removable, with the command from
-     [After an update](../../../../docs/setup/staged-guard-engine.md#after-an-update); do not fail.
+     [After an update](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#after-an-update); do not fail.
 3. **User-scope secure setup** — `~/.claude/scripts/agent-guard.py`
    wired from `~/.claude/settings.json`
    ([`setup-isolated-setup-install`](../isolated-setup-install/SKILL.md)).
@@ -532,7 +532,7 @@ For the current worktree (resolved via
 - ✗ if `<worktree>/.claude/settings.local.json` exists AND
   is **not** gitignored (cross-check via `git check-ignore`).
   Per the security rationale in
-  [`docs/setup/secure-agent-setup.md` → *Security rationale — why project-local is safe to write to*](../../../../docs/setup/secure-agent-setup.md#security-rationale--why-project-local-is-safe-to-write-to),
+  [`docs/setup/secure-agent-setup.md` → *Security rationale — why project-local is safe to write to*](https://magpie.apache.org/docs/setup/secure-agent-setup/#security-rationale--why-project-local-is-safe-to-write-to),
   the per-machine settings.local.json must never be committed.
   Remediation: add `/.claude/settings.local.json` to the
   adopter's `.gitignore` (also surfaced by check 4 above).
@@ -907,7 +907,7 @@ With neither, report 8g as **unchecked — no framework checkout**, not ✗.
 - ✓ on a clean pass.
 - ✗ on any invariant violation (sandbox mode, workspace network
   access, approval policy, missing exec-policy coverage, or on a snapshot
-  install a guard hook that does not load the [staged guard engine](../../../../docs/setup/staged-guard-engine.md)
+  install a guard hook that does not load the [staged guard engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md)
   or a staged copy missing for the snapshot's version) — surface
   the violations for review; for a missing copy, print its staging command. A conflicting adopter value is never
   silently weakened; the remediation is `setup` (adopt or
@@ -915,12 +915,12 @@ With neither, report 8g as **unchecked — no framework checkout**, not ✗.
 
 When `.codex/` is absent this check is skipped — the Codex profile is
 opt-in per runtime; see
-[the Codex adapter](../../../../docs/adapters/harnesses/codex.md).
+[the Codex adapter](https://magpie.apache.org/docs/adapters/harnesses/codex/).
 
 ### 8h. Antigravity user-scope profile (if present)
 
 When `~/.gemini/antigravity-cli/settings.json` or `~/.gemini/config/hooks.json` carries Magpie's profile or guard registration, run the static checks in
-[the Antigravity verification contract](../../../../docs/adapters/harnesses/antigravity.md#verify).
+[the Antigravity verification contract](https://magpie.apache.org/docs/adapters/harnesses/antigravity/#verify).
 The profile is per user, so this check reads the home directory, never the repository.
 Report missing components and configuration drift without modifying files.
 An absent profile is skipped unless Antigravity secure setup was requested; in that case, point to `setup-isolated-setup-install`.
@@ -932,7 +932,7 @@ When Grok is a selected runtime, distinguish marketplace/plugin wiring from a so
 For a marketplace install, confirm that `magpie-agent-guard` is installed and enabled and that no duplicate `.grok/hooks/magpie-agent-guard.json` was added merely to reach the executable.
 For a framework checkout, confirm that `.grok/hooks/magpie-agent-guard.json` exists, uses the `Bash` matcher, starts `magpie-python -m agent_guard --grok`, and has a `PYTHONPATH` holding an existing `agent_guard` package.
 For a pinned snapshot, confirm that its `PreToolUse` group is the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
-and that the [staged guard engine](../../../../docs/setup/staged-guard-engine.md) for the snapshot's version exists under `~/.local/share/apache-magpie/grok/agent-guard/`;
+and that the [staged guard engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md) for the snapshot's version exists under `~/.local/share/apache-magpie/grok/agent-guard/`;
 print the staging command when it does not.
 
 Run `grok inspect --json` and report the loaded Magpie hook source.
@@ -946,12 +946,12 @@ verification that the configured hook, packaged runtime, and Magpie policy are
 actually enforcing together.
 
 Never grant, reset, or otherwise change Grok project-hook trust during verification.
-See [the Grok verification contract](../../../../docs/adapters/harnesses/grok.md#verify).
+See [the Grok verification contract](https://magpie.apache.org/docs/adapters/harnesses/grok/#verify).
 
 ### 8h.2. Pi package (if present)
 
 When `pi list` shows `git:github.com/apache/magpie`, check that it is recorded in the user's `~/.pi/agent/settings.json` rather than a project `.pi/settings.json`, then follow
-[the Pi verification contract](../../../../docs/adapters/harnesses/pi.md#verify).
+[the Pi verification contract](https://magpie.apache.org/docs/adapters/harnesses/pi/#verify).
 The secure setup is per user: a project-scope install of the package is reported as a finding, never repaired by writing into the repository.
 An absent package is skipped unless Pi secure setup was requested; in that case, point to `setup-isolated-setup-install`.
 A static pass does not replace live verification in Pi.
@@ -959,7 +959,7 @@ A static pass does not replace live verification in Pi.
 ### 8h.3. Goose plugin (if present)
 
 When `~/.agents/plugins/magpie/` exists, check that its `hooks/hooks.json` and the sandbox runtime under its `node_modules/` are present, and that no project `.agents/plugins/magpie/` shadows it, then follow
-[the Goose verification contract](../../../../docs/adapters/harnesses/goose.md#verify).
+[the Goose verification contract](https://magpie.apache.org/docs/adapters/harnesses/goose/#verify).
 The secure setup is per user: a project-scope plugin is reported as a finding, never repaired by writing into the repository.
 A missing sandbox runtime (after `goose plugin update`) is reported with the `npm ci` command that restores it.
 An absent plugin is skipped unless Goose secure setup was requested; in that case, point to `setup-isolated-setup-install`.
@@ -1169,7 +1169,7 @@ step 4) never performs this comparison: it compares a skill's own
 `surface_hash` against the stamp, which is free and works inside the
 sandbox, while reading the marketplace clone is neither. That split is
 deliberate, not an oversight to close later — see
-[`docs/designs/2026-09-21-marketplace-reconciliation-tracking.md`](../../../../docs/designs/2026-09-21-marketplace-reconciliation-tracking.md#the-three-numbers-and-where-each-comes-from).
+[`docs/designs/2026-09-21-marketplace-reconciliation-tracking.md`](https://magpie.apache.org/docs/designs/2026-09-21-marketplace-reconciliation-tracking/#the-three-numbers-and-where-each-comes-from).
 
 ## Writing `verified_at`
 

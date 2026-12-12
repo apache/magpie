@@ -1,0 +1,10 @@
+{
+  "skill_md": "tools/mail-archive-github-discussions/README.md",
+  "step_heading": "## Sandboxed reads",
+  "also_include_headings": [
+    "## Contract mapping",
+    "## Completeness and failures",
+    "## Advisory candidates and trust",
+    "## Coverage and limits"
+  ]
+}

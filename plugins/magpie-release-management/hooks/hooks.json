@@ -1,6 +1,6 @@
 {
   "$schema": "https://code.claude.com/schemas/hooks.json",
-  "description": "Apache Magpie — Claude Code mods for release verification checklist and live vote-tally band.",
+  "description": "Apache Magpie — Claude Code mods for release verification checklist, live vote-tally band, and the gpg passphrase guard.",
   "hooks": {},
   "modules": [
     "./verify-rc-pane.ts"

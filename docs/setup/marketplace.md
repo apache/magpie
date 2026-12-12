@@ -57,7 +57,7 @@ Magpie**. The [pinned snapshot install](../quick-start/other-install-methods.md)
 for the cases it does not cover.
 
 > [!IMPORTANT]
-> A marketplace install drops the 88 skills into your agent and is complete
+> A marketplace install drops the 89 skills into your agent and is complete
 > for day-to-day use. What it does **not** set up on its own is the
 > repo-side machinery — the committed pin, the gitignored snapshot, drift
 > detection, agentic overrides — or the secure-agent setup, which you run
@@ -159,6 +159,9 @@ them once per installed version under `~/.cache/apache-magpie/framework/` and po
 install. The plugin cache is read-only to a sandboxed command; the copy is not, so the
 skills' `uv run --project <framework>/tools/<tool> …` works unchanged (and so does
 `uvx --from`). The tools run sandboxed, so the writable copy grants nothing new.
+The hook writes only through real directories you own, so it leaves the copy (or `~/.claude/magpie/security-tools`) alone, and says so when the session starts, when a directory on the way, such as `~/.cache`, is a symbolic link.
+If you made that link on purpose (a cache on another disk, say), list its exact path in `MAGPIE_TRUSTED_SYMLINK_DIRS` (colon-separated) in the environment the agent starts with, for example `export MAGPIE_TRUSTED_SYMLINK_DIRS="$HOME/.cache"` in your shell profile; the link must lead to a directory you own.
+An opened project's settings can set the variable too, so it never applies at or under `~/.claude`: `~/.claude/magpie/security-tools` is what commands outside the sandbox run from, and the directories on its way must be real ones.
 It does not carry the secure-setup and framework-development tools
 (`tools/agent-isolation`, `tools/sandbox-lint`, `tools/skill-and-tool-validator`):
 the pages that run them say so, and they need a framework checkout or a pinned snapshot.
@@ -183,7 +186,7 @@ can say so, because it is the floor everything else is managed from.
 | `magpie-release-management` | 10 | ~1.5k |
 | `magpie-pr-management` | 10 | ~1.7k |
 | `magpie-issue` | 8 | ~1.4k |
-| `magpie-repo-health` | 8 | ~1.4k |
+| `magpie-repo-health` | 9 | ~1.5k |
 | `magpie-utilities` | 8 | ~1.1k |
 | `magpie-contributor-growth` | 9 | ~1.4k |
 | `magpie-mentoring` | 5 | ~0.9k |

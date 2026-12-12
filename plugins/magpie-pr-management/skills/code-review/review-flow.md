@@ -259,6 +259,7 @@ Zero findings, plus green CI, plus all threads resolved →
 ---
 
 `context` already computed the mechanical findings — compiled artifacts, third-party licence categories, licence headers and exclusion masking — as `candidate_findings`, each naming its category file under [`criteria/`](criteria/). Fold them into your list as computed; your judgement adds what reading the diff finds.
+When `context` returns a `dependency_update` block, run the changeset command in [`classifications/dependency-update.md`](classifications/dependency-update.md) and fold its findings in the same way.
 
 ---
 

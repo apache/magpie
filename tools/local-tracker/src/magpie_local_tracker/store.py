@@ -5,9 +5,9 @@
 import contextlib
 import datetime as _dt
 import errno
-import fcntl
 import os
 import re
+import sys
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +19,11 @@ from . import metadata as md
 from .descriptor import DESCRIPTOR_NAME, Descriptor
 from .vcs import WorkingCopy
 from .vcs import detect as detect_vcs
+
+if sys.platform != "win32":
+    import fcntl
+else:
+    fcntl = None  # type: ignore[assignment]
 
 
 class TrackerError(Exception):
@@ -332,6 +337,7 @@ class Tracker:
         reserves a file name, and with title slugs two writers could otherwise
         both take number N under different names."""
         fd = self._root_fd()
+        assert fcntl is not None
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield

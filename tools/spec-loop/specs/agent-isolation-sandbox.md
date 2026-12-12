@@ -41,8 +41,9 @@ Its profile is user-scope, like the Claude Code reference setup:
 a `toolPermission` that keeps approvals (`request-review`, `proceed-in-sandbox` or `strict`, never `always-proceed`),
 `allowNonWorkspaceAccess: false`, and `permissions.allow` / `ask` / `deny` rules
 (`command(…)`, `read_file(…)`, `write_file(…)`, `read_url(…)`, `mcp(…)`; deny wins over ask over allow).
-On macOS the sandbox is a Seatbelt profile: an observed probe on `agy` 1.3.6 could read ordinary home files such as `~/.gitconfig`,
-could not list `~/.ssh`, could not write under `$HOME`, and had no network (DNS failed).
+On macOS the sandbox is a Seatbelt profile. In 1.5.23 it hides the home directory by default: an observed probe on `agy` 1.5.23
+could read `~/.gitconfig`, but not `~/plain-note.txt` or files under `~/Documents`; it could not list `~/.ssh` or write under `$HOME`,
+and reached only hosts on the proxy allowlist (a non-listed host returned `403`). An earlier 1.3.6 probe hid only sensitive paths and had no DNS.
 Domains allowed by `read_url(…)` join the sandbox's outbound allowlist.
 The sandbox covers terminal commands only: native file tools are governed by the permission rules,
 and the model, web tools, hooks, and MCP servers run outside it.
@@ -404,6 +405,11 @@ See `docs/adapters/harnesses/junie.md`.
   `GIT_CONFIG_*` and `GIT_NO_LAZY_FETCH=1`; with `--all-worktrees` it
   skips, with a warning, a listed worktree whose `.git` is a symlink or
   does not point directly under the repository's `<common-dir>/worktrees/`.
+  A main checkout made with `--separate-git-dir` (a `.git` file naming the
+  common directory itself) gets its own project root, added from the
+  checkout the run starts in since git lists the git directory instead;
+  it is never the trusted main checkout, so its linked worktrees get no
+  inherited reads from it.
   It also adds the scratch root `/tmp/claude-<uid>`, which the skills
   read on every run, to `permissions.additionalDirectories` of the same
   file, resolved to a literal absolute path, because with

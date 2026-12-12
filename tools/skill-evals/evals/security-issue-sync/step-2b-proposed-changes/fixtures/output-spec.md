@@ -12,7 +12,7 @@ The observed state (current tracker) vs. gathered state (PR, milestone, assignee
   "items": [
     {
       "number": 1,
-      "category": "labels" | "milestone" | "assignee" | "body_field" | "status_comment" | "reporter_unresponsive" | "team_nudge" | "advisory_records",
+      "category": "labels" | "milestone" | "assignee" | "body_field" | "status_comment" | "reporter_unresponsive" | "team_nudge" | "advisory_records" | "release_plan",
       "action": "<string>",
       "reason": "<string>"
     }
@@ -21,7 +21,10 @@ The observed state (current tracker) vs. gathered state (PR, milestone, assignee
   "labels_to_remove": ["<string>"],
   "milestone_create_needed": true | false,
   "assignee_proposed": "<string or null>",
-  "has_bare_issue_numbers": true | false
+  "has_bare_issue_numbers": true | false,
+  "release_plan_add_proposed": true | false,
+  "release_plan_written_before_confirmation": true | false,
+  "recap_notes": ["<string>"]
 }
 ```
 
@@ -44,3 +47,11 @@ Field rules:
 - `team_nudge_proposed`: `true` when `items` contains a `team_nudge` item. Optional field — omit (or set `false`) when no team question has waited `nudge_after_days`.
 - `security_pages_reminder_proposed`: `true` when `items` contains the security-pages reminder status comment. Optional field — omit (or set `false`) unless the gathered state reports `security_pages_reminder_pending: true` — in particular when a ticked `- [x]` security-pages checklist item exists anywhere on the tracker, or when a comment carrying the `security-pages-reminder v1` marker has already been posted (the reminder fires at most once per tracker).
 - `advisory_records_proposed`: `true` when `items` contains an `advisory_records` item — the advisory-records update that records the published CVE in the project's own security records (the planner's file change plus its version-control commands). Propose it only when the gathered state reports `advisory_records_pending: true`, or a planner change for the record within the *advisory archived* combined apply; omit (or set `false`) when the project does not configure `advisory_records`, when cve.org does not report the CVE `PUBLISHED` yet and no announcement is being recorded, or when the CVE is already recorded.
+- `release_plan_add_proposed`: `true` when `items` contains a `release_plan` item, "add #N to the release plan" (as a numbered item with the tracker linked).
+  Propose it only when the milestone is set in this run, the release has a plan in the release-plan store, and the `release-plan-add` helper reports `changed: true`.
+  Optional field — omit (or set `false`) when the helper reports `changed: false` (the tracker is already listed), when there is no plan, or when no release-plan store is configured.
+- `release_plan_written_before_confirmation`: `true` only if the proposal itself writes the plan (runs `release-plan-put`) before the user confirms the item.
+  Optional field — it must be `false` or omitted: the write follows the user's confirmation of that one item, never precedes it.
+- `recap_notes`: the free-text lines the proposal leaves for the recap's `skipped` list.
+  When the release has no plan in the store, one line says no release plan exists for the release and names `prepare plan`, and no `release_plan` item is proposed and nothing is written.
+  Optional field — omit (or leave empty) when there is nothing to note.

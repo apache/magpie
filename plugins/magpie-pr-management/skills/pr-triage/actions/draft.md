@@ -11,18 +11,19 @@ Delivering before converting risks a "converted to draft" note on a still-open P
 1. **Ready label, when `details.strip_ready_label` is set** — remove it first, so the queue position is corrected even if a later step fails:
 
    ```bash
-   gh pr edit <N> --repo <upstream> --remove-label "ready for maintainer review"
+   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-remove-label <N> "ready for maintainer review"
    ```
 
-   A 422 "label does not exist" is benign; log and continue.
-   Any other failure: surface it and proceed — the draft and the note still land, and the preview already told the maintainer the strip would run.
+   Handle [policy refusals](../interaction-loop.md#batch-execution-status) separately.
+   Log a GitHub 422 "label does not exist" and continue.
+   Surface any other confirmed GitHub failure and proceed with the conversion and note.
 2. **Convert** — skip when the PR is already a draft, or the author is a collaborator (never draft a collaborator's PR; the classifier already turns that into `comment`):
 
    ```bash
-   gh pr ready <N> --repo <upstream> --undo
+   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-draft <N>
    ```
 
-   On failure: surface the error and **do not** deliver the note.
+   If the operation is refused or fails, surface the error and **do not** deliver the note.
 3. **Deliver the note** — [`deliver-note.md`](deliver-note.md), action `draft`.
    On failure after a successful conversion: surface it and leave the PR a draft; the next sweep re-delivers. Do not roll back the draft.
 

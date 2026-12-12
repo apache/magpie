@@ -104,7 +104,8 @@ FRAMEWORK_REPO = "apache/magpie"
 #: reveal the security context.
 #:
 #: Whole names only, matched case-sensitively, never a pattern or a phrase:
-#: the bare word ``CVE``, ``CVE record`` and every other term are unaffected.
+#: every term is unaffected by this list (the bare word ``CVE`` passes on
+#: :data:`FRAMEWORK_REPO` through :data:`FRAMEWORK_ALLOWED_TERMS`, not here).
 #: Names with an underscore (``cve_tool``) are listed only where a term would
 #: match them; ``\b`` does not split ``cve_``.
 FRAMEWORK_IDENTIFIERS: tuple[str, ...] = (
@@ -152,6 +153,17 @@ FRAMEWORK_IDENTIFIERS: tuple[str, ...] = (
 #: :data:`FRAMEWORK_REPO`, before any framework name is cut out: a CVE id and
 #: security-fix framing never reach a public surface, the framework included.
 ALWAYS_SCANNED_TERMS: tuple[str, ...] = ("CVE id", "security fix")
+
+#: Labels of :data:`DEFAULT_TERMS` that a text aimed at :data:`FRAMEWORK_REPO`
+#: may carry as plain words. The framework builds the tooling that handles
+#: these records, so its own pull requests, issues and commits have to name
+#: the record type (``\bCVEs?\b``, label ``CVE``) to describe a change at all;
+#: the framework's public tree says so anyway. Only the bare word passes: a
+#: concrete identifier (``CVE id``) and security-fix framing stay refused
+#: everywhere, every other term (vulnerability, advisory, exploit, ...) stays
+#: refused on the framework too, and on every other repository the bare word
+#: still blocks. Must never name a label of :data:`ALWAYS_SCANNED_TERMS`.
+FRAMEWORK_ALLOWED_TERMS: tuple[str, ...] = ("CVE",)
 
 #: Consecutive words a public text may share with a private file before it is
 #: reported as a verbatim copy.

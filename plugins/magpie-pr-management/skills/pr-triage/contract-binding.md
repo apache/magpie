@@ -19,8 +19,8 @@ its own backend, and this skill drives it unchanged.
 | Pull one PR out for individual handling | `get(id)` | `gh pr view` / `gh api` |
 | Read review history (last-comment-by-viewer, stale reviewer) | `get_discussion(id)` | GraphQL reviews / comments |
 | CI-rerun and mark-ready gates (Step 2) | `status(id)` | GraphQL check + mergeable state |
-| *comment* disposition (Step 4) | `post_review(id, comment, body)` | `gh pr edit --body` / comment |
-| *close* disposition (Step 4) | `reject(id, reason)` | `gh pr close` |
+| *comment* disposition (Step 4) | `post_review(id, comment, body)` | `gh pr edit --body-file` for a folded note or vetted `pr-comment` for a comment |
+| *close* disposition (Step 4) | `reject(id, reason)` | vetted `pr-close` |
 
 Triage **never** calls `land` — merging is out of scope for this skill
 (it lives in `pr-management-merge-candidates` and the maintainer's own

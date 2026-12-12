@@ -2187,10 +2187,16 @@ and tracked by the pre-commit sync check).
   exact security-family skill, tool and file names listed in
   `magpie_vcs.publication.FRAMEWORK_IDENTIFIERS` (`generate-cve-json`, `cve-tool`,
   `github-advisory.md`, `dependency-vulnerability-audit`, …) are cut out before the scan,
-  since the framework's public tree shows them anyway. Every other word is still scanned,
-  a CVE id and security-fix framing are matched on the text as written, and on any other
-  repository the same names block as before. `vetted-op-git git-pr-create` applies the
-  same rule when the approved policy's upstream is `apache/magpie`.
+  since the framework's public tree shows them anyway. On the same target the bare word
+  `CVE` / `CVEs` (`magpie_vcs.publication.FRAMEWORK_ALLOWED_TERMS`) is not reported
+  either, when the target is also trusted (a simple `gh` command that no environment
+  variable or earlier segment can steer elsewhere): the framework builds the tooling for
+  these records and has to name them.
+  Every other word is still scanned, a CVE id and security-fix framing are matched on
+  the text as written, every other term (`vulnerability`, `advisory`, `exploit`, …)
+  still blocks, and on any other repository the same names and the bare word block as
+  before. `vetted-op-git git-pr-create` applies the same rule when the approved policy's
+  upstream is `apache/magpie`.
 - **`cd <dir>` transition tracking**: Tracks working directory transitions across
   composite subcommands (e.g. `cd ../upstream && git commit -m "..."`).
 - **Deterministic git remote verification**: Repository scope is determined by
@@ -2341,7 +2347,7 @@ automatically. Seven classes of failure are recognised today:
 | `container-gateway: …; see docs/setup/sandbox-troubleshooting.md…` / `unable to upgrade to h2c, received 403` | [Container gateway policy refusal](sandbox-troubleshooting.md#docker--podman-command-fails-with-a-socket-error) |
 | `127.0.0.1 … Permission denied` / `Operation not permitted … bind` / `Errno 49 … assign requested address` / `Connection refused … 127.0.0.1` | [Localhost port-bind blocked](sandbox-troubleshooting.md#test-cannot-bind-to-a-localhost-port) |
 | `/tmp/…: Read-only file system` / `mktemp: failed to create` | [Temp files fail under `/tmp`](sandbox-troubleshooting.md#temp-files-fail-with-read-only-file-system-under-tmp) |
-| `x509: OSStatus -26276` / `HTTP 401: Requires authentication (https://api.github.com…` | [`gh` ran inside the sandbox](sandbox-troubleshooting.md#gh-fails-with-tls-osstatus--26276-or-http-401-inside-the-sandbox) |
+| `x509: OSStatus -26276` / `HTTP 401: Requires authentication (https://api.github.com…` / `gh` `failed to read configuration` | [`gh` ran inside the sandbox](sandbox-troubleshooting.md#gh-fails-with-tls-osstatus--26276-or-http-401-inside-the-sandbox) |
 | `command not found: prek` / `uv: command not found` (also `uvx`) | [`prek` or `uv` not found inside the sandbox](sandbox-troubleshooting.md#prek-or-uv-not-found-or-cannot-write-its-cache-inside-the-sandbox) |
 
 The hint also tells the user to run
@@ -3396,7 +3402,7 @@ this checkout nor an `.apache-magpie/` snapshot is used — the project root is
 always writable from the sandbox, and the hook runs outside it.
 
 The hook also never takes `python3` from `PATH`, which project settings can
-set. It runs the first Python 3.11+ outside every writable directory among
+set. It runs the first Python 3.14+ outside every writable directory among
 `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and uv's managed
 interpreters under `~/.local/share/uv/python`, by its real path with `-I -S`.
 The uv interpreters count only while `~/.local/share/uv` is read-only to the
@@ -3496,7 +3502,8 @@ use its absolute path in place of `<project>/.apache-magpie-local` in the block 
 {
   "env": {
     "CONTAINER_HOST": "unix:///<project>/.apache-magpie-local/run/podman.sock",
-    "DOCKER_HOST": "unix:///<project>/.apache-magpie-local/run/docker.sock"
+    "DOCKER_HOST": "unix:///<project>/.apache-magpie-local/run/docker.sock",
+    "BUILDX_CONFIG": "<project>/.apache-magpie-local/run/buildx"
   },
   "sandbox": {
     "network": {

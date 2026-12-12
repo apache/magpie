@@ -139,7 +139,7 @@ None of the combinations below has been tested end to end.
 - **Self-hosted platforms such as [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox).** An Apache-2.0 project of the Agentic AI Foundation that runs sandboxes on Docker locally or on Kubernetes, with no vendor account.
   The runtime is a server-wide setting: plain containers by default, or gVisor, Kata or Kata with Firecracker.
   Its egress sidecar filters by domain, IP and CIDR with a default-deny option, and its credential vault gives the sandbox placeholder values and adds the real credentials to allowed HTTPS requests; both need Kata or plain containers, not gVisor.
-  Using it as Magpie's whole-agent option for 1.0 is tracked in [#2551](https://github.com/apache/magpie/issues/2551).
+  Using it as Magpie's whole-agent option for 1.0 is tracked in [#2551](https://github.com/apache/magpie/issues/2551), with the proposed integration in [the OpenSandbox design](../designs/2026-12-08-opensandbox-integration.md).
 
 In each combination, the outer sandbox is the boundary and Magpie supplies the rules for actions that leave the machine.
 

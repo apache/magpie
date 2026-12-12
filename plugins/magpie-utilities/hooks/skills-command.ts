@@ -19,6 +19,7 @@
 
 import { register as registerCommitAttribution } from './commit-attribution.js';
 import { executePrepareForAgents } from './prepare-for-agents-command.js';
+import { register as registerReportIssueGuard } from './report-issue-guard.js';
 import { handleRenderAbovePrompt } from './token-meter-band.js';
 
 export interface ProcessRunResult {
@@ -221,7 +222,10 @@ export function register(on: any, options: Record<string, unknown> = {}): void {
   // 3. Register commit-attribution hooks (attribution.text, tool.call Bash guard)
   registerCommitAttribution(on, options);
 
-  // 4. Hook ui.render (AbovePrompt) for live token-cost & context meter band
+  // 4. Refuse a gh issue create whose title or body still carries public-disclosure data
+  registerReportIssueGuard(on);
+
+  // 5. Hook ui.render (AbovePrompt) for live token-cost & context meter band
   on('ui.render', { component: 'AbovePrompt' }, handleRenderAbovePrompt);
 }
 

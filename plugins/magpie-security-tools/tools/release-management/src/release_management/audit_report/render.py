@@ -39,6 +39,7 @@ ISSUE_URL = re.compile(
     r"/issues/(?P<n>[1-9][0-9]*)/?(?:#[A-Za-z0-9_-]*)?$"
 )
 BARE_REF = re.compile(r"^#(?P<n>[1-9][0-9]*)$")
+UPSTREAM = re.compile(r"^(?P<org>[A-Za-z0-9][A-Za-z0-9._-]*)/(?P<repo>[A-Za-z0-9._-]+)$")
 # The one permalink shape a PonyMail thread has.
 PONYMAIL_THREAD = re.compile(r"^https://lists\.apache\.org/thread/[A-Za-z0-9._-]+(?:\?[^\s<>()\[\]`|]*)?$")
 LINK_FIELDS = ("vote_thread_url", "result_thread_url", "announce_archive_url")
@@ -67,11 +68,12 @@ def planning_issue_url(ref: str, upstream: str | None = None) -> str | None:
     text = ref.strip()
     for pattern in (SHORT_REF, ISSUE_URL):
         match = pattern.match(text)
-        if match:
+        if match and match["repo"] not in {".", ".."}:
             return f"https://github.com/{match['org']}/{match['repo']}/issues/{match['n']}"
     bare = BARE_REF.match(text)
-    if bare and upstream and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+", upstream):
-        return f"https://github.com/{upstream}/issues/{bare['n']}"
+    upstream_match = UPSTREAM.fullmatch(upstream or "")
+    if bare and upstream_match and upstream_match["repo"] not in {".", ".."}:
+        return f"https://github.com/{upstream_match['org']}/{upstream_match['repo']}/issues/{bare['n']}"
     return None
 
 

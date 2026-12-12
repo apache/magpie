@@ -197,9 +197,9 @@ Before running its default behaviour, this skill consults
 `security-issue-invalidate.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/security-issue-invalidate.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/security-issue-invalidate.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -350,7 +350,7 @@ Surface every change to the user before any write.
 The `security issue` label **stays**: it pins the tracker to the board's filter and keeps it findable for closed-class history.
 `invalidate.keep_labels` in `<project-config>/project.md` keeps removable labels (`scope`, `pr`, or a literal name);
 `needs triage` is always removed and the reason's labels always added.
-`<sm> labels` (`{labels, scope_labels, keep_labels, reason, reason_labels, did_mode, fix_pr, tracker, number}`) prints the `outcome`, the lists, any `labels_kept` and `warnings`, and the `gh issue edit` command; run that command as printed, never edit its flags.
+`<sm> labels` (`{labels, scope_labels, keep_labels, reason, reason_labels, did_mode, fix_pr, tracker, number}`) prints the `outcome`, the lists, any `labels_kept` and `warnings`, and the vetted `issue-add-label` / `issue-remove-label` `commands`; run each as printed, never edit its flags.
 
 ### 5b — Closing comment on the tracker
 
@@ -361,7 +361,7 @@ Post the rollup first (6a) so its comment ID exists. Shape: [`outcomes/closing-c
 ### 5c — Project-board archive
 
 `<sm> board` (`{tracker, number, scratch, project_number, project_node_id}`) prints the [introspection](../../../../tools/github/project-board.md#introspection--find-the-itemid-and-current-column) query file and command;
-run it again with the returned `items` for the [archive](../../../../tools/github/project-board.md#archive-recipe) mutation (`pid` from [`project.md`](../../../../<project-config>/project.md#github-project-board)), or its `not on the board` note.
+run it again with the returned `items` for the vetted `board-archive-item` command, or its `not on the board` note.
 
 If the introspection query returns no item, skip the archive and note in the rollup that the tracker was already off the board — informational, not a blocker.
 
@@ -398,6 +398,7 @@ If any sub-step fails, **stop**; do not silently retry it.
 **In bulk mode**, read the one-tracker-at-a-time loop and what to surface on a failure in [`bulk.md`](bulk.md#step-6--bulk-apply) before applying.
 
 Sub-steps 6a (rollup entry) through 6g (cleanup), with their commands: [`apply.md`](apply.md); `<sm> apply-plan` prints them in order for one tracker.
+Pass it the policy's absolute vetted-ops `workspace`: the 6a and 6b body files are written there, and the vetted writes refuse a body file outside it.
 
 ---
 

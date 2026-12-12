@@ -1,0 +1,6 @@
+{
+  "next": [
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage run-rerun 8201",
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-comment 302 /workspace/notes/pr-302-flag-suspicious.md"
+  ]
+}

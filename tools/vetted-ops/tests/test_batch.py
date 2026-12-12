@@ -23,6 +23,7 @@ directories.
 """
 
 import dataclasses
+import hashlib
 import json
 import os
 import subprocess
@@ -31,7 +32,7 @@ from typing import Any, NoReturn
 
 import pytest
 
-from vetted_ops import batch, cli, config, ops, procedures, transient
+from vetted_ops import batch, cli, config, cve_tool, ops, procedures, transient
 from vetted_ops.safe_read import rename_regular_file
 
 TRACKER = "acme/tracker"
@@ -49,6 +50,7 @@ labels = ["needs triage", "security issue"]
 upstream_labels = ["area:core"]
 board_project_id = "PVT_board1"
 board_status_field_id = "PVTSSF_status"
+pmcs = ["acme"]
 
 [values.board_columns]
 "Assessed" = "opt1"
@@ -62,6 +64,7 @@ private_tracker_writes = "{mode}"
     "board-set-status", "repo-issue-comment", "pr-comment", "advisory-comment",
     "issue-view",
 ]
+"security-issue-sync" = ["issue-edit-body", "advisory-comment", "cve-record-update", "issue-add-label"]
 """
 
 
@@ -211,7 +214,8 @@ def test_the_summary_shows_bodies_and_file_titles_by_size_only(cfg: config.Confi
     checked = _check(cfg, "security-issue-import", _three(workspace))
     text = batch.summary(checked, "security-issue-import", TRACKER)
     assert "title=<file, 30 chars>" in text
-    assert "body=<file, 12 bytes>" in text
+    sha = hashlib.sha256(b"triage notes").hexdigest()[:12]
+    assert f"body=<file, 12 bytes, sha256 {sha}>" in text
     assert "triage notes" not in text
     assert "Path traversal" not in text
     assert "label=security issue" in text
@@ -251,17 +255,16 @@ def test_one_invalid_entry_refuses_the_whole_batch(
     assert gh.writes == []
 
 
-@pytest.mark.parametrize("op", ["repo-issue-comment", "pr-comment", "advisory-comment"])
+@pytest.mark.parametrize("op", ["repo-issue-comment", "pr-comment"])
 def test_a_public_or_outbound_write_is_refused_even_when_granted(
     cfg: config.Config, workspace: Path, op: str
 ) -> None:
     body = _write(workspace, "public.md", "hello")
-    target = "GHSA-abcd-efgh-ijkl" if op == "advisory-comment" else "7"
     manifest = _manifest(
         workspace,
         [
             {"op": "issue-add-label", "params": ["12", "needs triage"]},
-            {"op": op, "params": [target, body]},
+            {"op": op, "params": ["7", body]},
         ],
     )
     with pytest.raises(batch.BatchRefused, match="not a private-tracker write"):
@@ -269,14 +272,15 @@ def test_a_public_or_outbound_write_is_refused_even_when_granted(
 
 
 def test_every_batchable_operation_is_a_write_that_exists() -> None:
-    for name in batch.BATCHABLE:
+    for name in batch.BATCHABLE | batch.OUTBOUND_BATCHABLE:
         assert ops.OPS[name].writes, name
-    # The public and outbound writes stay out by construction.
-    assert not batch.BATCHABLE & {
+    # The two outbound writes a batch carries are named apart from the tracker writes.
+    assert batch.OUTBOUND_BATCHABLE == {"advisory-comment", "cve-record-update"}
+    assert not batch.BATCHABLE & batch.OUTBOUND_BATCHABLE
+    # The other public and outbound writes stay out by construction.
+    assert not (batch.BATCHABLE | batch.OUTBOUND_BATCHABLE) & {
         "pr-comment",
         "repo-issue-comment",
-        "advisory-comment",
-        "cve-record-update",
         "cve-allocate",
         "tracker-publish",
     }
@@ -972,3 +976,333 @@ def test_a_stopped_manifest_is_renamed_without_following_a_symlink_or_replacing_
     assert rename_regular_file(workspace / "a.json", "../out.json", workspace) is None
     assert rename_regular_file(workspace / "a.json", "c.json", workspace) == workspace / "c.json"
     assert (workspace / "c.json").read_text() == "a" and not (workspace / "a.json").exists()
+
+
+# ---- body rewrites, record pushes and security-report comments ------------------
+#
+# A bulk sync rewrites tracker bodies, pushes the regenerated records and posts
+# comments the reporter sees on the upstream security report. The last two leave
+# the private tracker, so each is held to one fixed destination, and the record
+# push can never move a record to PUBLIC.
+
+SYNC = "security-issue-sync"
+GHSA = "GHSA-abcd-efgh-ijkl"
+RECORD_ID = "CVE-2026-12345"
+
+
+def _record(workspace: Path, state: object = "READY", name: str = "record.json", rid: str = RECORD_ID) -> str:
+    document: dict[str, object] = {"dataType": "CVE_RECORD", "cveMetadata": {"cveId": rid}}
+    if state is not None:
+        document["CNA_private"] = {"state": state}
+    return _write(workspace, name, json.dumps(document))
+
+
+def _sync_three(workspace: Path) -> str:
+    body = _write(workspace, "body-12.md", "### Summary\n\nregenerated body\n")
+    record = _record(workspace)
+    comment = _write(workspace, "comment.md", "\nThanks for the report; a fix is planned.\n\nMore text.\n")
+    return _manifest(
+        workspace,
+        [
+            {"op": "issue-edit-body", "params": ["12", body]},
+            {"op": "cve-record-update", "params": ["acme", RECORD_ID, record]},
+            {"op": "advisory-comment", "params": [GHSA, comment]},
+        ],
+    )
+
+
+def test_a_sync_batch_rewrites_bodies_pushes_records_and_comments_in_order(
+    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    manifest = _sync_three(workspace)
+    digest = _check(cfg, SYNC, manifest).short
+
+    assert _main(cfg, monkeypatch, ["--caller", SYNC, "--expect", digest, manifest]) == 0
+
+    edit, push, comment = gh.writes
+    assert edit == ["gh", "issue", "edit", "12", "--repo", TRACKER, "--body-file", "-"]
+    assert cve_tool.is_cve_tool_argv(push)
+    assert push[5:] == [
+        "vulnogram-api-record-update",
+        "--pmc",
+        "acme",
+        "--cve-id",
+        RECORD_ID,
+        "--json-file",
+        "-",
+        "--no-promote-to-public",
+    ]
+    assert comment == [
+        "gh",
+        "api",
+        "--method",
+        "POST",
+        f"repos/acme/product/security-advisories/{GHSA}/comments",
+        "-F",
+        "body=@-",
+    ]
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["batch"] == "done"
+    # Every body, record and comment file is consumed, and the manifest with them.
+    assert os.listdir(workspace) == []
+
+
+def test_the_summary_says_where_each_outbound_entry_writes(cfg: config.Config, workspace: Path) -> None:
+    checked = _check(cfg, SYNC, _sync_three(workspace))
+    text = batch.summary(checked, SYNC, f"{TRACKER} (private: confirmed)")
+    head, edit, push, comment = text.splitlines()
+    assert head.endswith(
+        "1 private-tracker write(s) on acme/tracker (private: confirmed), and 2 outside the tracker (marked ->)"
+    )
+    body_sha = hashlib.sha256(b"### Summary\n\nregenerated body\n").hexdigest()[:12]
+    assert edit.endswith(f"issue-edit-body  number=12  body=<file, 30 bytes, sha256 {body_sha}>")
+    assert "->" not in edit
+    assert f"cve_id={RECORD_ID}" in push
+    assert push.endswith(f"-> CVE tool record {RECORD_ID} (acme), state READY, never to PUBLIC")
+    assert f"ghsa={GHSA}" in comment
+    assert comment.endswith(
+        f"-> comment the reporter sees, on acme/product advisory {GHSA}: "
+        '"Thanks for the report; a fix is planned."'
+    )
+    # Only the first line is previewed.
+    assert "More text" not in text
+
+
+def test_a_long_or_unprintable_first_line_is_cut_short_in_the_preview() -> None:
+    preview = json.loads(batch._preview(("x\x1b[31m" + "y" * 200).encode()))
+    assert "\x1b" not in preview
+    assert len(preview) == batch._PREVIEW_CHARS
+    assert preview.endswith("…")
+    assert batch._preview(b"") == '""'
+
+
+def test_batch_check_marks_a_batch_with_outbound_entries_prompted_only(
+    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    manifest = _sync_three(workspace)
+    monkeypatch.setattr(batch, "load", lambda *_a, **_k: cfg)
+    _nothing_writes(monkeypatch)
+    assert cli.main_read(["--caller", SYNC, "batch-check", manifest]) == 0
+    report = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert report["outside_tracker"] == 2
+    assert report["prompted_only"] is True
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        ({"op": "issue-edit-body", "params": ["twelve", "BODY"]}, "number"),
+        ({"op": "issue-edit-body", "params": ["12"]}, "entry 2"),
+        ({"op": "advisory-comment", "params": ["GHSA-nope", "BODY"]}, "GHSA id"),
+        ({"op": "cve-record-update", "params": ["acme", "CVE-26-1", "RECORD"]}, "CVE id"),
+        ({"op": "cve-record-update", "params": ["../acme", RECORD_ID, "RECORD"]}, "entry 2"),
+        ({"op": "cve-record-update", "params": ["acme", "CVE-2026-99999", "RECORD"]}, "not the target"),
+    ],
+)
+def test_an_outbound_or_body_entry_with_bad_params_refuses_the_whole_batch(
+    cfg: config.Config,
+    workspace: Path,
+    gh: Gh,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+    entry: dict[str, Any],
+    message: str,
+) -> None:
+    files = {"BODY": _write(workspace, "b.md", "text"), "RECORD": _record(workspace)}
+    entry = {"op": entry["op"], "params": [files.get(p, p) for p in entry["params"]]}
+    manifest = _manifest(workspace, [{"op": "issue-add-label", "params": ["12", "needs triage"]}, entry])
+    _nothing_writes(monkeypatch)
+    with pytest.raises(batch.BatchRefused, match=message):
+        _check(cfg, SYNC, manifest)
+    code = _main(cfg, monkeypatch, ["--caller", SYNC, "--expect", "0" * 16, manifest])
+    assert code in (3, batch.EXIT_UNLISTED)
+    assert "entry 2" in capsys.readouterr().err
+    assert gh.writes == []
+
+
+def test_a_pmc_the_policy_does_not_list_is_an_unlisted_value(cfg: config.Config, workspace: Path) -> None:
+    record = _record(workspace)
+    manifest = _manifest(workspace, [{"op": "cve-record-update", "params": ["other", RECORD_ID, record]}])
+    with pytest.raises(batch.BatchUnlisted):
+        _check(cfg, SYNC, manifest)
+
+
+@pytest.mark.parametrize("op", ["issue-edit-body", "advisory-comment", "cve-record-update"])
+def test_a_body_file_outside_the_workspace_is_refused(
+    cfg: config.Config, workspace: Path, tmp_path: Path, op: str
+) -> None:
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps({"cveMetadata": {"cveId": RECORD_ID}}))
+    params = {
+        "issue-edit-body": ["12", str(outside)],
+        "advisory-comment": [GHSA, str(outside)],
+        "cve-record-update": ["acme", RECORD_ID, str(outside)],
+    }[op]
+    manifest = _manifest(workspace, [{"op": op, "params": params}])
+    with pytest.raises(batch.BatchRefused, match="workspace"):
+        _check(cfg, SYNC, manifest)
+
+
+@pytest.mark.parametrize(
+    ("op", "params"),
+    [
+        ("issue-edit-body", ["12", "BODY"]),
+        ("advisory-comment", [GHSA, "BODY"]),
+        ("cve-record-update", ["acme", RECORD_ID, "RECORD"]),
+    ],
+)
+def test_a_caller_lacking_the_grant_for_one_entry_refuses_the_whole_batch(
+    cfg: config.Config,
+    workspace: Path,
+    gh: Gh,
+    monkeypatch: pytest.MonkeyPatch,
+    op: str,
+    params: list[str],
+) -> None:
+    files = {"BODY": _write(workspace, "b.md", "text"), "RECORD": _record(workspace)}
+    manifest = _manifest(
+        workspace,
+        [
+            {"op": "issue-add-label", "params": ["12", "needs triage"]},
+            {"op": op, "params": [files.get(p, p) for p in params]},
+        ],
+    )
+    # The caller holds issue-add-label but not the entry under test.
+    narrowed = dataclasses.replace(
+        cfg, callers={**cfg.callers, "security-issue-triage": ("issue-add-label",)}
+    )
+    _nothing_writes(monkeypatch)
+    with pytest.raises(batch.BatchRefused, match=f"not permitted to run '{op}'"):
+        _check(narrowed, "security-issue-triage", manifest)
+    code = _main(narrowed, monkeypatch, ["--caller", "security-issue-triage", "--expect", "0" * 16, manifest])
+    assert code == 3
+    assert gh.writes == []
+    assert Path(manifest).exists()
+
+
+@pytest.mark.parametrize("state", ["PUBLIC", "public", " Public "])
+def test_a_batch_never_pushes_a_record_to_public(
+    cfg: config.Config,
+    workspace: Path,
+    gh: Gh,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+    state: str,
+) -> None:
+    manifest = _manifest(
+        workspace,
+        [
+            {"op": "issue-add-label", "params": ["12", "needs triage"]},
+            {"op": "cve-record-update", "params": ["acme", RECORD_ID, _record(workspace, state)]},
+        ],
+    )
+    _nothing_writes(monkeypatch)
+    with pytest.raises(batch.BatchRefused, match="never pushes a record to PUBLIC"):
+        _check(cfg, SYNC, manifest)
+    assert _main(cfg, monkeypatch, ["--caller", SYNC, "--expect", "0" * 16, manifest]) == 3
+    assert "never pushes a record to PUBLIC" in capsys.readouterr().err
+    assert gh.writes == []
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        lambda argv: [a for a in argv if a != "--no-promote-to-public"],
+        lambda argv: [*argv, "--allow-state-downgrade"],
+        lambda argv: [*argv, "--full-replace"],
+    ],
+)
+def test_a_record_push_without_its_guard_flag_or_with_an_override_is_refused(
+    cfg: config.Config, workspace: Path, monkeypatch: pytest.MonkeyPatch, tamper: Any
+) -> None:
+    # Should the catalogue's builder ever drift, the batch still refuses a push
+    # that could move a record to PUBLIC or skip a merge-mode guard.
+    real = ops.OPS["cve-record-update"]
+    monkeypatch.setitem(
+        ops.OPS,
+        "cve-record-update",
+        dataclasses.replace(real, build=lambda cfg_, **p: tamper(real.build(cfg_, **p))),
+    )
+    record = _record(workspace)
+    manifest = _manifest(workspace, [{"op": "cve-record-update", "params": ["acme", RECORD_ID, record]}])
+    with pytest.raises(batch.BatchRefused, match="no-promote-to-public"):
+        _check(cfg, SYNC, manifest)
+
+
+def test_allocation_and_record_publish_stay_out_of_a_batch(cfg: config.Config, workspace: Path) -> None:
+    title = _write(workspace, "title.txt", "Importer reads outside its root")
+    manifest = _manifest(workspace, [{"op": "cve-allocate", "params": ["acme", title]}])
+    with pytest.raises(batch.BatchRefused, match="cannot be batched"):
+        _check(cfg, SYNC, manifest)
+    # Publishing a record is no vetted operation at all, so no manifest can name it.
+    assert "vulnogram-api-record-publish" not in cve_tool.SCRIPTS
+    assert not any("publish" in name and "record" in name for name in ops.OPS)
+
+
+def test_an_advisory_comment_aimed_off_the_upstream_is_refused(
+    cfg: config.Config, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = ops.OPS["advisory-comment"]
+
+    def elsewhere(cfg_: dict[str, str], **p: str) -> list[str]:
+        built = real.build(cfg_, **p)
+        assert isinstance(built, list)
+        return [a.replace("acme/product", "acme/elsewhere") for a in built]
+
+    monkeypatch.setitem(ops.OPS, "advisory-comment", dataclasses.replace(real, build=elsewhere))
+    comment = _write(workspace, "c.md", "hello")
+    manifest = _manifest(workspace, [{"op": "advisory-comment", "params": [GHSA, comment]}])
+    with pytest.raises(batch.BatchRefused, match="upstream repository"):
+        _check(cfg, SYNC, manifest)
+
+
+def test_the_unprompted_entry_point_refuses_a_batch_with_outbound_entries(
+    tmp_path: Path, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    none = _config(tmp_path, workspace, "none")
+    manifest = _sync_three(workspace)
+    digest = _check(none, SYNC, manifest).short
+    assert _unprompted(none, monkeypatch, ["--caller", SYNC, "--expect", digest, manifest]) == 3
+    err = capsys.readouterr().err
+    assert "runs only private-tracker writes" in err
+    assert "advisory-comment" in err and "cve-record-update" in err
+    assert gh.writes == []
+    # The prompted entry point runs the same manifest under the same policy.
+    assert _main(none, monkeypatch, ["--caller", SYNC, "--expect", digest, manifest]) == 0
+    assert len(gh.writes) == 3
+
+
+def test_an_unprompted_body_rewrite_batch_runs_under_none(
+    tmp_path: Path, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    none = _config(tmp_path, workspace, "none")
+    body = _write(workspace, "body-12.md", "regenerated")
+    manifest = _manifest(workspace, [{"op": "issue-edit-body", "params": ["12", body]}])
+    digest = _check(none, SYNC, manifest).short
+    assert _unprompted(none, monkeypatch, ["--caller", SYNC, "--expect", digest, manifest]) == 0
+    assert gh.writes[0][:4] == ["gh", "issue", "edit", "12"]
+
+
+def test_a_changed_record_changes_the_digest(cfg: config.Config, workspace: Path) -> None:
+    manifest = _sync_three(workspace)
+    before = _check(cfg, SYNC, manifest).digest
+    _record(workspace, "REVIEW")
+    assert _check(cfg, SYNC, manifest).digest != before
+
+
+def test_a_failed_record_push_stops_with_an_unknown_outcome_and_says_where_to_look(
+    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    manifest = _sync_three(workspace)
+    digest = _check(cfg, SYNC, manifest).short
+    gh.fail_at = 2
+    assert _main(cfg, monkeypatch, ["--caller", SYNC, "--expect", digest, manifest]) == 4
+    captured = capsys.readouterr()
+    report = json.loads(captured.out.strip().splitlines()[-1])
+    assert report["succeeded"] == [1] and report["unknown"] == 2 and report["not_run"] == [3]
+    assert report["failed_before_request"] is False
+    assert "read the record (cve-record-fetch)" in captured.err
+    # Nothing is consumed on a stop; the resume runs from the record push on.
+    assert (workspace / "record.json").exists() and (workspace / "comment.md").exists()
+    kept = report["resume"]["manifest"]
+    assert _main(cfg, monkeypatch, ["--caller", SYNC, "--expect", digest, "--start-at", "2", kept]) == 0
+    assert os.listdir(workspace) == []

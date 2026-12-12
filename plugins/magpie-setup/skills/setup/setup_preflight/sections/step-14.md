@@ -27,7 +27,7 @@ Tell the user in two or three lines, naming the case that applies:
 - **otherwise** — the hooks are not registered in any loaded file.
 
 The remedy is the managed-settings drop-in from the setup guide's
-[Fixing your other machines](../../../../../../docs/setup/secure-agent-setup.md#container-gateway):
+[Fixing your other machines](https://magpie.apache.org/docs/setup/secure-agent-setup/#container-gateway):
 `managed-settings.d/50-magpie-container-gateway.json` under
 `/Library/Application Support/ClaudeCode/` (macOS) or `/etc/claude-code/`
 (Linux), running the root-owned dispatcher `<managed-settings dir>/magpie/container-gateway-dispatch`,
