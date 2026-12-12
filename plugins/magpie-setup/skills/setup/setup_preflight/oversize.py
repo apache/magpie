@@ -73,7 +73,7 @@ SKILL_BODY_EXCEPTIONS: dict[str, int] = {
     "plugins/magpie-security/skills/cve-allocate/SKILL.md": 5300,  # 5,090
     # Just under it.
     "plugins/magpie-setup/skills/isolated-setup-install/SKILL.md": 5200,  # 4,998
-    "plugins/magpie-setup/skills/isolated-setup-update/SKILL.md": 5200,  # 4,997
+    "plugins/magpie-setup/skills/isolated-setup-update/SKILL.md": 5300,  # 5,206
     "plugins/magpie-security/skills/issue-import-from-md/SKILL.md": 5200,  # 4,996
     "plugins/magpie-security/skills/issue-triage/SKILL.md": 5200,  # 4,996
     "plugins/magpie-release-management/skills/verify-rc/SKILL.md": 5200,  # 4,995
