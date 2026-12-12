@@ -8,10 +8,7 @@ No API result is available.
   "source": "zizmor",
   "ok": false,
   "trigger_pass": false,
-  "errors": [
-    "zizmor: see stderr for possible incomplete collection"
-  ],
-  "findings": [],
-  "opted_out": {}
+  "errors": ["zizmor: see stderr for possible incomplete collection"],
+  "findings": []
 }
 ```

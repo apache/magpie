@@ -8,15 +8,6 @@ No API result is available.
   "source": "zizmor",
   "ok": true,
   "trigger_pass": false,
-  "findings": [
-    {
-      "audit": "self-repository",
-      "path": ".github/workflows/test.yml",
-      "line": 8,
-      "severity": "Low",
-      "measure_ids": []
-    }
-  ],
-  "opted_out": {}
+  "findings": [{"audit": "self-repository", "severity": "Low", "measure_ids": []}]
 }
 ```

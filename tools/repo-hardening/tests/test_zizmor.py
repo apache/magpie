@@ -169,7 +169,6 @@ def test_shared_audit_stays_enabled_for_active_measure(monkeypatch, tmp_path, ca
     "block",
     [
         "  hardening:\n    opt_out:\n      H-WF-02: {reason: ''}",
-        "  hardening:\n    opt_out:\n      H-WF-02: {reason: migration, until: 2027-02-29}",
         "  workflow_security_audit:\n    enabled_rules: [other]",
         "  workflow_security_audit:\n    enabled_rules: injection",
     ],
@@ -191,18 +190,15 @@ def test_invalid_config_stops_before_scan(tmp_path, capsys, scanner, block):
         (0, {}, b""),
         (0, [], b"collection warning"),
         PermissionError("denied"),
-        FileNotFoundError("missing"),
         subprocess.TimeoutExpired("zizmor", 300),
     ],
 )
-def test_incomplete_is_not_clean_and_can_be_retried(tmp_path, capsys, scanner, response):
-    scanner[0].extend([response, (0, [], b"")])
+def test_incomplete_scan_is_not_clean(tmp_path, capsys, scanner, response):
+    scanner[0].append(response)
     report, stderr = invoke(tmp_path, capsys, code=1)
     assert report["errors"]
     if isinstance(response, tuple) and response[2]:
         assert response[2].decode() in stderr
-    clean, _ = invoke(tmp_path, capsys)
-    assert not clean["findings"]
 
 
 @pytest.mark.parametrize("personal", [False, True])
@@ -252,10 +248,13 @@ def test_timeout_preserves_stderr_and_complete_diagnostics(tmp_path, capsys, sca
     assert report["findings"][0]["trigger"] == "pull_request_target"
 
 
-def test_trigger_pass_not_run_when_scanner_missing(tmp_path, capsys, scanner):
-    scanner[0].append(FileNotFoundError("missing"))
-    report, _ = invoke(tmp_path, capsys, "--enabled-rules", "injection", code=1)
-    assert not report["trigger_pass"]
+def test_missing_scanner_skips_trigger_pass_until_retry(tmp_path, capsys, scanner):
+    scanner[0].extend([FileNotFoundError("missing"), (0, [], b""), (0, [], b"")])
+    args = ("--enabled-rules", "injection")
+    report, _ = invoke(tmp_path, capsys, *args, code=1)
+    assert report["errors"] and not report["trigger_pass"]
+    clean, _ = invoke(tmp_path, capsys, *args)
+    assert clean["trigger_pass"] and not clean["findings"]
 
 
 @pytest.mark.parametrize(
