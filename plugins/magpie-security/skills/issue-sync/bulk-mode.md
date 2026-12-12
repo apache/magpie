@@ -124,6 +124,16 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
     The skip rules need no *"idle > 14 days"*: once the labels show steady state and the last write was the skill's own,
     a recent `updatedAt` is not a reason to dispatch.
 
+    **Check `<users-list>` before the `fix released` skip.** That rule reads only tracker state,
+    which lags the release manager's announcement: the *Public advisory URL* field and the `announced` label are written by the *next* sync after the send.
+    So for each tracker in `preflight`'s `users_list_checks` (the ones that rule skipped), read its CVE ID with `body-field-get <N> "CVE tool link"`,
+    search the `<users-list>` archive for it through the configured archive (PonyMail `search_list` is the reference; window: since the fix shipped, `lte=90d` when unknown),
+    and run every hit through `<sm> advisory-archive`, exactly as [`advisory-url-capture.md`](advisory-url-capture.md) does.
+    Re-run `<sm> preflight` with `announced_on_users_list: {<N>: <archive-url>}` for the accepted hits:
+    each becomes `dispatch` with the rule `announcement_already_sent` and is listed in `closeout`.
+    Inline that URL in the tracker's subagent prompt; its proposal is the Step 14→15 close-out (the *Advisory archived on `<users-list>`* combined apply in [`gather.md`](gather.md)), never a skip, an RM hand-off or a nudge.
+    A tracker with no accepted hit stays skipped; when the archive cannot be searched, say so on its *"Pre-flight skipped"* line.
+
     **Hard rules**:
 
     - **Never silent; never skips a named tracker.** See [Hard rules for bulk mode](#hard-rules-for-bulk-mode):

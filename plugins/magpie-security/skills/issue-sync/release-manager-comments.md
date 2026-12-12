@@ -85,6 +85,9 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   fire the *Remediation-developer fill-fields comment* instead and leave the tracker assigned to the remediation developer.
   **The RM must never receive this hand-off while the record is `allocated`** — the template body asserts it, so the RM can recognise a misfire.
   Do not propose it earlier than Step 12, nor again once posted (idempotency check below).
+  **Never after the announcement.** Before proposing it, check the `<users-list>` search for the tracker's CVE ID
+  (the *Advisory archived on `<users-list>`* row of the Step 1d table, which also runs when this pass proposes `fix released`).
+  An accepted hit means the release manager already sent the announcement: propose that row's Step 14→15 close-out instead of the hand-off.
 
   **Idempotency + variant edit-in-place.** Before proposing, scan
   the issue's existing comments for the marker

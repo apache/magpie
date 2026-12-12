@@ -231,6 +231,8 @@ For each tracker:
    **Always hand off** at `fix released`, even when the fix is incomplete or a follow-up is still open:
    then still swap the assignee to the RM **and post a guard note** on the tracker (`@`-mention the RM) telling them to **hold advisory publication** until the follow-up merges.
    A withheld assignee is the wrong signal; the note carries the "don't publish yet" nuance.
+   **Check `<users-list>` first:** when the tracker's `<users-list>` search for its CVE ID (Step 1d, or the bulk orchestrator's) has an accepted hit,
+   the announcement already went out, so skip the swap and any RM nudge and propose the Step 14→15 close-out instead.
    If the RM is not yet a `<tracker>` collaborator, surface that as a blocker (GitHub silently drops assignee writes for non-collaborators) instead of a silent no-op.
 
 **Confirmation model.** Pure label-derived reconciliation — a column move, an RM swap to the *looked-up* release manager, assigning an *already-existing* milestone —

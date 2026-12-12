@@ -50,7 +50,7 @@ COMMANDS = {
     "selector": "Inputs: the selector as queries (JSON: invocation, tracker, known_labels)",
     "resolve": "Bulk 1: the queries' results as the resolved set and the echo",
     "preflight-query": "Bulk 1b: the batched GraphQL state read (JSON: tracker, numbers, scratch)",
-    "preflight": "Bulk 1b: the no-op classifier (JSON: tracker, now, responses, explicit)",
+    "preflight": "Bulk 1b: the no-op classifier (JSON: tracker, now, responses, explicit, announced_on_users_list)",
     "bucket": "Bulk 3: CVE-affecting and non-CVE-affecting trackers, the walk order",
     "parse-bulk-reply": "Bulk 4: the merged confirmation (JSON: reply, proposal, preflight_skipped, summary)",
     "nudge-summary": "Bulk 4/6: collapse many team nudges into one state-summary email to the private list",

@@ -202,6 +202,82 @@ def test_case_4_named_numbers_never_skipped(capsys, tmp_path):
     assert all(r["named_but_idle"] for r in classified["rows"])
 
 
+ANNOUNCE_URL = "https://lists.apache.org/thread/abc123"
+
+
+def preflight(capsys, tmp_path, nodes, **extra):
+    data = {"tracker": TRACKER, "now": NOW, "issues": nodes, "explicit": [], "no_preflight": False, **extra}
+    return ok(capsys, tmp_path, "preflight", data)
+
+
+def test_fix_released_skip_lists_users_list_checks(capsys, tmp_path):
+    classified = preflight(capsys, tmp_path, SYNC_ALL_NODES)
+    assert classified["users_list_checks"] == [211]
+    assert classified["closeout"] == []
+    assert {"issue": 211, "rule": "fix_released_awaiting_advisory"} in classified["skipped"]
+
+
+def test_announcement_on_users_list_routes_to_closeout(capsys, tmp_path):
+    baseline = preflight(capsys, tmp_path, SYNC_ALL_NODES)
+    classified = preflight(capsys, tmp_path, SYNC_ALL_NODES, announced_on_users_list={"211": ANNOUNCE_URL})
+    row = next(r for r in classified["rows"] if r["issue"] == 211)
+    assert row == {
+        "issue": 211,
+        "decision": "dispatch",
+        "rule": "announcement_already_sent",
+        "named_but_idle": False,
+        "announcement_url": ANNOUNCE_URL,
+    }
+    assert classified["dispatched"] == [195, 211, 212, 215]
+    assert 211 not in [s["issue"] for s in classified["skipped"]]
+    assert "#211" not in classified["skipped_text"]
+    assert classified["users_list_checks"] == []
+    assert classified["closeout"] == [{"issue": 211, "url": ANNOUNCE_URL}]
+    # every other tracker is classified exactly as without the key
+    others = [r for r in classified["rows"] if r["issue"] != 211]
+    assert others == [r for r in baseline["rows"] if r["issue"] != 211]
+
+
+def test_announcement_hit_only_overrides_the_fix_released_rule(capsys, tmp_path):
+    # 210 is awaiting release and 214 already carries `announced`: a hit changes neither
+    hits = {"210": ANNOUNCE_URL, "214": ANNOUNCE_URL, "215": ANNOUNCE_URL, "211": ""}
+    baseline = preflight(capsys, tmp_path, SYNC_ALL_NODES)
+    classified = preflight(capsys, tmp_path, SYNC_ALL_NODES, announced_on_users_list=hits)
+    assert classified["rows"] == baseline["rows"]
+    assert classified["closeout"] == []
+    assert classified["users_list_checks"] == [211]
+
+
+@pytest.mark.parametrize(
+    "hits",
+    [
+        [],
+        "https://lists.apache.org/thread/abc123",
+        {"not-an-issue": ANNOUNCE_URL},
+        {"211": "http://lists.apache.org/thread/abc123"},
+        {"211": "lists.apache.org/thread/abc123"},
+        {"211": "https://lists.apache.org/thread/a b"},
+        {"211": 42},
+    ],
+)
+def test_unusable_announcement_input_changes_nothing(capsys, tmp_path, hits):
+    baseline = preflight(capsys, tmp_path, SYNC_ALL_NODES)
+    classified = preflight(capsys, tmp_path, SYNC_ALL_NODES, announced_on_users_list=hits)
+    assert classified["rows"] == baseline["rows"]
+    assert classified["closeout"] == []
+    assert classified["users_list_checks"] == [211]
+
+
+def test_announcement_hit_on_named_tracker(capsys, tmp_path):
+    nodes = [n for n in SYNC_ALL_NODES if n["number"] == 211]
+    classified = preflight(
+        capsys, tmp_path, nodes, explicit=[211], announced_on_users_list={211: ANNOUNCE_URL}
+    )
+    assert classified["rows"][0]["rule"] == "announcement_already_sent"
+    assert classified["rows"][0]["named_but_idle"] is False
+    assert classified["closeout"] == [{"issue": 211, "url": ANNOUNCE_URL}]
+
+
 def test_case_5_force_sync(capsys, tmp_path):
     out = ok(
         capsys, tmp_path, "parse-bulk-reply",
