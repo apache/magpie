@@ -318,6 +318,8 @@ repo_health:
 
 ## Cross-references
 
+- [Single sign-on access for the cloud CLIs](cloud-login.md) — the login guide
+  for AWS, Google Cloud and Azure, and what `vetted-op-cloud` refuses.
 - [`docs/modes.md` § Triage](../modes.md#triage) — mode taxonomy; repo-health
   skills are listed in the Triage table.
 - [`tools/spec-loop/specs/repo-health-family.md`](../../tools/spec-loop/specs/repo-health-family.md)

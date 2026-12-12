@@ -1826,9 +1826,13 @@ Exit codes are those of `vetted-op`: `0` ok, `2` usage, `3` refused by policy or
 - **The policy of the current checkout.**
   The policy is discovered from the working directory and must be the approved copy, as for the other entry points; there is no `--config`.
   A dry run and `policy` accept a policy not yet approved, because they run nothing.
-- **A session check before the call.**
-  `SESSION_CHECKS` in [`cloud.py`](src/vetted_ops/cloud.py) maps a provider to a check run before its CLI starts, which refuses by raising.
-  It is empty here; the check that the active login is single sign-on or impersonation plugs in there.
+- **Single sign-on only, checked before the call.**
+  `SESSION_CHECKS` in [`cloud.py`](src/vetted_ops/cloud.py) maps each provider to a check that runs after the CLI is found and before the operation, and refuses by raising.
+  For AWS, the dedicated `credentials` file must be absent or empty, `aws configure list` must show the profile's credentials as `sso`, and `aws sts get-caller-identity` must name the policy's account through an IAM Identity Center (`AWSReservedSSO_…`) role.
+  For Google Cloud, `gcloud auth list` must show an active account and no service account (one is listed only after a key-file login), and `gcloud config list` must set neither `auth/credential_file_override` nor `auth/access_token_file`; every call then impersonates the policy's service account.
+  For Azure, no service principal entry may sit in the dedicated folder, and `az account show` must name an account of type `user`.
+  The checks read the CLI's answers and the folder's file metadata only, never a credential value, and a refusal or a failed call prints the login command for the maintainer's own terminal.
+  [Single sign-on access for the cloud CLIs](../../docs/repo-health/cloud-login.md) is the login guide for each provider.
 
 The `[cloud]` table and the caller grants live in the policy:
 
@@ -2028,7 +2032,7 @@ The [Codex adapter](../../docs/adapters/harnesses/codex.md#vetted-operations) sp
 The `discussions-*` tests check policy-bound channels, caller grants, argument rejection, the installed tool path, child environment and successful-only `--save` behavior.
 The adapter's own tests cover public visibility, contract results and complete nested pagination.
 The [repository settings](#repository-settings) tests run every operation against recorded GitHub REST responses (`tests/recorded/repo-settings.json`), applying each `--jq` filter with `jq` as `gh` would, and check that malformed parameters and documents are refused before any call.
-The `vetted-op-cloud` tests run on recorded CLI output with `subprocess.run` replaced: no write verb in any template, hostile parameters refused, the scope taken and pinned from policy (ARN account, service-account project, Azure tenant and subscription, listed storage targets), credential fields removed, and the child environment limited to the dedicated configuration folders, with proxy and CA-bundle variables from the policy only and the CLI and `PATH` from safe directories only.
+The `vetted-op-cloud` tests run on recorded CLI output with `subprocess.run` replaced: no write verb in any template, hostile parameters refused, the scope taken and pinned from policy (ARN account, service-account project, Azure tenant and subscription, listed storage targets), credential fields removed, the child environment limited to the dedicated configuration folders, with proxy and CA-bundle variables from the policy only and the CLI and `PATH` from safe directories only, and key-based logins (stored access keys, service-account key files, service principals) refused before any call.
 
 ```bash
 uv run --project . python -m pytest
