@@ -92,6 +92,21 @@ def run(argv: list[str], cfg_path: Path) -> int:
     return cli.main([*argv, "--config", str(cfg_path)])
 
 
+#: Sample values for the parameters operations validate themselves
+#: (`Op.validators`, the repository settings operations), for the
+#: catalogue-wide sweeps below.
+OWN_VALIDATOR_SAMPLES = {
+    "ruleset_id": "42",
+    "branch": "main",
+    "environment": "production",
+    "pattern": "release/*",
+    "pattern_type": "branch",
+    "setting": "allow_auto_merge",
+    "enabled": "true",
+    "feature": "secret_scanning",
+}
+
+
 # --- the catalogue is closed -------------------------------------------------
 
 
@@ -136,14 +151,19 @@ def test_every_op_declares_validators_for_all_its_params() -> None:
     }
     for op in ops.OPS.values():
         for param in op.params:
-            assert param in known or param in op.enums or param in op.body_files, (
+            assert param in known or param in op.enums or param in op.body_files or param in op.validators, (
                 f"{op.name}: parameter {param!r} has no validator"
+            )
+            # An operation's own validator never shadows a shared one silently.
+            assert not (param in op.validators and param in known), (
+                f"{op.name}: parameter {param!r} has both a shared and an own validator"
             )
 
 
 def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
     """Every 'gh' operation must invoke nothing other than gh."""
     sample = {
+        **OWN_VALIDATOR_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
         "year": "2026",
@@ -923,6 +943,7 @@ def test_no_read_operation_sends_fields_without_an_explicit_get(policy: config.C
     that passes a field cannot reintroduce it.
     """
     sample = {
+        **OWN_VALIDATOR_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
         "cursor": "start",
@@ -1563,6 +1584,7 @@ def test_tracker_and_upstream_operations_never_cross(policy: config.Config) -> N
     for every operation rather than trusting the naming.
     """
     sample = {
+        **OWN_VALIDATOR_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
         "cursor": "start",
@@ -1669,6 +1691,7 @@ def test_ordinary_refs_still_pass(legitimate: str) -> None:
 def test_no_operation_interpolates_a_traversing_ref(policy: config.Config) -> None:
     """Belt and braces: no built argv may contain a `..` path segment."""
     sample = {
+        **OWN_VALIDATOR_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
         "cursor": "start",
@@ -2128,6 +2151,7 @@ def test_every_tracker_operation_refuses_rather_than_retargeting(
 
     def args_for(op: ops.Op) -> dict[str, str]:
         sample = {
+            **OWN_VALIDATOR_SAMPLES,
             "number": "1",
             "date": "2026-01-31",
             "cursor": "start",

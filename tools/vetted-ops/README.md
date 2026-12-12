@@ -24,6 +24,7 @@
     - [The pr-management-triage reads](#the-pr-management-triage-reads)
     - [The other pr-management reads](#the-other-pr-management-reads)
     - [The pr-management-stats reads](#the-pr-management-stats-reads)
+  - [Repository settings](#repository-settings)
   - [Tracker procedures: rollup and body-field writes](#tracker-procedures-rollup-and-body-field-writes)
   - [Report pages on the tracker's wiki](#report-pages-on-the-trackers-wiki)
   - [Release-plan pages on the tracker's wiki](#release-plan-pages-on-the-trackers-wiki)
@@ -547,6 +548,25 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "release-rc-cut"        = ["tags", "repo-issue-comment"]
 "contributor-nomination" = ["user-profile", "pr-list", "repo-issue-list"]
 "mentoring-welcome"     = ["repo-issue-view", "repo-issue-comment", "pr-view"]
+# Repository settings (see "Repository settings"): the reads for the audit,
+# the writes for the apply step, which run through `vetted-op` behind confirmation.
+"repo-hardening-audit"  = ["ruleset-list", "ruleset-get", "branch-protection-get",
+                           "environment-list", "environment-get", "environment-branch-policies",
+                           "secret-names", "environment-secret-names",
+                           "variable-names", "environment-variable-names",
+                           "actions-permissions", "actions-selected-actions",
+                           "actions-workflow-permissions", "actions-fork-pr-approval",
+                           "repo-settings", "immutable-releases", "dependabot-alerts-status",
+                           "repo-viewer-permissions"]
+# Writes that only add or tighten protection. `environment-put` is left out on
+# purpose: it can lower a wait timer (see "Repository settings").
+"repo-hardening-apply"  = ["ruleset-create", "environment-branch-policy-add",
+                           "repo-set-pr-option", "actions-restrict-workflow-permissions",
+                           "repo-enable-security-feature",
+                           # Read-back after each write.
+                           "ruleset-get", "environment-get", "environment-branch-policies",
+                           "actions-workflow-permissions", "repo-settings",
+                           "dependabot-alerts-status", "repo-viewer-permissions"]
 ```
 
 `mentoring-welcome` needs no operation of its own: it works on upstream issues
@@ -1036,6 +1056,103 @@ selector parameter narrows a sweep and cannot re-aim it.
 | `gql-pr-stats-closed-search` | `date` (strict `YYYY-MM-DD`) | closed and merged PRs since the date through the search index, every page — the `fast-closed` opt-in, capped at 1000 |
 
 The open sweep carries each PR's changed files (for the CODEOWNERS panel); the committers roster comes from `team-members`.
+
+## Repository settings
+
+The upstream repository's configuration: rulesets, branch protection, environments, Actions permissions, merge options and security features.
+Every operation addresses the policy's `upstream`; none takes a repository, and every parameter that reaches an API path refuses `..`.
+They live in [`ops_repo_settings.py`](src/vetted_ops/ops_repo_settings.py).
+
+```bash
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-audit ruleset-list
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-audit --save env-production.json environment-get production
+uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply ruleset-create <workspace>/ruleset.json
+uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply repo-set-pr-option delete_branch_on_merge true
+```
+
+| Operation | Kind | Parameters | REST call |
+|---|---|---|---|
+| `ruleset-list` | read | — | `GET /repos/{o}/{r}/rulesets?includes_parents=true`, every page |
+| `ruleset-get` | read | `ruleset_id` | `GET /repos/{o}/{r}/rulesets/{id}` |
+| `branch-protection-get` | read | `branch` | `GET /repos/{o}/{r}/branches/{branch}/protection`; exit `4` when the branch has none |
+| `environment-list` | read | — | `GET /repos/{o}/{r}/environments`, one JSON line per environment |
+| `environment-get` | read | `environment` | `GET /repos/{o}/{r}/environments/{name}` |
+| `environment-branch-policies` | read | `environment` | `GET …/environments/{name}/deployment-branch-policies`, one JSON line per policy |
+| `secret-names` | read | — | `GET /repos/{o}/{r}/actions/secrets`, names only |
+| `environment-secret-names` | read | `environment` | `GET …/environments/{name}/secrets`, names only |
+| `variable-names` | read | — | `GET /repos/{o}/{r}/actions/variables`, names only |
+| `environment-variable-names` | read | `environment` | `GET …/environments/{name}/variables`, names only |
+| `actions-permissions` | read | — | `GET /repos/{o}/{r}/actions/permissions`: enabled, allowed actions |
+| `actions-selected-actions` | read | — | `GET …/actions/permissions/selected-actions`, when only selected actions are allowed |
+| `actions-workflow-permissions` | read | — | `GET …/actions/permissions/workflow`: default token permissions, `can_approve_pull_request_reviews` |
+| `actions-fork-pr-approval` | read | — | `GET …/actions/permissions/fork-pr-contributor-approval`: which fork contributors need approval |
+| `repo-settings` | read | — | `GET /repos/{o}/{r}`, projected to the merge options and `security_and_analysis` |
+| `immutable-releases` | read | — | `GET /repos/{o}/{r}/immutable-releases` |
+| `dependabot-alerts-status` | read | — | `GET /repos/{o}/{r}/vulnerability-alerts`: exit `0` when on, `4` when off or unreadable |
+| `repo-viewer-permissions` | read | — | `GET /repos/{o}/{r}`, projected to `.permissions` (`admin`, `maintain`, `push`, …) |
+| `ruleset-create` | write | `body` | `POST /repos/{o}/{r}/rulesets`, the checked document on stdin |
+| `environment-put` | write | `environment body` | `PUT /repos/{o}/{r}/environments/{name}`, the checked document on stdin |
+| `environment-branch-policy-add` | write | `environment pattern pattern_type` | `POST …/environments/{name}/deployment-branch-policies` |
+| `repo-set-pr-option` | write | `setting enabled` | `PATCH /repos/{o}/{r}` with one boolean |
+| `actions-restrict-workflow-permissions` | write | — | `PUT …/actions/permissions/workflow` with `read` and `false` |
+| `repo-enable-security-feature` | write | `feature` | `PATCH /repos/{o}/{r}` (`security_and_analysis`), or `PUT …/vulnerability-alerts` |
+
+**Names, never values.**
+The secret reads print one name per line: the API never returns a secret's value.
+The variable reads do get values from the API, and their `--jq` projection keeps only the names, so a value never reaches the caller.
+
+**Writes only add or tighten protection.**
+No write can loosen the repository, whatever its parameters:
+
+- There is no operation that updates or deletes a ruleset, turns a security feature off, or widens the token's permissions.
+  A new ruleset is created `active` and layers on the existing ones, so it cannot weaken them.
+- `actions-restrict-workflow-permissions` takes no parameter: it sets the default `GITHUB_TOKEN` to `read` and stops workflows approving pull requests.
+- `repo-enable-security-feature` takes one `feature` (`secret_scanning`, `secret_scanning_push_protection` or `dependabot_alerts`) and only turns it on.
+- `repo-set-pr-option` allows one value per key, or both where neither loosens review:
+
+  | `setting` | Allowed `enabled` | Why |
+  |---|---|---|
+  | `delete_branch_on_merge` | `true` | Head branches do not linger after merge. |
+  | `allow_update_branch` | `true` | Offering branch updates keeps pull requests current; it removes no check. |
+  | `allow_auto_merge` | `true`, `false` | Auto-merge waits for every required review and check, so either value keeps them. |
+  | `allow_merge_commit`, `allow_squash_merge`, `allow_rebase_merge` | `true`, `false` | They choose which merge methods exist, not what a merge requires. |
+
+  No other repository field is reachable: not visibility, not the name, not archiving.
+  The operation changes which merge methods the repository offers and merges nothing, hence its name.
+- `environment-branch-policy-add` takes a `pattern` with a literal prefix: it starts with a letter or digit (`main`, `v*-stable`, `release/*`).
+  Adding a pattern widens which branches or tags may deploy, so a pattern that starts with a wildcard (`*`, `**`, `*-release`) is refused: it would let a branch of almost any name, one anybody with push access can create, deploy.
+  `pattern_type` is `branch` or `tag`.
+- `ruleset_id` is a number.
+  `branch` is a git ref under the usual rules.
+  `environment` is letters, digits, `.`, `_` and `-`, starting with a letter or digit, at most 100 characters, and never `..`.
+  `pattern` is letters, digits, `.`, `_`, `-`, `/` and `*`, with no `..`, no `//` and no trailing `/`.
+
+**The documents are checked before anything runs.**
+`ruleset-create` and `environment-put` take a JSON file from the workspace, read once like any body and sent on stdin (`gh api --input -`).
+The dispatcher parses it first and refuses, with exit `3`, a document outside the shape:
+
+- A ruleset is a JSON object of at most 256 KiB with `name`, `target` (`branch`, `tag` or `push`), `enforcement` and `rules` (a list of objects, each with a `type`).
+  `enforcement` must be `active`: a `disabled` or `evaluate` ruleset enforces nothing.
+  It may also carry `conditions` and `bypass_actors`, and no other key, so a document read back with `ruleset-get` has its `id`, `source` and timestamps removed before it is sent.
+- Every bypass actor's `actor_type` is `RepositoryRole`, `DeployKey`, `Integration` or `OrganizationAdmin`.
+  A ruleset that a team or a single user could bypass is refused.
+- An environment document carries exactly `wait_timer` (0 to 43200 minutes), `prevent_self_review` (`true`), `reviewers` (one to six `{"type": "User" | "Team", "id": <number>}`) and `deployment_branch_policy` (both `protected_branches` and `custom_branch_policies`, exactly one of them `true`).
+  `null` reviewers, an empty reviewer list, `null` branch policy (any branch may deploy) and `prevent_self_review: false` are refused.
+- GitHub's reference for the environment call does not say what an omitted key does to an existing protection rule.
+  So every key is required: the document states the whole protection, and the call never depends on how an omitted key is treated.
+
+**`environment-put` is not granted to `repo-hardening-apply`.**
+One call cannot compare the document with the environment's current state, so it can set a shorter wait timer than the one in place, or replace the reviewers with others.
+Grant it only to a caller whose skill reads the environment with `environment-get` first and shows the change to the user.
+
+**Writes stay behind confirmation.**
+The writes run through `vetted-op`, which stays in `ask`.
+`vetted-op-read` refuses every one of them before it reads the policy, and `vetted-op-tracker` does not run them.
+Read the setting back after each write (the `repo-hardening-apply` grant above includes the reads for that).
+
+**Endpoints to confirm before relying on them.**
+`actions-fork-pr-approval` and `immutable-releases` use REST endpoints GitHub added recently; a GitHub Enterprise Server that predates them answers `404` (exit `4`).
+The merge option fields of `repo-settings` come back `null` for a caller without admin or maintain rights on the repository; read `repo-viewer-permissions` first.
 
 ## Tracker procedures: rollup and body-field writes
 
@@ -1910,6 +2027,7 @@ The [Codex adapter](../../docs/adapters/harnesses/codex.md#vetted-operations) sp
 
 The `discussions-*` tests check policy-bound channels, caller grants, argument rejection, the installed tool path, child environment and successful-only `--save` behavior.
 The adapter's own tests cover public visibility, contract results and complete nested pagination.
+The [repository settings](#repository-settings) tests run every operation against recorded GitHub REST responses (`tests/recorded/repo-settings.json`), applying each `--jq` filter with `jq` as `gh` would, and check that malformed parameters and documents are refused before any call.
 The `vetted-op-cloud` tests run on recorded CLI output with `subprocess.run` replaced: no write verb in any template, hostile parameters refused, the scope taken and pinned from policy (ARN account, service-account project, Azure tenant and subscription, listed storage targets), credential fields removed, and the child environment limited to the dedicated configuration folders, with proxy and CA-bundle variables from the policy only and the CLI and `PATH` from safe directories only.
 
 ```bash

@@ -119,6 +119,8 @@ def _validate_params(
             if name == "pmc":
                 # A listed PMC still has to be a PMC name: it becomes a token file name.
                 resolved[name] = ops_mod.pmc(resolved[name])
+        elif name in op.validators:
+            resolved[name] = op.validators[name](raw)
         elif name in op.body_files:
             # Read the content here and hand `gh` a "-" so it takes the body on
             # stdin. The bytes that were validated are then, necessarily, the
@@ -205,6 +207,10 @@ def _validate_params(
         # The record is pushed to the id on the command line; its own id has to be
         # that one, so content written for one record never lands on another.
         ops_mod.check_cve_record(body, resolved["cve_id"])
+    if op.check_body is not None and body is not None:
+        # The operation's own shape check (a ruleset or environment document),
+        # on the same bytes that will travel on stdin.
+        op.check_body(body, resolved)
     return resolved, body
 
 
