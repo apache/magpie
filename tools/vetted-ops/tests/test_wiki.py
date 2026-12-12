@@ -33,7 +33,7 @@ from typing import Any
 
 import pytest
 
-from vetted_ops import cli, config, ops, procedures, wiki
+from vetted_ops import cli, config, ops, procedures, release_plan, wiki
 
 TRACKER = "acme/tracker"
 URL = "git@github.com:acme/tracker.wiki.git"
@@ -509,6 +509,50 @@ def test_a_plan_put_on_an_existing_page_keeps_its_notes(
     assert shown.count("Notes for the release manager.") == 1
 
 
+def test_a_plan_put_with_a_matching_hash_succeeds(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY)
+    capsys.readouterr()
+    wiki.plan_get(_plans(runner_for, allow_writes=False), plan="3.0.0")
+    expected = json.loads(capsys.readouterr().out)["block_hash"]
+    changed = PLAN_BODY.replace("2026-12-15", "2026-12-16")
+    assert wiki.plan_put(_plans(runner_for), plan="3.0.0", text=changed, expected_hash=expected) == 0
+    assert "cut_date: 2026-12-16" in _show(bare, "release-plans/release-plan-3.0.0.md")
+
+
+def test_a_plan_put_refuses_when_the_block_changed_after_the_read(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    page = "release-plans/release-plan-3.0.0.md"
+    wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY)
+    capsys.readouterr()
+    wiki.plan_get(_plans(runner_for, allow_writes=False), plan="3.0.0")
+    expected = json.loads(capsys.readouterr().out)["block_hash"]
+    concurrent = PLAN_BODY.replace("trackers: 30, 12, 15", "trackers: 30, 12, 15, 40")
+    _edit_by_hand(bare, tmp_path, page, f"# Release plan 3.0.0\n\n{concurrent}")
+    with pytest.raises(procedures.ProcedureRefused, match="changed since it was read"):
+        wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY, expected_hash=expected)
+    assert "trackers: 30, 12, 15, 40" in _show(bare, page)
+
+
+@pytest.mark.parametrize("update_only", ["true", True])
+def test_an_update_only_plan_put_refuses_a_missing_page(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path, update_only: str | bool
+) -> None:
+    with pytest.raises(procedures.ProcedureRefused, match="no longer exists"):
+        wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY, update_only=update_only)
+    assert _log(bare) == ["Initial Home page"]
+
+
+def test_a_compare_and_swap_plan_put_refuses_a_missing_page(
+    runner_for: Callable[..., wiki.WikiRunner], bare: Path
+) -> None:
+    with pytest.raises(procedures.ProcedureRefused, match="no longer exists"):
+        wiki.plan_put(_plans(runner_for), plan="3.0.0", text=PLAN_BODY, expected_hash="0" * 64)
+    assert _log(bare) == ["Initial Home page"]
+
+
 def test_a_plan_put_refuses_an_existing_page_without_a_block(
     runner_for: Callable[..., wiki.WikiRunner], bare: Path, tmp_path: Path
 ) -> None:
@@ -520,7 +564,7 @@ def test_a_plan_put_refuses_an_existing_page_without_a_block(
     assert _show(bare, page) == "Only notes now.\n"
 
 
-def test_a_plan_get_prints_the_parsed_fields_only(
+def test_a_plan_get_prints_the_parsed_fields_and_block_hash_only(
     runner_for: Callable[..., wiki.WikiRunner], capsys: pytest.CaptureFixture[str]
 ) -> None:
     wiki.plan_put(_plans(runner_for), plan="3.0.0rc1", text=PLAN_BODY)
@@ -528,10 +572,11 @@ def test_a_plan_get_prints_the_parsed_fields_only(
     assert wiki.plan_get(_plans(runner_for, allow_writes=False), plan="3.0.0rc1") == 0
     text = capsys.readouterr().out
     out = json.loads(text)
-    assert list(out) == ["plan", "url", "cut_date", "release_manager", "trackers"]
+    assert list(out) == ["plan", "url", "block_hash", "cut_date", "release_manager", "trackers"]
     assert out == {
         "plan": "3.0.0rc1",
         "url": wiki.page_url(TRACKER, "3.0.0rc1", wiki.RELEASE_PLANS),
+        "block_hash": release_plan.block_hash(PLAN_BODY),
         **PLAN_FIELDS,
     }
     assert "Notes" not in text and "Release plan" not in text
@@ -703,6 +748,60 @@ def test_the_read_entry_point_refuses_the_plan_write(
     assert "read-only dispatcher" in capsys.readouterr().err
 
 
+def test_release_plan_put_guards_are_refused_on_other_operations(
+    policy_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = [
+        "--config",
+        str(policy_path),
+        "--dry-run",
+        "--caller",
+        "security-issue-import-from-scan",
+        "--update-only",
+        "wiki-page-get",
+        "scan-a",
+    ]
+    assert cli.main(argv) == cli.EXIT_POLICY
+    assert "apply to release-plan-put only" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("operation", ["batch-check", "approval-status", "source"])
+@pytest.mark.parametrize(
+    "guard",
+    [
+        ["--expected-block-hash", "a" * 64],
+        ["--update-only"],
+    ],
+)
+def test_release_plan_put_guards_are_refused_on_early_read_paths(
+    operation: str, guard: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main_read([*guard, operation]) == cli.EXIT_USAGE
+    assert "refused" in capsys.readouterr().err
+
+
+def test_release_plan_put_refuses_a_malformed_expected_hash_before_git(
+    policy_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    workspace = policy_path.parent / "scratch"
+    body = workspace / "b.md"
+    body.write_text(PLAN_BODY)
+    argv = [
+        "--config",
+        str(policy_path),
+        "--dry-run",
+        "--caller",
+        "security-issue-import-from-scan",
+        "--expected-block-hash",
+        "abc",
+        "release-plan-put",
+        "3.0.0",
+        str(body),
+    ]
+    assert cli.main_tracker(argv) == cli.EXIT_POLICY
+    assert "invalid SHA-256" in capsys.readouterr().err
+
+
 def test_the_tracker_entry_point_admits_the_plan_write_and_refuses_the_plan_reads(
     policy_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -761,6 +860,35 @@ def test_the_read_entry_point_lists_and_gets_plans(
     assert json.loads(capsys.readouterr().out)["trackers"] == [12, 15, 30]
     assert discovered(cli.main_read, [*base, "wiki-page-list"], policy_path) == cli.EXIT_OK
     assert json.loads(capsys.readouterr().out) == {"reports": []}
+
+
+def test_the_tracker_entry_point_applies_both_plan_put_guards(
+    policy_path: Path,
+    bare: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    discovered: Any,
+) -> None:
+    with wiki.WikiRunner(TRACKER, allow_writes=True, exec_fn=LocalWiki(bare), store=wiki.RELEASE_PLANS) as r:
+        wiki.plan_put(r, plan="3.0.0", text=PLAN_BODY)
+    capsys.readouterr()
+    workspace = policy_path.parent / "scratch"
+    body = workspace / "plan.md"
+    body.write_text(PLAN_BODY.replace("2026-12-15", "2026-12-16"))
+    monkeypatch.setattr(wiki, "subprocess_exec", LocalWiki(bare))
+    monkeypatch.setattr(wiki, "operator_git_table", lambda _upstream: None)
+    argv = [
+        "--caller",
+        "security-issue-import-from-scan",
+        "--expected-block-hash",
+        release_plan.block_hash(PLAN_BODY),
+        "--update-only",
+        "release-plan-put",
+        "3.0.0",
+        str(body),
+    ]
+    assert discovered(cli.main_tracker, argv, policy_path) == cli.EXIT_OK
+    assert "cut_date: 2026-12-16" in _show(bare, "release-plans/release-plan-3.0.0.md")
 
 
 @pytest.mark.parametrize("entry", [cli.main_read, cli.main])

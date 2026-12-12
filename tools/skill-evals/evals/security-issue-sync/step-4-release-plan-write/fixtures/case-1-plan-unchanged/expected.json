@@ -1,1 +1,1 @@
-{"write": true, "block_trackers": [12, 15, 30], "plan_created": false}
+{"write": true, "block_trackers": [12, 15, 30], "expected_block_hash": "26d92de358299ff9ac7e5fe69ccea67b50a9ac788228f19f7e24fc66b1621a75", "update_only": true, "plan_created": false}

@@ -42,15 +42,20 @@ When the sync proposes or applies a milestone for a release that has a plan:
    - Fresh `changed: true`: write the fresh `block` verbatim with the Write tool to `<scratch>/release-plan-<plan>.md` and run
 
      ```bash
-     uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync release-plan-put <plan> <scratch>/release-plan-<plan>.md
+     uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync --expected-block-hash <block_hash-from-the-fresh-get> --update-only release-plan-put <plan> <scratch>/release-plan-<plan>.md
      ```
 
      It asks for permission again.
      Never run it unconfirmed, and never batch it with another write.
      The store keeps the page's notes and replaces only the block, and re-validates the block before it writes.
+     If the put refuses because the block changed since the read, or its push is rejected as non-fast-forward, repeat the fresh `release-plan-get` and `release-plan-add`, then retry once with that read's hash.
+     The confirmed change is still only adding #N; never reuse the refused block or hash.
+     Update-only makes deletion between the read and put a refusal, so this sync cannot recreate the plan.
+     If the one retry is refused or rejected too, skip the write and put the reason in the recap.
    - Fresh `changed: false`: the tracker is already listed, so skip the write and say so in the recap.
    - A refusal from the fresh read ("no release plan" included) or from the helper: skip the write and put the reason in the recap.
-     Never run `release-plan-put` on a plan the fresh read did not find: the store would create the page.
+     Never run `release-plan-put` on a plan the fresh read did not find, and never drop `--update-only`:
+     an unguarded put would create the page.
    - No new confirmation is needed: the fresh block differs from the page only by #N, which the user confirmed.
    - Several confirmed plan items: apply them one at a time, each after its own fresh read.
 4. The helper refuses: no proposal, and the reason goes to the recap.
