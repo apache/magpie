@@ -10,6 +10,7 @@
   - [Why it is installed into the project](#why-it-is-installed-into-the-project)
   - [Invocation](#invocation)
   - [Derived wiring merge](#derived-wiring-merge)
+  - [Per-user template](#per-user-template)
   - [Output](#output)
     - [The scopes](#the-scopes)
   - [Two rules that are the reason this is code](#two-rules-that-are-the-reason-this-is-code)
@@ -189,6 +190,30 @@ A `plugins:` entry the `apache/magpie` marketplace does not ship is refused
 too: the lock is a committed file anyone can edit, so the set of plugins the
 merge may enable is closed.
 Without `--write` nothing is written.
+
+## Per-user template
+
+`setup install` Step 9b places the per-user `user.md` template. That copy is
+also a named operation:
+
+```bash
+uv run --project tools/setup-preflight setup-user-write \
+  --template <snapshot-dir>/projects/_template/user.md \
+  --dest ~/.config/apache-magpie/user.md --write
+```
+
+The copied checker runs the same command as a module:
+
+```bash
+PYTHONPATH="<checker-dir>" magpie-python -P -m setup_preflight.user_write \
+  --template <snapshot-dir>/projects/_template/user.md \
+  --dest ~/.config/apache-magpie/user.md --write
+```
+
+It never overwrites an existing `user.md`, refuses a symlink on either side,
+creates the parent directory at `0700`, and writes the file at `0600`.
+Without `--write` it reports and leaves the destination alone. The skill fills
+the `TODO` fields after the copy; the command only places the template.
 
 ## Output
 
