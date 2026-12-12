@@ -11,6 +11,7 @@
   - [Profile and measure selection](#profile-and-measure-selection)
   - [File checks](#file-checks)
   - [API checks](#api-checks)
+  - [Results, summary and state](#results-summary-and-state)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -154,3 +155,40 @@ vetted-op-read --caller repo-hardening-audit --save ruleset-get-42.json ruleset-
   Stdout is a short summary with the count per status.
 
 Secret checks see names only: the reads never return a value, and the variable reads are not used.
+
+## Results, summary and state
+
+`repo-hardening-report` combines the check results of one run, applies the opt-outs, prints the summary as Markdown and records the run.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-report \
+  --selection <scratch>/hardening-selection.json \
+  --results <scratch>/hardening-files.json <scratch>/hardening-api.json \
+  --config <scratch>/hardening-config.json --out <scratch>/hardening-summary.json
+```
+
+Every check command writes the same result file, and `--results` takes one or more of them:
+
+```json
+{"schema": 1, "profile": "self-admin", "source": "files",
+ "results": [{"id": "H-WF-04", "status": "PASS", "evidence": "no pull_request_target trigger"},
+             {"id": "H-WF-14", "status": "UNKNOWN", "evidence": "403", "confirm": "the workflow permissions setting"}]}
+```
+
+- A file whose `profile` differs from the selection, whose `source` is not `files` or `api`, or that carries a status other than `PASS`, `GAP` or `UNKNOWN` is refused (exit `1`).
+  `OPTED-OUT` is set only here.
+- A selected measure no file covers is `UNKNOWN`, with the catalogue's `detect` as what to confirm.
+  A measure's owner is its first `check_kind` entry (`R` files, `A` API, `E` external); an external one is marked as checked outside the repository and its settings.
+  A measure in two files keeps the less favourable status, with a warning.
+- `--config` takes the saved output of `repo-health-config hardening`.
+  An opt-out (per measure, or per category from `opt_out_categories`) makes the measure `OPTED-OUT` and keeps the checked status beside it.
+  It holds through its `until` day (judged on `--today`, default today in UTC); after that the checked status applies again and the opt-out is listed as expired.
+  Opt-outs from the personal layer are marked as personal.
+- Measures are listed by `priority_overrides` (1 first), then `default_priority`, then catalogue order.
+- The summary has a table of PASS, GAP, UNKNOWN and OPTED-OUT counts per category, then per category the GAP and UNKNOWN rows (evidence, what to confirm, route) and the opted-out measures with their reason.
+- The requests section lists the GAP and UNKNOWN measures whose route under the selected profile is a request to someone else (INFRA under `asf`, the repository or organisation admins under `delegated`), grouped by recipient, with `admin_contact` as the channel.
+- The run is recorded in `repo-health-state.json` through [`setup_preflight/repo_health_state.py`](../../plugins/magpie-setup/skills/setup/setup_preflight/repo_health_state.py): `last_checked_at`, the catalogue version, the inputs fingerprint and the status per measure, from which the pre-flight suggestion counts the GAPs.
+  The module is loaded from `plugins/magpie-setup/skills/setup` of the framework, or from `--preflight-dir`.
+  A state file that does not load is left as it is, and the summary says so.
+
+`--out FILE` writes the same summary as JSON: `counts`, `by_category`, `results` in listing order, `expired_opt_outs`, `requests`, `warnings` and `state`.
