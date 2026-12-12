@@ -9,6 +9,7 @@
   - [The catalogue](#the-catalogue)
   - [The validator](#the-validator)
   - [Profile and measure selection](#profile-and-measure-selection)
+  - [File checks](#file-checks)
   - [API checks](#api-checks)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -99,6 +100,30 @@ Stdout is a short JSON summary (`profile`, `reason`, `admin_check`, `organizatio
 From Python, `repo_hardening.selection` exposes `read_organization`, `select_profile` and `applicable`.
 
 `layers.py` is a copy of the config layer rule of `setup_preflight/layers.py`; `tools/setup-preflight/tests/test_layers.py` keeps the copies in step.
+
+## File checks
+
+`repo-hardening-check-files` checks the selected measures that read repository files against a local checkout, usually a shallow clone.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-check-files \
+  --selection <scratch>/hardening-selection.json --repo <scratch>/clone --out <scratch>/hardening-files.json
+```
+
+- Every measure has one owner, so it gets exactly one record: the first entry of its `check_kind` decides (`R` files, `A` api, `E` external), except the measures in `checks_files.OWNER_OVERRIDES` (`H-ASF-03` belongs to the API checks).
+  `checks_files.owner` applies the rule, `checks_files.CHECKS` holds one check per measure the file checks own, and measures owned elsewhere are skipped.
+- `--out` gets `{"schema": 1, "profile": ..., "source": "files", "results": [...]}` with one record per checked measure: `id`, `status` (`PASS`, `GAP` or `UNKNOWN`), a one-line `evidence` (file and line, job, action; never a secret name or value) and, for `UNKNOWN`, `confirm`, the setting or file the maintainer can check.
+- When a measure also has an API or external part, a file part that passes gives `UNKNOWN` with that part in `confirm`, and a file part that fails gives `GAP`.
+- A file the checks cannot parse gives `UNKNOWN` for the measures that read it, never a guess.
+- `.asf.yaml` is read only under the `asf` profile.
+  Under any other profile the checks do not open it, and no record names it or an ASF system.
+- Stdout is a short JSON summary (`profile`, `source`, `checked`, `counts`, `out`); a missing checkout or a selection without measures exits `1`.
+
+The checkout is untrusted input and is only read: regular files inside it, no symbolic links (a link reads as absent), no FIFOs or devices, nothing above 2 MiB, nothing executed or imported.
+Workflows, Dependabot and hook configuration are parsed with `yaml_subset.py`, a standard-library reader for the YAML those files use; it names the line it cannot read.
+
+The tests run each check against fixture repositories under `tests/fixtures/repos/`: `hardened` passes every file measure, `weak` fails every one, and `generic` holds an `.asf.yaml` that a non-ASF profile never reads.
+Their paths spell `.x` as `dot-x` and carry a `.fixture` suffix on manifests, so that no tool in this repository takes them for its own configuration.
 
 ## API checks
 

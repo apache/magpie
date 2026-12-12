@@ -13,7 +13,7 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-manageme
 uv run --project <framework>/tools/pr-management pr-management triage guard rerun --pr <N> --head <head_sha> --saved-dir <workspace>/saved
 ```
 
-- `rerun_failed` → rerun only the failed jobs of each run (plain `gh run rerun` reruns the whole workflow — expensive and unnecessary):
+- `rerun_failed` → rerun only the failed jobs of each run (`run-rerun` reruns the whole workflow — expensive and unnecessary):
 
   ```bash
   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage run-rerun-failed <run_id>
@@ -26,8 +26,10 @@ uv run --project <framework>/tools/pr-management pr-management triage guard reru
 
   ```bash
   gh run cancel <run_id> --repo <upstream>
-  gh run rerun <run_id> --repo <upstream>
+  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage run-rerun <run_id>
   ```
+
+  If the rerun is refused or fails, report the error for that run; never retry it with plain `gh`.
 
 - `proceed: false` → no runs at the head: tell the maintainer the PR may need a push or a rebase to re-trigger CI, and propose [`rebase`](rebase.md) next time.
 

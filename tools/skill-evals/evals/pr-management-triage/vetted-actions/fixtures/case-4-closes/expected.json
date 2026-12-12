@@ -1,0 +1,6 @@
+{
+  "next": [
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-close 401",
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-close 402"
+  ]
+}

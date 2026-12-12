@@ -24,6 +24,7 @@ import {
   extractPrNumberFromCommand,
   formatTriageSummary,
   isConfinedProgressPath,
+  isTriageFollowup,
   parseTriageProgressPayload,
   processTriageCommand,
   renderTriageProgressBandComponent,
@@ -531,6 +532,30 @@ describe('triage-progress-band mod', () => {
       assert.strictEqual(updated.evaluated, 2);
       assert.strictEqual(updated.remaining, 3);
       assert(updated.processedPrs?.includes(778));
+    });
+
+    test('increments closed disposition through the vetted pr-close', () => {
+      const initial: TriageProgressState = {
+        skill: 'pr-triage',
+        total: 5,
+        evaluated: 1,
+        dispositions: { labeled: 1, nudged: 0, closed: 0, drafted: 0, approved: 0 },
+        remaining: 4,
+        processedPrs: [100],
+        status: 'running',
+      };
+      const close = 'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-close 779';
+      const updated = processTriageCommand(close, initial);
+      assert(updated);
+      assert.strictEqual(updated.dispositions.closed, 1);
+      assert.strictEqual(updated.dispositions.labeled, 1);
+      assert.strictEqual(updated.evaluated, 2);
+      assert(updated.processedPrs?.includes(779));
+      assert.strictEqual(extractPrNumberFromCommand(close), 779);
+      assert.strictEqual(isTriageFollowup(close), true);
+      assert.strictEqual(processTriageCommand(close.replace('pr-close', '--dry-run pr-close'), initial), undefined);
+      // `run-rerun` and other vetted writes are not dispositions.
+      assert.strictEqual(processTriageCommand(close.replace('pr-close 779', 'run-rerun 8001'), initial), undefined);
     });
 
     test('deduplicates multiple actions on the same PR without double-incrementing evaluated', () => {

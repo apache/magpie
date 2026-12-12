@@ -40,6 +40,7 @@ in every `TODO` placeholder:
 ```bash
 # From the repo root:
 cp -R projects/_template projects/<name>
+rm projects/<name>/user.md        # personal: setup install places it per user
 $EDITOR projects/<name>/project.md
 grep -rn TODO projects/<name>     # work through the remaining TODOs
 ```
@@ -206,6 +207,7 @@ fill them in.
 | File | Purpose |
 |---|---|
 | [`magpie-setup.md`](magpie-setup.md) | **Optional.** Overrides for the setup family's own checks. Every key has a default. |
+| [`user.md`](user.md) | **Personal, never committed.** Per-user preferences: identity, local clone paths, tool backends. `setup install` places it with `setup-user-write`; do not copy it into `projects/<name>/` or `.apache-magpie-overrides/`. |
 
 ### External skill sources
 
