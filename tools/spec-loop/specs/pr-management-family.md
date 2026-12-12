@@ -564,6 +564,38 @@ same directory; the behaviour is unchanged.
   does not break the ledger (#2213).
   Trailing zero components keep the precision a wildcard or compatible-release specifier names,
   and explicit local labels count for equality and exclusion (#2196).
+- **A dependency update is reviewed as its whole changeset.**
+  When a diff changes a lockfile (`uv.lock`, `package-lock.json`), `code-review context`
+  returns `dependency_update` and points at `classifications/dependency-update.md`;
+  `code-review dependency-update` compares the base and head lockfiles and lists every package
+  added, upgraded, downgraded, removed or re-hashed, named in the PR or transitive.
+  Each changed package's licence is classified against the ASF categories
+  (npm from the lockfile, Python from PyPI through `code-review pypi-licences`; an unchecked one is
+  never a pass): Category X is `blocking`; Category B, an unrecognised or missing licence, or a licence
+  that changed since the old version is `major`. SPDX `OR` takes the best alternative, `AND` the worst.
+  Cheap supply-chain signals, `major` each with their evidence: an upload inside the project's
+  cooldown, new hashes on an unchanged version, a non-default or moved source, a new npm install
+  script, a new name one edit from an existing package, and (from `context`, for every PR) a GitHub
+  Actions `uses:` leaving a full-SHA pin or changing owner.
+  The `deps` selector queues every open dependency-bot PR; the PRs that come out with no finding
+  above `nit` may be confirmed together, while each still gets its own review, guard and pinned
+  auto-merge.
+- **Licence rules are the project's, never assumed.** `dependency-update` judges licences against
+  the session answer (`--licence-policy`), else the `Dependency licence policy` section of
+  `pr-management-code-review-criteria.md`, else the ASF policy when `project.md` says
+  `organization: ASF`; with none of those it lists the licences, raises no licence finding, and
+  the skill looks for rules the repository documents or asks the maintainer, then offers to record
+  the answer. A development-only package (npm `dev`, or a `uv.lock` package no workspace member
+  reaches outside a dependency group) is not distributed: under `dev_dependencies: relaxed` (the
+  ASF default) a prohibited licence there is `minor`, and a restricted or unlisted one raises
+  nothing.
+- **Batch confirmation only for listed cases.** Code review confirms one PR at a time; a batch
+  (one question confirming the same action on several PRs) is allowed only for the cases
+  `classifications/batch-confirmation.md` lists, added by a reviewed PR to that file, never at
+  runtime. Every batch shows one row per PR (full URL, the head SHA it pins to, the facts its case
+  depends on, the exact action), names the PR numbers in the question, lets the maintainer strike
+  any PR, and still posts each PR on its own with its own guard. The first listed case is the clean
+  dependency-bot set.
 - **A green rollup is not evidence CI ran.** `statusCheckRollup.state ==
   SUCCESS` aggregates only completed check-runs, so a PR whose real
   workflows sit in `action_required` — awaiting approval for a

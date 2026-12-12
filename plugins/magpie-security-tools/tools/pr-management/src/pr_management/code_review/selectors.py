@@ -21,7 +21,9 @@ to the saved open-PR sweep: the five signals (review-requested, touching-mine,
 codeowner, mentioned, reviewed-before) are unioned and deduplicated, every
 signal that fired contributes its chip, the post-fetch filters (`area:`,
 `collab:`, `team:`, `ready`) apply to the union, and the list is ordered by
-last update with PRs whose real CI never ran ranked below the rest.
+last update with PRs whose real CI never ran ranked below the rest. `deps`
+replaces the signals with the open PRs of the dependency-update bots, for the
+bulk dependency review.
 """
 
 import datetime as dt
@@ -38,6 +40,11 @@ from . import codeowners
 from .data import PR
 
 SIGNALS = ("review-requested", "touching-mine", "codeowner", "mentioned", "reviewed-before")
+#: The dependency-update bots the `deps` selector queues (logins as GitHub reports them).
+DEPENDENCY_BOTS = frozenset(
+    {"dependabot", "dependabot[bot]", "app/dependabot", "renovate", "renovate[bot]", "app/renovate"}
+)
+
 _ONLY = {
     "requested-only": "review-requested",
     "mine-only": "touching-mine",
@@ -69,6 +76,7 @@ class Selector:
     collab: str | None = None
     team: str | None = None
     ready: bool = False
+    deps: bool = False
     signals: list[str] = field(default_factory=lambda: list(SIGNALS))
     since_days: int = 30
     max: int | None = None
@@ -95,6 +103,7 @@ class Selector:
             "collab": self.collab,
             "team": self.team,
             "ready": self.ready,
+            "deps": self.deps,
             "signals": [] if self.mode == "single-pr" else list(self.signals),
             "since_days": self.since_days,
             "max": self.max,
@@ -153,6 +162,8 @@ def parse(args: list[str]) -> Selector:
             sel.team = value
         elif arg == "ready":
             sel.ready = True
+        elif arg == "deps":
+            sel.deps = True
         elif arg in _ONLY:
             only.append(_ONLY[arg])
         elif arg in _DROP:
@@ -191,6 +202,8 @@ def parse(args: list[str]) -> Selector:
         sel.mode = "team"
     elif sel.ready:
         sel.mode = "ready"
+    elif sel.deps:
+        sel.mode = "deps"
     elif sel.area_label:
         sel.mode = "area"
     return sel
@@ -330,6 +343,10 @@ def queue(
                 if cfg.ready_label not in pr.labels:
                     continue
                 chips = ["ready"]
+            elif sel.deps:
+                if pr.author.lower() not in DEPENDENCY_BOTS:
+                    continue
+                chips = ["dependency-bot"]
             else:
                 chips = signals_for(pr, sel, viewer, active_set, rules, viewer_teams, now)
                 if not chips:
