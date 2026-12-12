@@ -228,6 +228,19 @@ class TestGhInsideSandbox:
         assert result.returncode == 1
         assert self.ANCHOR in result.stderr
 
+    def test_config_read_signature(self) -> None:
+        stderr = (
+            "failed to create root command: failed to read configuration: "
+            "open /Users/someone/.config/gh/config.yml: operation not permitted"
+        )
+        result = _run(_bash(stderr=stderr))
+        assert result.returncode == 1
+        assert self.ANCHOR in result.stderr
+
+    def test_another_tools_config_read_does_not_match(self) -> None:
+        result = _run(_bash(stderr="failed to read configuration: open /etc/othertool/config.yml: no such file"))
+        assert result.returncode == 0
+
     def test_signature_in_stdout_also_matches(self) -> None:
         # `2>&1` in the tool call moves the message to stdout; the hook scans both.
         result = _run(_bash(stdout="x509: OSStatus -26276"))

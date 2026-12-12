@@ -245,11 +245,12 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
 
   **How to check — content probe, not ancestry.** A cherry-pick changes the SHA, so `compare/<sha>...<branch>` reporting `diverged` is not evidence of absence.
   Pick a distinctive string the fix introduces (a comment line, a new identifier), save the file on
-  each branch with the vetted read, and look for the string in the decoded copy:
+  each branch with the vetted read, and look for the string in the decoded copy.
+  `<saved-path>` is the `saved` path the read prints:
 
   ```bash
   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --save probe-<n>.b64 repo-file '<path>' '<branch>'
-  tr -d '\n' < <workspace>/saved/probe-<n>.b64 | base64 --decode | grep -F -- '<string>'
+  tr -d '\n' < <saved-path> | base64 --decode | grep -F -- '<string>'
   ```
 
   Probe the development branch, the release branch the milestone ships from, and the corresponding stable branch.
