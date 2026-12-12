@@ -1,0 +1,1201 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# Repository-hardening catalogue: one [[measure]] per measure in the
+# "Catalogue" section of docs/designs/2026-12-12-repo-hardening.md.
+# Validate with `repo-hardening-catalogue-validate` (tools/repo-hardening).
+#
+# Fields:
+#   id               H-<CATEGORY>-<NN>, stable, never reused
+#   category         the ID prefix (BR, WF, SC, CL, DP, RL, CC, MN, ASF)
+#   title            what the measure does, one line
+#   check_kind       R = repository files, A = GitHub API, E = external system
+#   needs_admin      the check reads a setting only an admin can read
+#   applies_to       all | asf (only H-ASF-* entries are asf)
+#   default_priority high | medium | low
+#   detect           what the check reads
+#   zizmor_audits    zizmor audits that cover the measure (may be empty)
+#   routes           asf / self-admin / delegated: how the change is made
+#   origin           where the measure comes from
+#
+# Entries with applies_to = "all" carry no ASF wording outside routes.asf.
+
+version = 1
+
+# --- H-BR: branches, review and merge ---------------------------------------
+
+[[measure]]
+id = "H-BR-01"
+category = "BR"
+title = "The default branch accepts changes only through an approved PR; stale approvals are dismissed, the last push needs approval, no direct pushes"
+check_kind = ["A"]
+needs_admin = false
+applies_to = "all"
+default_priority = "high"
+detect = "Rulesets and branch protection on the default branch: pull request rule, required approvals, dismiss stale reviews, last-push approval, bypass actors"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "`.asf.yaml` raw ruleset; bypass only through the Write role or none"
+self-admin = "Create or update the default-branch ruleset through the API"
+delegated = "Draft a request to the repository admins for the default-branch ruleset"
+
+[[measure]]
+id = "H-BR-02"
+category = "BR"
+title = "Branches that can publish have review rules at least as strict as the default branch; branches with self-merged PRs cannot use publishing environments"
+check_kind = ["A", "R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Rulesets per branch pattern, environment deployment branch policies, and the branches the publishing workflows run from"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "`.asf.yaml` rulesets per branch pattern, aligned with the environment branch policies (H-SC-02)"
+self-admin = "Rulesets per branch pattern through the API, aligned with the environment branch policies (H-SC-02)"
+delegated = "Draft a request to the repository admins for rulesets per branch pattern, aligned with H-SC-02"
+
+[[measure]]
+id = "H-BR-03"
+category = "BR"
+title = "Force-push and deletion are blocked on the default and release branches"
+check_kind = ["A"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Ruleset rules non_fast_forward and deletion on the default and release branch patterns"
+zizmor_audits = []
+origin = "Airflow, Scorecard"
+
+[measure.routes]
+asf = "`.asf.yaml` ruleset"
+self-admin = "Ruleset through the API"
+delegated = "Draft a request to the repository admins for the ruleset"
+
+[[measure]]
+id = "H-BR-04"
+category = "BR"
+title = "Required status checks on the default branch; auto-merge only together with a required check, pinned to the head commit and switched off before a later push"
+check_kind = ["A", "R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Required status checks rule, the allow_auto_merge repository setting, and workflows or scripts that enable auto-merge"
+zizmor_audits = []
+origin = "Airflow, apache/magpie#2859"
+
+[measure.routes]
+asf = "`.asf.yaml` required checks and auto-merge setting"
+self-admin = "Ruleset and allow_auto_merge through the API"
+delegated = "Draft a request to the repository admins for the ruleset and allow_auto_merge"
+
+[[measure]]
+id = "H-BR-05"
+category = "BR"
+title = "The required CI gate fails on results of an older run instead of staying pending; jobs that depend on state outside the PR are left out of the gate"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "The workflow job that is the required gate and the jobs it depends on"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-BR-06"
+category = "BR"
+title = "CODEOWNERS covers .github/, settings-as-code files and release scripts, and code-owner review is required for them"
+check_kind = ["R", "A"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "CODEOWNERS entries for workflow, settings and release paths, and require_code_owner_review in the default-branch ruleset"
+zizmor_audits = []
+origin = "new (GitHub hardening guide)"
+
+[measure.routes]
+asf = "CODEOWNERS PR; code-owner review in the `.asf.yaml` ruleset"
+self-admin = "CODEOWNERS PR; require_code_owner_review through the API"
+delegated = "CODEOWNERS PR; draft a request to the repository admins for require_code_owner_review"
+
+[[measure]]
+id = "H-BR-07"
+category = "BR"
+title = "Release tags are covered by a tag ruleset that blocks update and deletion"
+check_kind = ["A"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Rulesets with target tag, their include patterns and update and deletion rules"
+zizmor_audits = []
+origin = "new (Scorecard)"
+
+[measure.routes]
+asf = "`.asf.yaml` tag ruleset"
+self-admin = "Tag ruleset through the API"
+delegated = "Draft a request to the repository admins for a tag ruleset"
+
+[[measure]]
+id = "H-BR-08"
+category = "BR"
+title = "Signed commits are required on the default branch"
+check_kind = ["A"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "Ruleset rule required_signatures on the default branch"
+zizmor_audits = []
+origin = "new (OpenSSF SCM)"
+
+[measure.routes]
+asf = "`.asf.yaml` ruleset with required signatures"
+self-admin = "required_signatures through the API"
+delegated = "Draft a request to the repository admins for required_signatures"
+
+[[measure]]
+id = "H-BR-09"
+category = "BR"
+title = "Branches whose push publishes can be updated only by the publish job"
+check_kind = ["A"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Rulesets on publishing branches and their bypass actors"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Ruleset with a DeployKey bypass; the key is added by INFRA and held only in a main-only environment (H-SC-06)"
+self-admin = "Ruleset with the GitHub Actions app as the only bypass, through the API"
+delegated = "Draft a request to the repository admins for a ruleset with the GitHub Actions app as the only bypass"
+
+[[measure]]
+id = "H-BR-10"
+category = "BR"
+title = "The admin and maintainer lists are short and current"
+check_kind = ["A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "low"
+detect = "Repository collaborators and teams with admin or maintain permission, and their recent activity"
+zizmor_audits = []
+origin = "new (OpenSSF SCM)"
+
+[measure.routes]
+asf = "Ask the PMC and INFRA to review the admin list"
+self-admin = "Review the admin list with the organisation admins"
+delegated = "Draft a request to the organisation admins to review the admin list"
+
+# --- H-WF: workflows and Actions --------------------------------------------
+
+[[measure]]
+id = "H-WF-01"
+category = "WF"
+title = "Workflows set top-level read-only permissions and grant write permissions per job; the default GITHUB_TOKEN permission is read-only"
+check_kind = ["R", "A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "medium"
+detect = "permissions blocks in every workflow, and the default workflow permissions setting of the repository"
+zizmor_audits = ["excessive-permissions"]
+origin = "Airflow, Scorecard"
+
+[measure.routes]
+asf = "Workflow PR; the default token setting through an INFRA ticket"
+self-admin = "Workflow PR; the default token setting through the API"
+delegated = "Workflow PR; draft a request to the repository admins for the default token setting"
+
+[[measure]]
+id = "H-WF-02"
+category = "WF"
+title = "Actions are pinned to full commit SHAs with a version comment, images by digest, and downloaded tools with a checksum"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "uses: references, container and service images, and download steps in every workflow and composite action"
+zizmor_audits = ["unpinned-uses", "unpinned-images", "impostor-commit"]
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-WF-03"
+category = "WF"
+title = "actions/checkout sets persist-credentials: false unless the job pushes"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Every actions/checkout step and whether its job pushes"
+zizmor_audits = ["artipacked"]
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-WF-04"
+category = "WF"
+title = "No pull_request_target, no workflow_run that checks out or runs PR content, and event values reach scripts only through environment variables"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "high"
+detect = "Workflow triggers, checkouts in workflow_run jobs, and expressions inside run: scripts"
+zizmor_audits = ["dangerous-triggers", "template-injection"]
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-WF-05"
+category = "WF"
+title = "Repositories that run only their own branches guard jobs on repository and head repository, cancel runs from forks, and require approval for all outside contributors"
+check_kind = ["R", "A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "medium"
+detect = "Job-level if: conditions, a scheduled job that cancels fork runs, and the fork PR approval setting"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR; the approval setting through an INFRA ticket; PRs are never closed automatically"
+self-admin = "Workflow PR; the approval setting through the API; PRs are never closed automatically"
+delegated = "Workflow PR; draft a request to the repository admins for the approval setting; PRs are never closed automatically"
+
+[[measure]]
+id = "H-WF-06"
+category = "WF"
+title = "Jobs that run PR code before review use GitHub-hosted runners; self-hosted or cloud runners only after review or environment approval"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "runs-on of jobs triggered by pull requests and the environment or review gate in front of them"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR choosing the runner per job, with the reason commented"
+self-admin = "Workflow PR choosing the runner per job, with the reason commented"
+delegated = "Workflow PR choosing the runner per job, with the reason commented"
+
+[[measure]]
+id = "H-WF-07"
+category = "WF"
+title = "Build and publish are separate jobs: build has a read-only token and no secrets, publish runs no project code and moves the built artefact by digest"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Jobs in publishing workflows, their permissions, secrets and the steps they run"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-WF-08"
+category = "WF"
+title = "Secrets are passed to the steps that use them, not the job; credentials are obtained just before use and unset afterwards"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Job-level and step-level env blocks that reference secrets, and credential setup and cleanup steps"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-WF-09"
+category = "WF"
+title = "Workflows fetch no code from other repositories or URLs at run time; such code is vendored and pinned"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "run: steps that download and execute scripts, and checkouts of other repositories"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-WF-10"
+category = "WF"
+title = "Jobs with credentials that process another branch check it out content-only, run tooling from a separate trusted checkout, and turn off working-directory tool configuration"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Jobs with secrets or write permissions that check out a ref other than the triggering one, and the tools they run"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-WF-11"
+category = "WF"
+title = "zizmor runs on every PR as a required check and as a prek or pre-commit hook"
+check_kind = ["R", "A"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "A zizmor workflow, the zizmor hook in .pre-commit-config.yaml, and the required checks of the default branch"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow and hook PR; the required check in `.asf.yaml`"
+self-admin = "Workflow and hook PR; the required check through the API"
+delegated = "Workflow and hook PR; draft a request to the repository admins for the required check"
+
+[[measure]]
+id = "H-WF-12"
+category = "WF"
+title = "Every third-party service or action that receives a token is listed with its purpose; unused ones are removed with their secrets"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "Third-party actions and steps that receive secrets or tokens, and the list that documents them"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR; secret removal through an INFRA ticket"
+self-admin = "Workflow PR; secret removal through the API"
+delegated = "Workflow PR; draft a request to the repository admins for the secret removal"
+
+[[measure]]
+id = "H-WF-13"
+category = "WF"
+title = "Release workflows use no Actions cache"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "actions/cache steps and cache options of setup actions in publishing workflows"
+zizmor_audits = ["cache-poisoning"]
+origin = "new (zizmor)"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-WF-14"
+category = "WF"
+title = "GitHub Actions cannot create or approve pull requests"
+check_kind = ["A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "medium"
+detect = "can_approve_pull_request_reviews in the repository workflow permissions"
+zizmor_audits = []
+origin = "new (OpenSSF SCM)"
+
+[measure.routes]
+asf = "INFRA ticket"
+self-admin = "Repository workflow permissions through the API"
+delegated = "Draft a request to the repository admins for the workflow permissions setting"
+
+[[measure]]
+id = "H-WF-15"
+category = "WF"
+title = "Dependabot allows no external code execution; run: steps install from lock files or pinned versions"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "insecure-external-code-execution in dependabot.yml and package installs in run: steps"
+zizmor_audits = ["dependabot-execution", "adhoc-packages"]
+origin = "new (zizmor)"
+
+[measure.routes]
+asf = "PR"
+self-admin = "PR"
+delegated = "PR"
+
+# --- H-SC: secrets and credentials ------------------------------------------
+
+[[measure]]
+id = "H-SC-01"
+category = "SC"
+title = "Every secret a workflow uses is an environment secret; publishing uses no repository-level secret; unused organisation secrets are detached"
+check_kind = ["A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "high"
+detect = "Repository, environment and organisation secrets available to the repository, and the secrets each workflow references"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "INFRA ticket; the environment copy is set before the repository copy is deleted"
+self-admin = "Secrets API; the environment copy is set before the repository copy is deleted"
+delegated = "Draft a request to the repository admins; the environment copy is set before the repository copy is deleted"
+
+[[measure]]
+id = "H-SC-02"
+category = "SC"
+title = "Each environment with secrets allows only reviewed branches, sets wait_timer 0 and prevent_self_review explicitly, and has required reviewers for release publishing"
+check_kind = ["A", "R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "high"
+detect = "Environments, their deployment branch policies, protection rules and reviewers"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "`.asf.yaml` environments with User reviewers"
+self-admin = "Environments API"
+delegated = "Draft a request to the repository admins for the environment settings"
+
+[[measure]]
+id = "H-SC-03"
+category = "SC"
+title = "Workflows reach cloud accounts through federated identity: id-token: write only on the login job, a SHA-pinned login action, no cloud credentials in secrets"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "id-token permissions, cloud login actions and secrets named like cloud credentials in workflows"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR; the cloud side is H-CL"
+self-admin = "Workflow PR; the cloud side is H-CL"
+delegated = "Workflow PR; the cloud side is H-CL"
+
+[[measure]]
+id = "H-SC-04"
+category = "SC"
+title = "Unused secrets are deleted"
+check_kind = ["A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "medium"
+detect = "Repository and environment secrets compared with the secrets the workflows reference; identities behind them are H-CL-07"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "INFRA ticket"
+self-admin = "Secrets API"
+delegated = "Draft a request to the repository admins for the secret removal"
+
+[[measure]]
+id = "H-SC-05"
+category = "SC"
+title = "Jobs that only read use read-only credentials, such as a pull-only registry token"
+check_kind = ["A", "R"]
+needs_admin = true
+applies_to = "all"
+default_priority = "low"
+detect = "Secrets used by jobs without write steps, and the scope declared for each credential"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "INFRA ticket"
+self-admin = "Secrets API"
+delegated = "Draft a request to the repository admins for read-only credentials"
+
+[[measure]]
+id = "H-SC-06"
+category = "SC"
+title = "Write deploy keys are held only in environments that branches with direct pushes cannot use"
+check_kind = ["A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "medium"
+detect = "Deploy keys with write access, the environments holding their private halves, and those environments' branch policies"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Environment policy in `.asf.yaml`; key changes through an INFRA ticket"
+self-admin = "Environment policy and deploy keys through the API"
+delegated = "Draft a request to the repository admins for the environment policy"
+
+[[measure]]
+id = "H-SC-07"
+category = "SC"
+title = "A documented credential-rotation runbook: rotate, delete logs that contain the credential, review the audit log, confirm the old credential no longer works"
+check_kind = ["E", "A"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "A runbook in the repository or the project documentation covering each step"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Runbook PR"
+self-admin = "Runbook PR"
+delegated = "Runbook PR"
+
+[[measure]]
+id = "H-SC-08"
+category = "SC"
+title = "Environment rules also apply to admins"
+check_kind = ["A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "low"
+detect = "can_admins_bypass on each environment"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Not available through `.asf.yaml` yet; ask INFRA"
+self-admin = "Environments API with can_admins_bypass false"
+delegated = "Draft a request to the repository admins for can_admins_bypass false"
+
+# --- H-CL: cloud providers --------------------------------------------------
+
+[[measure]]
+id = "H-CL-01"
+category = "CL"
+title = "CI identities authenticate only through federation with the GitHub Actions OIDC issuer and have no static credentials"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "high"
+detect = "Cloud identities used by CI, their federated trusts and any static keys"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-02"
+category = "CL"
+title = "Each federated trust pins issuer, audience, an environment subject, and the numeric repository and owner IDs where the provider can match them"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "high"
+detect = "Trust conditions of each CI identity"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-03"
+category = "CL"
+title = "One identity per purpose, each limited to the resources it writes, with no wildcard actions on write permissions"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Policies attached to each CI identity"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-04"
+category = "CL"
+title = "Services the CI identities never need are denied explicitly where the provider supports deny rules, otherwise granted at no scope"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "Deny policies and role bindings of each CI identity"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-05"
+category = "CL"
+title = "The session or token lifetime of each identity covers its longest job and no more; the cloud change lands before the workflow that relies on it"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "Maximum session duration of each CI identity and the duration of the jobs that use it"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-06"
+category = "CL"
+title = "Storage that receives published content keeps earlier versions for a retention period that CI identities cannot shorten or turn off"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Versioning, retention and lifecycle settings of publishing storage, and the permissions of CI identities on them"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-07"
+category = "CL"
+title = "CI identities and credentials that no workflow uses any more are removed"
+check_kind = ["E", "R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "CI identities in the cloud account compared with the identities the workflows log in as"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-08"
+category = "CL"
+title = "The trust conditions match the OIDC subject format the repository uses"
+check_kind = ["A", "E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "The repository OIDC subject customisation and the subject conditions of each trust"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-09"
+category = "CL"
+title = "Cloud resources CI depends on are declared as Terraform or OpenTofu code in an access layer and a workload layer, with pinned providers and lock files for CI and maintainer platforms"
+check_kind = ["R", "E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "Infrastructure code modules, provider constraints and lock file platforms, compared with the cloud resources CI uses"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-10"
+category = "CL"
+title = "Cloud changes are planned and applied through separate reviewed environments and identities; apply runs from the default branch on the saved plan of the same run"
+check_kind = ["R", "A", "E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "Plan and apply workflows, their environments and reviewers, and the identities each environment trusts"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow, environments and infrastructure code"
+self-admin = "Workflow, environments and infrastructure code"
+delegated = "Workflow, environments and infrastructure code"
+
+[[measure]]
+id = "H-CL-11"
+category = "CL"
+title = "Infrastructure state is in a remote backend with locking, versioning and encryption; the apply identity writes it, the plan identity only reads it"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "Backend configuration and the settings and permissions of the state storage"
+zizmor_audits = []
+origin = "new (OpenTofu and Terraform documentation)"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-12"
+category = "CL"
+title = "A scheduled read-only plan shows changes made outside the code"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "A scheduled workflow that runs a read-only plan"
+zizmor_audits = []
+origin = "new"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+# --- H-DP: dependencies -----------------------------------------------------
+
+[[measure]]
+id = "H-DP-01"
+category = "DP"
+title = "Version updates for Actions and every package ecosystem, grouped per ecosystem with a cooldown of four to seven days, and grouped security updates"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "dependabot.yml or the Renovate configuration, compared with the ecosystems in the repository"
+zizmor_audits = ["dependabot-cooldown"]
+origin = "Airflow"
+
+[measure.routes]
+asf = "dependabot.yml or Renovate PR"
+self-admin = "dependabot.yml or Renovate PR"
+delegated = "dependabot.yml or Renovate PR"
+
+[[measure]]
+id = "H-DP-02"
+category = "DP"
+title = "Lock files are committed and CI tools are pinned"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Lock files for each package manifest and version pins of tools installed in CI"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "PR"
+self-admin = "PR"
+delegated = "PR"
+
+[[measure]]
+id = "H-DP-03"
+category = "DP"
+title = "actions/dependency-review-action runs on PRs"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "A pull request workflow that runs actions/dependency-review-action"
+zizmor_audits = []
+origin = "new (GitHub hardening guide)"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-DP-04"
+category = "DP"
+title = "Dependabot alerts are enabled"
+check_kind = ["A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "medium"
+detect = "The Dependabot alerts setting of the repository"
+zizmor_audits = []
+origin = "new (Scorecard, OpenSSF SCM)"
+
+[measure.routes]
+asf = "`.asf.yaml` github.dependabot_alerts"
+self-admin = "Dependabot alerts through the API"
+delegated = "Draft a request to the repository admins to enable Dependabot alerts"
+
+# --- H-RL: release and publishing -------------------------------------------
+
+[[measure]]
+id = "H-RL-01"
+category = "RL"
+title = "Packages are published through trusted publishing without long-lived registry tokens, and recent uploads carry provenance"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "high"
+detect = "Trusted publisher configuration and provenance of recent uploads in each package registry, and registry tokens in secrets"
+zizmor_audits = []
+origin = "Airflow (planned), OpenSSF"
+
+[measure.routes]
+asf = "Registry settings; trusted publishing registered in ATR where used"
+self-admin = "Registry settings"
+delegated = "Draft a request to the registry package owners"
+
+[[measure]]
+id = "H-RL-02"
+category = "RL"
+title = "Release workflows run only from allowed refs, matching the branch review rules"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Triggers, ref conditions and environments of release workflows"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-RL-03"
+category = "RL"
+title = "Release artefacts and images get build-provenance and SBOM attestations, verifiable with gh attestation verify"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "Attestation steps in release workflows"
+zizmor_audits = []
+origin = "Airflow, new (GitHub attestations)"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-RL-04"
+category = "RL"
+title = "Staging tags and artefact names are unique per run; publishing copies by digest"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "Tag and artefact naming and the copy steps in release workflows"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-RL-05"
+category = "RL"
+title = "Immutable releases are enabled"
+check_kind = ["A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "medium"
+detect = "The immutable releases setting of the repository"
+zizmor_audits = []
+origin = "new (GitHub immutable releases)"
+
+[measure.routes]
+asf = "INFRA ticket"
+self-admin = "Immutable releases through the API"
+delegated = "Draft a request to the repository admins to enable immutable releases"
+
+[[measure]]
+id = "H-RL-06"
+category = "RL"
+title = "Automated content syncs land through a bot PR with auto-merge after a human approval, not a direct push"
+check_kind = ["R", "A"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "Workflows that push generated content, and the allow_auto_merge setting"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR; auto-merge setting in `.asf.yaml`"
+self-admin = "Workflow PR; allow_auto_merge through the API"
+delegated = "Workflow PR; draft a request to the repository admins for allow_auto_merge"
+
+[[measure]]
+id = "H-RL-07"
+category = "RL"
+title = "Release artefacts are signed and published with checksums"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Signature and checksum files next to the published artefacts"
+zizmor_audits = []
+origin = "new (Scorecard)"
+
+[measure.routes]
+asf = "Release process (see H-ASF-04)"
+self-admin = "Release process"
+delegated = "Release process"
+
+# --- H-CC: contact channel --------------------------------------------------
+
+[[measure]]
+id = "H-CC-01"
+category = "CC"
+title = "SECURITY.md names the private contact address and the expected response times"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "SECURITY.md in the repository root, .github/ or docs/"
+zizmor_audits = []
+origin = "new (Scorecard)"
+
+[measure.routes]
+asf = "PR"
+self-admin = "PR"
+delegated = "PR"
+
+[[measure]]
+id = "H-CC-02"
+category = "CC"
+title = "GitHub's private advisory intake is enabled, with access for the project's own team"
+check_kind = ["A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "medium"
+detect = "The private advisory intake setting of the repository"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "INFRA ticket"
+self-admin = "Repository setting through the API"
+delegated = "Draft a request to the repository admins to enable the private advisory intake"
+
+# --- H-MN: monitoring -------------------------------------------------------
+
+[[measure]]
+id = "H-MN-01"
+category = "MN"
+title = "Secret scanning and push protection are enabled"
+check_kind = ["A"]
+needs_admin = true
+applies_to = "all"
+default_priority = "medium"
+detect = "security_and_analysis secret scanning and push protection settings"
+zizmor_audits = []
+origin = "new (OpenSSF SCM)"
+
+[measure.routes]
+asf = "INFRA ticket"
+self-admin = "security_and_analysis through the API"
+delegated = "Draft a request to the repository admins to enable secret scanning and push protection"
+
+[[measure]]
+id = "H-MN-02"
+category = "MN"
+title = "Code scanning with CodeQL or another static analyser runs on PRs and the default branch"
+check_kind = ["A", "R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "medium"
+detect = "Code scanning default setup or a workflow that uploads code scanning results"
+zizmor_audits = []
+origin = "new (Scorecard)"
+
+[measure.routes]
+asf = "Workflow PR or default setup through an INFRA ticket"
+self-admin = "Workflow PR or default setup through the API"
+delegated = "Workflow PR, or draft a request to the repository admins for default setup"
+
+[[measure]]
+id = "H-MN-03"
+category = "MN"
+title = "Publish and sync jobs post success and failure to a channel the maintainers watch; Actions failure mails are configured"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "Notification steps in publish and sync workflows"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR and notification settings"
+self-admin = "Workflow PR and notification settings"
+delegated = "Workflow PR and notification settings"
+
+[[measure]]
+id = "H-MN-04"
+category = "MN"
+title = "Every settings change is confirmed live: the next audit reads the setting back from the API"
+check_kind = ["A"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "The settings changed since the last run, read back from the API"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Summary step"
+self-admin = "Summary step"
+delegated = "Summary step"
+
+[[measure]]
+id = "H-MN-05"
+category = "MN"
+title = "OpenSSF Scorecard or an equivalent runs periodically"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+default_priority = "low"
+detect = "A scheduled Scorecard workflow or an equivalent"
+zizmor_audits = []
+origin = "new"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+# --- H-ASF: ASF repositories only -------------------------------------------
+
+[[measure]]
+id = "H-ASF-01"
+category = "ASF"
+title = ".asf.yaml names no teams (no bypass_teams, no Team bypass actors or environment reviewers), enforced by a hook"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "asf"
+default_priority = "medium"
+detect = ".asf.yaml rulesets and environments, and the check-asf-yaml-no-teams hook in .pre-commit-config.yaml"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "`.asf.yaml` PR and the check-asf-yaml-no-teams prek hook"
+
+[[measure]]
+id = "H-ASF-02"
+category = "ASF"
+title = ".asf.yaml leaves github.oidc_subject unset"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "asf"
+default_priority = "medium"
+detect = "github.oidc_subject in .asf.yaml"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "`.asf.yaml` PR; INFRA ticket if the error mail continues"
+
+[[measure]]
+id = "H-ASF-03"
+category = "ASF"
+title = "After each .asf.yaml merge, commits@ is checked for errors from the github feature and the declared state matches the live API state"
+check_kind = ["R", "A"]
+needs_admin = false
+applies_to = "asf"
+default_priority = "medium"
+detect = "The commits@ list after .asf.yaml merges, and .asf.yaml compared with the settings read from the API"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Summary step"
+
+[[measure]]
+id = "H-ASF-04"
+category = "ASF"
+title = "Releases follow the ASF release policy: signed with a key in KEYS, checksums published, artefacts on dist.apache.org, trusted publishing registered in ATR where used"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "asf"
+default_priority = "medium"
+detect = "The project KEYS file, signatures and checksums on dist.apache.org, and ATR registrations"
+zizmor_audits = []
+origin = "ASF release policy"
+
+[measure.routes]
+asf = "Release process and ATR"
+
+[[measure]]
+id = "H-ASF-05"
+category = "ASF"
+title = "Required status checks named in .asf.yaml match job names in the workflows"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "asf"
+default_priority = "medium"
+detect = "required_status_checks contexts in .asf.yaml compared with workflow job names"
+zizmor_audits = []
+origin = "Airflow, asfyaml README"
+
+[measure.routes]
+asf = "`.asf.yaml` PR"

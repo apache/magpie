@@ -1,0 +1,295 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""Repository-hardening catalogue: the measures as data, and their validator.
+
+The catalogue (``catalogue.toml`` next to this module) holds one entry per
+measure of the repository-hardening design.  :func:`load_catalogue` reads it,
+:func:`validate` checks it, and :func:`main` is the
+``repo-hardening-catalogue-validate`` command.  Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, override
+
+CATALOGUE_PATH = Path(__file__).with_name("catalogue.toml")
+
+CATEGORIES = ("BR", "WF", "SC", "CL", "DP", "RL", "CC", "MN", "ASF")
+ID_RE = re.compile(r"^H-(BR|WF|SC|CL|DP|RL|CC|MN|ASF)-\d{2}$")
+
+CHECK_KINDS = frozenset({"R", "A", "E"})
+APPLIES_TO = frozenset({"all", "asf"})
+PRIORITIES = frozenset({"high", "medium", "low"})
+ROUTE_KEYS = ("asf", "self-admin", "delegated")
+
+# zizmor audits the catalogue may name.  Adding an audit to an entry means
+# adding it here in the same change, so a typo cannot slip through.
+ZIZMOR_AUDITS = frozenset(
+    {
+        "adhoc-packages",
+        "artipacked",
+        "cache-poisoning",
+        "dangerous-triggers",
+        "dependabot-cooldown",
+        "dependabot-execution",
+        "excessive-permissions",
+        "impostor-commit",
+        "template-injection",
+        "unpinned-images",
+        "unpinned-uses",
+    }
+)
+
+REQUIRED_FIELDS = (
+    "id",
+    "category",
+    "title",
+    "check_kind",
+    "needs_admin",
+    "applies_to",
+    "default_priority",
+    "detect",
+    "zizmor_audits",
+    "routes",
+    "origin",
+)
+
+# Wording that only belongs to ASF repositories.  Entries that apply to every
+# repository may use it only in ``routes.asf``.  "Apache" is matched as the
+# capitalised proper noun, so a lowercase ``apache/<repo>`` issue reference
+# in ``origin`` is allowed.
+ASF_WORDING: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (".asf.yaml", re.compile(r"asf\.yaml", re.IGNORECASE)),
+    ("INFRA", re.compile(r"\bINFRA\b")),
+    ("ATR", re.compile(r"\bATR\b")),
+    ("Boxer", re.compile(r"\bBoxer\b", re.IGNORECASE)),
+    ("Apache", re.compile(r"\bApache\b")),
+    ("ASF", re.compile(r"\bASF\b")),
+    ("apache.org", re.compile(r"apache\.org", re.IGNORECASE)),
+    ("commits@", re.compile(r"\bcommits@", re.IGNORECASE)),
+    ("private@", re.compile(r"\bprivate@", re.IGNORECASE)),
+)
+
+
+@dataclass(frozen=True)
+class Problem:
+    """One rule the catalogue breaks."""
+
+    measure: str
+    message: str
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.measure}: {self.message}"
+
+
+def load_catalogue(path: Path = CATALOGUE_PATH) -> dict[str, Any]:
+    """Parse a catalogue file and return the raw TOML document."""
+    with path.open("rb") as fh:
+        return tomllib.load(fh)
+
+
+def measures(path: Path = CATALOGUE_PATH) -> list[dict[str, Any]]:
+    """Return the measures of a catalogue file, in file order."""
+    return list(load_catalogue(path).get("measure", []))
+
+
+def _is_str_list(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _check_fields(label: str, entry: dict[str, Any]) -> list[Problem]:
+    problems = [Problem(label, f"missing required field '{f}'") for f in REQUIRED_FIELDS if f not in entry]
+    problems += [Problem(label, f"unknown field '{f}'") for f in sorted(set(entry) - set(REQUIRED_FIELDS))]
+    for field in ("id", "category", "title", "detect", "origin", "applies_to", "default_priority"):
+        if field in entry and (not isinstance(entry[field], str) or not entry[field].strip()):
+            problems.append(Problem(label, f"'{field}' must be a non-empty string"))
+    if "needs_admin" in entry and not isinstance(entry["needs_admin"], bool):
+        problems.append(Problem(label, "'needs_admin' must be true or false"))
+    return problems
+
+
+def _check_values(label: str, entry: dict[str, Any]) -> list[Problem]:
+    problems: list[Problem] = []
+    kinds = entry.get("check_kind")
+    if kinds is not None:
+        if not _is_str_list(kinds) or not kinds:
+            problems.append(Problem(label, "'check_kind' must be a non-empty list of R, A or E"))
+        else:
+            problems += [Problem(label, f"unknown check_kind '{k}'") for k in kinds if k not in CHECK_KINDS]
+            if len(set(kinds)) != len(kinds):
+                problems.append(Problem(label, "'check_kind' repeats a value"))
+    applies = entry.get("applies_to")
+    if isinstance(applies, str) and applies not in APPLIES_TO:
+        problems.append(Problem(label, f"unknown applies_to '{applies}' (expected all or asf)"))
+    priority = entry.get("default_priority")
+    if isinstance(priority, str) and priority not in PRIORITIES:
+        problems.append(
+            Problem(label, f"unknown default_priority '{priority}' (expected high, medium or low)")
+        )
+    audits = entry.get("zizmor_audits")
+    if audits is not None:
+        if not _is_str_list(audits):
+            problems.append(Problem(label, "'zizmor_audits' must be a list of audit names"))
+        else:
+            problems += [
+                Problem(label, f"unknown zizmor audit '{a}'") for a in audits if a not in ZIZMOR_AUDITS
+            ]
+    return problems
+
+
+def _check_id(label: str, entry: dict[str, Any]) -> list[Problem]:
+    ident = entry.get("id")
+    if not isinstance(ident, str):
+        return []
+    match = ID_RE.match(ident)
+    if not match:
+        return [Problem(label, f"id '{ident}' does not match {ID_RE.pattern}")]
+    problems: list[Problem] = []
+    prefix = match.group(1)
+    category = entry.get("category")
+    if isinstance(category, str) and category != prefix:
+        problems.append(Problem(label, f"category '{category}' does not match the id prefix '{prefix}'"))
+    applies = entry.get("applies_to")
+    if prefix == "ASF" and applies == "all":
+        problems.append(Problem(label, "H-ASF-* measures must have applies_to = asf"))
+    if prefix != "ASF" and applies == "asf":
+        problems.append(Problem(label, "only H-ASF-* measures may have applies_to = asf"))
+    return problems
+
+
+def _check_routes(label: str, entry: dict[str, Any]) -> list[Problem]:
+    routes = entry.get("routes")
+    if routes is None:
+        return []
+    if not isinstance(routes, dict):
+        return [Problem(label, "'routes' must be a table")]
+    problems = [Problem(label, f"unknown route '{k}'") for k in sorted(set(routes) - set(ROUTE_KEYS))]
+    wanted = ROUTE_KEYS if entry.get("applies_to") != "asf" else ("asf",)
+    for key in wanted:
+        value = routes.get(key)
+        if not isinstance(value, str) or not value.strip():
+            problems.append(Problem(label, f"missing route '{key}'"))
+    if entry.get("applies_to") == "asf":
+        problems += [
+            Problem(label, f"route '{k}' is not used by an asf-only measure")
+            for k in ROUTE_KEYS[1:]
+            if k in routes
+        ]
+    return problems
+
+
+def _asf_wording(entry: dict[str, Any]) -> list[tuple[str, str]]:
+    """Return (field, term) pairs where ASF wording appears outside routes.asf."""
+    texts: list[tuple[str, str]] = [
+        (f, entry[f]) for f in ("title", "detect", "origin") if isinstance(entry.get(f), str)
+    ]
+    routes = entry.get("routes")
+    if isinstance(routes, dict):
+        texts += [(f"routes.{k}", v) for k, v in routes.items() if k != "asf" and isinstance(v, str)]
+    hits: list[tuple[str, str]] = []
+    for field, text in texts:
+        hits += [(field, term) for term, pattern in ASF_WORDING if pattern.search(text)]
+    return hits
+
+
+def _check_wording(label: str, entry: dict[str, Any]) -> list[Problem]:
+    if entry.get("applies_to") != "all":
+        return []
+    return [
+        Problem(label, f"ASF wording '{term}' in '{field}' of a measure that applies to all repositories")
+        for field, term in _asf_wording(entry)
+    ]
+
+
+def validate_document(doc: dict[str, Any], pages_dir: Path | None = None) -> list[Problem]:
+    """Validate a parsed catalogue; return every problem found, empty when valid.
+
+    With *pages_dir*, also require ``<pages_dir>/<ID>.md`` for every measure.
+    """
+    problems: list[Problem] = []
+    if doc.get("version") != 1:
+        problems.append(Problem("catalogue", "'version' must be 1"))
+    entries = doc.get("measure")
+    if not isinstance(entries, list) or not entries:
+        problems.append(Problem("catalogue", "no [[measure]] entries"))
+        return problems
+    seen: set[str] = set()
+    for index, entry in enumerate(entries, start=1):
+        ident = entry.get("id") if isinstance(entry, dict) else None
+        label = ident if isinstance(ident, str) and ident else f"measure #{index}"
+        if not isinstance(entry, dict):
+            problems.append(Problem(label, "entry must be a table"))
+            continue
+        if isinstance(ident, str):
+            if ident in seen:
+                problems.append(Problem(label, "duplicate id"))
+            seen.add(ident)
+        for check in (_check_fields, _check_id, _check_values, _check_routes, _check_wording):
+            problems += check(label, entry)
+        if pages_dir is not None and isinstance(ident, str) and not (pages_dir / f"{ident}.md").is_file():
+            problems.append(Problem(label, f"missing page {pages_dir / f'{ident}.md'}"))
+    return problems
+
+
+def validate(path: Path = CATALOGUE_PATH, pages_dir: Path | None = None) -> list[Problem]:
+    """Validate a catalogue file; return every problem found, empty when valid."""
+    try:
+        doc = load_catalogue(path)
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        return [Problem(str(path), f"cannot read catalogue: {exc}")]
+    return validate_document(doc, pages_dir)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for ``repo-hardening-catalogue-validate``."""
+    parser = argparse.ArgumentParser(description="Validate the repository-hardening catalogue.")
+    parser.add_argument(
+        "catalogue",
+        nargs="?",
+        type=Path,
+        default=CATALOGUE_PATH,
+        help="catalogue file (default: the catalogue shipped with this package)",
+    )
+    parser.add_argument(
+        "--pages-dir",
+        type=Path,
+        default=None,
+        help="also require a page <ID>.md in this directory for every measure (off by default)",
+    )
+    args = parser.parse_args(argv)
+    problems = validate(args.catalogue, args.pages_dir)
+    if not problems:
+        print(f"repo-hardening-catalogue-validate: OK ({args.catalogue})")
+        return 0
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    print(
+        f"repo-hardening-catalogue-validate: {len(problems)} problem(s) in {args.catalogue}", file=sys.stderr
+    )
+    return 1
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

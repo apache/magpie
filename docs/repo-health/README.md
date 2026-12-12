@@ -16,6 +16,7 @@
     - [`license-compliance-audit` (experimental)](#license-compliance-audit-experimental)
     - [`flaky-test-triage` (experimental)](#flaky-test-triage-experimental)
     - [`dependency-license-audit` (experimental)](#dependency-license-audit-experimental)
+    - [`repo-hardening-audit` (experimental)](#repo-hardening-audit-experimental)
   - [Status](#status)
   - [Adopter contract](#adopter-contract)
   - [Cross-references](#cross-references)
@@ -247,9 +248,26 @@ policy: <https://www.apache.org/legal/resolved.html>.
 
 ---
 
+### `repo-hardening-audit` (experimental)
+
+Checks how a GitHub repository is set up against the repository-hardening catalogue
+([design](../designs/2026-12-12-repo-hardening.md)).
+Every run picks the management profile first: `asf` only when `project.md` declares `organization: ASF`, otherwise `self-admin` or `delegated` from the GitHub API admin check.
+It then filters the catalogue by `applies_to`, so a repository that is not ASF never sees an ASF-only measure.
+
+This version selects the profile and the measures and shows them; the checks per measure are not part of it yet.
+Read-only: it changes no file, setting or configuration.
+
+**Adopter contract**: reads `<project-config>/repo-health-config.md`
+(`repo_health.hardening`) for the recorded management model, opt-outs and priorities,
+and `<project-config>/project.md` for `organization`.
+The admin check runs through the `repo-viewer-permissions` vetted-ops read under the `repo-hardening-audit` caller.
+
+---
+
 ## Status
 
-**Experimental.** All eight skills shipped. No adopter-pilot evaluation
+**Experimental.** All nine skills shipped. No adopter-pilot evaluation
 has run end-to-end yet; shape may change between framework versions.
 
 To provide pilot feedback, copy

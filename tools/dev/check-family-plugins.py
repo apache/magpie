@@ -416,6 +416,10 @@ SECURITY_TOOLS = {
     # under `.apache-magpie-overrides/evals/`. Its stdlib-only package is all
     # an adopter needs; the framework's suites stay out.
     "tools/skill-evals": "skill_evals",
+    # The repository-hardening audit: its catalogue and profile selection, and
+    # the `repo_health.hardening` config loader it reads first.
+    "tools/repo-hardening": "repo_hardening",
+    "tools/repo-health-config": "repo_health_config",
 }
 SECURITY_STATS_DASHBOARD_FILES = (
     "run.sh",

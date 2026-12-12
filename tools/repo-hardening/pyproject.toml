@@ -22,7 +22,7 @@ build-backend = "hatchling.build"
 [project]
 name = "repo-hardening"
 version = "0.1.0"
-description = "Repository-hardening catalogue as data, and its validator."
+description = "Repository-hardening catalogue as data, its validator, and the profile and measure selection of an audit run."
 readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
@@ -31,6 +31,7 @@ dependencies = []
 
 [project.scripts]
 repo-hardening-catalogue-validate = "repo_hardening:main"
+repo-hardening-select = "repo_hardening.selection:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/repo_hardening"]

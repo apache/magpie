@@ -376,6 +376,7 @@ def _temp_env() -> dict[str, str]:
 COPIES = (
     "tools/release-config/src/release_config/layers.py",
     "tools/repo-health-config/src/repo_health_config/layers.py",
+    "tools/repo-hardening/src/repo_hardening/layers.py",
     "tools/pr-management/src/pr_management/layers.py",
     "tools/adversarial-review/src/adversarial_review/layers.py",
     "tools/privacy-llm/checker/src/checker/layers.py",
