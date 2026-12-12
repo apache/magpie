@@ -190,7 +190,7 @@ def test_every_recipe_names_a_measure_of_the_catalogue():
 
 def test_bad_patterns_are_refused(tmp_path):
     path = write_summary(tmp_path, "self-admin", [row("H-BR-07", "GAP", "self-admin")])
-    for bad in ("*", "../x", "v* x", "-v"):
+    for bad in ("*", "../x", "v* x", "-v", "v*\n"):
         _, payload, code = run(
             [
                 "plan",

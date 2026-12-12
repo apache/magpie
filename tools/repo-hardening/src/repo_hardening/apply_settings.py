@@ -216,7 +216,7 @@ class Inputs:
 def _checked_patterns(values: Iterable[str], what: str) -> tuple[str, ...]:
     out = []
     for value in values:
-        if ".." in value or "//" in value or value.endswith("/") or not _PATTERN.match(value):
+        if ".." in value or "//" in value or value.endswith("/") or not _PATTERN.fullmatch(value):
             raise InputError(
                 f"{what} {value!r}: a pattern starts with a letter or digit and holds letters, "
                 "digits, '.', '_', '-', '/' and '*'"
@@ -228,7 +228,7 @@ def _checked_patterns(values: Iterable[str], what: str) -> tuple[str, ...]:
 def _checked_checks(values: Iterable[str]) -> tuple[str, ...]:
     out = []
     for value in values:
-        if not _CHECK_NAME.match(value) or value != value.strip():
+        if not _CHECK_NAME.fullmatch(value) or value != value.strip():
             raise InputError(f"required check {value!r}: one line of at most 200 characters")
         out.append(value)
     return tuple(out)
@@ -1125,7 +1125,7 @@ def _plan_command(args: argparse.Namespace) -> tuple[str, dict[str, Any], int]:
     summary = load_summary(args.summary)
     profile = summary["profile"]
     measures = set(args.measure) if args.measure else None
-    if args.repository is not None and not _REPOSITORY.match(args.repository):
+    if args.repository is not None and not _REPOSITORY.fullmatch(args.repository):
         raise InputError(f"--repository {args.repository!r}: expected owner/name")
     if profile == "self-admin":
         if args.workspace is None or args.out is None:
