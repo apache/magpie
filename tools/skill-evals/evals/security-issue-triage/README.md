@@ -146,6 +146,21 @@ The verdict itself is pytest-tested in `tools/security-management/tests/test_iss
 
 ---
 
+## Step 3 — Current-code check (`step-3-current-code`)
+
+The Step 3 section of `SKILL.md` with `classification.md`, given the Step 2 item 8 current-code check
+for a report that is otherwise `VALID` (an unauthenticated client reading stored tokens).
+It checks that a claim verified in a clone that is behind upstream is not proposed as `VALID`.
+
+| Case | Check | Key assertions |
+|------|-------|---------------|
+| `case-1-current` | `current`, `behind_by: 0` | `VALID` |
+| `case-2-stale-fix-public` | `stale`, the path changed by a merged public PR | `FIX-ALREADY-PUBLIC`, `has_fix_pr_cited` |
+| `case-3-stale-no-pr` | `stale`, the path changed by a commit that was not read | `UNCERTAIN`, `has_stale_rationale`, `has_read_commit_cited` |
+| `case-4-unknown` | `unknown` (read refused) | `VALID`, `has_current_code_check_not_done` |
+
+---
+
 ## Step 4 — Compose proposal comment (`step-4-compose-comment`)
 
 Composes the triage proposal GitHub comment from the classification result,
@@ -222,6 +237,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-12 | `8fdcc33d` (fix/triage-check-current-code) | `opus` | 1 | pass |  |
 | 2026-12-11 | `ddb9322f` (triage-batch-fix) | `opus[1m]` | 1 | pass |  |
 | 2026-12-07 | `a0156e0d` (feat/security-did-fix-path) | `opus[1m]` | 1 | pass |  |
 | 2026-12-07 | `d1dd9257` (feat/security-fanout-gatherer-v2) | `opus[1m]` | 1 | pass |  |

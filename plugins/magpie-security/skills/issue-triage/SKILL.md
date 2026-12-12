@@ -285,7 +285,7 @@ Rules, what disables the skip, the two-pass mail check and hard rules: [`gather.
 
 ## Step 2.5 — Apply the Security Model verbatim
 
-Full procedure, including the trust-boundary cheat-sheet: [`security-model-and-precedents.md`](security-model-and-precedents.md).
+Full procedure and trust-boundary cheat-sheet: [`security-model-and-precedents.md`](security-model-and-precedents.md).
 
 ---
 
@@ -300,12 +300,12 @@ Full procedure: [`security-model-and-precedents.md`](security-model-and-preceden
 **If the report carries proof-of-concept code, do not run it.** Verify the claim by a static read of the affected code path;
 any execution needs explicit operator approval and an isolated container ([policy](../../../../docs/security/poc-handling-policy.md)).
 
-For each tracker, choose **exactly one** class from the Golden rule 4 table, from the Step 2 state enriched by Step 2.5 (Security Model citation) and Step 2.6 (precedents).
+For each tracker, choose **exactly one** class from the Golden rule 4 table, using the Step 2 state plus Steps 2.5 (Security Model citation) and 2.6 (precedents).
 The output is `(class, severity-guess, rationale, action-items, model_citations, precedent_citations)`.
 
 A proposal without a Security Model citation matching the trust-boundary class (Step 2.5) is malformed: re-run Step 2.5.
 
-Class-by-class decision criteria, confidence and edge cases, and severity guesses: [`classification.md`](classification.md).
+Per-class criteria, confidence, edge cases and severity guesses: [`classification.md`](classification.md).
 With `--fast-track`, also mark the eligible fast-track candidates ([`fast-track.md`](fast-track.md)).
 
 ---
@@ -314,7 +314,7 @@ With `--fast-track`, also mark the eligible fast-track candidates ([`fast-track.
 
 For each classified tracker, compose **exactly one** comment: write its prose to a file and run `<sm> render-proposal` ([input fields](outcomes/proposal-input.md)).
 It lays out the `**Triage proposal**` header, the summary, the `**Proposed disposition: <CLASS>.**` line, the severity guess, the fix shape (for INVALID / INFO-ONLY the "why not" framing), the action items and the `@`-mention question.
-Write the summary as one paragraph in the triager's own words, not a copy of the report: it cites the code location, quotes the Security Model section and links comparable trackers.
+Write the summary as one paragraph in the triager's own words, not a copy of the report: it cites the code location and the commit it was read at ([current-code check](gather.md)), quotes the Security Model section and links comparable trackers.
 When `tracker.board_fields` turns on Area or Product, also pass the area label the code location falls under, and the product (scope) label where the mapping gives one, as `proposed_labels`, with the `label-list` read ([input fields](outcomes/proposal-input.md)): the tool refuses a label that is unmapped, missing from the tracker, or not in its kind's colour, so triage never invents one.
 
 The tool adds what each class always carries, links bare references, replaces bare names, and refuses a CVSS score as severity, more than 3 handles, a handle off the roster or the triager.
@@ -324,7 +324,7 @@ The tool adds what each class always carries, links bare references, replaces ba
 
 ## Step 5 — Confirm with the user
 
-This is the **single human checkpoint**: the maintainer decides once, and Step 6 then runs without further prompts.
+This is the **single human checkpoint**: Step 6 then runs without further prompts.
 
 Present every proposal as a numbered item, grouped by class, under the informational *"Pre-flight skipped (awaiting reaction)"* group (one line per skipped tracker: proposal date, rule; no decision asked).
 An explicitly-numbered tracker in `preflight`'s `explicit_notes` is proposed as usual, noting it already carries an unanswered proposal from `<date>`.

@@ -1131,6 +1131,14 @@ publication, with a human gate and an audit-log entry at every step.
     none holding the affected path or commit. A check that could not run is
     `unknown` and moves no class; CVE allocation asks for explicit
     confirmation on `never-released` and never blocks on the check.
+11. Triage never proposes VALID from code the upstream default branch has
+    since changed. The current-code check asks upstream how far the commit
+    read in the local clone is behind the default branch, and, when it is
+    behind, whether an affected path changed after it. `stale` (it did)
+    yields FIX-ALREADY-PUBLIC when the change is a public PR, otherwise a
+    low-confidence proposal naming the commit and how far behind it is;
+    `current` and `unknown` move no class. The check never fetches or
+    changes the clone.
 
 ## Validation
 

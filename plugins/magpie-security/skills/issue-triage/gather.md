@@ -126,6 +126,26 @@ the remaining items are per-tracker. Each tracker gets:
 
    Step 3 reads the verdict; without a clone or a path to name, the verdict is `unknown` and changes nothing.
 
+8. **Current-code check** — whether the code the report was verified against is what `<upstream>` holds today.
+   The static read runs in the local `<upstream>` clone, and a clone that is behind makes a bug that was already fixed look open.
+   Take the commit that was read (`git -C <clone> rev-parse HEAD`) and ask upstream how far behind its default branch that commit is:
+
+   ```bash
+   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage compare-behind <default-branch> <commit>
+   ```
+
+   - `behind_by` is `0`: the verdict is `current`.
+   - `behind_by` is above `0`: read `cr-path-commits <repo-path>` for each affected path
+     and compare the newest `sha` it lists with `git -C <clone> log -1 --format=%H -- '<repo-path>'`.
+     The same commit on every path is `current`: the clone is behind, but not on this code.
+     A different one is `stale`: the path changed upstream after the commit that was read.
+     The commits the clone lacks are the first candidates for the item 3 independent-public-fix check.
+   - No clone, a refused or failed read, a commit upstream does not know, or no path to name: `unknown`.
+
+   A path comes from the report, so it goes on a command line only under the [release check's rule](release-check.md#3-check-each-release-in-the-local-clone) for paths, in single quotes.
+   Nothing here fetches or changes the clone: on `stale`, ask the operator to update it and run the triage again.
+   Hand Step 3 the verdict and Step 4 the commit, with `behind_by`.
+
 **Bulk mode for N > 5** — when more than 5 trackers survive the
 pre-flight skip, follow the same subagent-fanout pattern as
 [`security-issue-sync`](../issue-sync/SKILL.md#bulk-mode--syncing-many-issues-in-parallel):
@@ -135,7 +155,7 @@ that the orchestrator aggregates into one proposal.
 Dispatch each as the `magpie-gatherer` agent where it is installed, else `general-purpose`, as `security-issue-sync` does.
 The orchestrator runs the item 1 batched read first and hands each subagent its tracker's redacted slice,
 with the item 4 mail thread it read itself, marked as external content: subagents make no mail read.
-It also runs the item 7 release check itself, since that needs the local clone and `<sm>`.
+It also runs the item 7 release check itself, since that needs the local clone and `<sm>`, and the item 8 current-code check, which reads the same clone.
 Subagents run only the genuinely per-tracker searches (item 3, item 6) and never `gh issue view`.
 
 A subagent limited to vetted reads (or any read on a non-GitHub tracker) makes those searches under this skill's own caller:

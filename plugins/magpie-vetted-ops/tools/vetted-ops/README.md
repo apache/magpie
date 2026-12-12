@@ -446,6 +446,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "repo-pr-search", "repo-code-search", "cr-path-commits",
                            # Step 2 item 7: the release check's upstream release tags.
                            "tags", "release-list",
+                           # Step 2 item 8: how far the commit that was read is behind the default branch.
+                           "compare-behind",
                            # Step 4: the tracker's labels and colours, to name an existing area or product label.
                            "label-list",
                            # Step 6: the confirmed triage-proposal comment.
