@@ -423,6 +423,32 @@ def test_every_copy_of_the_layer_rule_matches_this_one(copy: str) -> None:
         assert other.get(name) == canonical[name], f"{copy}: {name} differs from setup_preflight/layers.py"
 
 
+def _bookkeeping(path: Path) -> frozenset[str]:
+    import ast
+
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "BOOKKEEPING" for target in node.targets
+        ):
+            assert isinstance(node.value, ast.Call)
+            return frozenset(ast.literal_eval(node.value.args[0]))
+    raise AssertionError(f"{path}: no BOOKKEEPING")
+
+
+@pytest.mark.skipif(not (REPO_ROOT / "tools" / "release-config").is_dir(), reason="needs the framework tree")
+@pytest.mark.parametrize("copy", COPIES)
+def test_every_copy_lists_the_same_bookkeeping(copy: str) -> None:
+    # `_holds_config` reads the constant, so the copies agree only if it matches too.
+    assert _bookkeeping(REPO_ROOT / copy) == layers.BOOKKEEPING
+
+
+def test_the_repo_health_state_is_bookkeeping(tmp_path: Path) -> None:
+    layer = tmp_path / "layer"
+    layer.mkdir()
+    (layer / "repo-health-state.json").write_text("{}", encoding="utf-8")
+    assert not layers._holds_config(layer)
+
+
 @pytest.mark.skipif(
     not (REPO_ROOT / "tools" / "container-gateway").is_dir(), reason="needs the framework tree"
 )

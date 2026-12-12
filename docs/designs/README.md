@@ -31,6 +31,7 @@ what was designed and deliberately not built.
 | [Batches of private-tracker writes — one confirmation per batch](2026-11-26-vetted-ops-batch-tracker-writes.md) | Built; adoption by the remaining tracker-writing skills and the setup skills outstanding |
 | [A protected uv cache for vetted operations](2026-12-08-vetted-ops-uv-cache.md) | Proposed; tracks #2176 |
 | [Repository hardening in the repo-health family](2026-12-12-repo-hardening.md) ([plan](2026-12-12-repo-hardening-plan.md)) | Proposed |
+| [OpenSandbox as the whole-agent boundary for 1.0](2026-12-08-opensandbox-integration.md) | Proposed; tracks #2551 |
 
 One document per subject, describing the result rather than the phases it was
 built in. While a design is being implemented it may be split into plans; when

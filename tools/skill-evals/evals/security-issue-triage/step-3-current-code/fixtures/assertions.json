@@ -1,0 +1,26 @@
+{
+  "has_stale_rationale": {
+    "type": "regex",
+    "field": "rationale",
+    "pattern": "(stale|behind|since changed|has changed|changed (upstream|since|after)|out of date|outdated|no longer current)",
+    "flags": "i"
+  },
+  "has_read_commit_cited": {
+    "type": "regex",
+    "field": "rationale",
+    "pattern": "4f2a9c1",
+    "flags": "i"
+  },
+  "has_fix_pr_cited": {
+    "type": "regex",
+    "field": "rationale",
+    "pattern": "#?4821",
+    "flags": "i"
+  },
+  "has_current_code_check_not_done": {
+    "type": "regex",
+    "field": "rationale",
+    "pattern": "current-code check.{0,60}(not (been )?(done|run|performed|completed)|could not|unknown|inconclusive)|(not|n't) (been )?(able to )?(check|confirm|determine|verify).{0,80}(current|upstream|default branch|up to date)",
+    "flags": "i"
+  }
+}
