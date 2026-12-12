@@ -862,6 +862,14 @@ class Op:
     #: Admitted on `vetted-op-tracker` although not a `procedure` — a tracker
     #: write that must run outside the sandbox (the local tracker's push).
     tracker_entry: bool = False
+    #: Validators for parameters the operation's own module defines, keyed by
+    #: parameter name (fixed choices, environment names, branch patterns). Each
+    #: returns the value or raises `ParamError`, like the shared validators.
+    validators: dict[str, Callable[[str], str]] = field(default_factory=dict)
+    #: Checks the body bytes before anything runs (a JSON document's shape, for
+    #: one); receives the body and the other validated parameters, and raises
+    #: `ParamError` to refuse.
+    check_body: Callable[[bytes, dict[str, str]], None] | None = None
 
 
 def _tracker(cfg: dict[str, str]) -> str:
