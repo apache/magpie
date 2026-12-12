@@ -40,6 +40,7 @@ in every `TODO` placeholder:
 ```bash
 # From the repo root:
 cp -R projects/_template projects/<name>
+rm projects/<name>/user.md        # personal: setup install places it per user
 $EDITOR projects/<name>/project.md
 grep -rn TODO projects/<name>     # work through the remaining TODOs
 ```
