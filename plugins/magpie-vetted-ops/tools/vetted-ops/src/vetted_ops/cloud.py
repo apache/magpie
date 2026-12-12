@@ -40,6 +40,10 @@ is no write to refuse; an operation the catalogue does not name is refused.
 - The child process gets a minimal environment whose provider configuration
   points at a dedicated folder under ``~/.config/apache-magpie/cloud/``. Proxy
   and CA-bundle settings come from the policy only, never from the caller.
+- Before the call, a session check confirms that the active login comes from
+  single sign-on (IAM Identity Center, a person's gcloud login used through
+  service-account impersonation, an Entra ID login) and refuses stored keys,
+  key files and client secrets, naming the login command instead.
 """
 
 import argparse
@@ -1055,20 +1059,213 @@ def cloud_env(
 
 
 # --------------------------------------------------------------------------- #
-# The session check (hook point)
+# The session check: single sign-on or impersonation, never a stored key
 # --------------------------------------------------------------------------- #
 
-#: Provider -> a check that the active login is single sign-on or impersonation,
-#: run before the first call. Empty here: the check is added separately, and
-#: plugs in by registering a callable that raises `CloudError` to refuse.
-SESSION_CHECKS: dict[str, Callable[[Scope, Mapping[str, str]], None]] = {}
+#: Fixed reads the session checks run, after the CLI and before the operation.
+#: Each prints the kind of the active login, never a credential value.
+AWS_CONFIGURE_LIST = ("configure", "list")
+AWS_CALLER_IDENTITY = ("sts", "get-caller-identity", "--output", "json")
+GCLOUD_AUTH_LIST = ("auth", "list", "--format=json")
+GCLOUD_CONFIG_LIST = ("config", "list", "--format=json")
+
+#: The ``Type`` `aws configure list` shows for an IAM Identity Center profile.
+AWS_SSO_TYPE = "sso"
+#: ``Type`` values of `aws configure list` whose credentials are a stored access key.
+AWS_KEY_TYPES = frozenset({"shared-credentials-file", "config-file", "env", "explicit"})
+#: The role an IAM Identity Center permission set gives a session.
+_AWS_SSO_ARN = re.compile(
+    r"arn:aws[a-z-]*:sts::(\d{12}):assumed-role/AWSReservedSSO_[A-Za-z0-9+=,.@_-]+/[^/\s]+"
+)
+#: gcloud properties that make it use a key file or a stored token instead of the login.
+GCLOUD_KEY_PROPERTIES = ("credential_file_override", "access_token_file")
+#: Files in the Azure configuration folder that hold a service principal's secret or certificate.
+AZURE_SERVICE_PRINCIPAL_FILES = ("service_principal_entries.json", "service_principal_entries.bin")
 
 
-def confirm_session(scope: Scope, env: Mapping[str, str]) -> None:
-    """Run the registered session check for ``scope``'s provider, if any; raises `CloudError` to refuse."""
+def login_command(scope: Scope, env: Mapping[str, str]) -> str:
+    """The command that logs in to ``scope`` through single sign-on, for the maintainer's own terminal."""
+    if scope.provider == "aws":
+        return (
+            f"AWS_CONFIG_FILE={env.get('AWS_CONFIG_FILE')} aws sso login --profile {scope.values['profile']}"
+        )
+    if scope.provider == "gcp":
+        return f"CLOUDSDK_CONFIG={env.get('CLOUDSDK_CONFIG')} gcloud auth login"
+    return f"AZURE_CONFIG_DIR={env.get('AZURE_CONFIG_DIR')} az login --tenant {scope.values['tenant']}"
+
+
+def _read(binary: str, args: Iterable[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        [binary, *args],
+        shell=False,
+        env=dict(env),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        check=False,
+    )
+
+
+def _json(done: subprocess.CompletedProcess[bytes], what: str) -> object:
+    try:
+        return json.loads(done.stdout.decode("utf-8"))
+    except UnicodeDecodeError, json.JSONDecodeError:
+        raise CloudError(f"{what} did not print JSON") from None
+
+
+def _no_stored_secret(path: Path, what: str, remedy: str) -> None:
+    """Refuse when ``path`` exists and is not an empty file. Only its metadata is read, never its content."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return
+    except OSError:
+        raise CloudError(f"{path} cannot be checked") from None
+    if not stat.S_ISREG(info.st_mode) or info.st_size > 0:
+        raise CloudError(f"{path} holds {what}; single sign-on stores none: {remedy}")
+
+
+#: The ``access_key`` row of `aws configure list`: name, masked value (or ``<not set>``), type.
+_AWS_ACCESS_KEY_ROW = re.compile(r"access_key\s+(?:<not set>|\S+)\s+(\S+)")
+
+
+def _aws_credential_type(table: str) -> str:
+    """The ``Type`` column of the ``access_key`` row of `aws configure list`; the value column is ignored."""
+    for line in table.splitlines():
+        match = _AWS_ACCESS_KEY_ROW.match(line.strip())
+        if match is not None:
+            return match.group(1)
+    return "None"
+
+
+def check_aws_session(scope: Scope, env: Mapping[str, str], binary: str) -> None:
+    """Refuse unless the policy's AWS profile is an IAM Identity Center profile with an active session.
+
+    The dedicated ``credentials`` file must be absent or empty (single sign-on
+    writes none), `aws configure list` must show the profile's credentials as
+    coming from single sign-on, and `aws sts get-caller-identity` must name the
+    policy's account through an IAM Identity Center role.
+    """
+    profile = scope.values["profile"]
+    login = login_command(scope, env)
+    _no_stored_secret(
+        Path(env["AWS_SHARED_CREDENTIALS_FILE"]),
+        "stored access keys",
+        "remove it and log in through IAM Identity Center",
+    )
+    done = _read(binary, ("--profile", profile, *AWS_CONFIGURE_LIST), env)
+    if done.returncode != 0:
+        raise CloudError(
+            f"profile {profile!r} is not configured in the dedicated folder; "
+            f"set it up with `aws configure sso`, then log in in your own terminal: {login}"
+        )
+    kind = _aws_credential_type(done.stdout.decode("utf-8", errors="replace"))
+    if kind in AWS_KEY_TYPES:
+        raise CloudError(
+            f"profile {profile!r} uses a stored access key ({kind}); only IAM Identity Center profiles "
+            f"are accepted: set it up with `aws configure sso`, then log in in your own terminal: {login}"
+        )
+    if kind != AWS_SSO_TYPE:
+        raise CloudError(
+            f"profile {profile!r} gets its credentials from {kind!r}, not IAM Identity Center; "
+            f"set it up with `aws configure sso`, then log in in your own terminal: {login}"
+        )
+    done = _read(
+        binary, ("--profile", profile, "--region", scope.values["region"], *AWS_CALLER_IDENTITY), env
+    )
+    if done.returncode != 0:
+        raise CloudError(f"the single sign-on session of profile {profile!r} is not active; log in: {login}")
+    identity = _json(done, "aws sts get-caller-identity")
+    if not isinstance(identity, dict):
+        raise CloudError("aws sts get-caller-identity did not print an identity")
+    match = _AWS_SSO_ARN.fullmatch(str(identity.get("Arn", "")))
+    if match is None:
+        raise CloudError(
+            f"profile {profile!r} is not signed in through an IAM Identity Center role; log in: {login}"
+        )
+    if match.group(1) != scope.values["account"] or identity.get("Account") != scope.values["account"]:
+        raise CloudError(
+            f"profile {profile!r} is signed in to account {match.group(1)}, not the policy's {scope.scope_id}"
+        )
+
+
+def check_gcp_session(scope: Scope, env: Mapping[str, str], binary: str) -> None:
+    """Refuse unless gcloud's active login is a person's single sign-on login, with no key in use.
+
+    `gcloud auth list` must show an active account and no service account
+    (one appears there only after logging in with its key file), and `gcloud
+    config list` must set no key file or token file. Every call of the
+    catalogue then impersonates the policy's service account.
+    """
+    login = login_command(scope, env)
+    done = _read(binary, GCLOUD_AUTH_LIST, env)
+    if done.returncode != 0:
+        raise CloudError(f"gcloud auth list exited {done.returncode}; log in in your own terminal: {login}")
+    accounts = _json(done, "gcloud auth list")
+    if not isinstance(accounts, list):
+        raise CloudError("gcloud auth list did not print a list of accounts")
+    for entry in accounts:
+        account = str(entry.get("account", "")) if isinstance(entry, dict) else ""
+        if account.endswith(".gserviceaccount.com"):
+            raise CloudError(
+                f"service account {account} is logged in with a key in the dedicated folder; only a "
+                f"person's single sign-on login is accepted: run `gcloud auth revoke {account}` "
+                f"with the same CLOUDSDK_CONFIG, then log in: {login}"
+            )
+    if not any(isinstance(e, dict) and e.get("status") == "ACTIVE" for e in accounts):
+        raise CloudError(f"no gcloud account is logged in; log in in your own terminal: {login}")
+    done = _read(binary, GCLOUD_CONFIG_LIST, env)
+    if done.returncode != 0:
+        raise CloudError(f"gcloud config list exited {done.returncode}")
+    properties = _json(done, "gcloud config list")
+    auth = properties.get("auth", {}) if isinstance(properties, dict) else {}
+    for name in GCLOUD_KEY_PROPERTIES:
+        if isinstance(auth, dict) and auth.get(name):
+            raise CloudError(
+                f"gcloud property auth/{name} is set, so calls would use a stored key or token; "
+                f"run `gcloud config unset auth/{name}` with the same CLOUDSDK_CONFIG"
+            )
+
+
+def check_azure_session(scope: Scope, env: Mapping[str, str], binary: str) -> None:
+    """Refuse unless the Azure CLI's active account is a person logged in through Entra ID.
+
+    No service principal entry (a client secret or certificate) may sit in the
+    dedicated folder, and `az account show` must name an account of type
+    ``user``, not a service principal or a managed identity.
+    """
+    login = login_command(scope, env)
+    folder = Path(env["AZURE_CONFIG_DIR"])
+    for name in AZURE_SERVICE_PRINCIPAL_FILES:
+        _no_stored_secret(
+            folder / name,
+            "a service principal's secret or certificate",
+            f"run `az logout` with the same AZURE_CONFIG_DIR, then log in: {login}",
+        )
+    account = _az_account(binary, env, ())
+    user = account.get("user")
+    kind = user.get("type") if isinstance(user, dict) else None
+    if kind != "user":
+        raise CloudError(
+            f"the active Azure account is of type {kind!r}, not a person's Entra ID login; "
+            f"run `az logout` with the same AZURE_CONFIG_DIR, then log in: {login}"
+        )
+
+
+#: Provider -> the check that the active login is single sign-on or impersonation,
+#: run after the CLI is found and before the first call. A check refuses by
+#: raising `CloudError`.
+SESSION_CHECKS: dict[str, Callable[[Scope, Mapping[str, str], str], None]] = {
+    "aws": check_aws_session,
+    "gcp": check_gcp_session,
+    "azure": check_azure_session,
+}
+
+
+def confirm_session(scope: Scope, env: Mapping[str, str], binary: str) -> None:
+    """Run the session check for ``scope``'s provider with the CLI at ``binary``; raises `CloudError` to refuse."""
     check = SESSION_CHECKS.get(scope.provider)
     if check is not None:
-        check(scope, env)
+        check(scope, env, binary)
 
 
 # --------------------------------------------------------------------------- #
@@ -1240,8 +1437,8 @@ def run(op: CloudOp, argv: list[str], scope: Scope, forbidden: Iterable[Path] = 
     """
     forbidden = list(forbidden)
     env = cloud_env(op.provider, network=scope.network, forbidden=forbidden)
-    confirm_session(scope, env)
     binary = resolve_cli(argv[0], env["PATH"], scope.cli, forbidden)
+    confirm_session(scope, env, binary)
     if op.provider == "azure":
         confirm_azure_scope(scope, env, binary)
     done = subprocess.run(
@@ -1255,6 +1452,10 @@ def run(op: CloudOp, argv: list[str], scope: Scope, forbidden: Iterable[Path] = 
     if done.returncode != 0:
         sys.stderr.write(redact_stderr(done.stderr))
         print(f"{PROG}: {argv[0]} exited {done.returncode}", file=sys.stderr)
+        print(
+            f"{PROG}: if the session has expired, log in again in your own terminal: {login_command(scope, env)}",
+            file=sys.stderr,
+        )
         return EXIT_COMMAND
     try:
         out = filter_output(op, done.stdout)

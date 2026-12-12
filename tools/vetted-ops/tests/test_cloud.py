@@ -99,6 +99,12 @@ def _config(
     )
 
 
+@pytest.fixture(autouse=True)
+def no_session_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests cover the call itself; `test_cloud_session.py` covers the session checks."""
+    monkeypatch.setattr(cloud, "SESSION_CHECKS", {})
+
+
 @pytest.fixture()
 def policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     """Stand in for the discovered, approved policy; records each `approved_only` asked for."""
@@ -709,8 +715,9 @@ def test_session_check_runs_before_the_call_and_can_refuse(
     rec = recorder([])
     seen: list[str] = []
 
-    def check(scope: cloud.Scope, env: object) -> None:
+    def check(scope: cloud.Scope, env: object, binary: str) -> None:
         seen.append(scope.scope_id)
+        assert binary == "/opt/cli/gcloud"
         raise cloud.CloudError("log in first")
 
     monkeypatch.setitem(cloud.SESSION_CHECKS, "gcp", check)
