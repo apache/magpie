@@ -71,7 +71,7 @@ describe('report-issue-guard mod (family:utilities)', () => {
         '/repo'
       );
       assertStrictEqual(result.blocked, true);
-      assert((result.reason || '').includes('agent-guard[public-scrub]'));
+      assert((result.reason || '').startsWith('magpie-utilities: '));
       assert((result.reason || '').includes('a CVE id'));
     });
 
@@ -92,6 +92,19 @@ describe('report-issue-guard mod (family:utilities)', () => {
       );
       assertStrictEqual(result.blocked, true);
       assert((result.reason || '').includes('a GitHub token'));
+    });
+
+    test('reads the short flags -t, -b and -F', async () => {
+      const title = await evaluateIssueCreateCommand('gh issue create -t "CVE-2026-12345"', readNothing, '/repo');
+      assertStrictEqual(title.blocked, true);
+      const body = await evaluateIssueCreateCommand('gh issue create -t "bug" -b "CVE-2026-12345"', readNothing, '/repo');
+      assertStrictEqual(body.blocked, true);
+      const file = await evaluateIssueCreateCommand(
+        'gh issue create -t "bug" -F notes/body.md',
+        async (path: string) => (path === '/repo/notes/body.md' ? 'see CVE-2026-12345' : null),
+        '/repo'
+      );
+      assertStrictEqual(file.blocked, true);
     });
 
     test('ignores commands that are not gh issue create', async () => {
@@ -130,7 +143,7 @@ describe('report-issue-guard mod (family:utilities)', () => {
       assert(typeof registeredHandler === 'function');
 
       const fakeSession = {
-        session: { root: async () => '/repo' },
+        session: { root: async () => '/repo', cwd: async () => '/repo/subdir' },
         fs: { read: async () => null },
       };
 
@@ -145,7 +158,8 @@ describe('report-issue-guard mod (family:utilities)', () => {
         { command: 'gh issue create --title "CVE-2026-12345"' },
         fakeNext
       );
-      assertStrictEqual(denied?.decision, 'deny');
+      assert((denied?.deny || '').includes('a CVE id'), 'the engine reads { deny: string }');
+      assertStrictEqual(denied?.decision, undefined);
       assertStrictEqual(nextCalled, false);
 
       const allowed = await registeredHandler(
@@ -155,6 +169,25 @@ describe('report-issue-guard mod (family:utilities)', () => {
       );
       assertStrictEqual(allowed?.ok, true);
       assertStrictEqual(nextCalled, true);
+    });
+
+    test('resolves a relative --body-file from the working directory', async () => {
+      let registeredHandler: any;
+      register((event: string, filterOrHandler: any, maybeHandler?: any) => {
+        if (event === 'tool.call') registeredHandler = maybeHandler || filterOrHandler;
+      });
+      const paths: string[] = [];
+      const session = {
+        session: { root: async () => '/repo', cwd: async () => '/repo/subdir' },
+        fs: {
+          read: async (path: string) => {
+            paths.push(path);
+            return null;
+          },
+        },
+      };
+      await registeredHandler(session, { command: 'gh issue create --body-file draft.md' }, () => ({ ok: true }));
+      assertStrictEqual(paths[0], '/repo/subdir/draft.md');
     });
   });
 });

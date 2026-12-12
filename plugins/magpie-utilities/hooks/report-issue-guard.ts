@@ -93,12 +93,15 @@ function stripQuotes(value: string): string {
   return value;
 }
 
-function optionValue(command: string, name: string): string | null {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const attached = new RegExp(`${escaped}=((?:"[^"]*")|(?:'[^']*')|(?:\\S+))`).exec(command);
-  if (attached?.[1]) return stripQuotes(attached[1]);
-  const spaced = new RegExp(`${escaped}\\s+((?:"[^"]*")|(?:'[^']*')|(?:\\S+))`).exec(command);
-  return spaced?.[1] ? stripQuotes(spaced[1]) : null;
+function optionValue(command: string, names: ReadonlyArray<string>): string | null {
+  for (const name of names) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const attached = new RegExp(`(?:^|\\s)${escaped}=((?:"[^"]*")|(?:'[^']*')|(?:\\S+))`).exec(command);
+    if (attached?.[1]) return stripQuotes(attached[1]);
+    const spaced = new RegExp(`(?:^|\\s)${escaped}\\s+((?:"[^"]*")|(?:'[^']*')|(?:\\S+))`).exec(command);
+    if (spaced?.[1]) return stripQuotes(spaced[1]);
+  }
+  return null;
 }
 
 function resolveBodyPath(workspaceDir: string, path: string): string {
@@ -121,11 +124,11 @@ export async function evaluateIssueCreateCommand(
   if (ALLOW_OVERRIDE.test(command)) return { blocked: false };
 
   let text = '';
-  const title = optionValue(command, '--title');
+  const title = optionValue(command, ['--title', '-t']);
   if (title) text += `${title}\n`;
-  const inlineBody = optionValue(command, '--body');
+  const inlineBody = optionValue(command, ['--body', '-b']);
   if (inlineBody) text += `${inlineBody}\n`;
-  const bodyFile = optionValue(command, '--body-file');
+  const bodyFile = optionValue(command, ['--body-file', '-F']);
   if (bodyFile && bodyFile !== '-') {
     try {
       const content = await read(resolveBodyPath(workspaceDir, bodyFile));
@@ -141,7 +144,7 @@ export async function evaluateIssueCreateCommand(
   return {
     blocked: true,
     reason:
-      `agent-guard[public-scrub]: refusing gh issue create: the title or body still contains ${labels}. ` +
+      `magpie-utilities: refusing gh issue create: the title or body still contains ${labels}. ` +
       'Redact it per report-framework-issue Step 2, or prefix the command with ' +
       'MAGPIE_ALLOW_PUBLIC_SCRUB=1 when the content is safe to publish.',
   };
@@ -155,7 +158,14 @@ export function register(on: any): void {
     const command = e?.command;
     if (typeof command === 'string') {
       try {
-        const workspaceDir = await $.session.root();
+        // gh reads a relative --body-file from the working directory, so resolve it there first.
+        let workspaceDir: string | null | undefined;
+        try {
+          workspaceDir = await $.session.cwd();
+        } catch {
+          workspaceDir = null;
+        }
+        if (!workspaceDir) workspaceDir = await $.session.root();
         const read: FsFileReader = async (filePath: string): Promise<string | null> => {
           try {
             return await $.fs.read(filePath);
@@ -163,9 +173,9 @@ export function register(on: any): void {
             return null;
           }
         };
-        const result = await evaluateIssueCreateCommand(command, read, workspaceDir);
+        const result = await evaluateIssueCreateCommand(command, read, workspaceDir ?? '');
         if (result.blocked) {
-          return { decision: 'deny', reason: result.reason };
+          return { deny: result.reason ?? 'magpie-utilities: refusing gh issue create' };
         }
       } catch {
         // Fail-open: a guard error must not stop an unrelated command.
