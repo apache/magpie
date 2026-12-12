@@ -90,7 +90,7 @@ function vettedPrWrite(command: string) {
   const valueFlags = new Set(['--caller', '--config', '--policy-from', '--save']);
   const end = tokens.findIndex((token, i) => i > index && token.text === '--');
   const dryRun = tokens.slice(index + 1, end < 0 ? undefined : end).some((token) => token.text === '--dry-run');
-  let op: 'pr-add-label' | 'pr-remove-label' | 'pr-comment' | undefined;
+  let op: 'pr-add-label' | 'pr-remove-label' | 'pr-comment' | 'pr-close' | undefined;
   for (let i = index + 1; i < tokens.length; i++) {
     const word = tokens[i]?.text;
     if (!word) continue;
@@ -99,7 +99,9 @@ function vettedPrWrite(command: string) {
       continue;
     }
     if (!op) {
-      if (word !== 'pr-add-label' && word !== 'pr-remove-label' && word !== 'pr-comment') return null;
+      if (word !== 'pr-add-label' && word !== 'pr-remove-label' && word !== 'pr-comment' && word !== 'pr-close') {
+        return null;
+      }
       op = word;
       continue;
     }
@@ -109,7 +111,7 @@ function vettedPrWrite(command: string) {
   return null;
 }
 
-/** Extracts the PR number from a gh command or a vetted label or comment write. */
+/** Extracts the PR number from a gh command or a vetted label, comment or close write. */
 export function extractPrNumberFromCommand(command: string): number | null {
   if (typeof command !== 'string' || !command.trim()) return null;
   if (VETTED_OP_WRITE.test(command)) return vettedPrWrite(command)?.number ?? null;
@@ -482,8 +484,9 @@ export function processTriageCommand(
     return updated;
   }
 
-  // Close disposition
-  if (!isDispatcherCall && /\bgh\s+pr\s+close\b/i.test(command) && prNum) {
+  // Close disposition — `gh pr close`, or the vetted `pr-close`.
+  const closed = isDispatcherCall ? write?.op === 'pr-close' : /\bgh\s+pr\s+close\b/i.test(command);
+  if (closed && prNum) {
     updated.dispositions.closed += 1;
     if (!processedPrs.includes(prNum)) {
       processedPrs.push(prNum);
