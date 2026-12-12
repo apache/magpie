@@ -1,6 +1,6 @@
 {
   "$schema": "https://code.claude.com/schemas/hooks.json",
-  "description": "Apache Magpie — Claude Code mods for zero-token skill discovery, ASF commit attribution, and live token-cost meter band.",
+  "description": "Apache Magpie — Claude Code mods for zero-token skill discovery, ASF commit attribution, public-disclosure guard, and live token-cost meter band.",
   "hooks": {},
   "modules": [
     "./skills-command.ts"
