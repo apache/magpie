@@ -30,6 +30,11 @@ string.  An alias reads as the value of its anchor (``None`` when the anchor
 is unknown); tags are dropped.  A line
 the subset cannot read raises :class:`YamlError` naming it, never a guess.
 
+Two keywords of :func:`loads` read ``.asf.yaml`` the way it is written:
+``yaml11=True`` also resolves ``yes`` / ``no`` / ``on`` / ``off`` (any case)
+as booleans, and ``strict=True`` refuses anchors, aliases, tags and a second
+document instead of reading them.
+
 Mappings are :class:`Map` and sequences :class:`Seq`; both remember the line
 each key or item started on, so a check can point at it.  A key given twice
 keeps its last value, and :attr:`Map.duplicates` lists the repeats.
@@ -45,6 +50,10 @@ _INT = re.compile(r"^[-+]?\d+$")
 _BLOCK_HEADER = re.compile(r"^([|>])([+-]?)(\d?)([+-]?)$")
 _PROPERTY = re.compile(r"^(?:[&!][^\s]*\s*)+")
 _ANCHOR = re.compile(r"&([^\s]+)")
+# An anchor, alias or tag where a value or key starts: `&name`, `*name`, `!tag`.
+_NODE_PROPERTY = re.compile(r"(?:^|:\s+|^-\s+)[&*!][^\s,\]}]")
+_TRUE_11 = frozenset({"true", "yes", "on"})
+_FALSE_11 = frozenset({"false", "no", "off"})
 
 
 class YamlError(ValueError):
@@ -190,8 +199,20 @@ def _quoted(text: str, line: int) -> str:
     return "".join(out)
 
 
-def resolve(text: str) -> Any:
-    """A plain scalar as a value: bool, ``None``, int or the string itself."""
+def resolve(text: str, yaml11: bool = False) -> Any:
+    """A plain scalar as a value: bool, ``None``, int or the string itself.
+
+    With *yaml11*, booleans and nulls match in any case and ``yes`` / ``no`` /
+    ``on`` / ``off`` are booleans too.
+    """
+    if yaml11:
+        lowered = text.lower()
+        if lowered in _TRUE_11:
+            return True
+        if lowered in _FALSE_11:
+            return False
+        if lowered in ("", "~", "null"):
+            return None
     if text in ("true", "True", "TRUE"):
         return True
     if text in ("false", "False", "FALSE"):
@@ -206,10 +227,11 @@ def resolve(text: str) -> Any:
 class _Flow:
     """A flow collection or scalar on one logical line."""
 
-    def __init__(self, text: str, line: int) -> None:
+    def __init__(self, text: str, line: int, yaml11: bool = False) -> None:
         self.text = text
         self.pos = 0
         self.line = line
+        self.yaml11 = yaml11
 
     def _ws(self) -> None:
         while self.pos < len(self.text) and self.text[self.pos] in " \t\n":
@@ -234,7 +256,7 @@ class _Flow:
             return self._map()
         if char in "'\"":
             return self._string()
-        return resolve(self._plain())
+        return resolve(self._plain(), self.yaml11)
 
     def _string(self) -> str:
         quote = self.text[self.pos]
@@ -312,12 +334,14 @@ class _Flow:
 
 
 class _Parser:
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, yaml11: bool = False, strict: bool = False) -> None:
         self.raw = text.splitlines()
         self.pos = 0
         self.override: _Line | None = None
         self.started = False
         self.anchors: dict[str, Any] = {}
+        self.yaml11 = yaml11
+        self.strict = strict
 
     # -- line access ---------------------------------------------------------
 
@@ -331,6 +355,8 @@ class _Parser:
                 self.pos += 1
                 continue
             if raw.startswith(("---", "...")) and (len(raw) == 3 or raw[3] in " \t"):
+                if self.started and self.strict:
+                    raise YamlError(self.pos + 1, "more than one document")
                 if self.started or raw.startswith("..."):
                     self.pos = len(self.raw)
                     return None
@@ -343,7 +369,10 @@ class _Parser:
             if raw[indent : indent + 1] == "\t":
                 raise YamlError(self.pos + 1, "tab in indentation")
             self.started = True
-            return _Line(self.pos + 1, indent, strip_comment(raw[indent:]))
+            content = strip_comment(raw[indent:])
+            if self.strict and _NODE_PROPERTY.search(content):
+                raise YamlError(self.pos + 1, "anchors, aliases and tags are not supported")
+            return _Line(self.pos + 1, indent, content)
         return None
 
     def advance(self) -> None:
@@ -441,7 +470,7 @@ class _Parser:
                 raise YamlError(nxt.number, "a mapping or sequence cannot continue a plain scalar")
             parts.append(nxt.content)
             self.advance()
-        return resolve(" ".join(parts))
+        return resolve(" ".join(parts), self.yaml11)
 
     def _block_scalar(self, header: re.Match[str], parent_indent: int) -> str:
         style = header.group(1)
@@ -485,7 +514,7 @@ class _Parser:
                 raise YamlError(line.number, "unterminated flow collection")
             text += " " + strip_comment(self.raw[self.pos]).strip()
             self.pos += 1
-        return _Flow(text, line.number).parse()
+        return _Flow(text, line.number, self.yaml11).parse()
 
     def _quoted_value(self, rest: str, line: _Line) -> str:
         quote = rest[0]
@@ -561,9 +590,13 @@ def _depth(text: str) -> int:
     return depth
 
 
-def loads(text: str) -> Any:
-    """The first document of *text*; ``None`` for an empty one."""
-    parser = _Parser(text)
+def loads(text: str, *, yaml11: bool = False, strict: bool = False) -> Any:
+    """The first document of *text*; ``None`` for an empty one.
+
+    *yaml11* resolves YAML 1.1 booleans; *strict* refuses anchors, aliases,
+    tags and a second document.
+    """
+    parser = _Parser(text, yaml11, strict)
     first = parser.peek()
     if first is None:
         return None

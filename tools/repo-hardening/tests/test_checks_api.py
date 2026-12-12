@@ -37,6 +37,7 @@ from repo_hardening.checks_api import (
     OWNER_OVERRIDES,
     Context,
     Reads,
+    declared_github,
     json_values,
     main,
     owner,
@@ -611,6 +612,19 @@ def test_asf_declared_extra_branch_needs_its_protection_read(tmp_path: Path) -> 
             "save": "branch-protection-get-release_2.x.json",
         }
     ]
+
+
+def test_declared_github_keeps_only_compared_keys() -> None:
+    text = "github:\n  description: x\n  dependabot_alerts: yes\n  environments:\n    pypi:\n      wait_timer: 0\nnotifications:\n  commits: c@example.org\n"
+    assert declared_github(text) == {"dependabot_alerts": True, "environments": {"pypi": {"wait_timer": 0}}}
+    assert declared_github("") == {}
+    assert declared_github("notifications:\n  commits: x\n") == {}
+
+
+@pytest.mark.parametrize("text", ["github: [1]\n", "- github\n", "github:\n  a: &x 1\n"])
+def test_declared_github_refuses_what_it_cannot_compare(text: str) -> None:
+    with pytest.raises(ValueError):
+        declared_github(text)
 
 
 def test_generic_profile_never_reads_asf_yaml(tmp_path: Path) -> None:
