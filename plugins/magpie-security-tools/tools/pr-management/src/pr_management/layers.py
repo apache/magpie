@@ -179,7 +179,9 @@ def personal_dir(root: Path) -> Path:
 #: Personal-layer entries that are bookkeeping, never configuration: the
 #: stamp, the pre-flight cache, the container gateway's run directory and a
 #: checker copy.  Dot-files (temporary files among them) never count either.
-BOOKKEEPING = frozenset({"reconciled.json", ".preflight-cache.json", "run", "setup_preflight"})
+BOOKKEEPING = frozenset(
+    {"reconciled.json", "repo-health-state.json", ".preflight-cache.json", "run", "setup_preflight"}
+)
 
 
 def _holds_config(layer: Path) -> bool:
