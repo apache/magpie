@@ -316,11 +316,18 @@ def record_check(
     return validate(updated)
 
 
-def record_suggestion(state: Mapping[str, object], now: datetime) -> State:
-    """A copy of `state` recording that the check was suggested at `now`, which restarts the timer."""
+def record_suggestion(state: Mapping[str, object], now: datetime, fingerprint: str | None = None) -> State:
+    """A copy of `state` recording that the check was suggested at `now`, which restarts the timer.
+
+    With `fingerprint`, the inputs as they were when the suggestion was shown
+    are stored too, so a change already suggested once is not suggested again
+    until the inputs change once more.
+    """
     updated = copy.deepcopy(dict(state))
     block = dict(_hardening(updated))
     block["last_suggested_at"] = format_timestamp(now)
+    if fingerprint is not None:
+        block["inputs_fingerprint"] = fingerprint
     updated["hardening"] = block
     return validate(updated)
 

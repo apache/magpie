@@ -43,6 +43,7 @@ from .core import (
     family_not_adopted_findings,
     inherited_path_findings,
     isolated_setup_findings,
+    repo_hardening_suggestions,
     skill_findings,
     verify_findings,
     welcome_findings,
@@ -114,6 +115,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="omit the skill family's first-run welcome guide",
     )
     parser.add_argument(
+        "--no-repo-hardening",
+        action="store_true",
+        help="omit the scheduled suggestion to run repo-hardening-audit",
+    )
+    parser.add_argument(
         "--no-oversize",
         action="store_true",
         help="skip the check for skills and agent-instruction files this branch grew past their budget",
@@ -155,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
             *python_runtime_findings(),
             *container_gateway_findings(root, _running_harness(os.environ)[0]),
             *verify_findings(root, args.verify_interval_days),
+            *([] if args.no_repo_hardening else repo_hardening_suggestions(root)),
             *([] if args.no_oversize else oversize_findings(root)),
         ]
     except MalformedLock as exc:
