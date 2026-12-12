@@ -1,0 +1,281 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""Tests for the repository-hardening catalogue and its validator."""
+
+import copy
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from repo_hardening import (
+    CATALOGUE_PATH,
+    ZIZMOR_AUDITS,
+    main,
+    measures,
+    validate,
+    validate_document,
+)
+
+DESIGN = Path(__file__).resolve().parents[3] / "docs" / "designs" / "2026-12-12-repo-hardening.md"
+FIRST_PRIORITY = {"H-WF-04", "H-SC-01", "H-SC-02", "H-CL-01", "H-CL-02", "H-BR-01", "H-RL-01"}
+
+
+def _entry(**overrides: Any) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "id": "H-WF-99",
+        "category": "WF",
+        "title": "Does one thing",
+        "check_kind": ["R"],
+        "needs_admin": False,
+        "applies_to": "all",
+        "default_priority": "low",
+        "detect": "Workflow files",
+        "zizmor_audits": [],
+        "routes": {"asf": "Workflow PR", "self-admin": "Workflow PR", "delegated": "Workflow PR"},
+        "origin": "new",
+    }
+    entry.update(overrides)
+    return entry
+
+
+def _doc(*entries: dict[str, Any]) -> dict[str, Any]:
+    return {"version": 1, "measure": list(entries)}
+
+
+def _messages(doc: dict[str, Any], **kwargs: Any) -> list[str]:
+    return [str(p) for p in validate_document(doc, **kwargs)]
+
+
+# --- the shipped catalogue ----------------------------------------------------
+
+
+def test_shipped_catalogue_validates() -> None:
+    assert validate() == []
+
+
+def test_cli_passes_on_shipped_catalogue(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main([]) == 0
+    assert "OK" in capsys.readouterr().out
+
+
+def test_catalogue_matches_design_ids() -> None:
+    if not DESIGN.is_file():
+        pytest.skip("design document not in this checkout")
+    design_ids = set(re.findall(r"^\| (H-[A-Z]+-\d{2}) \|", DESIGN.read_text(encoding="utf-8"), re.MULTILINE))
+    assert {m["id"] for m in measures()} == design_ids
+
+
+def test_first_priority_set_is_high() -> None:
+    high = {m["id"] for m in measures() if m["default_priority"] == "high"}
+    assert high == FIRST_PRIORITY
+
+
+def test_minimal_entry_is_valid() -> None:
+    assert _messages(_doc(_entry())) == []
+
+
+# --- one failing fixture per rule ---------------------------------------------
+
+
+def test_refuses_duplicate_id() -> None:
+    assert "H-WF-99: duplicate id" in _messages(_doc(_entry(), _entry()))
+
+
+@pytest.mark.parametrize("bad_id", ["H-XX-01", "H-WF-1", "H-WF-001", "WF-01", "h-wf-01"])
+def test_refuses_malformed_id(bad_id: str) -> None:
+    assert any("does not match" in m for m in _messages(_doc(_entry(id=bad_id))))
+
+
+def test_refuses_category_not_matching_prefix() -> None:
+    assert any("category 'BR' does not match" in m for m in _messages(_doc(_entry(category="BR"))))
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "id",
+        "category",
+        "title",
+        "check_kind",
+        "needs_admin",
+        "applies_to",
+        "default_priority",
+        "detect",
+        "zizmor_audits",
+        "routes",
+        "origin",
+    ],
+)
+def test_refuses_missing_field(field: str) -> None:
+    entry = _entry()
+    del entry[field]
+    assert any(f"missing required field '{field}'" in m for m in _messages(_doc(entry)))
+
+
+def test_refuses_unknown_field() -> None:
+    assert any("unknown field 'colour'" in m for m in _messages(_doc(_entry(colour="red"))))
+
+
+def test_refuses_unknown_check_kind() -> None:
+    assert any("unknown check_kind 'X'" in m for m in _messages(_doc(_entry(check_kind=["R", "X"]))))
+
+
+def test_refuses_empty_check_kind() -> None:
+    assert any("'check_kind' must be" in m for m in _messages(_doc(_entry(check_kind=[]))))
+
+
+def test_refuses_unknown_applies_to() -> None:
+    assert any("unknown applies_to 'some'" in m for m in _messages(_doc(_entry(applies_to="some"))))
+
+
+def test_refuses_unknown_priority() -> None:
+    assert any(
+        "unknown default_priority 'urgent'" in m for m in _messages(_doc(_entry(default_priority="urgent")))
+    )
+
+
+def test_refuses_non_bool_needs_admin() -> None:
+    assert any("'needs_admin' must be" in m for m in _messages(_doc(_entry(needs_admin="yes"))))
+
+
+def test_refuses_unknown_zizmor_audit() -> None:
+    assert any(
+        "unknown zizmor audit 'unpinned-use'" in m
+        for m in _messages(_doc(_entry(zizmor_audits=["unpinned-use"])))
+    )
+
+
+def test_known_zizmor_audits_are_accepted() -> None:
+    assert _messages(_doc(_entry(zizmor_audits=sorted(ZIZMOR_AUDITS)))) == []
+
+
+def test_refuses_asf_scope_on_non_asf_id() -> None:
+    entry = _entry(applies_to="asf", routes={"asf": "`.asf.yaml` PR"})
+    assert any("only H-ASF-* measures may have applies_to = asf" in m for m in _messages(_doc(entry)))
+
+
+def test_refuses_all_scope_on_asf_id() -> None:
+    entry = _entry(id="H-ASF-99", category="ASF")
+    assert any("H-ASF-* measures must have applies_to = asf" in m for m in _messages(_doc(entry)))
+
+
+def test_refuses_missing_route() -> None:
+    entry = _entry(routes={"asf": "PR", "self-admin": "PR"})
+    assert any("missing route 'delegated'" in m for m in _messages(_doc(entry)))
+
+
+def test_refuses_extra_route_on_asf_measure() -> None:
+    entry = _entry(id="H-ASF-99", category="ASF", applies_to="asf", routes={"asf": "PR", "delegated": "PR"})
+    assert any("route 'delegated' is not used" in m for m in _messages(_doc(entry)))
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("title", "Set it in .asf.yaml"),
+        ("detect", "Ask INFRA"),
+        ("title", "Register in ATR"),
+        ("detect", "Boxer membership"),
+        ("title", "Follow Apache policy"),
+        ("origin", "ASF release policy"),
+        ("detect", "Files on dist.apache.org"),
+        ("detect", "Mail to commits@ list"),
+        ("title", "Write to private@ list"),
+    ],
+)
+def test_refuses_asf_wording_in_all_entry(field: str, text: str) -> None:
+    assert any("ASF wording" in m for m in _messages(_doc(_entry(**{field: text}))))
+
+
+@pytest.mark.parametrize("route", ["self-admin", "delegated"])
+def test_refuses_asf_wording_in_non_asf_route(route: str) -> None:
+    entry = _entry()
+    entry["routes"] = {**entry["routes"], route: "INFRA ticket"}
+    assert any(f"ASF wording 'INFRA' in 'routes.{route}'" in m for m in _messages(_doc(entry)))
+
+
+def test_allows_asf_wording_in_asf_route() -> None:
+    entry = _entry()
+    entry["routes"] = {**entry["routes"], "asf": "`.asf.yaml` PR; INFRA ticket"}
+    assert _messages(_doc(entry)) == []
+
+
+def test_allows_asf_wording_in_asf_only_measure() -> None:
+    entry = _entry(
+        id="H-ASF-99",
+        category="ASF",
+        applies_to="asf",
+        title=".asf.yaml names no teams",
+        routes={"asf": "`.asf.yaml` PR"},
+    )
+    assert _messages(_doc(entry)) == []
+
+
+def test_refuses_wrong_version() -> None:
+    doc = _doc(_entry())
+    doc["version"] = 2
+    assert "catalogue: 'version' must be 1" in _messages(doc)
+
+
+def test_refuses_empty_catalogue() -> None:
+    assert "catalogue: no [[measure]] entries" in _messages({"version": 1})
+
+
+# --- optional per-measure pages -----------------------------------------------
+
+
+def test_pages_not_required_by_default() -> None:
+    assert _messages(_doc(_entry())) == []
+
+
+def test_pages_flag_requires_page_per_measure(tmp_path: Path) -> None:
+    assert any("missing page" in m for m in _messages(_doc(_entry()), pages_dir=tmp_path))
+    (tmp_path / "H-WF-99.md").write_text("# H-WF-99\n", encoding="utf-8")
+    assert _messages(_doc(_entry()), pages_dir=tmp_path) == []
+
+
+# --- CLI ------------------------------------------------------------------------
+
+
+def test_cli_fails_on_bad_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bad = tmp_path / "catalogue.toml"
+    text = CATALOGUE_PATH.read_text(encoding="utf-8").replace('id = "H-BR-02"', 'id = "H-BR-01"', 1)
+    bad.write_text(text, encoding="utf-8")
+    assert main([str(bad)]) == 1
+    assert "H-BR-01: duplicate id" in capsys.readouterr().err
+
+
+def test_cli_pages_dir(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--pages-dir", str(tmp_path)]) == 1
+    assert "missing page" in capsys.readouterr().err
+
+
+def test_cli_unreadable_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bad = tmp_path / "broken.toml"
+    bad.write_text("version = [\n", encoding="utf-8")
+    assert main([str(bad)]) == 1
+    assert "cannot read catalogue" in capsys.readouterr().err
+
+
+def test_validate_document_does_not_mutate_input() -> None:
+    doc = _doc(_entry())
+    before = copy.deepcopy(doc)
+    validate_document(doc)
+    assert doc == before
