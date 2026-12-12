@@ -27,6 +27,7 @@ import type {
   OverallVerifyStatus,
   VoteTallyState,
 } from './types.js';
+import { promotionDenial } from './promote-guard.js';
 import { evaluateGpgCommand } from './gpg-passphrase-guard.js';
 import {
   renderVoteTallyBandComponent,
@@ -661,6 +662,9 @@ export async function handleBashToolCall($: any, e: any, next: any): Promise<any
   if (!command) {
     return typeof next === 'function' ? next(e) : undefined;
   }
+
+  const promotion = promotionDenial(command);
+  if (promotion) return { deny: promotion };
 
   const gpgGuard = evaluateGpgCommand(command);
   if (gpgGuard.blocked) {
