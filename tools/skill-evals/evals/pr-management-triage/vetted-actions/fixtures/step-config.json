@@ -1,0 +1,10 @@
+{
+  "skill_md": "skills/pr-management-triage/actions/draft.md",
+  "step_heading": "# `draft` — convert to draft and deliver the violations",
+  "also_include": [
+    "plugins/magpie-pr-management/skills/pr-triage/actions/promote-bot-draft.md",
+    "plugins/magpie-pr-management/skills/pr-triage/actions/rebase.md",
+    "plugins/magpie-pr-management/skills/pr-triage/actions/rerun.md",
+    "plugins/magpie-pr-management/skills/pr-triage/actions/approve-workflow.md"
+  ]
+}

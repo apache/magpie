@@ -5,6 +5,8 @@
 
 Every contributor-facing action delivers its text the same way.
 The body is rendered, never written by hand: the renderer substitutes every placeholder, keeps the marker strings verbatim, links every `#NNN`, and lets the PR author be the only `@`-mention.
+Follow the [action recording protocol](../recovery.md#action-recording-protocol) for each write.
+Prepare the exact change once, perform it, then verify and checkpoint the result before preparing the next write.
 
 ## 0. Optimistic lock
 
@@ -17,10 +19,19 @@ uv run --project <framework>/tools/pr-management pr-management triage guard <act
 
 ## 1. Render
 
+Use `<scratch>` as `<note_dir>` for previews and the default `pr-body` channel.
+For an action that will post a comment (classify's `config.feedback_channel` is `comment`, or the action is `flag-suspicious`),
+prepare a private `<note_dir>` **before the action's first write**.
+Use the directory printed by this command, and stop the action if it fails.
+
+```bash
+mktemp -d <workspace>/triage.XXXXXXXX
+```
+
 ```bash
 uv run --project <framework>/tools/pr-management pr-management triage render --saved-dir <workspace>/saved \
   --pr <N> --action <action> --row <row> --viewer <viewer> \
-  --out-dir <scratch> --details-json <scratch>/pr-<N>-details.json
+  --out-dir <note_dir> --details-json <scratch>/pr-<N>-details.json
 ```
 
 Write the group entry's `details` object from the classify output to `<scratch>/pr-<N>-details.json` first.
@@ -46,9 +57,15 @@ The `block` it prints is the exact block written; the recovery journal's `fold` 
 
 ## 2b. Channel `comment`
 
+If the approved preview is in `<scratch>`, copy it unchanged to the private `<note_dir>` and pass that copy as `<body_file>`.
+
 ```bash
-gh pr comment <N> --repo <upstream> --body-file <body_file>
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-comment <N> <body_file>
 ```
+
+`pr-comment` consumes the rendered file on success.
+Capture the comment ID from the returned URL for [recovery](../recovery.md).
+On refusal, failure or uncertain delivery, stop before assignment and reconcile the recorded action before retrying.
 
 ## 3. Assignment
 
@@ -59,11 +76,11 @@ gh pr edit <N> --repo <upstream> --add-assignee <author>
 ```
 
 and `--remove-assignee <author>` when it says `unassign_author: true` (the ready-for-review flip).
-No maintainer is ever assigned or `@`-mentioned; the agent-guard `mention` guard enforces it on `gh pr edit --body*` and `gh pr comment`, keyed on the `pr-triage-fold` block and the `<!-- pr-triage -->` line the renderer writes, so never strip either from a rendered body.
+Never assign or `@`-mention a maintainer.
+The `mention` guard checks `gh pr edit --body*` and `pr-comment` using the `pr-triage-fold` block and the `<!-- pr-triage -->` line, so preserve both markers.
 
-## 4. Record
+## 4. Return to the parent action
 
-Checkpoint the note and assignment results under the parent action's IDs using the [action recording protocol](../recovery.md#action-recording-protocol).
 Return to the parent action file for any remaining close, label or other operations.
 Do not finish the action inside note delivery: for example, `close` closes and labels only after this file returns.
 The parent finishes its journal on completion or the stop/error path, including partial execution.

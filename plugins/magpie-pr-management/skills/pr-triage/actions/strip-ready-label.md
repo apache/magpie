@@ -15,7 +15,10 @@ The strip and its author-facing action are one unit of work, in this pass, and t
 2. **Remove the label** — after the note, never before:
 
    ```bash
-   gh pr edit <N> --repo <upstream> --remove-label "ready for maintainer review"
+   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-remove-label <N> "ready for maintainer review"
    ```
 
-Failure handling: a 422 "label does not exist" is benign (the end state is already in place); a 404 or network error is surfaced with the PR number, not retried; anything else stops the batch.
+Handle [policy refusals](../interaction-loop.md#batch-execution-status) separately.
+A GitHub 422 "label does not exist" is benign.
+Surface a 404 or network error with the PR number without retrying.
+Any other GitHub failure stops the batch.

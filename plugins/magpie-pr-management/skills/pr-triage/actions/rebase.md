@@ -16,10 +16,12 @@ uv run --project <framework>/tools/pr-management pr-management triage guard reba
 - `proceed: true`:
 
   ```bash
-  gh pr update-branch <N> --repo <upstream>
+  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-update-branch <N>
   ```
 
-  A 422 despite the guard (GitHub recomputed mergeability in between): surface it and **do not retry**; route the PR to `draft` with the merge-conflicts violation.
+  On a policy refusal, surface it and stop this action.
+  If GitHub returns 422 after the guard, surface the conflict and route the PR to `draft` without retrying.
+  The dispatcher's exit code alone does not establish a conflict.
 - `proceed: false` → `draft` when conflicting, `retry` when mergeability is not computed yet.
 
 No note is posted; the contributor sees the update on their PR.

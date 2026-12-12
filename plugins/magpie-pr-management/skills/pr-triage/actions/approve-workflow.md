@@ -17,14 +17,17 @@ uv run --project <framework>/tools/pr-management pr-management triage guard appr
 - `proceed: true` → approve each id in `run_ids`:
 
   ```bash
-  gh api -X POST repos/<upstream>/actions/runs/<run_id>/approve
+  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage workflow-approve <run_id>
   ```
 
-  GitHub accepts this only for first-time contributors' runs. A run that answers HTTP 403 *"This workflow run is not waiting for approval"* needs a full re-run instead; one that then answers *"already running"* is done:
+  Only GitHub's HTTP 403 *"This workflow run is not waiting for approval"* calls for a full re-run.
+  For any other error, including a policy refusal, surface it and stop for that run.
 
   ```bash
   gh run rerun <run_id> --repo <upstream>
   ```
+
+  If the re-run reports *"already running"*, take no further action.
 
 - `proceed: false` with "already approved" → nothing to do; say so in one line, so the no-op is visible.
 
@@ -42,7 +45,13 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-manageme
 For every open PR in that file: render the `suspicious-changes` note ([`deliver-note.md`](deliver-note.md) step 1, action `flag-suspicious`), then
 
 ```bash
-gh pr comment <M> --repo <upstream> --body-file <body_file>
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-comment <M> <body_file>
+```
+
+Capture the comment receipt as in [the recording protocol](../recovery.md#action-recording-protocol).
+If posting is refused, fails or cannot be confirmed, stop for this PR before closing or labelling it.
+
+```bash
 gh pr close <M> --repo <upstream>
 uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label <M> "suspicious changes detected"
 ```

@@ -16,8 +16,11 @@ uv run --project <framework>/tools/pr-management pr-management triage guard reru
 - `rerun_failed` → rerun only the failed jobs of each run (plain `gh run rerun` reruns the whole workflow — expensive and unnecessary):
 
   ```bash
-  gh run rerun <run_id> --repo <upstream> --failed
+  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage run-rerun-failed <run_id>
   ```
+
+  If the operation is refused or fails, report the error for that run.
+  Never switch to a full rerun on failure.
 
 - `cancel_and_rerun` → nothing completed-and-failed to rerun; restart the in-progress runs, which discards their current work:
 

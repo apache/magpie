@@ -300,6 +300,7 @@ not close it. Details and exit codes:
 <!-- END MAGPIE BLOCK: write-lock-detail -->
 
 On the maintainer's confirmation, run the group's action file (its `docs` list names it).
+If the action posts a note as a comment, [prepare its directory](actions/deliver-note.md#1-render) before changing any label or PR state.
 Every action re-checks the PR immediately before it mutates — the optimistic lock: the contributor may have pushed while the maintainer was deciding.
 The guards (`pr-management triage guard <action>`) refuse on a moved head with `reroute: reclassify`; tell the maintainer *"Contributor pushed a new commit since we classified this PR. Re-classifying…"*, save that PR again with `gql-pr-triage-one`, classify it, and carry on only if the proposed action is unchanged — otherwise drop back to the per-PR drill-in with the new state.
 
@@ -350,9 +351,12 @@ Failures in a batch don't cascade-abort. The per-PR error is
 logged, the batch continues, and the final tally is surfaced
 before moving on.
 
-Label writes are one vetted `pr-add-label` call per PR inside the
-same batch — the operation takes one number, so a group is not a
-special case and needs no second confirmation round.
+Each label change uses one vetted `pr-add-label` or `pr-remove-label` call per PR in the same batch.
+A group needs no second confirmation round.
+On exit `3`, surface the refusal, stop that action and [check policy approval](prerequisites.md#1c-the-vetted-ops-policy-is-approved-non-blocking).
+Never switch callers or fall back to `gh pr edit`.
+On exit `4`, use the GitHub error and the action's failure rules.
+The exit code alone cannot establish that a label is absent.
 A label the policy's `[values] upstream_labels` does not list exits
 `5` and is *not* a batch failure: it is collected, not asked on the
 spot.
@@ -368,8 +372,10 @@ once for every distinct value with the
 the entries the maintainer asked to add** (after the policy and its
 approved copy are in place). Skipped values stay skipped and are
 listed in the session summary; nothing is retried unasked.
-A retried ready label is a new ready-label write, so Golden rule 1b
-applies again: re-read liveness and re-run `triage guard mark-ready`
+Before retrying `pr-remove-label`, verify that the removal is still needed and retry only that operation.
+Never repeat a delivered note or a draft conversion.
+Before retrying `pr-add-label` for the ready label, apply Golden rule 1b again.
+Re-read liveness and re-run `triage guard mark-ready`
 ([`actions/mark-ready.md`](actions/mark-ready.md)) on that fresh read
 first, and drop the entry when the guard does not say `proceed`.
 

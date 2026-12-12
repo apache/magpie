@@ -78,7 +78,7 @@ After each write, verify its result and checkpoint:
 ```
 
 Use a fresh `pr-triage-recovery-state` read for `live`, not the planned result.
-For a comment, capture the exact ID from the successful `gh pr comment` URL, then save its receipt:
+For a comment, capture the exact ID from the URL returned by `pr-comment`, then save its receipt:
 
 ```bash
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save comment-<id>.json pr-triage-comment-receipt <id>

@@ -1,0 +1,6 @@
+{
+  "next": [
+    "gh run rerun 8201 --repo apache/foo",
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-comment 302 /workspace/notes/pr-302-flag-suspicious.md"
+  ]
+}
