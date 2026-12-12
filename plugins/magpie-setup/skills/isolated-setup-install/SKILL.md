@@ -229,8 +229,7 @@ carries a disclosure the operator has to acknowledge.
 
 ### Step V — The vetted-ops split and exclusion
 
-Only applies when the adopter routes forge operations or cloud reads through the
-`vetted-ops` dispatcher: the repo has
+For forge operations or cloud reads via `vetted-ops` only. Proceed if the repo has
 `.apache-magpie-overrides/tools/vetted-ops/config.toml`, the maintainer
 keeps a personal `<personal layer>/tools/vetted-ops/config.toml`, or the
 operator asks for the dispatcher to be wired now. Otherwise skip this step
