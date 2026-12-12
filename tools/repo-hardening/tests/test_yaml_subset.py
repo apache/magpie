@@ -123,12 +123,45 @@ def test_duplicate_keys_are_listed():
         "? complex\n: value\n",
         "  indented: start\n",
         "a: 1\njust text\n",
+        "- 1\n- [\n",
     ],
 )
 def test_unreadable_lines_raise(text):
     with pytest.raises(YamlError) as info:
         loads(text)
     assert info.value.line >= 1
+
+
+def test_yaml11_resolves_more_booleans():
+    text = "a: Yes\nb: off\nc: [on, NO, 'yes']\nd: TRUE\ne: Null\n"
+    assert loads(text) == {"a": "Yes", "b": "off", "c": ["on", "NO", "yes"], "d": True, "e": None}
+    assert loads(text, yaml11=True) == {
+        "a": True,
+        "b": False,
+        "c": [True, False, "yes"],
+        "d": True,
+        "e": None,
+    }
+
+
+def test_strict_reads_the_plain_subset():
+    assert loads("---\na: [x, y]\nb:\n  - c: 1\n", strict=True) == {"a": ["x", "y"], "b": [{"c": 1}]}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a: &anchor 1\nb: *anchor\n",
+        "a: !tag 1\n",
+        "- &item x\n",
+        "a: 1\n---\nb: 2\n",
+        "a: 1\n...\n",
+    ],
+)
+def test_strict_refuses_anchors_aliases_tags_and_documents(text):
+    loads(text)
+    with pytest.raises(YamlError):
+        loads(text, strict=True)
 
 
 def test_strip_comment_keeps_hashes_in_words_and_quotes():
