@@ -17,7 +17,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-const GPG = /(?:^|[\s;&|()`])gpg(?:2)?(?:\s|$)/;
+const GPG = /(?:^|[\s;&|()`])(?:\S*\/)?gpg2?(?:\s|$)/;
 const PASSPHRASE_FLAG = /(?:^|\s)--passphrase(?:-file|-fd)?(?:=|\s|$)/;
 const PASSPHRASE_ENV = /\$(?:GPG_PASSPHRASE|\{GPG_PASSPHRASE\})/;
 
@@ -34,7 +34,7 @@ export function evaluateGpgCommand(command: unknown): { blocked: boolean; reason
   return {
     blocked: true,
     reason:
-      'agent-guard[gpg-passphrase]: refusing a gpg command that carries a passphrase ' +
+      'magpie-release-management: refusing a gpg command that carries a passphrase ' +
       '(--passphrase*, $GPG_PASSPHRASE). Let gpg prompt on the terminal; the agent never ' +
       'handles the signing key.',
   };

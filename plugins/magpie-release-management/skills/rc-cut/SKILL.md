@@ -164,7 +164,7 @@ posted only after the RM confirms it.
 The skill emits `gpg --detach-sign --armor <artefact>` commands per artefact.
 It does not pass `--passphrase`, does not read `$GPG_PASSPHRASE`, does not reference a key file, and does not invoke `gpg` itself.
 The RM's key agent handles passphrase prompting when they run the command.
-The `magpie-release-management` mod refuses a `gpg` command that carries a passphrase, as a deterministic backstop.
+On Claude Code, the `magpie-release-management` mod also refuses a `gpg` command that carries a passphrase, as a deterministic backstop.
 
 **Golden rule 3 — SHA-512 or SHA-256; MD5 and SHA-1 never.**
 The digest set comes from `<project-config>/release-build.md` (at least one of `sha512` and `sha256` is required; the other is optional).

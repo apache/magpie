@@ -40,10 +40,12 @@ describe('gpg-passphrase-guard mod (family:release-management)', () => {
         'gpg --passphrase-file pass.txt --detach-sign file',
         'gpg --passphrase-fd 0 --detach-sign file',
         "gpg --passphrase='hunter2' --detach-sign file",
+        '/usr/bin/gpg --passphrase hunter2 --detach-sign file',
+        '/opt/homebrew/bin/gpg2 --passphrase-fd 0 --detach-sign file',
       ]) {
         const result = evaluateGpgCommand(command);
         assertStrictEqual(result.blocked, true, command);
-        assert((result.reason || '').includes('agent-guard[gpg-passphrase]'));
+        assert((result.reason || '').includes('magpie-release-management'));
       }
     });
 
@@ -58,6 +60,8 @@ describe('gpg-passphrase-guard mod (family:release-management)', () => {
         false
       );
       assertStrictEqual(evaluateGpgCommand('gpg --list-keys').blocked, false);
+      assertStrictEqual(evaluateGpgCommand('mygpg --passphrase x').blocked, false);
+      assertStrictEqual(evaluateGpgCommand('gpgconf --passphrase x').blocked, false);
     });
 
     test('ignores other commands that mention a passphrase', () => {
