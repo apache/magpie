@@ -501,6 +501,8 @@ def check_promote(cfg: Loaded, args: argparse.Namespace, result: Result) -> None
             result.warn(f"approver roster {roster_ref!r} ({roster_key}) not found; treating the RM as not on the roster (hand-off)")
         else:
             rm_is_pmc = roster.contains(identity)
+            if podling and not roster.rows:
+                result.warn(f"IPMC roster {roster_ref!r} (release_ipmc_roster_path) has no rows; treating the RM as not on the roster (hand-off)")
         result.values["rm_identity"] = identity
     _convenience_versions(result, cfg, version, rc)
     trusted = cfg.signing_mode == "ci-automated"

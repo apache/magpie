@@ -795,6 +795,17 @@ def test_podling_never_assumes_atr_supports_both_votes(tmp_path, backend):
         promote.Promote.from_load(_run(tmp_path, "load", "promote", PODLING_RC))
 
 
+def test_promote_warns_on_an_unpopulated_ipmc_roster(tmp_path):
+    _podling_project(tmp_path)
+    (tmp_path / ".apache-magpie-overrides" / "ipmc-roster.md").write_text(
+        "| Apache ID | Name | Primary email |\n|---|---|---|\n| <TODO> | <TODO> | <TODO> |\n",
+        encoding="utf-8",
+    )
+    pre = _run(tmp_path, "preflight", "promote", PODLING_RC, "--rm", "ipmc1")
+    assert pre["values"]["rm_is_pmc"] is False, pre
+    assert any("has no rows" in warning for warning in pre["warnings"]), pre
+
+
 def test_missing_or_shared_ipmc_roster_blocks_only_podlings(tmp_path):
     _podling_project(tmp_path, release_ipmc_roster_path="<project-config>/pmc-roster.md")
     args = ("preflight", "vote-tally", PODLING_RC, "--vote-opened", "2025-01-01T00:00:00Z")
