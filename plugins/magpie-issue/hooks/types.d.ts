@@ -63,6 +63,19 @@ declare module 'claude-code' {
         updatedAt: string;
         renderCount: number;
       } | null;
+      staleSweepPaneState: {
+        schema_version: 1;
+        candidates: Array<{
+          issue_number: number;
+          title: string;
+          author?: string;
+          disposition: 'REQUEST-UPDATE' | 'CLOSE-STALE';
+          days_idle: number;
+          remaining_days?: number;
+        }>;
+        decisions: Record<number, 'REQUEST-UPDATE' | 'CLOSE-STALE' | 'SKIP'>;
+        sourcePath: string;
+      } | null;
     };
   }
 }

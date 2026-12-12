@@ -36,6 +36,7 @@ import {
   setReassessState,
 } from './reassess-progress-band.js';
 import { handleBacklogStatsCommand } from './backlog-stats-command.js';
+import { registerStaleSweepPane } from './stale-sweep-pane.js';
 
 export const duplicatePickerState = atom(
   { plugin: 'magpie-issue', key: 'duplicatePickerState' },
@@ -1321,10 +1322,10 @@ export function register(hooks: any): void {
   hooks('ui.render', { component: 'Pane' }, async ($: any, e: any, next: any) => {
     try {
       if (e) {
-        if (e.requestId && e.requestId !== 'duplicate-picker') {
+        if (e.requestId && !['duplicate-picker', 'stale-sweep'].includes(e.requestId)) {
           return typeof next === 'function' ? next(e) : undefined;
         }
-        if (e.id && e.id !== 'duplicate-picker') {
+        if (e.id && !['duplicate-picker', 'stale-sweep'].includes(e.id)) {
           return typeof next === 'function' ? next(e) : undefined;
         }
       }
@@ -1350,6 +1351,7 @@ export function register(hooks: any): void {
   hooks('ui.render', { component: 'AbovePrompt' }, handleRenderAbovePrompt);
   hooks('tool.call', { tool: 'Bash' }, handleBashToolCall);
   hooks('tool.call', { tool: 'Write' }, handleWriteToolCall);
+  registerStaleSweepPane(hooks);
 }
 
 export default register;
