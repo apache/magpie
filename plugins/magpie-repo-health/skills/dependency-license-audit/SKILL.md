@@ -4,6 +4,8 @@
 name: dependency-license-audit
 family: repo-health
 mode: Triage
+requires_config:
+  - repo-health-config.md
 description: |
   Read-only license audit of a dependency tree. Detects the manager(s),
   resolves each dependency's license from ecosystem metadata, and classifies
@@ -20,7 +22,7 @@ when_to_use: |
   `license-compliance-audit` covers those.
 argument-hint: "[--manager pip|npm|cargo|maven|gradle|trivy] [--policy asf|allowlist] [--repo owner/name | --path /path/to/checkout]"
 capability: capability:triage
-surface_hash: sha256:9723ef52fb16204e
+surface_hash: sha256:c83db719c2ff99cc
 license: Apache-2.0
 ---
 
@@ -241,6 +243,7 @@ Read the policy from `<project-config>/repo-health-config.md`:
 repo_health:
   dependency_license_audit:
     policy: asf              # or: allowlist
+    managers: []             # e.g. [pip, npm]; empty detects from the layout
     allowed_licenses: [Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC]
     forbidden_licenses: [GPL-2.0-only, GPL-3.0-only, AGPL-3.0-only, LGPL-3.0-only]
     include_transitive: true

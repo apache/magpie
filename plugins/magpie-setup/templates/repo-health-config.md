@@ -31,21 +31,16 @@ repo_health:
   # ---------------------------------------------------------------------------
   ci_runner_audit:
 
-    # Runner label names the skill treats as obsolete/retired.
-    # Default: the GitHub-deprecated label list below.
+    # Runner labels to flag as obsolete/retired, on top of the scanner's
+    # built-in list of retired GitHub-hosted labels (ubuntu-20.04,
+    # windows-2019, macos-13 and older). Each entry is passed to the scan
+    # script as one --retired-label.
     # Override when: your project uses custom runners whose labels should also
-    # be flagged (add them here), or you want to suppress a label from the
-    # default list (remove it).
-    deprecated_runner_labels:
-      - ubuntu-18.04
-      - ubuntu-20.04
-      - windows-2019
-      - macos-11
-      - macos-12
+    # be flagged (add them here).
+    deprecated_runner_labels: []
 
-    # Additional repositories to audit alongside the project's primary repos.
-    # Use `owner/repo` form. Leave empty to audit only the repos listed in
-    # project.md (upstream_repo, tracker_repo).
+    # Additional repositories to audit alongside project.md → upstream_repo.
+    # Use `owner/repo` form. Leave empty to audit only upstream_repo.
     # TODO: add extra repos if needed, e.g. ["apache/foo-site", "apache/foo-client"]
     extra_repos: []
 
@@ -145,6 +140,13 @@ repo_health:
     #   allowlist — allow only the SPDX expressions in allowed_licenses below.
     # Default: asf.
     policy: asf
+
+    # Dependency managers to audit. Selects the license tool per manager.
+    # Allowed values: pip, npm, cargo, maven, gradle, trivy (trivy covers
+    # several ecosystems in one scan).
+    # Default: [] (detect the managers from the repository layout).
+    # A --manager argument given at run time overrides this list.
+    managers: []
 
     # SPDX expressions always treated as allowed, regardless of policy.
     # Override when: your project permits additional permissive licenses.
