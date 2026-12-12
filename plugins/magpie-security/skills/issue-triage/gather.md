@@ -134,12 +134,13 @@ the remaining items are per-tracker. Each tracker gets:
    uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage compare-behind <default-branch> <commit>
    ```
 
-   - `behind_by` is `0`: the verdict is `current`.
-   - `behind_by` is above `0`: read `cr-path-commits <repo-path>` for each affected path
+   - `behind_by` and `ahead_by` are both `0`: the verdict is `current`.
+   - `behind_by` is above `0` and `ahead_by` is `0`: read `cr-path-commits <repo-path>` for each affected path
      and compare the newest `sha` it lists with `git -C <clone> log -1 --format=%H -- '<repo-path>'`.
      The same commit on every path is `current`: the clone is behind, but not on this code.
      A different one is `stale`: the path changed upstream after the commit that was read.
      The commits the clone lacks are the first candidates for the item 3 independent-public-fix check.
+   - `ahead_by` is above `0`: `unknown`, since the commit that was read holds changes the default branch lacks.
    - No clone, a refused or failed read, a commit upstream does not know, or no path to name: `unknown`.
 
    A path comes from the report, so it goes on a command line only under the [release check's rule](release-check.md#3-check-each-release-in-the-local-clone) for paths, in single quotes.

@@ -237,6 +237,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-12 | `f0756047` (review-2864) | `opus[1m]` | 4 | pass |  |
 | 2026-12-12 | `8fdcc33d` (fix/triage-check-current-code) | `opus` | 1 | pass |  |
 | 2026-12-11 | `ddb9322f` (triage-batch-fix) | `opus[1m]` | 1 | pass |  |
 | 2026-12-07 | `a0156e0d` (feat/security-did-fix-path) | `opus[1m]` | 1 | pass |  |
