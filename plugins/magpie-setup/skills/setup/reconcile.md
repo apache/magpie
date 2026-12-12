@@ -429,6 +429,11 @@ Once every finding has been confirmed, applied, or declined:
 
 - If **dry-run** was passed, stop here — report what would have been
   written, write nothing.
+- Otherwise, when the target is the committed lock, create the
+  setup-write marker the lock guard reads
+  (`mkdir -p .apache-magpie-local && : > .apache-magpie-local/setup-write-ok`)
+  and remove it once the write is staged, or before stopping on any failure.
+  The guard ignores a marker older than ten minutes.
 - Otherwise write `version` (the framework version — or, on a
   marketplace install, the installed plugin version — this run
   actually checked against) and `at` (today) into the target store
