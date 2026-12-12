@@ -383,6 +383,7 @@ or a contract-free mix of substrates (e.g. `tools/spec-inventory` is
 | [`tools/probe-templates`](../tools/probe-templates/) | `substrate:sandbox` | Sandbox-doctor probe templates |
 | [`tools/sandbox-lint`](../tools/sandbox-lint/) | `substrate:sandbox` | Sandbox settings linter |
 | [`tools/security-tracker-stats-dashboard`](../tools/security-tracker-stats-dashboard/) | `substrate:analytics` | Security-tracker analytics engine |
+| [`tools/repo-health-config`](../tools/repo-health-config/) | `substrate:setup` | `repo-health-config` — loads the `repo_health.hardening` block of `repo-health-config.md`, applies its defaults, checks every key, lists expired opt-outs, and layers a personal copy that may only add opt-outs over the committed one; JSON output |
 | [`tools/setup-preflight`](../tools/setup-preflight/) | `substrate:setup` | Deterministic setup pre-flight: resolves a project's lock, floor and reconciliation state plus one skill's fingerprint into a JSON verdict, so every skill's shared pre-flight block runs a command instead of re-deriving the rules from prose |
 | [`tools/spec-loop`](../tools/spec-loop/) | `substrate:framework-dev` | Spec-driven build loop runner (Ralph-style) for framework development |
 | [`tools/skill-evals`](../tools/skill-evals/) | `substrate:framework-dev` | Eval harness for skills; framework-dev infrastructure whose run output is governance evidence |

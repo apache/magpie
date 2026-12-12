@@ -170,4 +170,87 @@ repo_health:
     # Allowed values: flag (report as unknown), ignore.
     # Default: flag.
     unknown_license_action: flag
+
+  # ---------------------------------------------------------------------------
+  # hardening — repository hardening audit: who manages the repository,
+  # how often the audit is suggested, opted-out measures, priorities and
+  # the cloud providers CI uses.  Consumed by: repo-hardening-audit and
+  # the shared preflight's scheduled suggestion.
+  # Every key is optional; an absent key takes the default shown.
+  # ---------------------------------------------------------------------------
+  hardening:
+
+    # Who can change the repository settings; the audit records the result
+    # of its admin check here on every run.
+    # Allowed values: asf, self-admin, delegated. Default: unset.
+    #   asf        — project.md declares `organization: ASF`.
+    #   self-admin — the maintainer has admin permission on the repository.
+    #   delegated  — someone else (an organisation's admins, a platform team)
+    #                manages the settings.
+    management_model: null
+
+    # Where requests for settings changes go under `asf` and `delegated`:
+    # a ticket queue, a mailing list, a chat channel.
+    # TODO: name the channel, e.g. "INFRA Jira" or "#platform-team".
+    admin_contact: null
+
+    # Days between scheduled suggestions to run the audit.
+    # Default: 28. 0 turns the suggestion off.
+    check_interval_days: 28
+
+    # When true, the date of the last check and the PASS and GAP counts go
+    # into .apache-magpie-overrides/repo-health-status.md in the next
+    # hardening PR. Per-measure results always stay local. Default: false.
+    share_state: false
+
+    # Measures the project does not apply, keyed by measure ID.
+    # `reason` is required; `until` (YYYY-MM-DD, optional) is the last day
+    # the opt-out holds: after it the measure counts as a gap again.
+    # A personal-layer copy of this file may add opt-outs for local runs
+    # (marked as personal); it cannot remove these or change any other key.
+    # Example:
+    #   opt_out:
+    #     H-BR-08:
+    #       reason: "web-UI merges are common; revisit next year"
+    #       until: 2027-06-30
+    opt_out: {}
+
+    # Whole categories the project does not apply, by prefix:
+    # H-BR, H-WF, H-SC, H-CL, H-DP, H-RL, H-CC, H-MN, H-ASF.
+    opt_out_categories: []
+
+    # Listing order of measures, keyed by measure ID: 1 is listed first.
+    # A measure is hidden only by opting out, never by priority.
+    # Example: {H-MN-01: 1}
+    priority_overrides: {}
+
+    # Cloud providers CI reaches, checked read-only through single sign-on.
+    # A provider left out is not checked; its measures are asked as questions.
+    # Example (keep only the providers you use):
+    #   cloud:
+    #     iac:
+    #       tool: opentofu                    # terraform | opentofu
+    #       repository: "example/infra"       # where the cloud code lives
+    #       access_path: "cloud/access"       # applied by an administrator
+    #       workload_path: "cloud/workload"   # applied by the apply job
+    #       environments: {plan: "cloud-plan", apply: "cloud-apply"}
+    #     aws:
+    #       accounts: ["123456789012"]        # quoted, 12 digits
+    #       sso_profile: "magpie-audit"       # IAM Identity Center profile
+    #       identities: []                    # CI roles beyond those discovered
+    #       storage: ["s3://example-docs-live"]
+    #     gcp:
+    #       projects: ["example-project"]
+    #       impersonate: "magpie-audit@example-project.iam.gserviceaccount.com"
+    #       identities: []
+    #       storage: ["gs://example-docs-live"]
+    #     azure:
+    #       subscriptions: ["00000000-0000-0000-0000-000000000000"]
+    #       tenant: "00000000-0000-0000-0000-000000000000"
+    #       identities: []
+    #       storage: ["https://exampledocs.blob.core.windows.net/live"]
+    cloud: {}
 ```
+
+Check the `hardening` block with `uv run --project <framework>/tools/repo-health-config repo-health-config hardening`.
+It reads `.apache-magpie-overrides/repo-health-config.md` and the personal-layer copy, applies the defaults, and lists every invalid key and every opt-out whose `until` has passed.

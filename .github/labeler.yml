@@ -706,4 +706,5 @@ substrate:setup:
   - any:
       - changed-files:
           - any-glob-to-any-file:
+              - 'tools/repo-health-config/**'
               - 'tools/setup-preflight/**'
