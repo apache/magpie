@@ -701,10 +701,81 @@ def test_worktree_sync_refuses_local_changes(git: Git, policy: LocalPolicy, repo
         git_ops.worktree_sync(git, policy, {"worktree": str(path), "commit": start}, False)
 
 
-def test_worktree_sync_refuses_the_main_checkout(git: Git, policy: LocalPolicy, repo: Path) -> None:
+POLICY_FILE = ".apache-magpie-overrides/tools/vetted-ops/config.toml"
+
+
+def _upstream_ahead(repo: Path, *, policy_text: str | None = None) -> str:
+    """Upstream main gains commits the main checkout's `main` lacks; returns upstream's new tip."""
+    _git(repo, "checkout", "-q", "-b", "upstream-next")
+    if policy_text is not None:
+        (repo / POLICY_FILE).parent.mkdir(parents=True, exist_ok=True)
+        (repo / POLICY_FILE).write_text(policy_text)
+        _git(repo, "add", POLICY_FILE)
+        _git(repo, "commit", "-q", "-m", "upstream changes the policy")
+    tip = _commit(repo, "upstream-two")
+    _git(
+        repo,
+        "push",
+        "-q",
+        "--force",
+        str(repo.parent / "remotes" / "acme__project.git"),
+        "upstream-next:refs/heads/main",
+    )
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "branch", "-q", "-D", "upstream-next")
+    return tip
+
+
+def test_worktree_sync_fast_forwards_the_main_checkout(git: Git, policy: LocalPolicy, repo: Path) -> None:
     start = _git(repo, "rev-parse", "HEAD")
-    with pytest.raises(GitRefused, match="linked worktrees only"):
-        git_ops.worktree_sync(git, policy, {"worktree": str(repo), "commit": start}, False)
+    tip = _upstream_ahead(repo)
+    out = _sync(git, policy, repo, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert _git(repo, "symbolic-ref", "--short", "HEAD") == "main"
+    assert out == f"moved main in {repo} from {start} to {tip}"
+
+
+def test_worktree_sync_says_when_the_main_checkout_policy_changed(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    tip = _upstream_ahead(repo, policy_text="[callers]\n")
+    out = _sync(git, policy, repo, tip)
+    assert (repo / POLICY_FILE).read_text() == "[callers]\n"
+    assert f"{POLICY_FILE} changed" in out
+    assert "vetted-op-approve" in out
+
+
+def test_worktree_sync_moves_the_main_checkout_only_on_its_base(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    tip = _upstream_ahead(repo)
+    _git(repo, "checkout", "-q", "-b", "topic")
+    with pytest.raises(GitRefused, match="only on 'main'"):
+        _sync(git, policy, repo, tip)
+    assert _git(repo, "symbolic-ref", "--short", "HEAD") == "topic"
+
+
+def test_worktree_sync_only_fast_forwards_the_main_checkout(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    tip = _upstream_ahead(repo)
+    own = _commit(repo, "local-only")
+    with pytest.raises(GitRefused, match="only fast-forwards the main checkout"):
+        _sync(git, policy, repo, tip)
+    assert _git(repo, "rev-parse", "HEAD") == own
+
+
+def test_worktree_sync_moves_the_main_checkout_only_to_upstream_commits(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _upstream_main(repo)
+    start = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "agent-made")
+    planted = _commit(repo, "not-upstream")
+    _git(repo, "checkout", "-q", "main")
+    with pytest.raises(GitRefused, match="not in upstream main's history"):
+        _sync(git, policy, repo, planted)
+    assert _git(repo, "rev-parse", "HEAD") == start
 
 
 @pytest.mark.parametrize(

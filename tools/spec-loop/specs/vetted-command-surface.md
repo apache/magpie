@@ -601,7 +601,7 @@ and every harness file written hashed again after the checkout),
 `pr_base` as the policy's URL reports it during the call, then `git-switch`
 to it; a branch it could not switch to is deleted again),
 `git-worktree-sync` (`reset --keep` of a
-clean linked worktree, to a commit whose harness files are those checked out there or upstream's where it left `pr_base`, as for `git-switch`), `git-rebase` (a clean, non-protected topic branch with no
+clean linked worktree, to a commit whose harness files are those checked out there or upstream's where it left `pr_base`, as for `git-switch`; the main checkout only as a fast-forward of `pr_base` to a commit in upstream's history, naming a changed vetted-ops policy that now needs approving again), `git-rebase` (a clean, non-protected topic branch with no
 merge commits onto a full SHA of the upstream `pr_base`, which the operation
 fetches itself from the policy URL and checks against that fetch's own result;
 refused unless the branch is at the caller's expected SHA, and put back if it

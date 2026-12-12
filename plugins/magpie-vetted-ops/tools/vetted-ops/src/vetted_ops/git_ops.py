@@ -1712,20 +1712,44 @@ def push_pr_head(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) 
 
 
 def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
-    """Move a clean linked worktree's branch to a commit (``reset --keep``)."""
+    """Move a clean worktree's branch to a commit (``reset --keep``).
+
+    A linked worktree moves to any commit whose harness files pass the check.
+    The main checkout only fast-forwards its ``pr_base`` to a commit in
+    upstream's history: it holds the policy every worktree acts on, so what it
+    checks out is upstream's, and a policy the move changes stays unapproved
+    until the user approves it again.
+    """
     worktree = resolve_worktree(git, p["worktree"], policy)
-    if not worktree.linked:
-        raise GitRefused("worktree-sync moves linked worktrees only; this is the main checkout")
     check_repository_config(git, worktree)
     commit = resolve_commit(git, worktree.path, sha(p["commit"], "commit"), "commit")
     branch = current_branch(git, worktree)
+    if not worktree.linked and branch != policy.pr_base:
+        raise GitRefused(
+            f"the main checkout is on {branch!r}; worktree-sync moves it only on {policy.pr_base!r}, "
+            "to bring it up to date with upstream"
+        )
     if _has_local_changes(git, worktree):
         raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
     previous = git.run(worktree.path, "rev-parse", "HEAD").strip()
+    if not worktree.linked and not git.ok(worktree.path, "merge-base", "--is-ancestor", previous, commit):
+        raise GitRefused(
+            f"{commit} is not ahead of the main checkout's {policy.pr_base} ({previous}); "
+            "worktree-sync only fast-forwards the main checkout, so no commit of its own is dropped"
+        )
     args = ["reset", "--keep", commit]
     # The reset writes the commit's harness files outside the sandbox: they must
     # be the ones checked out now, or upstream's where the commit left it.
     objects = _VerifiedObjects(git, worktree.path)
+    if not worktree.linked:
+        fork_point = _fork_point(git, policy, worktree, objects, commit, commit, fetch=not dry_run)
+        if fork_point is None:
+            return " ".join(git.argv(worktree.path, *args)) + f"  # after fetching {policy.pr_base}"
+        if fork_point != commit:
+            raise GitRefused(
+                f"{commit} is not in upstream {policy.pr_base}'s history; the main checkout moves "
+                "only to upstream's commits"
+            )
     current = objects.harness_entries(previous, policy.harness_paths)
     found = _harness_from_upstream(
         git,
@@ -1747,6 +1771,12 @@ def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
     note = _verify_harness_written(
         git, policy, worktree, found, objects, f"moved {branch} in {worktree.path} to {commit}"
     )
+    policy_path = policy_source.DEFAULT_RELATIVE_PATH.as_posix()
+    if not worktree.linked and policy_path in _changed_harness(current, found):
+        note += (
+            f"; {policy_path} changed, so the operations refuse to act until you approve it "
+            "again (vetted-op-approve)"
+        )
     return f"moved {branch} in {worktree.path} from {previous} to {commit}{note}"
 
 
@@ -3130,7 +3160,8 @@ OPS: dict[str, GitOp] = {
             "git-worktree-sync",
             ("worktree", "commit"),
             "move a clean linked worktree's branch to <commit> (reset --keep); refused when <commit> "
-            "changes a file that steers the agent harness in its own commits, as for git-switch",
+            "changes a file that steers the agent harness in its own commits, as for git-switch. The "
+            "main checkout only fast-forwards its pr_base to a commit in upstream's history",
             worktree_sync,
         ),
         GitOp(
