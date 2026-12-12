@@ -576,7 +576,7 @@ describe('magpie-release-management verify-rc checklist mod (PR-1)', () => {
       };
 
       register(on);
-      assertStrictEqual(registrations.length, 3);
+      assertStrictEqual(registrations.length, 6);
       assertStrictEqual(registrations[0][0], 'session.start');
       assertStrictEqual(registrations[1][0], 'ui.render');
       assertStrictEqual(registrations[2][0], 'tool.call');
