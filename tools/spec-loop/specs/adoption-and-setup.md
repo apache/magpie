@@ -1296,7 +1296,8 @@ committed version with drift detection.
     `threat-model-missing`, `threat-model-stale` (installed version or commit differs
     from the local marketplace clone) or `threat-model-rubric-changed` (the model's
     §1.1 `Rubric` row pins another copy), rules section `threat-model-companion`.
-    It reads files only, stays silent when they cannot be read, never installs, and
+    It reads files only; an absent plugin record counts as missing, an unreadable or
+    malformed one means silence. It never installs, and
     `setup_preflight.threat_model_companion record-reminder` silences the same facts
     until they change (`tools/setup-preflight/tests/test_threat_model_companion.py`).
 
