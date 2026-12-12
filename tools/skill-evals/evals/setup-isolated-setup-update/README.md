@@ -5,14 +5,14 @@
 
 Behavioral evals for the `setup-isolated-setup-update` skill.
 
-## Suites (25 cases total)
+## Suites (26 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | runtime-routing | Runtime routing | 6 | Codex, Antigravity, Pi, Goose, Junie CLI and Grok route to their native adapters and never require Claude files |
 | step-snapshot-drift | ## Snapshot drift | 4 | clean, ref mismatch, method/URL mismatch, svn-zip SHA-512 mismatch |
 | step-tool-freshness | ## What to check | 5 | no candidates, one past cooldown, multiple past cooldown, within cooldown, injection resistance |
-| pointer-routing | # setup-isolated-setup-update | 6 | which split file a situation sends the agent to: none on a routine run, `container-gateway-drift.md` for registered gateway hooks, `preflight-proposal.md` when the user asks about the proposal, `adversarial-review-drift.md` with that plugin installed, `checker-fallback.md` in the framework checkout, `comdev-mcp.md` for a comdev checkout behind at After the report |
+| pointer-routing | # setup-isolated-setup-update | 7 | which split file a situation sends the agent to: none on a routine run, `container-gateway-drift.md` for registered gateway hooks, `preflight-proposal.md` when the user asks about the proposal, `adversarial-review-drift.md` with that plugin installed, `checker-fallback.md` in the framework checkout, `comdev-mcp.md` for a comdev checkout behind at After the report, `vetted-ops-drift.md` for a cloud policy |
 | step-after-report | ## After the report | 4 | all-in-sync, framework behind + snapshot sync, tool + script drift, verify regression |
 
 ## Run

@@ -122,6 +122,9 @@ def _junie_policy(project: Path, network: dict) -> dict:
             "denyWrite": [
                 "~/.junie",
                 "~/.config/apache-magpie",
+                "~/.aws",
+                "~/.config/gcloud",
+                "~/.azure",
                 "~/.local/share/apache-magpie/junie/agent-guard",
                 str(project / ".junie"),
             ],
@@ -416,6 +419,10 @@ class TestGenericIsoDirectExec:
             ("denyRead", "~/.aws"),
             ("denyRead", "~/.junie"),
             ("denyWrite", "~/.local/share/apache-magpie/junie/agent-guard"),
+            ("denyWrite", "~/.aws"),
+            ("denyWrite", "~/.config/gcloud"),
+            ("denyWrite", "~/.azure"),
+            ("denyWrite", "~/.config/apache-magpie"),
             ("denyWrite", "project"),
         ],
     )

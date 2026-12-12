@@ -96,12 +96,12 @@ reading this file; read the section for a check whose condition holds.
 ## Check 9 — the vetted-ops split and exclusion
 
 9. **The vetted-ops split and exclusion.** Only meaningful when the
-   adopter routes forge operations through the `vetted-ops`
+   adopter routes forge operations or cloud reads through the `vetted-ops`
    dispatcher; if the repo has no
    `.apache-magpie-overrides/tools/vetted-ops/config.toml`, no personal-layer
    `tools/vetted-ops/config.toml` and no `vetted-op` rule, report **n/a** and move on. With the sandbox not
    enabled, report **n/a** too: install Step V skips the bypass
-   without it. A `vetted-op-read` allow rule or exclusion present
+   without it. A `vetted-op-read` or `vetted-op-cloud` allow rule or exclusion present
    while the sandbox is off is ✗ — the bypass without its confinement.
 
    **9a — which dispatcher is allowlisted.** This is the check that
@@ -191,6 +191,19 @@ reading this file; read the section for a check whose condition holds.
    The 9b rules are also required by check 16, the never-prompt
    imperative for `vetted-op-read`: they are what makes allowing
    that dispatcher without a prompt safe.
+
+   **9d — cloud reads.** Inspect the merged settings and the loaded hooks. Never open a credential file, run a provider CLI or attempt a login for this check.
+
+   - Check both `uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *` and
+     `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *` in `sandbox.excludedCommands` and their `Bash(...)` rules in `permissions.ask`.
+     An exact rule in `allow` requires the maintainer to confirm they reviewed the read catalogue and opted in. Never infer that approval from the settings alone.
+   - Require `Read` and `Edit` denies covering `~/.config/apache-magpie/cloud/` (including `aws/`, `gcloud/` and `azure/`), `~/.aws`, `~/.config/gcloud` and `~/.azure`.
+     A parent deny covers its children. Check that no `allowRead`, `allowWrite` or `additionalDirectories` grant opens those folders.
+   - Require `Bash(aws *)`, `Bash(gcloud *)` and `Bash(az *)` in `permissions.deny`. Never exclude the provider CLIs.
+     Confirm in `/hooks` that the Bash `PreToolUse` agent-guard hook is active, synchronous and trusted.
+     Check that its installed version includes the `cloud-cli` rule, which refuses direct provider calls and requires the current checkout's policy for the dispatcher.
+
+   Missing protection is ✗. If hook registration, trust or an opt-in cannot be confirmed, report it as unverified and stop before cloud reads.
 
 ## Check 10 — hardware-key touch overlay and the signing key
 

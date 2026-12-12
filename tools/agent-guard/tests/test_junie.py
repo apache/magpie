@@ -73,14 +73,24 @@ def test_allowed_command_is_silent(
 
 
 @pytest.mark.parametrize("tool", ["Read", "Write", "Edit"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".aws/credentials",
+        ".config/gcloud/configurations",
+        ".azure/config",
+        ".config/apache-magpie/cloud/aws/config",
+    ],
+)
 def test_native_file_tool_denies_sensitive_home_paths(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
     tool: str,
+    path: str,
 ) -> None:
     home = tmp_path / "home"
-    secret = home / ".aws" / "credentials"
+    secret = home / path
     secret.parent.mkdir(parents=True)
     secret.write_text("test credential")
     monkeypatch.setenv("HOME", str(home))

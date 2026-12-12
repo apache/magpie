@@ -78,6 +78,8 @@ def test_required_rules_follow_the_claude_baseline() -> None:
     assert "read_file(~/.ssh)" in deny
     assert "command(gh auth token)" in deny
     assert "write_file(.agents/hooks.json)" in deny
+    for path in (".aws", ".config/gcloud", ".azure", ".config/apache-magpie/cloud"):
+        assert f"write_file(~/{path})" in deny
     assert "command(git push)" in ask
     assert "command(gh pr create)" in ask
     assert ask.count(GH_API_MUTATION) == 1

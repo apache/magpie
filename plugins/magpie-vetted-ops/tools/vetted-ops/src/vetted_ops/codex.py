@@ -21,7 +21,7 @@ Print only: installing this policy is an explicit operator action. Paths are
 absolute and never `~`: execpolicy rejects a word containing `~`, and a `~` rule
 would be unsafe, since the shell resolves it from a reassignable `HOME` and `uv`
 treats it as a relative directory. Only the read entry point is allowlisted;
-both write entry points always prompt.
+the other dispatchers, including cloud reads, always prompt.
 
 `--hook` prints the Codex-only PreToolUse hook that rewrites the `~` spelling
 skills use to this absolute path before the rules see it
@@ -54,6 +54,7 @@ def render_rules(tool_root: Path) -> str:
             "vetted-op-tracker-batch",
             "vetted-op-tracker-batch-unprompted",
             "vetted-op-git",
+            "vetted-op-cloud",
         ):
             pattern = [*launcher, base, entry]
             decision = "allow" if entry == "vetted-op-read" else "prompt"

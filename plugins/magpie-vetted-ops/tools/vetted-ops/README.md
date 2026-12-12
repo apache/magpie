@@ -162,14 +162,14 @@ The agent chooses its own `Skill` calls, so the rule catches an accidental calle
 It allows whenever it cannot tell which skill is running, and other harnesses are not checked, so the policy still limits the agent as a whole and the rest of this section stands.
 
 What *can* be bound is the **entry point**, because a permission rule keys on the
-command and argv cannot change which binary is running. Hence two console
-scripts over one catalogue:
+command and argv cannot change which binary is running. The entry points have distinct permissions:
 
 | Entry point | Can write? | Intended permission |
 |---|---|---|
 | `vetted-op-read` | never — refused before policy is consulted | `allow` |
 | `vetted-op-tracker` | only the [tracker procedures](#tracker-procedures-rollup-and-body-field-writes), `tracker-publish`, [`wiki-page-put`](#report-pages-on-the-trackers-wiki) and [`release-plan-put`](#release-plan-pages-on-the-trackers-wiki) — everything else refused before policy is consulted | `ask`, and excluded from the sandbox |
 | `vetted-op-git` | only the [git operations](#git-operations-the-sandbox-blocks), plus `git-pr-create` (the one `gh` call there) | `ask`, and excluded from the sandbox |
+| `vetted-op-cloud` | never, only [cloud reads](#cloud-reads-through-vetted-op-cloud) | `ask`, and excluded from the sandbox |
 | `vetted-op` | yes, subject to policy | `ask` (or unlisted) |
 
 That split is what lets the read path lose its prompts without the write path
@@ -1867,7 +1867,10 @@ A provider the table leaves out cannot be called, a storage target it does not l
 | Azure | `az-identity-federated-credential-list`, `az-ad-app-federated-credential-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`, `az-role-assignment-list`, `az-storage-blob-service-properties-show` |
 
 `vetted-op-cloud list-ops` prints each operation with its parameters.
-The sandbox exclusion, the `ask` rule and the hook that refuses direct `aws`, `gcloud` and `az` calls belong to the secure setup, not to this entry point.
+The secure setup excludes this dispatcher from the sandbox and prompts for each call, including reads.
+Its [agent-guard PreToolUse hook](https://github.com/apache/magpie/blob/main/tools/agent-guard/README.md#guards) refuses direct provider commands and requires the installed dispatcher to run alone in the current checkout, without a directory or policy override.
+For example, to inspect the catalogue run `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud list-ops`.
+Keep the provider folders and the dedicated cloud folder in both the file tool and sandbox deny rules.
 
 ## Wiring it into settings
 
@@ -1898,7 +1901,10 @@ anything still invoked directly:
     "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",
     "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",
     "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *)",
-    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *)"
+    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *)",
+    // Cloud reads use separate credentials. Always ask.
+    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
+    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *)"
   ],
   "deny": [
     // `Edit(path)` is the path rule for every file-writing tool — Write and
@@ -1910,6 +1916,14 @@ anything still invoked directly:
     "Edit(.apache-magpie-overrides/tools/vetted-ops/**)",
     "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",
     "Edit(~/.config/apache-magpie/vetted-ops/**)",
+    "Read(~/.config/apache-magpie/cloud/**)",
+    "Edit(~/.config/apache-magpie/cloud/**)",
+    "Read(~/.aws/**)",
+    "Edit(~/.aws/**)",
+    "Read(~/.config/gcloud/**)",
+    "Edit(~/.config/gcloud/**)",
+    "Read(~/.azure/**)",
+    "Edit(~/.azure/**)",
     "Edit(//**/.git/**/apache-magpie/tools/vetted-ops/**)",
     "Edit(//**/.svn/apache-magpie/tools/vetted-ops/**)",
     "Edit(//**/.apache-magpie-local/tools/vetted-ops/**)"
@@ -1938,6 +1952,8 @@ fails the same way:
     "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
     "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
     "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *",
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *",
+    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *",
     "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
     "uvx --from ~/.claude/magpie/vetted-ops vetted-op *"
   ]
@@ -2013,10 +2029,10 @@ layer.
 
 Codex loads the plugin’s Claude-compatible `SessionStart` hook after hook trust review.
 The shared stable path remains `~/.claude/magpie/vetted-ops`; no Claude runtime is needed.
-Run `vetted-ops-codex-rules` from the installed tool to print twelve native prefix rules (absolute path only, never `~`), then review and install the output under `~/.codex/rules/magpie-vetted-ops.rules`.
-Run `vetted-ops-codex-rules --hook` to print the Codex-only PreToolUse hook that rewrites a lone `vetted-op-read` call in the `~` spelling skills use to that path before the rules see it (writes and compound commands are never rewritten); review it and add it to `~/.codex/config.toml` — never to Claude Code, which reads its `allow` as a permission grant.
+Run `vetted-ops-codex-rules` from the installed tool to print fourteen native prefix rules (absolute path only, never `~`), then review and install the output under `~/.codex/rules/magpie-vetted-ops.rules`.
+Run `vetted-ops-codex-rules --hook` to print the Codex-only PreToolUse hook that rewrites a lone `vetted-op-read` call in the `~` spelling skills use to that path before the rules see it (cloud reads, writes and compound commands are never rewritten); review it and add it to `~/.codex/config.toml` — never to Claude Code, which reads its `allow` as a permission grant.
 The renderer only prints; it never edits user policy.
-Both supported launchers allow only `vetted-op-read` and prompt `vetted-op`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted` and `vetted-op-git`.
+Both supported launchers allow only `vetted-op-read` and prompt `vetted-op`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` and `vetted-op-cloud`.
 Paths are absolute, with no version glob or general `uv` allow rule.
 
 These native rules provide Codex’s approval path for networked reads; they do not create a sandbox exclusion or a file-write deny.

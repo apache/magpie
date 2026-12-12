@@ -104,6 +104,11 @@ GH_EXCLUSION = "gh *"
 GH_CATCH_ALL = frozenset({"Bash(gh *)", "Bash(gh:*)", "Bash(gh)", "Bash(gh*)"})
 EVALS_EXCLUSION = "~/.claude/scripts/magpie-run-evals.sh *"
 VETTED_OPS_CONFIG = Path(".apache-magpie-overrides/tools/vetted-ops/config.toml")
+CLOUD_COMMANDS = (
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *",
+    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *",
+)
+CLOUD_DIRS = ("~/.config/apache-magpie/cloud", "~/.aws", "~/.config/gcloud", "~/.azure")
 _VERSION_RE = re.compile(r"(\d+(?:\.\d+)+)")
 
 # Check 19 — host-only uv, prek and pnpm state (docs/setup/secure-agent-setup.md#host-only-uv-state).
@@ -664,6 +669,47 @@ class Verifier:
     def _rules(self, *keys: str) -> list[tuple[Settings, str]]:
         return [(f, rule) for f in self.merged if f.state == "read" for rule in _strings(f.data, *keys)]
 
+    def cloud_wiring(self, see: str) -> dict:
+        """Check the merged static rules. Plugin registration and trust need /hooks."""
+        excluded = {rule for _, rule in self._rules("sandbox", "excludedCommands")}
+        ask = {rule for _, rule in self._rules("permissions", "ask")}
+        allow = {rule for _, rule in self._rules("permissions", "allow")}
+        deny = {rule for _, rule in self._rules("permissions", "deny")}
+        missing = [
+            f"{tool}({directory}/**)"
+            for directory in CLOUD_DIRS
+            for tool in ("Read", "Edit")
+            if not self.denied(f"{tool}({directory}/**)")
+        ]
+        missing.extend(f"Bash({cli} *)" for cli in ("aws", "gcloud", "az") if f"Bash({cli} *)" not in deny)
+        evidence = []
+        for command in CLOUD_COMMANDS:
+            if command not in excluded:
+                missing.append(f"sandbox.excludedCommands: {command}")
+            rule = f"Bash({command})"
+            if rule not in ask:
+                if rule in allow:
+                    evidence.append(f"confirm the maintainer reviewed the catalogue before allowing {rule}")
+                else:
+                    missing.append(f"permissions.ask: {rule}")
+        # Read settings only. Do not open a credential directory or execute a provider CLI.
+        conflicts = []
+        for f, key, entry, path in self.grants(("sandbox", "filesystem", "allowRead"), *WRITE_KEYS):
+            if any(_overlaps(path, self.absolute(directory)) for directory in CLOUD_DIRS):
+                conflicts.append(f"{self.show(f.path)}: {key} {entry} overlaps cloud credentials")
+        if any(f.state == "read" and f.data.get("disableAllHooks") is True for f in self.merged):
+            conflicts.append("disableAllHooks disables the cloud-cli guard")
+        evidence.extend(conflicts)
+        if missing:
+            evidence.append("missing cloud rules: " + ", ".join(missing))
+        evidence.append("verify the active Bash PreToolUse agent-guard hook and its cloud-cli rule in /hooks")
+        unseen = self.unseen(self.merged)
+        if conflicts or (missing and not unseen):
+            return self.result("9", "fail", evidence, see=see)
+        if unseen:
+            return self.result("9", "unknown", evidence, unreadable=unseen, see=see)
+        return self.result("9", "manual", evidence, see=see)
+
     def gate_vetted_ops(self, n: str) -> dict:
         rule_keys = (
             ("permissions", "allow"),
@@ -672,7 +718,8 @@ class Verifier:
             ("sandbox", "excludedCommands"),
         )
         rules = [(f, rule) for keys in rule_keys for f, rule in self._rules(*keys) if "vetted-op" in rule]
-        config = (self.ctx.root / VETTED_OPS_CONFIG).is_file()
+        policy = self.ctx.root / VETTED_OPS_CONFIG
+        config = policy.is_file()
         see = f"{CONDITIONAL}#check-{n}--" + (
             "the-vetted-ops-split-and-exclusion" if n == "9" else "read-only-vetted-ops-never-prompt"
         )
@@ -693,18 +740,31 @@ class Verifier:
                     f"{self.show(f.path)}: {rule}"
                     for keys in (("permissions", "allow"), ("sandbox", "excludedCommands"))
                     for f, rule in self._rules(*keys)
-                    if "vetted-op-read" in rule
+                    if "vetted-op-read" in rule or "vetted-op-cloud" in rule
                 ]
                 if bypass:
                     return self.result(
                         n,
                         "fail",
                         [
-                            "sandbox not enabled, yet vetted-op-read is allowed or excluded: "
+                            "sandbox not enabled, yet vetted-op-read or vetted-op-cloud is allowed or excluded: "
                             + "; ".join(bypass)
                         ],
                     )
             return self.result(n, "n/a", ["sandbox not enabled"])
+        if n == "9":
+            if any("vetted-op-cloud" in rule for _, rule in rules):
+                return self.cloud_wiring(see)
+            # A configured provider with *all* its launcher rules missing is still in scope.
+            if config:
+                try:
+                    declared = tomllib.loads(_read_regular(policy).decode("utf-8"))
+                except OSError, UnicodeDecodeError, tomllib.TOMLDecodeError:
+                    return self.result(
+                        n, "unknown", ["cannot determine cloud use from the vetted-ops policy"], see=see
+                    )
+                if "cloud" in declared:
+                    return self.cloud_wiring(see)
         return self.result(
             n, "manual", ["vetted-ops in use" + (" (config.toml present)" if config else "")], see=see
         )

@@ -49,6 +49,7 @@ SAFE_RULES = """
 prefix_rule(pattern = ["git", "push"], decision = "prompt")
 prefix_rule(pattern = ["gh", "pr", "create"], decision = "prompt")
 prefix_rule(pattern = ["gh", "issue", "create"], decision = "prompt")
+prefix_rule(pattern = [["aws", "gcloud", "az"]], decision = "forbidden")
 prefix_rule(pattern = ["gh", "auth", ["token", "refresh"]], decision = "forbidden")
 prefix_rule(pattern = ["gh", "pr", "view"], decision = "allow")
 prefix_rule(pattern = ["gh", "api"], decision = "prompt")
@@ -144,6 +145,14 @@ def test_allow_rule_with_inner_run_noun_is_clean() -> None:
         '\nprefix_rule(pattern = ["gh", "run", ["view", "list", "watch"]], decision = "allow")\n'
     )
     assert check_codex_invariants(SAFE_CONFIG, rules) == []
+
+
+@pytest.mark.parametrize("cli", ["aws", "gcloud", "az"])
+def test_cloud_cli_denial_must_cover_every_subcommand(cli: str) -> None:
+    rules = SAFE_RULES.replace('"' + cli + '"', '"other-cli"')
+    rules += f'\nprefix_rule(pattern = ["{cli}", "login"], decision = "forbidden")\n'
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert any(f"direct {cli} commands" in error for error in errors)
 
 
 def test_gh_auth_refresh_must_be_forbidden() -> None:

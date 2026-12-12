@@ -4,10 +4,9 @@
 # Step V — the vetted-ops split and exclusion
 
 Read this when the walk-through reaches Step V and both of its conditions in `SKILL.md` hold:
-the adopter routes forge operations through `vetted-ops`, and the sandbox is on.
+the adopter routes forge operations or cloud reads through `vetted-ops`, and the sandbox is on.
 
-There are six console scripts over one catalogue, and which of them
-gets the `allow` is the entire security question:
+The dispatchers have different permissions. Keep each rule scoped to its entry point.
 
 | Entry point | Can write? | Permission |
 |---|---|---|
@@ -16,6 +15,7 @@ gets the `allow` is the entire security question:
 | `vetted-op-tracker-batch` | only a checked manifest of private-tracker writes, when the approved policy turns batching on (`batch` or `none`) | `ask` |
 | `vetted-op-tracker-batch-unprompted` | the same, and only under a policy set to `none`; refuses any other policy before reading the manifest | `ask` (`allow` only on the adopter's explicit `private_tracker_writes = "none"`) |
 | `vetted-op-git` | only the git operations the sandbox blocks, plus `git-pr-create` | `ask` |
+| `vetted-op-cloud` | only fixed cloud reads scoped by the approved policy | `ask` |
 | `vetted-op` | yes | `ask` |
 
 **Never propose an `allow` on `vetted-op`.** It is tempting, because
@@ -41,6 +41,8 @@ writes structurally.
     "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *)",
     "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",
     "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",
+    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
+    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
     "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *)",
     "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *)"
   ],
@@ -50,6 +52,18 @@ writes structurally.
     // permission check; do not add one alongside, it reads as a second layer
     // that is not there.
     //
+    // Protect the dedicated cloud folders and the user's ordinary CLI profiles.
+    "Read(~/.config/apache-magpie/**)",
+    "Edit(~/.config/apache-magpie/**)",
+    "Read(~/.aws/**)",
+    "Edit(~/.aws/**)",
+    "Read(~/.config/gcloud/**)",
+    "Edit(~/.config/gcloud/**)",
+    "Read(~/.azure/**)",
+    "Edit(~/.azure/**)",
+    "Bash(aws *)",
+    "Bash(gcloud *)",
+    "Bash(az *)",
     // the operation catalogue — the read `allow` rests on its shape
     "Edit(~/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/**)",
     // the fixed path the rules name, which points into that catalogue
@@ -90,6 +104,14 @@ and bodies come only from the workspace, so they reach less than the bare `gh *`
 The one exception is the adopter's to make, never the agent's to propose unprompted:
 a project whose approved policy sets `[approval] private_tracker_writes = "none"` may move the two `vetted-op-tracker-batch-unprompted` rules, and only those, to `allow` (never `vetted-op-tracker-batch`, which also runs `batch` policies), after reading what that gives up in the
 [batch design note](https://magpie.apache.org/docs/designs/2026-11-26-vetted-ops-batch-tracker-writes/#how-approval-maps-to-harness-prompts).
+
+**Cloud reads.** Add `"uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *"` and
+`"uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *"` to `sandbox.excludedCommands`.
+Keep both in `ask`. Only a maintainer who has reviewed the read catalogue may move these exact rules to `allow`.
+The parent deny on `~/.config/apache-magpie/**` covers every provider under `cloud/`.
+Keep the provider CLIs inside the deny rules and check the installed agent-guard `cloud-cli` rule
+with [verification check 9](../isolated-setup-verify/conditional-checks.md#check-9--the-vetted-ops-split-and-exclusion).
+Leave cloud reads disabled if those checks fail.
 
 Before the user approves the policy, propose the grants the installed skills use.
 Run the caller-grant comparison of [`setup reconcile` check 3a](../setup/reconcile.md#the-sweep): every installed
