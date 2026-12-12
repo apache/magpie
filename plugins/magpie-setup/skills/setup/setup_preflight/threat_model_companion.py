@@ -33,8 +33,10 @@ only, the pre-flight reports one of three cases:
 
 Offline and read-only: it reads Claude Code's plugin records, the
 marketplace clone and the model file, and nothing else.  On any other
-harness, or when a file it needs cannot be read, it says nothing: a
-reminder it cannot ground is noise.
+harness, or when a file it needs is unreadable or malformed, it says
+nothing: a reminder it cannot ground is noise.  An absent plugin record
+is not unreadable: Claude Code has no plugins installed, so the plugin
+is missing.
 
 Shown once per state.  `record-reminder` stores a fingerprint of the facts in
 the personal layer's `reconciled.json` under `threat_model_companion`; the
@@ -116,10 +118,14 @@ def installed(root: Path, config: Path) -> dict[str, str]:
     """The install that applies to `root`: `{"version", "commit", "scope"}`; `{}` when there is none.
 
     A project or local install for this checkout (or its main checkout)
-    wins over a user install.  Raises `OSError` / `ValueError` when the
-    record cannot be read, which the caller turns into silence.
+    wins over a user install.  An absent record means no plugin is
+    installed, so `{}`.  Raises `OSError` / `ValueError` when the record
+    exists but cannot be read or parsed, which the caller turns into silence.
     """
-    data = _json(config / "plugins" / "installed_plugins.json")
+    try:
+        data = _json(config / "plugins" / "installed_plugins.json")
+    except FileNotFoundError:
+        return {}
     if not isinstance(data, dict) or not isinstance(data.get("plugins"), dict):
         raise ValueError("installed_plugins.json has no plugins map")
     entries = data["plugins"].get(PLUGIN) or []
