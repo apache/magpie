@@ -509,6 +509,7 @@ contract:mail-archive:
               - 'tools/discourse/**'
               - 'tools/gmail/**'
               - 'tools/mail-archive/**'
+              - 'tools/mail-archive-github-discussions/**'
               - 'tools/ponymail/**'
               - 'tools/sourcehut/**'
 

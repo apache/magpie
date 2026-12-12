@@ -106,8 +106,14 @@ decision, taken with the other maintainers.
 
 Report only when a check fails, or when the user asked what state the project
 is in. `/magpie-setup:setup verify` is the full diagnostic.
-On a pinned-snapshot or self-adopted install, setup answers to the shorter
-`/magpie-setup`: say it that way there.
+The commands above use the Claude Code marketplace spelling.
+On a pinned-snapshot or self-adopted install, setup answers to `/magpie-setup`;
+on Codex, mention it as `$magpie-setup`. Keep the argument (`config`, `update`,
+`verify`) after the name. Upgrade is its own skill, not an argument:
+on a pinned-snapshot or self-adopted install `/magpie-setup:upgrade` is the
+`magpie-setup-upgrade` skill, and on Codex `$magpie-setup-upgrade`.
+If the runtime or installed name is unknown, name the
+skill and ask the user instead of printing a command that may not exist.
 
 <!-- END MAGPIE PREFLIGHT -->
 
@@ -188,9 +194,9 @@ Before running its default behaviour, this skill consults
 `release-verify-rc.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/release-verify-rc.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/release-verify-rc.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -210,7 +216,7 @@ the full list, with every key read, is in [`prerequisites.md`](prerequisites.md)
 
 | Selector | Resolves to |
 |---|---|
-| `<version>-rcN` (positional) | RC identifier to verify: a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), then `-rcN` with N ≥ 1 (e.g. `2.11.0-rc1`) |
+| `<version>-rcN` (positional) | RC identifier to verify: a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling (e.g. `2.11.0-incubating`), then `-rcN` with N ≥ 1 (e.g. `2.11.0-rc1`, `2.11.0-incubating-rc1`) |
 | `--post-to <url>` | Planning issue URL; if present, draft a comment for RM confirmation (never auto-posts) |
 | `--skip-repro` | Skip Step 9 even when `reproducibility_source` is `on`; ignored (Step 9 stays mandatory) when the project has `automated_release_signing: enabled` |
 | `--trusted-hardware` | The committer asserts this run executes on hardware they control, not on CI. 🪶 ASF-specific: required for the trusted-hardware attestation the `--post-to` comment carries under `automated_release_signing: enabled`; the skill can state the assertion, never make it |

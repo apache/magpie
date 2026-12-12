@@ -31,7 +31,7 @@ Where
   packages from TypeScript. A dependency that ships `.idea/codeStyles`
   (`iconv-lite` 0.6.3) still fails a sandboxed install inside the project;
   point the user at the project-side override in
-  [the troubleshooting entry](../../../../docs/setup/sandbox-troubleshooting.md#pnpm-install-fails-with-eperm-inside-the-sandbox).
+  [the troubleshooting entry](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#pnpm-install-fails-with-eperm-inside-the-sandbox).
   Never add the env where pnpm is not used:
   npm reads the same `npm_config_*` names and warns about each on every
   command.

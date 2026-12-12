@@ -8,6 +8,7 @@
     "skills/security-issue-sync/milestone-create-close.md",
     "skills/security-issue-sync/advisory-url-capture.md",
     "skills/security-issue-sync/reporter-drafts.md",
-    "skills/security-issue-sync/disclosure-escalation.md"
+    "skills/security-issue-sync/disclosure-escalation.md",
+    "skills/security-issue-sync/release-plan-lookup.md"
   ]
 }

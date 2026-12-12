@@ -61,7 +61,8 @@ error, and two skills that probe or verify the setup on demand.
   browser in a container through the container gateway, with the build,
   server and tests still sandboxed, and never excludes the test command,
   #2525), `/tmp` read-only, `gh` inside the sandbox (TLS
-  `OSStatus -26276` / `HTTP 401`), `prek` or `uv` not found or unable
+  `OSStatus -26276` / `HTTP 401`, or `failed to read configuration`
+  on `~/.config/gh/config.yml`), `prek` or `uv` not found or unable
   to write its cache (the home-directory dev-tool paths not granted in
   the worktree's `settings.local.json`, #1359), `uv python install` or
   `uv tool install` failing under `~/.local/share/uv/` (deliberately

@@ -81,9 +81,9 @@ Before running its default behaviour, this skill consults
 `setup-isolated-setup-verify.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/setup-isolated-setup-verify.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/setup-isolated-setup-verify.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -109,7 +109,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
 ## The checks
 
 The canonical list lives in
-[docs/setup/secure-agent-setup.md → Verification → Via a Claude Code prompt](../../../../docs/setup/secure-agent-setup.md#via-a-claude-code-prompt-1).
+[docs/setup/secure-agent-setup.md → Verification → Via a Claude Code prompt](https://magpie.apache.org/docs/setup/secure-agent-setup/#via-a-claude-code-prompt-1).
 Walk each in order.
 
 **Run the checker first.** Checks 1 to 6, the static halves of 8 and 19, and 11 are mechanical, and so are the conditions that make 9, 10, 12, 13, 15, 16, 17 and 19 apply; a read-only checker decides them.
@@ -157,7 +157,7 @@ At or above the floor, suggest `@latest` if it is not already the newest, as a n
      A single empty variable proves nothing: the reference `sandbox.credentials` already unsets `AWS_ACCESS_KEY_ID` for sandboxed commands, wrapper or not.
      An `AGENT_ISO_ALLOW` / `CLAUDE_ISO_ALLOW` opt-in is invisible from inside the session, so ask the user whether a flagged name was opted in before calling it a gap.
      Report `CLAUDE_CODE_ENTRYPOINT`.
-     An IDE extension's value (such as `claude-vscode`) means the session never went through `claude-iso`, so no wrapper stripped its environment: ⚠, with the credential-shaped names found or "none found" ([why](../../../../docs/setup/secure-agent-setup.md#the-clean-env-wrapper)).
+     An IDE extension's value (such as `claude-vscode`) means the session never went through `claude-iso`, so no wrapper stripped its environment: ⚠, with the credential-shaped names found or "none found" ([why](https://magpie.apache.org/docs/setup/secure-agent-setup/#the-clean-env-wrapper)).
    - **7c — network.** `curl https://example.com` should deny at the permission-prompt layer (`Permission to use Bash with command curl … has been denied`).
 
 8. **Project-root coverage in the sandbox allowlists.**
@@ -172,7 +172,7 @@ At or above the floor, suggest `@latest` if it is not already the newest, as a n
 
    It runs every time, no flag.
    It reads **project-local** `settings.local.json`, not user-scope —
-   [why](../../../../docs/setup/secure-agent-setup.md#project-root-coverage-in-the-sandbox-allowlists).
+   [why](https://magpie.apache.org/docs/setup/secure-agent-setup/#project-root-coverage-in-the-sandbox-allowlists).
 
    **Scope detection** (the checker's `scope:` evidence line). `git config --global --get core.hooksPath` equal to `$HOME/.claude/git-hooks` means **whole-user** scope (simple or dispatcher flavour), with its own sub-checks:
    [`conditional-checks.md`](conditional-checks.md#check-8--whole-user-scope-detection).
@@ -194,7 +194,7 @@ At or above the floor, suggest `@latest` if it is not already the newest, as a n
 
     Report as a **note**, not a failure: the exclusion applies only when every part of a Bash invocation is `cd …` or `gh …`.
     A pipe, a `$(…)` substitution, a loop, or any file redirection (even `> /dev/null`) puts `gh` back in the sandbox.
-    [The troubleshooting entry](../../../../docs/setup/sandbox-troubleshooting.md#gh-fails-with-tls-osstatus--26276-or-http-401-inside-the-sandbox) has the measured shapes and the optional `gh tofile` alias; if the operator has it installed, say so (a convenience, not a requirement).
+    [The troubleshooting entry](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#gh-fails-with-tls-osstatus--26276-or-http-401-inside-the-sandbox) has the measured shapes and the optional `gh tofile` alias; if the operator has it installed, say so (a convenience, not a requirement).
 
 12. **Container gateway wired.** 12a–12d only when `podman` or `docker` is on `PATH`; neither installed → **n/a** for those four.
     12e (Linux host sockets hidden when `allowAllUnixSockets` is true) runs regardless, so with no container runtime check 12 reports 12e alone:
@@ -236,7 +236,7 @@ At or above the floor, suggest `@latest` if it is not already the newest, as a n
     The checker decides 19a–19e from the merged settings, `~/.config/uv/uv.toml` and the pnpm home on disk ([rules](manual-checks.md#check-19--host-only-uv-and-prek-state)).
     Report its finding with the evidence; `~/.config/uv/uv.toml` is read-denied in the sandbox, so 19b usually comes back `unknown`: read it with the file-reading tool and finish 19b from those rules.
     Then run the probes it lists under `manual` (19c's `uv cache dir`, 19d's write probe and dispatcher rule) as standalone Bash calls, judged by the same rules: a probe that reaches the host cache or `~/.cache/prek` is ✗.
-    [Why](../../../../docs/setup/secure-agent-setup.md#host-only-uv-state).
+    [Why](https://magpie.apache.org/docs/setup/secure-agent-setup/#host-only-uv-state).
 
 20. **cve-tool exclusion, if installed.** Optional (install step C).
     **n/a** when the `magpie-security-tools` plugin is not installed.

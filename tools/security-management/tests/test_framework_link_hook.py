@@ -16,10 +16,14 @@
 # under the License.
 """The magpie-security-tools session hook: a writable framework copy per version."""
 
+import json
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
+
+import pytest
 
 HOOK = Path(__file__).resolve().parents[1] / "hooks" / "link-framework-path.sh"
 
@@ -37,7 +41,7 @@ def _plugin(tmp_path: Path, version: str) -> Path:
 
 def _run(home: Path, root: Path) -> None:
     env = {**os.environ, "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(root)}
-    subprocess.run(["bash", str(HOOK)], env=env, input="", check=True, text=True)
+    subprocess.run(["bash", HOOK.as_posix()], env=env, input="", check=True, text=True)
 
 
 def test_the_copy_is_writable_and_current_follows_upgrades(tmp_path: Path) -> None:
@@ -83,7 +87,7 @@ def test_concurrent_first_starts_publish_one_tree(tmp_path: Path) -> None:
     # the race with "File exists" about once in four rounds of eight.
     runs = [
         subprocess.Popen(
-            ["bash", str(HOOK)], env=env, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+            ["bash", HOOK.as_posix()], env=env, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
         )
         for _ in range(8)
     ]
@@ -153,3 +157,158 @@ def test_a_symlinked_version_directory_is_left_untouched(tmp_path: Path) -> None
     _run(home, _plugin(tmp_path, "1.0"))
     assert (base / "1.0").is_symlink() and [p.name for p in elsewhere.iterdir()] == ["keep"]
     assert not (base / "current").exists()
+
+
+def test_a_symlinked_parent_of_the_stable_path_is_left_untouched(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "magpie").symlink_to(elsewhere)
+    _run(home, _plugin(tmp_path, "1.0.0"))
+    assert list(elsewhere.iterdir()) == []
+    # The framework copy is still made.
+    assert (home / ".cache" / "apache-magpie" / "framework" / "current").is_symlink()
+
+
+def test_a_symlinked_parent_of_the_cache_directory_is_left_untouched(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (home / ".cache").mkdir(parents=True)
+    (home / ".cache" / "apache-magpie").symlink_to(elsewhere)
+    _run(home, _plugin(tmp_path, "1.0"))
+    assert list(elsewhere.iterdir()) == []
+
+
+def _stub(bin_dir: Path, name: str, body: str) -> None:
+    """A `name` on PATH that runs the real one, then `body` once."""
+    real = shutil.which(name)
+    assert real
+    bin_dir.mkdir(exist_ok=True)
+    stub = bin_dir / name
+    stub.write_text(f'#!/bin/sh\n{real} "$@" || exit $?\nif [ ! -e "$SWAP_DONE" ]; then\n{body}\nfi\n')
+    stub.chmod(0o755)
+
+
+def _run_with(home: Path, root: Path, bin_dir: Path, tmp_path: Path) -> None:
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "CLAUDE_PLUGIN_ROOT": str(root),
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "SWAP_DONE": str(tmp_path / "swapped"),
+    }
+    subprocess.run(["bash", str(HOOK)], env=env, input="", check=True, text=True)
+
+
+def test_a_parent_swapped_after_mkdir_is_not_written_through(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "magpie").mkdir(parents=True)
+    bin_dir = tmp_path / "bin"
+    # Once ~/.claude/magpie exists, ~/.claude becomes a link to another tree.
+    _stub(
+        bin_dir,
+        "mkdir",
+        f'case "$*" in *"/.claude/magpie"*) : > "$SWAP_DONE"; '
+        f'{shutil.which("mv")} "$HOME/.claude" "$HOME/.claude-real"; '
+        f'{shutil.which("ln")} -s "{elsewhere}" "$HOME/.claude" ;; esac',
+    )
+    _run_with(home, _plugin(tmp_path, "1.0.0"), bin_dir, tmp_path)
+    assert (tmp_path / "swapped").exists()
+    assert list((elsewhere / "magpie").iterdir()) == []
+
+
+def test_a_parent_swapped_while_copying_is_not_written_through(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    bin_dir = tmp_path / "bin"
+    # During the copy, ~/.cache/apache-magpie becomes a link to a copy of itself elsewhere.
+    _stub(
+        bin_dir,
+        "cp",
+        f': > "$SWAP_DONE"; {shutil.which("cp")} -R "$HOME/.cache/apache-magpie" "{elsewhere}/am"; '
+        f'{shutil.which("mv")} "$HOME/.cache/apache-magpie" "$HOME/.cache/am-real"; '
+        f'{shutil.which("ln")} -s "{elsewhere}/am" "$HOME/.cache/apache-magpie"',
+    )
+    _run_with(home, _plugin(tmp_path, "1.0"), bin_dir, tmp_path)
+    assert (tmp_path / "swapped").exists()
+    assert not (elsewhere / "am" / "framework" / "1.0").exists()
+    assert not (elsewhere / "am" / "framework" / "current").exists()
+
+
+def _run_out(home: Path, root: Path, trusted: str | None = None) -> str:
+    env = {**os.environ, "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(root)}
+    env.pop("MAGPIE_TRUSTED_SYMLINK_DIRS", None)
+    if trusted is not None:
+        env["MAGPIE_TRUSTED_SYMLINK_DIRS"] = trusted
+    return subprocess.run(
+        ["bash", str(HOOK)], env=env, input="", check=True, text=True, capture_output=True
+    ).stdout
+
+
+def _linked_cache(tmp_path: Path) -> tuple[Path, Path]:
+    home = tmp_path / "home"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (home / ".cache").mkdir(parents=True)
+    (home / ".cache" / "apache-magpie").symlink_to(elsewhere)
+    return home, elsewhere
+
+
+def test_a_refusal_is_shown_to_the_user_with_the_opt_out(tmp_path: Path) -> None:
+    home, elsewhere = _linked_cache(tmp_path)
+    out = _run_out(home, _plugin(tmp_path, "1.0"))
+    message = json.loads(out)["systemMessage"]
+    assert str(home / ".cache" / "apache-magpie") in message
+    assert "MAGPIE_TRUSTED_SYMLINK_DIRS" in message
+    assert list(elsewhere.iterdir()) == []
+
+
+@pytest.mark.parametrize("spelling", ["absolute", "tilde", "trailing slash"])
+def test_a_listed_symlink_is_used(tmp_path: Path, spelling: str) -> None:
+    home, elsewhere = _linked_cache(tmp_path)
+    listed = {
+        "absolute": str(home / ".cache" / "apache-magpie"),
+        "tilde": "~/.cache/apache-magpie",
+        "trailing slash": f"{home / '.cache' / 'apache-magpie'}/",
+    }[spelling]
+    out = _run_out(home, _plugin(tmp_path, "1.0"), trusted=f"/unrelated:{listed}")
+    assert out == ""
+    assert (elsewhere / "framework" / "1.0" / ".complete").is_file()
+    assert (elsewhere / "framework" / "current").is_symlink()
+
+
+def test_listing_a_parent_does_not_trust_a_link_below_it(tmp_path: Path) -> None:
+    home, elsewhere = _linked_cache(tmp_path)
+    out = _run_out(home, _plugin(tmp_path, "1.0"), trusted=str(home / ".cache"))
+    assert "MAGPIE_TRUSTED_SYMLINK_DIRS" in json.loads(out)["systemMessage"]
+    assert list(elsewhere.iterdir()) == []
+
+
+@pytest.mark.parametrize("listed", ["~/.claude/magpie", "~/.claude", "~/.claude/magpie/security-tools"])
+def test_the_opt_out_never_applies_under_the_claude_directory(tmp_path: Path, listed: str) -> None:
+    home = tmp_path / "home"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "magpie").symlink_to(elsewhere)
+    out = _run_out(home, _plugin(tmp_path, "1.0.0"), trusted=listed)
+    assert list(elsewhere.iterdir()) == []
+    message = json.loads(out)["systemMessage"]
+    assert "must be real directories" in message
+    assert "MAGPIE_TRUSTED_SYMLINK_DIRS" not in message
+    # The opt-out still covers the writable copy in the same run.
+    assert (home / ".cache" / "apache-magpie" / "framework" / "current").is_symlink()
+
+
+def test_a_listed_cache_link_still_works_beside_a_listed_claude_path(tmp_path: Path) -> None:
+    home, elsewhere = _linked_cache(tmp_path)
+    trusted = f"~/.claude/magpie:{home / '.cache' / 'apache-magpie'}"
+    out = _run_out(home, _plugin(tmp_path, "1.0"), trusted=trusted)
+    assert out == ""
+    assert (elsewhere / "framework" / "1.0" / ".complete").is_file()

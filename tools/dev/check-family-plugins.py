@@ -571,6 +571,12 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
             "tools/vetted-ops/hooks": "tools/vetted-ops/hooks",
             "tools/vetted-ops/pyproject.toml": "tools/vetted-ops/pyproject.toml",
             "tools/vetted-ops/README.md": "tools/vetted-ops/README.md",
+            # Fixed Discussions reads use the adapter shipped beside the dispatcher.
+            "tools/mail-archive-github-discussions/src/magpie_github_discussions": (
+                "tools/mail-archive-github-discussions/src/magpie_github_discussions"
+            ),
+            "tools/mail-archive-github-discussions/pyproject.toml": "tools/mail-archive-github-discussions/pyproject.toml",
+            "tools/mail-archive-github-discussions/README.md": "tools/mail-archive-github-discussions/README.md",
             # The security-tracker backends vetted-ops runs beside itself
             # (tracker_backends.backend_dir): real copies, not links, so a
             # self-contained install (Codex, a plugin cache) carries them.

@@ -37,13 +37,14 @@ import time
 import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
 from . import cve_tool, procedures
 from .procedures import Plan
 from .safe_read import TamperedPath, read_regular_file, symlink_free
-from .wiki_plan import REPORT_NAME, WikiPlan
+from .wiki_plan import REPORT_NAME, WikiPlan, is_plan_name
 
 # --------------------------------------------------------------------------
 # Parameter types
@@ -94,6 +95,7 @@ _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]{0,100}$")
 
 #: A full or short git commit hash.
 _COMMIT_HASH = re.compile(r"^[0-9a-f]{7,64}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 #: A mailing-list archive thread id (lists.apache.org).
 _MAIL_THREAD = re.compile(r"^[a-z0-9]{32}$")
@@ -217,6 +219,16 @@ def report_name(value: str) -> str:
     return _check(REPORT_NAME, value, "report name (a slug of [a-z0-9-], 1 to 80 characters)")
 
 
+def plan_name(value: str) -> str:
+    """A release-plan name: a version or provider wave (`wiki_plan.is_plan_name`)."""
+    if not is_plan_name(value):
+        raise ParamError(
+            "invalid release plan name (lowercase letters, digits, '.' and '-', starting and ending "
+            f"with a letter or digit, no '..', 1 to 80 characters): {value!r}"
+        )
+    return value
+
+
 def team(value: str) -> str:
     """
     Validate a team *slug*. Only the slug: the organisation is supplied by the
@@ -305,6 +317,11 @@ def commit_hash(value: str) -> str:
     return _check(_COMMIT_HASH, value, "commit hash")
 
 
+def sha256(value: str) -> str:
+    """A full lowercase SHA-256 digest."""
+    return _check(_SHA256, value, "SHA-256")
+
+
 def cve_id(value: str) -> str:
     return _check(_CVE_ID, value, "CVE id")
 
@@ -358,6 +375,36 @@ _CURSOR = re.compile(r"^(start|[A-Za-z0-9+/]{1,400}={0,2})$")
 
 def date(value: str) -> str:
     return _check(_DATE, value, "date (YYYY-MM-DD)")
+
+
+def year(value: str) -> str:
+    return _check(re.compile(r"[1-9][0-9]{3}"), value, "four-digit year")
+
+
+def month(value: str) -> str:
+    return _check(re.compile(r"(?:0?[1-9]|1[0-2])"), value, "month (1-12)")
+
+
+def since(value: str) -> str:
+    try:
+        if len(value) > 64 or not value.isprintable():
+            raise ValueError
+        relative = re.fullmatch(r"([1-9][0-9]{0,5})([hdw])", value)
+        if relative is not None:
+            seconds = int(relative[1]) * {"h": 3600, "d": 86400, "w": 604800}[relative[2]]
+            datetime.now(UTC) - timedelta(seconds=seconds)
+            return value
+        parsed = datetime.fromisoformat(value)
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            parsed = parsed.replace(tzinfo=UTC)
+        if parsed.tzinfo is None:
+            raise ValueError
+        parsed.astimezone(UTC)
+    except ValueError, OverflowError:
+        raise ParamError(
+            "since must be an ISO-8601 date, timezone-qualified timestamp, or duration such as 24h, 7d or 2w"
+        ) from None
+    return value
 
 
 def cursor(value: str) -> str:
@@ -798,6 +845,7 @@ class Op:
     #: dispatcher translates it (tracker_backends.py) — on GitHub its builder refuses;
     #: "wiki" returns a :class:`~vetted_ops.wiki_plan.WikiPlan` run through the
     #: wiki-only runner (report pages on the tracker's wiki, ops_report_store.py).
+    #: "discussions" runs the shipped public mail-archive CLI, with a fixed argv.
     backend: str = "gh"
     #: True when the operation changes state visible outside the machine.
     writes: bool = False
@@ -958,9 +1006,9 @@ OPS: dict[str, Op] = {}
 
 
 def _register(op: Op) -> None:
-    if op.backend == "http-read" and op.writes:
+    if op.backend in {"http-read", "discussions"} and op.writes:
         raise ValueError(
-            f"operation {op.name!r} has backend='http-read' but writes=True; HTTP operations must be read-only"
+            f"operation {op.name!r} has backend={op.backend!r} but writes=True; this backend must be read-only"
         )
     OPS[op.name] = op
 
@@ -1715,6 +1763,19 @@ _register(
         summary="Add a web link to a mailing-list thread on lists.apache.org to a tracker issue (Jira only).",
         build=_not_on_github(
             "issue-add-link", "GitHub issues have no web-link field; mention the URL in a comment"
+        ),
+    )
+)
+
+_register(
+    Op(
+        name="issue-list-fix-version",
+        params=("state", "milestone"),
+        backend="tracker-cli",
+        summary="List tracker issues in a given state that carry one configured fix version (Jira only).",
+        enums={"state": "issue_states", "milestone": "milestones"},
+        build=_not_on_github(
+            "issue-list-fix-version", "GitHub issues have one milestone; use issue-list and filter"
         ),
     )
 )

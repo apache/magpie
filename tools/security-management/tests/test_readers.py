@@ -82,6 +82,27 @@ def test_threads_primary_line_skips_relay_threads():
     assert threads.classify(both)["needs_decision"]
 
 
+@pytest.mark.parametrize(
+    "recorded",
+    [
+        "`&lt;abc123@example.org>`",
+        "`&lt;abc123@example.org&gt;`",
+        "&lt;abc123@example.org>",
+        "&lt;abc123@example.org&gt;",
+    ],
+)
+def test_threads_html_escaped_root_message_id(recorded):
+    value = f"No public archive URL — tracked privately on Gmail thread `18f3a2b9c1d4e507`.\nRoot Message-ID: {recorded}"
+    out = threads.classify(value)
+    assert out["root_message_id"] == "<abc123@example.org>"
+    assert out["thread_id"] == "18f3a2b9c1d4e507" and out["secondary_threads"] == []
+    assert threads.root_message_id(f"Root Message-ID: {recorded}") == "<abc123@example.org>"
+
+
+def test_threads_unescape_touches_only_angle_bracket_entities():
+    assert threads.unescape_angle_brackets("&lt;a&amp;b&gt; &quot;") == "<a&amp;b> &quot;"
+
+
 def test_dispositions_markers_and_times():
     assert (
         dispositions.proposal_class("**Triage proposal**\n\nx\n\n**Proposed disposition: VALID.**\n")

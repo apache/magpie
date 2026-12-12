@@ -20,7 +20,7 @@ submodule, not vendored copy):
   **gitignored** in the adopter repo. The snapshot is a build
   artefact, not source.
 - Three snapshot fetch methods are supported (see
-  [`docs/setup/install-recipes.md`](../../../../docs/quick-start/other-install-methods.md)
+  [`docs/setup/install-recipes.md`](https://magpie.apache.org/docs/quick-start/other-install-methods/)
   for verbatim copy-pasteable recipes):
   - **svn-zip** — released, signed zip from ASF distribution
     (recommended for production once releases ship).
@@ -56,7 +56,7 @@ submodule, not vendored copy):
   invalidate or change steps the framework's skill would
   otherwise run. See
   [`overrides.md`](overrides.md) for the contract and
-  [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md)
+  [`docs/setup/agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/)
   for the design rationale.
 
 **Local self-adoption (the framework checkout only).** The one

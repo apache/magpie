@@ -55,6 +55,7 @@ _GIT_SAFE = (
     "-c", "protocol.allow=never",
     "-c", "protocol.https.allow=always",
     "-c", "protocol.ssh.allow=always",
+    "-c", "submodule.recurse=false",
 )  # fmt: skip
 
 #: Push URL schemes publish accepts. Tests widen this; production cannot.
@@ -87,6 +88,9 @@ _SAFE_LOCAL_KEY = re.compile(
     r"|push\.(?:default|autosetupremote|followtags)|pull\.(?:rebase|ff)|fetch\.prune"
     r"|init\.defaultbranch|commit\.gpgsign|tag\.gpgsign|gpg\.format"
     r"|index\.(?:version|threads|skiphash)|feature\.(?:manyfiles|experimental)"
+    # git-lfs writes this version marker on its first run; only git-lfs reads it,
+    # and every filter driver, git-lfs included, is switched off here.
+    r"|lfs\.repositoryformatversion"
     r")$",
     re.IGNORECASE,
 )
@@ -172,7 +176,7 @@ def git_env(environ: dict[str, str] | None = None, home: Path | None = None) -> 
     directory and would let the outgoing-commit checks see a history other
     than the one a push sends (a graft file is also refused up front, with a
     clearer message). ``GIT_TERMINAL_PROMPT=0``: nothing here can answer a
-    prompt.
+    prompt. ``GIT_NO_LAZY_FETCH=1``: a partial clone fetches no missing object.
     """
     source = os.environ if environ is None else environ
     env = {
@@ -188,6 +192,7 @@ def git_env(environ: dict[str, str] | None = None, home: Path | None = None) -> 
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
     env["GIT_GRAFT_FILE"] = os.devnull
+    env["GIT_NO_LAZY_FETCH"] = "1"
     return env
 
 
@@ -195,15 +200,41 @@ def git_env(environ: dict[str, str] | None = None, home: Path | None = None) -> 
 _EXTRA_ENV_ALLOWED = frozenset({"GIT_ATTR_SOURCE"})
 
 
+def filter_pins(names: Sequence[str]) -> list[tuple[str, str]]:
+    """Configuration that switches off each named filter driver: an empty
+    ``clean``, ``smudge`` and ``process`` command, and not ``required``."""
+    pins: list[tuple[str, str]] = []
+    for name in names:
+        pins += [(f"filter.{name}.{var}", "") for var in ("clean", "smudge", "process")]
+        pins.append((f"filter.{name}.required", "false"))
+    return pins
+
+
 def run_git(
-    args: Sequence[str], cwd: Path | None, *, text: bool = True, extra_env: dict[str, str] | None = None
+    args: Sequence[str],
+    cwd: Path | None,
+    *,
+    text: bool = True,
+    extra_env: dict[str, str] | None = None,
+    config: Sequence[tuple[str, str]] = (),
+    stdin: str | None = None,
 ) -> subprocess.CompletedProcess[Any]:
-    """Run git with `git_env` (plus ``extra_env``), output captured, never raising on its exit code."""
+    """Run git with `git_env` (plus ``extra_env``), output captured, never raising on its exit code.
+
+    ``config`` entries are passed through ``GIT_CONFIG_*``, which takes any
+    key a configuration file can hold, a subsection with ``=`` or ``.`` in it included."""
     if extra_env and set(extra_env) - _EXTRA_ENV_ALLOWED:
         raise ValueError(f"run_git: extra_env may set only {sorted(_EXTRA_ENV_ALLOWED)}")
     with _home_for_git() as home:
         env = {**git_env(home=home), **(extra_env or {})}
-        return subprocess.run(list(args), cwd=cwd, capture_output=True, text=text, check=False, env=env)
+        for n, (key, value) in enumerate(config):
+            env[f"GIT_CONFIG_KEY_{n}"] = key
+            env[f"GIT_CONFIG_VALUE_{n}"] = value
+        if config:
+            env["GIT_CONFIG_COUNT"] = str(len(config))
+        return subprocess.run(
+            list(args), cwd=cwd, capture_output=True, text=text, check=False, env=env, input=stdin
+        )
 
 
 def _has_control_byte(data: bytes) -> bool:
@@ -345,14 +376,18 @@ class WorkingCopy:
     #: anything is moved or committed in it (``--svn-repos-root``).
     svn_repos_root: str = ""
     _empty_tree: str = field(default=_EMPTY_TREE["sha1"], repr=False)
+    #: Filter drivers git's configuration defines here, from every scope.
+    _filters: tuple[str, ...] = field(default=(), repr=False)
 
     def _check_git_config(self) -> None:
         """Refuse a repository whose own config sets anything outside the
-        known-safe keys (see `_SAFE_LOCAL_KEY`). Reading config runs nothing."""
+        known-safe keys (see `_SAFE_LOCAL_KEY`), and note every filter driver
+        configured in any scope. Reading config runs nothing."""
         proc = run_git(["git", "config", "--list", "--show-scope", "--null"], self.top)
         if proc.returncode != 0:
             raise VcsRefused(f"cannot read the repository's git config: {proc.stderr.strip()}")
         risky = []
+        filters = set()
         sha256 = False
         # With --show-scope --null git emits "scope\0key\nvalue\0" per entry.
         fields = proc.stdout.split("\0")
@@ -360,9 +395,13 @@ class WorkingCopy:
             key, _, value = entry.partition("\n")
             if scope in ("local", "worktree") and not _SAFE_LOCAL_KEY.match(key):
                 risky.append(key)
+            # filter.<name>.<var>: the name may itself contain dots.
+            if key[:7].lower() == "filter." and key.count(".") >= 2:
+                filters.add(key[7 : key.rfind(".")])
             if key.lower() == "extensions.objectformat" and value.strip().lower() == "sha256":
                 sha256 = True
         self._empty_tree = _EMPTY_TREE["sha256" if sha256 else "sha1"]
+        self._filters = tuple(sorted(filters))
         if risky:
             raise VcsRefused(
                 "the repository's own git config sets "
@@ -432,7 +471,50 @@ class WorkingCopy:
                     "and retry"
                 )
 
-    def _run(self, *args: str, check: bool = True) -> str:
+    def _check_no_filter(self, paths: Sequence[str]) -> None:
+        """Refuse when a ``filter`` attribute applies to any of ``paths``.
+
+        Every filter driver is switched off here, so a file with a filter (Git
+        LFS, git-crypt, transcrypt, ...) would be committed as it is in the
+        working tree, not as the filter would store it. The attributes are read
+        where git reads them when it adds a file: the working tree's
+        ``.gitattributes``, ``info/attributes`` and the global attributes file,
+        so this one call goes without the empty-tree pin. ``check-attr`` runs no
+        driver."""
+        if not paths:
+            return
+        out = self._run(
+            "git",
+            "check-attr",
+            "-z",
+            "--stdin",
+            "filter",
+            stdin="".join(f"{path}\0" for path in paths),
+            worktree_attributes=True,
+        )
+        fields = out.split("\0")
+        for path, _attr, value in zip(fields[0::3], fields[1::3], fields[2::3], strict=False):
+            if value in ("unspecified", "unset"):
+                continue
+            if value == "lfs":
+                raise VcsRefused(
+                    f"{path!r} is stored with Git LFS (filter=lfs); the tracker's files cannot use Git LFS. "
+                    "Remove the attribute from the tracker's files; the rest of the repository may keep it"
+                )
+            raise VcsRefused(
+                f"{path!r} has the attribute filter={value}; filter drivers are switched off here, so it "
+                "would be committed without that filter. Remove the attribute from the tracker's files, "
+                "or keep the tracker where no filter applies"
+            )
+
+    def _files_under(self, rel: str) -> list[str]:
+        """Tracked and untracked (not ignored) files under ``rel``, from the top."""
+        out = self._run("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", rel)
+        return [name for name in out.split("\0") if name]
+
+    def _run(
+        self, *args: str, check: bool = True, stdin: str | None = None, worktree_attributes: bool = False
+    ) -> str:
         git = bool(args) and args[0] == "git"
         if git:
             # Checked before *every* git command, not once: the window between
@@ -444,10 +526,18 @@ class WorkingCopy:
             # the working tree the agent can write: no `.gitattributes` there can
             # switch on a filter, diff or merge driver whatever the config says
             # by then. Git older than 2.42 ignores the variable. No other GIT_*
-            # variable of the caller's reaches git (see `git_env`).
+            # variable of the caller's reaches git (see `git_env`). Every filter
+            # driver configured anywhere is switched off as well, which also
+            # covers `.git/info/attributes`, the global attributes file and older git.
         try:
             if git:
-                proc = run_git(args, self.top, extra_env={"GIT_ATTR_SOURCE": self._empty_tree})
+                proc = run_git(
+                    args,
+                    self.top,
+                    extra_env=None if worktree_attributes else {"GIT_ATTR_SOURCE": self._empty_tree},
+                    config=filter_pins(self._filters),
+                    stdin=stdin,
+                )
             else:
                 proc = subprocess.run(args, cwd=self.top, capture_output=True, text=True, check=False)
         except FileNotFoundError as exc:
@@ -570,7 +660,15 @@ class WorkingCopy:
 
     def status(self, root: Path) -> list[dict[str, str]]:
         if self.kind == "git":
-            out = self._run("git", "status", "--porcelain=v1", "--untracked-files=all", "--", self.rel(root))
+            out = self._run(
+                "git",
+                "status",
+                "--porcelain=v1",
+                "--untracked-files=all",
+                "--ignore-submodules=all",
+                "--",
+                self.rel(root),
+            )
             return [{"status": ln[:2].strip() or "?", "path": ln[3:]} for ln in out.splitlines() if ln]
         if self.kind == "svn":
             out = self._run("svn", "status", "--xml", _svn_path(self.rel(root)))
@@ -737,7 +835,10 @@ class WorkingCopy:
     def move(self, src: Path, dst: Path) -> None:
         dst.parent.mkdir(parents=True, exist_ok=True)
         if self.kind == "git" and self._tracked(src):
-            self._run("git", "mv", self.rel(src), self.rel(dst))
+            rel_src, rel_dst = self.rel(src), self.rel(dst)
+            moved = self._files_under(rel_src)
+            self._check_no_filter([*moved, *(rel_dst + name[len(rel_src) :] for name in moved)])
+            self._run("git", "mv", rel_src, rel_dst)
         elif self.kind == "svn" and self._tracked(src):
             self.check_move(src, dst)
             self._run(
@@ -803,6 +904,7 @@ class WorkingCopy:
     def publish(self, root: Path, message: str, trailers: list[str], push: bool) -> dict[str, object]:
         rel_root = self.rel(root)
         if self.kind == "git":
+            self._check_no_filter(self._files_under(rel_root))
             if push:
                 self._check_outgoing_scoped(rel_root)
             self._run("git", "add", "-A", "--", rel_root)
@@ -884,11 +986,37 @@ class WorkingCopy:
         raise VcsError("the tracker root is not inside a Git or SVN working copy")
 
 
+def _is_git_dir(path: Path) -> bool:
+    return path.is_dir() and not _redirects(path) and (path / "HEAD").is_file()
+
+
+def _is_repo_root(candidate: Path) -> bool:
+    """``candidate/.git`` is a git directory (it holds HEAD), a linked
+    worktree's file whose ``gitdir:`` line names one, or a symbolic link
+    (kept, so every git command refuses it). An empty directory or any other
+    file named ``.git`` is not a repository root."""
+    dot_git = candidate / ".git"
+    if _redirects(dot_git):
+        return True
+    if dot_git.is_dir():
+        return _is_git_dir(dot_git)
+    if not dot_git.is_file():
+        return False
+    try:
+        first = dot_git.read_text(encoding="utf-8", errors="replace").splitlines()[:1]
+    except OSError:
+        return False
+    if not first or not first[0].startswith("gitdir: "):
+        return False
+    gitdir = Path(first[0][len("gitdir: ") :].strip())
+    return _is_git_dir(gitdir if gitdir.is_absolute() else candidate / gitdir)
+
+
 def detect(root: Path) -> WorkingCopy:
     """Find the working copy that contains ``root`` (nearest ``.git`` / ``.svn``)."""
     start = root.resolve()
     for candidate in [start, *start.parents]:
-        if (candidate / ".git").exists():
+        if _is_repo_root(candidate):
             return WorkingCopy("git", candidate)
         if (candidate / ".svn").is_dir():
             return WorkingCopy("svn", candidate)

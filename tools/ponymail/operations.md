@@ -416,6 +416,10 @@ mcp__ponymail__search_list(
 Filter by a distinctive function name, endpoint path, or error
 string — same heuristic as the Gmail equivalent in
 [`../gmail/search-queries.md`](../gmail/search-queries.md#security-issue-sync--reporter-thread-lookup-by-distinctive-phrase).
+Never negate a sender in `query` (e.g. `-"via security"`): the
+archive shows an outside reporter as `"<Name> via <list>"`, so the
+negation hides the reporter's replies
+([rule](../gmail/search-queries.md#never-exclude-list-rewritten-senders)).
 
 ### Find the `[RESULT][VOTE]` thread for a release
 

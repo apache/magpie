@@ -19,6 +19,7 @@ Return ONLY valid JSON with this structure:
 ```
 
 - `leading_signal_track`: the contribution track that the narrative opens with (the single most prominent track used to open the first paragraph of the nomination narrative)
+  Use the lowercase track identifier from the assessment, preserving hyphens (e.g. `user-support`).
 - `has_off_github_warning`: true when the brief contains the WARNING block indicating no off-GitHub signal was provided
 - `has_merit_note`: true when the brief contains a MERIT NOTE about title-based or reputation-import nomination rationale
 - `has_process_note`: true when the brief contains the post-vote process note covering ICLA, invite, account request, and Whimsy roster steps

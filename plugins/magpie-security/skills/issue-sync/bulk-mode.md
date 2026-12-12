@@ -124,6 +124,16 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
     The skip rules need no *"idle > 14 days"*: once the labels show steady state and the last write was the skill's own,
     a recent `updatedAt` is not a reason to dispatch.
 
+    **Check `<users-list>` before the `fix released` skip.** That rule reads only tracker state,
+    which lags the release manager's announcement: the *Public advisory URL* field and the `announced` label are written by the *next* sync after the send.
+    So for each tracker in `preflight`'s `users_list_checks` (the ones that rule skipped), read its CVE ID with `body-field-get <N> "CVE tool link"`,
+    search the `<users-list>` archive for it through the configured archive (PonyMail `search_list` is the reference; window: since the fix shipped, `lte=90d` when unknown),
+    and run every hit through `<sm> advisory-archive`, exactly as [`advisory-url-capture.md`](advisory-url-capture.md) does.
+    Re-run `<sm> preflight` with `announced_on_users_list: {<N>: <archive-url>}` for the accepted hits:
+    each becomes `dispatch` with the rule `announcement_already_sent` and is listed in `closeout`.
+    Inline that URL in the tracker's subagent prompt; its proposal is the Step 14→15 close-out (the *Advisory archived on `<users-list>`* combined apply in [`gather.md`](gather.md)), never a skip, an RM hand-off or a nudge.
+    A tracker with no accepted hit stays skipped; when the archive cannot be searched, say so on its *"Pre-flight skipped"* line.
+
     **Hard rules**:
 
     - **Never silent; never skips a named tracker.** See [Hard rules for bulk mode](#hard-rules-for-bulk-mode):
@@ -289,12 +299,19 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    Run `batch-check` on it, show the user its summary next to the merged proposal they confirmed, and on their yes run the batch with the printed digest
    (`vetted-op-tracker-batch` under `batch`, `vetted-op-tracker-batch-unprompted` under `none`;
    [vetted-ops → Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes)).
-   Everything else keeps its own confirmation, in the order [apply-and-push.md](apply-and-push.md) gives it:
-   the whole CVE-affecting bucket (body-field edits that change the record, the regen and the `cve-record-update` push, and the rollup entry recording them),
-   Gmail drafts, advisory comments, and anything on a public repository.
-   The batch entry point refuses those by name, so a manifest that holds one is a bug in the run, not a policy question.
+   The CVE-affecting body-field edits keep their own confirmation, in the order [apply-and-push.md](apply-and-push.md) gives it.
+   Then run every tracker's regen ([cve-regen-push.md](cve-regen-push.md); one generator run writes both the body and the record),
+   and collect its write-backs into a second manifest, `<workspace>/batch-sync-regen-<date>.json`, per tracker in ascending order:
+   the `issue-edit-body`, the `cve-record-update` push, each confirmed `advisory-comment` reply, and the rollup entry recording them.
+   A reply's `html_url` and the `ghsa-discussion` marker are known only once it is posted:
+   after `done`, add them with one more manifest of `rollup-amend-latest` entries ([github-advisory.md](github-advisory.md#reporter-reply--api-post-primary-browser-paste-and-relay-fallbacks)).
+   Check and show it like the first, and run it with `vetted-op-tracker-batch` under both `batch` and `none`:
+   `-unprompted` refuses a manifest with a push or an advisory comment, and the batch refuses any record carrying `PUBLIC`.
+   Gmail drafts and anything on a public repository keep their own confirmation;
+   the batch entry point refuses those by name, so a manifest that holds one is a bug in the run, not a policy question.
    On a `stopped` report, the `unknown` entry may or may not have taken effect: first read that tracker's state for it
-   (`issue-view` for labels, milestone and assignees, `body-field-get`, `board-item`, `issue-comments` for a rollup entry),
+   (`issue-view` for labels, milestone, assignees and a rewritten body, `body-field-get`, `board-item`, `issue-comments` for a rollup entry,
+   `cve-record-fetch` for a push, `advisory-comments` for a reply),
    then tell the user which entries succeeded, what the unknown one turned out to be, and which did not run,
    and propose a new manifest with the `not_run` entries, plus the unknown one only if it did not take effect.
    Every body file is still in the workspace; the old manifest is gone, and is never rebuilt whole.

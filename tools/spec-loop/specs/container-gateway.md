@@ -417,10 +417,23 @@ tree) and:
   `/libpod/...` path with a 404 that the label check would read as
   "not this project's";
 - treats images differently: pull, list, inspect, history, save and
-  build are allowed on any image; remove and tag are allowed only on
-  images that carry the label (i.e. built or tagged through the
-  gateway); image prune is restricted to dangling images carrying the
-  label; load is allowed and the loaded image is not labelled.
+  build are allowed on any image. Remove and tag require the project
+  label or an entry in the project's loaded-image ledger. A foreign
+  project label always prevents ledger access.
+  Every gateway tracks Docker and Podman loads, including BuildKit
+  `--load`, with or without `--buildkit`. Before forwarding a load it
+  snapshots backend image IDs. On success it checks both tags and
+  immutable IDs against config digests verified from the uploaded
+  archive. Only new IDs without a foreign project label qualify.
+  The gateway records them under the operator's
+  `~/.claude/magpie-gateway/loaded-images/` before completing the
+  response. Failed verification grants no access. A ledger write
+  failure logs a warning and leaves the backend response intact.
+  Image prune selects dangling images carrying the project label.
+  Without extra client filters, the gateway also inspects ledger
+  entries and merges successful dangling-image deletions into the
+  prune response. Docker deletes authorised by the ledger, including
+  those during prune, force `noprune=1` to preserve parent images.
   Podman's `POST /libpod/images/pull` maps to the same pull action as
   Docker's `POST /images/create`; its `tlsVerify` query parameter must be
   spelled exactly and given once, and any value other than `true` / `1`
@@ -701,7 +714,9 @@ refused a `buildx_buildkit_magpie-*` name on a container, pod or volume
 create (query or body, any case), as a pod's `infra_name`, a rename to one, a mount of such a
 volume, and any label key under `org.apache.magpie.` other than the
 project label on a create or build. `--load` returns the image through
-`POST /images/load`, the shared image path.
+`POST /images/load`. The same snapshot, archive verification and
+per-project ledger rules apply as for a plain `docker load` or
+`podman load`.
 
 ### Streaming and hijacking
 
@@ -746,7 +761,8 @@ because it needs absolute socket paths:
 {
   "env": {
     "CONTAINER_HOST": "unix:///<project>/.apache-magpie-local/run/podman.sock",
-    "DOCKER_HOST":    "unix:///<project>/.apache-magpie-local/run/docker.sock"
+    "DOCKER_HOST":    "unix:///<project>/.apache-magpie-local/run/docker.sock",
+    "BUILDX_CONFIG":  "<project>/.apache-magpie-local/run/buildx"
   }
 }
 
@@ -770,7 +786,7 @@ of a project-relative `unix://./…` value, on the strength of the URL
 authority as a host component and dial a path that does not exist.
 Neither `CONTAINER_HOST` / `DOCKER_HOST` nor
 `sandbox.network.allowUnixSockets` has a usable relative form, so all
-four values are **absolute** per-project paths in the gitignored
+socket values are **absolute** per-project paths in the gitignored
 `.claude/settings.local.json`, never in the committed baseline, added
 by the operator (see *Known gaps*):
 
@@ -787,6 +803,11 @@ by the operator (see *Known gaps*):
   }
 }
 ```
+
+`container-gateway settings` also proposes the absolute path
+`<run-dir>/buildx` as `BUILDX_CONFIG` for project-local client state.
+As with the socket variables, `--apply` reports conflicting values
+and preserves the operator's choice.
 
 ### Binaries inside the sandbox
 
@@ -905,18 +926,18 @@ PYTHONPATH=tools/skill-evals/src magpie-python -m skill_evals.runner \
   <!-- gap-closes-when: none (narrative) -->
 - An SSH agent can be forwarded into a build: `buildx build --ssh`
   sends the client's `SSH_AUTH_SOCK` over the `dial-stdio` session, a
-  BuildKit gRPC stream the gateway does not inspect. The client-side
-  deny is not built yet, which is one reason the builder is off by
-  default and operator-only.
+  BuildKit gRPC stream the gateway does not inspect. `agent-guard`
+  mitigates this for visible Docker CLI commands whose selected host
+  matches a gateway socket. It cannot see scripts, `buildctl`,
+  `podman build` or `nerdctl`, or resolve saved contexts or builders.
+  The builder remains off by default and operator-only.
   <!-- gap-closes-when: none (narrative) -->
 - A BuildKit build step is held to the egress proxy only through the
   `--build-arg` values the client passes, and can use what the client
-  forwards into the build session (`--ssh`); the client-side rules for
-  `--ssh` / `--allow` and an internal builder network are not built yet.
-  <!-- gap-closes-when: none (narrative) -->
-- An image loaded from the builder carries no project label, so the
-  project cannot remove or retag it through the gateway; a per-project
-  ledger of loaded image IDs is not built yet.
+  forwards into the build session (`--ssh`). agent-guard's client
+  checks (`--ssh`, `--allow`, an active SSH socket, config-driven
+  builds) cannot enforce policy inside that stream. The builder has
+  no internal network yet.
   <!-- gap-closes-when: none (narrative) -->
 - `podman compose` shells out to an external compose provider whose
   own socket handling (e.g. `docker-compose` reading `DOCKER_HOST`) is

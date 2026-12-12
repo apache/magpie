@@ -202,6 +202,13 @@ every git call runs with `core.fsmonitor=false`, an empty hooks path and `protoc
 and any git step is refused when the repository's own config sets a key outside a known-safe list (filter, merge or diff drivers, aliases, includes, URL rewrites, `gpg.program`, …).
 That check runs before every git command, and git reads attributes from the empty tree (`GIT_ATTR_SOURCE`, git 2.42 and later), never from the working tree,
 so no `.gitattributes` can switch on a filter, diff or merge driver, even one configured after the check.
+Every filter driver configured in any scope, the user's global configuration included, also gets an empty `clean`, `smudge` and `process` command and `required=false`,
+which covers `.git/info/attributes`, a global attributes file and git before 2.42.
+So before `publish` or `move` stages anything, `git check-attr filter` reads the attributes of the files it is about to add, from the working tree's `.gitattributes`, `info/attributes` and the global attributes file, and refuses the step when any of them has a `filter` (Git LFS, git-crypt, transcrypt, …): the file would be committed without it.
+Git LFS for the repository's other files is fine: only the tracker's own files must carry no filter, and a push sends only changes inside the tracker folder.
+A repository whose own `.git/config` has `filter.lfs.*` settings (from `git lfs install --local`) is still refused; Git LFS installed globally is fine.
+Submodules are not recursed into, and a partial clone fetches no missing object (`GIT_NO_LAZY_FETCH=1`).
+The working copy is the nearest directory whose `.git` is a git directory or a `gitdir:` file naming one; an empty directory or any other file named `.git` is passed over, and a symbolic link there is refused.
 Automatic `gc` and maintenance are off, only the `https` and `ssh` transports are allowed, and `publish` pushes only to an `https://` / `ssh://` remote: a local-path remote would run that repository's receive hooks here.
 Git runs with none of the caller's `GIT_*` variables (`GIT_DIR`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_CONFIG_*`, …) and without `XDG_CONFIG_HOME`, `USERPROFILE`, `HOMEDRIVE` or `HOMEPATH`, with `HOME` set to the account's home (from the password database, or on Windows the process token's profile directory; an empty directory made for the call when the account has none), and with replace refs and grafts switched off,
 so the environment cannot point it at another repository or object store, add configuration, or change the history the checks read.

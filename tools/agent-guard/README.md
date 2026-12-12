@@ -133,6 +133,14 @@ dispatcher spelling, on for every project):
 | `excluded-chain` | A sandbox-excluded command — a `uv run --project` / `uvx --from` launch from `~/.claude/magpie/…`, or an excluded user-scope script — that is not the whole command line: chained with `&&`, `;` or a pipe, inside `$(…)`, or with a redirection | The exclusion applies only to a line that is that command alone; any other line runs it inside the sandbox, where it fails on something unrelated (uv cannot create its tool environment, `gh` cannot verify TLS). The refusal says to run it as a command of its own. Override: `MAGPIE_ALLOW_CHAINED_EXCLUSION=1` |
 | `vetted-git-redirect` (asks, Claude Code only) | a plain `git rebase`, `git merge`, `git pull`, `git switch` or `git checkout <branch>` / `-b` (also behind `-C` / `-c` globals, wrappers and in any part of a compound line) that Claude Code would run inside its sandbox (enabled in the settings, not a `dangerouslyDisableSandbox` call it allows, not a line `excludedCommands` covers), in a repository whose vetted-ops policy is an [approved copy](../vetted-ops/README.md#is-the-policy-approved) (found and compared byte for byte as the dispatcher does) and configures git operations (a `[git]` table, or the operator's `operator-git.toml` table for its upstream); an unapproved policy makes every vetted operation refuse, so it is not asked about. Not asked about: file restores (`git checkout -- <path>`, `git checkout <rev> <path>`, a lone word that is no ref, `-p`), `--abort` / `--continue` / `--quit` / `--skip` of a rebase or merge under way, `--help`, and every other `git` command | the sandbox keeps the harness files read-only (`.claude/` settings, hooks and skills, other harnesses' skill directories, `.mcp.json`, plugin manifests, the vetted-ops policy and its `harness_paths`), so such a command whose new commit changes one fails half-way and leaves the working tree out of step with HEAD and the index. The question names the `vetted-op-git` operation that does it outside the sandbox (`git-rebase`, `git-merge-upstream`, `git-fetch` + `git-rebase` or `git-worktree-sync`, `git-switch`, `git-switch-create`) with its parameters and the literal `~` launch. It asks rather than refuses, since a plain one is fine when no harness file differs between the two commits; the other adapters cannot ask or cannot tell whether the line runs sandboxed, so they let it through. Override: `MAGPIE_ALLOW_SANDBOXED_GIT=1` |
 
+**Gateway builds only.** The `buildx-security` rule checks visible `docker`, `docker-buildx` and `docker-compose` commands that select a Magpie gateway socket through `DOCKER_HOST` or Docker's `-H` / `--host`.
+It recognises both default run directories and a custom `docker.sock` paired with a sibling `BUILDX_CONFIG` directory named `buildx`. It does not resolve named contexts or saved builders.
+
+The rule refuses SSH forwarding, elevated entitlements and an active `SSH_AUTH_SOCK` during BuildKit builds. An explicit classic `DOCKER_BUILDKIT=0` or `false` exempts `docker [image] build` from the socket check.
+It also refuses Bake and Compose builds whose configuration it cannot inspect. Use `--no-build` for Compose `up`, `create` or `run`.
+Only the hook environment can grant overrides via `MAGPIE_ALLOW_BUILDX_SSH=1`, `MAGPIE_ALLOW_BUILDX_ALLOW=1` or `MAGPIE_ALLOW_BUILDX_CONFIG=1`.
+See the [gateway's SSH forwarding limit](../container-gateway/README.md#buildkit-builder).
+
 **Skill-owned** (each lives in its skill's `guards/` dir, discovered the same
 way — see [Contributing guards](#contributing-guards)):
 
@@ -475,7 +483,7 @@ It points at the engine inside the installed Magpie plugin:
 
 Antigravity runs the hook command through a shell, so `${HOME}` expands and the file carries no username.
 For a framework checkout or snapshot instead of the plugin, replace the path with that tree's engine.
-Verified against Antigravity CLI 1.3.6 on macOS: `agy plugin install` staged the engine at the path above, the hook received the event, a deny blocked the command with the reason shown to the model, and an allow fell through to the permission prompt.
+Verified against Antigravity CLI 1.3.6 and 1.5.23 on macOS: `agy plugin install` staged the engine at the path above, the hook received the event, a deny blocked the command with the reason shown to the model, and an allow fell through to the permission prompt.
 
 A missing interpreter or script leaves the session running, so verify a known denial after installation.
 The hook covers shell commands; native file, browser and MCP tools still need the permission rules, and shell execution still needs the terminal sandbox.

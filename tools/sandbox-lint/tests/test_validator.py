@@ -1456,7 +1456,7 @@ _HOST_SOCKETS = [
     "/var/snap/lxd/common/lxd",
     "/var/lib/incus",
 ]
-_UID = os.getuid()
+_UID = os.getuid() if hasattr(os, "getuid") else 0
 
 
 def _all_unix_sockets(baseline: dict[str, Any], deny: list[str]) -> dict[str, Any]:

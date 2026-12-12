@@ -309,6 +309,12 @@ The skill emits the `svn` command sequence to import the artefacts
 The RM commits with their ASF credentials; the skill never holds
 those credentials.
 
+An ASF podling stages under `dist/dev/incubator/<project>/` instead of
+`dist/dev/<project>/`, as the Incubator expects for its vote. Set
+`release_dist_url_template` to
+`https://dist.apache.org/repos/dist/<bucket>/incubator/<project>/<version>/`
+when `project_stage` is `incubating`.
+
 Output: the staging URL and the candidate artefact list, written
 back to the planning issue.
 
@@ -433,6 +439,10 @@ to `https://dist.apache.org/repos/dist/release/<project>/<version>/`,
 together with the commit message template (referencing the
 `[RESULT] [VOTE]` archive URL). The RM executes the `svn mv` + `svn
 commit` under their own ASF credentials.
+
+An ASF podling promotes to
+`https://dist.apache.org/repos/dist/release/incubator/<project>/<version>/`,
+matching its `dist/dev/incubator/<project>/` staging tree.
 
 This is **the moment of release**. The skill writes nothing and
 runs nothing; the human commit is the act.

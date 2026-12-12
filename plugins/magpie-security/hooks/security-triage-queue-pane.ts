@@ -18,6 +18,11 @@
 // under the License.
 
 import { atom, read, update } from 'claude-code';
+import {
+  getImportMdState,
+  observeImportMdWrite,
+  setImportMdState,
+} from './import-md-progress-band.js';
 import type {
   QueueItemSeverity,
   QueueItemStage,
@@ -903,9 +908,22 @@ export function register(on: any): void {
     handleSecurityQueuePress($, e, next)
   );
 
-  on('tool.call', { tool: 'Write' }, ($: any, e: any, next: any) =>
-    handleSecurityQueueWriteToolCall($, e, next)
-  );
+  on('tool.call', { tool: 'Write' }, ($: any, e: any, next: any) => {
+    const observed = observeImportMdWrite(
+      e?.file_path ?? e?.path,
+      e?.content,
+      getImportMdState()
+    );
+    if (observed.changed) {
+      setImportMdState(observed.nextState);
+      try {
+        $.ui.invalidate({ component: 'AbovePrompt' });
+      } catch {
+        // $.ui may be absent in mock harnesses
+      }
+    }
+    return handleSecurityQueueWriteToolCall($, e, next);
+  });
 
   on('tool.call', { tool: 'Bash' }, ($: any, e: any, next: any) =>
     handleSecurityQueueBashToolCall($, e, next)

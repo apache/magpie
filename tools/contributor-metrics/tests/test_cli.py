@@ -2,6 +2,8 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 import json
 
+import pytest
+
 from contributor_metrics.cli import main
 
 
@@ -165,6 +167,103 @@ def test_floors_cli(tmp_path):
         == 0
     )
     assert json.loads((tmp_path / "f.json").read_text())["floors"]["committer"]["prs_merged"] == 36
+
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [
+        ("--relaxation", "0"),
+        ("--relaxation", "-0.1"),
+        ("--relaxation", "1.1"),
+        ("--relaxation", "nan"),
+        ("--relaxation", "abc"),
+        ("--halflife", "0"),
+        ("--halflife", "-1"),
+        ("--halflife", "nan"),
+        ("--halflife", "inf"),
+        ("--halflife", "abc"),
+        ("--min-elected", "-1"),
+        ("--min-elected", "0"),
+        ("--min-elected", "1.5"),
+        ("--today", "not-a-date"),
+    ],
+)
+def test_floors_cli_rejects_invalid_arguments_before_reading_rows(
+    tmp_path, capsys, monkeypatch, option, value
+):
+    # 3.14's argparse colours its usage when FORCE_COLOR is set in CI.
+    monkeypatch.setenv("NO_COLOR", "1")
+    output = tmp_path / "floors.json"
+    with pytest.raises(SystemExit) as exc_info:
+        main(
+            [
+                "floors",
+                "--rows",
+                str(tmp_path / "missing.json"),
+                option,
+                value,
+                "--out",
+                str(output),
+            ]
+        )
+
+    assert exc_info.value.code == 2
+    stderr = capsys.readouterr().err
+    assert "usage: contributor-metrics floors" in stderr
+    assert option in stderr
+    assert value in stderr
+    assert "invalid _" not in stderr
+    assert "Traceback" not in stderr
+    if value == "abc":
+        assert "must be a finite number greater than 0, got 'abc'" in stderr
+        assert "_positive_float" not in stderr
+        assert "_relaxation" not in stderr
+    elif value == "1.5":
+        assert "must be an integer of at least 1, got '1.5'" in stderr
+        assert "_positive_int" not in stderr
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [
+        ("--relaxation", "1.0"),
+        ("--relaxation", "5e-324"),
+        ("--halflife", "5e-324"),
+        ("--min-elected", "1"),
+        ("--today", "2026-09-27"),
+    ],
+)
+def test_floors_cli_accepts_argument_boundaries(tmp_path, option, value):
+    rows = [
+        {
+            "target": "committer",
+            "outcome": "elected",
+            "vote_date": "2026-06-01",
+            "metrics": {"prs_merged": 40},
+            "capped": [],
+        }
+    ]
+    (tmp_path / "rows.json").write_text(json.dumps(rows))
+    output = tmp_path / "floors.json"
+
+    assert (
+        main(
+            [
+                "floors",
+                "--rows",
+                str(tmp_path / "rows.json"),
+                "--min-elected",
+                "1",
+                option,
+                value,
+                "--out",
+                str(output),
+            ]
+        )
+        == 0
+    )
+    assert output.exists()
 
 
 def test_score_rejects_weights_that_are_not_an_object(tmp_path):

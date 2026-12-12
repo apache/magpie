@@ -8,6 +8,7 @@
 ### 6a — Post the rollup entry first
 
 `<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.
+`<workspace>` is the policy's vetted-ops workspace as the absolute path `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read policy` prints, never `<scratch>`: `rollup-append` and `rollup-amend-latest` read their body file only from there.
 
 Post the rollup first, so the closing comment can link to its permalink.
 Write the Step 5e entry body to `<workspace>/invalidate-<N>-rollup.md` with the Write tool and append it per the upsert recipe in
@@ -34,42 +35,48 @@ Keep it: the closing comment's permalink uses that comment ID.
 ### 6b — Post the closing comment
 
 ```bash
-gh issue comment <N> --repo <tracker> --body-file <scratch>/invalidate-<N>-close.md
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-comment <N> <workspace>/invalidate-<N>-close.md
 ```
 
-Body is the Step 5b shape with comment IDs substituted.
+Body is the Step 5b shape with comment IDs substituted. The file must be one the vetted operation's workspace can read.
+
+6b-6e run through `vetted-op`, not `vetted-op-tracker`: the tracker dispatcher runs only the rollup and body-field procedures (6a and the 6f amend), and refuses `issue-comment`, the label operations, `issue-close` and `board-archive-item` as *not a tracker procedure*.
 
 ### 6c — Apply labels
 
+Run the `commands` `<sm> labels` prints, one per label:
+
 ```bash
-gh issue edit <N> --repo <tracker> \
-  --add-label '<reason-label>' \
-  --remove-label '<scope-label>' \
-  --remove-label 'needs triage' \
-  --remove-label 'pr created' \
-  --remove-label 'pr merged'
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-add-label <N> '<reason-label>'
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-remove-label <N> '<scope-label>'
 ```
 
-One `--add-label` per label of the close reason (`invalid`; `defense-in-depth` and `wontfix`; `info-only`; or the reason's `invalidate.reason_labels` entry).
-`gh issue edit` ignores `--remove-label` for labels that aren't set, so listing all candidates is safe and idempotent;
-`<sm> labels` prints the command with only the labels actually set, minus those `invalidate.keep_labels` in `<project-config>/project.md` keeps (Step 5a).
+One add per label of the close reason (`invalid`; `defense-in-depth` and `wontfix`; `info-only`; or the reason's `invalidate.reason_labels` entry).
+A label, scope label or `reason_labels` value the policy does not list exits `5`: follow [`unlisted-value-ask.md`](unlisted-value-ask.md) for that write.
+`gh issue edit --remove-label` ignores a label the issue does not carry, so the removals stay idempotent;
+`<sm> labels` prints only the labels actually set, minus those `invalidate.keep_labels` in `<project-config>/project.md` keeps (Step 5a).
 
 ### 6d — Close the tracker
 
 ```bash
-gh issue close <N> --repo <tracker> --reason 'not planned'
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-close <N> 'not planned'
 ```
 
 Use `not planned`, never `completed`, for every reason: the report was not resolved as a security fix.
-The one exception is the landed `defense-in-depth` close, which closes with `--reason completed`: the hardening landed as a public fix.
+The one exception is the landed `defense-in-depth` close, which closes with the `completed` reason: the hardening landed as a public fix.
 A `defense-in-depth` `fix` skips 6d and 6e: the tracker stays open and on the board ([`defense-in-depth.md`](defense-in-depth.md)).
 
 ### 6e — Archive the project-board item
 
-Run the introspection query and the `archiveProjectV2Item` mutation from Step 5c.
-Capture the returned `isArchived: true`, and record in the rollup if it differs.
+Run the `archive.command` that `<sm> board` prints for the item, which is the vetted `board-archive-item` operation:
 
-Use `archiveProjectV2Item`, not `deleteProjectV2Item`: the archived item keeps its history,
+```bash
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate board-archive-item <item_id>
+```
+
+Check that the operation succeeded and returned the item id, and record it in the rollup if it differs.
+
+Use `board-archive-item`, never `deleteProjectV2Item`: the archived item keeps its history,
 and the team finds precedent for a future invalid close through the *Archived items* filter.
 
 ### 6f — Create the Gmail draft (security@-imported only)
@@ -100,8 +107,8 @@ Use the backend chosen in Step 5d:
   draft path stands in for the `draftId`.
 
 Capture the returned `draftId`.
-If 6a ran with a placeholder draft ID in the *Reporter notification* line,
-rewrite `<workspace>/invalidate-<N>-rollup.md` with the real ID and run
+If 6a ran with a `<pending>` draft ID, GHSA comment URL or GHSA state in the *Reporter notification* line,
+rewrite `<workspace>/invalidate-<N>-rollup.md` with the real values (re-run `<sm> render-rollup` with them) and run
 
 ```bash
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate rollup-amend-latest <N> "Closed as <reason>" <workspace>/invalidate-<N>-rollup.md
@@ -111,4 +118,4 @@ It keeps the entry's date and author, and refuses if someone else's entry has la
 
 ### 6g — Cleanup
 
-Delete `<scratch>/invalidate-<N>-*.md`.
+Delete `<scratch>/invalidate-<N>-*.md` and `<workspace>/invalidate-<N>-*.md`.

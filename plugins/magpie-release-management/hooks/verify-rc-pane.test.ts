@@ -901,6 +901,24 @@ describe('magpie-release-management verify-rc checklist mod (PR-1)', () => {
         assertStrictEqual(state, null);
       });
 
+      test('denies a gpg command that carries a passphrase', async () => {
+        const $ = createMockEngine();
+        let nextCalled = false;
+        const next = async (e: any) => {
+          nextCalled = true;
+          return { stdout: 'signed' };
+        };
+
+        const result = await handleBashToolCall(
+          $,
+          { command: 'gpg --passphrase hunter2 --detach-sign file' },
+          next
+        );
+
+        assertStrictEqual(nextCalled, false);
+        assertStrictEqual(typeof result.deny, 'string');
+      });
+
       test('initializes VerifyRcState on release-config preflight command', async () => {
         const $ = createMockEngine();
         const next = async (e: any) => ({

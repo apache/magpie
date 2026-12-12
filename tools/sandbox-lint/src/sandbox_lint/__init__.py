@@ -710,14 +710,17 @@ def _deny_covers(entry: str, target: str) -> bool:
     """Whether a denyRead ``entry`` hides ``target``: the entry is the target
     or an ancestor of it, segment by segment (globs allowed; a ``<uid>``
     target segment stands for the current user's uid, so ``/run/user/0``
-    does not cover it for uid 1000)."""
+    does not cover it for uid 1000, while on a platform without that call
+    it stays literal)."""
     expanded = os.path.expanduser(entry)
     if not os.path.isabs(expanded):
         return False
     entry_parts = [p for p in os.path.normpath(expanded).split("/") if p]
     target_parts = [p for p in target.split("/") if p]
+    getuid = getattr(os, "getuid", None)
+    uid = "<uid>" if getuid is None else str(getuid())
     return len(entry_parts) <= len(target_parts) and all(
-        fnmatch.fnmatchcase(str(os.getuid()) if t == "<uid>" else t, e)
+        fnmatch.fnmatchcase(str(uid) if t == "<uid>" else t, e)
         for e, t in zip(entry_parts, target_parts, strict=False)
     )
 

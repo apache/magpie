@@ -31,7 +31,7 @@ EVALS_REL = "tools/skill-evals/evals"
 
 def _run(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["bash", str(WRAPPER), *args],
+        ["bash", WRAPPER.as_posix(), *args],
         cwd=cwd,
         capture_output=True,
         text=True,

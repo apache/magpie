@@ -37,8 +37,8 @@ On approval:
      (no `--clone`, no auto-init; the local scaffold below becomes the first commit).
    - Non-GitHub explicit URL: the skill cannot create the remote; tell the user to create an **empty private** repo at that URL and re-invoke.
 2. **Init + scaffold the minimal layout** under `~/.claude-config/`, matching the doc's
-   [Layout](../../../../docs/setup/secure-agent-setup.md#layout) and
-   [A minimal `sync.sh`](../../../../docs/setup/secure-agent-setup.md#a-minimal-syncsh):
+   [Layout](https://magpie.apache.org/docs/setup/secure-agent-setup/#layout) and
+   [A minimal `sync.sh`](https://magpie.apache.org/docs/setup/secure-agent-setup/#a-minimal-syncsh):
 
    ```text
    git init -b main ~/.claude-config
@@ -50,7 +50,7 @@ On approval:
    ```
 
    `sync.sh` is the verbatim script from the doc's
-   [A minimal `sync.sh`](../../../../docs/setup/secure-agent-setup.md#a-minimal-syncsh)
+   [A minimal `sync.sh`](https://magpie.apache.org/docs/setup/secure-agent-setup/#a-minimal-syncsh)
    section.
    `.gitignore` must at minimum carry `.sync.lock` (the `flock` file) so the lock is never committed.
 3. **Initial commit + push.** `git add` the scaffolded files individually (never `git add -A`; see [Walk-through](SKILL.md#walk-through) step 5), commit with the resolved attribution trailer (via `--trailer`), `git remote add origin <url>`, then `git push -u origin main`.
@@ -60,7 +60,7 @@ On approval:
 The new (or freshly cloned) checkout only *protects* this host once its tracked artifacts are symlinked into `~/.claude/`.
 This is the **one** write outside `~/.claude-config/` the skill performs, and only after the user confirms.
 Offer to run the
-[Setting up a fresh host](../../../../docs/setup/secure-agent-setup.md#setting-up-a-fresh-host)
+[Setting up a fresh host](https://magpie.apache.org/docs/setup/secure-agent-setup/#setting-up-a-fresh-host)
 wiring (the `ln -sfn ~/.claude-config/… ~/.claude/…` block, which `mv`s any pre-existing real file to `.bak` before symlinking).
 If the user declines, point them at that doc section.
 Wire only the artifacts the checkout contains; on a brand-new scaffold `scripts/` may be empty, so this step is often a no-op beyond `CLAUDE.md`.

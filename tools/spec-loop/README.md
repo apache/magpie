@@ -50,7 +50,7 @@ SPEC_LOOP_AGENT=cursor-agent tools/spec-loop/loop.sh build 5
 ```
 
 ```bash
-SPEC_LOOP_AGENT=opencode SPEC_LOOP_MODEL=anthropic/claude-sonnet-4-5 \
+SPEC_LOOP_AGENT=opencode SPEC_LOOP_MODEL=anthropic/claude-sonnet-5-5 \
   tools/spec-loop/loop.sh build 5
 ```
 

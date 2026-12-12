@@ -988,18 +988,24 @@ unique rather than assuming the directory is yours.
 
 ### Symptom
 
-Either of:
+Any of:
 
 ```text
 Get "https://api.github.com/user": tls: failed to verify certificate: x509: OSStatus -26276
 HTTP 401: Requires authentication (https://api.github.com/graphql)
+failed to create root command: failed to read configuration: open ~/.config/gh/config.yml: operation not permitted
 ```
 
 …from a `gh` call made through the Bash tool, while `gh auth status`
 reports a healthy login and the very same command succeeds in a
-terminal. Which of the two appears depends on the call: on macOS the
+terminal. Which one appears depends on the call and the setup: on macOS the
 TLS variant is the common one; the 401 is the keyring token read
 failing silently, so `gh` sends the request unauthenticated.
+The `failed to read configuration` variant comes from a sandbox that denies reads of `~/.config/gh/`,
+as the secure setup does: `gh` cannot start at all.
+All three mean the same thing, and have the same fix:
+the call was piped, redirected, or chained with another command, so `gh` ran inside the sandbox.
+Run it as a command of its own and slice the output with `--jq`.
 
 ### Root cause
 

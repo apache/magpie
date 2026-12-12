@@ -87,9 +87,9 @@ Before running its default behaviour, this skill consults
 `setup-upstream-fix.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/setup-upstream-fix.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/setup-upstream-fix.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -248,7 +248,7 @@ When no `[git]` values are configured there, hand the user the equivalent comman
      <worktree> fix/<short-description> "fix(<area>): <summary>" <workspace>/upstream-fix-pr-body.md
    ```
 
-   Then pick one label from each of the two axes in [`docs/labels-and-capabilities.md`](../../../../docs/labels-and-capabilities.md):
+   Then pick one label from each of the two axes in [`docs/labels-and-capabilities.md`](https://magpie.apache.org/docs/labels-and-capabilities/):
    a `family:*` (the *subject* axis — `family:tools`, `family:security`, `family:setup`, …) and a `capability:*` (the *phase* axis — `capability:fix` for a code repair).
    Verify each exists first (`gh label list --repo apache/magpie --search family:` / `--search capability:`), show the chosen labels in the confirmation preview, and add them with `gh pr edit <N> --repo apache/magpie --add-label <label>`, which fails the whole call on an unknown label.
    On the fallback, `gh pr create --web --repo apache/magpie --base main --head <user>:fix/<short-description> --title … --body-file … --label … --label …` does both in one step.
@@ -279,7 +279,7 @@ Every `apache/magpie#NNN` reference in the recap is a clickable link.
 - **Propose → confirm → apply.** Nothing is cloned, committed, pushed, PR'd, or commented without explicit confirmation.
 - **`--body-file` only.** Never `gh … --body "$(…)"` or `--title '<attacker-influenced>'`; PR/issue text goes through a tempfile.
   Quirk text in a PR body is agent-authored, but keep the tempfile discipline uniform.
-- **`Generated-by:` trailer via `--trailer`, never `Co-Authored-By:`.** It is the framework repository's own convention ([`commit-attribution.md`](../../../../docs/setup/commit-attribution.md)), whatever the adopter uses; the framework's commit hook rejects AI co-authorship.
+- **`Generated-by:` trailer via `--trailer`, never `Co-Authored-By:`.** It is the framework repository's own convention ([`commit-attribution.md`](https://magpie.apache.org/docs/setup/commit-attribution/)), whatever the adopter uses; the framework's commit hook rejects AI co-authorship.
 - **Never force-push** to a branch that already has a PR (a `git-push-branch` with an `<expected>` SHA moves it only with the user's explicit approval); never delete the branch mid-review.
 
 ## Silencing the session-end offer

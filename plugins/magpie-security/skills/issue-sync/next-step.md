@@ -26,11 +26,15 @@ status-comment references "the release manager for `<version>`", look up
 the actual person, in this order:
 
 1. **Check [`<project-config>/release-trains.md` § *Release managers for releases currently relevant to the security tracker*](../../../../<project-config>/release-trains.md#release-managers-for-releases-currently-relevant-to-the-security-tracker) first** — if the release is already
-   listed there, use that name; it is the cache the next two sources fill.
-2. **Check the project's release plan** at
+   listed there, use that name; it is the cache the next sources fill.
+2. **Check the release-plan store** when `<project-config>/project.md` sets `release_plans.backend: github-wiki`:
+   the plan for the release names its cut date and release manager.
+   Lookup, refusals and the tracker hand-off are in [`release-plan-lookup.md`](release-plan-lookup.md).
+   With no store configured, or no plan for the release, go to the next source.
+3. **Check the project's release plan** at
    `<project-wiki>`, which names the release manager for each *upcoming* cut.
-   Use it when the release has not been cut yet, or for the rotation roster.
-3. **Check the `[RESULT][VOTE]` thread on `<dev-list>`** —
+   Use it when no store is configured or it has no plan for the release, or for the rotation roster.
+4. **Check the `[RESULT][VOTE]` thread on `<dev-list>`** —
    the sender of the `[RESULT][VOTE] Release <product> <version>` (or
    `[RESULT][VOTE] <product> <scope-b> - release preparation date
    <YYYY-MM-DD>`) message **is** the release manager for that specific

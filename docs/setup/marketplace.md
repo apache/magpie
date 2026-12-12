@@ -159,6 +159,9 @@ them once per installed version under `~/.cache/apache-magpie/framework/` and po
 install. The plugin cache is read-only to a sandboxed command; the copy is not, so the
 skills' `uv run --project <framework>/tools/<tool> …` works unchanged (and so does
 `uvx --from`). The tools run sandboxed, so the writable copy grants nothing new.
+The hook writes only through real directories you own, so it leaves the copy (or `~/.claude/magpie/security-tools`) alone, and says so when the session starts, when a directory on the way, such as `~/.cache`, is a symbolic link.
+If you made that link on purpose (a cache on another disk, say), list its exact path in `MAGPIE_TRUSTED_SYMLINK_DIRS` (colon-separated) in the environment the agent starts with, for example `export MAGPIE_TRUSTED_SYMLINK_DIRS="$HOME/.cache"` in your shell profile; the link must lead to a directory you own.
+An opened project's settings can set the variable too, so it never applies at or under `~/.claude`: `~/.claude/magpie/security-tools` is what commands outside the sandbox run from, and the directories on its way must be real ones.
 It does not carry the secure-setup and framework-development tools
 (`tools/agent-isolation`, `tools/sandbox-lint`, `tools/skill-and-tool-validator`):
 the pages that run them say so, and they need a framework checkout or a pinned snapshot.

@@ -23,8 +23,11 @@ tree that a sandboxed command could have written.
 
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -533,6 +536,50 @@ def test_a_python3_on_path_is_not_used(tmp_path: Path) -> None:
     fake.chmod(0o755)
     done = run("start", lay.project, {"PATH": f"{bin_dir}:{os.environ['PATH']}"}, home=lay.home)
     assert str(fake) not in done.stdout + done.stderr
+
+
+def _versioned_runtime(prefix: Path, version: tuple[int, int]) -> Path:
+    """An interpreter under `prefix` that is the real one, except that it reports `version`."""
+    (prefix / "bin").mkdir(parents=True)
+    (prefix / "lib" / f"python3.{version[1]}").mkdir(parents=True)
+    (prefix / "lib" / f"python3.{version[1]}" / "os.py").write_text("")
+    interpreter = prefix / "bin" / f"python3.{version[1]}"
+    reported = f"import sys; sys.version_info = ({version[0]}, {version[1]}, 0, 'final', 0)"
+    interpreter.write_text(f'#!/bin/sh\nexec {shlex.quote(PYTHON)} -I -S -c "{reported}\n$4"\n')
+    interpreter.chmod(0o755)
+    return interpreter
+
+
+@pytest.mark.parametrize(("version", "used"), [((3, 13), False), ((3, 14), True)])
+def test_an_interpreter_older_than_the_gateway_needs_is_skipped(
+    tmp_path: Path, version: tuple[int, int], used: bool
+) -> None:
+    """The gateway source does not import on an older Python, and the hook hides that failure."""
+    lay = Layout(tmp_path)
+    interpreter = _versioned_runtime(lay.base / "py", version)
+    (lay.scripts / "python").write_text(f"{interpreter}\n")
+    done = run("start", lay.project, home=lay.home)
+    assert done.stdout.startswith(f"{interpreter} ") is used
+
+
+def test_the_search_goes_on_past_an_interpreter_that_is_too_old(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    too_old = _versioned_runtime(lay.base / "py", (3, 13))
+    (lay.scripts / "python").write_text(f"{too_old}\n")
+    without_uv = run("start", lay.project, home=lay.home).stdout
+    assert not without_uv.startswith(f"{too_old} ")
+    if without_uv:
+        pytest.skip("a system Python on this machine is new enough, and those are tried before uv's")
+    newer = _versioned_runtime(lay.home / ".local" / "share" / "uv" / "python" / "cpython-3.15.0-linux-x86_64-gnu", (3, 15))
+    done = run("start", lay.project, home=lay.home)
+    assert done.stdout.startswith(f"{newer} ")
+
+
+def test_the_version_floor_is_the_one_the_gateway_declares() -> None:
+    declared = tomllib.loads((SCRIPT.parent.parent / "container-gateway" / "pyproject.toml").read_text())
+    floor = re.search(r"version_info < \((\d+), (\d+)\)", SCRIPT.read_text())
+    assert floor is not None
+    assert declared["project"]["requires-python"] == f">={floor[1]}.{floor[2]}"
 
 
 @pytest.mark.parametrize("rel", [".local/share/uv/tools/x/bin/python3", ".local/bin/python3", ".cache/py/python3"])

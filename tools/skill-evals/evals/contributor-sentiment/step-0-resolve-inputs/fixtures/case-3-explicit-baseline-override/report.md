@@ -8,4 +8,4 @@ Today's date: 2026-07-05
 Project created: 2019-09-01
 
 The user supplied an explicit baseline override: 2024-01-01..2024-07-01.
-This overrides the computed baseline of 2025-01-05..2026-07-05.
+This overrides the computed baseline of 2025-07-05..2026-01-05.

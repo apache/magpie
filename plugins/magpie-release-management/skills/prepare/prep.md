@@ -14,8 +14,11 @@ Save the configuration once: `uv run --project <framework>/tools/release-config 
 For each file in `version_manifest_files`, save a copy from `<upstream>` with a plain `gh` call (the Write tool saves what it printed):
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw+json" repos/<upstream>/contents/<manifest-file>
+gh api -H "Accept: application/vnd.github.raw+json" 'repos/<upstream>/contents/<manifest-file>'
 ```
+
+Every path and ref this step and 2c put in a `gh api` URL must match `^[A-Za-z0-9._/-]+$`, must not start with `-` and must not contain `..`;
+when one does not, stop and ask the user. Keep the URL in single quotes.
 
 Then read the version string each one carries:
 
@@ -47,8 +50,8 @@ Save the whole `NOTICE` at the previous release tag and at `<release-branch-base
 then list the attribution paragraphs the change removes and adds:
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw+json" "repos/<upstream>/contents/NOTICE?ref=<previous-tag>"
-gh api -H "Accept: application/vnd.github.raw+json" "repos/<upstream>/contents/NOTICE?ref=<release-branch-base>"
+gh api -H "Accept: application/vnd.github.raw+json" 'repos/<upstream>/contents/NOTICE?ref=<previous-tag>'
+gh api -H "Accept: application/vnd.github.raw+json" 'repos/<upstream>/contents/NOTICE?ref=<release-branch-base>'
 prepare notice --old <scratch>/NOTICE.prev --new <scratch>/NOTICE.base
 ```
 

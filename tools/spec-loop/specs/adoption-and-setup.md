@@ -332,6 +332,14 @@ committed version with drift detection.
   the `magpie-utilities` `attribution_hook` option to false, so its
   `attribution.text` hook is not registered (tests in
   `tools/setup-preflight/tests/test_attribution.py`).
+  It also checks user-scope isolated-setup script copies against
+  `tools/agent-isolation/shipped-hashes.json` (`isolated-setup-stale-scripts`
+  in `step-11`), including copies unreadable from inside the sandbox even when
+  none are stale. It gates repeats via the acknowledged stale and unreadable
+  sets, supporting
+  `record-keep-script-edits` per copy path and hash, and counting stale
+  copies toward `upgrade.isolated_summary()` attention (tests in
+  `tools/setup-preflight/tests/test_shipped_hashes.py`).
 - Project templates: `plugins/magpie-setup/templates/` (#1410), the
   scaffold `setup config` copies adopter configuration from.
   `projects/_template` is a symlink to it, so older paths keep resolving;

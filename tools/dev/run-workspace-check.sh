@@ -220,7 +220,8 @@ PY
     exit "$status"
   fi
   while IFS= read -r flag; do
-    TY_FLAGS+=("$flag")
+    flag=${flag%$'\r'}
+    [ -n "$flag" ] && TY_FLAGS+=("$flag")
   done <<< "$flags"
 fi
 
@@ -249,6 +250,7 @@ run_member() {
 }
 
 failed=()
+applicable=${applicable//$'\r'/}
 for member in $applicable; do
   name=$(basename "$member")
   status=0

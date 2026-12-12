@@ -126,7 +126,7 @@ changes nothing — say so plainly instead of claiming an update
 happened.
 
 **Then point at companions, once.** Offer the
-[companion page](../../../../docs/setup/companion-skills.md) entries
+[companion page](https://magpie.apache.org/docs/setup/companion-skills/) entries
 (on a marketplace install, fetch
 `https://raw.githubusercontent.com/apache/magpie/main/docs/setup/companion-skills.md`,
 which can be newer than the installed version; if neither can be read, say
@@ -307,7 +307,7 @@ does neither.
    agent-guard command, including an older one that still loads
    `.apache-magpie/tools/agent-guard/src` (Step 6b replaces it).
 3. Print the staging command for the lock's method
-   ([Stage a version](../../../../docs/setup/staged-guard-engine.md#stage-a-version)), filled in with the lock's
+   ([Stage a version](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#stage-a-version)), filled in with the lock's
    `url` / `sha512`, the fetched ref and commit from item 1,
    `--version <new version>` and those harnesses. Insert the swap right
    after the `stage-engine.sh …` call, before the `; … rm -rf "$t"` cleanup,
@@ -905,7 +905,7 @@ rather than pulls in via symlink. Examples:
 - The `settings.local.json` `hooks.PreToolUse` wiring for the
   deterministic guard ([`tools/agent-guard`](../../../../tools/agent-guard/README.md)):
   the `claude` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`, which loads the
-  [staged guard engine](../../../../docs/setup/staged-guard-engine.md) staged in Step 4. An adopter whose entry
+  [staged guard engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md) staged in Step 4. An adopter whose entry
   still loads the engine from the project — the snapshot path
   `.apache-magpie/tools/agent-guard/src`, or the retired per-repository
   copy `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-guard.py`, which breaks
@@ -914,7 +914,7 @@ rather than pulls in via symlink. Examples:
   `<repo-root>/.claude/hooks/agent-guard.py` and `guards.d/` are
   reported as removable. Staged copies of earlier versions are
   reported as removable, with the command from
-  [After an update](../../../../docs/setup/staged-guard-engine.md#after-an-update).
+  [After an update](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#after-an-update).
 - The committed `.codex/config.toml` and `.codex/rules/magpie.rules`:
   compare them with the current snapshot policy, whose guard hook is
   the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
@@ -923,17 +923,17 @@ rather than pulls in via symlink. Examples:
   Codex settings; surface conflicts and hand edits rather than
   overwriting them. Run `sandbox-lint --codex .codex` after the merge
   and never modify Codex project trust.
-  Include native guard-hook registration and the [vetted-operation rules](../../../../docs/adapters/harnesses/codex.md#vetted-operations) in the drift comparison.
+  Include native guard-hook registration and the [vetted-operation rules](https://magpie.apache.org/docs/adapters/harnesses/codex/#vetted-operations) in the drift comparison.
   Preserve installed stable paths and user rule files; do not hardcode a new plugin version into native prefixes.
   Changed hook definitions need operator review in `/hooks`; never reset or grant hook trust automatically.
   When the guard is plugin-owned, omit a duplicate project registration and run lint with `--guard-from-plugin`, then inspect plugin registration and trust separately.
 - A user-scope Antigravity guard registration that points into this snapshot:
-  follow [the Antigravity update lifecycle](../../../../docs/adapters/harnesses/antigravity.md#update) to report drift, then use its install merge for approved repairs.
+  follow [the Antigravity update lifecycle](https://magpie.apache.org/docs/adapters/harnesses/antigravity/#update) to report drift, then use its install merge for approved repairs.
   It lives in `~/.gemini/`, not the repository; preserve the user's unrelated hooks and rules, and verify after restarting the runtime.
 - The user-scope Pi package: a snapshot upgrade does not touch it.
-  Report its ref per [the Pi update lifecycle](../../../../docs/adapters/harnesses/pi.md#update) and leave the `pi update --extensions` refresh to the user.
+  Report its ref per [the Pi update lifecycle](https://magpie.apache.org/docs/adapters/harnesses/pi/#update) and leave the `pi update --extensions` refresh to the user.
 - The user-scope Goose plugin: a snapshot upgrade does not touch it either.
-  Report its ref per [the Goose update lifecycle](../../../../docs/adapters/harnesses/goose.md#update) and leave the `goose plugin update magpie` and `npm ci` refresh to the user.
+  Report its ref per [the Goose update lifecycle](https://magpie.apache.org/docs/adapters/harnesses/goose/#update) and leave the `goose plugin update magpie` and `npm ci` refresh to the user.
 - Grok action-guard wiring, when Grok is an adopted runtime.
   For a marketplace/plugin install, leave repository hook state alone and let the plugin manager update the bundled `magpie-agent-guard` executable and hook.
   Do not create a project hook or snapshot merely because the plugin was upgraded.

@@ -29,7 +29,7 @@ A missing committed project `.claude/settings.json` is not ✗ on its own when t
 
 User-scope `~/.claude/settings.json` wiring: `PreToolUse` `Bash` matcher → `sandbox-bypass-warn.sh`, `PostToolUse` `Bash` matcher → `sandbox-error-hint.sh`, `statusLine` → `sandbox-status-line.sh` (or a custom statusline script that embeds the framework's prefix logic, the doc-allowed variant; report ⚠).
 A missing `PostToolUse` entry for `sandbox-error-hint.sh` reports ⚠ (not ✗).
-The hook is a discoverability aid for the failure modes in [`docs/setup/sandbox-troubleshooting.md`](../../../../docs/setup/sandbox-troubleshooting.md); without it nothing breaks, but those failures show the raw error without the `[sandbox-hint]` annotation.
+The hook is a discoverability aid for the failure modes in [`docs/setup/sandbox-troubleshooting.md`](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/); without it nothing breaks, but those failures show the raw error without the `[sandbox-hint]` annotation.
 
 ## Check 3 — hook scripts present and executable
 
@@ -74,7 +74,7 @@ Confirm the current working tree's absolute path appears in both `sandbox.filesy
 For every other linked worktree in `git worktree list --porcelain`, check *that* worktree's own `.claude/settings.local.json`; each worktree carries its own entry.
 ✗ on any missing entry; remediation: `~/.claude/scripts/sandbox-add-project-root.sh --all-worktrees` (or re-run `setup-isolated-setup-install` if the helper is not installed).
 The same file should also carry the absolute dev-tool paths the helper adds (`$HOME/.local/bin`, `$HOME/.local/share/uv`, `$HOME/.cache`, `$HOME/.gitconfig`, `$HOME/.config/git`), because the harness drops the committed `~/…` entries too.
-Their absence is ⚠, not ✗: nothing is exposed, but `prek` and `uv` are not found inside the sandbox — [troubleshooting entry](../../../../docs/setup/sandbox-troubleshooting.md#prek-or-uv-not-found-or-cannot-write-its-cache-inside-the-sandbox); same remediation.
+Their absence is ⚠, not ✗: nothing is exposed, but `prek` and `uv` are not found inside the sandbox — [troubleshooting entry](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#prek-or-uv-not-found-or-cannot-write-its-cache-inside-the-sandbox); same remediation.
 
 ## Check 11 — gh runs outside the sandbox
 
@@ -139,4 +139,4 @@ Each sub-check is ✓ or ✗ unless it names ⚠:
   ✗: the project's hooks run those packages outside the sandbox, and every
   project's sessions could write them.
 
-[Why](../../../../docs/setup/secure-agent-setup.md#host-only-uv-state).
+[Why](https://magpie.apache.org/docs/setup/secure-agent-setup/#host-only-uv-state).

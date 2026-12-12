@@ -19,6 +19,7 @@
 
 import { atom, read, update } from 'claude-code';
 import { executeMagpieStatus } from './status-command.js';
+import { executeWelcomeGuide } from './welcome-guide-command.js';
 import { executeMagpieModDoctor } from './mod-doctor.js';
 import { SIGNING_WAIT_TOAST, isSigningGitCommand } from './signing-wait-toast.js';
 import {
@@ -593,6 +594,12 @@ export function register(on: any): void {
         argumentHint: '[--format md|json]',
         immediate: true,
       });
+      await $.command.register({
+        name: 'magpie-welcome-guide',
+        description: 'Show an Apache Magpie welcome guide verbatim (zero-token)',
+        argumentHint: '[<family>|list|enable <family>]',
+        immediate: true,
+      });
     } catch {
       // Safe no-op on command register exception
     }
@@ -680,6 +687,24 @@ export function register(on: any): void {
     } catch (err: any) {
       return {
         text: `⚠️ Apache Magpie: Unexpected error executing /magpie-mod-doctor: ${err?.message || String(err)}`,
+      };
+    }
+  });
+
+  // 2c. Hook command.run on magpie-welcome-guide (zero-token welcome guide)
+  on('command.run', { command: 'magpie-welcome-guide' }, async ($: any, e: any) => {
+    try {
+      const workspaceDir = await $.session.root();
+      const pluginDir = $.plugin.root;
+      return await executeWelcomeGuide(
+        (argv, init) => $.process.run(argv, init),
+        pluginDir,
+        workspaceDir,
+        e.args
+      );
+    } catch (err: any) {
+      return {
+        text: `⚠️ Apache Magpie: Unexpected error executing /magpie-welcome-guide: ${err?.message || String(err)}`,
       };
     }
   });

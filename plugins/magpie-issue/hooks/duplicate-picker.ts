@@ -29,6 +29,13 @@ import {
   processIssueCommand,
   renderIssueSweepProgressBandComponent,
 } from './issue-sweep-band.js';
+import {
+  formatReassessAbovePromptText,
+  getReassessState,
+  observeReassessWrite,
+  setReassessState,
+} from './reassess-progress-band.js';
+import { handleBacklogStatsCommand } from './backlog-stats-command.js';
 
 export const duplicatePickerState = atom(
   { plugin: 'magpie-issue', key: 'duplicatePickerState' },
@@ -79,6 +86,13 @@ export async function handleRenderAbovePrompt($: any, e: any, next: any): Promis
   try {
     const state = await getIssueSweepProgressState($);
     if (!state) {
+      const reassessText = formatReassessAbovePromptText(getReassessState());
+      if (reassessText) {
+        const { Box, Text } = $.ui.resolve(e);
+        if (Box && Text) {
+          return Box(null, Text({ color: 'cyan' }, reassessText));
+        }
+      }
       if (typeof next === 'function') return next(e);
       return;
     }
@@ -1228,6 +1242,15 @@ export async function handleWriteToolCall($: any, e: any, next: any): Promise<an
 
   if (e) {
     try {
+      const reassessObs = observeReassessWrite(
+        e.file_path ?? e.path,
+        e.content,
+        getReassessState()
+      );
+      if (reassessObs.changed) {
+        setReassessState(reassessObs.nextState);
+        $.ui.invalidate({ component: 'AbovePrompt' });
+      }
       const filePath =
         typeof e.file_path === 'string'
           ? e.file_path
@@ -1318,6 +1341,12 @@ export function register(hooks: any): void {
     }
   });
 
+  hooks('command.run', { command: 'magpie-backlog-stats' }, async ($: any) =>
+    handleBacklogStatsCommand(async (args) => {
+      const res = await $.proc.run('gh', args);
+      return typeof res?.stdout === 'string' ? res.stdout : '';
+    })
+  );
   hooks('ui.render', { component: 'AbovePrompt' }, handleRenderAbovePrompt);
   hooks('tool.call', { tool: 'Bash' }, handleBashToolCall);
   hooks('tool.call', { tool: 'Write' }, handleWriteToolCall);

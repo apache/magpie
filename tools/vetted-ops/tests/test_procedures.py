@@ -1028,7 +1028,7 @@ def test_tracker_dispatcher_lists_only_the_procedures(capsys: pytest.CaptureFixt
         line.split()[1] for line in capsys.readouterr().out.splitlines() if line[:5] in ("write", "read ")
     }
     # Plus the non-procedure tracker writes that must run outside the sandbox.
-    assert listed == PROCEDURE_OPS | {"tracker-publish", "wiki-page-put"}
+    assert listed == PROCEDURE_OPS | {"tracker-publish", "wiki-page-put", "release-plan-put"}
 
 
 def test_tracker_console_script_is_declared() -> None:

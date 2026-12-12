@@ -16,7 +16,7 @@
 # specific language governing permissions and limitations
 # under the License.
 """
-What the catalogue and the wiki runner share: the report-name shape and the plan type.
+What the catalogue and the wiki runner share: the page-name shapes and the plan type.
 
 A leaf below both: `ops` and `ops_report_store` build a `WikiPlan`, and `wiki`
 executes it through `wiki.execute`, so the catalogue never has to import `wiki`
@@ -29,6 +29,16 @@ from dataclasses import dataclass, field
 #: A report-store name (tools/report-store/README.md): a plain slug under the
 #: store's fixed `reports/` prefix, so it never names a path, a flag or a URL.
 REPORT_NAME = re.compile(r"^[a-z0-9-]{1,80}$")
+
+#: A release-plan name: a version (`3.0.0`, `3.0.0rc1`) or a provider wave
+#: (`providers-2026-12-15`). Lowercase like a report name, since GitHub
+#: addresses wiki pages by file name; it never starts or ends with `.` or `-`.
+PLAN_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9.-]{0,78}[a-z0-9])?$")
+
+
+def is_plan_name(value: str) -> bool:
+    """Whether ``value`` is a release-plan name: `PLAN_NAME`, and no ``..``."""
+    return bool(PLAN_NAME.fullmatch(value)) and ".." not in value
 
 
 @dataclass(frozen=True)

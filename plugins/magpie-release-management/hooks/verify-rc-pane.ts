@@ -27,6 +27,7 @@ import type {
   OverallVerifyStatus,
   VoteTallyState,
 } from './types.js';
+import { evaluateGpgCommand } from './gpg-passphrase-guard.js';
 import {
   renderVoteTallyBandComponent,
   processVoteCommand,
@@ -647,7 +648,7 @@ export function applyJvmSkipRules(
  * 1. Initializes or updates the verifyRcState atom before command execution.
  * 2. Invokes next(e) to run the CLI tool.
  * 3. Parses stdout / result JSON to update step status, details, and overall rollup.
- * 4. Fails open on any error so command execution is never obstructed.
+ * 4. Fails open on any error other than a refused gpg passphrase.
  */
 export async function handleBashToolCall($: any, e: any, next: any): Promise<any> {
   const command =
@@ -658,6 +659,11 @@ export async function handleBashToolCall($: any, e: any, next: any): Promise<any
         : '';
   if (!command) {
     return typeof next === 'function' ? next(e) : undefined;
+  }
+
+  const gpgGuard = evaluateGpgCommand(command);
+  if (gpgGuard.blocked) {
+    return { deny: gpgGuard.reason };
   }
 
   const stepId = mapCliSubcommandToStepId(command);

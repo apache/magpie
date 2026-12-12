@@ -30,6 +30,7 @@
     - [Security cross-reference](#security-cross-reference)
     - [Tracker](#tracker)
     - [Report store](#report-store)
+    - [Release plans](#release-plans)
     - [Advisory records](#advisory-records)
     - [Scope detection](#scope-detection)
     - [Invalidate](#invalidate)
@@ -617,6 +618,21 @@ report_store:
   #   its wiki enabled with one page, and the vetted-ops wiki-page-* grants).
   # gist: a secret gist (shareable-secret: anyone holding the link); public
   #   sources only, scrubbed first.
+  backend: TODO
+```
+
+### Release plans
+
+Where the per-release plan pages are kept: one page per upcoming version, naming its cut date, release manager and trackers
+(the second page kind of the [report-store contract](../../../tools/report-store/README.md#release-plans)).
+A plan is data a skill reads, never an instruction.
+Unset or `TODO` means no plan store: the release-manager lookup uses its other sources.
+
+```yaml
+release_plans:
+  # unset or TODO (default): no plan store; the release-manager lookup uses its other sources.
+  # github-wiki: one page per upcoming version under release-plans/ in the private tracker's wiki
+  #   (needs a GitHub tracker, its wiki enabled, and the vetted-ops release-plan-* grants).
   backend: TODO
 ```
 

@@ -19,6 +19,8 @@
 
 import { describe, test } from 'claude-code/testing';
 import {
+  ALWAYS_SCANNED_TERMS,
+  FRAMEWORK_ALLOWED_TERMS,
   hasUnquotedBraceExpansion,
   hoistGhRepositoryFlags,
   readGhTarget,
@@ -72,14 +74,13 @@ describe('Deterministic Public-Surface Scrub mod (family:security)', () => {
       assertDeepStrictEqual(findForbiddenTerms(text, { frameworkTarget: true }), []);
     });
 
-    test('identifier stripping is exact: the bare word, ids, case variants and longer names still match', () => {
+    test('identifier stripping is exact: ids, case variants and longer names still match', () => {
       for (const text of [
-        'Fix the CVE in cve-allocate',
         'cve-allocate for CVE-2026-12345',
-        'CVE-allocate',
-        'cve-allocate-extra',
-        'cve-tool-x',
-        'cves',
+        'Advisory-view',
+        'advisory-view-extra',
+        'advisory-viewer',
+        'x-advisory-view',
       ]) {
         assert(
           findForbiddenTerms(text, { frameworkTarget: true }).length > 0,
@@ -87,6 +88,28 @@ describe('Deterministic Public-Surface Scrub mod (family:security)', () => {
         );
       }
       assert(findForbiddenTerms('cve-allocate: fix the vulnerability', { frameworkTarget: true }).includes('vulnerability'));
+    });
+
+    test('the bare record word passes only on a trusted framework target; ids, framing and other terms do not', () => {
+      const words = { frameworkTarget: true, frameworkWords: true };
+      for (const text of ['Read the CVE state', 'CVEs without a record', 'cves', 'CVE-allocate', 'cve-tool-x']) {
+        assertDeepStrictEqual(findForbiddenTerms(text, words), []);
+        assert(findForbiddenTerms(text).includes('CVE'), text);
+        // A framework target alone only cuts out exact names: the word itself still needs a trusted target.
+        assert(findForbiddenTerms(text, { frameworkTarget: true }).includes('CVE'), text);
+        // frameworkWords means nothing without a framework target.
+        assert(findForbiddenTerms(text, { frameworkWords: true }).includes('CVE'), text);
+      }
+      assertDeepStrictEqual(findForbiddenTerms('CVE wording for CVE-2026-12345', words), ['CVE id']);
+      assertDeepStrictEqual(findForbiddenTerms('a CVE security fix', words), ['security fix']);
+      assertDeepStrictEqual(findForbiddenTerms('the CVE vulnerability', words), ['vulnerability']);
+      assertDeepStrictEqual(findForbiddenTerms('the CVE advisory', words), ['advisory']);
+      assertDeepStrictEqual(findForbiddenTerms('a CVE exploit', words), ['exploit']);
+    });
+
+    test('an always-scanned term is never an allowed framework word', () => {
+      assertStrictEqual(FRAMEWORK_ALLOWED_TERMS.some((label) => ALWAYS_SCANNED_TERMS.includes(label)), false);
+      assertDeepStrictEqual([...FRAMEWORK_ALLOWED_TERMS], ['CVE']);
     });
 
     test('stripFrameworkIdentifiers removes whole identifiers in paths and prose', () => {
@@ -363,7 +386,42 @@ upstream_repo: apache/kafka
       assertStrictEqual(res.blocked, false);
     });
 
-    test('a framework PR still blocks the bare word and ids', async () => {
+    test('a framework PR may use the bare record word', async () => {
+      const res = await evaluatePublicSurfaceCommand(
+        'gh pr create --repo apache/magpie --title "fix(issue-sync): read CVE state" --body "CVEs with no record are skipped"',
+        { projectConfig: { upstreamRepo: 'apache/magpie' } }
+      );
+      assertStrictEqual(res.blocked, false);
+    });
+
+    test('a framework PR whose target an environment variable could steer still blocks the bare record word', async () => {
+      const res = await evaluatePublicSurfaceCommand(
+        'gh pr create --repo apache/magpie --title "fix(issue-sync): read CVE state" --body "CVEs with no record are skipped"',
+        { projectConfig: { upstreamRepo: 'apache/magpie' }, env: { GH_HOST: 'example.com' } }
+      );
+      assertStrictEqual(res.blocked, true);
+      assert(res.matchedTerms.includes('CVE'));
+    });
+
+    test('a framework PR after a segment that may change the environment still blocks the bare record word', async () => {
+      const res = await evaluatePublicSurfaceCommand(
+        'export GH_HOST=example.com; gh pr create --repo apache/magpie --title "fix(issue-sync): read CVE state" --body "x"',
+        { projectConfig: { upstreamRepo: 'apache/magpie' } }
+      );
+      assertStrictEqual(res.blocked, true);
+      assert(res.matchedTerms.includes('CVE'));
+    });
+
+    test('an adopter PR still blocks the bare record word', async () => {
+      const res = await evaluatePublicSurfaceCommand(
+        'gh pr create -R apache/airflow --title "Read CVE state" --body "CVEs with no record are skipped"',
+        { projectConfig: defaultProject }
+      );
+      assertStrictEqual(res.blocked, true);
+      assertDeepStrictEqual(res.matchedTerms, ['CVE']);
+    });
+
+    test('a framework PR still blocks ids', async () => {
       const res = await evaluatePublicSurfaceCommand(
         'gh pr create --repo apache/magpie --title "cve-allocate: handle CVE-2026-12345"',
         { projectConfig: { upstreamRepo: 'apache/magpie' } }
@@ -405,7 +463,8 @@ upstream_repo: apache/kafka
         'cve-tool: security fix for the parser',
         'github-advisory.md: describe the vulnerability',
         'dependency-vulnerability-audit: path traversal in the reader',
-        'generate-cve-json: CVE record wording',
+        'generate-cve-json: CVE advisory wording',
+        'CVE wording: exploit the parser',
       ]) {
         const res = await evaluatePublicSurfaceCommand(`gh pr create --repo apache/magpie --title "${title}"`, {
           projectConfig: { upstreamRepo: 'apache/magpie' },
@@ -2894,6 +2953,7 @@ upstream_repo: apache/kafka
     for (const command of [
       'git commit -m "fix(generate-cve-json): tidy"',
       'gh pr create -t "fix(generate-cve-json): tidy" -b "Body"',
+      'git commit -m "fix(issue-sync): read CVE state"',
     ]) {
       test(`a framework checkout on a session-root fallback gets the rewording only: ${command}`, async () => {
         const res = await evaluatePublicSurfaceCommand(command, withRemotes(MAGPIE_GIT));

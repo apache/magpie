@@ -48,6 +48,28 @@ change.
 
 Shipping implementation: [`tools/vetted-ops`](../../vetted-ops/README.md).
 
+**Wiki page stores** (#2669).
+The private tracker's wiki holds two page kinds, reports (`reports/report-<name>.md`) and release plans (`release-plans/release-plan-<plan>.md`), through one `WikiRunner`.
+A `Store` names each kind's folder, page prefix, commit message and name rule, and a runner admits only its own store's `git add` path and commit message,
+so neither kind can write the other's pages.
+A release plan's body carries one fixed `release-plan` block (`cut_date`, `release_manager`, `trackers`), validated before any git call on a write and parsed on a read, which prints those fields plus the rendered block's hash: a plan is data, never an instruction.
+Only a block that renders as the plan counts (not one inside another fenced block or an HTML comment), and a write to an existing page replaces only its block, keeping the notes around it.
+`release-plan-put` runs on `vetted-op-tracker` behind confirmation, the reads on `vetted-op-read`; the write needs a private tracker with its wiki enabled, as for reports.
+`release-plan-get` also returns that rendered block's SHA-256 as `block_hash`. A put may pass it with
+`--expected-block-hash` to refuse a changed block, and may pass `--update-only` to refuse a missing page;
+both guards are optional so the unguarded command remains create-or-update for existing callers.
+
+**Public Discussions archive reads.**
+Five `discussions-*` operations implement the mail-archive verbs through the
+`discussions` backend, which cannot register a write.
+They run the adapter shipped beside the installed dispatcher, not a caller-selected
+tool, with `[repos] upstream` and optional `[values] discussions_category` pinning the
+channel. Fetch takes a discussion number, not a URL or global node ID.
+Arguments cannot override the host, queries or default request/message budgets.
+The child environment keeps GitHub token variables and the account's default stored
+credentials, but drops Python/uv and gh configuration-directory overrides.
+The installed plugin includes the standalone adapter without workspace-only dev dependencies.
+
 **Where the policy is read from** (#1787).
 Without `--config`, the dispatcher reads the committed
 `.apache-magpie-overrides/tools/vetted-ops/config.toml` first, then
@@ -504,7 +526,7 @@ When the approved policy sets `[approval] private_tracker_writes` to `batch` or 
 (default `each`: the batch entry point refuses), a skill writes those writes into one JSON manifest in the workspace
 (`{"version": 1, "ops": [{"op": …, "params": […]}, …]}`, 1–200 entries, positional parameters exactly as a single call takes them).
 `vetted-op-read --caller <skill> batch-check <manifest>` checks it against the approved policy and prints one line per entry
-(bodies and file titles by size only) and a digest; it runs nothing.
+(bodies by size and SHA-256 prefix, file titles by size; no content but a reporter-visible comment's first line) and a digest; it runs nothing.
 The digest binds the destination and what runs: the approved policy's hash, tracker, tracker backend, board id, resolved workspace and mode,
 the manifest, every body and title it names, and every entry's built command, so a manifest checked under one policy is refused under another.
 `vetted-op-tracker-batch --caller <skill> --expect <digest> <manifest>` checks the manifest again,
@@ -519,10 +541,15 @@ After a stop the manifest is renamed `<name>.stopped-at-<N>.json` (same bytes, s
 `--expect` still has to match the whole manifest's digest. After a full run the manifest is removed.
 `vetted-op-tracker-batch-unprompted` takes the same arguments and refuses, before it reads the manifest, any policy not set to `none`.
 Every check runs before the first write, and one failure refuses the whole batch:
-batching on, the schema, every operation in the closed `BATCHABLE` list of private-tracker writes
-(public and outbound writes — `pr-*`, `repo-issue-*`, `advisory-comment`, the CVE-tool operations, `tracker-publish`, `vetted-op-git` — are refused by name, even when granted),
+batching on, the schema, every operation in the closed `BATCHABLE` list of private-tracker writes or the closed `OUTBOUND_BATCHABLE` pair
+(other public and outbound writes — `pr-*`, `repo-issue-*`, `cve-allocate`, `tracker-publish`, `vetted-op-git` — are refused by name, even when granted),
 the caller's grants, the single-call parameter checks and builder, a built argv that addresses the tracker or the policy's board,
 and, on GitHub, the forge reporting the tracker private and a touched board not public.
+`OUTBOUND_BATCHABLE` is `advisory-comment`, whose argv must be exactly the comment `POST` on the policy's upstream repository,
+and `cve-record-update`, whose argv must be exactly the vetted client command with `--no-promote-to-public` and no override flag,
+and whose record may not carry `CNA_private.state` `PUBLIC` (refused before anything runs: a batch never moves a record to `PUBLIC`).
+Their summary lines say where they write (the reporter-visible comment's first line, the record's id, PMC and state), every body shows its size and a SHA-256 prefix,
+and a manifest holding either runs only on `vetted-op-tracker-batch`: `-unprompted` refuses it.
 The prompt is the harness's: both batch dispatchers are excluded from the sandbox and on `ask` like the other write dispatchers.
 sandbox-lint accepts `allow` for `vetted-op-tracker-batch-unprompted` alone, which an adopter writes only under `none`;
 since that script runs no other mode, an `allow` for one project cannot run another approved project's `batch` policy unprompted, whichever policy `--policy-from` or `cd` selects.
@@ -604,8 +631,10 @@ applies only when the forge's compare of the pushed branch against `pr_base`
 lists every changed file under one of them, with the branch's head at the local
 branch's commit, so a source-repository change never gets it; when the policy's
 upstream is the framework repository itself, `apache/magpie`, the exact framework
-names in `FRAMEWORK_IDENTIFIERS` are cut out before the scan, while a CVE id and
-security-fix framing are still matched on the text as written).
+names in `FRAMEWORK_IDENTIFIERS` are cut out before the scan and the bare word
+`CVE` / `CVEs` (`FRAMEWORK_ALLOWED_TERMS`) is not reported, while a CVE id and
+security-fix framing are still matched on the text as written and every other
+term is still refused).
 `--policy-from <absolute dir>` (on `vetted-op-git`, and on `vetted-op`,
 `vetted-op-read` and `vetted-op-tracker`, where it makes even a read require an
 approved policy; on all of them the directory must be a `checkouts` entry of
@@ -647,7 +676,10 @@ the index, `HEAD` or a commit the operation checks out, since Git LFS takes its
 server from it (`git-worktree-add` refuses a start commit holding one whatever
 the configuration) (#2716); pinned
 config (no fsmonitor/gc, `https`/`ssh` only, attributes read from the empty
-tree, hooks never run, `--no-verify`); validated directories held by
+tree, hooks never run, `--no-verify`, every configured filter driver switched
+off on each call, no submodule recursion, no lazy fetch); refusal of a Git LFS
+repository (an `lfs` store, or `filter=lfs` in a `.gitattributes` of the index,
+`HEAD` or a commit checked out); validated directories held by
 descriptor and git given the validated git directory; and every `GIT_*`
 variable dropped with `HOME` taken from the password database
 (`Path.home()` on Windows, where the workspace's POSIX owner and mode checks
@@ -755,6 +787,19 @@ the harness files the sandbox keeps read-only make the plain command fail half-w
 leaving the working tree on the new commit and HEAD and the index on the old.
 File restores, `--abort` / `--continue` of a rebase or merge under way and other `git` commands are not asked about;
 the deny-only adapters let it through, and `MAGPIE_ALLOW_SANDBOXED_GIT=1` skips it.
+
+## Running git outside the sandbox
+
+Any framework code that runs `git` outside the sandbox (`vetted-op-git`, the local tracker's backend, an export for a review) follows the same rules,
+because a repository's configuration and files can otherwise make git start a program:
+
+- Pin every setting that starts a program (`core.fsmonitor`, hooks, `core.sshCommand`, the allowed transports, and so on) on each call, so the repository's own configuration cannot replace it.
+- Switch off every configured filter driver through `GIT_CONFIG_*` (empty `clean`, `smudge` and `process`, `required` false), reading the configured drivers again on each call.
+- Set `GIT_ATTR_SOURCE` to the empty tree, so the working tree's attributes assign no filter, and `GIT_NO_LAZY_FETCH=1`, so a partial clone fetches nothing.
+- Set `submodule.recurse=false`, and pass `--ignore-submodules` to `status`, so git never runs inside a submodule.
+- Accept only a real `.git` directory, or a `.git` file whose `gitdir:` line names one.
+- Fail closed: when the configuration cannot be read, refuse rather than run git without the pins.
+- Test the filter pins with an edit that keeps the file's size, which makes git read the file and so run a clean filter, rather than one that changes the size, which git notices without running it.
 
 ## Every harness
 

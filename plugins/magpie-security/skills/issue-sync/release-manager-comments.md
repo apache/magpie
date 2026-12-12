@@ -85,6 +85,9 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   fire the *Remediation-developer fill-fields comment* instead and leave the tracker assigned to the remediation developer.
   **The RM must never receive this hand-off while the record is `allocated`** — the template body asserts it, so the RM can recognise a misfire.
   Do not propose it earlier than Step 12, nor again once posted (idempotency check below).
+  **Never after the announcement.** Before proposing it, check the `<users-list>` search for the tracker's CVE ID
+  (the *Advisory archived on `<users-list>`* row of the Step 1d table, which also runs when this pass proposes `fix released`).
+  An accepted hit means the release manager already sent the announcement: propose that row's Step 14→15 close-out instead of the hand-off.
 
   **Idempotency + variant edit-in-place.** Before proposing, scan
   the issue's existing comments for the marker
@@ -134,7 +137,7 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   **Resolving placeholders.** All values come from configuration or the tracker, so there is no free-form drafting:
 
   - `CVE_ID` — from the tracker's *CVE tool link* body field.
-  - `RM_HANDLE` — the three-source cascade in Step 2c (`release-trains.md` / Release Plan wiki / dev@ `[RESULT][VOTE]` thread);
+  - `RM_HANDLE` — the four-source cascade in Step 2c (`release-trains.md` / release-plan store / Release Plan wiki / dev@ `[RESULT][VOTE]` thread, see [`release-plan-lookup.md`](release-plan-lookup.md));
     the same lookup the assignee swap uses — do it once and reuse.
   - `SECURITY_LIST`, `USERS_LIST`, `ANNOUNCE_LIST` — from
     [`<project-config>/project.md`](../../../../<project-config>/project.md#mailing-lists).
@@ -168,7 +171,7 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
 - **Publication-ready notification comment** — when this pass proposes populating the *Public advisory URL* body field
   (Step 14 — the *Advisory archived on `<users-list>`* row of the Step 1d table),
   **also** propose a separate publication-ready notification comment telling the release manager that the archive URL is captured,
-  the JSON is regenerated with it as a `vendor-advisory` reference, and the final paste + `publish-ready` → `public` move is unblocked.
+  the JSON is regenerated with it as a `vendor-advisory` reference, and the final push is unblocked (the record stays at `publish-ready`; the CVE tool administrators make the move to `public`).
 
   **Why a second comment instead of one comment with two states.**
   The Step 12 hand-off ends at `publish-ready` and points to this follow-up for `public`;
@@ -203,8 +206,9 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   ownership moves from the remediation developer to the release manager for Steps 13–15 (advisory send → URL capture → CVE record public → close).
   **Propose swapping the assignee from the remediation developer to the release manager** in the same sync run that flips `pr merged` → `fix released`,
   as a concrete numbered item.
-  Look up the release manager with the three-source cascade from Step 2c
+  Look up the release manager with the four-source cascade from Step 2c
   ([`<project-config>/release-trains.md` § *Release managers for releases currently relevant to the security tracker*](../../../../<project-config>/release-trains.md#release-managers-for-releases-currently-relevant-to-the-security-tracker),
+  then the release-plan store, when configured ([`release-plan-lookup.md`](release-plan-lookup.md)),
   then the project's Release Plan wiki (`<project-wiki>`),
   then the `[RESULT][VOTE] Release <product> <version>` thread on `<dev-list>`).
   If the release manager is not yet a collaborator on `<tracker>`, surface that as a blocker and ask whether to invite them before assigning
@@ -243,12 +247,13 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   This is the *containment* half of the [`fix released` gate](SKILL.md), moved one step earlier while it is still cheap to correct.
 
   **How to check — content probe, not ancestry.** A cherry-pick changes the SHA, so `compare/<sha>...<branch>` reporting `diverged` is not evidence of absence.
-  Pick a distinctive string the fix introduces (a comment line, a new identifier), fetch the file on
-  each branch as a plain `gh` call, and look for the string in the output:
+  Pick a distinctive string the fix introduces (a comment line, a new identifier), save the file on
+  each branch with the vetted read, and look for the string in the decoded copy.
+  `<saved-path>` is the `saved` path the read prints:
 
   ```bash
-  gh api "repos/<upstream>/contents/<path>?ref=<branch>" \
-    -H "Accept: application/vnd.github.raw+json"
+  uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --save probe-<n>.b64 repo-file '<path>' '<branch>'
+  tr -d '\n' < <saved-path> | base64 --decode | grep -F -- '<string>'
   ```
 
   Probe the development branch, the release branch the milestone ships from, and the corresponding stable branch.

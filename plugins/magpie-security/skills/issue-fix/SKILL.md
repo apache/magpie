@@ -21,7 +21,7 @@ argument-hint: "[issue-number]"
 capability:
   - capability:fix
   - capability:resolve
-surface_hash: sha256:720dec07bc53e4e3
+surface_hash: sha256:025eea3a29cf86e0
 license: Apache-2.0
 ---
 
@@ -100,8 +100,14 @@ decision, taken with the other maintainers.
 
 Report only when a check fails, or when the user asked what state the project
 is in. `/magpie-setup:setup verify` is the full diagnostic.
-On a pinned-snapshot or self-adopted install, setup answers to the shorter
-`/magpie-setup`: say it that way there.
+The commands above use the Claude Code marketplace spelling.
+On a pinned-snapshot or self-adopted install, setup answers to `/magpie-setup`;
+on Codex, mention it as `$magpie-setup`. Keep the argument (`config`, `update`,
+`verify`) after the name. Upgrade is its own skill, not an argument:
+on a pinned-snapshot or self-adopted install `/magpie-setup:upgrade` is the
+`magpie-setup-upgrade` skill, and on Codex `$magpie-setup-upgrade`.
+If the runtime or installed name is unknown, name the
+skill and ask the user instead of printing a command that may not exist.
 
 <!-- END MAGPIE PREFLIGHT -->
 
@@ -161,9 +167,9 @@ Before running its default behaviour, this skill consults
 `security-issue-fix.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/security-issue-fix.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/security-issue-fix.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -371,6 +377,7 @@ Otherwise write `{tracker, issue, pr_url, branch, files, tests, tracker_comment_
 - **No force push** to a shared branch or to `main` on any remote.
   `--force-with-lease` on the user's own feature branch is allowed only with explicit approval.
 - **Tests must pass.** Do not push a branch with failing unit tests or failing pre-commit hooks.
+- **Auto-merge only after review**, pinned to the reviewed head; check it before every later push: [vetted-git-publish.md](vetted-git-publish.md#auto-merge).
 - **Small edits over large.** Prefer `Edit` over `Write` and the minimum diff that implements the fix; do not tidy surrounding code.
 - **No newsfragment for security fixes** unless explicitly approved — it broadcasts the security nature of the change.
 - **Stop on disagreement.** If local checks, upstream CI, or a reviewer flags a problem the skill did not anticipate, stop and surface it — do not retry indefinitely.

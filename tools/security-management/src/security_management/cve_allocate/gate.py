@@ -18,7 +18,8 @@
 
 - `selector`: one tracker (`242`, `#242`, `<tracker>#242`, the issue URL, or
   a backend ID) and an optional `CVE-YYYY-NNNNN` override; a token that
-  looks like a CVE ID but is malformed is refused, never repaired.
+  looks like a CVE ID but is malformed is refused, never repaired. Several
+  GitHub trackers, with no override, are one batch (`batch.md`).
 - `blockers`: the Step 1 checks as a function of state, labels and the *CVE
   tool link* value `body-field-get` printed. The `needs triage` warning
   only fires when no hard blocker did, and so do the release-check ones:
@@ -27,6 +28,7 @@
   check never blocks.
 - `preflight`: the two `cve-tool check` exits as the Step 3 path.
 - `cve`: the one `CVE-YYYY-NNNNN` in text the user pasted back.
+- `cves`: the batch paste-back, one `<N>: CVE-YYYY-NNNNN` per line.
 - `allocate_result`: what a `cve-tool allocate` exit means next. The
   allocation is never re-run automatically.
 """
@@ -44,6 +46,8 @@ CVE_ALLOCATED = "cve allocated"
 DUPLICATE = "duplicate"
 NEEDS_TRIAGE = "needs triage"
 READ = "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-cve-allocate"
+# One batch is one proposal a human reads in full, so it stays short enough to read.
+MAX_BATCH = 20
 
 _CVE_IN_FIELD = re.compile(r"CVE-\d{4}-\d+")
 _CVE_LIKE = re.compile(r"(?<![\w-])CVE-[\w-]*", re.IGNORECASE)
@@ -72,6 +76,13 @@ def _cve_tokens(text: str) -> tuple[list[str], list[str]]:
     return valid, malformed
 
 
+def _github_reads(issue: int, tracker: str, field: str) -> list[str]:
+    return [
+        f"gh issue view {issue} --repo {w(tracker)} --json number,title,state,labels,milestone,assignees,author",
+        f"{READ} body-field-get {issue} {dq(field)}",
+    ]
+
+
 def selector(data: Mapping[str, Any]) -> dict[str, Any]:
     tracker = str(data["tracker"])
     platform = str(data.get("platform") or "github")
@@ -95,13 +106,26 @@ def selector(data: Mapping[str, Any]) -> dict[str, Any]:
             numbers = selectors.issue_numbers(rest, tracker)
         except ValueError as exc:
             return {"ok": False, "refused": str(exc)}
-        if len(numbers) != 1:
-            return {"ok": False, "refused": "this skill allocates for one tracker at a time"}
+        if len(numbers) > 1:
+            if valid:
+                return {
+                    "ok": False,
+                    "refused": "a CVE ID override names one CVE for one tracker: give one tracker with it",
+                }
+            if len(numbers) > MAX_BATCH:
+                return {
+                    "ok": False,
+                    "refused": f"{len(numbers)} trackers is more than one batch of {MAX_BATCH}: split them",
+                }
+            return {
+                "ok": True,
+                "batch": True,
+                "issues": [{"issue": n, "commands": _github_reads(n, tracker, field)} for n in numbers],
+                "cve_override": None,
+                "resume_step": 1,
+            }
         issue: int | str = numbers[0]
-        commands = [
-            f"gh issue view {issue} --repo {w(tracker)} --json number,title,state,labels,milestone,assignees,author",
-            f"{READ} body-field-get {issue} {dq(field)}",
-        ]
+        commands = _github_reads(issue, tracker, field)
     else:
         tokens = rest.split()
         if len(tokens) != 1 or not _BACKEND_ID.match(tokens[0]):
@@ -212,6 +236,28 @@ def _check(scope: str, data: Mapping[str, Any]) -> str:
     return cve_tool.command(data, "check", "--allocate", *(("--pmc", pmc) if pmc else ()))
 
 
+def setup_handoff(data: Mapping[str, Any]) -> str:
+    """The numbered steps the operator follows to approve a token: the agent never runs the setup.
+
+    The approval carries the operator's own login and MFA, and the token file
+    sits where the sandbox can neither read nor write, so the setup runs in the
+    operator's own terminal and browser, and the agent resumes on their word.
+    """
+    pmc = one_line(data.get("pmc")) or "<pmc>"
+    setup = cve_tool.command(data, "setup", "--pmc", pmc)
+    check = _check("allocate", {**dict(data), "pmc": pmc})
+    return "\n".join(
+        [
+            f"1. In your own terminal (not through the agent, and not as a `!` command), run: `{setup}`",
+            "2. Your regular browser opens the tool's approval page; if it does not, open the URL the command prints.",
+            f"3. Log in with your own account (MFA included) and approve the tokens offered for `{pmc}`; you may be asked to approve twice.",
+            "4. The command stores the token itself: there is nothing to copy or paste into the session.",
+            f"5. Check it: `{check}` should print `valid` and `allocate token for {pmc}`.",
+            "6. Tell the agent the token is done; it re-runs the check and carries on.",
+        ]
+    )
+
+
 _NO_TOOL = {
     20: "no `cve_authority.tool` declared anywhere; take the recipe path and say which key is missing",
     21: "the configured CVE tool has no adapter; take the recipe path",
@@ -231,6 +277,7 @@ def preflight(data: Mapping[str, Any]) -> dict[str, Any]:
             "reason": why,
             "offer_setup": offer_setup,
             "setup_command": setup if offer_setup else None,
+            "setup_handoff": setup_handoff(data) if offer_setup else None,
             "command": command,
         }
 
@@ -258,12 +305,16 @@ def preflight(data: Mapping[str, Any]) -> dict[str, Any]:
             return out("api", f"a live allocate token for {pmc}")
         return out(
             None,
-            f"the live allocate token is not for {pmc or '<pmc>'}: run the setup for it",
+            f"the live allocate token is not for {pmc or '<pmc>'}: hand the operator the setup steps for it",
             offer_setup=True,
         )
     if code in (1, 2):
         state = "expired" if code == 1 else "not-configured"
-        return out(None, f"allocate token {state}: offer the setup, then re-run the check", offer_setup=True)
+        return out(
+            None,
+            f"allocate token {state}: hand the operator the setup steps, then re-run the check",
+            offer_setup=True,
+        )
     if code == 4:
         return out("recipe", "unsupported: the server answers HTML")
     if code in _NO_TOOL:
@@ -290,6 +341,77 @@ def cve(data: Mapping[str, Any]) -> dict[str, Any]:
     if template:
         out["record_url"] = record_url(template, valid[0])
     return out
+
+
+_CVES_LINE = re.compile(r"^\s*[-*]?\s*#?(?P<issue>\d+)\s*[:=]\s*(?P<rest>.*)$")
+
+
+def cves(data: Mapping[str, Any]) -> dict[str, Any]:
+    """The batch paste-back: one `<tracker>: CVE-YYYY-NNNNN` per line, for the trackers of the batch.
+
+    Refuses a malformed ID, a tracker outside the batch, a tracker named twice
+    and one ID given to two trackers. A tracker without a line is `pending`:
+    its ID is never guessed.
+    """
+    try:
+        issues = [int(n) for n in data.get("issues") or []]
+    except TypeError, ValueError:
+        return {"ok": False, "refused": "issues must be the batch's issue numbers"}
+    if not issues:
+        return {"ok": False, "refused": "issues is empty: pass the batch's issue numbers"}
+    allocated: dict[int, str] = {}
+    owner: dict[str, int] = {}
+    for line in str(data.get("text") or "").splitlines():
+        match = _CVES_LINE.match(line)
+        if match and int(match.group("issue")) in issues and not _CVE_LIKE.search(line):
+            # `245: CVE 2026 1234` names a tracker of the batch but carries no CVE- token: refuse, never leave it pending.
+            return {
+                "ok": False,
+                "refused": f"{line.strip()!r} names tracker {match.group('issue')} without a CVE-YYYY-NNNNN: ask again",
+            }
+        if not _CVE_LIKE.search(line):
+            continue
+        if not match:
+            return {
+                "ok": False,
+                "refused": f"{line.strip()!r} does not say which tracker: ask for `<N>: CVE-…`",
+            }
+        issue = int(match.group("issue"))
+        valid, malformed = _cve_tokens(match.group("rest"))
+        if malformed:
+            return {"ok": False, "refused": f"{malformed[0]!r} is not of the form CVE-YYYY-NNNNN: ask again"}
+        if len(valid) != 1:
+            return {"ok": False, "refused": f"tracker {issue} needs exactly one CVE ID on its line"}
+        if issue not in issues:
+            return {"ok": False, "refused": f"tracker {issue} is not in this batch"}
+        if issue in allocated:
+            return {"ok": False, "refused": f"tracker {issue} is named twice: ask which ID it got"}
+        if valid[0] in owner:
+            return {
+                "ok": False,
+                "refused": f"{valid[0]} is given to both {owner[valid[0]]} and {issue}: ask which one it belongs to",
+            }
+        allocated[issue] = valid[0]
+        owner[valid[0]] = issue
+    if not allocated:
+        return {
+            "ok": False,
+            "refused": "no `<N>: CVE-YYYY-NNNNN` line in the reply: wait for the allocated IDs",
+        }
+    template = one_line(data.get("record_url_template"))
+    return {
+        "ok": True,
+        "allocated": [
+            {
+                "issue": n,
+                "cve_id": allocated[n],
+                **({"record_url": record_url(template, allocated[n])} if template else {}),
+            }
+            for n in issues
+            if n in allocated
+        ],
+        "pending": [n for n in issues if n not in allocated],
+    }
 
 
 def record_url(template: str, cve_id: str) -> str:
@@ -332,9 +454,10 @@ def allocate_result(data: Mapping[str, Any]) -> dict[str, Any]:
     if code == 1:
         result = out(
             "setup",
-            "the token expired and nothing was sent: re-run the setup, then allocate once more after a fresh yes",
+            "the token expired and nothing was sent: hand the operator the setup steps, then allocate once more after a fresh yes",
         )
         result["rerun_allocate"] = True
+        result["setup_handoff"] = setup_handoff(data)
         return result
     if code == 4:
         return out(

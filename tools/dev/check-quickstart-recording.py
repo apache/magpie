@@ -300,7 +300,7 @@ def check_wizards() -> list[str]:
         return [f"{WIZARD_SCRIPT}: missing — nothing can verify the wizard animations"]
 
     errors: list[str] = []
-    proc = subprocess.run(["python3", str(WIZARD_SCRIPT), "--check"], capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, str(WIZARD_SCRIPT), "--check"], capture_output=True, text=True)
     if proc.returncode != 0:
         errors += [line for line in proc.stderr.splitlines() if line.strip()]
 

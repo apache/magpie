@@ -83,11 +83,12 @@ Use:
   and deletes the legacy comment only after the append succeeded.
 - **Release-manager hand-off and publication-ready notification comments:** apply them per
   [`release-manager-comments.md` § *Step 4*](release-manager-comments.md#step-4--apply-the-release-manager-comments).
+- **Release-plan item** ("add #N to release plan `<plan>`"): apply it per [`release-plan-lookup.md` § *Adding the tracker to the plan*](release-plan-lookup.md#adding-the-tracker-to-the-plan): read the plan again, and write only what the fresh read gives.
 - **Team nudge comment:** write the body (first line `<!-- apache-magpie: team-nudge v1 -->`, then the one-line question, the link to the question comment and the `@`-mentions, minus `do_not_ping`) to a temp file and POST it:
   `gh issue comment <N> --repo <tracker> --body-file <tmpfile>`.
   Never PATCH an earlier nudge; a new question gets a new nudge. Add a one-line rollup entry linking the posted comment.
 - **Advisory close-out items:** when the confirmed items include the *Advisory archived on `<users-list>`* combined apply
-  (the wrap-up comment, the `review-ready → public` state transition, the short-summary extraction) or an advisory-records update,
+  (the wrap-up comment, the record left at `publish-ready` and never moved to `public`, the short-summary extraction) or an advisory-records update,
   read [`advisory-closeout-apply.md`](advisory-closeout-apply.md) and apply those items from it.
 - **Close / reopen:** `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync issue-close <N> completed`
   (or `"not planned"`; the reason must be one of the policy's `close_reasons`).
@@ -230,6 +231,8 @@ For each tracker:
    **Always hand off** at `fix released`, even when the fix is incomplete or a follow-up is still open:
    then still swap the assignee to the RM **and post a guard note** on the tracker (`@`-mention the RM) telling them to **hold advisory publication** until the follow-up merges.
    A withheld assignee is the wrong signal; the note carries the "don't publish yet" nuance.
+   **Check `<users-list>` first:** when the tracker's `<users-list>` search for its CVE ID (Step 1d, or the bulk orchestrator's) has an accepted hit,
+   the announcement already went out, so skip the swap and any RM nudge and propose the Step 14→15 close-out instead.
    If the RM is not yet a `<tracker>` collaborator, surface that as a blocker (GitHub silently drops assignee writes for non-collaborators) instead of a silent no-op.
 
 **Confirmation model.** Pure label-derived reconciliation — a column move, an RM swap to the *looked-up* release manager, assigning an *already-existing* milestone —

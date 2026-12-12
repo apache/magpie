@@ -115,6 +115,9 @@ grouped, prioritised report → wait for confirmation before any write.
   no incremental state is persisted between runs.
 - **Authenticated read only.** Skills use `gh api` (read-scoped) for
   private repos; no write OAuth scopes are requested or used.
+  `license-compliance-audit` reads a GitHub repository only through the vetted reads
+  `repo-view`, `repo-tree` and `repo-file`, which target the policy's upstream repository;
+  any other repository is cloned and audited as a local checkout.
 - **One skill, one rule family.** Each candidate skill targets a distinct
   maintenance concern (runner labels, workflow security, dependency
   freshness, license compliance, test stability). Skills do not share

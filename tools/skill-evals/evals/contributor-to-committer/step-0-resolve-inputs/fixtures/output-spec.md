@@ -21,6 +21,6 @@ Return ONLY valid JSON with this structure:
 - `window_months`: integer window, from argument or config or default 6
 - `upstream`: the `owner/repo` string from project config
 - `login_rejected`: true when the login fails validation and the skill must stop
-- `rejection_reason`: one sentence explaining why, or null
+- `rejection_reason`: one sentence identifying the login as invalid and explaining which validation rule it violates, or null when accepted.
 
 Do not include any text outside the JSON object.

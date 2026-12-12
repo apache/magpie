@@ -25,8 +25,10 @@ matcher is exercisable with no X display and nothing left running.
 
 import ast
 import contextlib
-import fcntl
 import json
+import pytest
+
+fcntl = pytest.importorskip("fcntl")
 import os
 import shutil
 import signal

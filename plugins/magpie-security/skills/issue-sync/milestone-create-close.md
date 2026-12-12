@@ -40,9 +40,10 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   `content: Providers release cut on YYYY-MM-DD, RM: <Name>`
 
   ```bash
-  # Provider wave (cut date + RM from the Release Plan wiki /
+  # Provider wave (cut date + RM from the release-plan store when it has
+  # the plan, see release-plan-lookup.md, else the Release Plan wiki /
   # dev@ [VOTE] thread; upstream does not milestone providers
-  # waves so due_on typically comes from the wiki):
+  # waves so due_on typically comes from the plan or the wiki):
   gh api repos/<tracker>/milestones \
     -F title=@<scratch>/ms-title-<tracker>.txt \
     -f state=open \

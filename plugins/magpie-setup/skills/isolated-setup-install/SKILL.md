@@ -67,7 +67,7 @@ determined from the session or executable, stop and report that; never guess and
 
 This skill is the **on-ramp** for adopters who do not yet have the
 secure setup running: a thin walkthrough over the canonical install path in
-[`docs/setup/secure-agent-setup.md`](../../../../docs/setup/secure-agent-setup.md),
+[secure-agent-setup](https://magpie.apache.org/docs/setup/secure-agent-setup/),
 which stays the authoritative content.
 
 ## Adopter overrides
@@ -78,9 +78,9 @@ Before running its default behaviour, this skill consults
 `setup-isolated-setup-install.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/setup-isolated-setup-install.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/setup-isolated-setup-install.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -99,7 +99,7 @@ gap and proposes
 [`setup update`](../setup/update.md).
 The proposal is non-blocking: the user may defer
 and run with the local snapshot for now. See
-[`docs/setup/install-recipes.md` § Subsequent runs and drift detection](../../../../docs/quick-start/other-install-methods.md#subsequent-runs-and-drift-detection)
+[`docs/setup/install-recipes.md` § Subsequent runs and drift detection](https://magpie.apache.org/docs/quick-start/other-install-methods/#subsequent-runs-and-drift-detection)
 for the full flow.
 
 Drift severity:
@@ -184,7 +184,7 @@ Before walking any install step, confirm with the user:
    preserved vs replaced.
 4. **Sync repo (optional).** Whether the user maintains a
    private dotfile-style `~/.claude-config` repo per
-   [Syncing user-scope config across machines](../../../../docs/setup/secure-agent-setup.md#syncing-user-scope-config-across-machines).
+   [Syncing user-scope config across machines](https://magpie.apache.org/docs/setup/secure-agent-setup/#syncing-user-scope-config-across-machines).
    If yes, install the user-scope scripts as
    [`sync-repo-scripts.md`](sync-repo-scripts.md) describes: symlinks into
    the sync repo, with one exception that is always a plain copy.
@@ -192,7 +192,7 @@ Before walking any install step, confirm with the user:
 ## Walk-through
 
 Follow the canonical step list at
-[docs/setup/secure-agent-setup.md → Adopter setup → Via a Claude Code prompt](../../../../docs/setup/secure-agent-setup.md#via-a-claude-code-prompt).
+[Adopter setup via Claude Code](https://magpie.apache.org/docs/setup/secure-agent-setup/#via-a-claude-code-prompt).
 Each step there maps 1:1 to a step here: read the doc, follow it, and
 surface each sub-step with the user; the doc's names are the source of truth.
 
@@ -307,7 +307,7 @@ as also with no checker.
 
 Then hand the operator the doc's reinstall commands for a terminal, since
 what the sandbox could write before may have been changed:
-[`docs/setup/secure-agent-setup.md` → Host-only uv state](../../../../docs/setup/secure-agent-setup.md#host-only-uv-state).
+[`docs/setup/secure-agent-setup.md` → Host-only uv state](https://magpie.apache.org/docs/setup/secure-agent-setup/#host-only-uv-state).
 
 ### Step T — Local agent settings
 
@@ -333,7 +333,7 @@ network grants in user-scope settings or the shared gateway baseline.
 None is needed for a working install; walk the one the operator asks
 for: a hardware security key (K), the container gateway (L), the
 eval-harness exclusion (M), or the exclusion for the third-party
-[roborev](../../../../docs/setup/companion-skills.md#roborev) CLI (B) — offer B
+[roborev](https://magpie.apache.org/docs/setup/companion-skills/#roborev) CLI (B) — offer B
 unprompted when `command -v roborev` finds it.
 
 **Procedures:** [`optional-steps.md`](optional-steps.md).
@@ -350,7 +350,7 @@ state means; they see it on every render afterwards:
 | `[NO SANDBOX]` bold red | not sandboxed; the state this install exists to make impossible to miss |
 
 Point the operator at the captures in
-[*What a session looks like*](../../../../docs/setup/secure-agent-setup.md#what-a-session-looks-like).
+[*What a session looks like*](https://magpie.apache.org/docs/setup/secure-agent-setup/#what-a-session-looks-like).
 
 Say two counter-intuitive things explicitly:
 
@@ -405,7 +405,7 @@ config does not stay machine-local:
   user-scope grants), **read-only, never write**: without it the
   sandboxed agent cannot inspect the repo at all. The commit and
   push stay with the operator; see
-  [`docs/setup/secure-agent-setup.md` → Letting a sandboxed agent help with the sync](../../../../docs/setup/secure-agent-setup.md#letting-a-sandboxed-agent-help-with-the-sync).
+  [Letting a sandboxed agent help with the sync](https://magpie.apache.org/docs/setup/secure-agent-setup/#letting-a-sandboxed-agent-help-with-the-sync).
 
 Surface it as an offer for the operator to accept, not an
 auto-run — the sync skill has its own confirmation gates before it

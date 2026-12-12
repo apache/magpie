@@ -49,6 +49,7 @@ Start with [`overview.md`](overview.md), then:
   [`issue-management-family.md`](issue-management-family.md),
   [`pr-management-family.md`](pr-management-family.md),
   [`repo-health-family.md`](repo-health-family.md),
+  [`repo-hardening.md`](repo-hardening.md),
   [`contributor-growth.md`](contributor-growth.md),
   [`contributor-offboarding.md`](contributor-offboarding.md),
   [`good-first-issue-sweep.md`](good-first-issue-sweep.md),

@@ -30,6 +30,7 @@ from security_management.cli import emit, read_object, refuse
 from security_management.issue_triage import (
     confirm,
     fast_track,
+    post,
     preflight,
     proposal,
     recap,
@@ -50,6 +51,7 @@ COMMANDS = {
     "render-proposal": "Step 4: the proposal comment, its checks and the post command",
     "scrub": "Step 6: bare names to @-handles and bare references linked (JSON: text, names, tracker)",
     "parse-reply": "Step 5: the confirmation reply as a post plan (JSON: reply, items, skipped_trackers, fast_track_items)",
+    "post-plan": "Step 6: the confirmed proposals as single posts or one batch (JSON: numbers, workspace, approval)",
     "render-fast-track": "Step 6: a confirmed fast-track's decision comment, its eligibility checks and the post command",
     "render-recap": "Step 7: the recap (JSON: tracker, posted, skipped, failed, remaining)",
 }
@@ -80,6 +82,12 @@ def dispatch(args: argparse.Namespace) -> int:
         if not rendered.get("ok"):
             return refuse(str(rendered["refused"]))
         emit(rendered)
+        return 0
+    if command == "post-plan":
+        planned = post.plan(data)
+        if not planned.get("ok"):
+            return refuse(str(planned["refused"]))
+        emit(planned)
         return 0
     if command == "released":
         verdict = released.decide(data)

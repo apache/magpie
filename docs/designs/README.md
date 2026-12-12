@@ -29,6 +29,8 @@ what was designed and deliberately not built.
 | [Security tracker backends: GitHub, local files, private Jira](2026-10-15-security-tracker-backends.md) ([plan](2026-10-15-security-tracker-backends-plan.md)) | Built; evals and pilots outstanding |
 | [One state summary instead of many nudges in a bulk sync](2026-11-26-issue-sync-bulk-summary-email.md) | Built; a model-graded eval for the new report field outstanding |
 | [Batches of private-tracker writes — one confirmation per batch](2026-11-26-vetted-ops-batch-tracker-writes.md) | Built; adoption by the remaining tracker-writing skills and the setup skills outstanding |
+| [A protected uv cache for vetted operations](2026-12-08-vetted-ops-uv-cache.md) | Proposed; tracks #2176 |
+| [Repository hardening in the repo-health family](2026-12-12-repo-hardening.md) ([plan](2026-12-12-repo-hardening-plan.md)) | Proposed |
 | [OpenSandbox as the whole-agent boundary for 1.0](2026-12-08-opensandbox-integration.md) | Proposed; tracks #2551 |
 
 One document per subject, describing the result rather than the phases it was

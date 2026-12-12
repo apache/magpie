@@ -1005,7 +1005,7 @@ def test_husky_relocation_refuses_a_dotless_symlink_without_name_leaks(
     assert secret_name not in out["systemMessage"]
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a mode-000 directory")
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs POSIX permissions, not root")
 def test_husky_relocation_unreadable_wrapper_directory_preserves_session_notices(
     tmp_path: Path, isolated_home: Path
 ) -> None:
@@ -1172,7 +1172,7 @@ def test_husky_relocation_refuses_a_wrapper_without_a_hook_file_or_dispatcher_sy
     assert "every husky wrapper" in out["systemMessage"]
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can write to a read-only directory")
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs POSIX permissions, not root")
 def test_husky_relocation_write_failure_keeps_the_config(tmp_path: Path, isolated_home: Path) -> None:
     whole_user_dispatcher(isolated_home, supports_husky=True, hook_names=("pre-commit",))
     repo = git_repo(tmp_path / "repo")
