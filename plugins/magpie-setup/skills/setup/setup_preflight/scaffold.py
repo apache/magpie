@@ -20,8 +20,9 @@
 `setup install` Step 9 copied the template files with ad-hoc file operations
 and then edited `project.md`.  This command performs the copy as one named
 operation: it never overwrites a file already in the destination, refuses a
-symlink in the template, and excludes the files the step says stay out of the
-committed override surface by default.
+symlink in the template, copies only its top-level files, and excludes the
+files the step says stay out of the committed override surface by default
+(the personal `user.md` and contributor-growth files among them).
 
 It is a copy, not a merge: the agent still fills the `project.md` values after
 the scaffold.  A file that already exists is reported and left alone, so a
@@ -60,6 +61,7 @@ DEFAULT_EXCLUDES = frozenset(
         "contributor-identities.md",
         "contributor-nomination-config.md",
         "contributor-sentiment-config.md",
+        "user.md",
     }
 )
 
@@ -89,13 +91,16 @@ def run(
     excluded: list[str] = []
     symlinks: list[str] = []
 
-    for path in sorted(template.rglob("*")):
+    # Top level only: a subdirectory (`workflows/`) holds templates other
+    # skills render, not override configuration.
+    for path in sorted(template.iterdir()):
         rel = path.relative_to(template)
         name = rel.as_posix()
         if path.is_symlink():
             symlinks.append(name)
             continue
         if path.is_dir():
+            excluded.append(name + "/")
             continue
         if name in excluded_names or rel.name in excluded_names:
             excluded.append(name)

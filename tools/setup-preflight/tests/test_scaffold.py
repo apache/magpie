@@ -31,6 +31,7 @@ def _template(tmp_path):
     (template / "nested" / "b.md").write_text("b\n", encoding="utf-8")
     (template / ".gitignore").write_text("ignored\n", encoding="utf-8")
     (template / "contributor-identities.md").write_text("personal\n", encoding="utf-8")
+    (template / "user.md").write_text("personal\n", encoding="utf-8")
     return template
 
 
@@ -38,9 +39,10 @@ def test_a_fresh_scaffold_copies_the_template(tmp_path):
     dest = tmp_path / "overrides"
     report = scaffold.run(_template(tmp_path), dest, write=True)
     assert report["action"] == "create"
-    assert report["copied"] == ["a.md", "nested/b.md"]
+    assert report["copied"] == ["a.md"]
     assert (dest / "a.md").read_text(encoding="utf-8") == "a\n"
-    assert (dest / "nested" / "b.md").read_text(encoding="utf-8") == "b\n"
+    assert not (dest / "nested").exists()
+    assert not (dest / "user.md").exists()
     assert not (dest / ".gitignore").exists()
     assert not (dest / "contributor-identities.md").exists()
 
@@ -53,15 +55,15 @@ def test_an_existing_file_is_never_overwritten(tmp_path):
     report = scaffold.run(template, dest, write=True)
     assert report["action"] == "merge"
     assert report["skipped_existing"] == ["a.md"]
-    assert report["copied"] == ["nested/b.md"]
+    assert report["copied"] == []
     assert (dest / "a.md").read_text(encoding="utf-8") == "keep\n"
 
 
 def test_an_extra_exclude_is_honoured(tmp_path):
     dest = tmp_path / "overrides"
-    report = scaffold.run(_template(tmp_path), dest, excludes={"nested/b.md"}, write=True)
-    assert report["excluded"] == [".gitignore", "contributor-identities.md", "nested/b.md"]
-    assert not (dest / "nested" / "b.md").exists()
+    report = scaffold.run(_template(tmp_path), dest, excludes={"a.md"}, write=True)
+    assert report["excluded"] == [".gitignore", "a.md", "contributor-identities.md", "nested/", "user.md"]
+    assert not (dest / "a.md").exists()
 
 
 def test_a_template_symlink_is_refused_not_followed(tmp_path):
@@ -89,7 +91,7 @@ def test_a_symlinked_destination_is_refused(tmp_path):
 def test_without_write_nothing_is_created(tmp_path):
     dest = tmp_path / "overrides"
     report = scaffold.run(_template(tmp_path), dest, write=False)
-    assert report["copied"] == ["a.md", "nested/b.md"]
+    assert report["copied"] == ["a.md"]
     assert not dest.exists()
 
 
