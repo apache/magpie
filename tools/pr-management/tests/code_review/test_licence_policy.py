@@ -152,6 +152,19 @@ def test_npm_dev_restricted_licence_raises_nothing_under_relaxed_policy() -> Non
     assert severities(run({"package-lock.json": (old, new)}, licence_policy.ASF)) == []
 
 
+def test_npm_dev_package_next_to_a_bundler_gets_no_relief() -> None:
+    old = npm(("lodash", "4.17.20", {}), ("vite", "7.0.0", {"dev": True}))
+    new = npm(
+        ("lodash", "4.17.21", {}),
+        ("vite", "7.0.0", {"dev": True}),
+        ("helper", "1.0.0", {"license": "GPL-3.0-only", "dev": True}),
+    )
+    result = run({"package-lock.json": (old, new)}, licence_policy.ASF)
+    assert severities(result) == [("helper", "blocking")]
+    assert "vite in the lockfile can bundle dev packages" in result["findings"][0]["reason"]
+    assert [c["bundler"] for c in result["changes"] if c["package"] == "helper"] == ["vite"]
+
+
 def test_dev_package_stays_blocking_when_the_policy_says_same() -> None:
     strict = licence_policy.parse("| `policy` | `asf` |\n| `dev_dependencies` | `same` |\n", "test")
     assert strict is not None
