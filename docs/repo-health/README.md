@@ -90,6 +90,10 @@ classes of issue:
 Output is a markdown audit report grouped by repo and by issue class.
 Read-only; no workflow files are modified.
 
+**Adopter contract**: reads `<project-config>/repo-health-config.md`
+(`ci_runner_audit`) for extra runner labels to flag on top of the built-in
+list and for repositories to audit alongside the upstream repository.
+
 ---
 
 ### `workflow-security-audit` (experimental)
@@ -221,7 +225,7 @@ grouped report with a proposed remedy per finding (replace, remove, or
 request a relicense). Read-only; never edits a manifest or lock file.
 
 **Adopter contract**: reads `<project-config>/repo-health-config.md`
-(`dependency_license_audit`) for the policy model, explicit allow / forbid
+(`dependency_license_audit`) for the dependency managers, the policy model, explicit allow / forbid
 lists, whether to include transitive dependencies, and how to treat
 unknown-license dependencies.
 
@@ -265,9 +269,9 @@ The shape of `repo-health-config.md`, which the table under
 ```yaml
 repo_health:
   ci_runner_audit:
-    # Runner label families to flag. Defaults to the GitHub-deprecated list.
-    deprecated_runner_labels: [ubuntu-18.04, ubuntu-20.04, windows-2019]
-    # Repos to audit; leave empty to audit only the project's own repos.
+    # Runner labels to flag on top of the built-in retired-label list.
+    deprecated_runner_labels: []
+    # Repos to audit alongside upstream_repo; leave empty to audit only it.
     extra_repos: []
 
   workflow_security_audit:
@@ -297,6 +301,9 @@ repo_health:
     # License policy model: "asf" applies the ASF category A/B/X model;
     # "allowlist" uses allowed_licenses only.
     policy: asf
+    # Dependency manager(s) to audit; empty detects them from the layout.
+    # Allowed values: pip, npm, cargo, maven, gradle, trivy
+    managers: []
     # SPDX expressions always allowed, regardless of policy.
     allowed_licenses: [Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC]
     # SPDX expressions always forbidden (category X).

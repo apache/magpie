@@ -6,12 +6,13 @@
 Companion to [`SKILL.md`](SKILL.md). Per-manager scan commands and the JSON/XML fields to parse, run from the repository root.
 
 Run from the repository root (local checkout or a temporary clone).
+`<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); the tools write their output there, never to `/tmp`.
 
 ## Python — pip-licenses
 
 ```bash
 pip-licenses --format json --with-urls --with-description \
-    --output-file /tmp/dep-lic-pip.json
+    --output-file <scratch>/dep-lic-pip.json
 ```
 
 Parse the JSON output: each entry has `Name`, `Version`, `License`, and
@@ -22,13 +23,13 @@ If the project uses `uv`:
 
 ```bash
 uv run pip-licenses --format json --with-urls --with-description \
-    --output-file /tmp/dep-lic-pip.json
+    --output-file <scratch>/dep-lic-pip.json
 ```
 
 ## Node.js — license-checker
 
 ```bash
-npx license-checker --json --out /tmp/dep-lic-npm.json
+npx license-checker --json --out <scratch>/dep-lic-npm.json
 ```
 
 Parse the JSON output: each key is `package@version`; the value object
@@ -37,7 +38,7 @@ has `licenses` (a string or array) and `licenseFile`.
 ## Rust — cargo-deny
 
 ```bash
-cargo-deny --format json check licenses 2>/tmp/dep-lic-cargo-deny.json || true
+cargo-deny --format json check licenses 2> <scratch>/dep-lic-cargo-deny.json || true
 ```
 
 Parse the JSON output: each `deny` or `warn` event has `name`, `version`,
@@ -48,7 +49,7 @@ If `cargo-deny` is not available, fall back to `cargo license`:
 
 ```bash
 cargo license --json --avoid-build-deps \
-    > /tmp/dep-lic-cargo.json
+    > <scratch>/dep-lic-cargo.json
 ```
 
 Parse the JSON array: each entry has `name`, `version`, and `license`.
@@ -57,9 +58,9 @@ Parse the JSON array: each entry has `name`, `version`, and `license`.
 
 ```bash
 mvn org.codehaus.mojo:license-maven-plugin:2.4.0:aggregate-download-licenses \
-    -Dlicense.outputDirectory=/tmp/dep-lic-maven
+    -Dlicense.outputDirectory=<scratch>/dep-lic-maven
 # The aggregated report is written to
-# /tmp/dep-lic-maven/licenses.xml (covers a multi-module reactor).
+# <scratch>/dep-lic-maven/licenses.xml (covers a multi-module reactor).
 ```
 
 Parse the XML output: each `<dependency>` has `<groupId>`, `<artifactId>`,
@@ -75,7 +76,7 @@ Apply the plugin without editing the checked-in build. Write a throwaway
 init script and point Gradle at it so no manifest is modified:
 
 ```bash
-cat > /tmp/license-report.init.gradle <<'EOF'
+cat > <scratch>/license-report.init.gradle <<'EOF'
 initscript {
   repositories { mavenCentral() }
   dependencies { classpath 'com.github.jk1:gradle-license-report:2.9' }
@@ -83,15 +84,15 @@ initscript {
 allprojects {
   apply plugin: com.github.jk1.license.LicenseReportPlugin
   licenseReport {
-    outputDir = '/tmp/dep-lic-gradle'
+    outputDir = '<scratch>/dep-lic-gradle'
     renderers = [new com.github.jk1.license.render.JsonReportRenderer()]
   }
 }
 EOF
-./gradlew --init-script /tmp/license-report.init.gradle generateLicenseReport
+./gradlew --init-script <scratch>/license-report.init.gradle generateLicenseReport
 ```
 
-Parse `/tmp/dep-lic-gradle/index.json`: each entry under `dependencies` has
+Parse `<scratch>/dep-lic-gradle/index.json`: each entry under `dependencies` has
 `moduleName` (`group:artifact`), `moduleVersion`, and `moduleLicense` /
 `moduleLicenses[]`. Normalise each license name to an SPDX expression before
 classifying, as with Maven.
@@ -103,7 +104,7 @@ build), fall back to **trivy** below, which reads `pom.xml` and Gradle
 ## Multi-language — trivy
 
 ```bash
-trivy fs --format cyclonedx --output /tmp/dep-lic-trivy.json .
+trivy fs --format cyclonedx --output <scratch>/dep-lic-trivy.json .
 ```
 
 Parse the CycloneDX JSON: `components[]` each has `name`, `version`, and
@@ -113,5 +114,5 @@ Alternatively, use the `--scanners license` flag for a simpler output:
 
 ```bash
 trivy fs --scanners license --format json \
-    --output /tmp/dep-lic-trivy.json .
+    --output <scratch>/dep-lic-trivy.json .
 ```

@@ -24,6 +24,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -284,7 +285,25 @@ def candidate_runner_contexts(job: dict) -> list[tuple[str, str | None, dict]]:
     return unique
 
 
-def retired_hits(workflow: dict) -> list[dict]:
+def resolve_retired_labels(configured: Iterable[str] | None) -> frozenset[str]:
+    """Return the built-in retired labels plus any configured ones, lower-cased."""
+    extra = {label.strip().lower() for label in configured or () if label.strip()}
+    return frozenset(RETIRED_LABELS) | extra
+
+
+def retired_labels_in_job(job: dict, retired: frozenset[str]) -> set[str]:
+    run_values = lower_values(job.get("runs-on"))
+    rows = matrix_rows((job.get("strategy") or {}).get("matrix") or {})
+    labels = {value for value in run_values if value in retired}
+    if "matrix." in " ".join(run_values):
+        for row in rows:
+            labels.update(value for value in lower_values(row) if value in retired)
+    if any("self-hosted" in value for value in run_values):
+        labels.clear()
+    return labels
+
+
+def retired_hits(workflow: dict, retired: frozenset[str] = frozenset(RETIRED_LABELS)) -> list[dict]:
     try:
         data = yaml_load(fetch_text(workflow["url"]))
     except Exception:
@@ -296,15 +315,7 @@ def retired_hits(workflow: dict) -> list[dict]:
     for job_name, job in jobs.items():
         if not isinstance(job, dict):
             continue
-        run_values = lower_values(job.get("runs-on"))
-        rows = matrix_rows((job.get("strategy") or {}).get("matrix") or {})
-        labels = {value for value in run_values if value in RETIRED_LABELS}
-        if "matrix." in " ".join(run_values):
-            for row in rows:
-                labels.update(value for value in lower_values(row) if value in RETIRED_LABELS)
-        if any("self-hosted" in value for value in run_values):
-            labels.clear()
-        for label in sorted(labels):
+        for label in sorted(retired_labels_in_job(job, retired)):
             hits.append({**workflow, "job": str(job_name), "runner": label})
     return hits
 
@@ -432,7 +443,7 @@ def write_tsv(path: Path, rows: list[dict], fields: list[str]) -> None:
         writer.writerows(rows)
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["retired", "macos-arch", "all"])
     parser.add_argument("--owner", default="apache")
@@ -448,7 +459,18 @@ def main() -> int:
     parser.add_argument("--out-dir", type=Path, default=Path("."))
     parser.add_argument("--workers", type=int, default=20)
     parser.add_argument("--refresh", action="store_true")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--retired-label",
+        action="append",
+        default=[],
+        help="Runner label to treat as retired. May be repeated; adds to the built-in list.",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    retired = resolve_retired_labels(args.retired_label)
 
     repo_names = list(args.repo)
     if args.repo_file:
@@ -468,13 +490,15 @@ def main() -> int:
         prefix = scope_key(args.scope_name or args.owner)
 
     if args.command in ("retired", "all"):
-        retired = parallel_scan(workflows, retired_hits, args.workers)
+        retired_rows = parallel_scan(
+            workflows, lambda workflow: retired_hits(workflow, retired), args.workers
+        )
         write_tsv(
             args.out_dir / f"{prefix}-retired-gh-runners-confirmed.tsv",
-            retired,
+            retired_rows,
             ["repo", "path", "job", "runner", "html_url"],
         )
-        print(f"retired_runner_hits={len(retired)}", file=sys.stderr)
+        print(f"retired_runner_hits={len(retired_rows)}", file=sys.stderr)
 
     if args.command in ("macos-arch", "all"):
         arch = parallel_scan(workflows, arch_hits, args.workers)
