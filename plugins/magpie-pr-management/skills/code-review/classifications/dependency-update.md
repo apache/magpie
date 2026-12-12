@@ -48,6 +48,9 @@ The lists match SPDX identifiers by prefix, case-insensitive.
 npm's `dev` flag in `package-lock.json`, or, in `uv.lock`, a package that no workspace member reaches through its dependencies or extras (only through a dependency group); a member that the others pull in only through a dependency group, such as shared test tooling, does not count as a starting point.
 Under `dev_dependencies: relaxed` a development-only package with a prohibited licence is `minor` and asks to confirm that no release artefact bundles it, and a restricted or unlisted licence raises nothing.
 Under `same` it is judged like any other.
+npm's `dev` flag says when a package is installed, not whether it ships: a bundler (webpack, Vite, Rollup, esbuild, Parcel and the like) copies `devDependencies` into the JavaScript a release carries.
+So when the npm lockfile holds a bundler, its `dev` packages get no relief, and the finding names the bundler (`bundler` in `changes`).
+A project that ships a bundled web UI some other way should set `dev_dependencies: same`.
 
 ## Run the changeset
 

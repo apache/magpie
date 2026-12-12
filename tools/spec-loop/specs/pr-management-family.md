@@ -588,7 +588,8 @@ same directory; the behaviour is unchanged.
   the answer. A development-only package (npm `dev`, or a `uv.lock` package no workspace member
   reaches outside a dependency group) is not distributed: under `dev_dependencies: relaxed` (the
   ASF default) a prohibited licence there is `minor`, and a restricted or unlisted one raises
-  nothing.
+  nothing. An npm lockfile that holds a bundler (webpack, Vite, Rollup, esbuild, Parcel, …) gets
+  no such relief for its `dev` packages, because the bundler can ship them.
 - **Batch confirmation only for listed cases.** Code review confirms one PR at a time; a batch
   (one question confirming the same action on several PRs) is allowed only for the cases
   `classifications/batch-confirmation.md` lists, added by a reviewed PR to that file, never at

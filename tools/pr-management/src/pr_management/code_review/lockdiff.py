@@ -61,6 +61,25 @@ LOCKFILES = (UV_LOCK, NPM_LOCK)
 DEFAULT_PYPI = "https://pypi.org/simple"
 DEFAULT_NPM_HOST = "registry.npmjs.org"
 DEFAULT_COOLDOWN_DAYS = 7
+#: npm packages that build a bundle: with one in the lockfile, a `dev` package can be copied
+#: into the shipped JavaScript, so `dev` no longer means "not distributed".
+BUNDLERS = frozenset(
+    {
+        "webpack",
+        "vite",
+        "rollup",
+        "esbuild",
+        "parcel",
+        "@parcel/core",
+        "rolldown",
+        "@rspack/core",
+        "turbopack",
+        "browserify",
+        "@vercel/ncc",
+        "tsup",
+        "next",
+    }
+)
 
 _BUMP_TITLE = re.compile(r"\bbump (\S+) from \S+ to \S+", re.IGNORECASE)
 _UPDATES_BODY = re.compile(r"Updates? `([^`]+)` from", re.IGNORECASE)
@@ -225,6 +244,7 @@ class Change:
     named: bool
     flags: list[dict[str, Any]] = field(default_factory=list)
     dev: bool = False
+    bundler: str | None = None  # a bundler in the same npm lockfile, which may ship dev packages
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -236,6 +256,7 @@ class Change:
             "new": self.new,
             "named": self.named,
             "dev_only": self.dev,
+            "bundler": self.bundler,
         }
 
 
@@ -412,12 +433,16 @@ def _licence_findings(
     skill asks the maintainer which rules apply. A development-only package under a policy with
     `dev_dependencies: relaxed` is not distributed, so a prohibited licence is `minor` and asks
     to confirm nothing bundles it, and a restricted or unrecognised one raises nothing more.
+    An npm `dev` package next to a bundler gets no such relief: the bundler can copy it into
+    the shipped JavaScript, so it is judged like any other.
     """
     scope = "dev-only, " if change.dev else ""
     where = (
         f"{change.name} {change.new} ({change.ecosystem}, {scope}{'named' if change.named else 'transitive'})"
     )
-    relaxed = change.dev and policy.dev_relaxed
+    relaxed = change.dev and policy.dev_relaxed and not change.bundler
+    if change.dev and change.bundler:
+        where += f" [{change.bundler} in the lockfile can bundle dev packages into the release]"
     cls = expression_class(licence, policy) if licence else None
     see = f"; check it against {policy.reference}" if policy.reference else ""
     out: list[tuple[str, str]] = []
@@ -506,6 +531,11 @@ def assess(
     listed: list[dict[str, Any]] = []
     for path, (old_text, new_text) in sorted(lockfiles.items()):
         found, current, old_names = compare(path, old_text, new_text, named)
+        bundler = (
+            min((name for name, _ in parse_npm(new_text) if name in BUNDLERS), default=None)
+            if lockfile_kind(path) == NPM_LOCK
+            else None
+        )
         changes += found
         old_norm = {normalise(n) for n in old_names}
         for change in found:
@@ -513,6 +543,7 @@ def assess(
                 continue
             pkg = current[f"{change.name}@{change.new}"]
             change.dev = pkg.dev
+            change.bundler = bundler if change.ecosystem == "npm" else None
             prior = _prior(change, old_text)
             if change.kind == "rehashed":
                 findings.append(
