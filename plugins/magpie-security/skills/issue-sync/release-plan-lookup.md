@@ -48,11 +48,10 @@ When the sync proposes or applies a milestone for a release that has a plan:
      It asks for permission again.
      Never run it unconfirmed, and never batch it with another write.
      The store keeps the page's notes and replaces only the block, and re-validates the block before it writes.
-     If the put refuses because the block changed since the read, or its push is rejected as non-fast-forward,
-     repeat the fresh `release-plan-get` and `release-plan-add`, then retry once with that read's hash.
-     The confirmed change is still only adding #N; never reuse the refused block or hash. Update-only makes
-     deletion between the read and put a refusal, so this sync cannot recreate the plan. If the one retry is
-     refused or rejected too, skip the write and put the reason in the recap.
+     If the put refuses because the block changed since the read, or its push is rejected as non-fast-forward, repeat the fresh `release-plan-get` and `release-plan-add`, then retry once with that read's hash.
+     The confirmed change is still only adding #N; never reuse the refused block or hash.
+     Update-only makes deletion between the read and put a refusal, so this sync cannot recreate the plan.
+     If the one retry is refused or rejected too, skip the write and put the reason in the recap.
    - Fresh `changed: false`: the tracker is already listed, so skip the write and say so in the recap.
    - A refusal from the fresh read ("no release plan" included) or from the helper: skip the write and put the reason in the recap.
      Never run `release-plan-put` on a plan the fresh read did not find, and never drop `--update-only`:
