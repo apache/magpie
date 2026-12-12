@@ -1494,6 +1494,52 @@ def test_pr_create_on_the_framework_may_name_its_own_skills_and_tools(
     assert "repos/apache/magpie/pulls" in fake.calls[0][0]
 
 
+_RECORD_WORD_TEXT = (
+    "fix(issue-sync): read CVE state from the record",
+    "Keeps the CVE fields in step; CVEs with no record yet are skipped.\n",
+)
+
+
+def test_pr_create_on_the_framework_may_use_the_bare_record_word(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    """On the framework repository the bare word (and its plural) is not a disclosure."""
+    fake = FakeGh()
+    git.gh_runner = fake
+    framework = dataclasses.replace(wpolicy, upstream_repo="apache/magpie")
+    _pr(git, framework, repo, workspace, *_RECORD_WORD_TEXT)
+    assert "repos/apache/magpie/pulls" in fake.calls[0][0]
+
+
+def test_pr_create_on_an_adopter_still_refuses_the_bare_record_word(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    fake = FakeGh()
+    git.gh_runner = fake
+    with pytest.raises(GitRefused, match="before disclosure: CVE;"):
+        _pr(git, wpolicy, repo, workspace, *_RECORD_WORD_TEXT)
+    assert not fake.calls
+
+
+@pytest.mark.parametrize(
+    ("text", "framework", "expected"),
+    [
+        ("read the CVE state", True, []),
+        ("CVEs and cves", True, []),
+        ("read the CVE state", False, ["CVE"]),
+        ("handle CVE-2026-12345", True, ["CVE id"]),
+        ("a CVE security fix", True, ["security fix"]),
+        ("the CVE vulnerability", True, ["vulnerability"]),
+        ("a CVE advisory", True, ["advisory"]),
+        ("CVE exploit", True, ["exploit"]),
+    ],
+)
+def test_forbidden_hits_allows_only_the_bare_record_word_on_the_framework(
+    text: str, framework: bool, expected: list[str]
+) -> None:
+    assert git_ops._forbidden_hits(text, framework=framework) == expected
+
+
 def test_pr_create_on_an_adopter_still_refuses_the_framework_names(
     git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
 ) -> None:
@@ -1510,11 +1556,12 @@ def test_pr_create_on_an_adopter_still_refuses_the_framework_names(
         ("fix(cve-allocate): CVE-2026-12345", "ok"),
         ("ok", "generate-cve-json: a security fix"),
         ("ok", "cve-tool: the vulnerability in parsing"),
-        ("ok", "a CVE for cve-tool"),
+        ("ok", "a CVE record, see the advisory"),
+        ("CVEs: exploit the parser", "ok"),
         # Text naming the framework does not make the target the framework.
         ("ok", "--repo apache/magpie upstream_repo = apache/magpie cve-tool"),
         # A name glued to another word is not a framework name.
-        ("ok", "xcve-allocate and cve-tool-x"),
+        ("ok", "xadvisory-view and advisory-view-x"),
     ],
 )
 def test_pr_create_on_the_framework_still_refuses_disclosures(

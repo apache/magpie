@@ -2187,10 +2187,16 @@ and tracked by the pre-commit sync check).
   exact security-family skill, tool and file names listed in
   `magpie_vcs.publication.FRAMEWORK_IDENTIFIERS` (`generate-cve-json`, `cve-tool`,
   `github-advisory.md`, `dependency-vulnerability-audit`, …) are cut out before the scan,
-  since the framework's public tree shows them anyway. Every other word is still scanned,
-  a CVE id and security-fix framing are matched on the text as written, and on any other
-  repository the same names block as before. `vetted-op-git git-pr-create` applies the
-  same rule when the approved policy's upstream is `apache/magpie`.
+  since the framework's public tree shows them anyway. On the same target the bare word
+  `CVE` / `CVEs` (`magpie_vcs.publication.FRAMEWORK_ALLOWED_TERMS`) is not reported
+  either, when the target is also trusted (a simple `gh` command that no environment
+  variable or earlier segment can steer elsewhere): the framework builds the tooling for
+  these records and has to name them.
+  Every other word is still scanned, a CVE id and security-fix framing are matched on
+  the text as written, every other term (`vulnerability`, `advisory`, `exploit`, …)
+  still blocks, and on any other repository the same names and the bare word block as
+  before. `vetted-op-git git-pr-create` applies the same rule when the approved policy's
+  upstream is `apache/magpie`.
 - **`cd <dir>` transition tracking**: Tracks working directory transitions across
   composite subcommands (e.g. `cd ../upstream && git commit -m "..."`).
 - **Deterministic git remote verification**: Repository scope is determined by

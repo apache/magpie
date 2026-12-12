@@ -567,9 +567,13 @@ publication, with a human gate and an audit-log entry at every step.
   is the upstream; never the text), the exact names in
   `publication.FRAMEWORK_IDENTIFIERS` (security-family skills, tools,
   vetted operations and files such as `generate-cve-json` or
-  `github-advisory.md`) are cut out before the scan (#2134, #2143); a CVE
-  id and security-fix framing are still matched on the text as written,
-  and on every other repository the names block as before.
+  `github-advisory.md`) are cut out before the scan (#2134, #2143), and,
+  when the command's target is also trusted (a simple `gh` command that
+  no environment variable or earlier segment can steer elsewhere), the
+  bare word `CVE` / `CVEs` (`publication.FRAMEWORK_ALLOWED_TERMS`) is
+  not reported (#2828); a CVE id and security-fix framing are still
+  matched on the text as written, every other term still blocks, and on
+  every other repository the names and the bare word block as before.
   In a framework checkout reached through the session-root fallback, a
   `git commit` / `tag` / `merge` or `gh pr` / `gh issue` block caused only
   by those names says so and suggests a neutral rewording, naming no other

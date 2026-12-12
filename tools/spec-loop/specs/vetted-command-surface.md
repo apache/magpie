@@ -623,8 +623,10 @@ applies only when the forge's compare of the pushed branch against `pr_base`
 lists every changed file under one of them, with the branch's head at the local
 branch's commit, so a source-repository change never gets it; when the policy's
 upstream is the framework repository itself, `apache/magpie`, the exact framework
-names in `FRAMEWORK_IDENTIFIERS` are cut out before the scan, while a CVE id and
-security-fix framing are still matched on the text as written).
+names in `FRAMEWORK_IDENTIFIERS` are cut out before the scan and the bare word
+`CVE` / `CVEs` (`FRAMEWORK_ALLOWED_TERMS`) is not reported, while a CVE id and
+security-fix framing are still matched on the text as written and every other
+term is still refused).
 `--policy-from <absolute dir>` (on `vetted-op-git`, and on `vetted-op`,
 `vetted-op-read` and `vetted-op-tracker`, where it makes even a read require an
 approved policy; on all of them the directory must be a `checkouts` entry of

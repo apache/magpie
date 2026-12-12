@@ -318,6 +318,15 @@ def test_always_scanned_terms_are_default_terms() -> None:
     assert {"CVE id", "security fix"} <= set(publication.ALWAYS_SCANNED_TERMS)
 
 
+def test_framework_allowed_terms_are_default_terms_never_always_scanned() -> None:
+    labels = {label for label, _ in publication.DEFAULT_TERMS}
+    allowed = set(publication.FRAMEWORK_ALLOWED_TERMS)
+    assert allowed <= labels
+    # The bare record word only: an id and security-fix framing stay refused everywhere.
+    assert not allowed & set(publication.ALWAYS_SCANNED_TERMS)
+    assert publication.FRAMEWORK_ALLOWED_TERMS == ("CVE",)
+
+
 @pytest.mark.parametrize("name", publication.FRAMEWORK_IDENTIFIERS)
 def test_framework_identifier_is_a_name_never_prose(name: str) -> None:
     # A whole name with no whitespace, so the exemption can never cover a phrase.

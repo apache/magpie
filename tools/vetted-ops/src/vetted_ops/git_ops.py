@@ -3011,16 +3011,19 @@ def _forbidden_hits(text: str, *, framework: bool = False) -> list[str]:
 
     With ``framework`` (the policy's upstream is the framework repository itself) the
     framework's own skill and tool names are cut out first, so they cannot trip a term by
-    themselves; ``ALWAYS_SCANNED_TERMS`` (a CVE id, security-fix framing) are still matched
-    on the text as written.
+    themselves, and the labels in ``FRAMEWORK_ALLOWED_TERMS`` (the bare record word) are not
+    reported; ``ALWAYS_SCANNED_TERMS`` (a CVE id, security-fix framing) are still matched on
+    the text as written, and every other term is still matched.
     """
-    from .forbidden_terms import ALWAYS_SCANNED_TERMS, DEFAULT_TERMS
+    from .forbidden_terms import ALWAYS_SCANNED_TERMS, DEFAULT_TERMS, FRAMEWORK_ALLOWED_TERMS
 
     scanned = _strip_framework_identifiers(text) if framework else text
+    allowed = set(FRAMEWORK_ALLOWED_TERMS) - set(ALWAYS_SCANNED_TERMS) if framework else set()
     return [
         label
         for label, pattern in DEFAULT_TERMS
-        if re.search(pattern, text if label in ALWAYS_SCANNED_TERMS else scanned, re.IGNORECASE)
+        if label not in allowed
+        and re.search(pattern, text if label in ALWAYS_SCANNED_TERMS else scanned, re.IGNORECASE)
     ]
 
 
@@ -3046,7 +3049,8 @@ def pr_create(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> 
     # (`published_terms`, from `PUBLISHABLE_TERMS` only), and only for a branch
     # that changes nothing outside `published_paths`; every other term stays.
     # On the framework repository itself, its own skill and tool names (`generate-cve-json`)
-    # may be named: the target is the approved policy's upstream, never the text.
+    # and the bare record word (`FRAMEWORK_ALLOWED_TERMS`) may be named: the target is the
+    # approved policy's upstream, never the text.
     from .forbidden_terms import FRAMEWORK_REPO
 
     framework = policy.upstream_repo.lower() == FRAMEWORK_REPO
