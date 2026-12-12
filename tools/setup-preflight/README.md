@@ -10,6 +10,7 @@
   - [Why it is installed into the project](#why-it-is-installed-into-the-project)
   - [Invocation](#invocation)
   - [Derived wiring merge](#derived-wiring-merge)
+  - [Template scaffold](#template-scaffold)
   - [Output](#output)
     - [The scopes](#the-scopes)
   - [Two rules that are the reason this is code](#two-rules-that-are-the-reason-this-is-code)
@@ -189,6 +190,33 @@ A `plugins:` entry the `apache/magpie` marketplace does not ship is refused
 too: the lock is a committed file anyone can edit, so the set of plugins the
 merge may enable is closed.
 Without `--write` nothing is written.
+
+## Template scaffold
+
+`setup install` Step 9 scaffolds `.apache-magpie-overrides/` from the shipped
+project template. That copy is a named operation too:
+
+```bash
+uv run --project tools/setup-preflight setup-scaffold \
+  --template <snapshot-dir>/projects/_template \
+  --dest .apache-magpie-overrides --write
+```
+
+The copied checker runs the same command as a module:
+
+```bash
+PYTHONPATH="<checker-dir>" magpie-python -P -m setup_preflight.scaffold \
+  --template <snapshot-dir>/projects/_template \
+  --dest .apache-magpie-overrides --write
+```
+
+It copies the template files, never overwrites a file already present, and
+refuses a symlink in the template or at the destination.
+`.gitignore`, `pr-management-triage-ci-check-map.md` and the five personal
+contributor-growth files are excluded by default; `--exclude` adds another.
+Without `--write` it reports what it would copy and leaves the destination
+alone. The report names the files it copied, skipped because they already
+exist, and excluded, and any symlink it refused.
 
 ## Output
 
