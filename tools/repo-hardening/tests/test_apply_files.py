@@ -316,6 +316,7 @@ def test_no_resolve_leaves_unresolved_refs_by_hand(fixture_repo, tmp_path):
     ("argv", "error", "exit_code"),
     [
         (["--repository", "not a repo"], "--repository", 2),
+        (["--repository", "apache/airflow\n"], "--repository", 2),
         (["--image-digest", "python:3.14=latest"], "--image-digest", 2),
         (["--owners", "maintainers"], "--owners", 2),
         (["--owners", "@ok @org/team/extra"], "--owners", 2),
@@ -619,7 +620,8 @@ def test_cancel_workflow_cancels_every_run_not_from_this_repository(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "name", ["scripts/release x @evil.sh", "release#.sh", "dev/release/a*b", "release\\x.sh"]
+    "name",
+    ["scripts/release x @evil.sh", "release#.sh", "dev/release/a*b", "release\\x.sh", "scripts/release.sh\n"],
 )
 def test_codeowners_never_takes_a_name_that_is_not_a_plain_path(tmp_path, name):
     files = {WF: "on: push\njobs: {}\n", name: "", "scripts/release.sh": ""}

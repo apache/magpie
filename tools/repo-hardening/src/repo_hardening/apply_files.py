@@ -395,7 +395,7 @@ def parse_ls_remote(text: str) -> dict[str, str]:
     peeled: dict[str, str] = {}
     for line in text.splitlines():
         parts = line.split()
-        if len(parts) != 2 or not _FULL_SHA.match(parts[0]):
+        if len(parts) != 2 or not _FULL_SHA.fullmatch(parts[0]):
             continue
         sha, ref = parts
         if ref.endswith("^{}"):
@@ -412,7 +412,7 @@ def _version_key(tag: str) -> tuple[int, ...]:
 
 def resolve_ref(refs: dict[str, str], ref: str) -> tuple[str, str] | None:
     """``(sha, version comment)`` for *ref*, or ``None`` when it cannot be resolved."""
-    if _FULL_SHA.match(ref):
+    if _FULL_SHA.fullmatch(ref):
         sha = ref
     else:
         sha = refs.get(f"refs/tags/{ref}") or refs.get(f"refs/heads/{ref}") or ""
@@ -426,7 +426,7 @@ def resolve_ref(refs: dict[str, str], ref: str) -> tuple[str, str] | None:
     related = [t for t in tags if t == ref or t.startswith(ref + ".")] or tags
     if related:
         return sha, max(related, key=lambda t: (_version_key(t), len(t)))
-    if _FULL_SHA.match(ref):
+    if _FULL_SHA.fullmatch(ref):
         return None
     return sha, ref
 
@@ -501,7 +501,7 @@ def _pin_uses(
         return Edit(index, 1, [f"{match.group('head')}docker://{image}@{digest}{match.group('tail') or ''}"])
     target, _, ref = value.partition("@")
     repository = "/".join(target.split("/")[:2])
-    if not ref or not _REPOSITORY.match(repository) or not _REF.match(ref):
+    if not ref or not _REPOSITORY.fullmatch(repository) or not _REF.fullmatch(ref):
         outcome.manual.append(f"{where}: {value} is not an action reference this recipe can pin")
         return None
     if SHA_REF.search(value) and _has_comment(workflow, index + 1):
@@ -525,7 +525,7 @@ def _pin_image(
     workflow: Workflow, index: int, match: re.Match[str], params: Params, outcome: Outcome
 ) -> Edit | None:
     image = match.group("value")
-    if "${{" in image or DIGEST.search(image) or not _IMAGE.match(image):
+    if "${{" in image or DIGEST.search(image) or not _IMAGE.fullmatch(image):
         return None
     digest = params.image_digests.get(image)
     if not digest:
@@ -766,7 +766,7 @@ jobs:
 
 @recipe("H-WF-05")
 def recipe_fork_guards(tree: Tree, params: Params, outcome: Outcome) -> None:
-    if not _REPOSITORY.match(params.repository):
+    if not _REPOSITORY.fullmatch(params.repository):
         outcome.manual.append("fork guards need the repository as owner/name (--repository)")
         return
     guard = guard_expression(params.repository)
@@ -1018,7 +1018,7 @@ def recipe_codeowners(tree: Tree, params: Params, outcome: Outcome) -> None:
     rel = tree.find_first(_CODEOWNERS)
     text = tree.read(rel) if rel else ""
     owners = params.owners or _default_owners(text or "")
-    if not owners or not all(_OWNER.match(o) for o in owners):
+    if not owners or not all(_OWNER.fullmatch(o) for o in owners):
         outcome.manual.append("CODEOWNERS needs the owners to assign (--owners)")
         return
     rules = codeowners_rules(text or "")
@@ -1027,7 +1027,7 @@ def recipe_codeowners(tree: Tree, params: Params, outcome: Outcome) -> None:
         return
     patterns: list[str] = []
     for path in missing:
-        if not _SAFE_PATH.match(path) or ".." in path.split("/"):
+        if not _SAFE_PATH.fullmatch(path) or ".." in path.split("/"):
             outcome.manual.append(
                 f"CODEOWNERS: add an owner for {path!r} by hand; the name is not a plain path"
             )
@@ -1071,7 +1071,7 @@ def recipe_security_md(tree: Tree, params: Params, outcome: Outcome) -> None:
     if rel and has_contact and has_time:
         return
     contact = params.contact
-    if not contact and _REPOSITORY.match(params.repository):
+    if not contact and _REPOSITORY.fullmatch(params.repository):
         contact = f"https://github.com/{params.repository}/security/advisories/new"
     if not has_contact and not (_EMAIL.fullmatch(contact) or _PRIVATE_FORM.search(contact)):
         outcome.manual.append("SECURITY.md needs a private contact address or form (--contact)")
@@ -1369,13 +1369,13 @@ def _params(args: argparse.Namespace, profile: str) -> tuple[Params | None, str]
     digests: dict[str, str] = {}
     for item in args.image_digest:
         image, _, digest = item.partition("=")
-        if not _IMAGE.match(image) or not _IMAGE_DIGEST.match(digest):
+        if not _IMAGE.fullmatch(image) or not _IMAGE_DIGEST.fullmatch(digest):
             return None, f"--image-digest {item!r} is not IMAGE=sha256:<64 hex>"
         digests[image] = digest
-    if args.repository and not _REPOSITORY.match(args.repository):
+    if args.repository and not _REPOSITORY.fullmatch(args.repository):
         return None, f"--repository {args.repository!r} is not owner/name"
     owners = args.owners.split()
-    if any(not _OWNER.match(o) for o in owners):
+    if any(not _OWNER.fullmatch(o) for o in owners):
         return None, "--owners takes @user, @org/team or an e-mail address"
     if not 1 <= args.response_days <= 90:
         return None, "--response-days must be between 1 and 90"
