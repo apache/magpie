@@ -16,6 +16,7 @@
   - [Delegation](#delegation)
     - [Discovery](#discovery)
   - [Isolated-setup verification](#isolated-setup-verification)
+  - [Repo-health state](#repo-health-state)
   - [Tests](#tests)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -458,6 +459,22 @@ It prints `facts` and one `findings` entry per check, 1 to 19, with a `status`
 or `conditional-checks.md` the agent finishes it with.
 It writes nothing and reaches no network; besides reading files it runs `git`, `claude --version`, and on Linux `bwrap --version` and `socat -V`,
 and it prints no shell rc line other than the matched `source` and `alias` lines.
+
+## Repo-health state
+
+`repo_health_state.py` reads and writes `repo-health-state.json`, the repo-health family's state, next to `reconciled.json` in this checkout's own personal layer (`layers.stamp_dir`).
+The layout and the schedule are those of the [repository hardening design](../../docs/designs/2026-12-12-repo-hardening.md#schedule-and-state); the file carries `"schema_version": 1`.
+
+- `load(root)` returns the empty state when the file does not exist.
+  A file that is not valid JSON, has another `schema_version` or an unexpected shape raises `StateError`, and `save` refuses to replace it.
+- `save(root, state)` writes a temporary file in the same directory, syncs it and renames it over the old one, so the file is either the old or the whole new content; the file is mode 0600.
+- `record_check(state, results, catalogue_version, fingerprint, now)` and `record_suggestion(state, now)` return an updated copy.
+- `inputs_fingerprint(root)` is `sha256:<hex>` over the paths and contents of `.asf.yaml`, `.github/workflows/**`, `.github/actions/**`, `.github/dependabot.yml` (or `.yaml`), `CODEOWNERS` (root, `.github/`, `docs/`) and `SECURITY.md` (root, `.github/`).
+  It reads the working tree only; a missing input contributes a fixed marker, and links are recorded, not followed.
+- `is_due(state, interval_days, current_fingerprint, now)` returns `(due, reason)`: due when the fingerprint changed, when `interval_days` passed since the later of `last_checked_at` and `last_suggested_at`, or when neither was recorded.
+  An interval of 0 turns the timer off, and then only a changed fingerprint makes the check due.
+
+The file is bookkeeping (`layers.BOOKKEEPING`), so writing it never makes a personal layer look configured.
 
 ## Tests
 

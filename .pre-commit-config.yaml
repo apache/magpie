@@ -835,3 +835,16 @@ repos:
         # tool code, so a change there can close a gap or break a count claim.
         files: ^(tools/spec-loop/specs/.*\.md|tools/spec-validator/(src|pyproject\.toml)|(skills|plugins/[^/]+/skills)/.*/SKILL\.md|tools/.*\.py)
         pass_filenames: false
+
+  # Validate the repository-hardening catalogue (tools/repo-hardening):
+  # IDs, categories, field values, the zizmor audit allowlist, routes, and
+  # no ASF wording in measures that apply to every repository. Per-measure
+  # pages are not required yet (`--pages-dir` is off by default).
+  - repo: local
+    hooks:
+      - id: repo-hardening-catalogue
+        name: repo-hardening-catalogue (catalogue fields, IDs and scope wording)
+        language: system
+        entry: uv run --project tools/repo-hardening repo-hardening-catalogue-validate
+        files: ^tools/repo-hardening/(src/.*|pyproject\.toml)$
+        pass_filenames: false
