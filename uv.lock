@@ -28,6 +28,7 @@ members = [
     "magpie-dev",
     "magpie-discourse",
     "magpie-fossil",
+    "magpie-gerrit",
     "magpie-gitlab",
     "magpie-local-tracker",
     "magpie-maildir",
@@ -758,6 +759,21 @@ dev = [{ name = "magpie-dev", editable = "tools/dev" }]
 name = "magpie-fossil"
 version = "0.1.0"
 source = { editable = "tools/fossil" }
+
+[package.dev-dependencies]
+dev = [
+    { name = "magpie-dev" },
+]
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [{ name = "magpie-dev", editable = "tools/dev" }]
+
+[[package]]
+name = "magpie-gerrit"
+version = "0.1.0"
+source = { editable = "tools/gerrit" }
 
 [package.dev-dependencies]
 dev = [
