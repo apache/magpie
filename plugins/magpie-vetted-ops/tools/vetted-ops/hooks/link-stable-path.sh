@@ -94,6 +94,30 @@ for dir in "$HOME/.cache" "$HOME/.cache/apache-magpie" "$base" \
   "$HOME/.local" "$HOME/.local/state" "$stage_root"; do
   real_dir "$dir" || { echo "magpie-vetted-ops: $dir is not a plain directory you own; not copying" >&2; exit 0; }
 done
+
+# The launcher runs uv with UV_CACHE_DIR pointed here, so a sandboxed command
+# cannot influence the environment an outside-sandbox dispatcher starts. Keep
+# one directory per plugin version and point `current` at the newest. A real
+# directory at `current` is the operator's manual cache and is left alone.
+uv_cache="$HOME/.local/share/apache-magpie/vetted-ops/uv-cache"
+cache_ready=1
+for dir in "$HOME/.local/share" "$HOME/.local/share/apache-magpie" \
+  "$HOME/.local/share/apache-magpie/vetted-ops" "$uv_cache"; do
+  real_dir "$dir" || cache_ready=
+done
+if [ -n "$cache_ready" ]; then
+  cache_version="$uv_cache/$version"
+  if [ ! -e "$cache_version" ] && [ ! -L "$cache_version" ]; then
+    mkdir -m 700 "$cache_version" 2>/dev/null || true
+  fi
+  if [ -d "$cache_version" ] && [ ! -L "$cache_version" ]; then
+    current_cache="$uv_cache/current"
+    if [ ! -e "$current_cache" ] || [ -L "$current_cache" ]; then
+      ln -sfn "$cache_version" "$current_cache" 2>/dev/null || true
+    fi
+  fi
+fi
+
 # Expected from the home directory, which the sandbox cannot replace, never from $base itself.
 base_real="$(cd "$HOME" && pwd -P)/.cache/apache-magpie/vetted-ops"
 cd "$base" || exit 0
