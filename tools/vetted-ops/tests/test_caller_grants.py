@@ -60,6 +60,7 @@ NOT_NEEDED: dict[str, set[str]] = {
     "issue-fix-workflow": {"pr-add-label"},
     "audit-finding-fix": {"pr-add-label"},
     "release-prepare": {"pr-add-label"},
+    "repo-hardening-apply": {"pr-add-label"},
 }
 
 

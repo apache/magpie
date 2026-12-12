@@ -566,7 +566,13 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Read-back after each write.
                            "ruleset-get", "environment-get", "environment-branch-policies",
                            "actions-workflow-permissions", "repo-settings",
-                           "dependabot-alerts-status", "repo-viewer-permissions"]
+                           "dependabot-alerts-status", "repo-viewer-permissions",
+                           # The file changes: one local commit, then the PR the user confirms.
+                           "git-fetch", "git-worktree-add", "git-worktree-sync",
+                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-switch", "git-switch-create",
+                           "git-stage", "git-commit", "git-push-branch", "git-pr-create",
+                           "git-delete-fork-branch"]
 ```
 
 `mentoring-welcome` needs no operation of its own: it works on upstream issues
