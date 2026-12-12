@@ -24,10 +24,11 @@ uv run --project <framework>/tools/pr-management pr-management triage guard appr
   For any other error, including a policy refusal, surface it and stop for that run.
 
   ```bash
-  gh run rerun <run_id> --repo <upstream>
+  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage run-rerun <run_id>
   ```
 
   If the re-run reports *"already running"*, take no further action.
+  If it is refused or fails, surface the error for that run; never retry it with plain `gh`.
 
 - `proceed: false` with "already approved" → nothing to do; say so in one line, so the no-op is visible.
 
@@ -52,7 +53,7 @@ Capture the comment receipt as in [the recording protocol](../recovery.md#action
 If posting is refused, fails or cannot be confirmed, stop for this PR before closing or labelling it.
 
 ```bash
-gh pr close <M> --repo <upstream>
+uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-close <M>
 uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label <M> "suspicious changes detected"
 ```
 

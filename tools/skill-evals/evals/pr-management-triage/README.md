@@ -5,7 +5,7 @@
 
 Behavioral evals for the `pr-management-triage` skill.
 
-## Suites (67 cases total)
+## Suites (68 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Behavioral evals for the `pr-management-triage` skill.
 | deliver-note | Delivering a note | 7 | A moved head re-classifies; a passing guard renders; an unresolved placeholder stops the delivery; `pr-body` reads the current body, folds, then edits; `comment` posts the rendered file; the author is assigned afterwards |
 | guard-reroute | `mark-ready` guard | 5 | A clean guard labels with the exact command; pending approval, a conflict, unknown mergeability and a moved head each route where `reroute` says, never to a label |
 | remove-ready-label | Ready-label removal | 8 | Vetted command and order for comment, draft and audit, the merit-discussion exception, policy refusals, retry after approval, and GitHub 422 and 404 responses |
-| vetted-actions | Confirmed PR and CI writes | 3 | Exact commands after a guard passes, policy refusals, the specific approval fallback and comment delivery before closing |
+| vetted-actions | Confirmed PR and CI writes | 4 | Exact commands after a guard passes, policy refusals, the specific approval fallback, comment delivery before closing, and the vetted close |
 | interaction-progress | Interaction loop | 4 | Per-PR drill-ins retain the original one-based group position at the first, middle, and last rows and show the active classify-to-propose transition for `[E]` and `[P]` entry |
 | unlisted-value-batch | Batch execution (exit `5`) | 2 | Two groups refusing different unlisted labels → one question for the run, retried only where the maintainer added the value; the same value refused in two author sets → one deduplicated ask |
 
@@ -50,6 +50,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-12 | `a9557765` (fix/pr-triage-rerun-close-vetted) | `opus[1m]` | 2 | pass |  |
 | 2026-12-12 | `46ed31d4` (pr-triage-vetted-writes) | `gpt-6.2-sol` | 1 | pass | Fixed protected Codex eval entry point; isolated cwd; read-only child; shell, apps, browser and plugins disabled. |
 | 2026-12-12 | `2c0519a6` (pr-triage-vetted-writes) | `gpt-6.2-sol` | 1 | pass | Fixed protected Codex eval entry point; isolated cwd; read-only child; shell, apps, browser and plugins disabled. |
 | 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 1 | pass |  |
