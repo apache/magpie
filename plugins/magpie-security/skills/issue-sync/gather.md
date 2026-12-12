@@ -159,6 +159,12 @@ Process for finding the real reporter and the original thread:
    [`tools/gmail/search-queries.md`](../../../../tools/gmail/search-queries.md#security-issue-sync--reporter-thread-lookup-by-distinctive-phrase)
    (this project's GitHub-notification exclusions are in
    [`<project-config>/project.md`](../../../../<project-config>/project.md#gmail-and-ponymail)).
+   **Never narrow this or any reporter-thread search by excluding `via <list>` senders or the list address as sender**:
+   the list rewrites an outside reporter's `From:` to `"<Name> via <list>" <<list address>>`, so that term hides the reporter's own replies.
+   Filter noise by subject or thread instead
+   ([rule](../../../../tools/gmail/search-queries.md#never-exclude-list-rewritten-senders)).
+   **Recheck:** when a search narrowed by any negative sender term finds no reporter reply,
+   re-run it without the negative sender terms before concluding the reporter has not replied.
 
 3. **Identify the original sender:** the message whose `In-Reply-To` is empty (the root of its thread)
    and whose `From:` is **not** the team member who created the GitHub issue.

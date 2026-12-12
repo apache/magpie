@@ -8,6 +8,7 @@
 - [Gmail — search query templates](#gmail--search-query-templates)
   - [Gmail operator cheat-sheet](#gmail-operator-cheat-sheet)
   - [GitHub-notification exclusions](#github-notification-exclusions)
+  - [Never exclude list-rewritten senders](#never-exclude-list-rewritten-senders)
   - [Query templates by skill](#query-templates-by-skill)
     - [`security-issue-import` — candidate-listing query](#security-issue-import--candidate-listing-query)
     - [`security-issue-import` — GHSA-advisory query (mandatory second pass)](#security-issue-import--ghsa-advisory-query-mandatory-second-pass)
@@ -77,6 +78,36 @@ chatter. See the `security-issue-import` query template below.
 
 For projects that host their tracker elsewhere (or do not mirror to
 the list), trim or replace these as needed.
+
+## Never exclude list-rewritten senders
+
+An ASF mailing list rewrites an outside poster's `From:` to
+`"<Name> via <list>" <<list address>>` (DMARC rewriting), and the
+PonyMail archive shows the same rewritten sender.
+That rewritten form is how an outside reporter's mail appears, so a
+reporter-thread search must **never** carry a negative sender term
+for it: no `-from:<list address>`, no `-"via <list>"`, no
+`-from:"via security"`, and no PonyMail `query` negation on the
+sender.
+Such a term drops the reporter's replies along with the list noise,
+and nothing reports that anything was dropped.
+Filter noise by subject or thread instead (the tracker-mirror
+`[<tracker-repo>]` subject, `To: <tracker-noreply>`, or threadId
+dedup), and classify the hits by sender after the search.
+In a reporter-thread search the only sender exclusions allowed are the
+dedicated bot addresses listed in
+[GitHub-notification exclusions](#github-notification-exclusions)
+and the team's own outbound senders (`-from:me`,
+`-from:<security-team-member>`), which never carry a reporter's mail.
+
+**Recheck before concluding *"no reply"*.** When a search narrowed by
+any negative sender term finds no reporter reply, re-run it without
+the negative sender terms before recording that the reporter has not
+replied.
+Only a backend that answered (an authenticated mailbox, an archive
+search that returned a result set) supports *"no reply"*; an
+unavailable or unauthenticated backend makes the answer *unknown*,
+and the sync says so instead.
 
 ## Query templates by skill
 

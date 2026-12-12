@@ -59,6 +59,8 @@ otherwise it is unknown — stop the paired check, say *"archive cross-check unk
 **Do not exclude `-from:<security-list>`.** That address carries CVE-tool bookkeeping,
 **ASF Security Team forwarding of inbound reports**, and ad-hoc ASF Security discussion / advice;
 excluding it would drop the forwarded reports.
+For the same reason never exclude `via <list>` display names: the list rewrites an outside reporter's `From:` to that form
+([rule](../../../../tools/gmail/search-queries.md#never-exclude-list-rewritten-senders)).
 Bookkeeping is filtered by subject pattern instead — by the
 [Step 1 pre-filter](#step-1-pre-filter--classes-decidable-from-subject-and-sender) below,
 with the `cve-tool-bookkeeping` row of the Step 3 classification table as the backstop for the body-line variant.
