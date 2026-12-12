@@ -26,7 +26,7 @@
 
 The sandboxes the agents ship with enclose shell commands and their children.
 They do not enclose the agent process: in Claude Code the file tools, hooks and local MCP servers run outside the sandbox.
-Published escapes have mostly gone through that gap, where a file the agent writes inside the sandbox is executed later by a component outside it.
+Published escapes have gone through that gap, where a file the agent writes inside the sandbox is executed later by a component outside it.
 
 Magpie's clean environment, action guard, permission rules and vetted operations narrow what the agent can do, but they do not add the missing process boundary.
 A supported whole-agent sandbox closes it, and is the advisable setup for unattended runs, runs with approval prompts disabled, and agents for which Magpie configures no OS sandbox.
