@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# https://www.apache.org/licenses/LICENSE-2.0
+repos:
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+  - repo: local
+    hooks:
+      - id: check-asf-yaml-no-teams
+        name: .asf.yaml names no teams
+        entry: scripts/check_asf_yaml_no_teams.py
+        language: python
+        files: ^\.asf\.yaml$
