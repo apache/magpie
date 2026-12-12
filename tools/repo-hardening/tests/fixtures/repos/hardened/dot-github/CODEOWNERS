@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# https://www.apache.org/licenses/LICENSE-2.0
+# Workflows, settings and release paths need a maintainer review.
+/.github/ @example/maintainers
+/.asf.yaml @example/maintainers
+/terraform/ @example/infra
+/scripts/release.sh @example/maintainers

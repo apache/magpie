@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# https://www.apache.org/licenses/LICENSE-2.0
+github:
+  description: Example project
+  protected_branches:
+    main:
+      required_status_checks:
+        contexts:
+          - gate
+  environments:
+    release:
+      required_reviewers:
+        - type: User
+          id: maintainer-one
+notifications:
+  commits: commits@example.org

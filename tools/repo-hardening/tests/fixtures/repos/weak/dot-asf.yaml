@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# https://www.apache.org/licenses/LICENSE-2.0
+github:
+  oidc_subject:
+    include_claim_keys: [repo, context]
+  protected_branches:
+    main:
+      required_status_checks:
+        contexts:
+          - build-and-test
+  rulesets:
+    - name: main
+      bypass_teams: [committers]
+notifications:
+  commits: commits@example.org
+notifications:
+  jobs: jobs@example.org

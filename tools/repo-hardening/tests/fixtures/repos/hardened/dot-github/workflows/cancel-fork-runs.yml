@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# https://www.apache.org/licenses/LICENSE-2.0
+name: Cancel fork runs
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+permissions: {}
+jobs:
+  cancel:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel queued runs whose head repository is a fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh run list --repo "$REPO" --status queued --json databaseId,headRepository \
+            --jq '.[] | select(.headRepository.fork) | .databaseId' |
+            xargs -r -n1 gh run cancel --repo "$REPO"
