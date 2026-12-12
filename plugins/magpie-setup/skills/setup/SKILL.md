@@ -39,7 +39,7 @@ license: Apache-2.0
      <upstream>                 → adopter's public source repo (the repo this skill is being run in)
      <framework-source>         → the apache-magpie source we download a snapshot from
                                    — one of: signed zip from ASF dist, git tag, git branch.
-                                   See [`docs/setup/install-recipes.md`](../../../../docs/quick-start/other-install-methods.md). -->
+                                   See [`docs/setup/install-recipes.md`](https://magpie.apache.org/docs/quick-start/other-install-methods/). -->
 
 # setup
 
@@ -73,7 +73,7 @@ denied credential or socket):
 **The marketplace install is the default.**
 One `marketplace add`, then one `plugin install` per skill family, and nothing is written to the repo.
 Walk-through: [`install.md` → Step M0b](install.md#step-m0b--pre-fill-from-the-committed-floor), which reads any committed floor first.
-Per-agent reference: [`docs/setup/marketplace.md`](../../../../docs/setup/marketplace.md).
+Per-agent reference: [`docs/setup/marketplace.md`](https://magpie.apache.org/docs/setup/marketplace/).
 
 ## First — the welcome guide
 
@@ -213,7 +213,7 @@ When the first positional argument matches no sub-action in the table above and 
 | `agents:<list>` | Comma-separated **agent targets** to wire symlinks into ([`agents.md`](agents.md) registry ids). When passed, it **replaces** the detected set for that run — except `universal` (`.agents/skills/`), which is always kept. Defaults on `adopt`/`update`: [`agents.md` → Active-target selection](agents.md#active-target-selection--which-dirs-adopt-wires). |
 | `skill-families:<list>` | Comma-separated **opt-in** families: what to symlink on the snapshot path, which `magpie-<family>` plugins to install on the marketplace path. Any opt-in family declared by a `family:` key in the snapshot. Default on `adopt`: prompt ([`install.md` Step 5](install.md#step-5--pick-the-skill-families-and-mcp-servers)). Default on `update`: [`update.md` → Inputs](update.md#inputs). Never accepts the always-on families (`setup`, `utilities`); per [Golden rule 8](#golden-rules) they are wired on every run and cannot be requested or opted out of. |
 | `--purge-overrides` | *(`unadopt` and `uninstall`)* Also `git rm -r` `.apache-magpie-overrides/`. Default on both: keep. |
-| `--no-overrides` | *(any framework skill)* Skip override lookup for this one invocation and run on framework defaults. Override files on disk are not read, changed, or deleted. The safety baseline (confidentiality, privacy, security) still applies. See [One-shot defaults run](../../../../docs/setup/agentic-overrides.md#one-shot-defaults-run). |
+| `--no-overrides` | *(any framework skill)* Skip override lookup for this one invocation and run on framework defaults. Override files on disk are not read, changed, or deleted. The safety baseline (confidentiality, privacy, security) still applies. See [One-shot defaults run](https://magpie.apache.org/docs/setup/agentic-overrides/#one-shot-defaults-run). |
 | `dry-run` | Show what the skill would do without writing anything. |
 
 ## What this skill is NOT for

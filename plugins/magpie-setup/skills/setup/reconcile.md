@@ -10,7 +10,7 @@ the `reconciled:` stamp — the fingerprint the shared pre-flight block
 step 4) compares against on every skill invocation afterwards. See
 [`locks.md`](locks.md#the-reconciled-block--what-was-checked-not-what-to-install)
 for the stamp's format and
-[`docs/designs/2026-09-21-marketplace-reconciliation-tracking.md`](../../../../docs/designs/2026-09-21-marketplace-reconciliation-tracking.md)
+[`docs/designs/2026-09-21-marketplace-reconciliation-tracking.md`](https://magpie.apache.org/docs/designs/2026-09-21-marketplace-reconciliation-tracking/)
 for the design this sub-action implements.
 
 **Scope: every adopted or configured project, any install method.** A
@@ -195,7 +195,7 @@ committed one.
 3. **`requires_config` resolution.** For every skill in scope, resolve
    each `requires_config:` entry through the lookup chain
    (the personal layer's `<file>`, then `.apache-magpie-overrides/<file>`,
-   [`agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md)).
+   [`agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/)).
    An entry that resolves through neither is a finding: *"`<skill
    name>` requires `<file>`, which is not configured"* — propose
    `/magpie-setup:setup config <skill>` for it.
@@ -456,7 +456,7 @@ Once every finding has been confirmed, applied, or declined:
   or would have written, as the stamp's own `version`. This
   suppresses the pre-flight's project-wide
   sweep proposal until that version changes, per
-  [`agentic-overrides.md` → Reconciliation on framework upgrade](../../../../docs/setup/agentic-overrides.md#reconciliation-on-framework-upgrade);
+  [`agentic-overrides.md` → Reconciliation on framework upgrade](https://magpie.apache.org/docs/setup/agentic-overrides/#reconciliation-on-framework-upgrade);
   it does not suppress the per-skill checks for skills whose findings
   were individually declined (those are covered by
   `acknowledged.skills` above instead).

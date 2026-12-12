@@ -62,7 +62,7 @@ denied credential or socket):
 This skill turns a *local override* into a *framework feature*.
 It takes one `.apache-magpie-overrides/<skill>.md` file in an adopter repo, helps the user decide whether the change is worth upstreaming, designs the framework-level abstraction, implements it in `apache/magpie`, and opens a PR.
 
-Overrides (per [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md)) are deliberately *agentic* and *adopter-local*: no schema, no anchors, no patch tool.
+Overrides (per [`docs/setup/agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/)) are deliberately *agentic* and *adopter-local*: no schema, no anchors, no patch tool.
 That makes them quick to write but hard to share, since every adopter who wants the same behaviour writes their own.
 **Upstreaming** is the escape hatch: when an override starts looking like a missing feature, a PR bakes it into the framework default, and every adopter gets it on their next `setup update`.
 
@@ -74,9 +74,9 @@ Before running its default behaviour, this skill consults
 `setup-override-upstream.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/setup-override-upstream.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/setup-override-upstream.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -156,7 +156,7 @@ Goal: the user and the agent both know *what* the change is and *where* it appli
 If the file's frontmatter carries one, it names a skill that exists only in the adopter's repository, so it is excluded: it is not part of the design, the diff, or the PR body, and the PR does not name the project's skill.
 Say so, and carry on with the `### Override` sections alone.
 A file that holds nothing but a delegate block has nothing generic to upstream: stop at Step 3.
-Delegation itself is already the framework's extension point ([`agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md#delegate-to-the-projects-own-skill)); if the project's skill does something every adopter would want, design that as a change to the Magpie skill's own steps, described by what it does.
+Delegation itself is already the framework's extension point ([`agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/#delegate-to-the-projects-own-skill)); if the project's skill does something every adopter would want, design that as a change to the Magpie skill's own steps, described by what it does.
 
 ### Step 3 — Decide if upstreamable
 
@@ -205,7 +205,7 @@ When no `[git]` values are configured there, hand the user the equivalent comman
    Get explicit confirmation before committing.
 5. Stage the changed paths with `git-stage` and commit with `git-commit`, with a message matching the framework's conventions (Conventional-Commits prefix: `feat(skills): ...` for new framework behaviour, `refactor(skills): ...` for restructure, etc.).
    End the message file with a `Generated-by: <agent> (<model>)` trailer as its own last paragraph (`git-commit` takes no `--trailer`), where `<agent>` and `<model>` are the actual agent and model you are running as (e.g. `Claude (Opus 4.8)`, `OpenCode (Big Pickle)`).
-   It is the framework repository's own convention ([`commit-attribution.md`](../../../../docs/setup/commit-attribution.md)), whatever the adopter uses; do not hardcode either value, per the framework's no-coauthored-by hook.
+   It is the framework repository's own convention ([`commit-attribution.md`](https://magpie.apache.org/docs/setup/commit-attribution/)), whatever the adopter uses; do not hardcode either value, per the framework's no-coauthored-by hook.
 
 ### Step 6 — Open the PR
 
@@ -220,11 +220,11 @@ When no `[git]` values are configured there, hand the user the equivalent comman
 3. **Confirm with the user before posting**.
    Show the exact title + body.
    Wait for "OK to post" / "yes" / "send" / similar before opening the PR.
-4. **Pick the labels.** Every framework PR carries at least one `family:*` and one `capability:*` label per [`docs/labels-and-capabilities.md`](../../../../docs/labels-and-capabilities.md).
+4. **Pick the labels.** Every framework PR carries at least one `family:*` and one `capability:*` label per [`docs/labels-and-capabilities.md`](https://magpie.apache.org/docs/labels-and-capabilities/).
    The override is upstreaming a change to skill `<skill>`, so:
    - `family:*` — follow the skill's family (`family:pr-management` for `pr-management-*`, `family:security` for `security-*`, `family:setup` for `setup-*`, `family:issue` for `issue-*`, etc.).
    - `capability:*` — the capability the change is *implementing*, not the file paths touched.
-     Look it up in the skill-to-capability map at [`docs/labels-and-capabilities.md#capability-to-skill-map`](../../../../docs/labels-and-capabilities.md#capability-to-skill-map).
+     Look it up in the skill-to-capability map at [`docs/labels-and-capabilities.md#capability-to-skill-map`](https://magpie.apache.org/docs/labels-and-capabilities/#capability-to-skill-map).
    - Add `kind:*` and `mode:*` when they apply per the same doc.
 
    Show the chosen labels in the confirmation preview alongside the PR title and body, so the user sees them before posting.
@@ -288,7 +288,7 @@ Next: wait for the PR to merge, then in <adopter-repo>:
 
 ## What this skill is NOT for
 
-- Not for *applying* an override at run-time — that is the per-skill pre-flight protocol in [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md).
+- Not for *applying* an override at run-time — that is the per-skill pre-flight protocol in [`docs/setup/agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/).
 - Not for *creating* a new override — that is [`setup override <skill>`](../setup/overrides.md).
 - Not for *upgrading* the snapshot — that is [`setup update`](../setup/update.md).
   Run that BEFORE this skill if drift exists.
@@ -297,6 +297,6 @@ Next: wait for the PR to merge, then in <adopter-repo>:
 
 ## Cross-references
 
-- [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) — the override contract.
+- [`docs/setup/agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) — the override contract.
 - [`setup/overrides.md`](../setup/overrides.md) — how to *create* / *open* an override.
 - [`setup/update.md`](../setup/update.md) — how to upgrade the snapshot post-merge.

@@ -131,7 +131,7 @@ ln -s <main>/.apache-magpie <worktree>/.apache-magpie
 
 **Trusted external skill sources.** If the main checkout has a
 `.apache-magpie-sources/` directory (the adopter trusts at least
-one [external source](../../../../docs/skill-sources/README.md)), share
+one [external source](https://magpie.apache.org/docs/skill-sources/)), share
 it the same way so this worktree's source-skill symlinks resolve
 against one snapshot on disk:
 
@@ -268,7 +268,7 @@ copy:
   `hooks/hooks.json` registers the `PreToolUse` hook and resolves the engine
   with `${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}`.
   Nothing is repository-local, so a worktree is covered the moment it exists.
-- **Snapshot install** — the hook loads the [staged guard engine](../../../../docs/setup/staged-guard-engine.md)
+- **Snapshot install** — the hook loads the [staged guard engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md)
   for the snapshot's version from `~/.local/share/apache-magpie/<harness>/agent-guard/<version>/`,
   and Step 1 above already points this worktree's `.apache-magpie/`
   at the main checkout's, so the worktree reads the same version and

@@ -25,7 +25,7 @@ wrote.
 The full *contract* (what an override file may contain, how
 the framework skill applies it, the hard rules that bound the
 mechanism) lives in
-[`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md)
+[`docs/setup/agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/)
 in the framework. This file is the operational helper.
 
 **Golden rule 7 — agentic overrides are read at run-time.**
@@ -46,7 +46,7 @@ Both files are plain markdown the agent interprets — no
 templating engine, no patch tool. The additive-only guardrail
 applies to both: neither may weaken the framework's safety,
 confidentiality, or privacy baseline. See
-[`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md)
+[`docs/setup/agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/)
 for the full contract including the lookup protocol.
 
 ## Inputs
@@ -194,7 +194,7 @@ delegate:
 [`setup delegate <framework-skill>`](delegates.md) finds the candidate,
 drafts a merged step list, and validates the block before writing it.
 The shape and the wrapper it cannot remove are in
-[`agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md#delegate-to-the-projects-own-skill).
+[`agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/#delegate-to-the-projects-own-skill).
 
 ## Step 3 — Surface the contract reminders
 

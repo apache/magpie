@@ -15,9 +15,9 @@ commits or authenticates to the forge with a hardware security key
 the step and say so. On yes, four sub-steps, each surfaced for the
 operator to run or approve; the rationale they should hear once is
 in
-[docs/setup/secure-agent-setup.md → Hardware security keys](../../../../docs/setup/secure-agent-setup.md#hardware-security-keys--signing-and-authentication)
+[docs/setup/secure-agent-setup.md → Hardware security keys](https://magpie.apache.org/docs/setup/secure-agent-setup/#hardware-security-keys--signing-and-authentication)
 and
-[RFC-AI-0002 → Layer 3b](../../../../docs/rfcs/RFC-AI-0002.md#layer-3b--hardware-key-touch-physical-confirmation-of-signatures-and-remote-access).
+[RFC-AI-0002 → Layer 3b](https://github.com/apache/magpie/blob/main/docs/rfcs/RFC-AI-0002.md#layer-3b--hardware-key-touch-physical-confirmation-of-signatures-and-remote-access).
 
 **K.1 — Touch policy on the key.** Hand the operator
 `ykman openpgp info` to run themselves (the tool needs the USB device,
@@ -70,7 +70,7 @@ before the permission prompt: a command the operator rejects has
 already armed a watcher that `PostToolUse` never tears down, and it
 lives until `MAX_WAIT` raising the window for somebody else's
 signature. Install detail:
-[docs/setup/secure-agent-setup.md → Hardware-key touch overlay](../../../../docs/setup/secure-agent-setup.md#hardware-key-touch-overlay).
+[docs/setup/secure-agent-setup.md → Hardware-key touch overlay](https://magpie.apache.org/docs/setup/secure-agent-setup/#hardware-key-touch-overlay).
 
 **K.3 — Git from the operator's own terminal.** The hook covers only
 the git commands the agent runs; a commit or push the operator makes
@@ -93,7 +93,7 @@ git config --global core.sshCommand "$HOME/.claude/scripts/gpg-touch-overlay.sh 
 setting already names something else — a company ssh wrapper, say —
 show the current value and let the operator decide; do not overwrite
 it. Why a symlink, what it covers, what it costs:
-[docs/setup/secure-agent-setup.md → From your own terminal](../../../../docs/setup/secure-agent-setup.md#from-your-own-terminal--gits-program-config).
+[docs/setup/secure-agent-setup.md → From your own terminal](https://magpie.apache.org/docs/setup/secure-agent-setup/#from-your-own-terminal--gits-program-config).
 
 **Optional, beyond git.** `ssh`, `scp`, `sftp` and `rsync` typed
 straight into a terminal reach the key with no program setting to
@@ -110,7 +110,7 @@ is never edited for them:
 is needed beyond K.4's: the links resolve to the script already
 allowed there. Skip the offer when the operator has no touch-required
 key. Rationale and the undo:
-[docs/setup/secure-agent-setup.md → Beyond git](../../../../docs/setup/secure-agent-setup.md#beyond-git--ssh-scp-sftp-and-rsync-you-type-yourself).
+[docs/setup/secure-agent-setup.md → Beyond git](https://magpie.apache.org/docs/setup/secure-agent-setup/#beyond-git--ssh-scp-sftp-and-rsync-you-type-yourself).
 
 **K.4 — Sandbox grants.** Three, all surfaced as one settings diff:
 gpg-agent's ssh socket (`gpgconf --list-dirs agent-ssh-socket`,
@@ -125,7 +125,7 @@ files — `~/.claude/scripts/gpg-touch-overlay.sh` and the
 because the git the agent runs reads the same global config and the
 sandbox denies `~/.claude/` wholesale: without this grant every
 sandboxed signed commit fails at once with `cannot exec`
-([`docs/setup/sandbox-troubleshooting.md` → Signed commit fails with "cannot exec" of the touch-overlay wrapper](../../../../docs/setup/sandbox-troubleshooting.md#signed-commit-fails-with-cannot-exec-of-the-touch-overlay-wrapper)).
+([`docs/setup/sandbox-troubleshooting.md` → Signed commit fails with "cannot exec" of the touch-overlay wrapper](https://magpie.apache.org/docs/setup/sandbox-troubleshooting/#signed-commit-fails-with-cannot-exec-of-the-touch-overlay-wrapper)).
 Resolve both with `readlink -f` first and grant the real files as
 well when they are symlinks into a sync repository — the sandbox
 checks the resolved path. Nothing wider: not `~/.ssh/`, not `~/.gnupg/`, not `~/.claude/scripts/`.
@@ -142,7 +142,7 @@ never reaches the real daemon socket directly — it talks to the
 [container gateway](../../../../tools/container-gateway/README.md)
 instead, a per-project policy proxy that runs outside the sandbox.
 Rationale and the full install:
-[docs/setup/secure-agent-setup.md → Container gateway](../../../../docs/setup/secure-agent-setup.md#container-gateway).
+[docs/setup/secure-agent-setup.md → Container gateway](https://magpie.apache.org/docs/setup/secure-agent-setup/#container-gateway).
 
 **L.1 — Hook script and the package it runs.** Install
 `container-gateway-hook.sh` into
@@ -252,7 +252,7 @@ On Linux, which ignores `allowUnixSockets`, the same diff also proposes
 `sandbox.filesystem.denyRead` entries for each host daemon and IPC
 socket path that exists on the machine, never the flag alone; the path
 list and the `/run/user/<uid>` caveat are in
-[docs/setup/secure-agent-setup.md → Linux needs `allowAllUnixSockets`](../../../../docs/setup/secure-agent-setup.md#linux-needs-allowallunixsockets).
+[docs/setup/secure-agent-setup.md → Linux needs `allowAllUnixSockets`](https://magpie.apache.org/docs/setup/secure-agent-setup/#linux-needs-allowallunixsockets).
 Never propose the real
 daemon socket under any name; `tools/sandbox-lint` rejects an
 `allowUnixSockets` entry named `docker.sock` / `podman.sock` /
@@ -347,7 +347,7 @@ Full rationale:
 
 Only applies when the [`roborev`](https://roborev.io) CLI is on `PATH`
 (`command -v roborev`). It is a third-party
-[companion](../../../../docs/setup/companion-skills.md#roborev), not part
+[companion](https://magpie.apache.org/docs/setup/companion-skills/#roborev), not part
 of Magpie; if it is not installed, skip this step and say so.
 
 Every `roborev` subcommand talks to a local daemon and reads its own state

@@ -19,17 +19,17 @@ Magpie-shaped skills — into the adopter repo so it behaves
 layer, same eval binding.
 
 This is the runnable half of the [trusted external skill
-sources](../../../../docs/skill-sources/README.md) feature. The
+sources](https://magpie.apache.org/docs/skill-sources/) feature. The
 formats (source descriptor, `skills/<name>/source.md` pointer),
 the trust model, and the §14 carve-out are defined there and in
-[`RFC-AI-0006`](../../../../docs/rfcs/RFC-AI-0006.md); this sub-action
+[`RFC-AI-0006`](https://magpie.apache.org/docs/rfcs/rfc-ai-0006/); this sub-action
 does the fetch, the pin, and the symlink.
 
 **The rule that governs everything here:** per
 [`PRINCIPLES.md` §14](../../../../PRINCIPLES.md#14-one-easy-install-that-upgrades-and-reconciles-never-vendored-copies),
 a source is fetched **only if the adopter has listed it in
 `<trust-list>` and committed its pin.** An org curating a source,
-or the [registry](../../../../docs/skill-sources/registry.md) listing
+or the [registry](https://magpie.apache.org/docs/skill-sources/registry/) listing
 one, never triggers an install. This sub-action reads the trust
 list and does nothing for a source that is not on it.
 
@@ -135,7 +135,7 @@ that travels with the repo; the local lock is per-machine truth.
 ## Step 1 — Resolve the trusted sources
 
 For every entry in `<trust-list>`
-([format](../../../../docs/skill-sources/README.md#source-descriptor)):
+([format](https://github.com/apache/magpie/blob/main/docs/skill-sources/README.md#source-descriptor)):
 
 1. **Resolve the descriptor.** An entry that is a bare
    `id` (+ `ref` + anchor) **references** an org-curated
@@ -165,7 +165,7 @@ Into **`.apache-magpie-sources/<source-id>/`** (gitignored,
 sibling to `<snapshot-dir>` — kept separate on purpose so a
 framework `update`, which deletes `<snapshot-dir>` outright, does
 **not** wipe the source snapshots). Reuse the framework [install
-recipes](../../../../docs/quick-start/other-install-methods.md) **verbatim**,
+recipes](https://magpie.apache.org/docs/quick-start/other-install-methods/) **verbatim**,
 parameterized by the source `url`/`ref`:
 
 - **`git-tag` / `git-branch`** — `git clone --depth=1 --branch <ref>
@@ -247,7 +247,7 @@ The pulled skill's eval suite rides along in the source snapshot
 at `.apache-magpie-sources/<id>/tools/skill-evals/evals/<name>/`;
 because the source keeps the framework's two-tree layout (declared
 in its descriptor `layout:` and required by the
-[layout contract](../../../../docs/skill-sources/README.md#layout-contract--skills-evals-tests)),
+[layout contract](https://github.com/apache/magpie/blob/main/docs/skill-sources/README.md#layout-contract--skills-evals-tests)),
 the eval binding resolves after fetch with no extra wiring.
 
 ## Step 6 — Chain worktree propagation

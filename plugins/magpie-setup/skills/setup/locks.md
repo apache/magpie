@@ -364,7 +364,7 @@ proposed `setup update`.
 ## Source locks — the same split, for trusted external sources
 
 Skills pulled from [trusted external
-sources](../../../../docs/skill-sources/README.md) use their **own**
+sources](https://magpie.apache.org/docs/skill-sources/) use their **own**
 pair of locks with the identical committed-pin / local-fingerprint
 split, kept separate from the framework locks so a source re-pin
 never entangles a framework upgrade:

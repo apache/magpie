@@ -48,7 +48,7 @@ Report as a must-fix:
 
 The reason is the background gatherer agents: they cannot surface a prompt, so each prompt is a silent denial and a bulk sync returns partial results.
 This covers `vetted-op-read` only; `vetted-op-tracker`, `vetted-op-git` and `vetted-op` stay as the first check says.
-The remedy is `setup-isolated-setup-install` Step V.1; shape and rationale: [`docs/setup/secure-agent-setup.md` → Read-only vetted ops never prompt](../../../../docs/setup/secure-agent-setup.md#read-only-vetted-ops-never-prompt).
+The remedy is `setup-isolated-setup-install` Step V.1; shape and rationale: [`docs/setup/secure-agent-setup.md` → Read-only vetted ops never prompt](https://magpie.apache.org/docs/setup/secure-agent-setup/#read-only-vetted-ops-never-prompt).
 
 **Fifth, the policy grants what the installed skills now use.**
 A framework update adds vetted operations (the `git-*` publishing steps, `pr-add-label`), and a skill that uses one the policy does not grant falls back to commands the user pastes.
