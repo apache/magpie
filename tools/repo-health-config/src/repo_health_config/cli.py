@@ -36,24 +36,27 @@ def _parser() -> argparse.ArgumentParser:
     hardening = sub.add_parser("hardening", help="load, layer and check the hardening block: {ok, errors, warnings, sources, config, expired_opt_outs}")
     hardening.add_argument("--project-root", default=".", help="repository root whose Magpie config layers are read (default: cwd)")
     hardening.add_argument("--file", help="check this one file as the committed copy, with no personal layer")
-    hardening.add_argument("--today", metavar="YYYY-MM-DD", help="the date opt-out expiry is judged on (default: today, UTC)")
+    hardening.add_argument(
+        "--today",
+        metavar="YYYY-MM-DD",
+        type=_iso_date,
+        help="the date opt-out expiry is judged on (default: today, UTC)",
+    )
     return parser
 
 
-def _today(parser: argparse.ArgumentParser, value: str | None) -> date:
-    """The date opt-outs are checked against: `--today`, or the current UTC date."""
-    if not value:
-        return datetime.now(UTC).date()
+def _iso_date(value: str) -> date:
+    """Parse `--today`; argparse reports a bad value as a usage error."""
     try:
         return date.fromisoformat(value)
     except ValueError:
-        parser.error(f"--today must be YYYY-MM-DD, got {value!r}")
+        raise argparse.ArgumentTypeError(f"must be YYYY-MM-DD, got {value!r}") from None
 
 
 def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
     parser = _parser()
     args = parser.parse_args(argv)
-    today = _today(parser, args.today)
+    today = args.today or datetime.now(UTC).date()
     if args.file:
         path = Path(args.file)
         if not path.is_file():
