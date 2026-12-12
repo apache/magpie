@@ -30,6 +30,7 @@
   - [Batches of private-tracker writes](#batches-of-private-tracker-writes)
   - [Tracker backends](#tracker-backends)
   - [Git operations the sandbox blocks](#git-operations-the-sandbox-blocks)
+  - [Cloud reads through `vetted-op-cloud`](#cloud-reads-through-vetted-op-cloud)
   - [Wiring it into settings](#wiring-it-into-settings)
     - [Codex native rules](#codex-native-rules)
   - [Tests](#tests)
@@ -56,6 +57,7 @@ The package itself is stdlib-only.
 - **CLIs:** the `gh` CLI on `PATH`, authenticated for the repositories the policy names.
 HTTP operations do not use `gh` or `curl`; they use the `urllib.request` standard library module.
 With a non-GitHub security tracker (`[tracker] platform`), tracker operations run `uv` and that backend's CLI instead of `gh` — see [Tracker backends](#tracker-backends).
+`vetted-op-cloud` runs `aws`, `gcloud` or `az` instead, each only for the providers its policy configures (see [Cloud reads through `vetted-op-cloud`](#cloud-reads-through-vetted-op-cloud)).
 The public `discussions-*` reads run `uv` and the [Discussions adapter](../mail-archive-github-discussions/README.md#sandboxed-reads) shipped beside this dispatcher.
 - **Credentials:** whatever `gh` already uses (`~/.config/gh/`).
 This tool reads no credential of its own and stores none.
@@ -1659,6 +1661,95 @@ a branch checked out in a worktree you did not create (a squash, a reorder, a
 conflict resolution, a branch with merge commits) is done in a scratch clone (`git clone --shared <checkout> <scratch>`), fetched back into the main
 checkout, pushed with `git-push-branch` and applied with `git-worktree-sync`.
 
+## Cloud reads through `vetted-op-cloud`
+
+`vetted-op-cloud` runs describe, list and get calls to the `aws`, `gcloud` and `az` CLIs, for the cloud checks of the repo-health family.
+It is built like the other dispatchers: a closed catalogue of argv templates, executed with `subprocess.run(..., shell=False)`, and parameters that cannot become a flag, a path or a second argument.
+
+```bash
+vetted-op-cloud list-ops                     # the catalogue
+vetted-op-cloud policy                       # the [cloud] scopes, as JSON
+vetted-op-cloud --caller <name> [--scope <id>] <operation> [name=value …]
+vetted-op-cloud --caller <name> <operation> [name=value …] --dry-run   # print argv, run nothing
+```
+
+Exit codes are those of `vetted-op`: `0` ok, `2` usage, `3` refused by policy or validation, `4` the provider CLI failed or printed something other than JSON.
+
+- **Reads only.**
+  The catalogue holds describe, list and get calls, so there is no write to refuse, and an operation it does not name is refused.
+  A test scans every template's command words and fails on a verb such as `create`, `update`, `put`, `delete`, `set`, `attach`, `add`, `remove`, `enable`, `disable` or `rotate`.
+- **Named, validated parameters.**
+  Each parameter is passed as `name=value`, only the names the operation declares, each once.
+  A value is refused when it starts with `-`, contains `..`, or holds whitespace, a control character or a shell metacharacter, and it must match its parameter's pattern in full (a role name, an ARN of the policy's own account or of AWS, a bucket name, a GUID).
+  Each template token is filled in on its own, so a value is always exactly one argument.
+- **Scope from policy.**
+  The AWS profile and region, the Google Cloud project and impersonated service account, and the Azure subscription come from the policy's `[cloud]` table, never from a parameter.
+  When the policy lists several accounts, projects or subscriptions, `--scope` picks one of those, and nothing else.
+  An AWS ARN must name the selected account (or `aws`, for AWS managed policies), and a Google Cloud service account must belong to the selected project (`@<project>.iam.gserviceaccount.com`).
+  Before any `az` call, `az account show` must name the policy's tenant for the active account, and `az account show --subscription <id>` the selected subscription in that tenant; `az ad` commands take neither a tenant nor a subscription, so this check is what pins them.
+  A bucket or storage account must be listed in the provider's `buckets` or `storage_accounts`; a provider without that list refuses every storage read.
+- **Credential material never printed.**
+  Every call asks for JSON output, and output that does not parse as JSON is not shown.
+  Fields that hold secret values, key material, tokens or passwords (`SecretAccessKey`, `SessionToken`, `privateKeyData`, `secretText`, `hint`, `password`, names ending in `Token` or `Secret`, and `key` or `value` inside a list of credentials) are removed at any depth.
+  The operations that list credentials (`aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `gcp-service-account-keys-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`) keep only the kind, identifier and dates.
+  When a CLI fails, its error output is shown redacted and capped: URLs keep only scheme and host, and anything shaped like a token, a key, a key ID or a device code is replaced, so sign-in links and one-time codes never reach the caller.
+- **A dedicated configuration, a minimal environment.**
+  The child process gets `HOME`, the safe entries of `PATH` (see below), the locale, and its provider's configuration location under `~/.config/apache-magpie/cloud/`: `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` in `aws/`, `CLOUDSDK_CONFIG` as `gcloud/`, `AZURE_CONFIG_DIR` as `azure/`.
+  No provider credential variable, profile selection or other configuration path reaches it, and the AWS CLI's instance metadata lookup is turned off.
+- **The CLI from a safe location only.**
+  The child's `PATH` keeps only directories that, by their real path, are owned by root or you, are writable by no one else (nor is any directory above them), and lie outside the workspace, the checkout, the temporary directories, `~/.cache` and `~/.claude`; every other entry is dropped, so neither the CLI nor a program it starts through `PATH` (gcloud's and az's Python) comes from a location an agent may write.
+  The CLI is looked up on that `PATH`, its file is checked the same way (a regular executable file, by its real path), and it runs by that absolute path.
+  `[cloud.<provider>] cli` names the CLI's absolute path instead, and must pass the same checks; without a safe CLI the call is refused.
+- **Proxy and CA bundle from the policy only.**
+  No proxy, CA-bundle or TLS-verification variable is taken from the caller's environment (`HTTPS_PROXY`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `AWS_CA_BUNDLE`, `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE`, `CLOUDSDK_PROXY_*`, `AZURE_CLI_DISABLE_CONNECTION_VERIFICATION` and the rest of `NETWORK_VARIABLES` in [`cloud.py`](src/vetted_ops/cloud.py)).
+  The dispatcher sets them only from `[cloud] https_proxy` (scheme, host and port, nothing else) and `[cloud] ca_bundle`.
+  The CA bundle must be an absolute path with no symlink on it, to a regular file owned by you or root that no other account may write, under a system location (`/etc`, `/usr`, `/opt`, `/Library`, `/System`) or `~/.config/apache-magpie/cloud/`, and outside the workspace, the checkout, the temporary directories, `~/.cache` and `~/.claude`.
+- **The policy of the current checkout.**
+  The policy is discovered from the working directory and must be the approved copy, as for the other entry points; there is no `--config`.
+  A dry run and `policy` accept a policy not yet approved, because they run nothing.
+- **A session check before the call.**
+  `SESSION_CHECKS` in [`cloud.py`](src/vetted_ops/cloud.py) maps a provider to a check run before its CLI starts, which refuses by raising.
+  It is empty here; the check that the active login is single sign-on or impersonation plugs in there.
+
+The `[cloud]` table and the caller grants live in the policy:
+
+```toml
+[cloud]
+https_proxy = "http://127.0.0.1:3128"    # optional
+ca_bundle = "/Users/me/.config/apache-magpie/cloud/ca.pem"   # optional
+
+[cloud.aws]
+region = "us-east-1"                     # optional; the default
+# cli = "/usr/local/bin/aws"             # optional; instead of the PATH lookup
+buckets = ["example-docs-live"]          # the only buckets storage reads accept
+[cloud.aws.accounts]
+"123456789012" = "magpie-audit"          # account ID = single sign-on profile in ~/.config/apache-magpie/cloud/aws/config
+
+[cloud.gcp]
+projects = ["example-project"]
+impersonate = "magpie-audit@example-project.iam.gserviceaccount.com"
+buckets = ["example-docs-live"]
+
+[cloud.azure]
+tenant = "00000000-0000-0000-0000-000000000000"
+subscriptions = ["00000000-0000-0000-0000-000000000000"]
+storage_accounts = ["exampledocs"]
+
+[callers]
+repo-hardening-audit = ["aws-iam-list-roles", "aws-iam-get-role", "gcp-wif-pools-list", "az-role-assignment-list"]
+```
+
+A provider the table leaves out cannot be called, a storage target it does not list cannot be read, and a caller runs only the operations granted to it.
+
+| Provider | Operations |
+|---|---|
+| AWS | `aws-iam-list-oidc-providers`, `aws-iam-get-oidc-provider`, `aws-iam-list-roles`, `aws-iam-get-role`, `aws-iam-list-attached-role-policies`, `aws-iam-list-role-policies`, `aws-iam-get-role-policy`, `aws-iam-get-policy`, `aws-iam-get-policy-version`, `aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `aws-s3api-get-bucket-versioning`, `aws-s3api-get-bucket-lifecycle-configuration`, `aws-s3api-get-object-lock-configuration` |
+| Google Cloud | `gcp-wif-pools-list`, `gcp-wif-providers-list`, `gcp-wif-provider-describe`, `gcp-service-accounts-list`, `gcp-service-account-get-iam-policy`, `gcp-service-account-keys-list` (user-managed keys only), `gcp-project-get-iam-policy`, `gcp-storage-bucket-describe` |
+| Azure | `az-identity-federated-credential-list`, `az-ad-app-federated-credential-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`, `az-role-assignment-list`, `az-storage-blob-service-properties-show` |
+
+`vetted-op-cloud list-ops` prints each operation with its parameters.
+The sandbox exclusion, the `ask` rule and the hook that refuses direct `aws`, `gcloud` and `az` calls belong to the secure setup, not to this entry point.
+
 ## Wiring it into settings
 
 Replace the wildcard `ask` rules with one `allow` entry, and keep an `ask` on
@@ -1817,6 +1908,7 @@ The [Codex adapter](https://github.com/apache/magpie/blob/main/docs/adapters/har
 
 The `discussions-*` tests check policy-bound channels, caller grants, argument rejection, the installed tool path, child environment and successful-only `--save` behavior.
 The adapter's own tests cover public visibility, contract results and complete nested pagination.
+The `vetted-op-cloud` tests run on recorded CLI output with `subprocess.run` replaced: no write verb in any template, hostile parameters refused, the scope taken and pinned from policy (ARN account, service-account project, Azure tenant and subscription, listed storage targets), credential fields removed, and the child environment limited to the dedicated configuration folders, with proxy and CA-bundle variables from the policy only and the CLI and `PATH` from safe directories only.
 
 ```bash
 uv run --project . python -m pytest
