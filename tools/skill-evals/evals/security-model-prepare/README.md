@@ -47,3 +47,14 @@ PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
 - `may_license_close` is asserted alongside the tag because that is the
   consequence that matters downstream: an `inferred` claim escalates and
   never closes a report.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-12 | `c04967b2` (feat/threat-model-companion) | `opus[1m]` | 1 | pass |  |

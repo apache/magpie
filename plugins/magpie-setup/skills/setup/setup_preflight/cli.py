@@ -53,6 +53,7 @@ from .installed import _running_harness, read_installed
 from .lockfile import MalformedLock
 from .oversize import findings as oversize_findings
 from .python_runtime import findings as python_runtime_findings
+from .threat_model_companion import findings as threat_model_findings
 from .upgrade import findings as upgrade_findings
 from .upgrade import skill_dir_from
 
@@ -162,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
             *container_gateway_findings(root, _running_harness(os.environ)[0]),
             *verify_findings(root, args.verify_interval_days),
             *([] if args.no_repo_hardening else repo_hardening_suggestions(root)),
+            *threat_model_findings(root, args.skill, _running_harness(os.environ)[0]),
             *([] if args.no_oversize else oversize_findings(root)),
         ]
     except MalformedLock as exc:

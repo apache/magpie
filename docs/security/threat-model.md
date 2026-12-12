@@ -60,7 +60,7 @@ The earlier STRIDE model of the security skill family is kept, unchanged in subs
 | Version binding | `main` at `7d31a723d` (version `0.9.0.dev`); last release `0.1.0` |
 | Status | **Maintainer-reviewed, 2026-11.** A PMC member answered the open questions on the record, checked against the code; the answers are tagged `maintainer, 2026-11`. Remaining questions are in [§1.18](#118-open-questions). |
 | Triage policy | `strict` (`maintainer, 2026-11`) |
-| Rubric | Alpha-Omega threat-model, §1.1–§1.19 |
+| Rubric | Alpha-Omega threat-model 1.2.1 @ 192fd60 |
 
 **Provenance tags.**
 `documented` — stated in a maintainer-authored file in this repository, cited by path and section.

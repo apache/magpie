@@ -286,6 +286,9 @@ unlucky.
    model's last revision date; accept an explicit window. Read the current model
    in full, including its §1.18 open questions — some of them may have been
    answered by a decision since.
+   Keep the §1.1 `Rubric` row (`Alpha-Omega threat-model <version> @ <commit>`) as it is:
+   an update routes findings through the model, it does not re-check it against a newer rubric.
+   When the installed rubric differs from the pin, say so and propose `security-model-verify` as the next step.
 
 2. **Assemble the corpus.** Pull closed trackers in the window with their
    dispositions and discussion; pull the corresponding reporter threads; pull
