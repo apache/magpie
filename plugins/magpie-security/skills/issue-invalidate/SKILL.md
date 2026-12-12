@@ -398,7 +398,7 @@ If any sub-step fails, **stop**; do not silently retry it.
 **In bulk mode**, read the one-tracker-at-a-time loop and what to surface on a failure in [`bulk.md`](bulk.md#step-6--bulk-apply) before applying.
 
 Sub-steps 6a (rollup entry) through 6g (cleanup), with their commands: [`apply.md`](apply.md); `<sm> apply-plan` prints them in order for one tracker.
-Pass the policy's `workspace` to `apply-plan` (it defaults to `scratch`): the 6a rollup body and the 6b closing comment are written there, and `issue-comment` refuses a body file outside the policy's workspace.
+Pass the policy's `workspace` to `apply-plan` (default `scratch`): the 6a and 6b body files are written there, and `issue-comment` refuses a body file outside it.
 
 ---
 
