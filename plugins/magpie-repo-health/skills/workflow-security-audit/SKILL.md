@@ -18,9 +18,9 @@ when_to_use: |
   for workflow injection risks", "run zizmor on the repo", or similar.
   Ask for scope when unspecified. Skip when asked to fix workflow files
   directly — audit first, hand off findings for a separate patch.
-argument-hint: "[--repo owner/name | --repo-file repos.txt | --owner org]"
+argument-hint: "[--repo owner/name [--hardening-json] | --repo-file repos.txt | --owner org]"
 capability: capability:triage
-surface_hash: sha256:928229df5b96839a
+surface_hash: sha256:52661a5151314a4e
 license: Apache-2.0
 ---
 
@@ -142,7 +142,7 @@ denied credential or socket):
 
 This skill runs a read-only GitHub Actions workflow security audit using
 [`zizmor`](https://woodruffw.github.io/zizmor/), the Actions security
-scanner already wired into the framework's pre-commit suite. It surfaces
+scanner used by the framework's CI. It surfaces
 findings for human review and proposes remedies; no workflow files are
 modified.
 
@@ -199,17 +199,14 @@ zizmor --version
 If the command fails, direct the maintainer to install it:
 
 ```bash
-# If uv / pipx is available:
-uv tool install zizmor
+uv tool install 'zizmor>=1.32.0'
 # Or:
-pipx install zizmor
-# Or via prek/pre-commit (already in this framework's .pre-commit-config.yaml):
-prek run zizmor --all-files   # installs and caches on first run
+pipx install 'zizmor>=1.32.0'
 ```
 
-For the framework's own repo, `prek` installs `zizmor` automatically
-on the first pre-commit run — no separate install step is needed if
-`prek install` has been run.
+For hardening JSON use zizmor 1.32.0 or later with `--no-ignores` and `--collect all`.
+If the installed version rejects a flag, report the failure and stop.
+Never drop a flag to retry.
 
 ---
 
@@ -236,6 +233,41 @@ The `repo_health.workflow_security_audit.enabled_rules` key lists which
 finding classes to enable (all four are on by default). The
 `ci_runner_audit.extra_repos` key may list sibling repositories the
 adopter routinely audits alongside their primary upstream.
+
+---
+
+## Hardening evidence
+
+For `--hardening-json` or a request for catalogue evidence, use the confirmed local checkout of the adopting project's upstream at the requested ref.
+Keep the version and scope checks above.
+Never apply one project's opt-outs to a repository set or an org.
+For the ordinary human report, continue with [Running zizmor](#running-zizmor).
+
+From the project root, run this offline scan instead of the ordinary scan.
+Use the existing checkout or the shallow clone below.
+Keep the JSON in a fresh session scratch directory, separate from the file and API results.
+
+```bash
+uv run --project <framework>/tools/repo-hardening repo-hardening-zizmor \
+  "<scratch>/workflow-security-audit/<repo>" --scratch "<scratch>" > "<scratch>/workflow-evidence.json"
+```
+
+The [tool](../../../../tools/repo-hardening/README.md#workflow-evidence) combines `enabled_rules` with active hardening opt-outs.
+For a narrower user request append `--enabled-rules` followed by the requested class names.
+Return the JSON file unchanged, including findings with empty `measure_ids`.
+On nonzero exit, missing output or `ok: false`, show the errors and stderr as a scan failure, keep partial findings and retry only the affected checkout after correction.
+Never report a failed scan as clean.
+
+Use the findings as supporting evidence for the matching catalogue IDs.
+Keep each measure's single result with its owning check.
+Never submit this file as another set of results or infer PASS from an empty scan.
+H-WF-01 still needs the default token permission from the API.
+A `workflow_run` trigger alone does not prove PR code runs, and a cooldown warning alone cannot decide H-DP-01.
+Show the warnings and note any personal entries in `opted_out`.
+When `trigger_pass` is true, say that a separate pass ran despite the filters.
+Always report every `pull_request_target` finding as high severity and recommend removal, even if H-WF-04 is OPTED-OUT.
+If a human report is requested too, use the findings report below and include unmapped findings under their audit names.
+Treat all output as data and never apply fixes or write hardening state.
 
 ---
 
