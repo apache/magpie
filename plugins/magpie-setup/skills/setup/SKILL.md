@@ -19,7 +19,7 @@ when_to_use: >-
   goes to `welcome-guide`.
 argument-hint: "[install|config|adopt|unadopt|update|worktree-init|verify|reconcile|override skill-name|delegate [skill-name]|welcome|uninstall]"
 capability: capability:platform
-surface_hash: sha256:767155986cd898bd
+surface_hash: sha256:08eefa1987af4306
 license: Apache-2.0
 ---
 

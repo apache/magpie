@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# https://www.apache.org/licenses/LICENSE-2.0
+provider "registry.terraform.io/hashicorp/aws" {
+  version     = "5.100.0"
+  constraints = "~> 5.0"
+  hashes = [
+    "h1:AAAAexampleLinuxAmd64checksumAAAAAAAAAAAAAAAA=",
+    "h1:BBBBexampleDarwinArm64checksumBBBBBBBBBBBBBBBB=",
+    "h1:CCCCexampleDarwinAmd64checksumCCCCCCCCCCCCCCCC=",
+  ]
+}

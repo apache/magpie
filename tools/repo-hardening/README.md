@@ -9,6 +9,8 @@
   - [The catalogue](#the-catalogue)
   - [The validator](#the-validator)
   - [Profile and measure selection](#profile-and-measure-selection)
+  - [File checks](#file-checks)
+  - [API checks](#api-checks)
   - [Results, summary and state](#results-summary-and-state)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -29,7 +31,7 @@ and the `repo-hardening-audit` and `repo-hardening-apply` skills of the repo-hea
 - **Runtime:** Python 3.14+ run via `uv`; standard library only (the catalogue is TOML, read with `tomllib`).
 - **CLIs:** None beyond the runtime.
 - **Credentials / auth:** None.
-- **Network:** Runs fully offline on the local catalogue file and the project's config layers; the admin check is read by the caller through vetted ops and passed in as a file.
+- **Network:** Runs fully offline on the local catalogue file and the project's config layers; the admin check and the GitHub settings are read by the caller through vetted ops and passed in as files.
 
 ## The catalogue
 
@@ -99,6 +101,60 @@ Stdout is a short JSON summary (`profile`, `reason`, `admin_check`, `organizatio
 From Python, `repo_hardening.selection` exposes `read_organization`, `select_profile` and `applicable`.
 
 `layers.py` is a copy of the config layer rule of `setup_preflight/layers.py`; `tools/setup-preflight/tests/test_layers.py` keeps the copies in step.
+
+## File checks
+
+`repo-hardening-check-files` checks the selected measures that read repository files against a local checkout, usually a shallow clone.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-check-files \
+  --selection <scratch>/hardening-selection.json --repo <scratch>/clone --out <scratch>/hardening-files.json
+```
+
+- Every measure has one owner, so it gets exactly one record: the first entry of its `check_kind` decides (`R` files, `A` api, `E` external), except the measures in `checks_files.OWNER_OVERRIDES` (`H-ASF-03` belongs to the API checks).
+  `checks_files.owner` applies the rule, `checks_files.CHECKS` holds one check per measure the file checks own, and measures owned elsewhere are skipped.
+- `--out` gets `{"schema": 1, "profile": ..., "source": "files", "results": [...]}` with one record per checked measure: `id`, `status` (`PASS`, `GAP` or `UNKNOWN`), a one-line `evidence` (file and line, job, action; never a secret name or value) and, for `UNKNOWN`, `confirm`, the setting or file the maintainer can check.
+- When a measure also has an API or external part, a file part that passes gives `UNKNOWN` with that part in `confirm`, and a file part that fails gives `GAP`.
+- A file the checks cannot parse gives `UNKNOWN` for the measures that read it, never a guess.
+- `.asf.yaml` is read only under the `asf` profile.
+  Under any other profile the checks do not open it, and no record names it or an ASF system.
+- Stdout is a short JSON summary (`profile`, `source`, `checked`, `counts`, `out`); a missing checkout or a selection without measures exits `1`.
+
+The checkout is untrusted input and is only read: regular files inside it, no symbolic links (a link reads as absent), no FIFOs or devices, nothing above 2 MiB, nothing executed or imported.
+Workflows, Dependabot and hook configuration are parsed with `yaml_subset.py`, a standard-library reader for the YAML those files use; it names the line it cannot read.
+
+The tests run each check against fixture repositories under `tests/fixtures/repos/`: `hardened` passes every file measure, `weak` fails every one, and `generic` holds an `.asf.yaml` that a non-ASF profile never reads.
+Their paths spell `.x` as `dot-x` and carry a `.fixture` suffix on manifests, so that no tool in this repository takes them for its own configuration.
+
+## API checks
+
+`repo-hardening-check-api` checks the selected measures that read the GitHub API.
+It makes no network call: it reads the outputs of the `repo-hardening-audit` vetted reads (`tools/vetted-ops/src/vetted_ops/ops_repo_settings.py`), saved into the vetted-ops `<workspace>/saved/` directory.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-check-api --selection <scratch>/hardening-selection.json \
+  --reads <workspace>/saved --repo . --out <scratch>/hardening-api.json
+vetted-op-read --caller repo-hardening-audit --save ruleset-get-42.json ruleset-get 42
+```
+
+- **Which measures.** `check_kind` lists the kinds of check a measure needs, main one first; a measure whose first kind is `A` is checked here.
+  `OWNER_OVERRIDES` in `checks_api.py` adds H-ASF-03, whose other part is a mailing-list check rather than a file check.
+  Measures owned by the file checks get no record from this command.
+- **Saved reads.** Each read is saved as `<op>.json`, or `<op>-<arg>.json` for a read with a parameter; a character a save name cannot hold (`/` in a branch name) becomes `_`.
+  When a read is missing the command writes nothing and exits `3` with `"needs"`: one `{"op", "args", "save"}` entry per read to run.
+  Reads that depend on another (one `ruleset-get` per active ruleset, `branch-protection-get` for the default branch, the policies and secret names of each environment) are asked for once the read they depend on is saved, so a run can take more than one round.
+- **Failed reads.** `vetted-op-read --save` saves nothing when a read fails; pass the save name with `--failed <name>` (repeatable).
+  A failed read yields UNKNOWN, with `confirm` naming the setting to check, never a GAP.
+  The API answers 404 both for "off" and for "not visible" on `branch-protection-get` and `dependabot-alerts-status`, so there a failed read counts as "off" only when the viewer is known to be an admin.
+- **Measures without a read.** Where the grant has no read for a setting (collaborators, deploy keys, the OIDC subject format, the private advisory intake, the code scanning default setup), the measure is UNKNOWN with the setting to confirm.
+- **Checkout.** `--repo` is a checkout of the repository.
+  The secret checks compare the stored secret names with the secrets the workflows reference.
+  Under the `asf` profile, H-ASF-03 also parses `.asf.yaml` (`asf_yaml.py`, a YAML subset reader on the standard library) and compares the `github` keys it declares (`protected_branches`, `rulesets` by name, `environments`, `pull_requests`, `enabled_merge_buttons`, `dependabot_alerts`) with the live settings; each difference is listed in the GAP evidence.
+  Under other profiles `.asf.yaml` is never opened.
+- **Output.** `--out` writes `{"schema": 1, "profile", "source": "api", "results": [{"id", "status", "evidence", "confirm"}]}` in catalogue order, `confirm` only for UNKNOWN.
+  Stdout is a short summary with the count per status.
+
+Secret checks see names only: the reads never return a value, and the variable reads are not used.
 
 ## Results, summary and state
 

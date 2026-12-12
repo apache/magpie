@@ -242,14 +242,14 @@ Run from the repository root:
 
 ```bash
 uv run --project <framework>/tools/repo-hardening repo-hardening-check-files \
-  --selection <scratch>/hardening-selection.json --out <scratch>/hardening-files.json
+  --selection <scratch>/hardening-selection.json --repo . --out <scratch>/hardening-files.json
 ```
 
 ## Step 5 — Check the settings through the API
 
 ```bash
 uv run --project <framework>/tools/repo-hardening repo-hardening-check-api \
-  --selection <scratch>/hardening-selection.json --reads <workspace>/saved \
+  --selection <scratch>/hardening-selection.json --reads <workspace>/saved --repo . \
   [--failed <save-name>]... --out <scratch>/hardening-api.json
 ```
 

@@ -33,7 +33,7 @@ Suites are currently implemented for:
 - **pr-management-code-review** — 72 cases across 19 suites. The 13 scripted suites moved to `tools/pr-management/tests/code_review`.
 - **pr-management-thread-mentor** — 6 cases across 2 steps (intervention, tone-checks); the hand-off triggers and deterministic tone rules are pytest-tested in `tools/pr-management`
 - **pr-management-stats** — 6 cases across 1 step (build-loop)
-- **pr-management-triage** — 67 cases across 11 steps (backport-check, classify-loop, deliver-note, guard-reroute, remove-ready-label, vetted-actions, terminal-links, interaction-progress, action-journal, session-recovery, unlisted-value-batch); the pre-filters, decision table and pagination are pytest-tested in `tools/pr-management`
+- **pr-management-triage** — 68 cases across 11 steps (backport-check, classify-loop, deliver-note, guard-reroute, remove-ready-label, vetted-actions, terminal-links, interaction-progress, action-journal, session-recovery, unlisted-value-batch); the pre-filters, decision table and pagination are pytest-tested in `tools/pr-management`
 - **list-skills** — 12 cases across 2 steps (step-1-command, step-2-present)
 - **setup-isolated-setup-verify** — 51 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
 - **setup-isolated-setup-update** — 25 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
