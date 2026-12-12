@@ -8,6 +8,7 @@
   - [Prerequisites](#prerequisites)
   - [The catalogue](#the-catalogue)
   - [The validator](#the-validator)
+  - [Profile and measure selection](#profile-and-measure-selection)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -17,7 +18,7 @@
 
 **Harness:** agnostic
 
-The repository-hardening catalogue as data, and the validator that keeps it consistent.
+The repository-hardening catalogue as data, the validator that keeps it consistent, and the selection of the management profile and the measures for one audit run.
 The catalogue holds one entry per measure of the
 [repository hardening design](../../docs/designs/2026-12-12-repo-hardening.md#catalogue),
 and the `repo-hardening-audit` and `repo-hardening-apply` skills of the repo-health family read it.
@@ -27,7 +28,7 @@ and the `repo-hardening-audit` and `repo-hardening-apply` skills of the repo-hea
 - **Runtime:** Python 3.14+ run via `uv`; standard library only (the catalogue is TOML, read with `tomllib`).
 - **CLIs:** None beyond the runtime.
 - **Credentials / auth:** None.
-- **Network:** Runs fully offline on the local catalogue file.
+- **Network:** Runs fully offline on the local catalogue file and the project's config layers; the admin check is read by the caller through vetted ops and passed in as a file.
 
 ## The catalogue
 
@@ -74,3 +75,26 @@ With `--pages-dir DIR` it also requires a page `DIR/<ID>.md` for every measure; 
 The same checks are importable: `repo_hardening.validate(path, pages_dir=None)` returns the list of problems, empty when the catalogue is valid, and `repo_hardening.measures()` returns the entries.
 
 The `repo-hardening-catalogue` prek hook runs the validator on every change to this tool, and the tests under `tests/` run in the workspace test suite.
+
+## Profile and measure selection
+
+`repo-hardening-select` picks the management profile for one run of the `repo-hardening-audit` skill, then filters the catalogue by `applies_to` before any check runs.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-select --out <scratch>/hardening-selection.json
+uv run --project tools/repo-hardening repo-hardening-select --permissions <workspace>/saved/repo-viewer-permissions.json --recorded delegated
+```
+
+- `asf` only when `project.md` declares `organization: ASF` (a `| organization | ASF |` table row or an `organization: ASF` line), read from the first config layer that has the file, personal layer first.
+  An `apache/` remote or an `.asf.yaml` file never selects it.
+- Otherwise the admin check decides: `self-admin` when the saved `repo-viewer-permissions` read has `admin: true`, else `delegated`.
+  Without `--permissions` the command exits `3` with `"needs": "repo-viewer-permissions"`; `--permissions-unreadable` (the read failed) selects `delegated`.
+- `applies_to = "asf"` measures are kept only under `asf`.
+  Each kept measure carries the route of the selected profile only, so nothing about the other profiles reaches the output.
+- `--recorded` takes the `management_model` recorded in `repo-health-config.md`; the summary says when this run selected a different one.
+
+It validates the catalogue first and exits `1` with the problems when it is not valid.
+Stdout is a short JSON summary (`profile`, `reason`, `admin_check`, `organization`, `organization_source`, `differs_from_recorded`, `catalogue_version`, `measure_count`, `by_category`); `--out FILE` writes the selected measures with their routes.
+From Python, `repo_hardening.selection` exposes `read_organization`, `select_profile` and `applicable`.
+
+`layers.py` is a copy of the config layer rule of `setup_preflight/layers.py`; `tools/setup-preflight/tests/test_layers.py` keeps the copies in step.
