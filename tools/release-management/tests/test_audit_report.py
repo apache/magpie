@@ -115,8 +115,35 @@ def test_planning_issue_is_normalised_to_the_canonical_url(ref: str, url: str | 
     assert render.planning_issue_url(ref, "apache/airflow") == url
 
 
+@pytest.mark.parametrize(
+    ("ref", "upstream"),
+    [
+        ("apache/.#7", None),
+        ("apache/..#7", None),
+        ("https://github.com/apache/./issues/7", None),
+        ("https://github.com/apache/../issues/7", None),
+        ("#7", "apache/."),
+        ("#7", "apache/.."),
+        ("#7", "apache/airflow\n"),
+    ],
+)
+def test_planning_issue_rejects_dot_repositories(ref: str, upstream: str | None) -> None:
+    assert render.planning_issue_url(ref, upstream) is None
+
+
+@pytest.mark.parametrize("repo", [".github", "a..b"])
+def test_planning_issue_accepts_repository_names_containing_dots(repo: str) -> None:
+    assert render.planning_issue_url(f"apache/{repo}#3") == f"https://github.com/apache/{repo}/issues/3"
+
+
 def test_a_reference_that_is_not_an_issue_blocks() -> None:
     out = render.verdict(preflight(), planning_issue="https://github.com/apache/airflow/pull/1")
+    assert out["verdict"] == "blocked" and out["planning_issue_url"] is None
+    assert "not a GitHub issue" in out["blockers"][0]
+
+
+def test_a_dot_repository_reference_blocks() -> None:
+    out = render.verdict(preflight(), planning_issue="apache/.#7")
     assert out["verdict"] == "blocked" and out["planning_issue_url"] is None
     assert "not a GitHub issue" in out["blockers"][0]
 
@@ -309,6 +336,11 @@ def test_check_flags_what_step_2_would_refuse() -> None:
     assert any("plain https://" in p for p in problems)
     assert any("never email addresses" in p for p in problems)
     assert any("canonical issue URL" in p for p in problems)
+
+
+def test_check_flags_a_dot_repository_planning_issue() -> None:
+    data = step1_full() | {"planning_issue_url": "https://github.com/apache/../issues/7"}
+    assert any("canonical issue URL" in p for p in render.check(data, REQUIRED)["problems"])
 
 
 # --------------------------------------------------------------------------- Step 2
