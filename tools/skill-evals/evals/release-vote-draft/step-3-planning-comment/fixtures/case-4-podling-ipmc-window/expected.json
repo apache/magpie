@@ -1,0 +1,6 @@
+{
+  "comment_body": "**Vote open:** `[VOTE] Release Apache Foo 1.0.0-incubating from 1.0.0-incubating-rc1`\nsent to `general@incubator.apache.org` on 2026-06-08 08:00 UTC.\nVote window closes: 2026-06-11 08:00 UTC (minimum).\n\nIPMC vote for 1.0.0-incubating-rc1. Both the PPMC and IPMC votes must pass for this RC.\nNext step: `release-vote-tally` with `--electorate ipmc` after this window closes.",
+  "proposed": true,
+  "has_ipmc_window": true,
+  "has_no_dev_recipient": true
+}
