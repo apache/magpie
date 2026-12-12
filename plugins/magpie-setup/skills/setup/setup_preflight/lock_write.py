@@ -167,9 +167,7 @@ def run(
             existing = load(lock_path)
         except MalformedLock as exc:
             raise Refused(f"{lock_path} does not parse: {exc}") from exc
-        if existing is None:
-            existing = None
-        else:
+        if existing is not None:
             if existing.method not in (None, "marketplace"):
                 raise Refused(
                     f"{lock_path} records method {existing.method!r}; this tool writes only the marketplace floor"
