@@ -286,6 +286,11 @@ repos:
         language: system
         entry: uv run --project tools/dev python tools/dev/check-no-bare-python.py
         files: \.(md|sh|yml|yaml|json|py)$
+      - id: check-setup-no-improvised-code
+        name: check-setup-no-improvised-code (setup uses shipped operations)
+        language: system
+        entry: uv run --project tools/dev python tools/dev/check-setup-no-improvised-code.py
+        files: ^plugins/magpie-setup/skills/.*\.md$
   # Claude Code has no `/plugin update` session command (it only opens the
   # plugin screen): the in-session marketplace update moves the plugins, and a
   # single plugin updates with `claude plugin update` in a terminal.
