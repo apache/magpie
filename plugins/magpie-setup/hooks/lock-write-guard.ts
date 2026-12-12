@@ -32,7 +32,7 @@ export function evaluateLockWrite(filePath: unknown): { blocked: boolean; reason
   return {
     blocked: true,
     reason:
-      'agent-guard[lock-write]: refusing to write the committed .apache-magpie.lock directly. ' +
+      'magpie-setup: refusing to write the committed .apache-magpie.lock directly. ' +
       'Update it through /magpie-setup:setup reconcile, which shows the stamp diff and stages it.',
   };
 }

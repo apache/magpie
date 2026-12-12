@@ -41,7 +41,7 @@ describe('lock-write-guard mod (family:setup)', () => {
     ]) {
       const result = evaluateLockWrite(path);
       assertStrictEqual(result.blocked, true, path);
-      assert((result.reason || '').includes('agent-guard[lock-write]'));
+      assert((result.reason || '').includes('magpie-setup'));
     }
   });
 
