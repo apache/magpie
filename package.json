@@ -16,5 +16,8 @@
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*"
+  },
+  "overrides": {
+    "minimatch": "11.0.10"
   }
 }
