@@ -1692,6 +1692,7 @@ Exit codes are those of `vetted-op`: `0` ok, `2` usage, `3` refused by policy or
   Every call asks for JSON output, and output that does not parse as JSON is not shown.
   Fields that hold secret values, key material, tokens or passwords (`SecretAccessKey`, `SessionToken`, `privateKeyData`, `secretText`, `hint`, `password`, names ending in `Token` or `Secret`, and `key` or `value` inside a list of credentials) are removed at any depth.
   The operations that list credentials (`aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `gcp-service-account-keys-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`) keep only the kind, identifier and dates.
+  When a CLI fails, its error output is shown redacted and capped: URLs keep only scheme and host, and anything shaped like a token, a key, a key ID or a device code is replaced, so sign-in links and one-time codes never reach the caller.
 - **A dedicated configuration, a minimal environment.**
   The child process gets `HOME`, the safe entries of `PATH` (see below), the locale, and its provider's configuration location under `~/.config/apache-magpie/cloud/`: `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` in `aws/`, `CLOUDSDK_CONFIG` as `gcloud/`, `AZURE_CONFIG_DIR` as `azure/`.
   No provider credential variable, profile selection or other configuration path reaches it, and the AWS CLI's instance metadata lookup is turned off.

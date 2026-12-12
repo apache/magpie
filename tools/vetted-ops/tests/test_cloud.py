@@ -620,6 +620,35 @@ def test_failed_command_exits_four_with_its_stderr(
     assert "AccessDenied" in capsys.readouterr().err
 
 
+def test_failed_command_stderr_is_redacted(
+    policy: list[bool], recorder, capsys: pytest.CaptureFixture[str]
+) -> None:
+    token = "eyJ" + "hbGciOiJIUzI1NiJ9" + "." + "eyJzdWIiOiJ4In0" + "." + "c2lnbmF0dXJl"
+    stderr = (
+        "Error when retrieving token from sso: Token has expired and refresh failed\n"
+        "Open https://device.sso.us-east-1.amazonaws.com/?user_code=ABCD-EFGH&x=1 and enter code WXYZ-QRST\n"
+        f"bearer {token}\n"
+        f"key {FAKE_KEY_ID} secret {FAKE_SECRET}\n"
+    ).encode()
+    recorder(b"", returncode=255, stderr=stderr)
+    assert cloud.main(["--caller", "repo-hardening-audit", "aws-iam-list-roles"]) == cloud.EXIT_COMMAND
+    err = capsys.readouterr().err
+    assert "Token has expired" in err
+    assert "https://device.sso.us-east-1.amazonaws.com/[redacted]" in err
+    for hidden in ("user_code", "ABCD-EFGH", "WXYZ-QRST", token, FAKE_KEY_ID, FAKE_SECRET, "bPxRfiCY"):
+        assert hidden not in err
+
+
+def test_failed_command_stderr_is_capped() -> None:
+    out = cloud.redact_stderr(("line\n" * 100).encode() + b"x " * 5000)
+    assert out.count("\n") <= cloud.STDERR_MAX_LINES
+    assert len(out) <= cloud.STDERR_MAX_CHARS + 1
+
+
+def test_empty_stderr_prints_nothing() -> None:
+    assert cloud.redact_stderr(b"") == ""
+
+
 def test_non_json_output_exits_four_and_is_not_printed(
     policy: list[bool], recorder, capsys: pytest.CaptureFixture[str]
 ) -> None:

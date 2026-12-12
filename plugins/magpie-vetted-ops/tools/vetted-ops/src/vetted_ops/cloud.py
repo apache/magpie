@@ -1203,6 +1203,36 @@ def confirm_azure_scope(scope: Scope, env: Mapping[str, str], binary: str) -> No
         )
 
 
+#: The most of a failed CLI's error output that is shown, after redaction.
+STDERR_MAX_LINES = 20
+STDERR_MAX_CHARS = 2000
+_REDACTED = "[redacted]"
+_URL = re.compile(r"\b(https?)://([^/\s?#]+)[^\s]*")
+_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*")
+_KEY_ID = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
+_DEVICE_CODE = re.compile(r"(?i)\b(code)(\s*[:=]?\s*)[A-Z0-9]{4,}(?:-[A-Z0-9]{4,})*")
+_LONG_RUN = re.compile(r"[A-Za-z0-9+/=_-]{24,}")
+
+
+def redact_stderr(raw: bytes) -> str:
+    """A failed CLI's error output, cut down to something safe to show.
+
+    URLs keep only scheme and host, and anything shaped like a token, a key,
+    a key ID or a device code is replaced, so sign-in links, one-time codes
+    and credential material never reach the caller. The result is capped in
+    lines and characters.
+    """
+    text = raw.decode("utf-8", errors="replace")
+    text = _URL.sub(lambda m: f"{m.group(1)}://{m.group(2)}/{_REDACTED}", text)
+    text = _JWT.sub(_REDACTED, text)
+    text = _KEY_ID.sub(_REDACTED, text)
+    text = _DEVICE_CODE.sub(lambda m: f"{m.group(1)}{m.group(2)}{_REDACTED}", text)
+    text = _LONG_RUN.sub(_REDACTED, text)
+    lines = text.splitlines()[:STDERR_MAX_LINES]
+    out = "\n".join(lines)[:STDERR_MAX_CHARS]
+    return out + "\n" if out else ""
+
+
 def run(op: CloudOp, argv: list[str], scope: Scope, forbidden: Iterable[Path] = ()) -> int:
     """Run ``argv`` without a shell in the provider's environment and print the filtered output.
 
@@ -1223,7 +1253,7 @@ def run(op: CloudOp, argv: list[str], scope: Scope, forbidden: Iterable[Path] = 
         check=False,
     )
     if done.returncode != 0:
-        sys.stderr.write(done.stderr.decode("utf-8", errors="replace"))
+        sys.stderr.write(redact_stderr(done.stderr))
         print(f"{PROG}: {argv[0]} exited {done.returncode}", file=sys.stderr)
         return EXIT_COMMAND
     try:
