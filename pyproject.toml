@@ -151,6 +151,7 @@ members = [
   "tools/release-config",
   "tools/release-management",
   "tools/release-verify",
+  "tools/repo-hardening",
   "tools/reproducible-archive",
   "tools/sandbox-lint",
   "tools/security-management",
