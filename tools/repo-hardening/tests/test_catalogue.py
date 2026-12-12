@@ -25,6 +25,7 @@ from typing import Any
 import pytest
 
 from repo_hardening import (
+    ASF_WORDING,
     CATALOGUE_PATH,
     ZIZMOR_AUDITS,
     main,
@@ -33,7 +34,9 @@ from repo_hardening import (
     validate_document,
 )
 
-DESIGN = Path(__file__).resolve().parents[3] / "docs" / "designs" / "2026-12-12-repo-hardening.md"
+ROOT = Path(__file__).resolve().parents[3]
+PAGES = ROOT / "plugins/magpie-repo-health/skills/hardening-audit/checks"
+DESIGN = ROOT / "docs" / "designs" / "2026-12-12-repo-hardening.md"
 FIRST_PRIORITY = {"H-WF-04", "H-SC-01", "H-SC-02", "H-CL-01", "H-CL-02", "H-BR-01", "H-RL-01"}
 
 
@@ -73,6 +76,34 @@ def test_shipped_catalogue_validates() -> None:
 def test_cli_passes_on_shipped_catalogue(capsys: pytest.CaptureFixture[str]) -> None:
     assert main([]) == 0
     assert "OK" in capsys.readouterr().out
+
+
+def test_shipped_pages_match_catalogue() -> None:
+    assert main(["--pages-dir", str(PAGES)]) == 0
+    assert {p.stem for p in PAGES.glob("*.md")} == {m["id"] for m in measures()}
+
+
+@pytest.mark.parametrize("measure", measures(), ids=lambda m: m["id"])
+def test_measure_page(measure: dict[str, Any]) -> None:
+    page = (PAGES / f"{measure['id']}.md").read_text(encoding="utf-8")
+    assert re.search(rf"^# {measure['id']} ", page, re.MULTILINE)
+    assert "**Pitfall** " in page
+    sources = {"R": "Files", "A": "GitHub API", "E": "External"}
+    assert {key for key, label in sources.items() if f"- **{label}** " in page} == set(measure["check_kind"])
+    for audit in measure["zizmor_audits"]:
+        assert f"`{audit}`" in page
+
+    routes = measure["routes"]
+    profiles = re.findall(r"^- `([\w-]+)` ", page, re.MULTILINE)
+    if "- **All profiles** " in page:
+        assert not profiles
+        assert measure["applies_to"] == "all" and len(set(routes.values())) == 1
+    else:
+        assert sorted(profiles) == sorted(routes)
+    if measure["applies_to"] == "all":
+        for line in page.split("-->", 1)[-1].splitlines():
+            if not line.startswith("- `asf` "):
+                assert not any(pattern.search(line) for _, pattern in ASF_WORDING), line
 
 
 def test_catalogue_matches_design_ids() -> None:

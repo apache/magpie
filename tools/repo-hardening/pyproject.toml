@@ -46,6 +46,11 @@ src = ["src", "tests"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ANN", "B", "SIM"]
 
+[tool.magpie.checks]
+reads = [
+  "plugins/magpie-repo-health/skills/hardening-audit/checks/*.md",
+]
+
 [tool.pytest.ini_options]
 minversion = "8.0"
 addopts = "-ra -q"

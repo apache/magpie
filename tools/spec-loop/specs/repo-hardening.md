@@ -41,7 +41,8 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 
 - **Catalogue as data.**
   Every measure has a stable ID, a category, a title saying what it does, a check kind (repository files, GitHub API, external system), `applies_to` (`all` or `asf`), routes per management model and its origin.
-  A validator refuses duplicate IDs, missing pages or routes, unknown zizmor audit names, and ASF wording in entries that apply to all repositories.
+  Each measure has a reference page in `plugins/magpie-repo-health/skills/hardening-audit/checks/<ID>.md` with its purpose, evidence by source, change routes and pitfalls.
+  The catalogue hook uses `--pages-dir` to reject missing pages alongside duplicate IDs, missing routes, unknown zizmor audit names and ASF wording outside the ASF route of generic entries.
 - **Management model.**
   `asf` only when `project.md` declares `organization: ASF`.
   Otherwise `self-admin` when `GET /repos/{owner}/{repo}` returns `permissions.admin: true`, else `delegated`; the check repeats on every run.
