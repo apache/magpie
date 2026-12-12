@@ -52,7 +52,9 @@ def test_flags_compose_and_hand_write() -> None:
 
 
 def test_a_negator_elsewhere_does_not_exempt_the_imperative() -> None:
-    assert mod.findings_in("step.md", "If the harness CLI is not installed, write the file yourself to the same rules.\n")
+    assert mod.findings_in(
+        "step.md", "If the harness CLI is not installed, write the file yourself to the same rules.\n"
+    )
     assert mod.findings_in("step.md", "Compose a script that does not touch the lock.\n")
 
 
