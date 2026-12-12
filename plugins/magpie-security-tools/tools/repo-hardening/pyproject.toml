@@ -33,6 +33,7 @@ dependencies = []
 repo-hardening-catalogue-validate = "repo_hardening:main"
 repo-hardening-select = "repo_hardening.selection:main"
 repo-hardening-check-files = "repo_hardening.checks_files:main"
+repo-hardening-check-api = "repo_hardening.checks_api:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/repo_hardening"]
