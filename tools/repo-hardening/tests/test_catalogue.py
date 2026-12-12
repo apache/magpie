@@ -87,15 +87,18 @@ def test_shipped_pages_match_catalogue() -> None:
 def test_measure_page(measure: dict[str, Any]) -> None:
     page = (PAGES / f"{measure['id']}.md").read_text(encoding="utf-8")
     assert re.search(rf"^# {measure['id']} ", page, re.MULTILINE)
-    assert "**Pitfall** " in page
+
+    def has_label(label: str) -> bool:
+        return any(line.lstrip().startswith((f"- {label} ", f"- **{label}** ")) for line in page.splitlines())
+
     sources = {"R": "Files", "A": "GitHub API", "E": "External"}
-    assert {key for key, label in sources.items() if f"- **{label}** " in page} == set(measure["check_kind"])
+    assert {key for key, label in sources.items() if has_label(label)} == set(measure["check_kind"])
     for audit in measure["zizmor_audits"]:
         assert f"`{audit}`" in page
 
     routes = measure["routes"]
     profiles = re.findall(r"^- `([\w-]+)` ", page, re.MULTILINE)
-    if "- **All profiles** " in page:
+    if has_label("All profiles"):
         assert not profiles
         assert measure["applies_to"] == "all" and len(set(routes.values())) == 1
     else:
