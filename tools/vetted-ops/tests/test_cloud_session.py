@@ -26,10 +26,10 @@ import pytest
 from vetted_ops import cloud
 from vetted_ops.config import Config
 
-# Placeholder credential values, assembled at run time so that no literal in this file
-# has the shape of a real key.
-FAKE_KEY_ID = "AKIA" + "ABCDEFGHIJKLMNOP"
-FAKE_SECRET = "wJalrXUtnFEMI/" + "K7MDENG/" + "bPxRfiCY" + "EXAMPLEKEY"
+# Content written into the dedicated folders' stored-login files. The checks look at
+# a file's size only, so any non-empty text stands in; the tests assert it never
+# reaches the output.
+FILE_MARKER = "stored-login-marker-7f3a"
 MASKED = "****************" + "MNOP"
 
 ACCOUNT = "123456789012"
@@ -260,15 +260,14 @@ def test_aws_credentials_file_with_content_is_refused_unread(
     folder = _aws_dir(home)
     folder.mkdir(parents=True)
     (folder / "credentials").write_text(
-        f"[magpie-audit]\naws_access_key_id = {FAKE_KEY_ID}\naws_secret_access_key = {FAKE_SECRET}\n",
+        f"[magpie-audit]\nmarker = {FILE_MARKER}\n",
         encoding="utf-8",
     )
     fake = cli({"Roles": []})
     assert cloud.main(AWS_OP) == cloud.EXIT_POLICY
     err = capsys.readouterr().err
     assert "stored access keys" in err
-    assert FAKE_KEY_ID not in err
-    assert FAKE_SECRET not in err
+    assert FILE_MARKER not in err
     assert fake.calls == []
 
 
@@ -393,11 +392,11 @@ def test_azure_stored_service_principal_is_refused_unread(
 ) -> None:
     folder = cloud.provider_dir("azure", home)
     folder.mkdir(parents=True)
-    (folder / name).write_text(json.dumps([{"client_secret": FAKE_SECRET}]), encoding="utf-8")
+    (folder / name).write_text(json.dumps([{"marker": FILE_MARKER}]), encoding="utf-8")
     fake = cli([])
     assert cloud.main(AZ_OP) == cloud.EXIT_POLICY
     err = capsys.readouterr().err
-    assert FAKE_SECRET not in err
+    assert FILE_MARKER not in err
     assert fake.calls == []
 
 
