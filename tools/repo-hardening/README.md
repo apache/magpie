@@ -12,6 +12,7 @@
   - [File checks](#file-checks)
   - [API checks](#api-checks)
   - [Results, summary and state](#results-summary-and-state)
+  - [Settings changes](#settings-changes)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -192,3 +193,41 @@ Every check command writes the same result file, and `--results` takes one or mo
   A state file that does not load is left as it is, and the summary says so.
 
 `--out FILE` writes the same summary as JSON: `counts`, `by_category`, `results` in listing order, `expired_opt_outs`, `requests`, `warnings` and `state`.
+
+## Settings changes
+
+`repo-hardening-apply-settings` turns the measures of a summary whose route is a settings change into an ordered list of vetted writes (`self-admin`), INFRA ticket texts (`asf`) or request texts for the repository or organisation admins (`delegated`), and verifies each write once the skill has read it back.
+It reads the file `repo-hardening-report --out` wrote, starts no process and makes no network call.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-apply-settings plan \
+  --summary <scratch>/hardening-summary.json --workspace <workspace> --out <scratch>/hardening-settings-plan.json
+uv run --project tools/repo-hardening repo-hardening-apply-settings verify \
+  --plan <scratch>/hardening-settings-plan.json --step 1 --reads <workspace>/saved [--created-id <id>]
+```
+
+- **`plan` under `self-admin`.** The GAP measures whose route goes through the API, in the summary's listing order, become numbered steps.
+  Each step holds the exact write command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply <op> <args>`, and the read-back command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-apply --save hardening-<plan id>-step-NN-after.json <read-op> <args>`, with the values it must show.
+  Most steps also carry a read of the same setting before the write (`hardening-<plan id>-step-NN-before.json`).
+  The plan id is random per plan, so a read saved for an earlier plan is never taken for this one.
+  Only the writes of the grant are emitted (`apply_settings.APPLY_WRITES`, never `environment-put`), and a test keeps the list equal to the grant in the vetted-ops README.
+  A step two measures share (the token setting of H-WF-01 and H-WF-14) is listed once.
+  Rulesets are created `active` with no bypass actor; each document is written to `<workspace>/hardening-settings/` and shown in full.
+  `--workspace` is the vetted-ops workspace exactly as the policy names it, because `ruleset-create` reads its document only from there.
+  A ruleset's read-back names `<created-id>`, which the skill replaces with the id the create command printed.
+  A measure the grant has no write for (secrets, environments, deploy keys, the fork approval policy, immutable releases, code scanning), or one that needs an input not given (`--release-tag` for H-BR-07, `--required-check` for H-BR-04), is listed under "By hand" with the place to change it.
+  `--release-branch` adds release branches to the H-BR-03 ruleset, and auto-merge (H-RL-06) is planned only when H-BR-04 passes.
+  `--out` is required here: `verify` reads the plan from it.
+- **`verify`.** Compares the saved read-back of one step with the step's expected values and prints the before, expected and actual values.
+  It exits `0` when they match, `1` when they differ, `3` when the read-back was not saved (the read failed or did not run), and `2` on an input error.
+  A save older than the plan file counts as not saved.
+  A ruleset step needs `--created-id`; the read-back must be that ruleset, active, with no bypass actor, the same `ref_name` include and exclude sets, the same rule types and every parameter the document sets.
+  The plan records the SHA-256 of each ruleset document: `verify --before-write`, run just before the write, exits `1` when the document changed after the plan or is gone.
+  A successful `ruleset-create` removes the document from the workspace, so after the write only a still-present document is hashed again.
+  `dependabot-alerts-status` saves nothing when the alerts are off, so for H-DP-04 a saved read-back means on.
+- **`plan` under `asf`.** One INFRA ticket per measure group (branch and tag rules, Actions settings, secrets and environments, repository features, release settings) for the GAP and UNKNOWN measures whose route is an INFRA ticket.
+  Each is a Jira summary line and a description from [`templates/infra-ticket.tmpl`](src/repo_hardening/templates/infra-ticket.tmpl), with the UNKNOWN measures as "please confirm" lines.
+- **`plan` under `delegated`.** One request per recipient and measure group, from [`templates/admin-request.tmpl`](src/repo_hardening/templates/admin-request.tmpl), with `--admin-contact` as the channel.
+  These texts name no ASF system; a test checks every change text and rendered request.
+
+The command writes nothing to GitHub and sends nothing: the skill runs each write and read itself, one command at a time, so each write goes through the user's permission prompt.
