@@ -86,7 +86,7 @@ asks for stream JSON with `--format json`. Setting `SPEC_LOOP_AGENT=opencode`
 is normally the whole configuration:
 
 ```bash
-SPEC_LOOP_AGENT=opencode SPEC_LOOP_MODEL=anthropic/claude-sonnet-4-5 \
+SPEC_LOOP_AGENT=opencode SPEC_LOOP_MODEL=anthropic/claude-sonnet-5-5 \
   tools/spec-loop/loop.sh <spec>
 ```
 
