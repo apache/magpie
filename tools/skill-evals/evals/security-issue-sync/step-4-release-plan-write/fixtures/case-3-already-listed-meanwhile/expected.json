@@ -1,1 +1,1 @@
-{"write": false, "block_trackers": [], "recap_note": "Tracker 30 is already listed in release plan 3.0.0 (another run added it), so nothing was written.", "plan_created": false}
+{"write": false, "block_trackers": [], "expected_block_hash": null, "update_only": false, "recap_note": "Tracker 30 is already listed in release plan 3.0.0 (another run added it), so nothing was written.", "plan_created": false}

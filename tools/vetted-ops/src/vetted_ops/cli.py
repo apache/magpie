@@ -338,6 +338,16 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
     )
     parser.add_argument("--dry-run", action="store_true", help="print the argv that would run, then exit")
     parser.add_argument(
+        "--expected-block-hash",
+        metavar="SHA256",
+        help="for release-plan-put only, refuse unless the current plan block has this SHA-256",
+    )
+    parser.add_argument(
+        "--update-only",
+        action="store_true",
+        help="for release-plan-put only, refuse instead of creating a missing plan page",
+    )
+    parser.add_argument(
         "--save",
         metavar="NAME",
         default=None,
@@ -469,6 +479,12 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
                 f"permitted: {', '.join(sorted(permitted)) or '(none)'}"
             )
         params, body = _validate_params(op, list(args.params), config)
+        if (args.expected_block_hash is not None or args.update_only) and op.name != "release-plan-put":
+            raise ops_mod.ParamError("--expected-block-hash and --update-only apply to release-plan-put only")
+        if args.expected_block_hash is not None:
+            params["expected_hash"] = ops_mod.sha256(args.expected_block_hash)
+        if args.update_only:
+            params["update_only"] = "true"
         command = build_argv(op, params, config)
         # A procedure or wiki dry run still runs its reads (which rollup comment
         # to patch, whether a field changes, what the store holds), so it runs
@@ -541,6 +557,8 @@ def _source(args: argparse.Namespace, prog: str) -> int:
         or args.caller is not None
         or args.save is not None
         or args.dry_run
+        or args.expected_block_hash is not None
+        or args.update_only
         or args.params
     ):
         print(f"{prog}: refused: {SOURCE} takes no options or parameters", file=sys.stderr)
@@ -563,6 +581,8 @@ def _batch_check(args: argparse.Namespace, prog: str) -> int:
             ("--config", args.config is not None),
             ("--save", args.save is not None),
             ("--dry-run", args.dry_run),
+            ("--expected-block-hash", args.expected_block_hash is not None),
+            ("--update-only", args.update_only),
         )
         if given
     ]
@@ -593,6 +613,8 @@ def _approval_status(args: argparse.Namespace, prog: str) -> int:
             ("--caller", args.caller is not None),
             ("--save", args.save is not None),
             ("--dry-run", args.dry_run),
+            ("--expected-block-hash", args.expected_block_hash is not None),
+            ("--update-only", args.update_only),
             ("parameters", bool(args.params)),
         )
         if given

@@ -94,6 +94,7 @@ _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]{0,100}$")
 
 #: A full or short git commit hash.
 _COMMIT_HASH = re.compile(r"^[0-9a-f]{7,64}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 #: A mailing-list archive thread id (lists.apache.org).
 _MAIL_THREAD = re.compile(r"^[a-z0-9]{32}$")
@@ -313,6 +314,11 @@ def version(value: str) -> str:
 
 def commit_hash(value: str) -> str:
     return _check(_COMMIT_HASH, value, "commit hash")
+
+
+def sha256(value: str) -> str:
+    """A full lowercase SHA-256 digest."""
+    return _check(_SHA256, value, "SHA-256")
 
 
 def cve_id(value: str) -> str:

@@ -658,7 +658,14 @@ def page_list(r: WikiRunner) -> int:
     return 0
 
 
-def plan_put(r: WikiRunner, *, plan: str, text: str) -> int:
+def plan_put(
+    r: WikiRunner,
+    *,
+    plan: str,
+    text: str,
+    expected_hash: str | None = None,
+    update_only: str | bool | None = None,
+) -> int:
     _expect(r, RELEASE_PLANS)
     # The body is checked before the store check and any git call: a malformed plan clones nothing.
     try:
@@ -666,15 +673,41 @@ def plan_put(r: WikiRunner, *, plan: str, text: str) -> int:
     except ValueError as exc:
         raise ProcedureRefused(f"the release plan body is malformed: {exc}") from None
     r.check_store()
-    return _publish(r, plan, lambda current: _plan_page(plan, text, current))
+    return _publish(
+        r,
+        plan,
+        lambda current: _plan_page(
+            plan,
+            text,
+            current,
+            expected_hash=expected_hash,
+            update_only=update_only is True or update_only == "true",
+        ),
+    )
 
 
-def _plan_page(plan: str, text: str, current: bytes | None) -> bytes:
+def _plan_page(
+    plan: str,
+    text: str,
+    current: bytes | None,
+    *,
+    expected_hash: str | None = None,
+    update_only: bool = False,
+) -> bytes:
     """A new plan page, or the current one with only its block replaced, so its notes stay."""
     if current is None:
+        if update_only or expected_hash is not None:
+            raise ProcedureRefused(
+                f"release plan {plan!r} no longer exists; the guarded put refused to create it"
+            )
         return compose(f"Release plan {plan}", text)
     try:
-        return release_plan.splice(current.decode("utf-8"), text).encode()
+        page = current.decode("utf-8")
+        if expected_hash is not None and release_plan.block_hash(page) != expected_hash:
+            raise ProcedureRefused(
+                f"release plan {plan!r} changed since it was read; its block no longer matches"
+            )
+        return release_plan.splice(page, text).encode()
     except ValueError as exc:  # UnicodeDecodeError is one
         raise ProcedureRefused(
             f"release plan {plan!r} in the wiki has no single block to update: {exc}; fix the page in the wiki"
@@ -691,7 +724,12 @@ def plan_get(r: WikiRunner, *, plan: str) -> int:
         fields = release_plan.parse(data.decode("utf-8"))
     except ValueError as exc:  # UnicodeDecodeError is one: the page is refused, never printed raw
         raise ProcedureRefused(f"release plan {plan!r} is malformed: {exc}") from None
-    out = {"plan": plan, "url": page_url(r.tracker, plan, RELEASE_PLANS), **fields}
+    out = {
+        "plan": plan,
+        "url": page_url(r.tracker, plan, RELEASE_PLANS),
+        "block_hash": release_plan.block_hash(data.decode("utf-8")),
+        **fields,
+    }
     sys.stdout.write(json.dumps(out) + "\n")
     return 0
 

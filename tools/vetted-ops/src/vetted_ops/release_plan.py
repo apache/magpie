@@ -37,6 +37,7 @@ A leaf module (stdlib only), like ``wiki_plan``.
 """
 
 import datetime
+import hashlib
 import re
 
 _OPEN = "```release-plan"
@@ -93,6 +94,14 @@ def _block(text: str) -> list[str]:
     lines = [line.rstrip() for line in text.splitlines()]
     start, close = _locate(lines)
     return lines[start + 1 : close]
+
+
+def block_hash(text: str) -> str:
+    """The SHA-256 of the rendered plan block, independent of the page's notes."""
+    lines = text.splitlines()
+    start, close = _locate([line.rstrip() for line in lines])
+    block = "\n".join(lines[start : close + 1]) + "\n"
+    return hashlib.sha256(block.encode()).hexdigest()
 
 
 def splice(page: str, body: str) -> str:

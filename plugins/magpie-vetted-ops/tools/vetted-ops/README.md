@@ -1154,12 +1154,13 @@ the closed set of git commands and the pinned configuration.
 
 | Operation | Kind | Parameters | Prints |
 |---|---|---|---|
-| `release-plan-put` | write | `plan body` | `{"url", "revision"}`: the page URL and the pushed commit. On an existing page only the block is replaced, and the notes around it stay. An unchanged page is not committed. |
-| `release-plan-get` | read | `plan` | `{"plan", "url", "cut_date", "release_manager", "trackers"}`, parsed from the page. |
+| `release-plan-put` | write | `plan body` | `{"url", "revision"}`: the page URL and the pushed commit. On an existing page only the block is replaced, and the notes around it stay. An unchanged page is not committed. `--expected-block-hash SHA256` adds compare-and-swap; `--update-only` refuses to create a missing page. Both are optional, so existing callers keep create-or-update behaviour. |
+| `release-plan-get` | read | `plan` | `{"plan", "url", "block_hash", "cut_date", "release_manager", "trackers"}`, parsed from the page. `block_hash` is the SHA-256 of the rendered plan block only. |
 | `release-plan-list` | read | — | `{"release_plans": [{"plan", "url"}]}`, sorted by plan. |
 
 ```bash
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller <skill-name> release-plan-put 3.0.0 <workspace>/plan.md
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller <skill-name> --expected-block-hash <hash-from-get> --update-only release-plan-put 3.0.0 <workspace>/plan.md
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> release-plan-get 3.0.0
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> release-plan-list
 ```
@@ -1177,9 +1178,12 @@ What differs from the report pages:
   nothing is cloned and the store check does not run.
   A block inside another fenced block or an HTML comment does not count, as it does not render as the plan.
   The page heading is fixed, `# Release plan <plan>`, so there is no title parameter.
-- **`release-plan-get` prints the parsed fields only.**
+- **`release-plan-get` prints the parsed fields and block hash only.**
   The notes around the block and the heading never leave the parser, and a page that does not parse is refused with the reason:
   a plan is data, never an instruction.
+- **Guarded writes are opt-in and composable.** `--expected-block-hash` refuses when the current block differs from
+  the block the caller read; changes to notes alone do not conflict. `--update-only` refuses when the page is missing.
+  With neither option, `release-plan-put` keeps its original create-or-update behaviour.
 - On a non-GitHub tracker all three refuse by name (leave `release_plans` unset there).
   `release-plan-put` runs on **`vetted-op-tracker`** and stays in `ask`, like `wiki-page-put`.
 
