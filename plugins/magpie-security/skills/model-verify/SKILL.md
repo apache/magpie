@@ -272,6 +272,12 @@ a bare heading counts as missing.
 | §1.15 Known non-findings | The recurring-false-positive list, fed to an automated triager verbatim as a negative prompt. **Highest-leverage section for noise reduction**, and the one `security-model-update` grows over time. |
 | §1.17 Triage dispositions | The closed outcome set plus its precedence. Without it every finding is implicitly `MODEL-GAP`. |
 
+**Rubric pin — a soft gap, never a grade change.** The §1.1 header records the rubric the model was
+written or last checked against, `| Rubric | Alpha-Omega threat-model <version> @ <commit> |`.
+A header with no such row, or one with no version and commit, is reported as a soft gap with the
+remediation of adding the pin of the rubric this run checked against.
+A pin older than the installed rubric is reported the same way, naming both.
+
 Not part of the minimum bar — good to have, verification passes without them:
 §1.6 build-time and configuration variants (required only when the project has
 security-relevant build flags), §1.19 the machine-readable companions.

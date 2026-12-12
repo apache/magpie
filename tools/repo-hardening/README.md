@@ -150,7 +150,7 @@ vetted-op-read --caller repo-hardening-audit --save ruleset-get-42.json ruleset-
 - **Measures without a read.** Where the grant has no read for a setting (collaborators, deploy keys, the OIDC subject format, the private advisory intake, the code scanning default setup), the measure is UNKNOWN with the setting to confirm.
 - **Checkout.** `--repo` is a checkout of the repository.
   The secret checks compare the stored secret names with the secrets the workflows reference.
-  Under the `asf` profile, H-ASF-03 also parses `.asf.yaml` (`asf_yaml.py`, a YAML subset reader on the standard library) and compares the `github` keys it declares (`protected_branches`, `rulesets` by name, `environments`, `pull_requests`, `enabled_merge_buttons`, `dependabot_alerts`) with the live settings; each difference is listed in the GAP evidence.
+  Under the `asf` profile, H-ASF-03 also parses `.asf.yaml` with `yaml_subset.py` (YAML 1.1 booleans; anchors, aliases, tags and a second document are refused) and compares the `github` keys it declares (`protected_branches`, `rulesets` by name, `environments`, `pull_requests`, `enabled_merge_buttons`, `dependabot_alerts`) with the live settings; each difference is listed in the GAP evidence.
   Under other profiles `.asf.yaml` is never opened.
 - **Output.** `--out` writes `{"schema": 1, "profile", "source": "api", "results": [{"id", "status", "evidence", "confirm"}]}` in catalogue order, `confirm` only for UNKNOWN.
   Stdout is a short summary with the count per status.

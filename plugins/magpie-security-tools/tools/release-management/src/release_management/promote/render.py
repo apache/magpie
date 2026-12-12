@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
+from release_management import podling
 from release_management.shell import dq, w
 
 PROPOSED_LABEL = "promoted"
@@ -73,6 +74,7 @@ def verdict(
     preflight: dict[str, Any],
     *,
     vote_passed: bool,
+    podling_results: dict[str, Any] | None = None,
     target: str | None,
     attestation: bool = False,
     planning_issue_found: bool = True,
@@ -97,6 +99,16 @@ def verdict(
         blockers.append(f"no planning issue found for {version or '<version>'}: pass --planning-issue <url>")
     elif not vote_passed:
         blockers.append(NOT_VOTE_PASSED)
+    votes = (podling_results or {}).get("podling_votes")
+    if values.get("podling"):
+        try:
+            podling.checked_votes(
+                votes, tag=tag, project_list=values.get("vote_dev_list") or "", require_both=True
+            )
+        except ValueError as exc:
+            blockers.append(str(exc))
+    elif podling_results is not None:
+        blockers.append("--podling-results only applies to ASF incubating projects")
     short = _short_target(str(values.get("target_url") or "<target_url>"))
     target_populated = target == "populated"
     if target_populated:
@@ -122,6 +134,7 @@ def verdict(
         read.append("outcomes/handoff-non-pmc.md")
     return {
         "verdict": outcome,
+        **({"podling_votes": votes} if values.get("podling") and not blockers else {}),
         "blockers": blockers,
         "rm_is_pmc": rm_is_pmc,
         "non_asf": non_asf,
@@ -159,6 +172,7 @@ class Promote:
     product_name: str = "<product-name>"
     warnings: list[str] = field(default_factory=list)
     build: dict[str, Any] = field(default_factory=dict)
+    podling_list: str | None = None
 
     @classmethod
     def from_load(
@@ -175,7 +189,12 @@ class Promote:
             raise RenderError(
                 "release-config load output has no version / rc: run it with --skill promote <version>-rc<N>"
             )
+        try:
+            project_list = podling.vote_list(loaded, "ppmc") if podling.is_podling(loaded) else None
+        except ValueError as exc:
+            raise RenderError(str(exc)) from exc
         return cls(
+            podling_list=project_list,
             version=str(version),
             rc=str(rc),
             meta=meta,
@@ -467,6 +486,12 @@ def _self_hosted(p: Promote, *, withheld: list[str]) -> str:
 
 def _handoff(p: Promote, *, rm: str | None, roster_path: str | None) -> str:
     who = rm or "<RM's GitHub handle or apache_id>"
+    if p.podling_list:
+        roster = roster_path or "<project-config>/ipmc-roster.md"
+        return (
+            f"HAND-OFF: {who} does not appear on the IPMC roster in {roster}. "
+            "Ask an IPMC member with distribution access to run the command set below."
+        )
     roster = roster_path or DEFAULT_ROSTER
     if p.backend == "svnpubsub":
         lines = [
@@ -579,6 +604,15 @@ def handoff_from_verdict(p: Promote, step0: dict[str, Any], *, handoff: bool | N
                 f"the Step 0 verdict is for {key} {scope.get(key)!r}, but the load is for {want!r}: "
                 f"rerun Step 0 for this release"
             )
+    if p.podling_list:
+        try:
+            podling.checked_votes(
+                step0.get("podling_votes"), tag=p.tag, project_list=p.podling_list, require_both=True
+            )
+        except ValueError as exc:
+            raise RenderError(str(exc)) from exc
+    elif "podling_votes" in step0:
+        raise RenderError("project stage changed: rerun the promotion preflight")
     derived = outcome == "handoff-non-pmc"
     if handoff is not None and handoff != derived:
         raise RenderError(

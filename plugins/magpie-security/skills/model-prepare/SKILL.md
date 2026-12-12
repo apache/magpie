@@ -179,6 +179,12 @@ Magpie references it; it does not vendor or fork it. So:
   body which rubric the draft was written against. Do not paraphrase the rubric
   into this file; a second copy of a spec is a second spec.
 
+Either way, record which rubric the model was written against as a row of the §1.1 header,
+`| Rubric | Alpha-Omega threat-model <version> @ <commit> |`:
+the installed plugin's version and short commit (on Claude Code, `threat-model@threat-model` in `installed_plugins.json`),
+or the release and commit of the published rubric followed by URL.
+The setup pre-flight compares that pin with the installed copy and suggests `security-model-verify` when they differ.
+
 ## Procedure
 
 ### 1. Establish scope and consent — before writing anything

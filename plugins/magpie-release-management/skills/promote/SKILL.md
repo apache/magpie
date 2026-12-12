@@ -20,7 +20,7 @@ when_to_use: |
   release", "publish the voted release", or similar. Appropriate after
   `release-vote-tally` has confirmed `vote-passed` on the planning issue.
   Standalone: does not require `release-vote-tally` to have run in the
-  same session — only that the planning issue carries `vote-passed`.
+  same session. An incubating ASF project also needs both vote results for this candidate.
 argument-hint: "<version>-rc<N> [--planning-issue <url>]"
 capability: capability:resolve
 surface_hash: sha256:ab771c43c0ecf0d6
@@ -183,6 +183,10 @@ Removing this constraint requires a skill PR, not a permission grant.
 
 **Golden rule 3 — `vote-passed` is a hard gate.**
 The skill refuses to emit any promotion command if the planning issue does not carry `vote-passed`.
+For an ASF podling also require the PPMC and IPMC votes to have passed for this exact candidate.
+Verify both archived threads against the planning issue and supply the combined `vote-tally render` JSON
+as `--podling-results` to the verdict. If unavailable, rerun the tally from the two archives.
+A label alone cannot establish these results.
 There is no override flag for this gate; the RM must rerun `release-vote-tally` or resolve the vote result manually on the planning issue.
 
 **Golden rule 4 — target-URL existence check is a hard blocker.**
@@ -191,9 +195,10 @@ the skill refuses and hands off to the RM with ASF Infra; it never guesses wheth
 
 **Golden rule 5 — PMC membership gate.**
 The `dist/release/` tree (for `release_dist_backend = svnpubsub`) is PMC-write-only by default per [release-policy.html](https://www.apache.org/legal/release-policy.html).
-If the RM is a committer but not on the PMC roster at `release_approver_roster_path` (default `<project-config>/pmc-roster.md`),
-the skill emits an "ask a PMC member to publish" hand-off instead of the svn command set,
-and still emits the non-svn portions (mirror note, proposed label, next steps).
+For a podling, use the IPMC roster at `release_ipmc_roster_path` (default `<project-config>/ipmc-roster.md`) for the hand-off.
+Otherwise use the PMC roster at `release_approver_roster_path` (default `<project-config>/pmc-roster.md`).
+If the RM is a committer outside that roster,
+the skill puts a hand-off note before the commands. Only a member of the applicable committee with distribution access should run them.
 
 **Golden rule 6 — mirror propagation timing must be stated.**
 The hand-back artefact always includes the expected mirror-availability window (mirrors propagate within ~24 h after the promote commit)
@@ -277,7 +282,7 @@ Fold the facts into the verdict with the [`release-management`](../../../../tool
 uv run --project <framework>/tools/release-management release-management promote verdict \
   --preflight <scratch>/promote-preflight.json --planning-issue <url> --target empty|populated \
   --upstream <upstream> --project <project> \
-  [--vote-passed] [--attestation] [--no-planning-issue] > <scratch>/promote-verdict.json
+  [--vote-passed] [--podling-results <file>] [--attestation] [--no-planning-issue] > <scratch>/promote-verdict.json
 ```
 
 Its `scope` records the release the verdict is for (`project`, `upstream`, `dist_backend`, `staging_url`, `target_url`);
@@ -304,7 +309,7 @@ Return ONLY valid JSON with this structure (the verdict's fields, without `read`
 ```
 
 `verdict` is `"proceed"` when all hard blockers resolve and the RM is on the PMC roster (or `non_asf` is true).
-`"handoff-non-pmc"` when the RM fails the PMC gate but all other checks pass — the skill continues to later steps but replaces the promotion command set with a hand-off note.
+`"handoff-non-pmc"` when the RM fails the PMC gate but all other checks pass — the skill presents the commands for the authorised member after a hand-off note.
 `"blocked"` when any hard blocker remains.
 
 ---

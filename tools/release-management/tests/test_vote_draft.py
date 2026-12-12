@@ -667,6 +667,71 @@ def test_step2_manual_backend_has_no_atr_command() -> None:
     assert render.step2(draft(), **urls("2.11.0-rc1"))["atr_vote_command"] == ""
 
 
+def podling_load() -> dict[str, Any]:
+    return {
+        "organization": "ASF",
+        "config": {"project_stage": "incubating", "vote_dev_list": "dev@foo.apache.org"},
+        "metadata": {
+            "version": "1.0.0-incubating",
+            "rc_number": "rc2",
+            "vote_backend": "manual",
+            "keys_url": "https://dist.apache.org/repos/dist/release/incubator/foo/KEYS",
+            "staging_url": "https://dist.apache.org/repos/dist/dev/incubator/foo/1.0.0-incubating-rc2/",
+        },
+    }
+
+
+def test_podling_votes_have_separate_recipients_and_windows_for_the_same_rc(tmp_path, capsys) -> None:
+    load = tmp_path / "load.json"
+    load.write_text(json.dumps(podling_load()), encoding="utf-8")
+    base = ["vote-draft", "render", "--load", str(load), "--product-name", "Apache Foo"]
+    for electorate, address, hour in (
+        ("ipmc", "general@incubator.apache.org", "09"),
+        ("ppmc", "dev@foo.apache.org", "14"),
+    ):
+        args = [*base, "--electorate", electorate]
+        assert main([*args, "--step", "2", "--tag-url", "tag", "--changelog-url", "log"]) == 0
+        vote = json.loads(capsys.readouterr().out)
+        assert vote["body"].startswith(f"To: {address}\n")
+        assert f"Only {electorate.upper()} members cast binding votes" in vote["body"]
+        assert "Both the PPMC and IPMC votes must pass for 1.0.0-incubating-rc2" in vote["body"]
+        assert vote["atr_vote_command"] == ""
+        assert (
+            main(
+                [*args, "--step", "3", "--sent-at", f"2026-06-11T{hour}:00:00Z", "--subject", "[VOTE] Edited"]
+            )
+            == 0
+        )
+        comment = json.loads(capsys.readouterr().out)
+        assert comment["proposed"] is True
+        assert comment["window_closes_utc"] == f"2026-06-14T{hour}:00:00Z"
+        assert address in comment["comment_body"]
+        assert f"{electorate.upper()} vote for 1.0.0-incubating-rc2" in comment["comment_body"]
+
+
+def test_podling_draft_must_select_one_manual_vote() -> None:
+    data = podling_load()
+    with pytest.raises(render.RenderError, match="electorate"):
+        render.VoteDraft.from_load(data, product_name="Apache Foo")
+    data["metadata"]["vote_backend"] = "atr"
+    with pytest.raises(render.RenderError, match="manual"):
+        render.VoteDraft.from_load(data, product_name="Apache Foo", electorate="ppmc")
+    with pytest.raises(render.RenderError, match="electorate"):
+        render.VoteDraft.from_load(loaded(), product_name="Apache Airflow", electorate="ipmc")
+
+
+def test_podling_canned_body_honours_the_selected_list() -> None:
+    vote = render.VoteDraft.from_load(podling_load(), product_name="Apache Foo", electorate="ipmc")
+    for template in ("To: <vote_list>\n\nPlease vote.", "Please vote."):
+        out = render.step2(vote, canned_body=template, tag_url="tag", changelog_url="log")
+        assert out["body"].startswith("To: general@incubator.apache.org\n")
+        assert "Only IPMC members" in out["body"]
+    with pytest.raises(render.RenderError, match="vote_list"):
+        render.step2(
+            vote, canned_body="To: dev@foo.apache.org\n\nPlease vote.", tag_url="tag", changelog_url="log"
+        )
+
+
 def test_step2_ci_automated_adds_the_trusted_hardware_paragraph() -> None:
     body = render.step2(draft(signing_mode="ci-automated"), planning_issue=PLANNING, **urls("2.11.0-rc1"))[
         "body"

@@ -112,6 +112,18 @@ Available on **Claude Code** only.
 
 Claude Code only: it drives subagents and a scan workflow that Agent Plugins 1.0 has no component for. Listed with its harness named rather than presented as the answer for everyone.
 
+**[Alpha-Omega threat model](https://github.com/alpha-omega-security/threat-model)** — Alpha-Omega
+
+The skill set behind the threat-model rubric: recon, surface, interview, authoring, backtest, sidecar and triage, producing a model in the §1.1–§1.19 structure.
+
+*With this family:* Strongly recommended. model-prepare, model-verify and model-update write and check a model against this rubric, and issue-triage and issue-invalidate route reports through the model's dispositions; with it installed they delegate to the maintained skills instead of following the rubric by URL.
+
+Available on **Claude Code** only.
+
+Installing it means first adding a marketplace Magpie does not publish — `alpha-omega-security/threat-model`. The install flow asks before it does, and names whose it is.
+
+The one companion Magpie recommends outright, as a deliberate exception to the neutrality above: the security family's model skills are built on this rubric, so a model is only as current as the copy installed. Claude Code only, installed at user scope so every project's model is measured against the same copy. The security family's pre-flight reminds when it is missing, behind its marketplace, or newer than the rubric a model records.
+
 Install commands per agent are in
 [**Companion skill packages**](../setup/companion-skills.md).
 

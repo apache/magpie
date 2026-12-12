@@ -3,14 +3,14 @@
 
 # Outcome — `handoff-non-pmc`
 
-The RM passed every other check but does not appear on the roster at `release_approver_roster_path` (default `<project-config>/pmc-roster.md`).
-The `dist/release/` tree (for `release_dist_backend = svnpubsub`) is PMC-write-only by default (Golden rule 5),
-so this is a hand-off, not a blocker: the skill continues to Step 2.
+The RM passed every other check but does not appear on the relevant roster (Golden rule 5).
 
-Render Step 2 with the Step 0 verdict file (`--verdict`, which makes it a hand-off) and `--rm <RM's GitHub handle or apache_id> --roster-path <preflight values.roster_path>`.
-The render puts the hand-off note first in `command_block` and in `handoff_note`:
-ask a PMC member to run the command set on the RM's behalf, or request PMC access from VP of `<project>`.
-The command set is still populated, so a PMC member can copy and run it;
-the mirror note, the proposed label and the next steps are emitted as usual.
+- For an ASF podling, use the IPMC roster at `release_ipmc_roster_path` (default `<project-config>/ipmc-roster.md`).
+  Ask an Incubator PMC member with distribution access to run the commands.
+- For a top-level project, use `release_approver_roster_path` (default `<project-config>/pmc-roster.md`).
+  Ask a PMC member to run the commands or contact the project VP about access.
 
-If the RM is already a PMC member and the roster is stale, the remediation is updating the roster, not bypassing the gate.
+Render Step 2 with `--verdict`, `--rm <RM's GitHub handle or apache_id>` and `--roster-path <preflight values.roster_path>`.
+Keep the hand-off note first in `command_block`. The commands are for the authorised member.
+Show the mirror note, proposed label and next steps as usual.
+If membership has changed, update the relevant roster and rerun preflight.
