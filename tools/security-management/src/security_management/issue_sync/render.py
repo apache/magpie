@@ -27,7 +27,9 @@ guardrail, in passage order, content guardrails before formatting ones:
 - *Never name or describe other ASF projects' vulnerabilities* — another
   ASF project's name, or a cross-project phrase; `own_names` drops a name
   from the list everywhere, `own_packages` (the project's own package or
-  provider identifiers) only where the name is part of one of them;
+  provider identifiers) only where the name is part of one of them, and
+  `own_integration_names` adds exact phrases when some declared package
+  names that ASF project;
 - *Linking CVEs* — a bare CVE ID on a markdown surface; in a reporter
   email the bare ID is right and the CVE-tool URL is the violation;
 - *Linking tracker issues* — a bare `#NNN`;
@@ -48,6 +50,7 @@ repeats the next step.
 """
 
 import re
+import string
 from collections.abc import Mapping
 from typing import Any
 
@@ -70,6 +73,38 @@ _CVE = re.compile(r"CVE-\d{4}-\d{4,7}")
 _CROSS = re.compile(
     r"also reported against|cross-project|other apache projects|sister project|the same finder also",
     re.IGNORECASE,
+)
+_INTEGRATION_WORDS = frozenset(
+    {
+        "adapter",
+        "adapters",
+        "backend",
+        "backends",
+        "client",
+        "clients",
+        "connector",
+        "connectors",
+        "executor",
+        "executors",
+        "extension",
+        "extensions",
+        "hook",
+        "hooks",
+        "integration",
+        "integrations",
+        "operator",
+        "operators",
+        "plugin",
+        "plugins",
+        "provider",
+        "providers",
+        "sensor",
+        "sensors",
+        "transfer",
+        "transfers",
+        "trigger",
+        "triggers",
+    }
 )
 
 
@@ -96,7 +131,16 @@ def _bare_cves(sentence: str) -> list[str]:
     return [c for c in _CVE.findall(sentence) if c not in linked and c not in in_urls]
 
 
-def _own_package_patterns(packages: object, names: list[str]) -> list[re.Pattern[str]]:
+def _package_entries(packages: object) -> list[tuple[str, set[str]]]:
+    entries: list[tuple[str, set[str]]] = []
+    for package in packages if isinstance(packages, list) else []:
+        ident = str(package).strip()
+        if ident:
+            entries.append((ident, {p for p in re.split(r"[-._/]+", ident.lower()) if len(p) > 2}))
+    return entries
+
+
+def _own_package_patterns(entries: list[tuple[str, set[str]]], names: list[str]) -> list[re.Pattern[str]]:
     """What reads as the project's own package, not another ASF project: masked before the name check.
 
     Each identifier in `packages` (the project's own package or provider
@@ -107,12 +151,8 @@ def _own_package_patterns(packages: object, names: list[str]) -> list[re.Pattern
     still fires.
     """
     patterns: list[re.Pattern[str]] = []
-    for package in packages if isinstance(packages, list) else []:
-        ident = str(package).strip()
-        if not ident:
-            continue
+    for ident, parts in entries:
         patterns.append(re.compile(r"(?<![\w.-])" + re.escape(ident) + r"(?![\w-])", re.IGNORECASE))
-        parts = {p for p in re.split(r"[-._/]+", ident.lower()) if len(p) > 2}
         for name in names:
             if name.lower() not in parts:
                 continue
@@ -127,12 +167,91 @@ def _own_package_patterns(packages: object, names: list[str]) -> list[re.Pattern
     return patterns
 
 
+def _own_integration_patterns(
+    aliases: object,
+    entries: list[tuple[str, set[str]]],
+    own: set[str],
+) -> tuple[list[tuple[re.Pattern[str], str, str]], str | None]:
+    """Compile safe exact aliases and name the first configuration error.
+
+    An alias has to name exactly one ASF project with the detector's case
+    rules; after that name is removed, every remaining space- or hyphen-
+    separated word has to come from the closed integration vocabulary.
+    It also has to have some declared own package that names the project.
+    Aliases for a project in `own_names` are redundant and ignored.
+    """
+    if aliases is None:
+        return [], None
+    if not isinstance(aliases, list):
+        return [], "own_integration_names must be a list of non-empty exact phrases"
+    project = re.compile(
+        r"\b(?:Apache\s+)?(?P<name>" + "|".join(map(re.escape, drafting.ASF_PROJECTS)) + r")\b"
+    )
+    patterns: list[tuple[re.Pattern[str], str, str]] = []
+    for value in aliases:
+        if not isinstance(value, str) or not (alias := value.strip()):
+            return [], "own_integration_names must be a list of non-empty exact phrases"
+        matches = list(project.finditer(alias))
+        if len(matches) != 1:
+            return [], f"own_integration_names alias {alias!r} must name exactly one ASF project"
+        name = matches[0].group("name")
+        name_lower = name.lower()
+        if name_lower in own:
+            continue
+        remainder = re.sub(r"\b(?:Apache\s+)?" + re.escape(name) + r"(?:['\u2019]s)?\b", "", alias, count=1)
+        words = [
+            word.lower()
+            for part in re.split(r"[\s-]+", remainder)
+            if (word := part.strip(string.punctuation + "\u2018\u2019\u201c\u201d"))
+        ]
+        if not words or any(word not in _INTEGRATION_WORDS for word in words):
+            allowed = ", ".join(sorted(_INTEGRATION_WORDS))
+            return [], (
+                f"own_integration_names alias {alias!r} must contain only integration words "
+                f"beyond the ASF project name; allowed words: {allowed}"
+            )
+        if not any(name_lower in parts for _, parts in entries):
+            return [], f"own_integration_names alias {alias!r} has no matching own_packages entry"
+        pattern = re.compile(r"(?<![\w.-])" + re.escape(alias) + r"(?![\w-])", re.IGNORECASE)
+        patterns.append((pattern, alias, name))
+    return patterns, None
+
+
+def _own_integration_hint(
+    matched_names: list[str],
+    entries: list[tuple[str, set[str]]],
+    aliases: list[tuple[re.Pattern[str], str, str]],
+) -> str | None:
+    for name in matched_names:
+        packages = [ident for ident, parts in entries if name.lower() in parts]
+        if not packages:
+            continue
+        configured = [alias for _, alias, project in aliases if project.lower() == name.lower()]
+        package_text = ", ".join(repr(package) for package in packages)
+        alias_text = ", ".join(repr(alias) for alias in configured) if configured else "none"
+        return (
+            f"Reword or remove the project name. Only if {name} names this project's own provider, "
+            "hook or operator, add that exact integration phrase to own_integration_names; never add "
+            "the other project's server, broker, releases or issues. "
+            f"Matching own_packages: {package_text}; configured aliases: {alias_text}."
+        )
+    return None
+
+
 def check(data: Mapping[str, Any]) -> dict[str, Any]:
     own = {str(n).lower() for n in data.get("own_names") or []}
     is_asf = str(data.get("organization") or "ASF").strip().upper() == "ASF"  # unset fails closed
     names = [n for n in drafting.ASF_PROJECTS if n.lower() not in own] if is_asf else []
-    other = re.compile(r"\b(?:Apache\s+)?(?:" + "|".join(names) + r")\b") if names else None
-    own_packages = _own_package_patterns(data.get("own_packages"), names)
+    other = re.compile(r"\b(?:Apache\s+)?(?P<name>" + "|".join(names) + r")\b") if names else None
+    package_entries = _package_entries(data.get("own_packages"))
+    own_packages = _own_package_patterns(package_entries, names)
+    own_integrations, integration_error = (
+        _own_integration_patterns(data.get("own_integration_names"), package_entries, own)
+        if is_asf
+        else ([], None)
+    )
+    if integration_error:
+        return {"ok": False, "refused": integration_error}
     cve_tool = _cve_tool_pattern(data.get("cve_tool_url"))
     violations: list[dict[str, str]] = []
     for surface in data.get("surfaces") or []:
@@ -151,23 +270,36 @@ def check(data: Mapping[str, Any]) -> dict[str, Any]:
                 for h in drafting.template_markers(str(surface.get("text") or ""))
             )
         for sentence in _sentences(str(surface.get("text") or "")):
-            found: list[str] = []
+            found: list[tuple[str, str | None]] = []
             if _CVSS.search(sentence):
-                found.append(CVSS)
+                found.append((CVSS, None))
             unowned = sentence
             for pattern in own_packages:
                 unowned = pattern.sub(" ", unowned)
-            if (other is not None and other.search(unowned)) or _CROSS.search(sentence):
-                found.append(OTHER_ASF)
+            for pattern, _, _ in own_integrations:
+                unowned = pattern.sub(" ", unowned)
+            matched_names = (
+                list(dict.fromkeys(match.group("name") for match in other.finditer(unowned)))
+                if other is not None
+                else []
+            )
+            if matched_names or _CROSS.search(sentence):
+                found.append(
+                    (OTHER_ASF, _own_integration_hint(matched_names, package_entries, own_integrations))
+                )
             if kind == "email":
                 if cve_tool is not None and cve_tool.search(sentence):
-                    found.append(LINK_CVE)
+                    found.append((LINK_CVE, None))
             elif kind in MARKDOWN:
                 if _bare_cves(sentence):
-                    found.append(LINK_CVE)
+                    found.append((LINK_CVE, None))
                 if refs.bare_refs(sentence):
-                    found.append(LINK_TRACKER)
-            violations.extend({"surface": kind, "guardrail": g, "evidence": sentence} for g in found)
+                    found.append((LINK_TRACKER, None))
+            for guardrail, hint in found:
+                violation = {"surface": kind, "guardrail": guardrail, "evidence": sentence}
+                if hint:
+                    violation["hint"] = hint
+                violations.append(violation)
     return {"ok": True, "clean": not violations, "violations": violations}
 
 
