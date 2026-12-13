@@ -50,6 +50,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -176,6 +177,8 @@ def run(
     write: bool = False,
     accept_marketplace: bool = False,
 ) -> dict:
+    if not re.fullmatch(r"[^\s/]+/[^\s/]+", url):
+        raise Refused(f"--url must be owner/name with no whitespace, got {url!r}")
     if not plugins:
         raise Refused("no plugins: the floor cannot be empty")
     if len(set(plugins)) != len(plugins):
@@ -232,6 +235,18 @@ def run(
     }
 
 
+def validate_floor(plugins: list[str]) -> None:
+    """Refuse a floor that breaks the Step 1 rules."""
+    missing = {"magpie-setup", "magpie-vetted-ops"} - set(plugins)
+    if missing:
+        raise Refused(f"the floor must list {', '.join(sorted(missing))}")
+    families = {"magpie-security", "magpie-setup", "magpie-pr-management",
+                "magpie-release-management", "magpie-contributor-growth",
+                "magpie-repo-health", "magpie-utilities"}
+    if set(plugins) & families and "magpie-security-tools" not in plugins:
+        raise Refused("a floor with any of those families must also list magpie-security-tools")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="setup-lock-write",
@@ -259,6 +274,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        validate_floor(args.plugins)
         report = run(
             args.lock,
             args.min_version,
