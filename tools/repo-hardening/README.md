@@ -7,6 +7,7 @@
 - [repo-hardening](#repo-hardening)
   - [Prerequisites](#prerequisites)
   - [The catalogue](#the-catalogue)
+  - [Workflow evidence](#workflow-evidence)
   - [The validator](#the-validator)
   - [Profile and measure selection](#profile-and-measure-selection)
   - [File checks](#file-checks)
@@ -31,15 +32,15 @@ and the `repo-hardening-audit` and `repo-hardening-apply` skills of the repo-hea
 
 ## Prerequisites
 
-- **Runtime:** Python 3.14+ run via `uv`; standard library only (the catalogue is TOML, read with `tomllib`).
-- **CLIs:** None beyond the runtime.
+- **Runtime:** Python 3.14+ via `uv`, with the sibling [repo-health-config](../repo-health-config/README.md) loader for workflow evidence.
+- **CLIs:** `zizmor` 1.32.0 or later on `PATH` for workflow evidence only.
 - **Credentials / auth:** None.
 - **Network:** Runs fully offline on the local catalogue file and the project's config layers; the admin check and the GitHub settings are read by the caller through vetted ops and passed in as files.
 
 ## The catalogue
 
 [`src/repo_hardening/catalogue.toml`](src/repo_hardening/catalogue.toml) has one `[[measure]]` table per measure.
-It is TOML rather than YAML so that the package stays on the standard library.
+The validator reads it with the standard library module `tomllib`.
 
 | Field | Meaning |
 |---|---|
@@ -57,6 +58,38 @@ It is TOML rather than YAML so that the package stays on the standard library.
 
 An `asf` measure has only the `asf` route.
 A measure that applies to all repositories names no ASF-only system outside `routes.asf`.
+
+## Workflow evidence
+
+For `workflow-security-audit --hardening-json`, run from the adopting project's root with a local checkout of its upstream.
+The default human report and remote batches keep their existing commands.
+
+```bash
+uv run --project <framework>/tools/repo-hardening repo-hardening-zizmor path/to/checkout --scratch <scratch>
+```
+
+`--project-root` selects the Magpie configuration independently of the scanned checkout.
+Put `repo_health:` on its own line as in the template so both configuration layers expose their settings.
+The tool reads `workflow_security_audit.enabled_rules` from the first configuration file, personal layer first.
+`--enabled-rules injection fork-secrets`, for example, can narrow that list.
+The validated `repo_health.hardening` opt-outs combine committed and personal decisions, including categories, through the `until` day in UTC.
+The temporary zizmor configuration disables excluded audits unless another active measure needs the same audit.
+The scan refuses non-regular workflow, action, Dependabot and pre-commit YAML inputs and runs with `--offline --quiet --no-progress --no-ignores --persona pedantic --format json --collect all`.
+The pedantic persona includes permissions findings that regular mode omits.
+If the filters disable `dangerous-triggers`, a second pass without configuration keeps only `pull_request_target` findings.
+
+Stdout is JSON for one checkout.
+`findings` keeps the audit, severity, primary path and one-based line, trigger when applicable, and all matching catalogue `measure_ids` (empty for an unmapped audit).
+`disabled` lists excluded audits and `opted_out` names the active measures with their `personal` flags.
+These are supporting diagnostics from the `zizmor` source.
+Keep them separate from the file check's single result per measure.
+In particular, H-WF-01 needs the repository's default token permission, and offline scans skip `impostor-commit` for H-WF-02.
+The catalogue also maps `dependabot-cooldown` to H-DP-01, whose four-to-seven-day range differs from zizmor's default threshold.
+
+Exit 0 means the scan completed, including zizmor finding exits 11–14.
+Exit 1 means validation or scanning failed (`ok: false`), including collection warnings and invalid output.
+Keep stderr and any returned findings, correct the failure and rerun.
+Exit 2 is a usage error.
 
 ## The validator
 

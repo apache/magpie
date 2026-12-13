@@ -275,6 +275,9 @@ to input.
 tokens per item and 50 items per week gives 500K-1.5M tokens/week. The measured
 replay above exceeds that per-item assumption; validate it for your workload.
 
+The optional `workflow-security-audit --hardening-json` scan maps diagnostics to catalogue IDs locally.
+The agent reads the findings and any errors without loading the catalogue or raw workflow fragments.
+
 PR triage's session recovery adds the [recording and recovery protocol](../plugins/magpie-pr-management/skills/pr-triage/recovery.md) to the context loaded when applying actions.
 Every actual mutation now also needs an intent checkpoint, a fresh result read and a result checkpoint; no-op fields need no mutation receipt.
 History and recovery are loaded on demand, and undo planning remains deterministic Python.

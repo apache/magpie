@@ -63,6 +63,12 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   Per measure or per category, with a required reason and an optional `until` date, in the committed project configuration; personal-layer opt-outs are marked as personal.
   Opted-out measures stay in the summary; an expired `until` turns them back into GAPs.
   Opt-outs of measures mapped to zizmor audits are mirrored into the zizmor configuration of `workflow-security-audit`.
+- **Workflow evidence.**
+  `workflow-security-audit --hardening-json` runs `repo-hardening-zizmor` on the local upstream checkout.
+  It maps findings by `zizmor_audits` (including H-DP-01), retaining unmapped findings and checking `pull_request_target` even under an opt-out.
+  Diagnostics supplement the file checks without producing duplicate measure results.
+  A clean workflow scan cannot pass H-WF-01 without the default token permission from the API.
+  A failed scan reports the error and retains usable findings.
 - **Schedule and state.**
   `check_interval_days` (default 28, 0 turns it off) and a fingerprint of the hardening inputs decide when the preflight suggests the audit.
   The preflight suggests and never runs it.
