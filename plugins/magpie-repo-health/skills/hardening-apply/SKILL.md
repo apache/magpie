@@ -11,7 +11,9 @@ description: |
   audit summary. File changes (workflows, dependabot.yml, CODEOWNERS,
   SECURITY.md, and .asf.yaml under the asf profile) become one local
   commit after the user approves the diff; the PR text is a draft the
-  user confirms before anything is pushed.
+  user confirms before anything is pushed. Repository settings become
+  vetted writes the user confirms one by one (self-admin), or INFRA
+  ticket and admin request drafts.
 when_to_use: |
   Invoke when a maintainer says "apply the hardening changes", "fix the
   hardening gaps", "harden the workflows", or picks measures from a
@@ -19,7 +21,7 @@ when_to_use: |
   is no summary from this session.
 argument-hint: "[<measure-id>...]"
 capability: capability:fix
-surface_hash: sha256:c2831c15e8b84a33
+surface_hash: sha256:929d0195028400fa
 license: Apache-2.0
 ---
 
@@ -173,6 +175,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
 **Golden rule 1 — nothing leaves the machine without a yes.**
 Show the full diff first and edit files only after the user approves it.
 Commit, push and open the pull request only through `vetted-op-git`, each step confirmed; never with raw `git` or `gh`.
+Change a repository setting only after the user approved the whole settings plan, one `vetted-op` write per command line; INFRA tickets and admin requests are drafts the user sends.
 
 **Golden rule 2 — the tool writes the edits.**
 Every file change comes from `repo-hardening-apply-files`.
@@ -254,9 +257,46 @@ With no `[git]` values or no grant, hand over the commands, as the fallback in [
 - Under `asf`, when `asf_yaml_changed` is true: once the pull request is merged, remind the user to check the commits@ list for an "Error while running github feature" mail about `.asf.yaml`; the tooling sends its errors only there.
 - Suggest running `repo-hardening-audit` again: the next audit reads every change back.
 
-## Step — Repository settings
+## Step 7 — Repository settings
 
-Added with #2905.
+For the picked measures whose route is a settings change:
+
+```bash
+uv run --project <framework>/tools/repo-hardening repo-hardening-apply-settings plan \
+  --summary <scratch>/hardening-summary.json --workspace <workspace> --repository <upstream> \
+  [--measure <ID>]... [--admin-contact "<admin_contact>"] [--release-tag '<pattern>']... \
+  [--release-branch '<pattern>']... [--required-check '<check name>']... \
+  --out <scratch>/hardening-settings-plan.json
+```
+
+**Under `self-admin`.**
+Show the whole plan output first: every step's write and read-back command lines with the expected values, every ruleset document, and the "By hand" list.
+Ask once whether to proceed; without an explicit yes, stop.
+Then, step by step in order:
+
+1. If the step has a `before` command, run it. A failed before-read is not a stop (for `dependabot-alerts-status` it means off).
+2. For a `ruleset-create` step, first run `repo-hardening-apply-settings verify --plan <scratch>/hardening-settings-plan.json --step <n> --reads <workspace>/saved --before-write`; stop unless it exits `0` (the document changed after the plan was shown).
+3. Run the step's `write` command exactly as printed, as its own command line, never combined with another.
+   The user's permission prompt confirms this write; if the user declines it, stop, and the later steps do not run.
+4. For `ruleset-create`, put the `id` from the JSON the write printed in place of `<created-id>` in the read-back command.
+5. Run the step's `read` command, then `repo-hardening-apply-settings verify --plan <scratch>/hardening-settings-plan.json --step <n> --reads <workspace>/saved [--created-id <id>]`.
+
+The saves carry the plan's id in their names; never reuse saves from an earlier plan, and re-plan rather than edit one.
+Stop at the first write that fails or is declined, read-back that fails, or `verify` that does not exit `0` (`1` differs, `3` read missing).
+Then show a table of the steps run (step, measures, change, before, expected, actual, status) and list the steps not run.
+Never retry a step or change a command on your own: run the audit again and plan from the new summary.
+For "By hand", tell the user where to change each setting.
+
+**Under `asf`.**
+One INFRA ticket per measure group: a Jira summary line and a description.
+Show each as a draft for the user to file; file nothing yourself.
+Settings `.asf.yaml` can express are file changes (Step 2), not tickets.
+
+**Under `delegated`.**
+One request per recipient (the repository or organisation admins) and measure group, for the channel in `admin_contact`.
+Show each as a draft for the user to send; send nothing yourself.
+
+The next audit reads each setting back (H-MN-04).
 
 ---
 
@@ -264,6 +304,7 @@ Added with #2905.
 
 - **Approval first.** No file edit before the diff is approved; no push or pull request before the title and body are.
 - **Recipes only.** No hand edit of the files a recipe covers; `manual` items are listed, never guessed.
+- **Settings through the plan.** Only the plan's command lines, each run alone and verified; stop at the first failure, never retry on your own.
 - **No `pull_request_target`, no teams in `.asf.yaml`.**
 - **No secret values.** Names at most, never values.
 - **ASF wording only under `asf`.**
@@ -273,6 +314,6 @@ Added with #2905.
 ## References
 
 - [Repository hardening design](../../../../docs/designs/2026-12-12-repo-hardening.md): the management model and the guardrails.
-- [`tools/repo-hardening`](../../../../tools/repo-hardening/README.md#file-recipes): the recipes behind `repo-hardening-apply-files`.
+- [`tools/repo-hardening`](../../../../tools/repo-hardening/README.md#file-recipes): the recipes behind `repo-hardening-apply-files`, and [settings changes](../../../../tools/repo-hardening/README.md#settings-changes) behind `repo-hardening-apply-settings`.
 - [`hardening-audit`](../hardening-audit/SKILL.md): the audit whose summary this skill reads.
 - [vetted-git-publish.md](vetted-git-publish.md), [unlisted-value-ask.md](unlisted-value-ask.md) and [pre-pr-adversarial-review.md](pre-pr-adversarial-review.md): the git steps, their refusals and the review before the PR.
