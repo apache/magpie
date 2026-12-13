@@ -1306,14 +1306,13 @@ def safe_write(root: Path, rel: str, text: str) -> None:
         if not stat.S_ISDIR(mode):
             raise ValueError(f"refusing to write {rel}: {current} is not a directory")
     target = current / parts[-1]
-    try:
-        mode = target.lstat().st_mode
-        if not stat.S_ISREG(mode):
-            raise ValueError(f"refusing to write {rel}: not a regular file")
-    except FileNotFoundError:
-        pass
+    # A missing target is created below; anything that exists must be a regular file.
+    if target.is_symlink() or (target.exists() and not stat.S_ISREG(target.lstat().st_mode)):
+        raise ValueError(f"refusing to write {rel}: not a regular file")
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(target, flags, 0o644)
+    # Git records only the executable bit, so a new file is created owner-only; an existing
+    # file keeps its mode, as O_TRUNC does not change it.
+    fd = os.open(target, flags, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
         handle.write(text)
 
