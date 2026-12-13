@@ -424,6 +424,11 @@ publication, with a human gate and an audit-log entry at every step.
   so `<framework>` on a marketplace install is
   `~/.cache/apache-magpie/framework/current` and every
   `uv run --project <framework>/tools/<tool>` works unchanged.
+  `security-management` runs with
+  `uvx --from <framework>/tools/security-management`, which keeps its
+  environment in the uv cache and writes nothing into the project, so it also
+  runs when `<framework>` names a read-only copy such as the plugin install
+  under `~/.claude/magpie/security-tools`.
   Sessions that start together share those links: a "File exists" from a
   concurrent `ln -sfn` counts as success when the link already names the
   wanted target, and the hook retries a few times before failing (#2494).
