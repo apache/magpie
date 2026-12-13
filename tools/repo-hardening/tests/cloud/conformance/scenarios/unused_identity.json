@@ -1,0 +1,8 @@
+{
+  "name": "unused identity",
+  "set": {
+    "records.identities.0.last_used": "2026-01-01T00:00:00+00:00",
+    "parameters.referenced_by_workflows.publish": false,
+    "expected_results.H-CL-07": "GAP"
+  }
+}

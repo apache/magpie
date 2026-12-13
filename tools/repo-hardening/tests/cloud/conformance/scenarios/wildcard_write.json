@@ -1,0 +1,7 @@
+{
+  "name": "wildcard write",
+  "set": {
+    "records.identities.0.permissions.wildcard_write": true,
+    "expected_results.H-CL-03": "GAP"
+  }
+}

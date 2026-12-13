@@ -1,0 +1,7 @@
+{
+  "name": "versioning off",
+  "set": {
+    "records.storage.0.protection.versioning": false,
+    "expected_results.H-CL-06": "GAP"
+  }
+}
