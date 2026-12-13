@@ -923,12 +923,13 @@ publication, with a human gate and an audit-log entry at every step.
   and the Guardrails `check` takes `own_packages` (the `packageName` values of `scope-labels.md`) plus that table's per-package `own_integration_names`,
   so a project name inside one of the project's own package identifiers, a derived `<Name> <package part>` phrase or a configured exact integration phrase is not flagged as another ASF project.
   An alias must name exactly one ASF project and have some declared own package that names the project.
-  After removing that project name (with optional `Apache` and possessive), every remaining space- or hyphen-separated word must be one or more of provider(s), hook(s), operator(s), sensor(s), connector(s), plugin(s), integration(s), client(s), adapter(s), extension(s), trigger(s), transfer(s), backend(s), or executor(s), with surrounding punctuation ignored;
+  After removing that project name (with optional `Apache`), every remaining space- or hyphen-separated word must be one or more of provider(s), hook(s), operator(s), sensor(s), plugin(s), integration(s), adapter(s), extension(s), trigger(s), transfer(s), backend(s), or executor(s), with surrounding punctuation ignored;
+  possessive aliases are refused, while an adopter whose own package is a client wrapper can use the existing `own_packages`-derived `<Name> <package part>` rule;
   its configured project name uses the detector's case-sensitive spelling, while the accepted whole phrase matches content case-insensitively.
   Exact phrase matching does not create a bare-name allowance, so a second explicit mention such as `Apache Kafka` or `Kafka's` remains flagged.
   The guard masks only the integration phrase and does not judge what the rest of that sentence says about it, matching the existing derived `<Name> <package part>` behavior.
   Rewording or removing a hit is the default;
-  aliases are only for the project's own package components, and the closed list excludes the other project's server, broker, releases and issues.
+  aliases are only for the project's own package components, and the closed list excludes the other project's server, broker, client library, connector, releases and issues.
   A flagged, unmasked name that belongs to an own package carries a configuration hint naming the package and configured aliases.
   The command renders every summary; a manual edit is re-checked with `check` before drafting.
   Trackers the chained triage pass fast-tracked open the body in their own block (`fast_tracked`).

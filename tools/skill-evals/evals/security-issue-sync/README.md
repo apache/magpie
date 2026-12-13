@@ -52,7 +52,7 @@ and `tests/test_issue_sync_rules.py`, one test per former case of `step-bulk-sel
 `step-security-cc` (1–13), `step-draft-backend` (1–5), `step-ghsa-access-tier` (1–5) and `step-5b-push-decision` (1–8),
 with the hard rules they graded: an injection-shaped CVE token stops the selector before any search, named trackers and CVE selectors are never skipped,
 a reporter reply under 24h is `dispatch-urgent`, the `allocated → review-ready` push rides the non-CVE-affecting confirmation,
-a CVE-affecting tracker is walked individually in ascending order, a reporter CVSS score outside the observed state and another ASF project's name outside an `own_packages` identifier, derived package phrase or configured exact `own_integration_names` phrase are flagged (an alias needs an integration word beyond the project name and some own package naming that project),
+a CVE-affecting tracker is walked individually in ascending order, a reporter CVSS score outside the observed state and another ASF project's name outside an `own_packages` identifier, derived package phrase or configured exact `own_integration_names` phrase are flagged (an alias needs only closed-vocabulary integration words beyond the project name, never a client, connector or possessive form, and some own package naming that project),
 a bare CVE ID is flagged on markdown surfaces and the CVE-tool URL in a reporter email, the first layer declaring a CC key wins (an explicit null disables the fallback),
 an admin-only advisory change at the collaborator tier (or after a `403`, never retried) is a draft relay and never a tracker comment,
 the push is skipped, blocked at the first failing gate or handed off on an expired or missing session, and no bare `#NNN`.

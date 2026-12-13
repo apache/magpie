@@ -743,6 +743,15 @@ def test_own_packages_are_not_other_asf_projects(capsys, tmp_path, text, flagged
     assert (out["violations"] != []) is flagged
 
 
+def test_a_client_wrapper_uses_the_own_packages_derived_rule(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-apache-kafka-client"],
+         "surfaces": [{"kind": "email", "text": "Kafka client deserialization passes extras."}]},
+    )  # fmt: skip
+    assert out["clean"] is True
+
+
 @pytest.mark.parametrize(
     "text", ["Kafka provider: connection failed.", "Kafka hook passes extras.", "Hive operator retries."]
 )
@@ -770,6 +779,8 @@ def test_configured_own_integration_names_are_not_other_asf_projects(capsys, tmp
         "Kafka 123:",
         "Kafka:",
         "Kafka's",
+        "Apache Kafka's hook-plugin:",
+        "Apache Kafka\u2019s hook-plugin:",
         "Apache Kafka -",
     ],
 )
@@ -789,6 +800,26 @@ def test_aliases_without_only_allowed_integration_words_are_refused(capsys, tmp_
 @pytest.mark.parametrize(
     "alias",
     [
+        "Kafka client",
+        "Kafka clients",
+        "Kafka connector",
+        "Kafka connectors",
+    ],
+)
+def test_other_project_client_and_connector_aliases_are_refused(capsys, tmp_path, alias):
+    code, out = run(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": [alias],
+         "surfaces": [{"kind": "email", "text": f"{alias} deserialization runs code."}]},
+    )  # fmt: skip
+    assert code == 2
+    assert "must contain only integration words" in out["refused"]
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
         "Kafka provider",
         "Kafka providers",
         "Kafka hook",
@@ -797,14 +828,10 @@ def test_aliases_without_only_allowed_integration_words_are_refused(capsys, tmp_
         "Kafka operators",
         "Kafka sensor",
         "Kafka sensors",
-        "Kafka connector",
-        "Kafka connectors",
         "Kafka plugin",
         "Kafka plugins",
         "Kafka integration",
         "Kafka integrations",
-        "Kafka client",
-        "Kafka clients",
         "Kafka adapter",
         "Kafka adapters",
         "Kafka extension",
@@ -818,7 +845,7 @@ def test_aliases_without_only_allowed_integration_words_are_refused(capsys, tmp_
         "Kafka executor",
         "Kafka executors",
         "Kafka HoOk",
-        "Apache Kafka's hook-plugin:",
+        "Apache Kafka hook-plugin:",
     ],
 )
 def test_aliases_use_the_closed_integration_vocabulary(capsys, tmp_path, alias):
@@ -948,7 +975,8 @@ def test_other_project_hit_names_the_own_integration_configuration(capsys, tmp_p
     assert out["violations"][0]["hint"] == (
         "Reword or remove the project name. Only if Kafka names this project's own provider, hook "
         "or operator, add that exact integration phrase to own_integration_names; never add the "
-        "other project's server, broker, releases or issues. Matching own_packages: "
+        "other project's server, broker, client library, connector, releases or issues. "
+        "Matching own_packages: "
         "'example-providers-apache-kafka'; configured aliases: 'Kafka hook'."
     )
 

@@ -40,12 +40,14 @@ trackers.
 for example `Kafka provider`; `Kafka hook`; `Hive operator` when the declared package identifiers include `kafka` or `hive`.
 The guard flattens these cells across the table and ignores an empty cell or the literal `none`.
 Each phrase must name exactly one ASF project and have some declared `packageName` that names the project.
-After removing that project name (with optional `Apache` and possessive), at least one word must remain and every remaining space- or hyphen-separated word must be from this closed list (singular or plural as shown): provider(s), hook(s), operator(s), sensor(s), connector(s), plugin(s), integration(s), client(s), adapter(s), extension(s), trigger(s), transfer(s), backend(s), executor(s).
+After removing that project name (with optional `Apache`), at least one word must remain and every remaining space- or hyphen-separated word must be from this closed list (singular or plural as shown): provider(s), hook(s), operator(s), sensor(s), plugin(s), integration(s), adapter(s), extension(s), trigger(s), transfer(s), backend(s), executor(s).
 Surrounding punctuation such as a trailing colon is ignored.
+Possessive aliases are refused.
 Spell the ASF project name with the detector's case-sensitive spelling in this table;
 after validation, matching the whole alias in content is case-insensitive.
 Reword or remove a guardrail hit by default;
-list an alias only for the project's own package component; the closed list excludes the other project's server, broker, releases and issues.
+list an alias only for the project's own package component; the closed list excludes the other project's server, broker, client library, connector, releases and issues.
+An adopter whose own package is a client wrapper can use the existing `packageName`-derived `<Name> <package part>` rule.
 
 ## Default `packageName` and vendor
 

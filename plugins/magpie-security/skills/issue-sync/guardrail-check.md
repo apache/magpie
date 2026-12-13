@@ -18,12 +18,14 @@ Apply these rules whenever Guardrails `check` or the bulk state summary receives
 Flatten the exact integration phrases across the `scope-labels.md` table, splitting semicolon-separated phrases;
 an empty cell or the literal `none` contributes no phrase.
 Every phrase must name exactly one ASF project and have some declared `own_packages` entry that names the project.
-After removing that project name (with optional `Apache` and possessive), at least one word must remain and every remaining space- or hyphen-separated word must be from this closed list (singular or plural as shown): provider(s), hook(s), operator(s), sensor(s), connector(s), plugin(s), integration(s), client(s), adapter(s), extension(s), trigger(s), transfer(s), backend(s), executor(s).
+After removing that project name (with optional `Apache`), at least one word must remain and every remaining space- or hyphen-separated word must be from this closed list (singular or plural as shown): provider(s), hook(s), operator(s), sensor(s), plugin(s), integration(s), adapter(s), extension(s), trigger(s), transfer(s), backend(s), executor(s).
 Surrounding punctuation such as a trailing colon is ignored.
+Possessive aliases are refused.
 Spell the ASF project name with the detector's case-sensitive spelling in the configuration;
 after validation, matching that whole alias in content is case-insensitive.
 
 Reword or remove a guardrail hit by default.
 Add an exact alias only when the phrase names the project's own integration — a package component such as a provider, hook or operator;
-the closed list excludes the other project's server, broker, releases and issues.
+the closed list excludes the other project's server, broker, client library, connector, releases and issues.
+An adopter whose own package is a client wrapper can use the existing `own_packages`-derived `<Name> <package part>` rule.
 A flagged, unmasked project name that is also named by an own package includes the same brief guidance as a configuration hint.

@@ -80,10 +80,6 @@ _INTEGRATION_WORDS = frozenset(
         "adapters",
         "backend",
         "backends",
-        "client",
-        "clients",
-        "connector",
-        "connectors",
         "executor",
         "executors",
         "extension",
@@ -198,7 +194,7 @@ def _own_integration_patterns(
         name_lower = name.lower()
         if name_lower in own:
             continue
-        remainder = re.sub(r"\b(?:Apache\s+)?" + re.escape(name) + r"(?:['\u2019]s)?\b", "", alias, count=1)
+        remainder = re.sub(r"\b(?:Apache\s+)?" + re.escape(name) + r"\b", "", alias, count=1)
         words = [
             word.lower()
             for part in re.split(r"[\s-]+", remainder)
@@ -232,7 +228,7 @@ def _own_integration_hint(
         return (
             f"Reword or remove the project name. Only if {name} names this project's own provider, "
             "hook or operator, add that exact integration phrase to own_integration_names; never add "
-            "the other project's server, broker, releases or issues. "
+            "the other project's server, broker, client library, connector, releases or issues. "
             f"Matching own_packages: {package_text}; configured aliases: {alias_text}."
         )
     return None
