@@ -36,7 +36,7 @@ import {
   setReassessState,
 } from './reassess-progress-band.js';
 import { handleBacklogStatsCommand } from './backlog-stats-command.js';
-import { registerStaleSweepPane, setStaleSweepPaneState } from './stale-sweep-pane.js';
+import { registerStaleSweepPane } from './stale-sweep-pane.js';
 
 export const duplicatePickerState = atom(
   { plugin: 'magpie-issue', key: 'duplicatePickerState' },
@@ -1314,7 +1314,13 @@ export function register(hooks: any): void {
     } catch {
       // Fail-open
     }
-    await setStaleSweepPaneState($, null);
+    try {
+      // Raw $.state.set: the mod validator does not follow $ across an import,
+      // so setStaleSweepPaneState from stale-sweep-pane.ts cannot be used here.
+      await $.state.set({ plugin: 'magpie-issue', key: 'staleSweepPaneState' }, null);
+    } catch {
+      // Fail-open
+    }
     if (typeof next === 'function') {
       return next(e);
     }
