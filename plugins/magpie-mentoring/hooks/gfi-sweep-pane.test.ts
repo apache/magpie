@@ -19,12 +19,10 @@
 
 import { describe, test } from 'claude-code/testing';
 import {
-  applyGfiSweepKey,
-  filteredGfiCandidates,
   INITIAL_GFI_SWEEP_STATE,
   parseGfiSweepPayload,
-  serializeGfiDecisions,
-  summarizeGfiDecisions,
+  register,
+  summarizeGfiBuckets,
 } from './gfi-sweep-pane.js';
 import type { GfiSweepState } from './types.js';
 
@@ -37,65 +35,48 @@ function assert(condition: unknown, message?: string): asserts condition {
 function sampleState(): GfiSweepState {
   return {
     candidates: [
-      { number: 11, title: 'Add unit test', bucket: 'READY', gapNote: '', decision: 'undecided' },
-      { number: 12, title: 'Clarify docs', bucket: 'NEAR-MISS', gapNote: 'G3', decision: 'undecided' },
-      { number: 13, title: 'Large refactor', bucket: 'SKIP', gapNote: 'G1', decision: 'undecided' },
+      { number: 11, title: 'Add unit test', bucket: 'READY', gapNote: '' },
+      { number: 12, title: 'Clarify docs', bucket: 'NEAR-MISS', gapNote: 'G3' },
+      { number: 13, title: 'Large refactor', bucket: 'SKIP', gapNote: 'G1' },
     ],
-    cursor: 0,
-    bucketFilter: 'all',
-    confirmed: false,
   };
 }
 
 describe('gfi-sweep-pane', () => {
   test('handles empty state safely', () => {
-    const next = applyGfiSweepKey(INITIAL_GFI_SWEEP_STATE, 'i');
-    assert(JSON.stringify(next) === JSON.stringify(INITIAL_GFI_SWEEP_STATE));
+    assert(parseGfiSweepPayload('') === null);
+    assert(
+      JSON.stringify(summarizeGfiBuckets(INITIAL_GFI_SWEEP_STATE)) ===
+        JSON.stringify({ READY: 0, 'NEAR-MISS': 0, SKIP: 0 })
+    );
   });
 
-  test('parses GFI sweep JSON payload and serializes confirmed decisions', () => {
+  test('parses the Step 2 classification payload', () => {
     const parsed = parseGfiSweepPayload(
       JSON.stringify({
-        issues: [
-          { number: 11, title: 'Add unit test', bucket: 'READY' },
-          { number: 12, title: 'Clarify docs', bucket: 'NEAR-MISS', gapNote: 'G3' },
+        schema_version: 1,
+        candidates: [
+          { issue_number: 11, title: 'Add unit test', classification: 'READY', failing_criteria: [] },
+          {
+            issue_number: 12,
+            title: 'Clarify docs',
+            classification: 'NEAR-MISS',
+            failing_criteria: ['G3'],
+          },
         ],
       })
     );
     assert(parsed !== null && parsed.length === 2);
     assert(parsed[0]?.bucket === 'READY');
     assert(parsed[1]?.bucket === 'NEAR-MISS');
-
-    let state: GfiSweepState = { ...INITIAL_GFI_SWEEP_STATE, candidates: parsed };
-    state = applyGfiSweepKey(state, 'i');
-    state = applyGfiSweepKey(state, 's');
-    state = applyGfiSweepKey(state, 'Enter');
-    const serialized = JSON.parse(serializeGfiDecisions(state));
-    assert(serialized.confirmed === true);
-    assert(JSON.stringify(serialized.include) === JSON.stringify([11]));
-    assert(JSON.stringify(serialized.skip) === JSON.stringify([12]));
+    assert(parsed[1]?.gapNote === 'G3');
   });
 
-  test('marks include/skip and cycles bucket filters', () => {
-    let state = sampleState();
-    state = applyGfiSweepKey(state, 'i');
-    assert(state.candidates[0]?.decision === 'include');
-    assert(state.cursor === 1);
-
-    state = applyGfiSweepKey(state, 's');
-    assert(state.candidates[1]?.decision === 'skip');
+  test('summarizes candidate buckets', () => {
+    const counts = summarizeGfiBuckets(sampleState());
     assert(
-      JSON.stringify(summarizeGfiDecisions(state)) ===
-        JSON.stringify({
-          undecided: 1,
-          include: 1,
-          skip: 1,
-        })
+      JSON.stringify(counts) === JSON.stringify({ READY: 1, 'NEAR-MISS': 1, SKIP: 1 })
     );
-
-    state = applyGfiSweepKey(state, 'f');
-    assert(state.bucketFilter === 'READY');
-    assert(filteredGfiCandidates(state).length === 1);
   });
 
   test('reads the Step 2 classification and drops entries without one', () => {
@@ -121,6 +102,32 @@ describe('gfi-sweep-pane', () => {
     assert(parsed[1]?.number === 10);
     assert(parsed[1]?.bucket === 'NEAR-MISS');
     assert(parsed[1]?.gapNote === 'G2, G3');
+  });
+
+  test('parses the earlier issues/bucket payload shape', () => {
+    const parsed = parseGfiSweepPayload(
+      JSON.stringify({
+        issues: [
+          { number: 11, title: 'Add unit test', bucket: 'READY' },
+          { number: 12, title: 'Clarify docs', bucket: 'NEAR-MISS', gapNote: 'G3' },
+        ],
+      })
+    );
+    assert(parsed !== null && parsed.length === 2);
+    assert(parsed[0]?.bucket === 'READY');
+    assert(parsed[1]?.bucket === 'NEAR-MISS');
+  });
+
+  test('registers no key handler so the pane stays read-only', () => {
+    const events: string[] = [];
+    register((event: string) => {
+      events.push(event);
+    });
+    assert(events.includes('ui.render'), `expected a render hook, got ${JSON.stringify(events)}`);
+    assert(
+      !events.includes('ui.press') && !events.includes('ui.key'),
+      `read-only pane must not handle keys, got ${JSON.stringify(events)}`
+    );
   });
 
   test('stores the sweep a candidates file write carries', async ($: any, on: any) => {

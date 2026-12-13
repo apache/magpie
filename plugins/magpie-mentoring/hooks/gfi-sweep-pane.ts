@@ -18,13 +18,10 @@
 // under the License.
 
 import { atom, read, update } from 'claude-code';
-import type { GfiBucket, GfiCandidateItem, GfiDecision, GfiSweepState } from './types.js';
+import type { GfiBucket, GfiCandidateItem, GfiSweepState } from './types.js';
 
 export const INITIAL_GFI_SWEEP_STATE: GfiSweepState = {
   candidates: [],
-  cursor: 0,
-  bucketFilter: 'all',
-  confirmed: false,
 };
 
 export const gfiSweepAtom = atom(
@@ -34,7 +31,6 @@ export const gfiSweepAtom = atom(
 
 export const PANE_ID = 'magpie-gfi-sweep';
 export const GFI_CANDIDATE_FILE = /^\.magpie-mentoring-gfi-candidates\.json$/;
-export const GFI_DECISION_FILE = '.magpie-mentoring-gfi-decisions.json';
 
 function normalizeBucket(raw: unknown): GfiBucket | null {
   if (raw === 'READY' || raw === 'NEAR-MISS' || raw === 'SKIP') {
@@ -88,7 +84,6 @@ export function parseGfiSweepPayload(raw: string): GfiCandidateItem[] | null {
       title: typeof obj.title === 'string' ? obj.title : `#${num}`,
       bucket,
       gapNote: candidateGapNote(obj),
-      decision: 'undecided',
     });
   }
   return items.length > 0 ? items : null;
@@ -122,79 +117,14 @@ function isGfiSweepPane(e: any): boolean {
   return true;
 }
 
-export function serializeGfiDecisions(state: GfiSweepState): string {
-  const include = state.candidates.filter((c) => c.decision === 'include').map((c) => c.number);
-  const skip = state.candidates.filter((c) => c.decision === 'skip').map((c) => c.number);
-  return JSON.stringify({ confirmed: state.confirmed, include, skip }, null, 2) + '\n';
-}
-
-export function filteredGfiCandidates(state: GfiSweepState): GfiCandidateItem[] {
-  if (state.bucketFilter === 'all') {
-    return state.candidates;
-  }
-  return state.candidates.filter((c) => c.bucket === state.bucketFilter);
-}
-
-export function applyGfiSweepKey(state: GfiSweepState, key: string): GfiSweepState {
-  const visible = filteredGfiCandidates(state);
-  if (visible.length === 0) {
-    if (key === 'f') {
-      return { ...state, bucketFilter: 'all', cursor: 0 };
-    }
-    return state;
-  }
-
-  const clampedCursor = Math.min(Math.max(state.cursor, 0), visible.length - 1);
-  const current = visible[clampedCursor];
-  if (!current) {
-    return state;
-  }
-
-  if (key === 'j' || key === 'ArrowDown') {
-    return { ...state, cursor: Math.min(clampedCursor + 1, visible.length - 1) };
-  }
-  if (key === 'k' || key === 'ArrowUp') {
-    return { ...state, cursor: Math.max(clampedCursor - 1, 0) };
-  }
-
-  const decisionByKey: Record<string, GfiDecision> = {
-    i: 'include',
-    s: 'skip',
-    u: 'undecided',
-  };
-  const nextDecision = decisionByKey[key];
-  if (nextDecision !== undefined) {
-    return {
-      ...state,
-      candidates: state.candidates.map((c) =>
-        c.number === current.number ? { ...c, decision: nextDecision } : c
-      ),
-      cursor: Math.min(clampedCursor + 1, visible.length - 1),
-      confirmed: false,
-    };
-  }
-
-  if (key === 'f') {
-    const order: Array<'all' | GfiBucket> = ['all', 'READY', 'NEAR-MISS', 'SKIP'];
-    const nextFilter = order[(order.indexOf(state.bucketFilter) + 1) % order.length] ?? 'all';
-    return { ...state, bucketFilter: nextFilter, cursor: 0 };
-  }
-
-  if (key === 'Enter') {
-    return { ...state, confirmed: true };
-  }
-
-  return state;
-}
-
-export function summarizeGfiDecisions(state: GfiSweepState): Record<GfiDecision, number> {
-  const counts: Record<GfiDecision, number> = {
-    undecided: 0,
-    include: 0,
-    skip: 0,
+export function summarizeGfiBuckets(state: GfiSweepState): Record<GfiBucket, number> {
+  const counts: Record<GfiBucket, number> = {
+    READY: 0,
+    'NEAR-MISS': 0,
+    SKIP: 0,
   };
   for (const item of state.candidates) {
-    counts[item.decision] += 1;
+    counts[item.bucket] += 1;
   }
   return counts;
 }
@@ -243,9 +173,7 @@ export function register(on: any): void {
       return;
     }
 
-    const visible = filteredGfiCandidates(state);
-    const counts = summarizeGfiDecisions(state);
-    const clampedCursor = Math.min(Math.max(state.cursor, 0), Math.max(visible.length - 1, 0));
+    const counts = summarizeGfiBuckets(state);
 
     try {
       const { Box, Text } = $.ui.resolve(e);
@@ -255,19 +183,19 @@ export function register(on: any): void {
           children: [
             Text({
               children: [
-                `GFI Sweep (${state.bucketFilter}) — include:${counts.include} skip:${counts.skip} undecided:${counts.undecided}`,
+                `GFI Sweep - READY:${counts.READY} NEAR-MISS:${counts['NEAR-MISS']} SKIP:${counts.SKIP}`,
               ],
               bold: true,
             }),
-            ...visible.slice(0, 15).map((item, idx) =>
+            ...state.candidates.slice(0, 30).map((item) =>
               Text({
                 children: [
-                  `${idx === clampedCursor ? '>' : ' '} [${item.decision}] #${item.number} (${item.bucket}) ${item.title}${item.gapNote ? ` [${item.gapNote}]` : ''}`,
+                  ` #${item.number} (${item.bucket}) ${item.title}${item.gapNote ? ` [${item.gapNote}]` : ''}`,
                 ],
               })
             ),
             Text({
-              children: ['Keys: [i] include  [s] skip  [u] undecided  [f] filter  [Enter] confirm'],
+              children: ['Review only; confirm or decline labels in the chat.'],
               dimColor: true,
             }),
           ],
@@ -278,38 +206,6 @@ export function register(on: any): void {
     }
 
     if (typeof next === 'function') return next(e);
-  });
-
-  on('ui.press', { component: 'Pane' }, async ($: any, e: any, next: any) => {
-    if (!isGfiSweepPane(e)) {
-      return typeof next === 'function' ? next(e) : undefined;
-    }
-    const key = typeof e?.key === 'string' ? e.key : '';
-    if (!key) {
-      if (typeof next === 'function') return next(e);
-      return;
-    }
-    const nextState = (await update($, gfiSweepAtom, (prev) =>
-      applyGfiSweepKey((prev as GfiSweepState | null) ?? INITIAL_GFI_SWEEP_STATE, key)
-    )) as GfiSweepState;
-    if (key === 'Enter' && nextState.confirmed) {
-      try {
-        const cwd = await $.session.cwd();
-        if (typeof cwd === 'string' && cwd.length > 0) {
-          await $.fs.write(
-            `${cwd.replace(/[\\/]+$/, '')}/${GFI_DECISION_FILE}`,
-            serializeGfiDecisions(nextState)
-          );
-        }
-      } catch {
-        // Best-effort local decision staging
-      }
-    }
-    try {
-      $.ui.invalidate('ui.render');
-    } catch {
-      // Safe no-op
-    }
   });
 }
 

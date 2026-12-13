@@ -81,7 +81,7 @@ const CLASSIFIED = [
   [120, 'SKIP'],
 ];
 
-// The same sweep in the shape the pane's parser accepts today.
+// The earlier issues/bucket payload shape that the pane's parser still accepts.
 const PANE_PAYLOAD = JSON.stringify({
   issues: [
     { number: 42, title: 'Add --no-color flag to the report command', bucket: 'READY' },
@@ -91,12 +91,9 @@ const PANE_PAYLOAD = JSON.stringify({
 
 const STORED_SWEEP: GfiSweepState = {
   candidates: [
-    { number: 42, title: 'Add --no-color flag to the report command', bucket: 'READY', gapNote: '', decision: 'undecided' },
-    { number: 120, title: 'Remove deprecated API endpoints from v1', bucket: 'SKIP', gapNote: '', decision: 'undecided' },
+    { number: 42, title: 'Add --no-color flag to the report command', bucket: 'READY', gapNote: '' },
+    { number: 120, title: 'Remove deprecated API endpoints from v1', bucket: 'SKIP', gapNote: '' },
   ],
-  cursor: 0,
-  bucketFilter: 'all',
-  confirmed: false,
 };
 
 // A command that passes the filter of the pane's `tool.call` hook.
@@ -134,7 +131,7 @@ describe('gfi-sweep-pane and the good-first-issue-sweep skill', () => {
     assert(stored.includes('gfiSweep'), `expected the sweep to be stored, state writes were ${JSON.stringify(stored)}`);
   });
 
-  test('draws a stored sweep in its pane', async ($: any, on: any) => {
+  test('draws a stored sweep in its read-only pane', async ($: any, on: any) => {
     on('state.get', () => ({ value: { value: STORED_SWEEP, version: 1 } }));
 
     for (const surface of ['terminal', 'desktop'] as const) {
@@ -142,6 +139,10 @@ describe('gfi-sweep-pane and the good-first-issue-sweep skill', () => {
       // The skill lists READY issues one by one and reports SKIP issues as a count only.
       const row = await ui.find({ type: 'Text', text: /#42\b.*\bREADY\b/ });
       assert(row, `no row for #42 READY in the pane on ${surface}`);
+      const button = await ui.find({ type: 'Button' } as any);
+      assert(!button, `read-only pane must draw no Button on ${surface}`);
+      const keyLegend = await ui.find({ type: 'Text', text: /Keys:|\[Enter\]|\[i\] include/ });
+      assert(!keyLegend, `read-only pane must draw no key legend on ${surface}`);
       await ui.unmount();
     }
   });

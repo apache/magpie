@@ -18,21 +18,16 @@
 // under the License.
 
 export type GfiBucket = 'READY' | 'NEAR-MISS' | 'SKIP';
-export type GfiDecision = 'undecided' | 'include' | 'skip';
 
 export interface GfiCandidateItem {
   number: number;
   title: string;
   bucket: GfiBucket;
   gapNote: string;
-  decision: GfiDecision;
 }
 
 export interface GfiSweepState {
   candidates: GfiCandidateItem[];
-  cursor: number;
-  bucketFilter: 'all' | GfiBucket;
-  confirmed: boolean;
 }
 
 declare module 'claude-code' {

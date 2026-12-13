@@ -125,6 +125,7 @@ docs/superpowers/
 .magpie-issue-decision-*.json
 .magpie-issue-stale-candidates.json
 .magpie-issue-stale-decisions.json
+.magpie-mentoring-gfi-candidates.json
 .magpie-pairing-review-*.json
 .magpie-pairing-decision-*.json
 
