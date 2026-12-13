@@ -58,6 +58,7 @@ describe('stale-sweep-pane mod', () => {
   test('button decision is staged without invoking tracker commands', async () => {
     const writes: string[] = [];
     const test$ = engine();
+    test$.fs.stat = async () => { const err: any = new Error('ENOENT'); err.code = 'ENOENT'; throw err; };
     test$.fs.write = async (_path: string, content: string) => writes.push(content);
     await setStaleSweepPaneState(test$, {
       schema_version: 1,

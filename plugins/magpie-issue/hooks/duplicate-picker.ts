@@ -1314,6 +1314,11 @@ export function register(hooks: any): void {
     } catch {
       // Fail-open
     }
+    try {
+      await $.state.set({ plugin: 'magpie-issue', key: 'staleSweepPaneState' }, null);
+    } catch {
+      // Fail-open
+    }
     if (typeof next === 'function') {
       return next(e);
     }

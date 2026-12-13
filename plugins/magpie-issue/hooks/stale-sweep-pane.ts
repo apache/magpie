@@ -102,7 +102,7 @@ async function safeDecisionPath($: any, sourcePath: string): Promise<string | nu
     const stat = await $.fs.stat(decisionPath);
     if (!stat || stat.isLink !== false || stat.kind !== 'file') return null;
   } catch (error: any) {
-    if (error?.code && error.code !== 'ENOENT') return null;
+    if (error?.code !== 'ENOENT') return null;
   }
   return decisionPath;
 }
