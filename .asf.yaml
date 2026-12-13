@@ -165,6 +165,10 @@ github:
               # past its budget; the `skill-size-accepted` label overrides
               # it (skill-size.yml), so the bypass above is never needed.
               - context: "skill-size"
+              # rat: every source file carries an approved licence header
+              # (rat.yml), the check release artefacts must pass. Required so
+              # auto-merge cannot land a PR while it is still running.
+              - context: "rat"
     # The rest of `main`'s rules, with no bypass: the override is for CI,
     # not for skipping review threads, deleting the branch or rewriting
     # history.
