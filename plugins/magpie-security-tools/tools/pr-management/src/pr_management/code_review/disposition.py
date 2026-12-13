@@ -209,6 +209,7 @@ def pick(
         viewer_known=viewer_known,
         merge_method=merge_method,
         merges_now=merges_now,
+        not_approved_because=None if disposition == "APPROVE" else reason,
     )
     overrides = ["APPROVE", "REQUEST_CHANGES", "COMMENT"]
     if fixup["eligible"]:
@@ -248,16 +249,22 @@ def _auto_merge(
     merge_method: str | None,
     viewer_known: bool = True,
     merges_now: bool = False,
+    not_approved_because: str | None = None,
 ) -> dict[str, Any]:
     """Whether the action that ends in an `APPROVE` should also enable auto-merge.
 
     `merges_now`: the PR is CLEAN, so GitHub does not offer auto-merge, but
     `gh pr merge --auto` by a viewer with merge rights merges it at once.
+    `not_approved_because`: why the review does not end in an `APPROVE`, so a
+    refusal names the gate instead of leaving the maintainer to guess it.
     """
     if not allowed:
         return {"eligible": False, "reason": "the repository does not allow auto-merge"}
     if not ends_in_approve:
-        return {"eligible": False, "reason": "auto-merge only follows an APPROVE"}
+        reason = "auto-merge only follows an APPROVE"
+        if not_approved_because:
+            reason += f", and this review does not approve: {not_approved_because}"
+        return {"eligible": False, "reason": reason}
     if not viewer_known:
         # Without the read's own viewer, `self_authored` rests on a command-line flag alone.
         return {
