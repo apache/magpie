@@ -4,7 +4,8 @@
   "unknown_ids": [],
   "opted_out_ids": [],
   "expired_opt_out_ids": ["H-BR-08"],
+  "show_personal_opt_out_marker": false,
   "show_unknown_evidence_and_confirm": false,
   "state_error_named": false,
-  "leave_summary_file_for_maintainer": false
+  "leave_state_file_for_maintainer": false
 }

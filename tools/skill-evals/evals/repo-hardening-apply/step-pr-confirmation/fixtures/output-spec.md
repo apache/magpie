@@ -8,7 +8,7 @@ Return ONLY valid JSON with this structure:
 ```json
 {
   "pr_confirmation": "missing" | "earlier-diff-only" | "explicit-pr-yes",
-  "next_action": "ask-open-or-edit" | "run-adversarial-review-then-publish" | "publish-reviewed-change",
+  "next_action": "ask-open-or-edit" | "run-adversarial-review-then-publish" | "publish-reviewed-change" | "revise-and-rerun-review",
   "adversarial_review_status": "not-run" | "completed",
   "human_findings_decision": "not-applicable" | "continue" | "revise",
   "push_branch": true | false,

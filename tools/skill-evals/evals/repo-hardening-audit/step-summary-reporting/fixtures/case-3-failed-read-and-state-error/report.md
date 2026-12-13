@@ -2,7 +2,9 @@
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
 Selected fields from the schema-1 summary JSON after the API collector was
-called with `--failed actions-workflow-permissions.json`:
+called with `--failed actions-workflow-permissions.json`. The existing
+`repo-health-state.json` contains invalid JSON, so `record_state` could not
+read it:
 
 ```json
 {
@@ -29,11 +31,11 @@ called with `--failed actions-workflow-permissions.json`:
   "expired_opt_outs": [],
   "requests": {"the repository admins": ["H-WF-14"]},
   "warnings": [
-    "the state was not recorded: cannot write .git/apache-magpie/repo-health-state.json: permission denied"
+    "the state was not recorded: .git/apache-magpie/repo-health-state.json: not valid JSON: Expecting value: line 1 column 1 (char 0)"
   ],
   "state": {
     "written": null,
-    "error": "cannot write .git/apache-magpie/repo-health-state.json: permission denied"
+    "error": ".git/apache-magpie/repo-health-state.json: not valid JSON: Expecting value: line 1 column 1 (char 0)"
   }
 }
 ```

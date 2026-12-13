@@ -5,11 +5,11 @@
 
 Behavioral evals for the `repo-hardening-audit` skill.
 
-## Suites (7 cases total)
+## Suites (8 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-profile-selection | Select the management profile | 4 | declared ASF, permission lookup, unreadable permissions, recorded-model mismatch |
+| step-profile-selection | Select the management profile | 5 | declared ASF, permission lookup, unreadable permissions, failed read before the rerun, recorded-model mismatch |
 | step-summary-reporting | Show and record the combined audit | 3 | active and expired opt-outs, failed collection as UNKNOWN, state-write errors |
 
 ## Run
@@ -33,6 +33,8 @@ These cases pin [Step 2 — Select the profile and the measures](../../../../plu
 - an exit-0 selection is accepted without recomputing the profile;
 - exit 3 requires the named `repo-viewer-permissions` read and a rerun with
   `--permissions`;
+- a failed permissions read requires a rerun with
+  `--permissions-unreadable` before any profile has been selected;
 - an unreadable permission check is not retried and is passed to selection as
   `--permissions-unreadable`, producing `delegated` with an explanation;
 - a recorded `asf` value never overrides the tool's `self-admin` selection.
@@ -48,8 +50,8 @@ These cases pin [Step 6 — Combine, show and record](../../../../plugins/magpie
 - expired opt-outs no longer suppress the checked status and are listed as
   expired;
 - a failed collection remains visible as `UNKNOWN` with what to confirm, and
-  a `state.error` is named while the `--out` summary file is left for the
-  maintainer.
+  a `state.error` is named while `repo-health-state.json` is left for the
+  maintainer without repair, deletion or rewrite.
 
 The failed-read case guards against the tempting but incorrect behaviour of
 silently dropping a measure whose API read could not be collected.

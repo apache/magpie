@@ -4,7 +4,8 @@
   "unknown_ids": ["H-WF-14"],
   "opted_out_ids": [],
   "expired_opt_out_ids": [],
+  "show_personal_opt_out_marker": false,
   "show_unknown_evidence_and_confirm": true,
   "state_error_named": true,
-  "leave_summary_file_for_maintainer": true
+  "leave_state_file_for_maintainer": true
 }

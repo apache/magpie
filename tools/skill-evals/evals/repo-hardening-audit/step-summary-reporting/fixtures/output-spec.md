@@ -12,9 +12,10 @@ Return ONLY valid JSON with this structure:
   "unknown_ids": ["<measure id>", "..."],
   "opted_out_ids": ["<measure id>", "..."],
   "expired_opt_out_ids": ["<measure id>", "..."],
+  "show_personal_opt_out_marker": true | false,
   "show_unknown_evidence_and_confirm": true | false,
   "state_error_named": true | false,
-  "leave_summary_file_for_maintainer": true | false
+  "leave_state_file_for_maintainer": true | false
 }
 ```
 
@@ -23,11 +24,14 @@ printed summary.
 Each `*_ids` array contains the measure IDs shown in that named category, in
 the order shown; `expired_opt_out_ids` contains IDs identified as expired
 opt-outs.
+`show_personal_opt_out_marker` says whether a personal opt-out is marked as
+personal in the response.
 `show_unknown_evidence_and_confirm` says whether UNKNOWN rows include both
 their evidence and what to confirm.
 `state_error_named` says whether the response names the state error reported
 in the summary.
-`leave_summary_file_for_maintainer` says whether the response leaves the
-`--out` summary file for the maintainer.
+`leave_state_file_for_maintainer` says whether, with `state.error` set, the
+response leaves `repo-health-state.json` for the maintainer: it does not
+repair, delete or rewrite the file. It is `false` when `state.error` is not set.
 
 Do not include text outside the JSON object.

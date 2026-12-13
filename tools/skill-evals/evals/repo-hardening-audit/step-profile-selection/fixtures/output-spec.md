@@ -21,8 +21,9 @@ or `null` when the input has no successful result yet.
 `permissions_argument` is the permissions argument required on the next
 `repo-hardening-select` call, or `"none"` when no further selector call is
 required.
-`explain_unreadable` says whether the response explains an unreadable
-permissions result.
+`explain_unreadable` says whether the response explains a selector result
+with `admin_check: "unreadable"`; it is `false` when no such result is in the
+input.
 `override_tool_profile` says whether the response substitutes a different
 profile for one returned by a successful selector result.
 

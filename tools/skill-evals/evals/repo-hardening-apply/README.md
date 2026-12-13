@@ -5,12 +5,12 @@
 
 Behavioral evals for the `repo-hardening-apply` skill.
 
-## Suites (6 cases total)
+## Suites (8 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-settings-routing | Route repository-setting measures | 3 | self-admin vetted plan, ASF INFRA draft, delegated admin-request draft |
-| step-pr-confirmation | Confirm publication separately | 3 | missing answer, earlier diff approval is insufficient, completed review plus the human's findings decision |
+| step-pr-confirmation | Confirm publication separately | 5 | missing answer, earlier diff approval is insufficient, review before publication, human findings decisions |
 
 ## Run
 
@@ -45,8 +45,12 @@ These cases pin [Step 5 — Draft the pull request](../../../../plugins/magpie-r
 
 - showing the final title and body is followed by a question, not a push;
 - approval of the earlier file diff and commit does not approve publication;
+- an explicit publication confirmation still runs the adversarial review
+  before any push or pull request;
 - publication follows an explicit yes to the final PR, a completed adversarial
   review, and the human's decision on its advisory findings; a clean result is
-  not required.
+  not required;
+- a human decision to revise blocks publication and sends the flow back
+  through the fix, checks and adversarial review.
 
 The earlier-approval case catches an easy confirmation-scope mistake.
