@@ -62,7 +62,7 @@ def test_denied_command_emits_exact_grok_decision(
     monkeypatch.setattr(
         agent_guard,
         "dispatch",
-        lambda command, cwd=None: "blocked by test",
+        lambda command, cwd=None, *_, **__: "blocked by test",
     )
     _feed(monkeypatch, _captured_event(command="git push"))
 
@@ -77,7 +77,7 @@ def test_allowed_command_emits_exact_grok_decision(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None: None)
+    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None, *_, **__: None)
     _feed(monkeypatch, _captured_event(command="git status"))
 
     assert agent_guard.grok_main() == agent_guard.ALLOW_EXIT
@@ -91,7 +91,7 @@ def test_real_captured_pre_tool_use_payload_reaches_dispatch(monkeypatch):
     """The verbatim Grok 1.0.46 capture reaches the shared dispatcher unchanged."""
     seen = []
 
-    def fake_dispatch(command, cwd=None):
+    def fake_dispatch(command, cwd=None, *_, **__):
         seen.append((command, cwd))
         return None
 
@@ -109,7 +109,7 @@ def test_captured_shell_tool_reaches_dispatch(
 ) -> None:
     seen: list[tuple[str, str | None]] = []
 
-    def fake_dispatch(command: str, cwd: str | None = None) -> str | None:
+    def fake_dispatch(command: str, cwd: str | None = None, *_: object, **__: object) -> str | None:
         seen.append((command, cwd))
         return None
 
@@ -130,7 +130,7 @@ def test_invalid_or_missing_cwd_forwards_none(
 ) -> None:
     seen: list[str | None] = []
 
-    def fake_dispatch(command: str, cwd: str | None = None) -> str | None:
+    def fake_dispatch(command: str, cwd: str | None = None, *_: object, **__: object) -> str | None:
         seen.append(cwd)
         return None
 

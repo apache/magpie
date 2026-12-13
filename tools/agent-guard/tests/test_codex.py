@@ -43,14 +43,15 @@ def run(monkeypatch, capsys, payload):
 def test_deny_uses_native_schema_and_passes_cwd(monkeypatch, capsys):
     calls = []
 
-    def guard(command, cwd=None, harness=None, transcript_path=None):
-        calls.append((command, cwd, harness, transcript_path))
+    def guard(command, cwd=None, transcript_path=None, *, extra_vetted_read_roots=()):
+        calls.append((command, cwd, transcript_path, set(extra_vetted_read_roots)))
         return "test denial"
 
+    monkeypatch.setattr(agent_guard, "_codex_stable_roots", lambda: {"/stable/vetted-ops"})
     monkeypatch.setattr(agent_guard, "dispatch", guard)
     rc, out = run(monkeypatch, capsys, event("git push", cwd="/tmp/worktree"))
-    # Codex's transcript is in its own format, so it is not passed on.
-    assert calls == [("git push", "/tmp/worktree", "codex", None)]
+    # Codex's transcript is in its own format, so it is not passed on; its stable roots are.
+    assert calls == [("git push", "/tmp/worktree", None, {"/stable/vetted-ops"})]
     assert rc == 0
     assert json.loads(out.out) == {
         "hookSpecificOutput": {

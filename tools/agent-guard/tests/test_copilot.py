@@ -189,7 +189,7 @@ def test_non_shell_and_malformed_are_silent(monkeypatch, capsys) -> None:
 
 
 def test_guard_hit_denies_and_beats_allow(monkeypatch, capsys) -> None:
-    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None: "blocked by test")
+    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None, *_, **__: "blocked by test")
     rc, out = _run(monkeypatch, capsys, {"tool_name": "Bash", "tool_input": {"command": "gh pr view 1"}})
     assert rc == 0
     assert out is not None

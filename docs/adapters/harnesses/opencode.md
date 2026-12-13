@@ -44,7 +44,7 @@ through a different registration mechanism.
 OpenCode aborts a tool call whose `tool.execute.before` handler throws, which
 is the OpenCode equivalent of a Claude Code `PreToolUse` deny. The plugin in
 [`tools/agent-guard/opencode/plugin.js`](../../../tools/agent-guard/opencode/plugin.js)
-forwards each `bash` command to the shared `dispatch()` core and throws with
+forwards each `bash` command to the shared `evaluate()` core and throws with
 the reason the core returns.
 
 Register it by symlinking the plugin from the framework checkout into
@@ -74,7 +74,7 @@ an error inside the engine itself fails open as documented in
 [`docs/security/threat-model.md` C-E5](../../security/threat-model.md#111-claimed-properties)
 and [D4](../../security/threat-model.md#112-disclaimed-properties).
 
-Because the harnesses call the same `dispatch()`, the bundled and
+Because the harnesses call the same `evaluate()`, the bundled and
 skill-contributed guards, the `MAGPIE_*` overrides, and the deny reasons are
 byte-for-byte identical. Full wiring notes are in the
 [agent-guard OpenCode recipe](../../../tools/agent-guard/README.md#opencode).
