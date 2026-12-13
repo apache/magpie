@@ -35,7 +35,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from fnmatch import fnmatchcase
 from typing import Protocol
 
 from repo_hardening import measures
@@ -124,7 +123,13 @@ class SessionLimit:
 
 @dataclass(frozen=True)
 class StorageProtection:
-    """Protection for one target; the owner hint names its one lifecycle owner."""
+    """Protection for one target; the owner hint names its one lifecycle owner.
+
+    An adapter that finds lifecycle configuration in more than one place (rules
+    set both in infrastructure-as-code and in the console, say) reports
+    ``lifecycle_owner_hint`` as ``Unknown`` with a reason naming the sources,
+    so H-CL-06 cannot pass on a target whose owner is in doubt.
+    """
 
     versioning: ProviderOptional[bool]
     retention_days: ProviderOptional[int]
@@ -592,8 +597,39 @@ def _actions_overlap(first: str, second: str) -> bool:
 
 
 def _deny_covers(action: str, denied: str) -> bool:
-    """Return whether a case-insensitive deny pattern covers the action pattern."""
-    return fnmatchcase(action.casefold(), denied.casefold())
+    """Return whether a case-insensitive deny pattern covers every action the action pattern matches.
+
+    Both are provider globs with the semantics of :func:`_actions_overlap`:
+    ``*`` is any run, ``?`` one character, brackets are literals. A ``*`` in
+    the action pattern is covered only by a ``*`` in the deny, and a ``?`` only
+    by a ``?`` or a ``*``, so a narrower deny (``ec2:?`` against ``ec2:*``)
+    never counts as covering a wider pattern. The check errs towards "not
+    covered": a GAP, never a false PASS.
+    """
+    normalized_action = action.casefold()
+    normalized_denied = denied.casefold()
+    pending = [(0, 0)]
+    seen: set[tuple[int, int]] = set()
+    while pending:
+        action_index, denied_index = pending.pop()
+        if (action_index, denied_index) in seen:
+            continue
+        seen.add((action_index, denied_index))
+        if action_index == len(normalized_action) and denied_index == len(normalized_denied):
+            return True
+        if denied_index < len(normalized_denied) and normalized_denied[denied_index] == "*":
+            pending.append((action_index, denied_index + 1))
+            if action_index < len(normalized_action):
+                pending.append((action_index + 1, denied_index))
+            continue
+        if action_index == len(normalized_action) or denied_index == len(normalized_denied):
+            continue
+        token = normalized_action[action_index]
+        if token == "*":
+            continue
+        if normalized_denied[denied_index] == "?" or normalized_denied[denied_index] == token:
+            pending.append((action_index + 1, denied_index + 1))
+    return False
 
 
 def _deny_is_unscoped(resources: tuple[str, ...]) -> bool:

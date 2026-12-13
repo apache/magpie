@@ -493,6 +493,43 @@ def test_actions_overlap_provider_glob_edges(contract, first: str, second: str, 
     assert contract._actions_overlap(first, second) is expected
 
 
+@pytest.mark.parametrize(
+    ("action", "denied", "expected"),
+    [
+        ("ec2:RunInstances", "ec2:*", True),
+        ("EC2:RunInstances", "ec2:runinstances", True),
+        ("ec2:*", "ec2:*", True),
+        ("ec2:*", "*", True),
+        ("ec2:Run*", "ec2:*", True),
+        ("ec2:a?", "ec2:a*", True),
+        ("ec2:a?", "ec2:a?", True),
+        ("ec2:*", "ec2:?", False),
+        ("ec2:*", "ec2:[*]", False),
+        ("ec2:*", "ec2:Run*", False),
+        ("service:a*", "service:a?", False),
+        ("ec2:a?", "ec2:ab", False),
+        ("ec2:[ab]", "ec2:[ab]", True),
+        ("ec2:a", "ec2:[ab]", False),
+        ("ec2:RunInstances", "s3:*", False),
+    ],
+)
+def test_deny_covers_needs_the_deny_to_contain_the_action_pattern(
+    contract, action: str, denied: str, expected: bool
+) -> None:
+    assert contract._deny_covers(action, denied) is expected
+
+
+def test_h_cl_04_a_narrower_deny_does_not_cover_a_wider_action(contract, baseline) -> None:
+    parameters = replace(baseline.parameters, unneeded_actions={"publish": ("ec2:*",)})
+    for narrower in ("ec2:?", "ec2:[*]", "ec2:Run*"):
+        snapshot = _permission_snapshot(
+            contract, baseline, denies=(contract.Grant(narrower, ("*",), "Deny"),)
+        )
+        assert contract.evaluate_measure("H-CL-04", snapshot, parameters)["status"] == "GAP", narrower
+    snapshot = _permission_snapshot(contract, baseline, denies=(contract.Grant("EC2:*", ("*",), "Deny"),))
+    assert contract.evaluate_measure("H-CL-04", snapshot, parameters)["status"] == "PASS"
+
+
 def test_h_cl_04_only_unscoped_denies_cover_a_service(contract, baseline) -> None:
     parameters = replace(
         baseline.parameters,
