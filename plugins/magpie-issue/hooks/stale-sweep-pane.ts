@@ -7,6 +7,7 @@
 import { atom, read, update } from 'claude-code';
 import type { StaleSweepCandidate, StaleSweepPaneState } from './types.js';
 import { sanitizeIssueTitle } from './issue-sweep-band.js';
+import { computePayloadHash } from './duplicate-picker.js';
 
 const CANDIDATE_FILE = /^\.magpie-issue-stale-candidates\.json$/;
 const DECISION_FILE_NAME = '.magpie-issue-stale-decisions.json';
@@ -47,7 +48,7 @@ export function parseStaleSweepCandidates(
     })).filter((candidate: StaleSweepCandidate) => candidate.title.length > 0);
     if (new Set(candidates.map((candidate: StaleSweepCandidate) => candidate.issue_number)).size !== candidates.length) return null;
     if (!candidates.length) return null;
-    return { schema_version: 1, candidates, decisions: {}, sourcePath };
+    return { schema_version: 1, candidates, decisions: {}, sourcePath, candidatesSha256: computePayloadHash(content) };
   } catch { return null; }
 }
 
@@ -110,7 +111,11 @@ async function safeDecisionPath($: any, sourcePath: string): Promise<string | nu
 async function writeDecisions($: any, state: StaleSweepPaneState): Promise<void> {
   const decisionPath = await safeDecisionPath($, state.sourcePath);
   if (!decisionPath) return;
-  try { await $.fs.write(decisionPath, JSON.stringify({ schema_version: 1, decisions: state.decisions }, null, 2)); }
+  try { await $.fs.write(decisionPath, JSON.stringify({
+    schema_version: 1,
+    source_candidates_sha256: state.candidatesSha256 ?? null,
+    decisions: state.decisions,
+  }, null, 2)); }
   catch { /* fail-open; the transcript remains the fallback */ }
 }
 

@@ -141,6 +141,12 @@ unchanged.
   The same module also registers the issue sweep progress band from
   `hooks/issue-sweep-band.ts` (#2272);
   see *The issue sweep progress band is additive* below.
+  It also registers the stale-sweep curation pane from
+  `hooks/stale-sweep-pane.ts` (#2847): `issue-stale-sweep` stages
+  `.magpie-issue-stale-candidates.json`, the pane records the maintainer's
+  picks in `.magpie-issue-stale-decisions.json` (bound to the candidates
+  file by its SHA-256), and Step 5 reads them only as pre-selections:
+  the confirmation stays mandatory.
 
 - Family README: `docs/issue-management/README.md` — family overview,
   mode boundary with `pr-management-*` and `security-issue-*`, and a link

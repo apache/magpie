@@ -75,6 +75,7 @@ declare module 'claude-code' {
         }>;
         decisions: Record<number, 'REQUEST-UPDATE' | 'CLOSE-STALE' | 'SKIP'>;
         sourcePath: string;
+        candidatesSha256?: string;
       } | null;
     };
   }

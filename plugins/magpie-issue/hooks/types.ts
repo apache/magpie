@@ -117,6 +117,8 @@ export interface StaleSweepPaneState {
   candidates: StaleSweepCandidate[];
   decisions: Record<number, 'REQUEST-UPDATE' | 'CLOSE-STALE' | 'SKIP'>;
   sourcePath: string;
+  /** SHA-256 of the candidates file as written, recorded in the decisions file. */
+  candidatesSha256?: string;
 }
 
 /**

@@ -36,7 +36,7 @@ import {
   setReassessState,
 } from './reassess-progress-band.js';
 import { handleBacklogStatsCommand } from './backlog-stats-command.js';
-import { registerStaleSweepPane } from './stale-sweep-pane.js';
+import { registerStaleSweepPane, setStaleSweepPaneState } from './stale-sweep-pane.js';
 
 export const duplicatePickerState = atom(
   { plugin: 'magpie-issue', key: 'duplicatePickerState' },
@@ -1314,11 +1314,7 @@ export function register(hooks: any): void {
     } catch {
       // Fail-open
     }
-    try {
-      await $.state.set({ plugin: 'magpie-issue', key: 'staleSweepPaneState' }, null);
-    } catch {
-      // Fail-open
-    }
+    await setStaleSweepPaneState($, null);
     if (typeof next === 'function') {
       return next(e);
     }

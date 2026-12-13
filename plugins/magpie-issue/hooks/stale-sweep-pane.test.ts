@@ -39,6 +39,7 @@ describe('stale-sweep-pane mod', () => {
     assert(parsed !== null, 'expected candidate payload');
     assert(parsed.candidates.length === 1, 'invalid candidates must be discarded');
     assert(parsed.candidates[0]?.issue_number === 12, 'wrong candidate retained');
+    assert(/^[0-9a-f]{64}$/.test(parsed.candidatesSha256 ?? ''), 'candidates digest was not recorded');
   });
 
   test('pane renders all three safe curation actions', async () => {
@@ -70,5 +71,6 @@ describe('stale-sweep-pane mod', () => {
     const current = await getStaleSweepPaneState(test$);
     assert(current?.decisions[12] === 'CLOSE-STALE', 'decision was not stored');
     assert(writes.length === 1 && writes[0]?.includes('CLOSE-STALE'), 'decision file was not staged');
+    assert(JSON.parse(writes[0] ?? '{}').source_candidates_sha256 === null, 'state without a digest must record null');
   });
 });
