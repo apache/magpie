@@ -36,8 +36,8 @@ class Scenario:
     name: str
     repo: str
     storage_targets: tuple[str, ...]
-    snapshot: object
-    parameters: object
+    snapshot: Any
+    parameters: Any
     expected_results: dict[str, str]
 
 

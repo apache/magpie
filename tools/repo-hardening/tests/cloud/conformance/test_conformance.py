@@ -61,7 +61,7 @@ class FakeAdapter:
 
 def test_cloud_contract_module_imports() -> None:
     """On the base revision this is a clean failure: repo_hardening.cloud does not exist."""
-    assert importlib.import_module("repo_hardening.cloud.contract")
+    _ = importlib.import_module("repo_hardening.cloud.contract")
 
 
 def test_scenario_directory_exists_and_has_recorded_scenarios() -> None:
