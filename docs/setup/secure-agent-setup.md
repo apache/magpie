@@ -4879,6 +4879,11 @@ gaps; together they are the actual sandbox.
   socket denied) with symptom → root cause → settings.json fix
   for each. Grep here first when a normal-looking operation fails
   inside the sandbox.
+- [`aws-identity-center-access.md`](aws-identity-center-access.md) —
+  AWS access without long-lived keys: IAM Identity Center with MFA,
+  `aws-vault` for your own sign-in, and a read-only `aws-ro` wrapper
+  that gives an agent session short-lived read-only credentials while
+  the `Bash(aws *)` deny above stays in place.
 - [`AGENTS.md`](../../AGENTS.md) — placeholder convention used in skill
   files (`<tracker>`, `<upstream>`, `<security-list>`, …).
 - [`README.md`](../../README.md) — framework overview and how the
