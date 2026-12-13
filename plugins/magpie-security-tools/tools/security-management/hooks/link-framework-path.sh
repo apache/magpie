@@ -10,9 +10,12 @@
 # The plugin cache itself is read-only to a sandboxed command, and `uv run
 # --project` writes a .venv and uv.lock into the project; a copy under ~/.cache
 # (readable and writable under the framework's sandbox floor) lets the skills'
-# `uv run --project <framework>/tools/<tool> …` work unchanged, as well as
-# `uvx --from`. Only sandboxed tools may load from this copy; anything run
-# outside the sandbox loads from the plugin install.
+# `uv run --project <framework>/tools/<tool> …` work unchanged. The
+# security-management recipe uses `uvx --from` instead, which keeps its
+# environment in the uv cache and writes nothing into the project, so it also
+# runs when `<framework>` names a read-only copy such as the plugin install.
+# Only sandboxed tools may load from this copy; anything run outside the
+# sandbox loads from the plugin install.
 #
 # Every directory the hook writes into or under, and each of its parents below
 # $HOME, is used only when it is a real directory owned by the current user (or
