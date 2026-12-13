@@ -200,7 +200,7 @@ def test_guard_hit_denies_and_beats_allow(monkeypatch, capsys) -> None:
 def test_script_entry_point_runs() -> None:
     event = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}})
     proc = subprocess.run(
-        [sys.executable, agent_guard.__file__, "--copilot"],
+        [sys.executable, "-m", "agent_guard", "--copilot"],
         input=event,
         capture_output=True,
         text=True,

@@ -316,10 +316,11 @@ Every worktree already symlinks `.apache-magpie/` to the main checkout's
 snapshot ([`worktree-init`](../../plugins/magpie-setup/skills/setup/worktree-init.md)), so a worktree reads the same version and loads the same staged copy.
 `/magpie-setup update` prints the staging command for the new version before it refreshes the snapshot.
 
-The user-scope secure setup installs the engine once at
-`~/.claude/scripts/agent-guard.py` and wires it from `~/.claude/settings.json`;
-that path is worktree- and repository-independent by construction. See
+The user-scope secure setup is the `magpie-agent-guard` plugin, which is worktree- and repository-independent by construction; see
 [`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md).
+The engine runs only as a package (`-m agent_guard`): it imports its sibling modules (`layers`, `policy_source`), so a single copied file such as a pre-plugin `~/.claude/scripts/agent-guard.py` no longer guards anything:
+run on its own under `magpie-python`, it blocks every call (exit 2) with a message naming the migration to the plugin, rather than fail open.
+Under an older `python3` it cannot parse the engine at all and exits 1, which Claude Code treats as non-blocking: the guard is then off. No code in the file can catch that, so the migration has to reach those setups through `setup-isolated-setup-update`.
 
 ### Codex
 
@@ -640,10 +641,11 @@ adapters, so the guard decisions are identical regardless of which path you use.
 Both are **fail-open**: a guard glitch never hard-blocks the user (and `--exec`
 bounds any accidental wrapper recursion instead of looping forever).
 
-Locate the engine at `agent_guard/__init__.py` inside the framework checkout,
+Run the engine as `PYTHONPATH=<src> magpie-python -m agent_guard --check …` (or `--exec …`),
+where `<src>` is `tools/agent-guard/src` inside the framework checkout,
 the installed plugin, or the [staged copy](../../docs/setup/staged-guard-engine.md) of a snapshot install
-(`~/.local/share/apache-magpie/<harness>/agent-guard/<version>/tools/agent-guard/src/agent_guard/__init__.py`);
-the file is the same and works for all three modes.
+(`~/.local/share/apache-magpie/<harness>/agent-guard/<version>/tools/agent-guard/src`);
+the package is the same and works for all three modes.
 
 ## Contributing guards
 

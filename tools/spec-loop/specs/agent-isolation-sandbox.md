@@ -671,7 +671,13 @@ See `docs/adapters/harnesses/junie.md`.
   diffing anything: with the `magpie-agent-guard` plugin enabled, the
   plugin's `hooks/hooks.json` registers the hook and resolves the engine
   under `${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}` (#1516), so an absent `~/.claude/scripts/agent-guard.py`
-  is the expected shape rather than drift, and on either wiring a
+  is the expected shape rather than drift. A present one is a migration
+  candidate, not a wiring to diff: the engine runs only as a package
+  (`-m agent_guard`, #2639), so a lone copy of it blocks every call
+  (exit 2) with that migration in the message when run under
+  `magpie-python`; under an older `python3` it cannot parse, exits 1 and
+  fails open, so the entry's interpreter is part of the report. On
+  either wiring a
   `git commit` carrying a `Co-Authored-By:` trailer must be denied as a
   behavioural canary (#1323).
   The install skill wires the guard only through that plugin: it proposes

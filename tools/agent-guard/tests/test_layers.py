@@ -15,11 +15,11 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Where config lives (inlined in the engine) — the same vectors as `tools/setup-preflight/tests/test_layers.py`."""
+"""Where config lives (`agent_guard/layers.py`) — the same vectors as `tools/setup-preflight/tests/test_layers.py`."""
 
 from pathlib import Path
 
-import agent_guard as layers
+from agent_guard import layers
 
 # --- git_common_dir: shared vectors -------------------------------------------------
 
