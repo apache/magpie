@@ -48,3 +48,6 @@ testpaths = ["tests"]
 
 [tool.uv]
 exclude-newer = "7 days"
+# Built non-editably as a local dependency of security-management under uvx.
+# Include sources so contributor edits rebuild the cached wheel.
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }]

@@ -60,7 +60,12 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }]
 [tool.magpie.checks]
 # Repository files consumed by this member's tests (paths are repo-relative).
 reads = [
-  "**/*.md",
+  "organizations/ASF/organization.md",
+  "plugins/magpie-security/**/*.md",
+  "plugins/magpie-security-tools/**/*.md",
+  "tools/forwarder-relay/README.md",
+  "tools/**/*.md",
+  "docs/**/*.md",
 ]
 
 [tool.uv.sources]
