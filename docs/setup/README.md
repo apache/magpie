@@ -145,6 +145,11 @@ for the complete rule.
   single sign-on with MFA for maintainers, credentials in the OS keychain
   through `aws-vault`, and a read-only AWS CLI wrapper for agent sessions
   that never sees a single sign-on token or another role.
+- [**Set up your AWS access for use with Magpie**](aws-access-guide.md) —
+  the maintainer's step-by-step guide: accepting the Identity Center
+  invitation, registering a passkey, security key or TOTP, `aws-vault` with a
+  keychain of its own on macOS and Linux, and giving an agent session
+  read-only credentials.
 - [**`per-role-mcp-access.md`**](per-role-mcp-access.md) — how to
   enable an MCP server for yourself only (e.g. a release manager
   enabling a Policy MCP, a security triage member enabling a
