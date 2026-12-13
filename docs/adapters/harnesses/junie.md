@@ -95,7 +95,7 @@ The operator reviews and applies the merge; never replace existing hooks or sett
 ## Isolation
 
 Junie's global `~/.junie/sandbox.json` is ignored when stored in a project.
-Before using the secure launcher, manually merge a policy that denies reads of credential directories and denies writes to `~/.junie`, `~/.config/apache-magpie`, the project's `.junie` configuration, and `~/.local/share/apache-magpie/junie/agent-guard`.
+Before using the secure launcher, manually merge a policy that denies reads of credential directories and denies writes to `~/.junie`, `~/.config/apache-magpie`, `~/.aws`, `~/.config/gcloud`, `~/.azure`, the project's `.junie` configuration, and `~/.local/share/apache-magpie/junie/agent-guard`.
 Include `~/.aws`, `~/.ssh`, `~/.docker`, `~/.kube`, `~/.config/gh`, `~/.config/apache-magpie`, `~/.config/gcloud`, `~/.azure`, `~/.netrc`, `~/.config/uv/uv.toml`, and `~/.junie` in `filesystem.denyRead`.
 Do not add `filesystem.allowRead` exceptions that overlap those paths, including their ancestors or descendants.
 Use the exact path syntax supported by the installed Junie version; sandbox path entries do not accept globs.

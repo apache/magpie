@@ -179,7 +179,8 @@ def test_the_equals_form_is_read(skills, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "entry", ["vetted-op-tracker-batch", "vetted-op-tracker-batch-unprompted", "vetted-op-git"]
+    "entry",
+    ["vetted-op-tracker-batch", "vetted-op-tracker-batch-unprompted", "vetted-op-git", "vetted-op-cloud"],
 )
 def test_every_vetted_op_entry_point_is_checked(skills, tmp_path, entry):
     t = write(tmp_path / "s.jsonl", skill_call("cve-allocate"))

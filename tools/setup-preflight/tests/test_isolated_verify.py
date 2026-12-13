@@ -927,6 +927,103 @@ def test_vetted_ops_allowed_without_a_sandbox_fails_check_9(setup) -> None:
     assert found["19"] == "n/a"
 
 
+def cloud_settings(root, home):
+    settings = reference(root, home)
+    settings["sandbox"]["excludedCommands"].extend(isolated_verify.CLOUD_COMMANDS)
+    settings["permissions"]["ask"].extend(f"Bash({cmd})" for cmd in isolated_verify.CLOUD_COMMANDS)
+    settings["permissions"]["deny"].extend(
+        f"{tool}({folder}/**)"
+        for folder in ("~/.config/apache-magpie", "~/.aws", "~/.config/gcloud", "~/.azure")
+        for tool in ("Read", "Edit")
+    )
+    settings["permissions"]["deny"].extend(["Bash(aws *)", "Bash(gcloud *)", "Bash(az *)"])
+    return settings
+
+
+def test_check_9_detects_a_cloud_policy_without_any_launcher_rules(setup) -> None:
+    root, home, _ = setup
+    write(root / ".claude" / "settings.json", reference(root, home))
+    policy = root / isolated_verify.VETTED_OPS_CONFIG
+    policy.parent.mkdir(parents=True, exist_ok=True)
+    policy.write_text("[cloud.aws]\n", encoding="utf-8")
+    result = finding(verifier(setup), "9")
+    assert result["status"] == "fail"
+    assert any("vetted-op-cloud" in line for line in result["evidence"])
+    policy.write_text("[invalid", encoding="utf-8")
+    assert finding(verifier(setup), "9")["status"] == "unknown"
+
+
+def test_check_9_requires_live_cloud_hook_verification_even_with_all_rules(setup) -> None:
+    root, home, _ = setup
+    settings = cloud_settings(root, home)
+    ask = settings["permissions"]["ask"].pop()
+    write(root / ".claude" / "settings.json", settings)
+    write(home / ".claude" / "settings.json", {"permissions": {"ask": [ask]}})
+    result = finding(verifier(setup), "9")
+    assert result["status"] == "manual"
+    assert any("cloud-cli" in e and "PreToolUse" in e for e in result["evidence"])
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("sandbox", "excludedCommands", isolated_verify.CLOUD_COMMANDS[0]),
+        ("permissions", "ask", f"Bash({isolated_verify.CLOUD_COMMANDS[1]})"),
+        ("permissions", "deny", "Read(~/.config/apache-magpie/**)"),
+        ("permissions", "deny", "Edit(~/.aws/**)"),
+        ("permissions", "deny", "Read(~/.config/gcloud/**)"),
+        ("permissions", "deny", "Edit(~/.azure/**)"),
+        ("permissions", "deny", "Bash(az *)"),
+    ],
+)
+def test_check_9_reports_missing_cloud_rules(setup, section, field, value) -> None:
+    root, home, _ = setup
+    settings = cloud_settings(root, home)
+    settings[section][field].remove(value)
+    write(root / ".claude" / "settings.json", settings)
+    result = finding(verifier(setup), "9")
+    assert result["status"] == "fail"
+    assert "missing cloud rules" in result["evidence"][0]
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"sandbox": {"enabled": False}},
+        {"disableAllHooks": True},
+        {"permissions": {"additionalDirectories": ["~/.config/apache-magpie"]}},
+        {"sandbox": {"filesystem": {"allowRead": ["~/.azure"]}}},
+        {"sandbox": {"filesystem": {"allowWrite": ["~/.config/gcloud/configurations"]}}},
+    ],
+)
+def test_check_9_reports_cloud_conflicts_in_another_scope(setup, override) -> None:
+    root, home, _ = setup
+    write(root / ".claude" / "settings.json", cloud_settings(root, home))
+    write(root / ".claude" / "settings.local.json", override)
+    assert finding(verifier(setup), "9")["status"] == "fail"
+
+
+def test_check_9_cloud_opt_in_needs_maintainer_confirmation(setup) -> None:
+    root, home, _ = setup
+    settings = cloud_settings(root, home)
+    settings["permissions"]["allow"] = [settings["permissions"]["ask"].pop()]
+    write(root / ".claude" / "settings.json", settings)
+    result = finding(verifier(setup), "9")
+    assert result["status"] == "manual"
+    assert any("confirm the maintainer reviewed" in e for e in result["evidence"])
+
+
+def test_check_9_cloud_rules_in_unreadable_settings_are_unknown(setup) -> None:
+    root, home, _ = setup
+    settings = cloud_settings(root, home)
+    settings["permissions"]["ask"].pop()
+    write(root / ".claude" / "settings.json", settings)
+    unreadable(home / ".claude" / "settings.json")
+    result = finding(verifier(setup), "9")
+    assert result["status"] == "unknown"
+    assert result["unreadable"] == ["~/.claude/settings.json (unreadable)"]
+
+
 def test_signing_opens_the_check_10_gate(setup) -> None:
     run = Fake({"config --get commit.gpgsign": "true\n"})
     assert finding(verifier(setup, run=run), "10")["status"] == "manual"

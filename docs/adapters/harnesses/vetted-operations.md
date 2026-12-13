@@ -22,6 +22,7 @@ The route is selected by effect:
 | Effect | Required route |
 |---|---|
 | Read-only forge or tracker data | `vetted-op-read` |
+| Cloud configuration read | `vetted-op-cloud` under the current checkout’s approved policy, with confirmation by default |
 | Confirmed tracker or workflow mutation | `vetted-op` |
 | Confirmed repository publication or branch repair | `vetted-op-git` |
 | Confirmed batch tracker mutation | `vetted-op-tracker-batch` or its unprompted variant only where the skill explicitly permits it |

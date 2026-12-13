@@ -548,6 +548,8 @@ The full block below is the two merged, annotated.
     // an SSH push gets no TCP through the sandbox's proxy, and a linked
     // worktree's administrative directory is read-only there. It keeps its
     // `ask` too (see "Git operations the sandbox blocks" below).
+    // Only the approved cloud dispatcher may reach the provider profiles.
+    // Keep the provider CLIs themselves denied and the dispatcher on ask.
     // The adversarial-review tool runs the reviewer CLIs, which need network
     // and their own credentials. Like the vetted-ops entries, it names the
     // fixed link its plugin's SessionStart hook maintains, never a `*` where
@@ -571,6 +573,8 @@ The full block below is the two merged, annotated.
       "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
       "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
       "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *",
+      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *",
+      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *",
       "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
       "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
       "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
@@ -766,7 +770,9 @@ The full block below is the two merged, annotated.
       "Read(~/.aws/**)", "Read(~/.ssh/**)", "Read(~/.netrc)",
       "Read(~/.docker/**)", "Read(~/.kube/**)",
       "Read(~/.config/gh/**)",                  // neither the agent nor sandboxed bash; only the excluded `gh` reads it
-      "Read(~/.config/apache-magpie/**)",      // Gmail OAuth token: only the oauth-draft MCP server reads it, outside the sandbox
+      "Read(~/.config/apache-magpie/**)",      // includes Gmail OAuth and the dedicated cloud profiles
+      "Edit(~/.config/apache-magpie/**)",
+      "Edit(~/.aws/**)", "Edit(~/.config/gcloud/**)", "Edit(~/.azure/**)",
       "Edit(~/.config/apache-magpie/local-tracker-parsers.json)", // the user's custom-parser confirmations: only `trust-parser`, run by the user, writes them
       "Read(~/.config/gcloud/**)", "Read(~/.azure/**)",
       "Read(~/.config/uv/uv.toml)",             // the host-only uv cache-dir: unreadable inside the sandbox, so sandboxed uv keeps its own cache (see "Host-only uv state")
@@ -825,6 +831,8 @@ The full block below is the two merged, annotated.
       "Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *)",  // cve-tool: excluded from the sandbox above, and it changes CVE records, so every call asks
       "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *)",  // push / worktree moves outside the sandbox: never `allow`
       "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *)",
+      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
+      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
       // gh WRITE subcommands, listed one by one. Claude Code evaluates deny,
       // then ask, then allow, and "a matching ask rule prompts even when a
       // more specific allow rule also matches the same call" — so a catch-all
@@ -1012,6 +1020,11 @@ belongs to whoever runs the command.
 `vetted-op-read` also acts only on the discovered policy when it is byte-for-byte your approved copy in `~/.config/apache-magpie/vetted-ops/`, and refuses `--config` when an operation runs,
 so a rewritten policy changes no read until you approve it again.
 
+`vetted-op-cloud` reads cloud settings using the approved policy for the current checkout.
+Ask for confirmation for both launchers. Only a maintainer who has reviewed the catalogue may move the exact cloud rules to `allow`.
+The `cloud-cli` guard on `PreToolUse` refuses direct provider commands.
+Keep the `cloud/` folder under `~/.config/apache-magpie/` and the providers' everyday configuration directories outside the agent's read and write grants.
+
 `vetted-op-tracker`, `vetted-op-git` and `vetted-op` are the write-capable entry points excluded from the sandbox.
 `vetted-op-git` runs the git operations a sandboxed agent cannot, from a new worktree to an open pull request (see
 [vetted-ops → Git operations the sandbox blocks](../../tools/vetted-ops/README.md#git-operations-the-sandbox-blocks)),
@@ -1092,7 +1105,7 @@ Codex is the exception that proves the rule: its execpolicy cannot match `~`, so
 
    They are what makes an unprompted read safe to allow: the `allow` rests on the catalogue's shape, so the agent that calls the dispatcher must not be able to edit it.
    A missing rule is a must-fix.
-5. `sandbox.excludedCommands` keeps the `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` and `vetted-op` exclusions in both `~` launcher forms, as in [the framework's own settings](#the-frameworks-own-claudesettingsjson).
+5. `sandbox.excludedCommands` keeps the `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git`, `vetted-op-cloud` and `vetted-op` exclusions in both `~` launcher forms, as in [the framework's own settings](#the-frameworks-own-claudesettingsjson).
    Without them, an allowed call runs inside the sandbox, where its `gh` cannot verify TLS: a silent failure again.
 6. The agent-guard plugin is installed, so the `vetted-ops-spelling` guard turns an expanded spelling into a refusal instead of a sandboxed call that fails silently.
 
@@ -1102,7 +1115,7 @@ Codex is the exception that proves the rule: its execpolicy cannot match `~`, so
   "excludedCommands": [
     "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *",
     "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *"
-    // ...plus the two vetted-op-tracker, two vetted-op-tracker-batch, two vetted-op-tracker-batch-unprompted, two vetted-op-git and two vetted-op entries
+    // ...plus the two vetted-op-tracker, two vetted-op-tracker-batch, two vetted-op-tracker-batch-unprompted, two vetted-op-git, two vetted-op-cloud and two vetted-op entries
   ]
 },
 "permissions": {
@@ -4353,7 +4366,7 @@ never delete it:
    exists for.
 9. **The vetted-ops split and exclusion.** Two things, and the
    first matters more:
-   - Only `vetted-op-read` is in `permissions.allow`. If
+   - Only `vetted-op-read` is in `permissions.allow` by default. If
      `vetted-op` (the write dispatcher) appears in `allow`, that
      is ✗ and worth stopping for: it grants every operation in
      the catalogue, because the operation's caller name is chosen
@@ -4362,6 +4375,10 @@ never delete it:
      `sandbox.excludedCommands` (both forms), never in `allow`;
      an exclusion without its `ask` is ✗ (the prompt is the only
      gate on an unsandboxed write).
+   - Both `vetted-op-cloud` commands are in `sandbox.excludedCommands` and in `ask` unless the maintainer confirms a reviewed opt-in.
+     Verify `Read` and `Edit` denies covering `~/.config/apache-magpie/**` (including `cloud/`), `~/.aws`, `~/.config/gcloud` and `~/.azure`.
+     Verify the direct CLI denies and the trusted Bash `PreToolUse` hook running agent-guard with the `cloud-cli` rule.
+     Inspect settings and hook registration without reading credentials or executing a provider CLI.
    - `vetted-op-tracker-batch` is in `ask` and `sandbox.excludedCommands` (both forms),
      never in `allow` (it also runs `batch` policies, which asked for a prompt).
    - `vetted-op-tracker-batch-unprompted` is in `sandbox.excludedCommands` (both forms) and in `ask`,

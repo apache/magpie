@@ -552,6 +552,9 @@ required_writes = [
     for path in (
         ".junie",
         ".config/apache-magpie",
+        ".aws",
+        ".config/gcloud",
+        ".azure",
         ".local/share/apache-magpie/junie/agent-guard",
     )
 ]
