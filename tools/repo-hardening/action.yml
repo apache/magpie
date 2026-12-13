@@ -1,0 +1,74 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+name: Repository hardening
+description: Check the local checkout for file gaps and zizmor findings, respecting project opt-outs.
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      with:
+        enable-cache: false
+    - name: Install Magpie's locked checks and zizmor
+      shell: bash
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/hardening-venv" uv sync --locked --package repo-hardening --python 3.14
+    - name: Check repository files and workflows
+      shell: bash
+      run: |
+        set -euo pipefail
+        trap 'echo "::error::Repository hardening could not complete (exit $?)."; exit 2' ERR
+        export PATH="$RUNNER_TEMP/hardening-venv/bin:$PATH"
+        work=$(mktemp -d)
+
+        # CI has no admin check. The selector still honours an ASF declaration.
+        repo-hardening-select --permissions-unreadable --out "$work/selection.json" | jq -c 'del(.by_category)'
+        repo-hardening-check-files --selection "$work/selection.json" --repo . --out "$work/files.json" \
+          | jq -c 'del(.counts)'
+        repo-health-config hardening > "$work/config.json" || {
+          jq -c '.errors' "$work/config.json"
+          exit 2
+        }
+        # Apply opt-outs without updating the project's audit state.
+        repo-hardening-report --selection "$work/selection.json" --results "$work/files.json" \
+          --config "$work/config.json" --project-root "$work" --out "$work/summary.json" > /dev/null
+        jq -c '.results[] | select(.source == "files" and (.status == "GAP" or .status == "UNKNOWN"))
+          | {id, status, evidence, confirm}' "$work/summary.json"
+        repo-hardening-zizmor . --scratch "$work" | tee "$work/zizmor.json"
+
+        # Keep unmapped findings. Only ignore an audit if every mapped measure opted out.
+        counts=$(jq --slurp --exit-status --raw-output '
+          . as [$summary, $scan] |
+          select($scan.ok == true and ($summary.counts.GAP | type) == "number") |
+          ($scan.opted_out | keys) as $ignored |
+          [$scan.findings[] | select(.measure_ids == [] or (.measure_ids - $ignored) != [])] as $active |
+          [$summary.counts.GAP, ($active | length)] | @tsv
+        ' "$work/summary.json" "$work/zizmor.json")
+        read -r gaps findings <<< "$counts"
+        {
+          echo '### Repository hardening'
+          echo
+          echo '| Check | After opt-outs |'
+          echo '| --- | ---: |'
+          echo "| File gaps | $gaps |"
+          echo "| zizmor findings | $findings |"
+        } | tee -a "$GITHUB_STEP_SUMMARY"
+        if [[ "$gaps" != 0 || "$findings" != 0 ]]; then
+          echo "::error::After opt-outs: $gaps file gaps, $findings zizmor findings"
+          exit 1
+        fi
