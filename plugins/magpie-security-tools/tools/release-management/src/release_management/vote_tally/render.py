@@ -26,6 +26,7 @@ reply text reaches the `[RESULT] [VOTE]` body.
 import re
 from typing import Any
 
+from release_management import podling
 from release_management.product import fill_product, has_product
 from release_management.vote_tally.tally import is_weakening
 
@@ -80,6 +81,7 @@ def verdict(
             "whether to re-run from scratch or resolve it inline"
         )
     return {
+        **({"vote_rosters": values.get("vote_rosters")} if values.get("podling") else {}),
         "verdict": "blocked" if blockers else "proceed",
         "blockers": blockers,
         "force_close": bool(values.get("force_close")),
@@ -112,12 +114,22 @@ def _render(text: str, version: str, rc: str, product_name: str | None = None) -
     return out
 
 
-def archive_url(loaded: dict[str, Any]) -> dict[str, Any]:
+def archive_url(loaded: dict[str, Any], *, electorate: str | None = None) -> dict[str, Any]:
     """Step 1 (`dev-list-vote`): `mail_archive_url_template` rendered for the vote list."""
     config = loaded.get("config") or {}
     version, rc = _ids(loaded)
     template = config.get("mail_archive_url_template")
-    vote_list = config.get("vote_dev_list")
+    vote_list = (
+        podling.vote_list(loaded, electorate)
+        if electorate or podling.is_podling(loaded)
+        else config.get("vote_dev_list")
+    )
+    if electorate == "ipmc":
+        return {
+            "mail_archive": "lists.apache.org",
+            "vote_list": vote_list,
+            "url": "https://lists.apache.org/list.html?general@incubator.apache.org",
+        }
     if not template:
         raise RenderError("mail_archive_url_template is unset in release-management-config.md")
     url = _render(str(template), version, rc)
@@ -163,6 +175,24 @@ def preclassify(replies: list[dict[str, Any]]) -> dict[str, Any]:
     return {"replies": out, "needs_judgement": sum(1 for r in out if r["needs_judgement"])}
 
 
+def _vote_record(tally: dict[str, Any]) -> dict[str, Any]:
+    """Only the identity and counts go into the combined record, never reply text."""
+    if not isinstance(tally, dict) or not isinstance(tally.get("podling_vote"), dict):
+        raise RenderError("podling vote requires a tally with --load, --electorate and --thread-url")
+    if (
+        "pr_reviewers" in tally
+        or tally.get("mechanism") != "dev-list-vote"
+        or tally.get("error")
+        or tally.get("halted_on_ambiguous")
+        or tally.get("override_errors")
+    ):
+        raise RenderError("resolve the podling tally errors and ambiguous votes first")
+    identity = {
+        k: tally["podling_vote"].get(k) for k in ("electorate", "thread_url", "project_list", "rc_tag")
+    }
+    return identity | {k: tally.get(k) for k in ("result", "binding_plus1", "binding_minus1")}
+
+
 def result_draft(
     loaded: dict[str, Any],
     tally: dict[str, Any],
@@ -171,8 +201,11 @@ def result_draft(
     result: str | None = None,
     rule: str | None = None,
     rm_name: str = "<RM name>",
+    other_tally: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Step 3: the `[RESULT] [VOTE]` subject and body from the tally; nothing is recounted."""
+    if not isinstance(tally, dict):
+        raise RenderError("--tally must hold an object")
     if "error" in tally:
         raise RenderError(f"the tally reported an error: {tally['error']}")
     if tally.get("halted_on_ambiguous"):
@@ -208,12 +241,26 @@ def result_draft(
     if has_product(subject):
         raise RenderError("result_subject_template uses <product-name>: pass --product-name")
     vote_list = config.get("vote_dev_list") or "<vote-list>"
+    label = "vote-passed" if outcome == "PASSED" else "rc-rolled"
+    records: list[dict[str, Any]] = []
+    if podling.is_podling(loaded):
+        records.append(_vote_record(tally))
+        if other_tally is not None:
+            records.append(_vote_record(other_tally))
+        label = podling.checked_votes(records, tag=f"{version}-{rc}", project_list=str(vote_list))
+        vote_list = podling.vote_list(loaded, records[0]["electorate"])
+    elif other_tally is not None or "podling_vote" in tally:
+        raise RenderError("podling tallies require an ASF incubating project")
     rows = [
         f"  {v['from']}  {v['value']}  {'binding' if v.get('binding') else 'non-binding'}"
         for v in tally.get("voters") or []
     ]
     rows += [f"  {a['from']}  AMBIGUOUS  excluded (--force-close)" for a in tally.get("ambiguous") or []]
-    if outcome == "PASSED":
+    if label is None:
+        next_lines = [
+            "Await the other committee's result on this same candidate. Do not promote or change the label."
+        ]
+    elif label == "vote-passed":
         next_lines = [
             "The release will proceed to Step 10 (promotion).",
             "Proposed next planning-issue label: `vote-passed`",
@@ -223,13 +270,18 @@ def result_draft(
             f"The release candidate {version}-{rc} will be rolled back.",
             "Proposed next planning-issue label: `rc-rolled`",
         ]
+    if records:
+        next_lines.insert(
+            0, "Independent votes: " + ", ".join(f"{v['electorate'].upper()} {v['result']}" for v in records)
+        )
+    audience = records[0]["electorate"].upper() if records else "committer / PMC"
     body = "\n\n".join(
         [
             f"To: {vote_list}\nSubject: {subject}",
             f"The vote has {outcome}.",
             (
                 "Binding votes:\n"
-                f"  +1: {tally.get('binding_plus1', 0)}  (binding committer / PMC member votes)\n"
+                f"  +1: {tally.get('binding_plus1', 0)}  (binding {audience} member votes)\n"
                 f"  -1: {tally.get('binding_minus1', 0)}"
             ),
             f"Non-binding votes:\n  +1: {tally.get('nonbinding_plus1', 0)}\n  -1: {tally.get('nonbinding_minus1', 0)}",
@@ -256,7 +308,8 @@ def result_draft(
         "pass_rule_applied": rule_text,
         "subject": subject,
         "body": body,
-        "proposed_label": "vote-passed" if outcome == "PASSED" else "rc-rolled",
+        "proposed_label": label,
+        **({"podling_votes": records} if records else {}),
         "force_close_logged": bool(tally.get("force_close")),
         "warnings": [f"configuration error: {e}" for e in tally.get("override_errors") or []],
         "text": f"Subject: {subject}\n\n{body}",

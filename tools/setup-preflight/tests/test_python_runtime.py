@@ -238,16 +238,22 @@ def test_a_python_planted_first_on_path_is_skipped(tmp_path: Path) -> None:
 
 def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
     bin_dir = _plant(tmp_path)
-    # uv alone in a directory, not uv's own: `uv python install` links a real
-    # python3.14 beside a standalone uv (~/.local/bin), and the launcher would
-    # rightly run that one instead of refusing the planted copy.
-    uv_dir = tmp_path / "uv-only"
-    uv_dir.mkdir()
-    (uv_dir / "uv").symlink_to(Path(shutil.which("uv") or "uv").resolve())
+    # What the launcher runs, alone in a directory, not their own: `uv python
+    # install` links a real python3.14 beside a standalone uv (~/.local/bin), a
+    # distribution ships one in /usr/bin, and the launcher would rightly run
+    # that one instead of refusing the planted copy.
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for tool in ("sh", "uv", "realpath"):
+        (tools / tool).symlink_to(Path(shutil.which(tool) or tool).resolve())
+    # Nothing inherited: uv also finds a Python through the environment, an
+    # active conda environment's CONDA_PREFIX for one.
     env = {
-        **os.environ,
         "HOME": REAL_HOME,
-        "PATH": f"{bin_dir}{os.pathsep}{uv_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
+        "PATH": f"{bin_dir}{os.pathsep}{tools}",
+        # uv writes a temporary file as it looks, and the launcher counts
+        # TMPDIR among the directories the sandbox can write.
+        "TMPDIR": str(tmp_path),
         # An empty install directory: uv sees no managed Python, only PATH's.
         "UV_PYTHON_INSTALL_DIR": str(tmp_path / "none"),
         # uv colours its listing under FORCE_COLOR (as in CI); the launcher
@@ -258,7 +264,17 @@ def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
     # one (a noexec temporary directory, say) the launcher would rightly say
     # "not installed", which proves nothing about refusing it.
     seen = subprocess.run(
-        ["uv", "python", "list", "--only-installed", "--no-config", "--color", "never", REQUIRED_PYTHON],
+        [
+            "uv",
+            "python",
+            "list",
+            "--only-installed",
+            "--no-config",
+            "--no-cache",  # as the launcher does: a sandbox can keep uv's cache read-only
+            "--color",
+            "never",
+            REQUIRED_PYTHON,
+        ],
         env=env,
         capture_output=True,
         text=True,

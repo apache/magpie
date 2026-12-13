@@ -129,6 +129,8 @@ FORBIDDEN_ALLOW_WRITE = {
     "~/.gnupg",
     "~/.ssh",
     "~/.aws",
+    "~/.azure",
+    "~/.config/gcloud",
     "~/.docker",
     "~/.kube",
 }
@@ -182,7 +184,17 @@ VETTED_OP_BATCH_SAMPLE_COMMANDS = tuple(
 )
 # Spellings that name a dispatcher: `vetted-op ` carries its trailing space so
 # the `vetted-ops` path segment alone does not count.
-VETTED_OP_DISPATCHER_NAMES = ("vetted-op-read", "vetted-op-tracker", "vetted-op-git", "vetted-op ")
+VETTED_OP_DISPATCHER_NAMES = (
+    "vetted-op-read",
+    "vetted-op-tracker",
+    "vetted-op-git",
+    "vetted-op-cloud",
+    "vetted-op ",
+)
+# The dispatcher may read cloud state only at the fixed, protected install.
+VETTED_OP_CLOUD_EXCLUSIONS = tuple(
+    f"{launcher} {VETTED_OPS_BASE} vetted-op-cloud *" for launcher in VETTED_OP_READ_LAUNCHERS
+)
 # The tamper protection that makes the unprompted read safe to allow.
 REQUIRED_VETTED_OPS_DENY = (
     "Edit(~/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/**)",
@@ -234,12 +246,14 @@ REQUIRED_CVE_TOOL_DENY = (
 # corresponds to an exfiltration vector documented in the threat model.
 REQUIRED_PERMISSIONS_DENY = {
     "Read(~/.aws/**)",
+    "Edit(~/.aws/**)",
     "Read(~/.ssh/**)",
     "Read(~/.netrc)",
     "Read(~/.docker/**)",
     "Read(~/.kube/**)",
     "Read(~/.config/gh/**)",
     "Read(~/.config/apache-magpie/**)",
+    "Edit(~/.config/apache-magpie/**)",
     # The user's confirmations of a tracker's custom body parser, which
     # vetted operations then run outside the sandbox: the agent's own file
     # tools must not be able to write one.
@@ -252,6 +266,7 @@ REQUIRED_PERMISSIONS_DENY = {
     # file tools must not be able to write one.
     "Edit(~/.local/share/apache-magpie/**)",
     "Read(~/.config/gcloud/**)",
+    "Edit(~/.config/gcloud/**)",
     # The host-only uv config: it moves the cache uv uses outside the sandbox
     # (hooks, MCP servers, the excluded uvx / uv run commands) to a directory
     # the sandbox cannot write. Unreadable inside the sandbox, so sandboxed uv
@@ -259,6 +274,7 @@ REQUIRED_PERMISSIONS_DENY = {
     "Read(~/.config/uv/uv.toml)",
     "Edit(~/.config/uv/**)",
     "Read(~/.azure/**)",
+    "Edit(~/.azure/**)",
     "Read(//**/.env)",
     "Read(//**/.env.local)",
     "Read(//**/.env.*.local)",
@@ -383,7 +399,13 @@ ALL_UNIX_SOCKETS_DENY_READ = (
 # credentials: gpg's secret keys under `~/.gnupg/`. Each must be in denyRead
 # whenever an allowRead entry covers it, and no allowRead entry may name it
 # or a path inside it.
-NESTED_CREDENTIAL_DENY_READ = ("~/.gnupg/private-keys-v1.d",)
+CLOUD_CREDENTIAL_DIRS = (
+    "~/.config/apache-magpie/cloud",
+    "~/.config/gcloud",
+    "~/.aws",
+    "~/.azure",
+)
+NESTED_CREDENTIAL_DENY_READ = ("~/.gnupg/private-keys-v1.d", *CLOUD_CREDENTIAL_DIRS)
 
 # Settings that switch a control off wholesale, whichever layer sets them. A
 # local file may add personal entries; it may not add one of these.
@@ -419,6 +441,7 @@ EXCLUDED_COMMAND_ALLOWLIST = frozenset(
         "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
         "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
         "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *",
+        *VETTED_OP_CLOUD_EXCLUSIONS,
         "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
         "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
         "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
@@ -932,6 +955,15 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                 "removes the ~/.claude/magpie entry it once added; remove any other by hand)"
             )
 
+        if expanded is not None:
+            for credential_dir in CLOUD_CREDENTIAL_DIRS:
+                directory = os.path.expanduser(credential_dir)
+                if _under(expanded, directory) or _under(directory, expanded):
+                    errors.append(
+                        f"permissions.additionalDirectories: {entry!r} opens cloud credentials in {credential_dir}"
+                    )
+                    break
+
     # uv's interpreters, tool venvs and credentials, which uv runs outside the
     # sandbox for hooks, MCP servers and the excluded uvx / uv run commands: a
     # sandboxed command able to write there plants code that runs unsandboxed.
@@ -1103,8 +1135,9 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                     )
 
         allow_write = _normalised_set(fs.get("allowWrite", []) or [])
+        write_home = {_tilde_form(e) for e in allow_write}
         for forbidden in FORBIDDEN_ALLOW_WRITE:
-            if _normalise(forbidden) in allow_write:
+            if _normalise(forbidden) in write_home:
                 errors.append(
                     f"sandbox.filesystem.allowWrite: must not contain {forbidden!r} "
                     "(would permit credential overwrite)"
@@ -1112,7 +1145,7 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
         # As for allowRead, a credential root covers its subtree, and there is
         # no Docker CLI exception on the write side: the sandbox never needs to
         # overwrite `~/.docker/bin` either.
-        for entry in allow_write:
+        for entry in write_home:
             for forbidden in FORBIDDEN_ALLOW_WRITE:
                 root = _normalise(forbidden)
                 if root in ("~", "/") or entry == root:
@@ -1211,7 +1244,7 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                 )
         ask = set(perms.get("ask", []) or [])
         excluded = [e for e in sandbox.get("excludedCommands", []) or [] if isinstance(e, str)]
-        errors.extend(_vetted_op_read_never_prompts(perms, ask, deny, excluded))
+        errors.extend(_vetted_op_read_rules(perms, ask, deny, excluded))
         errors.extend(_vetted_op_writes_prompt(perms, ask, excluded))
         errors.extend(_cve_tool_prompts(perms, ask, deny, excluded))
         if "Bash(gh *)" in ask:
@@ -1294,10 +1327,10 @@ def _bash_rule_matches(rule: str, command: str) -> bool:
     return fnmatch.fnmatchcase(command, pattern)
 
 
-def _vetted_op_read_never_prompts(
+def _vetted_op_read_rules(
     perms: dict[str, Any], ask: set[str], deny: set[str], excluded: list[str]
 ) -> list[str]:
-    """Violations of the never-prompt shape for the vetted-ops read dispatcher.
+    """Check the unprompted read dispatcher and the separately approved cloud dispatcher.
 
     Applies only when a `Bash(...)` permission rule or a
     ``sandbox.excludedCommands`` entry names a dispatcher. The defensive
@@ -1313,6 +1346,19 @@ def _vetted_op_read_never_prompts(
         return []
     errors: list[str] = []
     allow = set(perms.get("allow", []) or [])
+    # Cloud reads reach the maintainer's provider login. Require the exact
+    # pair in ask, or the same narrow rules in allow after catalogue review.
+    # A blanket uv/uvx allow never counts as a reviewed cloud grant.
+    if any("vetted-op-cloud" in c for c in [*bash_rules, *excluded]):
+        for entry in VETTED_OP_CLOUD_EXCLUSIONS:
+            if entry not in excluded:
+                errors.append(f"sandbox.excludedCommands: missing cloud dispatcher {entry!r}")
+            rule = f"Bash({entry})"
+            if rule not in ask and rule not in allow:
+                errors.append(
+                    f"permissions.ask: missing {rule!r} for cloud reads outside the sandbox "
+                    "(only a maintainer who reviewed the catalogue may move this rule to allow)"
+                )
     for required in REQUIRED_VETTED_OP_READ_ALLOW:
         if required not in allow:
             errors.append(

@@ -1711,21 +1711,55 @@ def push_pr_head(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) 
     return f"pushed {commit} to {repo} {remote_branch}, the head of #{number} (was {expected})"
 
 
+def _refuse_moved_tip(git: Git, worktree: Worktree, branch: str, tip: str, when: str) -> None:
+    """Refuse unless ``branch`` is still checked out in ``worktree`` at ``tip``."""
+    now = git.run(worktree.path, "symbolic-ref", "--quiet", "HEAD").strip()
+    head = git.run(worktree.path, "rev-parse", "HEAD").strip()
+    if now != f"refs/heads/{branch}" or head != tip:
+        raise GitRefused(
+            f"{worktree.path} moved from {branch} at {tip} to {now or 'a detached HEAD'} at {head} {when}"
+        )
+
+
 def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
-    """Move a clean linked worktree's branch to a commit (``reset --keep``)."""
+    """Move a clean worktree's branch to a commit (``reset --keep``).
+
+    A linked worktree moves to any commit whose harness files pass the check.
+    The main checkout only fast-forwards its ``pr_base`` to a commit in
+    upstream's history: it holds the policy every worktree acts on, so what it
+    checks out is upstream's, and a policy the move changes stays unapproved
+    until the user approves it again.
+    """
     worktree = resolve_worktree(git, p["worktree"], policy)
-    if not worktree.linked:
-        raise GitRefused("worktree-sync moves linked worktrees only; this is the main checkout")
     check_repository_config(git, worktree)
     commit = resolve_commit(git, worktree.path, sha(p["commit"], "commit"), "commit")
     branch = current_branch(git, worktree)
+    if not worktree.linked and branch != policy.pr_base:
+        raise GitRefused(
+            f"the main checkout is on {branch!r}; worktree-sync moves it only on {policy.pr_base!r}, "
+            "to bring it up to date with upstream"
+        )
     if _has_local_changes(git, worktree):
         raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
     previous = git.run(worktree.path, "rev-parse", "HEAD").strip()
+    if not worktree.linked and not git.ok(worktree.path, "merge-base", "--is-ancestor", previous, commit):
+        raise GitRefused(
+            f"{commit} is not ahead of the main checkout's {policy.pr_base} ({previous}); "
+            "worktree-sync only fast-forwards the main checkout, so no commit of its own is dropped"
+        )
     args = ["reset", "--keep", commit]
     # The reset writes the commit's harness files outside the sandbox: they must
     # be the ones checked out now, or upstream's where the commit left it.
     objects = _VerifiedObjects(git, worktree.path)
+    if not worktree.linked:
+        fork_point = _fork_point(git, policy, worktree, objects, commit, commit, fetch=not dry_run)
+        if fork_point is None:
+            return " ".join(git.argv(worktree.path, *args)) + f"  # after fetching {policy.pr_base}"
+        if fork_point != commit:
+            raise GitRefused(
+                f"{commit} is not in upstream {policy.pr_base}'s history; the main checkout moves "
+                "only to upstream's commits"
+            )
     current = objects.harness_entries(previous, policy.harness_paths)
     found = _harness_from_upstream(
         git,
@@ -1743,10 +1777,27 @@ def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
     check_repository_config(git, worktree, [commit])
+    # The upstream checks above took network round trips: the branch must still
+    # be the one checked out, at the commit the checks started from.
+    _refuse_moved_tip(git, worktree, branch, previous, "while it was checked; look at it again")
     git.run(worktree.path, *args)
+    # `reset --keep` takes no expected tip: if the branch moved in the last
+    # instant, say where it was, and leave putting it back to the user.
+    before = git.run(worktree.path, "rev-parse", "--verify", "--quiet", "ORIG_HEAD").strip()
+    if before != previous:
+        raise GitRefused(
+            f"{branch} in {worktree.path} moved to {before} just before the reset, which then moved it to "
+            f"{commit}; check it by hand before running anything there"
+        )
     note = _verify_harness_written(
         git, policy, worktree, found, objects, f"moved {branch} in {worktree.path} to {commit}"
     )
+    policy_path = policy_source.DEFAULT_RELATIVE_PATH.as_posix()
+    if not worktree.linked and policy_path in _changed_harness(current, found):
+        note += (
+            f"; {policy_path} changed, so the operations refuse to act until you approve it "
+            "again (vetted-op-approve)"
+        )
     return f"moved {branch} in {worktree.path} from {previous} to {commit}{note}"
 
 
@@ -3011,16 +3062,19 @@ def _forbidden_hits(text: str, *, framework: bool = False) -> list[str]:
 
     With ``framework`` (the policy's upstream is the framework repository itself) the
     framework's own skill and tool names are cut out first, so they cannot trip a term by
-    themselves; ``ALWAYS_SCANNED_TERMS`` (a CVE id, security-fix framing) are still matched
-    on the text as written.
+    themselves, and the labels in ``FRAMEWORK_ALLOWED_TERMS`` (the bare record word) are not
+    reported; ``ALWAYS_SCANNED_TERMS`` (a CVE id, security-fix framing) are still matched on
+    the text as written, and every other term is still matched.
     """
-    from .forbidden_terms import ALWAYS_SCANNED_TERMS, DEFAULT_TERMS
+    from .forbidden_terms import ALWAYS_SCANNED_TERMS, DEFAULT_TERMS, FRAMEWORK_ALLOWED_TERMS
 
     scanned = _strip_framework_identifiers(text) if framework else text
+    allowed = set(FRAMEWORK_ALLOWED_TERMS) - set(ALWAYS_SCANNED_TERMS) if framework else set()
     return [
         label
         for label, pattern in DEFAULT_TERMS
-        if re.search(pattern, text if label in ALWAYS_SCANNED_TERMS else scanned, re.IGNORECASE)
+        if label not in allowed
+        and re.search(pattern, text if label in ALWAYS_SCANNED_TERMS else scanned, re.IGNORECASE)
     ]
 
 
@@ -3046,7 +3100,8 @@ def pr_create(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> 
     # (`published_terms`, from `PUBLISHABLE_TERMS` only), and only for a branch
     # that changes nothing outside `published_paths`; every other term stays.
     # On the framework repository itself, its own skill and tool names (`generate-cve-json`)
-    # may be named: the target is the approved policy's upstream, never the text.
+    # and the bare record word (`FRAMEWORK_ALLOWED_TERMS`) may be named: the target is the
+    # approved policy's upstream, never the text.
     from .forbidden_terms import FRAMEWORK_REPO
 
     framework = policy.upstream_repo.lower() == FRAMEWORK_REPO
@@ -3126,7 +3181,8 @@ OPS: dict[str, GitOp] = {
             "git-worktree-sync",
             ("worktree", "commit"),
             "move a clean linked worktree's branch to <commit> (reset --keep); refused when <commit> "
-            "changes a file that steers the agent harness in its own commits, as for git-switch",
+            "changes a file that steers the agent harness in its own commits, as for git-switch. The "
+            "main checkout only fast-forwards its pr_base to a commit in upstream's history",
             worktree_sync,
         ),
         GitOp(

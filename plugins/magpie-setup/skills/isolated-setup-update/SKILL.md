@@ -80,9 +80,9 @@ Before running its default behaviour, this skill consults
 `setup-isolated-setup-update.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/setup-isolated-setup-update.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/setup-isolated-setup-update.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -96,7 +96,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
 Also at the top of every run, this skill compares the gitignored `.apache-magpie.local.lock` (per-machine fetch) against the committed `.apache-magpie.lock` (the project pin).
 On mismatch it surfaces the gap and proposes [`setup update`](../setup/update.md).
 The proposal is non-blocking — the user may defer if they want to run with the local snapshot for now.
-Full flow: [`docs/quick-start/other-install-methods.md` § Subsequent runs and drift detection](../../../../docs/quick-start/other-install-methods.md#subsequent-runs-and-drift-detection).
+Full flow: [`docs/quick-start/other-install-methods.md` § Subsequent runs and drift detection](https://magpie.apache.org/docs/quick-start/other-install-methods/#subsequent-runs-and-drift-detection).
 
 Drift severity:
 
@@ -126,7 +126,7 @@ Drift severity:
 
 ## What to check
 
-The canonical step list is in [docs/setup/secure-agent-setup.md → Keeping the setup updated → Via a Claude Code prompt](../../../../docs/setup/secure-agent-setup.md#via-a-claude-code-prompt-2).
+The canonical step list is in [Keeping the setup updated via Claude Code](https://magpie.apache.org/docs/setup/secure-agent-setup/#via-a-claude-code-prompt-2).
 Walk each:
 
 0. **Neutral wrapper migration and bypass defaults.**
@@ -151,7 +151,7 @@ Walk each:
 2. **Pinned upstream tools.**
    Run `tools/agent-isolation/check-tool-updates.sh` and surface every upgrade candidate among the pinned sandbox primitives (`bubblewrap`, `socat`) that has aged past the framework's 7-day cooldown.
    Include the upstream changelog link for each.
-   Do not bump the manifest; that is a separate [Bumping a pinned version](../../../../docs/setup/secure-agent-setup.md#bumping-a-pinned-version) PR by hand.
+   Do not bump the manifest; that is a separate [Bumping a pinned version](https://magpie.apache.org/docs/setup/secure-agent-setup/#bumping-a-pinned-version) PR by hand.
    `claude-code` is **not** in this list (unpinned, and the check script does not report it): confirm it is at or above the `min_version` floor and recommend `@latest` when a newer build exists, as the golden rules say.
 3. **User-scope script-copy drift.**
    `diff` every user-scope copy against its source of truth in the framework checkout and report drift as a unified diff.
@@ -168,7 +168,7 @@ Walk each:
 
    **Either way, confirm the guard actually denies.**
    A `git commit --no-verify --dry-run` is the cheap canary: the bundled `no-verify` guard blocks it before the commit runs, so a command that goes through means the hook is not firing, whatever the files and settings say.
-   (Not a `Co-Authored-By:` trailer: the `commit-trailer` guard allows it under a `co-authored-by` [commit-attribution convention](../../../../docs/setup/commit-attribution.md).)
+   (Not a `Co-Authored-By:` trailer: the `commit-trailer` guard allows it under a `co-authored-by` [commit-attribution convention](https://magpie.apache.org/docs/setup/commit-attribution/).)
 
 4. **Settings.json shape drift.**
    Run the read-only checker `setup-isolated-setup-verify` runs, inside the sandbox from the project root, with the `PYTHONPATH` every skill's pre-flight uses:
@@ -196,7 +196,7 @@ Walk each:
    Where the vetted-ops dispatcher is used, the read block being on is itself a must-fix ([the vetted-ops split and exclusion](vetted-ops-drift.md), fourth check), and these entries do not clear it.
    Report a missing path, or one covered only by a glob such as `/tmp/claude-*` (listed as a working directory but never matched), under "prompts you are paying"; the remedy is `sandbox-add-project-root.sh --all-worktrees`, which predates this check on older installs and needs the updated script copy.
    Flag the same path in a synced user-scope settings file as per-host drift.
-   Rules: [`docs/setup/secure-agent-setup.md` → Working directories under the read-outside-working-directories block](../../../../docs/setup/secure-agent-setup.md#working-directories-under-the-read-outside-working-directories-block).
+   Rules: [Working directories under the read-outside-working-directories block](https://magpie.apache.org/docs/setup/secure-agent-setup/#working-directories-under-the-read-outside-working-directories-block).
 
    Two `sandbox.network.*` settings are worth a look while diffing, but neither is a "missing default" to re-add:
 
@@ -209,11 +209,11 @@ Walk each:
      Earlier defaults put `~/.config/apache-magpie/` in `sandbox.filesystem.allowRead` and `oauth2.googleapis.com` / `gmail.googleapis.com` in `allowedDomains`.
      Together they let any sandboxed command, which runs without a prompt, use the user's Gmail OAuth token.
      Report their *presence* in any scope as a **must-fix**, not dead weight, and propose removing all three; keep the `Read(~/.config/apache-magpie/**)` deny.
-     Drafting keeps working through the `oauth-draft` MCP server, which runs outside the sandbox; the `oauth-draft-*` CLIs need an approved run or a per-machine absolute-path exclusion ([`docs/setup/secure-agent-setup.md` → The framework's own `.claude/settings.json`](../../../../docs/setup/secure-agent-setup.md#the-frameworks-own-claudesettingsjson)).
+     Drafting keeps working through the `oauth-draft` MCP server, which runs outside the sandbox; the `oauth-draft-*` CLIs need an approved run or a per-machine absolute-path exclusion ([`docs/setup/secure-agent-setup.md` → The framework's own `.claude/settings.json`](https://magpie.apache.org/docs/setup/secure-agent-setup/#the-frameworks-own-claudesettingsjson)).
    - **`~/.local/share/uv` writable, or no host-only uv cache.**
      Earlier defaults put `~/.local/share/uv/` (the interpreters and tool venvs that run outside the sandbox) in `allowWrite`, and `uvx` ran from the shared, sandbox-writable `~/.cache/uv`.
      Report the checker's check 19 finding (its live probes under `manual` are verify's, not this skill's): each `fail` line is a **must-fix**, and each `warn` line (a missing or other `npm_config_cache`, to add; `npm_config_enable_global_virtual_store` = `true`, to remove) is drift.
-     The remedy is `setup-isolated-setup-install` Step U ([Host-only uv state](../../../../docs/setup/secure-agent-setup.md#host-only-uv-state)).
+     The remedy is `setup-isolated-setup-install` Step U ([Host-only uv state](https://magpie.apache.org/docs/setup/secure-agent-setup/#host-only-uv-state)).
    - **The container-gateway hooks**, when any scope registers a hook running `container-gateway-hook.sh` or the managed-settings dispatcher is installed: [`container-gateway-drift.md`](container-gateway-drift.md).
    - **`enableWeakerNetworkIsolation: true`.**
      It lets native-TLS CLI tools (`gh`, `gcloud`, `terraform`) verify TLS through the sandbox's TLS-terminating proxy.
@@ -258,10 +258,10 @@ If something is out-of-date or has drifted, name the concrete follow-up:
 
 - Framework checkout behind `origin/main` → the `git pull --ff-only` that check 1 printed, run by the user.
 - Snapshot drift (the local lock differs from the committed `.apache-magpie.lock`) → run [`setup update`](../setup/update.md), which refreshes the gitignored snapshot and surfaces what arrived.
-- Pinned-tool (`bubblewrap` / `socat`) upgrade candidate worth adopting → manifest bump PR per [Bumping a pinned version](../../../../docs/setup/secure-agent-setup.md#bumping-a-pinned-version).
+- Pinned-tool (`bubblewrap` / `socat`) upgrade candidate worth adopting → manifest bump PR per [Bumping a pinned version](https://magpie.apache.org/docs/setup/secure-agent-setup/#bumping-a-pinned-version).
 - `claude-code` newer build available, or below the `min_version` floor → `npm install -g --no-save @anthropic-ai/claude-code@latest` (unpinned, so no manifest bump).
 - comdev MCP checkout behind `origin/main`, on the wrong branch, or from another remote → [`comdev-mcp.md` → After the report](comdev-mcp.md#after-the-report).
 - User-scope script drift → `/magpie-setup:upgrade` ([where it installs from](script-inventory.md#where-a-copy-is-installed-from)), never a plain `cp`; or, for a script in `~/.claude-config/` the other machines should get, invoke `setup-shared-config-sync` to commit + push.
 - A `vetted-op-read` form that would prompt, or a missing vetted-ops `Edit` deny rule → must-fix; `setup-isolated-setup-install` Step V.1 proposes the edit and the user applies it.
-- Settings.json shape drift → the user merges the new framework block into their tracker's `.claude/settings.json` by hand, from [The framework's own `.claude/settings.json`](../../../../docs/setup/secure-agent-setup.md#the-frameworks-own-claudesettingsjson).
+- Settings.json shape drift → the user merges the new framework block into their tracker's `.claude/settings.json` by hand, from [The framework's own `.claude/settings.json`](https://magpie.apache.org/docs/setup/secure-agent-setup/#the-frameworks-own-claudesettingsjson).
 - A previously-blocked denial command now succeeds → stop and surface as a regression, not a routine update; the user should investigate before bumping anything.

@@ -182,9 +182,9 @@ Before running its default behaviour, this skill consults
 `security-issue-import-from-md.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/security-issue-import-from-md.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/security-issue-import-from-md.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -216,7 +216,7 @@ Before running, the skill needs:
 - **Read access to the markdown file** — the skill expects an
   absolute path or a path relative to `cwd`.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
-  `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import-from-md X`.
+  `<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-import-from-md X`.
   It prints JSON and runs nothing; finding-derived text reaches it only in the findings file itself or in files written with the Write tool.
 
 No Gmail, no PonyMail, no `<upstream>` access: there is no inbound thread and no reporter.
@@ -272,7 +272,7 @@ inside a double-quoted `gh search issues "<keywords>"`, `$(...)` and backticks w
 `<scratch>/import-md-<basename>-<index>-kw.txt` (`<basename>` is the source filename without `.md`), then clean it:
 
 ```bash
-uv run --project <framework>/tools/security-management security-management issue-import-from-md keyword --file <scratch>/import-md-<basename>-<index>-kw.txt --tracker <tracker>
+uvx --from <framework>/tools/security-management security-management issue-import-from-md keyword --file <scratch>/import-md-<basename>-<index>-kw.txt --tracker <tracker>
 ```
 
 It keeps only `A-Za-z0-9._ -` (`tr -cd 'A-Za-z0-9._ -'`, never a leading `-`) and prints `cleaned` and the plain `search_command` with it single-quoted:

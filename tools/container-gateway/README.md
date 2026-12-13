@@ -86,6 +86,7 @@ The docker CLI talks to a docker backend when one exists, otherwise to podman's 
 Persist these per-machine in `.claude/settings.local.json`'s `env` block, and allow the two sockets in `sandbox.network.allowUnixSockets`, never the real daemon socket.
 
 `container-gateway settings` prints that block for a project, computed from the same run directory `serve` binds, so the paths always match.
+It also proposes `BUILDX_CONFIG` under `<run-dir>/buildx` so each project keeps separate buildx state.
 It takes no `--run-dir`: the block ends up in `allowUnixSockets`, so the run directory is always the gateway's default, resolved as `serve` resolves it and checked as `serve` and `status` check it (a symlinked, foreign-owned or group/world-writable component, or a project with no default, exits `2`).
 
 ```bash
@@ -94,7 +95,7 @@ uv run --project tools/container-gateway container-gateway settings --project . 
 ```
 
 Without `--apply` it only prints `{"proposal": {...}}`.
-`--apply` merges the block into the named file: it adds the two `env` keys and two socket entries and keeps everything else; it takes an exclusive `flock`, re-parses the file under it, and refuses to replace it when what is at the path moved before the write (a different inode, as an editor saving by rename leaves, or a changed mtime or size); it writes and fsyncs a sibling temp file and `os.replace`s it, keeping the file's mode; and it refuses a symlinked target, a symlinked directory above it (it creates only that last directory, and works relative to a descriptor of it), or a file that is not a JSON object.
+`--apply` merges the block into the named file: it adds the three `env` keys and two socket entries and keeps everything else; it takes an exclusive `flock`, re-parses the file under it, and refuses to replace it when what is at the path moved before the write (a different inode, as an editor saving by rename leaves, or a changed mtime or size); it writes and fsyncs a sibling temp file and `os.replace`s it, keeping the file's mode; and it refuses a symlinked target, a symlinked directory above it (it creates only that last directory, and works relative to a descriptor of it), or a file that is not a JSON object.
 A file that already carries the block is not rewritten (`status: unchanged`).
 An `env` key that already holds a different value is never overwritten: it is reported under `conflicts` and the command exits `3`; an unmergeable file exits `2` with nothing written.
 It never writes the Linux `allowAllUnixSockets` widening, which is the operator's decision.
@@ -173,6 +174,15 @@ A build also gets the egress proxy merged into its `buildargs`, so `RUN` obeys t
 A volume create gets the project label and is refused when it names a driver other than `local` or carries any driver options (compat `DriverOpts`, libpod `options`), for the same reason as the mount rule above: a labelled volume can then be mounted by name.
 A network create is refused unless it makes a plain bridge: any driver but `bridge` (`macvlan` and `ipvlan` attach to a host interface), a libpod `network_interface`, a driver option other than the MTU, `isolate`, `metric` and inter-container settings, an IPAM driver other than the built-in one, and a swarm or config-only network.
 An image pull, import or load query is allow-listed to the parameters the CLIs send; a compat import from a URL (`fromSrc=<url>`), which the daemon fetches outside the egress proxy, is refused.
+
+**Every gateway tracks image loads**, including `docker load`, `podman load` and BuildKit `--load`, even when the gateway starts without `--buildkit`.
+The gateway snapshots existing image IDs before forwarding the load and verifies both tags and IDs against image config digests in the uploaded archive.
+Before completing a successful response, it records new IDs without a foreign project label in a per-project ledger under the operator's `~/.claude/magpie-gateway/loaded-images/`.
+If verification fails, the project gains no permission. If a ledger write fails, the gateway logs a warning and returns the backend response intact.
+
+The project can retag and remove its recorded images. A foreign project label always takes precedence.
+With no extra client filters, image prune merges dangling ledger images it removes with the backend's label-filtered results.
+Docker deletes authorised by the ledger force `noprune=1` to preserve parent images.
 An exec body is allow-listed to the exec fields, with `Privileged: true` refused; an update body to resource limits and the restart policy.
 
 A denial comes back as `403` with a one-line reason both CLIs print verbatim.
@@ -193,7 +203,8 @@ Start the gateway with `--buildkit` from your own terminal before the session in
 **Known limit: an SSH agent can be forwarded into a build.**
 `docker buildx build --ssh default` hands the client's `SSH_AUTH_SOCK` to the builder over the `dial-stdio` session, and a `RUN --mount=type=ssh` step can then use every key the agent holds.
 The gateway cannot see or refuse this: the session is a BuildKit gRPC stream it does not inspect.
-The deny belongs on the client side (an agent-guard rule for `buildx --ssh` and `--allow`, and a build environment without `SSH_AUTH_SOCK`), which is not part of this gateway yet.
+The [agent-guard](../agent-guard/README.md#guards) rule mitigates this on the client when it recognises a gateway socket. It checks visible Docker build commands for `--ssh`, `--allow` and an active SSH agent, and restricts Bake and Compose builds.
+It cannot see commands inside scripts such as `bash ./b.sh`, inspect saved builders or contexts, or check `buildctl`, `podman build` or `nerdctl`. Keep `SSH_AUTH_SOCK` out of the build environment.
 This is one reason the builder is off by default and only the operator can turn it on.
 
 The gateway, not the client, decides how the builder runs, from values fixed in [`builder.py`](src/container_gateway/builder.py):
@@ -266,7 +277,7 @@ docker buildx build --load -t myimage:dev .
 ```
 
 `buildx create` only writes to `BUILDX_CONFIG`; it never asks the daemon to create anything.
-`--load` returns the image through `POST /images/load`, the same path as `docker load`: images are shared across projects, and removing or tagging one stays label-checked.
+`--load` returns the image through `POST /images/load` and uses the same per-project ledger as a plain `docker load`.
 `docker buildx rm` and `docker buildx stop` are refused, since the builder is the gateway's.
 
 With `--egress require` the builder is refused: build steps run on the builder's network, and the gateway cannot put the egress proxy into a gRPC build session the way it injects `buildargs` into a classic build.
@@ -325,7 +336,7 @@ Known and accepted, in the order you are likely to meet them:
 - **A bind source is checked on the host at decision time and re-resolved by the daemon at mount time.**
   A symlink swapped between those two moments is not caught — the check and the mount are two separate resolutions of the same path, and the gateway holds no lock on the filesystem in between.
 - **Images are shared across projects by design.**
-  Pull, list, inspect, history, save and build are allowed on any image on the host; only remove and tag are label-checked. A project can therefore see, and run, an image another project pulled.
+  Pull, list, inspect, history, save and build are allowed on any image on the host. Remove and tag require a project label or verified ledger entry. A project can therefore see, and run, an image another project pulled.
 - **`/info`, `/version` and `/_ping` return host-level daemon facts** — the daemon's version, its storage driver, the number of containers on the whole host — not a per-project view.
 - **Container egress is a friction layer, not a wall.**
   The gateway injects proxy variables; a tool that ignores them, or a raw socket, or DNS, goes straight out. RFC-AI-0004 says the same of the permission layer.
@@ -334,5 +345,4 @@ Known and accepted, in the order you are likely to meet them:
 - **A BuildKit build is held to the egress proxy only as far as the client passes it.**
   The builder's own pulls use the proxy, but build steps run on the builder's network with whatever `--build-arg` the client sends, so `--egress require` refuses the builder.
   A build step can also use what the client forwards into the build session, such as `--ssh default` with the agent's SSH socket; the client-side rules for `--ssh` and `--allow` are not part of the gateway.
-- **An image `--load`ed from the builder carries no project label**, like any pulled image, so the project cannot remove or retag it through the gateway.
 - **A bare relative build-output value with no leading `.`, `~` or `/` (`-o outdir`) is indistinguishable from an image reference and passes**, since it is resolved against the daemon's own working directory, not a path the agent chose.

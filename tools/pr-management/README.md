@@ -257,9 +257,11 @@ uv run --project <framework>/tools/pr-management pr-management code-review <subc
 | Subcommand | Prints |
 |---|---|
 | `resolve`, `queue` | the ordered review queue with match chips and skip reasons (the five "my reviews" signals and every selector), and `not_open`: PRs a `pr:` list named that are not open; touching-mine reads the files of the viewer's 30 most recent commits in the window at most, and announces how many older ones it left out; a read that 404s saves no file, so once `cr-codeowners-github`, `-root` and `-docs` have all 404'd, `queue --no-codeowners` (and `reviewers --no-codeowners`) stops asking for them |
-| `context` | the PR headline, the slop signals, the security and AI-disclosure scans, the `AGENTS.md` files that apply, the real-CI result, the unresolved threads GitHub marks outdated (`outdated_threads`) |
+| `context` | the PR headline, the slop signals, the security and AI-disclosure scans, the `AGENTS.md` files that apply, the real-CI result, the unresolved threads GitHub marks outdated (`outdated_threads`), and `dependency_update` when the diff changes a lockfile |
 | `slop-outcome` | the slop outcome once the agent has judged H1, H5 and S2 |
 | `deps` | the dependency-constraint ledger: `broken`, `compatible` or `unknown` |
+| `dependency-update` | a lockfile change's full changeset (named and transitive), each changed package's licence class under the project's licence policy (`--licence-policy`, else `pr-management-code-review-criteria.md`, else the ASF policy for `organization: ASF`, else none and `ask_licence_policy`), development-only scope, the supply-chain signals, and `needs_licences` for Python packages; `--checkout`, `--base` and `--head` locate the two lockfile copies |
+| `pypi-licences` | reads the licences `dependency-update` still needs from PyPI's JSON API into a file it passes back with `--licences` |
 | `disposition` | `APPROVE` / `REQUEST_CHANGES` / `COMMENT`, the footer variant, any conflict note, and whether a `FIXUP` (commit the remaining small, mechanical findings to the PR head, then approve) is the default; `--head-pushable` says the maintainer can push there; each `--addressed-thread <id>` (an outdated thread the current code addresses) leaves the thread gate and is returned in `resolve_first` for the maintainer to resolve |
 | `reviewers` | ranked reviewer suggestions |
 | `render` | the review body file, the payload file, inline anchors (line, side, position), the post and verification commands, and the optional auto-merge command |

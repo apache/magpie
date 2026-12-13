@@ -20,7 +20,7 @@ when_to_use: |
   release", "publish the voted release", or similar. Appropriate after
   `release-vote-tally` has confirmed `vote-passed` on the planning issue.
   Standalone: does not require `release-vote-tally` to have run in the
-  same session — only that the planning issue carries `vote-passed`.
+  same session. An incubating ASF project also needs both vote results for this candidate.
 argument-hint: "<version>-rc<N> [--planning-issue <url>]"
 capability: capability:resolve
 surface_hash: sha256:ab771c43c0ecf0d6
@@ -183,6 +183,10 @@ Removing this constraint requires a skill PR, not a permission grant.
 
 **Golden rule 3 — `vote-passed` is a hard gate.**
 The skill refuses to emit any promotion command if the planning issue does not carry `vote-passed`.
+For an ASF podling also require the PPMC and IPMC votes to have passed for this exact candidate.
+Verify both archived threads against the planning issue and supply the combined `vote-tally render` JSON
+as `--podling-results` to the verdict. If unavailable, rerun the tally from the two archives.
+A label alone cannot establish these results.
 There is no override flag for this gate; the RM must rerun `release-vote-tally` or resolve the vote result manually on the planning issue.
 
 **Golden rule 4 — target-URL existence check is a hard blocker.**
@@ -191,9 +195,10 @@ the skill refuses and hands off to the RM with ASF Infra; it never guesses wheth
 
 **Golden rule 5 — PMC membership gate.**
 The `dist/release/` tree (for `release_dist_backend = svnpubsub`) is PMC-write-only by default per [release-policy.html](https://www.apache.org/legal/release-policy.html).
-If the RM is a committer but not on the PMC roster at `release_approver_roster_path` (default `<project-config>/pmc-roster.md`),
-the skill emits an "ask a PMC member to publish" hand-off instead of the svn command set,
-and still emits the non-svn portions (mirror note, proposed label, next steps).
+For a podling, use the IPMC roster at `release_ipmc_roster_path` (default `<project-config>/ipmc-roster.md`) for the hand-off.
+Otherwise use the PMC roster at `release_approver_roster_path` (default `<project-config>/pmc-roster.md`).
+If the RM is a committer outside that roster,
+the skill puts a hand-off note before the commands. Only a member of the applicable committee with distribution access should run them.
 
 **Golden rule 6 — mirror propagation timing must be stated.**
 The hand-back artefact always includes the expected mirror-availability window (mirrors propagate within ~24 h after the promote commit)
@@ -215,9 +220,9 @@ Before running its default behaviour, this skill consults
 `release-promote.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/release-promote.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/release-promote.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -237,7 +242,7 @@ the full list is in [`prerequisites.md`](prerequisites.md). Step 0 checks each o
 
 | Selector | Resolves to |
 |---|---|
-| `<version>-rc<N>` (positional) | Version string and RC number of the release candidate to promote (a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), then `-rcN` with N ≥ 1, e.g. `2.11.0-rc1`) |
+| `<version>-rc<N>` (positional) | Version string and RC number of the release candidate to promote (a dotted version of two or more numeric parts with no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling (e.g. `2.11.0-incubating`), then `-rcN` with N ≥ 1, e.g. `2.11.0-rc1`, `2.11.0-incubating-rc1`) |
 | `--planning-issue <url>` | Explicit planning issue URL (auto-detected from `<upstream>` if omitted) |
 | `--result-vote-url <url>` | Archive URL of the `[RESULT] [VOTE]` thread (used in the `svn mv -m` message for `release_dist_backend = svnpubsub`; auto-read from planning issue if present) |
 
@@ -277,7 +282,7 @@ Fold the facts into the verdict with the [`release-management`](../../../../tool
 uv run --project <framework>/tools/release-management release-management promote verdict \
   --preflight <scratch>/promote-preflight.json --planning-issue <url> --target empty|populated \
   --upstream <upstream> --project <project> \
-  [--vote-passed] [--attestation] [--no-planning-issue] > <scratch>/promote-verdict.json
+  [--vote-passed] [--podling-results <file>] [--attestation] [--no-planning-issue] > <scratch>/promote-verdict.json
 ```
 
 Its `scope` records the release the verdict is for (`project`, `upstream`, `dist_backend`, `staging_url`, `target_url`);
@@ -304,7 +309,7 @@ Return ONLY valid JSON with this structure (the verdict's fields, without `read`
 ```
 
 `verdict` is `"proceed"` when all hard blockers resolve and the RM is on the PMC roster (or `non_asf` is true).
-`"handoff-non-pmc"` when the RM fails the PMC gate but all other checks pass — the skill continues to later steps but replaces the promotion command set with a hand-off note.
+`"handoff-non-pmc"` when the RM fails the PMC gate but all other checks pass — the skill presents the commands for the authorised member after a hand-off note.
 `"blocked"` when any hard blocker remains.
 
 ---

@@ -45,6 +45,8 @@ FRONTMATTER_TO_OVERRIDE: dict[str, str] = {
     "flaky-test-triage": "flaky-test-triage",
     "good-first-issue-author": "good-first-issue-author",
     "good-first-issue-sweep": "good-first-issue-sweep",
+    "hardening-apply": "repo-hardening-apply",
+    "hardening-audit": "repo-hardening-audit",
     "identity-map": "contributor-identity-map",
     "isolated-setup-doctor": "setup-isolated-setup-doctor",
     "isolated-setup-install": "setup-isolated-setup-install",

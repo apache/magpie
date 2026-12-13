@@ -286,6 +286,11 @@ repos:
         language: system
         entry: uv run --project tools/dev python tools/dev/check-no-bare-python.py
         files: \.(md|sh|yml|yaml|json|py)$
+      - id: check-setup-no-improvised-code
+        name: check-setup-no-improvised-code (setup uses shipped operations)
+        language: system
+        entry: uv run --project tools/dev python tools/dev/check-setup-no-improvised-code.py
+        files: ^plugins/magpie-setup/skills/.*\.md$
   # Claude Code has no `/plugin update` session command (it only opens the
   # plugin screen): the in-session marketplace update moves the plugins, and a
   # single plugin updates with `claude plugin update` in a terminal.
@@ -406,7 +411,7 @@ repos:
         name: check-family-plugins (marketplace plugins vs frontmatter)
         language: system
         entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-family-plugins.py --fix --fail-on-change
-        files: ^(tools/(agent-guard/src/.*|vetted-ops/(src/.*|hooks/.*|pyproject\.toml|README\.md))|tools/(jira|local-tracker|security-management|skill-lock|pr-management|typed-decision|release-config|release-management|release-verify|reproducible-archive|contributor-metrics|permission-audit|privacy-llm/redactor|github-body-field|github-rollup|vcs|cve-tool|cve-tool-vulnogram/(generate-cve-json|oauth-api)|privacy-llm/checker|asf-security-dash|gmail/oauth-draft|maildir|maven-artifact-verify|skill-evals)/(src/.*|hooks/.*|pyproject\.toml|README\.md)|tools/forwarder-relay/README\.md|tools/gmail/asf-relay\.md|tools/scan-format/README\.md|tools/report-store/README\.md|tools/agent-isolation/(agents/magpie-gatherer(-offline)?\.md|shipped-hashes\.json|agent-iso\.sh|claude-term-bg\.sh|container-gateway-hook\.sh|gpg-touch-overlay(-window(-macos)?\.py|\.sh)|hook-manager-shim\.sh|sandbox-(add-project-root|bypass-warn|error-hint|status-line)\.sh|verified-copy\.sh)|tools/container-gateway/src/.*|organizations/[^/]+/organization\.md|tools/security-tracker-stats-dashboard/[^/]+|tools/security-tracker-stats-dashboard/src/.*|tools/dev/check-family-plugins\.py|\.pre-commit-config\.yaml|skills/.*/SKILL\.md|plugins/.*|\.claude-plugin/(marketplace|plugin)\.json|\.codex-plugin/plugin\.json|\.agents/plugins/marketplace\.json|(plugin|marketplace)\.json|apm\.yml|pyproject\.toml)$
+        files: ^(tools/(agent-guard/src/.*|vetted-ops/(src/.*|hooks/.*|pyproject\.toml|README\.md))|tools/(mail-archive-github-discussions|jira|local-tracker|security-management|skill-lock|pr-management|typed-decision|release-config|release-management|release-verify|reproducible-archive|contributor-metrics|permission-audit|privacy-llm/redactor|github-body-field|github-rollup|vcs|cve-tool|cve-tool-vulnogram/(generate-cve-json|oauth-api)|privacy-llm/checker|asf-security-dash|gmail/oauth-draft|maildir|maven-artifact-verify|skill-evals|repo-hardening|repo-health-config)/(src/.*|hooks/.*|pyproject\.toml|README\.md)|tools/forwarder-relay/README\.md|tools/gmail/asf-relay\.md|tools/scan-format/README\.md|tools/report-store/README\.md|tools/agent-isolation/(agents/magpie-gatherer(-offline)?\.md|shipped-hashes\.json|agent-iso\.sh|claude-term-bg\.sh|container-gateway-hook\.sh|gpg-touch-overlay(-window(-macos)?\.py|\.sh)|hook-manager-shim\.sh|sandbox-(add-project-root|bypass-warn|error-hint|status-line)\.sh|verified-copy\.sh)|tools/container-gateway/src/.*|organizations/[^/]+/organization\.md|tools/security-tracker-stats-dashboard/[^/]+|tools/security-tracker-stats-dashboard/src/.*|tools/dev/check-family-plugins\.py|\.pre-commit-config\.yaml|skills/.*/SKILL\.md|plugins/.*|\.claude-plugin/(marketplace|plugin)\.json|\.codex-plugin/plugin\.json|\.agents/plugins/marketplace\.json|(plugin|marketplace)\.json|apm\.yml|pyproject\.toml)$
         pass_filenames: false
   # Claude Code mods — `claude plugin validate --strict` and `claude plugin
   # test` on every plugin whose `hooks/hooks.json` declares `modules`
@@ -446,7 +451,7 @@ repos:
         name: check-claude-mods (claude plugin validate --strict / test)
         language: node
         entry: tools/dev/check-claude-mods.sh
-        additional_dependencies: ["@anthropic-ai/claude-code@2.1.339"]
+        additional_dependencies: ["@anthropic-ai/claude-code@2.1.341"]
         files: ^(.*/hooks/.*|.*\.claude-plugin/plugin\.json|tools/dev/check-claude-mods\.sh)$
         pass_filenames: false
         stages: [manual]
@@ -829,4 +834,17 @@ repos:
         # Known-gap predicates and family counts read SKILL.md frontmatter and
         # tool code, so a change there can close a gap or break a count claim.
         files: ^(tools/spec-loop/specs/.*\.md|tools/spec-validator/(src|pyproject\.toml)|(skills|plugins/[^/]+/skills)/.*/SKILL\.md|tools/.*\.py)
+        pass_filenames: false
+
+  # Validate the repository-hardening catalogue (tools/repo-hardening):
+  # IDs, categories, field values, the zizmor audit allowlist, routes, and
+  # no ASF wording in measures that apply to every repository. Per-measure
+  # pages are not required yet (`--pages-dir` is off by default).
+  - repo: local
+    hooks:
+      - id: repo-hardening-catalogue
+        name: repo-hardening-catalogue (catalogue fields, IDs and scope wording)
+        language: system
+        entry: uv run --project tools/repo-hardening repo-hardening-catalogue-validate
+        files: ^tools/repo-hardening/(src/.*|pyproject\.toml)$
         pass_filenames: false

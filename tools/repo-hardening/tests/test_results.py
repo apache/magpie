@@ -1,0 +1,449 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""Tests for opt-outs, ordering, the summary, the requests section and the state write."""
+
+import json
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import pytest
+
+from repo_hardening import measures
+from repo_hardening.results import (
+    CHECKED_OUTSIDE,
+    NOT_CHECKED,
+    InputError,
+    active_opt_out,
+    cell,
+    combine,
+    load_results,
+    main,
+    preflight_dir,
+    render,
+    request_recipient,
+    requests,
+    run,
+    state_module,
+)
+from repo_hardening.selection import applicable
+
+TODAY = date(2026, 12, 12)
+NOW = "2026-12-12T15:40:00+00:00"
+ASF_TERMS = ("asf.yaml", "INFRA", "ATR", "Boxer", "Apache", "ASF", "apache.org", "commits@", "private@")
+
+
+def _selection(profile: str) -> dict:
+    """What `repo-hardening-select --out` writes for *profile*, from the real catalogue."""
+    return {"profile": profile, "catalogue_version": "1", "measures": applicable(measures(), profile)}
+
+
+def _result_file(profile: str, source: str, results: list[dict]) -> dict:
+    """A check result file in the shared format of the check commands."""
+    return {"schema": 1, "profile": profile, "source": source, "results": results}
+
+
+def _write(path: Path, data: object) -> Path:
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def _config(**overrides) -> dict:
+    base = {
+        "management_model": None,
+        "admin_contact": None,
+        "check_interval_days": 28,
+        "share_state": False,
+        "opt_out": {},
+        "opt_out_categories": [],
+        "priority_overrides": {},
+    }
+    base.update(overrides)
+    return base
+
+
+def _records(source: str, results: list[dict]) -> list[dict]:
+    return [{**r, "source": source} for r in results]
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    """A repository that has not adopted Magpie: the state goes under `.git/apache-magpie/`."""
+    root = tmp_path / "repo"
+    (root / ".git").mkdir(parents=True)
+    (root / ".github" / "workflows").mkdir(parents=True)
+    (root / ".github" / "workflows" / "ci.yml").write_text("on: push\n", encoding="utf-8")
+    return root
+
+
+# --- opt-outs ---------------------------------------------------------------------
+
+
+def test_opt_out_holds_through_its_until_day():
+    config = _config(opt_out={"H-BR-08": {"reason": "web merges", "until": "2026-12-12", "personal": False}})
+    holding, expired = active_opt_out("H-BR-08", config, TODAY)
+    assert holding is not None
+    assert holding["reason"] == "web merges"
+    assert expired is None
+
+
+def test_opt_out_expires_the_day_after_until():
+    config = _config(opt_out={"H-BR-08": {"reason": "web merges", "until": "2026-12-11", "personal": False}})
+    holding, expired = active_opt_out("H-BR-08", config, TODAY)
+    assert holding is None
+    assert expired is not None
+    assert expired["until"] == "2026-12-11"
+
+
+def test_opt_out_without_until_never_expires():
+    config = _config(opt_out={"H-BR-08": {"reason": "kept", "until": None, "personal": False}})
+    holding, expired = active_opt_out("H-BR-08", config, date(2099, 1, 1))
+    assert holding is not None
+    assert expired is None
+
+
+def test_category_opt_out_covers_every_measure_of_the_category():
+    config = _config(opt_out_categories=[{"category": "H-MN", "personal": True}])
+    holding, _ = active_opt_out("H-MN-02", config, TODAY)
+    assert holding is not None
+    assert holding["scope"] == "category"
+    assert holding["personal"] is True
+    assert active_opt_out("H-BR-01", config, TODAY) == (None, None)
+
+
+def test_opted_out_measure_keeps_its_checked_status_and_is_marked_personal():
+    config = _config(opt_out={"H-BR-08": {"reason": "local runs only", "until": None, "personal": True}})
+    records = _records("api", [{"id": "H-BR-08", "status": "GAP", "evidence": "no rule"}])
+    outcome = combine(_selection("self-admin"), records, config, TODAY)
+    row = next(r for r in outcome.rows if r.id == "H-BR-08")
+    assert row.status == "OPTED-OUT"
+    assert row.checked_status == "GAP"
+    text = render(outcome)
+    assert "Opted out: H-BR-08 (local runs only; personal)" in text
+
+
+def test_expired_opt_out_no_longer_applies_and_is_listed():
+    config = _config(opt_out={"H-BR-08": {"reason": "revisit", "until": "2026-06-30", "personal": False}})
+    records = _records("api", [{"id": "H-BR-08", "status": "GAP", "evidence": "no rule"}])
+    outcome = combine(_selection("self-admin"), records, config, TODAY)
+    row = next(r for r in outcome.rows if r.id == "H-BR-08")
+    assert row.status == "GAP"
+    assert outcome.expired == [
+        {
+            "id": "H-BR-08",
+            "scope": "measure",
+            "reason": "revisit",
+            "until": "2026-06-30",
+            "personal": False,
+            "status": "GAP",
+        }
+    ]
+    text = render(outcome)
+    assert "## Expired opt-outs" in text
+    assert "- H-BR-08: GAP, opt-out ended 2026-06-30 (revisit)" in text
+
+
+# --- statuses and order -------------------------------------------------------------
+
+
+def test_measure_no_check_covered_is_unknown_with_what_to_confirm():
+    outcome = combine(_selection("self-admin"), [], _config(), TODAY)
+    assert {r.status for r in outcome.rows} == {"UNKNOWN"}
+    first = outcome.rows[0]
+    assert first.evidence == NOT_CHECKED
+    assert first.confirm  # the catalogue's `detect` text
+
+
+def test_external_measure_no_check_covered_is_marked_as_checked_outside():
+    selection = _selection("self-admin")
+    external = [m["id"] for m in selection["measures"] if m["check_kind"][0] == "E"]
+    assert external
+    outcome = combine(selection, [], _config(), TODAY)
+    by_id = {r.id: r for r in outcome.rows}
+    assert {by_id[i].evidence for i in external} == {CHECKED_OUTSIDE}
+    assert by_id["H-BR-01"].evidence == NOT_CHECKED
+
+
+def test_rows_follow_the_catalogue_priority_then_catalogue_order():
+    outcome = combine(_selection("self-admin"), [], _config(), TODAY)
+    ids = [r.id for r in outcome.rows]
+    high = ["H-BR-01", "H-WF-04", "H-SC-01", "H-SC-02", "H-CL-01", "H-CL-02", "H-RL-01"]
+    assert ids[: len(high)] == high
+    ranks = [{"high": 0, "medium": 1, "low": 2}[r.priority] for r in outcome.rows]
+    assert ranks == sorted(ranks)
+
+
+def test_priority_overrides_come_first_lowest_number_first():
+    config = _config(priority_overrides={"H-MN-01": 2, "H-CC-01": 1})
+    outcome = combine(_selection("self-admin"), [], config, TODAY)
+    assert [r.id for r in outcome.rows[:3]] == ["H-CC-01", "H-MN-01", "H-BR-01"]
+
+
+def test_same_measure_from_two_checks_keeps_the_less_favourable_status():
+    records = _records("files", [{"id": "H-BR-01", "status": "PASS", "evidence": "a"}]) + _records(
+        "api", [{"id": "H-BR-01", "status": "GAP", "evidence": "b"}]
+    )
+    outcome = combine(_selection("self-admin"), records, _config(), TODAY)
+    row = next(r for r in outcome.rows if r.id == "H-BR-01")
+    assert (row.status, row.evidence, row.source) == ("GAP", "b", "api")
+    assert any("more than one check" in w for w in outcome.warnings)
+
+
+def test_measure_outside_the_selection_is_ignored_with_a_warning():
+    records = _records("files", [{"id": "H-ASF-01", "status": "GAP"}])
+    outcome = combine(_selection("self-admin"), records, _config(), TODAY)
+    assert all(r.id != "H-ASF-01" for r in outcome.rows)
+    assert any("H-ASF-01" in w for w in outcome.warnings)
+
+
+def test_confirm_is_kept_only_for_unknown():
+    records = _records(
+        "api",
+        [
+            {"id": "H-BR-01", "status": "GAP", "evidence": "x", "confirm": "ignored"},
+            {"id": "H-BR-02", "status": "UNKNOWN", "evidence": "403", "confirm": "the ruleset bypass list"},
+        ],
+    )
+    outcome = combine(_selection("self-admin"), records, _config(), TODAY)
+    by_id = {r.id: r for r in outcome.rows}
+    assert by_id["H-BR-01"].confirm == ""
+    assert by_id["H-BR-02"].confirm == "the ruleset bypass list"
+
+
+# --- result files -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ({"schema": 2, "profile": "self-admin", "source": "api", "results": []}, "schema"),
+        ({"schema": 1, "profile": "delegated", "source": "api", "results": []}, "profile"),
+        ({"schema": 1, "profile": "self-admin", "source": "web", "results": []}, "source"),
+        ({"schema": 1, "profile": "self-admin", "source": "api", "results": {}}, "not a list"),
+        (
+            {
+                "schema": 1,
+                "profile": "self-admin",
+                "source": "api",
+                "results": [{"id": "H-BR-01", "status": "OPTED-OUT"}],
+            },
+            "PASS, GAP or UNKNOWN",
+        ),
+        ({"schema": 1, "profile": "self-admin", "source": "api", "results": [{"status": "PASS"}]}, "no `id`"),
+    ],
+)
+def test_result_file_is_refused_when_not_of_the_shared_shape(tmp_path, data, message):
+    path = _write(tmp_path / "r.json", data)
+    with pytest.raises(InputError, match=message):
+        load_results(path, "self-admin")
+
+
+def test_result_file_records_carry_their_source(tmp_path):
+    path = _write(
+        tmp_path / "r.json", _result_file("self-admin", "files", [{"id": "H-WF-04", "status": "PASS"}])
+    )
+    assert load_results(path, "self-admin") == [{"id": "H-WF-04", "status": "PASS", "source": "files"}]
+
+
+# --- requests -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("route", "recipient"),
+    [
+        ("INFRA ticket", "INFRA"),
+        ("Workflow PR; secret removal through an INFRA ticket", "INFRA"),
+        ("Draft a request to the repository admins for the ruleset", "the repository admins"),
+        ("Draft a request to the registry package owners", "the registry package owners"),
+        ("Review the admin list with the organisation admins", "the organisation admins"),
+        ("Workflow PR", None),
+        ("Ruleset through the API", None),
+        (None, None),
+    ],
+)
+def test_request_recipient(route, recipient):
+    assert request_recipient(route) == recipient
+
+
+def test_requests_under_delegated_go_to_the_repository_admins():
+    records = _records(
+        "api",
+        [
+            {"id": "H-BR-01", "status": "GAP", "evidence": "no ruleset"},
+            {
+                "id": "H-WF-14",
+                "status": "UNKNOWN",
+                "evidence": "403",
+                "confirm": "Actions may not approve PRs",
+            },
+            {"id": "H-WF-04", "status": "GAP", "evidence": "workflow"},
+        ],
+    )
+    outcome = combine(_selection("delegated"), records, _config(), TODAY)
+    grouped = requests(outcome)
+    admins = [r.id for r in grouped["the repository admins"]]
+    assert admins[0] == "H-BR-01"
+    assert "H-WF-14" in admins
+    assert all(r.id != "H-WF-04" for rows in grouped.values() for r in rows)
+    text = render(outcome, admin_contact="#platform-team")
+    assert "### To the repository admins" in text
+    assert "- H-WF-14: please confirm Actions may not approve PRs" in text
+    assert "Channel: #platform-team." in text
+
+
+def test_requests_under_asf_go_to_infra():
+    records = _records("api", [{"id": "H-WF-14", "status": "GAP", "evidence": "on"}])
+    outcome = combine(_selection("asf"), records, _config(), TODAY)
+    assert set(requests(outcome)) == {"INFRA"}
+    assert "H-WF-14" in [r.id for r in requests(outcome)["INFRA"]]
+    assert "### To INFRA" in render(outcome, admin_contact="INFRA Jira")
+
+
+def test_passing_and_opted_out_measures_need_no_request():
+    records = _records("api", [{"id": "H-BR-01", "status": "PASS"}, {"id": "H-WF-14", "status": "GAP"}])
+    config = _config(opt_out={"H-WF-14": {"reason": "not used", "until": None, "personal": False}})
+    outcome = combine(_selection("delegated"), records, config, TODAY)
+    ids = [r.id for rows in requests(outcome).values() for r in rows]
+    assert "H-BR-01" not in ids
+    assert "H-WF-14" not in ids
+
+
+@pytest.mark.parametrize("profile", ["self-admin", "delegated"])
+def test_summary_outside_asf_names_no_asf_system(profile):
+    outcome = combine(_selection(profile), [], _config(), TODAY)
+    text = render(outcome, admin_contact="INFRA Jira")
+    for term in ASF_TERMS:
+        assert term not in text, f"{term} in the {profile} summary"
+
+
+# --- rendering ----------------------------------------------------------------------
+
+
+def test_summary_table_counts_per_category():
+    records = _records(
+        "files",
+        [{"id": "H-WF-04", "status": "PASS"}, {"id": "H-WF-01", "status": "GAP", "evidence": "ci.yml:3"}],
+    )
+    config = _config(opt_out={"H-WF-02": {"reason": "r", "until": None, "personal": False}})
+    outcome = combine(_selection("self-admin"), records, config, TODAY)
+    wf = outcome.counts("WF")
+    assert (wf["PASS"], wf["GAP"], wf["OPTED-OUT"]) == (1, 1, 1)
+    text = render(outcome)
+    total = sum(outcome.counts().values())
+    assert total == len(outcome.rows)
+    assert f"| H-WF | 1 | 1 | {wf['UNKNOWN']} | 1 |" in text
+    assert "| H-WF-01 | GAP |" in text
+    assert "| H-WF-04 | PASS" not in text
+
+
+def test_cell_keeps_one_line_and_escapes_pipes():
+    assert cell("a | b\nc") == "a \\| b c"
+    assert len(cell("x" * 1000)) == 300
+
+
+# --- command and state --------------------------------------------------------------
+
+
+def _inputs(tmp_path: Path, profile: str = "self-admin") -> list[str]:
+    selection = _write(tmp_path / "selection.json", _selection(profile))
+    files = _write(
+        tmp_path / "files.json",
+        _result_file(profile, "files", [{"id": "H-WF-04", "status": "PASS", "evidence": "no trigger"}]),
+    )
+    api = _write(
+        tmp_path / "api.json",
+        _result_file(profile, "api", [{"id": "H-BR-01", "status": "GAP", "evidence": "no ruleset"}]),
+    )
+    config = _write(
+        tmp_path / "config.json",
+        {
+            "ok": True,
+            "config": _config(opt_out={"H-BR-08": {"reason": "r", "until": None, "personal": False}}),
+        },
+    )
+    return [
+        "--selection", str(selection),
+        "--results", str(files), str(api),
+        "--config", str(config),
+        "--today", "2026-12-12",
+        "--now", NOW,
+    ]  # fmt: skip
+
+
+def test_command_records_the_state_the_preflight_reads(tmp_path, project, capsys):
+    out = tmp_path / "summary.json"
+    code = main([*_inputs(tmp_path), "--project-root", str(project), "--out", str(out)])
+    assert code == 0
+    printed = capsys.readouterr().out
+    assert printed.startswith("# Repository hardening: self-admin")
+    summary = json.loads(out.read_text(encoding="utf-8"))
+    state_path = Path(summary["state"]["written"])
+    assert state_path == project / ".git" / "apache-magpie" / "repo-health-state.json"
+
+    rhs = state_module(preflight_dir())
+    state = rhs.load(project)
+    block = state["hardening"]
+    assert block["last_checked_at"] == "2026-12-12T15:40:00Z"
+    assert block["catalogue_version"] == "1"
+    assert block["inputs_fingerprint"] == rhs.inputs_fingerprint(project)
+    assert block["results"]["H-BR-01"] == "GAP"
+    assert block["results"]["H-WF-04"] == "PASS"
+    assert block["results"]["H-BR-08"] == "OPTED-OUT"
+    assert len(block["results"]) == len(summary["results"])
+
+    from setup_preflight.repo_hardening import gap_count
+
+    assert gap_count(state) == summary["counts"]["GAP"] == summary["state"]["gap_count"] == 1
+    due, _ = rhs.is_due(state, 28, rhs.inputs_fingerprint(project), datetime(2026, 12, 13, tzinfo=UTC))
+    assert due is False
+
+
+def test_command_keeps_the_suggestion_time_of_an_earlier_state(tmp_path, project):
+    rhs = state_module(preflight_dir())
+    rhs.save(project, rhs.record_suggestion(rhs.empty_state(), datetime(2026, 12, 1, tzinfo=UTC)))
+    assert main([*_inputs(tmp_path), "--project-root", str(project)]) == 0
+    block = rhs.load(project)["hardening"]
+    assert block["last_suggested_at"] == "2026-12-01T00:00:00Z"
+    assert block["last_checked_at"] == "2026-12-12T15:40:00Z"
+
+
+def test_unusable_state_file_is_left_alone_and_named(tmp_path, project):
+    path = project / ".git" / "apache-magpie" / "repo-health-state.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("not json", encoding="utf-8")
+    markdown, summary, code = run([*_inputs(tmp_path), "--project-root", str(project)])
+    assert code == 0
+    assert summary["state"]["written"] is None
+    assert "not valid JSON" in summary["state"]["error"]
+    assert "the state was not recorded" in markdown
+    assert path.read_text(encoding="utf-8") == "not json"
+
+
+def test_config_with_errors_stops_the_command(tmp_path, project, capsys):
+    args = _inputs(tmp_path)
+    _write(tmp_path / "config.json", {"ok": False, "errors": ["x"], "config": {}})
+    assert main([*args, "--project-root", str(project)]) == 1
+    assert "has errors" in capsys.readouterr().err
+    assert not (project / ".git" / "apache-magpie").exists()
+
+
+def test_missing_preflight_dir_is_an_input_error(tmp_path, project):
+    _, summary, code = run(
+        [*_inputs(tmp_path), "--project-root", str(project), "--preflight-dir", str(tmp_path)]
+    )
+    assert code == 1
+    assert "--preflight-dir" in summary["errors"][0]

@@ -281,6 +281,9 @@ Run `<sm> ghsa-route` with `change: reporter_reply` and the `comments_api_status
   (or `gh api --method POST /repos/<upstream>/security-advisories/<GHSA>/comments -F body=@<body-file>` where vetted-ops is not set up).
   Claim the reply as posted **only on a `201`**, and record the returned `html_url` in the rollup;
   advance the `ghsa-discussion` marker past the new comment's `updated_at` in the same apply, so the next sync does not re-surface it.
+  In a bulk sync whose policy batches tracker writes, the confirmed reply is instead an `advisory-comment` entry of the regen manifest ([bulk-mode.md](bulk-mode.md) step 5):
+  its summary line shows the advisory and the reply's first line, and the batch prints the API response under the entry's header.
+  Claim it as posted only when its entry is among those that succeeded, then record the `html_url` and advance the marker with a `rollup-amend-latest` entry.
 - **Fallback — `browser-paste` (collaborator, the comments API did not answer).**
   A private repository, which the preview does not cover, or a `403`/`404` on the comments read.
   The sync surfaces the exact reply text, gives the advisory `html_url` (`gh browse` cannot address it: hand the operator `! open <url>`),

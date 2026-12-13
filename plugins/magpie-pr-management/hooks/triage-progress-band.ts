@@ -51,15 +51,9 @@ export function computeRemainingCount(total: number, evaluated: number): number 
   return Math.max(0, Math.floor(total) - Math.floor(evaluated));
 }
 
-/**
- * Extracts PR number from a gh command string accommodating options and flags
- * in arbitrary positions before or after the positional argument.
- */
-export function extractPrNumberFromCommand(command: string): number | null {
-  if (typeof command !== 'string' || !command.trim()) return null;
-
-  // Split into tokens handling single and double quotes
-  const tokenRegex = /[^\s"']+|"([^"]*)"|'([^']*)'/g;
+function commandTokens(command: string) {
+  // Keep --option="a path" together so the value cannot become the operation.
+  const tokenRegex = /--[\w-]+=(?:"[^"]*"|'[^']*')|[^\s"']+|"([^"]*)"|'([^']*)'/g;
   const rawTokens: { text: string; isQuoted: boolean }[] = [];
   let match: RegExpExecArray | null;
   while ((match = tokenRegex.exec(command)) !== null) {
@@ -71,29 +65,57 @@ export function extractPrNumberFromCommand(command: string): number | null {
       rawTokens.push({ text: match[0], isQuoted: false });
     }
   }
+  return rawTokens;
+}
 
-  // The triage actions write labels through the vetted dispatcher, which takes
-  // the PR and the label positionally: `vetted-op --caller <c> pr-add-label <N> <label>`.
-  const vettedOpIndex = rawTokens.findIndex((token) => token.text === 'vetted-op');
-  if (vettedOpIndex !== -1) {
-    const vettedArgs = rawTokens.slice(vettedOpIndex + 1);
-    const opIndex = vettedArgs.findIndex((token) => token.text === 'pr-add-label');
-    if (opIndex === -1) return null;
-    const vettedValueFlags = new Set(['--caller', '--config', '--policy-from', '--save']);
-    for (let i = opIndex + 1; i < vettedArgs.length; i++) {
-      const token = vettedArgs[i];
-      if (!token) continue;
-      if (token.text.startsWith('-')) {
-        // `--flag=value` carries its value; a bare one takes the next token.
-        if (!token.text.includes('=') && vettedValueFlags.has(token.text.toLowerCase())) i++;
-        continue;
-      }
-      const match = token.text.match(/^#?([0-9]+)$/);
-      const num = match?.[1] ? parseInt(match[1], 10) : NaN;
-      return Number.isFinite(num) && num > 0 ? num : null;
+// Read the operation itself, never a label or body file that happens to name one.
+function vettedPrWrite(command: string) {
+  const tokens = commandTokens(command);
+  const index = tokens.findIndex((token) => /(?:^|\/)vetted-op$/.test(token.text));
+  if (index === -1) return null;
+  // Ignore examples printed by echo/printf, including ones containing a full uv command.
+  const start = tokens.findIndex((token) => !/^[A-Za-z_]\w*=/.test(token.text));
+  if (start !== index) {
+    const launcher = tokens[start]?.text.split('/').pop();
+    if (launcher !== 'uv' && launcher !== 'uvx') return null;
+    let needsRun = launcher === 'uv';
+    for (let i = start + 1; i < index; i++) {
+      const word = tokens[i]?.text;
+      if (word === '--project' || word === '--from') i++;
+      else if (needsRun && word === 'run') needsRun = false;
+      else if (!word?.startsWith('-')) return null;
     }
-    return null;
+    if (needsRun) return null;
   }
+  const valueFlags = new Set(['--caller', '--config', '--policy-from', '--save']);
+  const end = tokens.findIndex((token, i) => i > index && token.text === '--');
+  const dryRun = tokens.slice(index + 1, end < 0 ? undefined : end).some((token) => token.text === '--dry-run');
+  let op: 'pr-add-label' | 'pr-remove-label' | 'pr-comment' | 'pr-close' | undefined;
+  for (let i = index + 1; i < tokens.length; i++) {
+    const word = tokens[i]?.text;
+    if (!word) continue;
+    if (word.startsWith('-')) {
+      if (valueFlags.has(word)) i++;
+      continue;
+    }
+    if (!op) {
+      if (word !== 'pr-add-label' && word !== 'pr-remove-label' && word !== 'pr-comment' && word !== 'pr-close') {
+        return null;
+      }
+      op = word;
+      continue;
+    }
+    const number = Number(word);
+    return /^[0-9]{1,10}$/.test(word) && number > 0 ? { op, number, dryRun } : null;
+  }
+  return null;
+}
+
+/** Extracts the PR number from a gh command or a vetted label, comment or close write. */
+export function extractPrNumberFromCommand(command: string): number | null {
+  if (typeof command !== 'string' || !command.trim()) return null;
+  if (VETTED_OP_WRITE.test(command)) return vettedPrWrite(command)?.number ?? null;
+  const rawTokens = commandTokens(command);
 
   // Find where 'gh', [optional global flags], 'pr', '<subcmd>' are located
   let ghSeen = false;
@@ -339,7 +361,13 @@ export function renderTriageProgressBandComponent(
 }
 
 /** The vetted write dispatcher `vetted-op` as a command word, not `vetted-op-read` or a path segment. */
-export const VETTED_OP_WRITE = /(?:^|[\s/])vetted-op(?=\s|$)/i;
+const VETTED_OP_WRITE = /(?:^|[\s/])vetted-op(?=\s|$)/i;
+
+/** Keep the last PR's follow-ups in the same sweep, even when a write is refused. */
+export function isTriageFollowup(command: string): boolean {
+  if (VETTED_OP_WRITE.test(command)) return vettedPrWrite(command) !== null;
+  return /\bgh\s+pr\s+(?:view|edit|close|comment|checkout)\b/i.test(command);
+}
 
 /** What the harness reported about the command, once it has run. */
 export interface TriageCommandOutcome {
@@ -375,7 +403,6 @@ export function processTriageCommand(
   if (outcomeFailed(outcome)) return undefined;
 
   // Initialize state on triage skill invocation or candidate listing
-  const isListCommand = /\bgh\s+pr\s+list\b/i.test(command);
   // The dispatcher runs one fixed operation, so it never starts a sweep: the
   // skill name in `vetted-op --caller pr-management-triage …` is an argument,
   // and reading it as a launch would turn the label write of a finished sweep's
@@ -383,6 +410,7 @@ export function processTriageCommand(
   // The bare command only: `\b` sits between `p` and `-`, so `/\bvetted-op\b/`
   // would also match `vetted-op-read`, and the triage reads do start a sweep.
   const isDispatcherCall = VETTED_OP_WRITE.test(command);
+  const isListCommand = !isDispatcherCall && /\bgh\s+pr\s+list\b/i.test(command);
   const isTriageInvocation =
     !isDispatcherCall && /\b(?:pr-triage|pr-stale-sweep|pr-management(?:\s+|-)triage)\b/i.test(command);
 
@@ -420,7 +448,9 @@ export function processTriageCommand(
 
   if (!current) return undefined;
 
-  const prNum = extractPrNumberFromCommand(command);
+  const write = isDispatcherCall ? vettedPrWrite(command) : null;
+  if (write?.dryRun || write?.op === 'pr-remove-label') return undefined;
+  const prNum = isDispatcherCall ? write?.number : extractPrNumberFromCommand(command);
   const processedPrs: number[] = Array.isArray(current.processedPrs) ? [...current.processedPrs] : [];
   const updated: TriageProgressState = {
     ...current,
@@ -430,7 +460,7 @@ export function processTriageCommand(
   };
 
   // gh pr view / checkout updates currentPr focus
-  if (/\bgh\s+pr\s+(?:view|checkout)\b/i.test(command) && prNum) {
+  if (!isDispatcherCall && /\bgh\s+pr\s+(?:view|checkout)\b/i.test(command) && prNum) {
     if (!current.currentPr || current.currentPr.number !== prNum) {
       updated.currentPr = { number: prNum };
       return updated;
@@ -439,9 +469,9 @@ export function processTriageCommand(
 
   // Label disposition — `gh pr edit --add-label`, or the vetted `pr-add-label`
   // the triage actions use instead.
-  const labelAdded =
-    (/\bgh\s+pr\s+edit\b/i.test(command) && /--add-label\b/i.test(command)) ||
-    (VETTED_OP_WRITE.test(command) && /\bpr-add-label\b/i.test(command));
+  const labelAdded = isDispatcherCall
+    ? write?.op === 'pr-add-label'
+    : /\bgh\s+pr\s+edit\b/i.test(command) && /--add-label\b/i.test(command);
   if (labelAdded && prNum) {
     updated.dispositions.labeled += 1;
     if (!processedPrs.includes(prNum)) {
@@ -454,8 +484,9 @@ export function processTriageCommand(
     return updated;
   }
 
-  // Close disposition
-  if (/\bgh\s+pr\s+close\b/i.test(command) && prNum) {
+  // Close disposition — `gh pr close`, or the vetted `pr-close`.
+  const closed = isDispatcherCall ? write?.op === 'pr-close' : /\bgh\s+pr\s+close\b/i.test(command);
+  if (closed && prNum) {
     updated.dispositions.closed += 1;
     if (!processedPrs.includes(prNum)) {
       processedPrs.push(prNum);
@@ -468,7 +499,8 @@ export function processTriageCommand(
   }
 
   // Comment (nudge) disposition
-  if (/\bgh\s+pr\s+comment\b/i.test(command) && prNum) {
+  const commented = isDispatcherCall ? write?.op === 'pr-comment' : /\bgh\s+pr\s+comment\b/i.test(command);
+  if (commented && prNum) {
     updated.dispositions.nudged += 1;
     if (!processedPrs.includes(prNum)) {
       processedPrs.push(prNum);

@@ -65,9 +65,9 @@ Before running its default behaviour, this skill consults
 `setup-shared-config-sync.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/setup-shared-config-sync.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/setup-shared-config-sync.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -78,7 +78,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
 ## Hardcoded path
 
 The sync repo lives at `~/.claude-config/`, the convention documented in
-[`docs/setup/secure-agent-setup.md` → Syncing user-scope config across machines](../../../../docs/setup/secure-agent-setup.md#syncing-user-scope-config-across-machines).
+[`docs/setup/secure-agent-setup.md` → Syncing user-scope config across machines](https://magpie.apache.org/docs/setup/secure-agent-setup/#syncing-user-scope-config-across-machines).
 The path is intentionally not parameterised: the doc names one canonical location, so adopters with a sync repo elsewhere fork this skill.
 
 ## The default remote
@@ -89,7 +89,7 @@ it resolves the remote to clone or create in this order:
 
 1. **An explicit URL the user passed this invocation** (e.g. *"bootstrap from `git@gitlab.com:me/claude-config.git`"*) wins over everything.
 2. **The default GitHub convention**: `git@github.com:<handle>/claude-config.git`, the SSH form the doc's
-   [Setting up a fresh host](../../../../docs/setup/secure-agent-setup.md#setting-up-a-fresh-host)
+   [Setting up a fresh host](https://magpie.apache.org/docs/setup/secure-agent-setup/#setting-up-a-fresh-host)
    snippet uses.
    `<handle>` comes from `gh api user --jq .login` (requires an authenticated `gh`).
    The repo name is `claude-config`.
@@ -117,7 +117,7 @@ Any remote the skill *creates* is **private** (see the golden rules); never publ
   Concurrent work from another machine takes precedence; the local commit lands on top, as the example `sync.sh` does for the periodic pull.
 - **Draft the commit message; never auto-send.** For every uncommitted change, draft a one-line commit subject (plus a 2–4 line body if the change merits it) and show it to the user.
   The user replies *"go"* / *"yes"* / edits / *"split into two commits"* etc. before any `git commit` runs.
-- **Use the resolved attribution trailer, added with `--trailer`.** Agent-authored commits carry the trailer the user's commit-attribution convention names, resolved per [`commit-attribution.md`](../../../../docs/setup/commit-attribution.md) (the sync repo has no project file, so the user's choice applies, else `Generated-by: <agent> (<model>)`), where `<agent>` and `<model>` are the agent and model you are actually running as (e.g. `Claude (Opus 4.8)`, `OpenCode (Big Pickle)`). Add it with `git commit --trailer`, never in the message body.
+- **Use the resolved attribution trailer, added with `--trailer`.** Agent-authored commits carry the trailer the user's commit-attribution convention names, resolved per [`commit-attribution.md`](https://magpie.apache.org/docs/setup/commit-attribution/) (the sync repo has no project file, so the user's choice applies, else `Generated-by: <agent> (<model>)`), where `<agent>` and `<model>` are the agent and model you are actually running as (e.g. `Claude (Opus 4.8)`, `OpenCode (Big Pickle)`). Add it with `git commit --trailer`, never in the message body.
   Do not hardcode either, and never use `Co-Authored-By:`.
   Canonical wording: [AGENTS.md → Commit and PR conventions](../../../../AGENTS.md#commit-and-pr-conventions).
 - **Stop on lock conflict.** The example `sync.sh` uses `flock --nonblock` on `~/.claude-config/.sync.lock` so two sync runs do not race.
@@ -132,7 +132,7 @@ When `~/.claude-config/` is **entirely absent** (walk-through step 1), follow [b
 
 The sync repo feeds `CLAUDE.md`, hook scripts and memory to every host, and each host's `sync.sh` applies what it pulls.
 An agent that can write `~/.claude-config/.git` and push can build a commit with git plumbing that edits any of those files, even ones it cannot write directly, and every host installs it on its next pull.
-So under the [secure setup](../../../../docs/setup/secure-agent-setup.md#syncing-user-scope-config-across-machines) the sandbox may **read** the sync repo and must never write it, and the pull, commit and push stay with the user.
+So under the [secure setup](https://magpie.apache.org/docs/setup/secure-agent-setup/#syncing-user-scope-config-across-machines) the sandbox may **read** the sync repo and must never write it, and the pull, commit and push stay with the user.
 **Never propose a sandbox bypass for this skill**, and never ask for a write grant on `~/.claude-config/`.
 
 When the agent runs sandboxed:

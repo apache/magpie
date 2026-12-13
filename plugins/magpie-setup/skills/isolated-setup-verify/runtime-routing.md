@@ -5,32 +5,32 @@
 
 Read from `SKILL.md` § *Runtime routing* when the selected harness is not Claude Code.
 
-When the active harness is Codex, follow the full verification contract in [docs/adapters/harnesses/codex.md](../../../../docs/adapters/harnesses/codex.md#verify), including its hook-trust, vetted-operation and isolation-gap checks.
+When the active harness is Codex, follow the full verification contract in [docs/adapters/harnesses/codex.md](https://magpie.apache.org/docs/adapters/harnesses/codex/#verify), including its hook-trust, vetted-operation and isolation-gap checks.
 Report every Codex check and then stop.
 Do not interpret the Claude settings checks below as Codex requirements.
 
 When the selected runtime is Antigravity, follow
-[docs/adapters/harnesses/antigravity.md](../../../../docs/adapters/harnesses/antigravity.md#verify): check the user-scope profile, guard registration, skill discovery, and actual runtime behavior.
+[docs/adapters/harnesses/antigravity.md](https://magpie.apache.org/docs/adapters/harnesses/antigravity/#verify): check the user-scope profile, guard registration, skill discovery, and actual runtime behavior.
 Report static and live checks separately, including any checks not run and the documented isolation limits.
 Do not require Claude configuration; then stop before the Claude-specific checks below.
 
 When the selected runtime is Goose, follow
-[docs/adapters/harnesses/goose.md](../../../../docs/adapters/harnesses/goose.md#verify): check that the plugin is installed for the user with its hook and sandbox runtime, that `agent-iso goose` launches it sandboxed in approve mode, and the actual runtime behavior of the guard, the deny rules and the sandbox.
+[docs/adapters/harnesses/goose.md](https://magpie.apache.org/docs/adapters/harnesses/goose/#verify): check that the plugin is installed for the user with its hook and sandbox runtime, that `agent-iso goose` launches it sandboxed in approve mode, and the actual runtime behavior of the guard, the deny rules and the sandbox.
 Report static and live checks separately, including any checks not run and the documented limits.
 Do not require Claude configuration; then stop before the Claude-specific checks below.
 
-When the selected runtime is Junie CLI, follow [docs/adapters/harnesses/junie.md](../../../../docs/adapters/harnesses/junie.md#verify): check the user-scope hook registration and fail-closed options, the staged guard copy and its `denyWrite` protection, the global restricted sandbox policy, and the clean-environment launcher.
+When the selected runtime is Junie CLI, follow [docs/adapters/harnesses/junie.md](https://magpie.apache.org/docs/adapters/harnesses/junie/#verify): check the user-scope hook registration and fail-closed options, the staged guard copy and its `denyWrite` protection, the global restricted sandbox policy, and the clean-environment launcher.
 Run the documented live shell and native-path denial probes only through the active Junie CLI.
 Report static checks separately from live guard, native-read, environment, filesystem and network results; mark MCP and IDE-plugin coverage unverified.
 Do not require Claude configuration; then stop before the Claude-specific checks below.
 
 When the selected runtime is Pi, follow
-[docs/adapters/harnesses/pi.md](../../../../docs/adapters/harnesses/pi.md#verify): check that the framework package is installed for the user (not per project), that the Magpie extension loads, and the actual runtime behavior of the guard, the rules and the bash sandbox.
+[docs/adapters/harnesses/pi.md](https://magpie.apache.org/docs/adapters/harnesses/pi/#verify): check that the framework package is installed for the user (not per project), that the Magpie extension loads, and the actual runtime behavior of the guard, the rules and the bash sandbox.
 Report static and live checks separately, including any checks not run and the documented limits.
 Do not require Claude configuration; then stop before the Claude-specific checks below.
 
-When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](../../../../docs/adapters/harnesses/copilot.md#verify): check the hook registration and probe an allow, a deny and a silent write.
+When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](https://magpie.apache.org/docs/adapters/harnesses/copilot/#verify): check the hook registration and probe an allow, a deny and a silent write.
 
-When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](../../../../docs/adapters/harnesses/grok.md#verify): check with `grok inspect --json` that exactly one Magpie action-guard hook is active (the `magpie-agent-guard` plugin's, or the single project hook of a source or snapshot install), then probe one command Magpie permits and one known guard denial through the active Grok session.
-Report static and live checks separately, including any checks not run and the documented limits: the guard inspects shell commands only and does not sandbox native file tools, MCP tools or the rest of the process ([trust and security boundary](../../../../docs/adapters/harnesses/grok.md#trust-and-security-boundary)).
+When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](https://magpie.apache.org/docs/adapters/harnesses/grok/#verify): check with `grok inspect --json` that exactly one Magpie action-guard hook is active (the `magpie-agent-guard` plugin's, or the single project hook of a source or snapshot install), then probe one command Magpie permits and one known guard denial through the active Grok session.
+Report static and live checks separately, including any checks not run and the documented limits: the guard inspects shell commands only and does not sandbox native file tools, MCP tools or the rest of the process ([trust and security boundary](https://magpie.apache.org/docs/adapters/harnesses/grok/#trust-and-security-boundary)).
 Do not require Claude configuration; then stop before the Claude-specific checks below.

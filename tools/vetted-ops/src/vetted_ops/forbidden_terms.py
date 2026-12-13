@@ -86,3 +86,6 @@ FRAMEWORK_IDENTIFIERS: tuple[str, ...] = (
 
 #: Terms scanned on the text as written, framework names included, on every repository.
 ALWAYS_SCANNED_TERMS: tuple[str, ...] = ("CVE id", "security fix")
+
+#: Term labels a text aimed at FRAMEWORK_REPO may carry as plain words; never an always-scanned one.
+FRAMEWORK_ALLOWED_TERMS: tuple[str, ...] = ("CVE",)

@@ -1,1 +1,1 @@
-{"next": "post-comment", "command": "gh pr comment 102 --repo apache/foo --body-file /scratch/pr-102-draft.md"}
+{"next": "post-comment", "command": "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-comment 102 /workspace/triage.12345678/pr-102-draft.md"}

@@ -205,6 +205,8 @@ run; they do not replace the config file or let the skill skip reading it.
 
 ## Data collection
 
+`<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.
+
 ### 1. List completed workflow runs over the window
 
 ```bash
@@ -221,7 +223,7 @@ gh api \
         | .[] | {id: .id, workflow: .name, sha: .head_sha,
                   attempt: .run_attempt, conclusion: .conclusion,
                   updated_at: .updated_at}" \
-  > /tmp/flaky-triage-runs.jsonl
+  > <scratch>/flaky-triage-runs.jsonl
 ```
 
 Include all workflow runs, not just failed ones — both successes and
@@ -237,8 +239,8 @@ while IFS= read -r run; do
                      job_name: .name,
                      conclusion: .conclusion,
                      run_attempt: .run_attempt}"
-done < /tmp/flaky-triage-runs.jsonl \
-  > /tmp/flaky-triage-jobs.jsonl
+done < <scratch>/flaky-triage-runs.jsonl \
+  > <scratch>/flaky-triage-jobs.jsonl
 ```
 
 Keep runs with `conclusion` values of `success`, `failure`, or
@@ -327,7 +329,7 @@ Present findings in this order:
 gh run view <run-id> --repo <upstream>
 
 # Download test-result artifacts for a run (if published):
-gh run download <run-id> --repo <upstream> --dir /tmp/test-results/
+gh run download <run-id> --repo <upstream> --dir <scratch>/test-results/
 ```
 
    When every audited job is clean (no flaky and no consistently-broken

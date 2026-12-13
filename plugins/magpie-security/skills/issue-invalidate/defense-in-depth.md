@@ -22,6 +22,8 @@ The *recorded fix PR* is the first PR URL in the *PR with the fix* body field: `
 Pass `did_mode` and `fix_pr` to `<sm> labels` and `<sm> apply-plan`; they print the `outcome` (`fix`, `close` or `landed`), whether the run `closes` and `archive`s, and the `close_reason`.
 Pass that `outcome` to `render-close`, `render-rollup` (with `number`, and `fix_pr` when `landed`), `draft-plan` and each `render-recap` item.
 `pr merged` with no recorded fix PR is not a landed close: `<sm> labels` warns, and the run is the `not planned` close unless the user first records the PR with `security-issue-sync`.
+Nor is a recorded fix PR without `pr merged`: `<sm> labels` warns too, because a PR that merged before any sync labelled it would otherwise close as `wontfix`.
+Check the PR; if it merged, sync the tracker (or add `pr merged`) before closing, so the run is the landed close.
 
 **Fix mode keeps the tracker open as no-CVE work.**
 The tracker comment records the `defense-in-depth` disposition, says the hardening goes in through a public PR with no CVE and no advisory, and that the tracker stays open until it lands.

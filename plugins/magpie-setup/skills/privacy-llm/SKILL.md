@@ -78,7 +78,7 @@ Two mechanisms, and this skill configures one of them:
    variant and needs no per-variant configuration; this skill
    only verifies it works.
 
-The recipes are [`docs/setup/privacy-llm.md`](../../../../docs/setup/privacy-llm.md);
+The recipes are [`docs/setup/privacy-llm.md`](https://magpie.apache.org/docs/setup/privacy-llm/);
 the contract behind them is
 [`tools/privacy-llm/tool.md`](../../../../tools/privacy-llm/tool.md).
 This skill walks the recipe rather than restating it — read the
@@ -139,7 +139,7 @@ detection the user can see is a detection they can correct.
 ## Step 3 — Pick the variant and write it
 
 Map what Step 2 found onto a variant in
-[`docs/setup/privacy-llm.md`](../../../../docs/setup/privacy-llm.md):
+[`docs/setup/privacy-llm.md`](https://magpie.apache.org/docs/setup/privacy-llm/):
 
 | What the stack is | Variant |
 |---|---|
@@ -234,5 +234,5 @@ absence of a ratified ASF Legal Affairs policy for AI-assisted
 handling of foundation private data. Say so when a user asks
 whether a variant is "allowed" — the honest answer is that the
 framework enforces a list nobody has yet ratified, and
-[`docs/setup/privacy-llm.md`](../../../../docs/setup/privacy-llm.md)
+[`docs/setup/privacy-llm.md`](https://magpie.apache.org/docs/setup/privacy-llm/)
 carries the full caveat.

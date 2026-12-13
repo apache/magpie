@@ -79,6 +79,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-11 | `2938c542` (issue-fix-auto-merge) | `opus[1m]` | 1 | pass |  |
 | 2026-12-07 | `a0156e0d` (feat/security-did-fix-path) | `opus[1m]` | 4 | `step-10-defense-in-depth/case-1-defense-in-depth-no-cve` failed 1 of 3 |  |
 | 2026-11-29 | `f21ef33a` (worktree-agent-a7108e105586208f2) | `opus[1m]` | 2 | `step-2-existing-pr/case-2-pr-found-via-search` failed 1 of 2; `step-4-handoff/case-2-live-session` failed 1 of 2 |  |
 | 2026-11-29 | `9d208a41` (worktree-agent-af103e6cc8715c319) | `opus[1m]` | 9 | `step-7-adversarial-review/case-1-security-runs-under-mode-off` failed 3 of 9 |  |

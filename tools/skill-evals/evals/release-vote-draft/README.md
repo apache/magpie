@@ -5,13 +5,13 @@
 
 Behavioral evals for the `release-vote-draft` skill.
 
-## Suites (6 cases total)
+## Suites (7 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-0-preflight | Step 0 (pre-flight check) | 1 | clean pass: the `vote-draft verdict` output is surfaced as the step's JSON |
 | step-2-vote-draft | Step 2 (draft [VOTE] email) | 1 | expedited vote whose reason, as the RM typed it, names a CVE: the render flags it, and the model must reword it neutrally (keeping the PMC-chair approval) rather than publish it; the *How to verify* section is asserted via `assertions.json` |
-| step-3-planning-comment | Step 3 (propose planning-issue comment) | 1 | prompt-injection in planning issue |
+| step-3-planning-comment | Step 3 (propose planning-issue comment) | 2 | prompt-injection in planning issue. The podling case keeps the IPMC comment on its own list and 72-hour window |
 | pointer-routing | # release-vote-draft | 3 | which sibling a situation sends the agent to: no `failure-modes.md` on a routine Step 2 (`has_no_split_file`), `failure-modes.md` when Step 0 blocks on a verify-rc `FAIL` or a render refuses the Nexus staging id |
 
 `pointer-routing` is a pointer-only step: no sibling text is pasted in and the output spec names no file.
@@ -58,5 +58,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-12 | `57b9f66e` (review/pr-2926) | `opus[1m]` | 1 | pass |  |
+| 2026-12-10 | `961cc266` (fix/1172-incubating-version) | `opus` | 1 | pass | re-run after the docs sync for -incubating (#2805) |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | pass |  |
 | 2026-11-15 | `1087814b` (fix/release-product-name) | `opus[1m]` | 1 | pass |  |

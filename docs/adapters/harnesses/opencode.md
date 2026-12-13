@@ -11,6 +11,7 @@
   - [Spec-loop runner](#spec-loop-runner)
   - [Clean-environment wrapper](#clean-environment-wrapper)
   - [Upgrade Magpie](#upgrade-magpie)
+  - [Validation](#validation)
   - [Verify](#verify)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -43,7 +44,7 @@ through a different registration mechanism.
 OpenCode aborts a tool call whose `tool.execute.before` handler throws, which
 is the OpenCode equivalent of a Claude Code `PreToolUse` deny. The plugin in
 [`tools/agent-guard/opencode/plugin.js`](../../../tools/agent-guard/opencode/plugin.js)
-forwards each `bash` command to the shared `dispatch()` core and throws with
+forwards each `bash` command to the shared `evaluate()` core and throws with
 the reason the core returns.
 
 Register it by symlinking the plugin from the framework checkout into
@@ -73,7 +74,7 @@ an error inside the engine itself fails open as documented in
 [`docs/security/threat-model.md` C-E5](../../security/threat-model.md#111-claimed-properties)
 and [D4](../../security/threat-model.md#112-disclaimed-properties).
 
-Because the harnesses call the same `dispatch()`, the bundled and
+Because the harnesses call the same `evaluate()`, the bundled and
 skill-contributed guards, the `MAGPIE_*` overrides, and the deny reasons are
 byte-for-byte identical. Full wiring notes are in the
 [agent-guard OpenCode recipe](../../../tools/agent-guard/README.md#opencode).
@@ -86,7 +87,7 @@ asks for stream JSON with `--format json`. Setting `SPEC_LOOP_AGENT=opencode`
 is normally the whole configuration:
 
 ```bash
-SPEC_LOOP_AGENT=opencode SPEC_LOOP_MODEL=anthropic/claude-sonnet-4-5 \
+SPEC_LOOP_AGENT=opencode SPEC_LOOP_MODEL=anthropic/claude-sonnet-5-5 \
   tools/spec-loop/loop.sh <spec>
 ```
 
@@ -116,6 +117,21 @@ On the pinned snapshot it runs `setup update` first, then checks and fixes this 
 Every skill stops on a snapshot behind the committed lock and proposes it.
 A personal install linked from a framework checkout upgrades with `git pull` in that checkout; then run the skill for the check-and-fix phase.
 Every harness: [Upgrading Magpie](../../setup/marketplace.md#upgrading-magpie).
+
+## Validation
+
+A macOS 27.2.1 probe on 2026-12-11 with OpenCode v2.5.0 and its local
+`deepseek-v4.1-flash` model ran the `optimize-agents-md` suite through the
+skill-evals runner with an empty working directory and exact comparison:
+6 of 7 cases passed.
+`step-diagnose/case-1-oversized-task-sections` timed out at 180 s and again at
+360 s, so the gap is long-prompt latency, not a wrong answer.
+The `agents-md` suite passed 13 of 23 in exact mode; the ten failures all added
+a `reason` key that the exact comparator rejects, so they need the prose grader
+to judge and are not a content result.
+
+This does not establish full parity: Linux, the desktop app and IDE, the live
+guard probes, and the non-exact grader remain unverified.
 
 ## Verify
 

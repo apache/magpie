@@ -27,10 +27,13 @@ import type {
   OverallVerifyStatus,
   VoteTallyState,
 } from './types.js';
+import { promotionDenial } from './promote-guard.js';
+import { evaluateGpgCommand } from './gpg-passphrase-guard.js';
 import {
   renderVoteTallyBandComponent,
   processVoteCommand,
 } from './vote-tally-band.js';
+import { keysSyncDenial, privateKeyDenial } from './keys-sync-guard.js';
 
 export const verifyRcState = atom(
   { plugin: 'magpie-release-management', key: 'verifyRcState' },
@@ -647,7 +650,7 @@ export function applyJvmSkipRules(
  * 1. Initializes or updates the verifyRcState atom before command execution.
  * 2. Invokes next(e) to run the CLI tool.
  * 3. Parses stdout / result JSON to update step status, details, and overall rollup.
- * 4. Fails open on any error so command execution is never obstructed.
+ * 4. Checks operator-only commands before running verification or calling next.
  */
 export async function handleBashToolCall($: any, e: any, next: any): Promise<any> {
   const command =
@@ -659,6 +662,17 @@ export async function handleBashToolCall($: any, e: any, next: any): Promise<any
   if (!command) {
     return typeof next === 'function' ? next(e) : undefined;
   }
+
+  const promotion = promotionDenial(command);
+  if (promotion) return { deny: promotion };
+
+  const gpgGuard = evaluateGpgCommand(command);
+  if (gpgGuard.blocked) {
+    return { deny: gpgGuard.reason };
+  }
+
+  const keys = keysSyncDenial(command);
+  if (keys) return { deny: keys };
 
   const stepId = mapCliSubcommandToStepId(command);
   const isVoteCommand = command.includes('vote-tally');
@@ -1036,4 +1050,12 @@ export function register(hooks: any): void {
   });
 
   hooks('tool.call', { tool: 'Bash' }, handleBashToolCall);
+  hooks('tool.call', { tool: 'Read' }, handleKeyFile);
+  hooks('tool.call', { tool: 'Edit' }, handleKeyFile);
+  hooks('tool.call', { tool: 'Write' }, handleKeyFile);
+}
+
+function handleKeyFile(_$: any, e: any, next: any) {
+  const reason = privateKeyDenial(e?.params?.file_path ?? e?.file_path);
+  return reason ? { deny: reason } : next(e);
 }

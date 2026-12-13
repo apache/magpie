@@ -13,8 +13,10 @@ Batchable, but each PR still shows its preview and waits for `Y` / `n`: these cl
 3. **Close:**
 
    ```bash
-   gh pr close <N> --repo <upstream>
+   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-close <N>
    ```
+
+   If the close is refused or fails, report it for that PR; never retry it with plain `gh`.
 
 No label: these are not quality-violation closes.
 A mistaken close is reopened by the maintainer by hand; the skill never reverses its own mutation without a fresh confirmation.

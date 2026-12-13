@@ -88,7 +88,7 @@ Blockquoted examples and `Template guidance` / `Example shape` lead-ins are neve
 
 Rules more than one skill applies have one implementation, so every skill gives the same answer:
 
-- **Source version and RC.** The source release candidate every skill takes (`<version>` plus `rcN`, tagged `<version>-rcN`): `<version>` is a dotted version of two or more numeric parts with no `.postN` (`2.11`, `2.11.0`, `2.11.0.1`), or a calendar date `YYYY-MM-DD` for a release wave named by date (`2026-10-06`; an impossible date such as `2026-02-30` blocks); the RC is `rcN` with N ≥ 1 (`rc0` and `rc01` block).
+- **Source version and RC.** The source release candidate every skill takes (`<version>` plus `rcN`, tagged `<version>-rcN`): `<version>` is a dotted version of two or more numeric parts with no `.postN` (`2.11`, `2.11.0`, `2.11.0.1`), or a calendar date `YYYY-MM-DD` for a release wave named by date (`2026-10-06`; an impossible date such as `2026-02-30` blocks), optionally suffixed `-incubating` for an ASF podling (`2.11.0-incubating`, `2026-10-06-incubating`); the RC is `rcN` with N ≥ 1 (`rc0` and `rc01` block), so a podling RC tag reads `<version>-incubating-rcN` (`2.11.0-incubating-rc1`).
   `rc-cut`, `verify-rc`, `vote-draft`, `vote-tally` and `promote` check the RC; `announce-draft`, `audit-report` and `prepare` check the version alone.
 - **Convenience-artefact versions.** Each § Convenience artefacts entry may carry its own `version` (default the release version; `<version>` in it is rendered, e.g. `<version>.post1`), validated by the entry's optional `version_scheme`: a wheel `2.10.5.post1` passes against source release `2.10.5`.
   `promote` renders the artefact's name and `publish_command` with that version.
@@ -96,7 +96,10 @@ Rules more than one skill applies have one implementation, so every skill gives 
   An invalid version under a validated scheme is a blocker; any other scheme name is accepted and reported as `unvalidated` with a warning, so the RM decides; an absent field is `unvalidated` with a warning suggesting the field.
   Add a scheme by adding a `Scheme` to `SCHEMES`.
   `rc-cut`, `verify-rc` and `promote` run the check.
-- **Approver roster.** One key, `release_approver_roster_path`, default `<project-config>/pmc-roster.md`, read by `promote`, `vote-tally` and `audit-report`.
+- **ASF podlings.** With `project_stage: incubating`, the manual vote uses a separate `release_ipmc_roster_path` (default `<project-config>/ipmc-roster.md`) for the Incubator PMC.
+  The project roster covers the PPMC. The tally preflight checks both files and the load returns the resolved paths under `metadata.vote_rosters`.
+  Promotion checks the RM against the IPMC roster. A missing IPMC roster means a hand-off. ATR dual voting is unsupported.
+- **Approver roster.** The project key is `release_approver_roster_path`, default `<project-config>/pmc-roster.md`, read by `promote`, `vote-tally` and `audit-report`.
   `vote-tally` and `audit-report` block when it is unreadable or has no rows; `promote` treats an unreadable roster as a hand-off.
 - **`keyserver`.** Defaults to `keys.openpgp.org` everywhere; no skill requires it.
 - **ASF identity and `non_asf`.** `project.md` → `organization: ASF` is the only ASF test; `non_asf` is its negation in every skill (there is no `--non-asf` flag and no `is_asf_tlp` key).

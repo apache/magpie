@@ -189,6 +189,14 @@ the analogous draft/promote convention and document it in
 the `dist/dev` URL **and** uploaded to `atr_platform_url` for the
 checks + vote; promotion is still `svn mv` to the `release` bucket.
 
+An ASF podling (`project_stage: incubating`) stages and releases under
+`incubator/foo/`, which the Incubator expects for its vote. Set
+`release_dist_url_template` to
+`https://dist.apache.org/repos/dist/<bucket>/incubator/foo/<version>/`,
+`archive_url_template` to
+`https://archive.apache.org/dist/incubator/foo/`, and `keys_file_url` to
+`https://dist.apache.org/repos/dist/release/incubator/foo/KEYS`.
+
 ## Signing
 
 | Key | Value |
@@ -256,6 +264,7 @@ variants* below).
 | `vote_pass_rule_overrides` | *(none, uses ASF baseline: 3 binding +1 minimum, more binding +1 than -1)* |
 | `vote_subject_template` | `[VOTE] Release <product-name> <version> from <version>-rcN` |
 | `result_subject_template` | `[RESULT] [VOTE] Release <product-name> <version> from <version>-rcN` |
+| `release_ipmc_roster_path` | `<project-config>/ipmc-roster.md` *(ASF podlings only. Keep an independent Incubator PMC roster in the same format as the project roster. The manual vote uses both lists, with the project roster for the PPMC.)* |
 | `release_approver_roster_path` | `<project-config>/pmc-roster.md` *(the default when unset; read by `release-vote-tally`, `release-promote` and `release-audit-report`; non-ASF: e.g. `<project-config>/release-approvers.md`)* |
 | `vote_verification_doc_url` | `https://github.com/<upstream>/blob/<version>-rcN/docs/verifying-a-release-candidate.md` — the human-readable "how to verify this RC" page; `<version>-rcN` is rendered so voters read the page at the tree under vote |
 | `reproducibility_doc_url` | `https://github.com/<upstream>/blob/<version>-rcN/.apache-magpie/docs/release-management/reproducibility.md` — or the framework copy on `apache/magpie` |

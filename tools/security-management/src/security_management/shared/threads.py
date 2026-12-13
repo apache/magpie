@@ -35,6 +35,7 @@ GMAIL_SENTINEL = "No public archive URL — tracked privately on Gmail thread"
 _THREAD_ID = re.compile(r"Gmail thread\s+`?([A-Za-z0-9_-]{6,})`?", re.IGNORECASE)
 _URL = re.compile(r"https?://[^\s)`>\]]+")
 _ROOT = re.compile(r"^Root Message-ID:\s*`?(<[^`]+>|[^`\s]+)`?\s*$", re.IGNORECASE)
+_ANGLE_ENTITY = re.compile(r"&(lt|gt);", re.IGNORECASE)
 _RELAY = re.compile(
     r"\bvia\s+(?:huntr(?:\.com)?|ghsa|hackerone|bugcrowd)\b|asf[- ]relayed|asf[- ]security[- ]relay|"
     r"relayed by|forward(?:er|ed by)|\brelay(?:ed)?\b|-class duplicate",
@@ -48,6 +49,21 @@ EMAIL_STEP = {
     "internal_audit": "skip",
     "indeterminate": "surface_to_user",
 }
+
+
+def unescape_angle_brackets(line: str) -> str:
+    """Turn `&lt;` / `&gt;` back into `<` / `>`, and leave every other entity alone.
+
+    A tracker body written by an older import or edited in the web UI can hold
+    ``Root Message-ID: `&lt;id>` ``; read it as the `<id>` it stands for.
+    """
+    return _ANGLE_ENTITY.sub(lambda m: "<" if m.group(1).lower() == "lt" else ">", line)
+
+
+def root_message_id(line: str) -> str | None:
+    """The id on a ``Root Message-ID:`` line, HTML-escaped brackets read as brackets."""
+    m = _ROOT.match(unescape_angle_brackets(line))
+    return m.group(1) if m else None
 
 
 def _line(text: str) -> dict[str, Any]:
@@ -65,8 +81,8 @@ def _line(text: str) -> dict[str, Any]:
 def classify(value: str | None) -> dict[str, Any]:
     """`{import_path, email_draft_step, thread_id, archive_url, root_message_id, secondary_threads, needs_decision}`."""
     raw = [ln.strip() for ln in (value or "").replace("\r\n", "\n").split("\n")]
-    root = next((m.group(1) for ln in raw if (m := _ROOT.match(ln))), None)
-    lines = [_line(ln) for ln in raw if ln and not _ROOT.match(ln)]
+    root = next((r for ln in raw if (r := root_message_id(ln))), None)
+    lines = [_line(ln) for ln in raw if ln and not root_message_id(ln)]
     out: dict[str, Any] = {
         "thread_id": None,
         "archive_url": None,

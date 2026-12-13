@@ -30,6 +30,7 @@ members = [
     "magpie-fossil",
     "magpie-gitlab",
     "magpie-local-tracker",
+    "magpie-mail-archive-github-discussions",
     "magpie-maildir",
     "magpie-skills",
     "magpie-sourcehut",
@@ -44,6 +45,8 @@ members = [
     "release-config",
     "release-management",
     "release-verify",
+    "repo-hardening",
+    "repo-health-config",
     "reproducible-archive",
     "sandbox-lint",
     "secret-prompt",
@@ -790,6 +793,11 @@ version = "0.1.0"
 source = { editable = "tools/local-tracker" }
 
 [[package]]
+name = "magpie-mail-archive-github-discussions"
+version = "0.1.0"
+source = { editable = "tools/mail-archive-github-discussions" }
+
+[[package]]
 name = "magpie-maildir"
 version = "0.1.0"
 source = { editable = "tools/maildir" }
@@ -1361,6 +1369,36 @@ dev = [
 name = "release-verify"
 version = "0.1.0"
 source = { editable = "tools/release-verify" }
+
+[package.dev-dependencies]
+dev = [
+    { name = "magpie-dev" },
+]
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [{ name = "magpie-dev", editable = "tools/dev" }]
+
+[[package]]
+name = "repo-hardening"
+version = "0.1.0"
+source = { editable = "tools/repo-hardening" }
+
+[package.dev-dependencies]
+dev = [
+    { name = "magpie-dev" },
+]
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [{ name = "magpie-dev", editable = "tools/dev" }]
+
+[[package]]
+name = "repo-health-config"
+version = "0.1.0"
+source = { editable = "tools/repo-health-config" }
 
 [package.dev-dependencies]
 dev = [

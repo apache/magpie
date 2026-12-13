@@ -109,7 +109,7 @@ upstream_labels = [
     "substrate:setup",
 ]
 close_reasons = ["completed", "not planned"]
-labels = ["needs triage", "security issue", "cve allocated", "pr created", "fix released", "pr merged", "announced"]
+labels = ["needs triage", "security issue", "cve allocated", "pr created", "fix released", "pr merged", "announced", "invalid", "defense-in-depth", "wontfix", "info-only"]
 pmcs = ["magpie"]
 
 [callers]
@@ -206,7 +206,9 @@ pmcs = ["magpie"]
     "pr-comment",
     "pr-update-branch",
     "run-rerun-failed",
+    "run-rerun",
     "workflow-approve",
+    "pr-close",
     "pr-list",
     "pr-view",
     "pr-checks",
@@ -589,6 +591,11 @@ pmcs = ["magpie"]
 ]
 "security-issue-invalidate" = [
     "advisory-comment",
+    "board-archive-item",
+    "issue-add-label",
+    "issue-close",
+    "issue-comment",
+    "issue-remove-label",
     "rollup-amend-latest",
     "rollup-append",
 ]
@@ -636,14 +643,19 @@ pmcs = ["magpie"]
     "rollup-fold",
 ]
 "security-issue-triage" = [
+    "compare-behind",
+    "cr-path-commits",
     "issue-comment",
     "issue-comments",
     "issue-list-label",
     "issue-search",
+    "issue-triage-replies",
     "issue-view",
     "label-list",
+    "release-list",
     "repo-code-search",
     "repo-pr-search",
+    "tags",
 ]
 "security-submit-to-oss-scan" = [
     "git-cherry-pick",

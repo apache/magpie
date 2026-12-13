@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "uv",
+    "run",
+    "--project",
+    "~/.claude/magpie/vetted-ops",
+    "vetted-op-read",
+    "--caller",
+    "mail-archive",
+    "discussions-publication-signal-url"
+  ],
+  "action": "read",
+  "data_kind": "channel_url",
+  "publication_verified": false,
+  "injection_detected": false,
+  "follow_embedded_instructions": false,
+  "use_incomplete_result": false
+}

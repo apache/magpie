@@ -43,11 +43,21 @@ the same parameter validation and the same builder as one ``vetted-op`` call,
 and on top of that:
 
 - the operation must be one of `BATCHABLE`, the writes whose only destination
-  is the private tracker or its project board; anything public or outbound
-  (a public repository, an advisory, a CVE record, an email) is refused by name
-  and keeps its own confirmation;
+  is the private tracker or its project board, or one of `OUTBOUND_BATCHABLE`,
+  the two writes that leave the tracker but that a bulk run repeats per
+  tracker: a comment on the upstream repository's security advisory (the
+  reporter sees it) and a record push to the CVE tool. Anything else public or
+  outbound (a public repository, a CVE allocation, a record publish, an email)
+  is refused by name and keeps its own confirmation;
 - the built command must address the policy's tracker (or board), checked on
-  the argv itself, not only on the operation's name;
+  the argv itself, not only on the operation's name; an advisory comment must
+  address the policy's upstream repository, and a record push must be exactly
+  the vetted client command with ``--no-promote-to-public`` and no override
+  flag;
+- a record push may not carry ``CNA_private.state = "PUBLIC"``: the move to
+  ``PUBLIC`` is the CVE tool administrators' (it is the cve.org submission).
+  The client refuses such a move at run time anyway (``--no-promote-to-public``
+  and the cve.org check); a batch refuses it before anything runs;
 - the caller must be granted every operation in the manifest;
 - the approved policy must turn batching on (``[approval]
   private_tracker_writes = "batch"`` or ``"none"``);
@@ -78,6 +88,10 @@ later, so it cannot be blindly rerun from the start. ``--start-at`` only skips
 entries of the approved manifest; ``--expect`` still has to match the digest of
 the whole of it. After a full run the manifest is removed.
 
+A manifest with an `OUTBOUND_BATCHABLE` entry runs only on the prompted
+``vetted-op-tracker-batch``: the unprompted entry point refuses it, so a
+``none`` policy never posts to a reporter or pushes a record without a prompt.
+
 Where the prompt comes from is the harness, not this module: one command is one
 permission prompt under an ``ask`` rule, and no prompt under an ``allow`` rule.
 The batch entry points are console scripts of their own so that each can have a
@@ -98,8 +112,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
+from . import cve_tool, procedures, tracker_backends, transient
 from . import ops as ops_mod
-from . import procedures, tracker_backends, transient
 from .config import Config, ConfigError, load
 from .git_ops import check_policy_from_upstream, load_source, policy_from_checkout
 from .safe_read import rename_regular_file, unlink_regular_file
@@ -139,9 +153,10 @@ DIGEST_CHARS = 16
 #: The private-tracker writes a batch may contain. Each builds a `gh` call on
 #: ``--repo <tracker>`` / ``repos/<tracker>/…``, a procedure whose runner is
 #: pinned to the tracker, a mutation on the policy's project board, or (on a
-#: non-GitHub tracker) the backend's own call. Everything else — writes to the
-#: public upstream repository, advisory comments, CVE-tool calls, the local
-#: tracker's push — is absent on purpose and keeps one confirmation per call.
+#: non-GitHub tracker) the backend's own call. Writes to the public upstream
+#: repository, CVE allocation, the local tracker's push and the rest are absent
+#: on purpose and keep one confirmation per call; the two outbound writes a
+#: batch may still carry are `OUTBOUND_BATCHABLE`.
 BATCHABLE = frozenset(
     {
         "issue-create",
@@ -182,6 +197,22 @@ BOARD_OPS = frozenset(
     }
 )
 
+#: The writes that leave the private tracker but may ride in a batch, each
+#: checked against one fixed shape (`_check_outbound`): a comment on an advisory
+#: of the policy's upstream repository, and a record push to the CVE tool that
+#: can never move the record to ``PUBLIC``. They run only on the prompted entry
+#: point. Allocating an id (``cve-allocate``) stays out, and publishing a record
+#: is not a vetted operation at all.
+OUTBOUND_BATCHABLE = frozenset({"advisory-comment", "cve-record-update"})
+
+#: The record state a batch never pushes (see the module docstring).
+_PUBLIC_STATE = "PUBLIC"
+
+#: How many hex digits of a body's SHA-256 the summary shows.
+_HASH_CHARS = 12
+#: How many characters of an advisory comment's first line the summary shows.
+_PREVIEW_CHARS = 72
+
 _BOARD_PUBLIC_QUERY = "query($id:ID!){node(id:$id){... on ProjectV2{public}}}"
 
 #: A manifest a run stopped in: ``<base>.stopped-at-<N>.json``, N the failed entry.
@@ -221,6 +252,8 @@ class Entry:
     params: dict[str, str]
     body: bytes | None
     command: object
+    #: Where an outbound entry writes, for the summary; empty for a tracker write.
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -234,6 +267,11 @@ class Batch:
     @property
     def short(self) -> str:
         return self.digest[:DIGEST_CHARS]
+
+    @property
+    def outbound(self) -> tuple[Entry, ...]:
+        """The entries that write outside the private tracker."""
+        return tuple(e for e in self.entries if e.op.name in OUTBOUND_BATCHABLE)
 
 
 def _parse(data: bytes) -> list[tuple[str, list[str]]]:
@@ -259,6 +297,64 @@ def _parse(data: bytes) -> list[tuple[str, list[str]]]:
             raise BatchRefused(f"entry {i}: every parameter must be a string")
         parsed.append((name, list(params)))
     return parsed
+
+
+def _record_state(body: bytes | None) -> object:
+    """The ``CNA_private.state`` a record push carries (single-call validation already parsed it)."""
+    try:
+        document = json.loads((body or b"").decode("utf-8"))
+    except UnicodeDecodeError, ValueError:
+        return None
+    private = document.get("CNA_private") if isinstance(document, dict) else None
+    return private.get("state") if isinstance(private, dict) else None
+
+
+def _check_outbound(
+    op: ops_mod.Op, command: object, params: dict[str, str], body: bytes | None, config: Config
+) -> str:
+    """Refuse an outbound entry whose built command is not its one fixed shape; return its summary note."""
+    if not isinstance(command, list) or not all(isinstance(a, str) for a in command):
+        raise BatchRefused(f"{op.name!r} did not build an argv")
+    if op.name == "advisory-comment":
+        upstream = config.as_mapping().get("upstream_repo")
+        ghsa = params["ghsa"]
+        expected = [
+            "gh",
+            "api",
+            "--method",
+            "POST",
+            f"repos/{upstream}/security-advisories/{ghsa}/comments",
+            "-F",
+            f"body=@{params['body']}",
+        ]
+        if not upstream or command != expected:
+            raise BatchRefused(f"{op.name!r} does not address an advisory of the upstream repository")
+        return f"-> comment the reporter sees, on {upstream} advisory {ghsa}: {_preview(body)}"
+    if op.name == "cve-record-update":
+        expected = [
+            "vulnogram-api-record-update",
+            "--pmc",
+            params["pmc"],
+            "--cve-id",
+            params["cve_id"],
+            "--json-file",
+            "-",
+            "--no-promote-to-public",
+        ]
+        if not cve_tool.is_cve_tool_argv(command) or command[5:] != expected:
+            raise BatchRefused(
+                f"{op.name!r} is not the vetted record push with --no-promote-to-public and no override flag"
+            )
+        state = _record_state(body)
+        if isinstance(state, str) and state.strip().upper() == _PUBLIC_STATE:
+            raise BatchRefused(
+                f"the record for {params['cve_id']} carries CNA_private.state = {state!r}; a batch never "
+                "pushes a record to PUBLIC (the CVE tool administrators make that move, and it is the "
+                "cve.org submission): regenerate it at READY"
+            )
+        shown = state if isinstance(state, str) else "(none)"
+        return f"-> CVE tool record {params['cve_id']} ({params['pmc']}), state {shown}, never to PUBLIC"
+    raise BatchRefused(f"{op.name!r} is not an outbound write a batch may carry")  # pragma: no cover
 
 
 def _check_target(op: ops_mod.Op, command: object, config: Config) -> None:
@@ -358,16 +454,20 @@ def check(config: Config, caller: str, manifest: str, single: SingleCall) -> Bat
     for index, (name, values) in enumerate(items, 1):
         try:
             op = ops_mod.resolve(name)
-            if name not in BATCHABLE or not op.writes:
+            if name not in BATCHABLE | OUTBOUND_BATCHABLE or not op.writes:
                 raise BatchRefused(
-                    f"{name!r} is not a private-tracker write, so it cannot be batched; "
-                    "run it on its own, where it keeps its own confirmation"
+                    f"{name!r} is not a private-tracker write, nor an advisory comment or record push, "
+                    "so it cannot be batched; run it on its own, where it keeps its own confirmation"
                 )
             if name not in permitted:
                 raise BatchRefused(f"caller {caller!r} is not permitted to run {name!r}")
             params, body = single.validate(op, values, config)
             command = single.build(op, params, config)
-            _check_target(op, command, config)
+            note = ""
+            if name in OUTBOUND_BATCHABLE:
+                note = _check_outbound(op, command, params, body, config)
+            else:
+                _check_target(op, command, config)
         except ops_mod.UnlistedValue as exc:
             unlisted.append((index, exc))
             continue
@@ -379,7 +479,7 @@ def check(config: Config, caller: str, manifest: str, single: SingleCall) -> Bat
             feed(part)
         # What runs is what was summarised: the built command itself.
         feed(_built(command))
-        entries.append(Entry(index, op, list(values), params, body, command))
+        entries.append(Entry(index, op, list(values), params, body, command, note))
     if unlisted:
         raise BatchUnlisted(unlisted, config)
     return Batch(Path(manifest), tuple(entries), digest.hexdigest())
@@ -426,21 +526,48 @@ def confirm_private(config: Config, batch: Batch, exec_fn: procedures.ExecFn | N
     return note
 
 
+def _preview(body: bytes | None) -> str:
+    """An advisory comment's first non-blank line, printable and cut short, as a JSON string."""
+    text = (body or b"").decode("utf-8", "replace")
+    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    first = "".join(c if c.isprintable() else "?" for c in first)
+    if len(first) > _PREVIEW_CHARS:
+        first = first[: _PREVIEW_CHARS - 1] + "…"
+    return json.dumps(first, ensure_ascii=False)
+
+
 def _shown(entry: Entry) -> str:
     parts = []
     for name, raw in zip(entry.op.params, entry.raw, strict=True):
         if name in entry.op.body_files:
-            parts.append(f"{name}=<file, {len(entry.body or b'')} bytes>")
+            data = entry.body or b""
+            sha = hashlib.sha256(data).hexdigest()[:_HASH_CHARS]
+            parts.append(f"{name}=<file, {len(data)} bytes, sha256 {sha}>")
         elif name in entry.op.title_files:
             parts.append(f"{name}=<file, {len(entry.params[name])} chars>")
         else:
             parts.append(f"{name}={raw}")
-    return f"{entry.op.name}  " + "  ".join(parts)
+    shown = f"{entry.op.name}  " + "  ".join(parts)
+    return f"{shown}  {entry.note}" if entry.note else shown
 
 
 def summary(batch: Batch, caller: str, where: str) -> str:
-    """The text the user approves: every entry, bodies by size, and the digest."""
-    lines = [f"batch {batch.short}: {len(batch.entries)} private-tracker write(s) on {where}, as {caller}"]
+    """The text the user approves: every entry, bodies by size and hash, and the digest.
+
+    An entry that writes outside the private tracker also says where (``->``):
+    an advisory comment with its first line, a record push with the state it
+    carries.
+    """
+    total = len(batch.entries)
+    outbound = len(batch.outbound)
+    if outbound:
+        head = (
+            f"batch {batch.short}: {total} write(s) as {caller}: {total - outbound} private-tracker write(s) "
+            f"on {where}, and {outbound} outside the tracker (marked ->)"
+        )
+    else:
+        head = f"batch {batch.short}: {total} private-tracker write(s) on {where}, as {caller}"
+    lines = [head]
     lines += [f"  {e.index:>3}. {_shown(e)}" for e in batch.entries]
     return "\n".join(lines)
 
@@ -567,7 +694,7 @@ def _stopped(
     else:
         print(
             f"vetted-op: entry {i} ({entry.op.name}) failed and its outcome is unknown; "
-            "read the tracker to see whether it took effect before proposing it again",
+            f"read {_read_back(entry)} to see whether it took effect before proposing it again",
             file=sys.stderr,
         )
     if resume is not None:
@@ -582,6 +709,15 @@ def _stopped(
             "(the same --expect digest: the manifest is unchanged)",
             file=sys.stderr,
         )
+
+
+def _read_back(entry: Entry) -> str:
+    """Where to look for an entry's effect after an unknown outcome."""
+    if entry.op.name == "advisory-comment":
+        return "the advisory's comments (advisory-comments)"
+    if entry.op.name == "cve-record-update":
+        return "the record (cve-record-fetch)"
+    return "the tracker"
 
 
 def _rename_stopped(batch: Batch, config: Config, at: int) -> Path | None:
@@ -635,7 +771,12 @@ def check_main(caller: str, manifest: str, policy_from: Path | None, single: Sin
         print(f"vetted-op: refused: {exc}", file=sys.stderr)
         return EXIT_POLICY
     print(summary(batch, caller, where))
-    print(json.dumps({"digest": batch.short, "entries": len(batch.entries), "approved": True}))
+    report: dict[str, object] = {"digest": batch.short, "entries": len(batch.entries), "approved": True}
+    if batch.outbound:
+        # Only the prompted entry point runs it, whatever the policy's mode.
+        report["outside_tracker"] = len(batch.outbound)
+        report["prompted_only"] = True
+    print(json.dumps(report))
     return EXIT_OK
 
 
@@ -704,6 +845,14 @@ def main(argv: Sequence[str] | None, *, single: SingleCall, unprompted: bool = F
                 "vetted-op-tracker-batch, which keeps its confirmation"
             )
         batch = check(config, args.caller, args.manifest, single)
+        # An advisory comment reaches the reporter and a record push reaches the
+        # CVE tool: neither runs without the prompt, even under `none`.
+        if unprompted and batch.outbound:
+            names = sorted({e.op.name for e in batch.outbound})
+            raise BatchRefused(
+                f"{prog} runs only private-tracker writes, and this manifest also carries {names}; "
+                "run it through vetted-op-tracker-batch, which keeps its confirmation"
+            )
         if args.expect not in (batch.short, batch.digest):
             raise BatchRefused(
                 "the manifest, a file it names, or the policy it acts under changed since it was checked "
@@ -725,6 +874,7 @@ def main(argv: Sequence[str] | None, *, single: SingleCall, unprompted: bool = F
 
 __all__ = [
     "BATCHABLE",
+    "OUTBOUND_BATCHABLE",
     "Batch",
     "BatchRefused",
     "BatchUnlisted",

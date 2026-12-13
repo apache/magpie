@@ -61,7 +61,8 @@ error, and two skills that probe or verify the setup on demand.
   browser in a container through the container gateway, with the build,
   server and tests still sandboxed, and never excludes the test command,
   #2525), `/tmp` read-only, `gh` inside the sandbox (TLS
-  `OSStatus -26276` / `HTTP 401`), `prek` or `uv` not found or unable
+  `OSStatus -26276` / `HTTP 401`, or `failed to read configuration`
+  on `~/.config/gh/config.yml`), `prek` or `uv` not found or unable
   to write its cache (the home-directory dev-tool paths not granted in
   the worktree's `settings.local.json`, #1359), `uv python install` or
   `uv tool install` failing under `~/.local/share/uv/` (deliberately
@@ -231,6 +232,11 @@ error, and two skills that probe or verify the setup on demand.
   signature → anchor table, install recipe, and trade-offs.
 
 ## Behaviour & contract
+
+- **Cloud reads.** With the sandbox enabled, check 9 verifies both `vetted-op-cloud` launcher exclusions
+  and approval rules, the credential protections and the direct CLI denies (#2893).
+  A configured cloud policy triggers this check even if all launcher rules are missing.
+  The operator confirms live hook registration and trust before running a cloud read.
 
 - **The catalog is the source of truth.** The hook, the doctor and the
   verify skill are discoverability layers over it. A new failure mode

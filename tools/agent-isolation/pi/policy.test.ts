@@ -50,6 +50,20 @@ test("asked commands ask, including the bare command", () => {
 	}
 });
 
+test("cloud reads ask through the dispatcher and credentials stay off limits", () => {
+	for (const launcher of ["uv run --project", "uvx --from"]) {
+		assert.equal(policy.decide(launcher + " ~/.claude/magpie/vetted-ops vetted-op-cloud policy"), "ask");
+	}
+	for (const cli of ["aws", "gcloud", "az"]) {
+		assert.equal(policy.decide(cli + " --version"), "deny");
+	}
+	for (const dir of [".aws", ".azure", ".config/gcloud", ".config/apache-magpie/cloud/aws"]) {
+		const file = join(homedir(), dir, "config");
+		assert.ok(policy.readDenied(file, cwd));
+		assert.ok(policy.writeDenied(file, cwd));
+	}
+});
+
 test("deny outranks ask", () => {
 	assert.equal(policy.decide("git push && curl x"), "deny");
 });

@@ -24,12 +24,14 @@
     - [The pr-management-triage reads](#the-pr-management-triage-reads)
     - [The other pr-management reads](#the-other-pr-management-reads)
     - [The pr-management-stats reads](#the-pr-management-stats-reads)
+  - [Repository settings](#repository-settings)
   - [Tracker procedures: rollup and body-field writes](#tracker-procedures-rollup-and-body-field-writes)
   - [Report pages on the tracker's wiki](#report-pages-on-the-trackers-wiki)
   - [Release-plan pages on the tracker's wiki](#release-plan-pages-on-the-trackers-wiki)
   - [Batches of private-tracker writes](#batches-of-private-tracker-writes)
   - [Tracker backends](#tracker-backends)
   - [Git operations the sandbox blocks](#git-operations-the-sandbox-blocks)
+  - [Cloud reads through `vetted-op-cloud`](#cloud-reads-through-vetted-op-cloud)
   - [Wiring it into settings](#wiring-it-into-settings)
     - [Codex native rules](#codex-native-rules)
   - [Tests](#tests)
@@ -56,6 +58,8 @@ The package itself is stdlib-only.
 - **CLIs:** the `gh` CLI on `PATH`, authenticated for the repositories the policy names.
 HTTP operations do not use `gh` or `curl`; they use the `urllib.request` standard library module.
 With a non-GitHub security tracker (`[tracker] platform`), tracker operations run `uv` and that backend's CLI instead of `gh` — see [Tracker backends](#tracker-backends).
+`vetted-op-cloud` runs `aws`, `gcloud` or `az` instead, each only for the providers its policy configures (see [Cloud reads through `vetted-op-cloud`](#cloud-reads-through-vetted-op-cloud)).
+The public `discussions-*` reads run `uv` and the [Discussions adapter](../mail-archive-github-discussions/README.md#sandboxed-reads) shipped beside this dispatcher.
 - **Credentials:** whatever `gh` already uses (`~/.config/gh/`).
 This tool reads no credential of its own and stores none.
 - **Network:** `github.com` / `api.github.com` for `gh` operations.
@@ -158,14 +162,14 @@ The agent chooses its own `Skill` calls, so the rule catches an accidental calle
 It allows whenever it cannot tell which skill is running, and other harnesses are not checked, so the policy still limits the agent as a whole and the rest of this section stands.
 
 What *can* be bound is the **entry point**, because a permission rule keys on the
-command and argv cannot change which binary is running. Hence two console
-scripts over one catalogue:
+command and argv cannot change which binary is running. The entry points have distinct permissions:
 
 | Entry point | Can write? | Intended permission |
 |---|---|---|
 | `vetted-op-read` | never — refused before policy is consulted | `allow` |
 | `vetted-op-tracker` | only the [tracker procedures](#tracker-procedures-rollup-and-body-field-writes), `tracker-publish`, [`wiki-page-put`](#report-pages-on-the-trackers-wiki) and [`release-plan-put`](#release-plan-pages-on-the-trackers-wiki) — everything else refused before policy is consulted | `ask`, and excluded from the sandbox |
 | `vetted-op-git` | only the [git operations](#git-operations-the-sandbox-blocks), plus `git-pr-create` (the one `gh` call there) | `ask`, and excluded from the sandbox |
+| `vetted-op-cloud` | never, only [cloud reads](#cloud-reads-through-vetted-op-cloud) | `ask`, and excluded from the sandbox |
 | `vetted-op` | yes, subject to policy | `ask` (or unlisted) |
 
 That split is what lets the read path lose its prompts without the write path
@@ -218,9 +222,12 @@ upstream = "acme/product"
 
 [values]
 labels        = ["needs triage", "security issue", "cve allocated", "pr merged",
-                 "defense-in-depth"]
+                 "invalid", "defense-in-depth", "wontfix", "info-only"]
 # Issues *and* PRs. List every label a skill may set, by name: a publishing
 # skill labels the pull request it opened with pr-add-label, one per call.
+# `security-issue-invalidate` adds `invalid`, `defense-in-depth`, `wontfix`
+# and `info-only` by default, and removes the tracker's scope labels, so an
+# adopter also lists its scope labels and any `invalidate.reason_labels` here.
 # `pr-management-triage` adds three of these by name: mark-ready and
 # promote-bot-draft add "ready for maintainer review", flag-suspicious
 # "suspicious changes detected", and close the multiple-violations one.
@@ -436,7 +443,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 # Do not duplicate TOML keys or grant every operation to every caller.
 "security-issue-invalidate" = ["rollup-append", "rollup-amend-latest",
                                # The closing comment on a GHSA-relay-only report.
-                               "advisory-comment"]
+                               "advisory-comment",
+                               # Steps 6b-6e: closing comment, labels, close and board archive.
+                               "issue-comment", "issue-add-label", "issue-remove-label",
+                               "issue-close", "board-archive-item"]
 "security-issue-triage" = ["issue-view", "issue-comments",
                            # Step 1: the `needs triage` queue, and the CVE selector.
                            "issue-list-label", "issue-search",
@@ -446,6 +456,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "repo-pr-search", "repo-code-search", "cr-path-commits",
                            # Step 2 item 7: the release check's upstream release tags.
                            "tags", "release-list",
+                           # Step 2 item 8: how far the commit that was read is behind the default branch.
+                           "compare-behind",
                            # Step 4: the tracker's labels and colours, to name an existing area or product label.
                            "label-list",
                            # Step 6: the confirmed triage-proposal comment.
@@ -463,8 +475,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "compare-behind", "team-members", "upstream-permission", "viewer",
                            "pr-view-with-body", "pr-triage-recovery-state", "pr-triage-comment-receipt",
                            "pr-add-label", "upstream-label-list", "pr-remove-label", "pr-draft", "pr-ready",
-                           "pr-comment", "pr-update-branch", "run-rerun-failed",
-                           "workflow-approve"]
+                           "pr-comment", "pr-update-branch", "run-rerun-failed", "run-rerun",
+                           "workflow-approve", "pr-close"]
 "pr-management-code-review" = ["viewer", "upstream-permission", "pr-review-context",
                                "pr-files", "pr-diff", "pr-comments", "pr-reviews",
                                "pr-checks", "pr-list", "pr-list-label",
@@ -522,12 +534,45 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "issue-stale-sweep"     = ["repo-issue-list", "repo-issue-view", "repo-issue-comment",
                            "repo-issue-close", "repo-issue-reopen"]
 "issue-backlog-stats"   = ["repo-issue-list"]
+# Public Discussions archive reads.
+"mail-archive" = [
+    "discussions-search-thread-url",
+    "discussions-fetch-thread",
+    "discussions-list-recent-threads",
+    "discussions-resolve-advisory-announcement-url",
+    "discussions-publication-signal-url",
+]
 "license-compliance-audit" = ["repo-view", "repo-tree", "repo-file"]
 "flaky-test-triage"     = ["run-list", "run-view", "pr-view"]
 "release-verify-rc"     = ["release-list", "release-view", "tags", "repo-file"]
 "release-rc-cut"        = ["tags", "repo-issue-comment"]
 "contributor-nomination" = ["user-profile", "pr-list", "repo-issue-list"]
 "mentoring-welcome"     = ["repo-issue-view", "repo-issue-comment", "pr-view"]
+# Repository settings (see "Repository settings"): the reads for the audit,
+# the writes for the apply step, which run through `vetted-op` behind confirmation.
+"repo-hardening-audit"  = ["ruleset-list", "ruleset-get", "branch-protection-get",
+                           "environment-list", "environment-get", "environment-branch-policies",
+                           "secret-names", "environment-secret-names",
+                           "variable-names", "environment-variable-names",
+                           "actions-permissions", "actions-selected-actions",
+                           "actions-workflow-permissions", "actions-fork-pr-approval",
+                           "repo-settings", "immutable-releases", "dependabot-alerts-status",
+                           "repo-viewer-permissions"]
+# Writes that only add or tighten protection. `environment-put` is left out on
+# purpose: it can lower a wait timer (see "Repository settings").
+"repo-hardening-apply"  = ["ruleset-create", "environment-branch-policy-add",
+                           "repo-set-pr-option", "actions-restrict-workflow-permissions",
+                           "repo-enable-security-feature",
+                           # Read-back after each write.
+                           "ruleset-get", "environment-get", "environment-branch-policies",
+                           "actions-workflow-permissions", "repo-settings",
+                           "dependabot-alerts-status", "repo-viewer-permissions",
+                           # The file changes: one local commit, then the PR the user confirms.
+                           "git-fetch", "git-worktree-add", "git-worktree-sync",
+                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-switch", "git-switch-create",
+                           "git-stage", "git-commit", "git-push-branch", "git-pr-create",
+                           "git-delete-fork-branch"]
 ```
 
 `mentoring-welcome` needs no operation of its own: it works on upstream issues
@@ -910,12 +955,16 @@ overrides. Three operations run it instead, outside the sandbox through
   its `cveMetadata.cveId` is the target id (the client posts to `--cve-id`
   whatever the document says), and refuses a top-level `go` key, which Vulnogram
   reads as a request envelope rather than record content.
-- Publishing (`vulnogram-api-record-publish`) has no operation. It is the
-  release manager's terminal step and stays a hand-run command. For the same
+- Publishing (`vulnogram-api-record-publish`) has no operation. The move to
+  `PUBLIC` is the CVE tool administrators' (it is the `cve.org` submission),
+  and the client refuses it unless `cve.org` already has the record, so it
+  stays a hand-run catch-up command. For the same
   reason `cve-record-update` always passes `--no-promote-to-public`: a push
   that would move `CNA_private.state` to `PUBLIC` from any other state
   (including a first push) is refused, while re-pushing a record that is
   already `PUBLIC` is unaffected.
+- `cve-record-update` may also be an entry of a [batch](#batches-of-private-tracker-writes),
+  which refuses any record carrying `PUBLIC` before anything runs.
 
 Grant them to the callers that push records or allocate:
 `cve-record-fetch` and `cve-record-update` to `security-issue-sync` and
@@ -1013,6 +1062,103 @@ selector parameter narrows a sweep and cannot re-aim it.
 | `gql-pr-stats-closed-search` | `date` (strict `YYYY-MM-DD`) | closed and merged PRs since the date through the search index, every page — the `fast-closed` opt-in, capped at 1000 |
 
 The open sweep carries each PR's changed files (for the CODEOWNERS panel); the committers roster comes from `team-members`.
+
+## Repository settings
+
+The upstream repository's configuration: rulesets, branch protection, environments, Actions permissions, merge options and security features.
+Every operation addresses the policy's `upstream`; none takes a repository, and every parameter that reaches an API path refuses `..`.
+They live in [`ops_repo_settings.py`](src/vetted_ops/ops_repo_settings.py).
+
+```bash
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-audit ruleset-list
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-audit --save env-production.json environment-get production
+uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply ruleset-create <workspace>/ruleset.json
+uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply repo-set-pr-option delete_branch_on_merge true
+```
+
+| Operation | Kind | Parameters | REST call |
+|---|---|---|---|
+| `ruleset-list` | read | — | `GET /repos/{o}/{r}/rulesets?includes_parents=true`, every page |
+| `ruleset-get` | read | `ruleset_id` | `GET /repos/{o}/{r}/rulesets/{id}` |
+| `branch-protection-get` | read | `branch` | `GET /repos/{o}/{r}/branches/{branch}/protection`; exit `4` when the branch has none |
+| `environment-list` | read | — | `GET /repos/{o}/{r}/environments`, one JSON line per environment |
+| `environment-get` | read | `environment` | `GET /repos/{o}/{r}/environments/{name}` |
+| `environment-branch-policies` | read | `environment` | `GET …/environments/{name}/deployment-branch-policies`, one JSON line per policy |
+| `secret-names` | read | — | `GET /repos/{o}/{r}/actions/secrets`, names only |
+| `environment-secret-names` | read | `environment` | `GET …/environments/{name}/secrets`, names only |
+| `variable-names` | read | — | `GET /repos/{o}/{r}/actions/variables`, names only |
+| `environment-variable-names` | read | `environment` | `GET …/environments/{name}/variables`, names only |
+| `actions-permissions` | read | — | `GET /repos/{o}/{r}/actions/permissions`: enabled, allowed actions |
+| `actions-selected-actions` | read | — | `GET …/actions/permissions/selected-actions`, when only selected actions are allowed |
+| `actions-workflow-permissions` | read | — | `GET …/actions/permissions/workflow`: default token permissions, `can_approve_pull_request_reviews` |
+| `actions-fork-pr-approval` | read | — | `GET …/actions/permissions/fork-pr-contributor-approval`: which fork contributors need approval |
+| `repo-settings` | read | — | `GET /repos/{o}/{r}`, projected to the merge options and `security_and_analysis` |
+| `immutable-releases` | read | — | `GET /repos/{o}/{r}/immutable-releases` |
+| `dependabot-alerts-status` | read | — | `GET /repos/{o}/{r}/vulnerability-alerts`: exit `0` when on, `4` when off or unreadable |
+| `repo-viewer-permissions` | read | — | `GET /repos/{o}/{r}`, projected to `.permissions` (`admin`, `maintain`, `push`, …) |
+| `ruleset-create` | write | `body` | `POST /repos/{o}/{r}/rulesets`, the checked document on stdin |
+| `environment-put` | write | `environment body` | `PUT /repos/{o}/{r}/environments/{name}`, the checked document on stdin |
+| `environment-branch-policy-add` | write | `environment pattern pattern_type` | `POST …/environments/{name}/deployment-branch-policies` |
+| `repo-set-pr-option` | write | `setting enabled` | `PATCH /repos/{o}/{r}` with one boolean |
+| `actions-restrict-workflow-permissions` | write | — | `PUT …/actions/permissions/workflow` with `read` and `false` |
+| `repo-enable-security-feature` | write | `feature` | `PATCH /repos/{o}/{r}` (`security_and_analysis`), or `PUT …/vulnerability-alerts` |
+
+**Names, never values.**
+The secret reads print one name per line: the API never returns a secret's value.
+The variable reads do get values from the API, and their `--jq` projection keeps only the names, so a value never reaches the caller.
+
+**Writes only add or tighten protection.**
+No write can loosen the repository, whatever its parameters:
+
+- There is no operation that updates or deletes a ruleset, turns a security feature off, or widens the token's permissions.
+  A new ruleset is created `active` and layers on the existing ones, so it cannot weaken them.
+- `actions-restrict-workflow-permissions` takes no parameter: it sets the default `GITHUB_TOKEN` to `read` and stops workflows approving pull requests.
+- `repo-enable-security-feature` takes one `feature` (`secret_scanning`, `secret_scanning_push_protection` or `dependabot_alerts`) and only turns it on.
+- `repo-set-pr-option` allows one value per key, or both where neither loosens review:
+
+  | `setting` | Allowed `enabled` | Why |
+  |---|---|---|
+  | `delete_branch_on_merge` | `true` | Head branches do not linger after merge. |
+  | `allow_update_branch` | `true` | Offering branch updates keeps pull requests current; it removes no check. |
+  | `allow_auto_merge` | `true`, `false` | Auto-merge waits for every required review and check, so either value keeps them. |
+  | `allow_merge_commit`, `allow_squash_merge`, `allow_rebase_merge` | `true`, `false` | They choose which merge methods exist, not what a merge requires. |
+
+  No other repository field is reachable: not visibility, not the name, not archiving.
+  The operation changes which merge methods the repository offers and merges nothing, hence its name.
+- `environment-branch-policy-add` takes a `pattern` with a literal prefix: it starts with a letter or digit (`main`, `v*-stable`, `release/*`).
+  Adding a pattern widens which branches or tags may deploy, so a pattern that starts with a wildcard (`*`, `**`, `*-release`) is refused: it would let a branch of almost any name, one anybody with push access can create, deploy.
+  `pattern_type` is `branch` or `tag`.
+- `ruleset_id` is a number.
+  `branch` is a git ref under the usual rules.
+  `environment` is letters, digits, `.`, `_` and `-`, starting with a letter or digit, at most 100 characters, and never `..`.
+  `pattern` is letters, digits, `.`, `_`, `-`, `/` and `*`, with no `..`, no `//` and no trailing `/`.
+
+**The documents are checked before anything runs.**
+`ruleset-create` and `environment-put` take a JSON file from the workspace, read once like any body and sent on stdin (`gh api --input -`).
+The dispatcher parses it first and refuses, with exit `3`, a document outside the shape:
+
+- A ruleset is a JSON object of at most 256 KiB with `name`, `target` (`branch`, `tag` or `push`), `enforcement` and `rules` (a list of objects, each with a `type`).
+  `enforcement` must be `active`: a `disabled` or `evaluate` ruleset enforces nothing.
+  It may also carry `conditions` and `bypass_actors`, and no other key, so a document read back with `ruleset-get` has its `id`, `source` and timestamps removed before it is sent.
+- Every bypass actor's `actor_type` is `RepositoryRole`, `DeployKey`, `Integration` or `OrganizationAdmin`.
+  A ruleset that a team or a single user could bypass is refused.
+- An environment document carries exactly `wait_timer` (0 to 43200 minutes), `prevent_self_review` (`true`), `reviewers` (one to six `{"type": "User" | "Team", "id": <number>}`) and `deployment_branch_policy` (both `protected_branches` and `custom_branch_policies`, exactly one of them `true`).
+  `null` reviewers, an empty reviewer list, `null` branch policy (any branch may deploy) and `prevent_self_review: false` are refused.
+- GitHub's reference for the environment call does not say what an omitted key does to an existing protection rule.
+  So every key is required: the document states the whole protection, and the call never depends on how an omitted key is treated.
+
+**`environment-put` is not granted to `repo-hardening-apply`.**
+One call cannot compare the document with the environment's current state, so it can set a shorter wait timer than the one in place, or replace the reviewers with others.
+Grant it only to a caller whose skill reads the environment with `environment-get` first and shows the change to the user.
+
+**Writes stay behind confirmation.**
+The writes run through `vetted-op`, which stays in `ask`.
+`vetted-op-read` refuses every one of them before it reads the policy, and `vetted-op-tracker` does not run them.
+Read the setting back after each write (the `repo-hardening-apply` grant above includes the reads for that).
+
+**Endpoints to confirm before relying on them.**
+`actions-fork-pr-approval` and `immutable-releases` use REST endpoints GitHub added recently; a GitHub Enterprise Server that predates them answers `404` (exit `4`).
+The merge option fields of `repo-settings` come back `null` for a caller without admin or maintain rights on the repository; read `repo-viewer-permissions` first.
 
 ## Tracker procedures: rollup and body-field writes
 
@@ -1152,12 +1298,13 @@ the closed set of git commands and the pinned configuration.
 
 | Operation | Kind | Parameters | Prints |
 |---|---|---|---|
-| `release-plan-put` | write | `plan body` | `{"url", "revision"}`: the page URL and the pushed commit. On an existing page only the block is replaced, and the notes around it stay. An unchanged page is not committed. |
-| `release-plan-get` | read | `plan` | `{"plan", "url", "cut_date", "release_manager", "trackers"}`, parsed from the page. |
+| `release-plan-put` | write | `plan body` | `{"url", "revision"}`: the page URL and the pushed commit. On an existing page only the block is replaced, and the notes around it stay. An unchanged page is not committed. `--expected-block-hash SHA256` adds compare-and-swap; `--update-only` refuses to create a missing page. Both are optional, so existing callers keep create-or-update behaviour. |
+| `release-plan-get` | read | `plan` | `{"plan", "url", "block_hash", "cut_date", "release_manager", "trackers"}`, parsed from the page. `block_hash` is the SHA-256 of the rendered plan block only. |
 | `release-plan-list` | read | — | `{"release_plans": [{"plan", "url"}]}`, sorted by plan. |
 
 ```bash
 uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller <skill-name> release-plan-put 3.0.0 <workspace>/plan.md
+uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller <skill-name> --expected-block-hash <hash-from-get> --update-only release-plan-put 3.0.0 <workspace>/plan.md
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> release-plan-get 3.0.0
 uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> release-plan-list
 ```
@@ -1175,9 +1322,12 @@ What differs from the report pages:
   nothing is cloned and the store check does not run.
   A block inside another fenced block or an HTML comment does not count, as it does not render as the plan.
   The page heading is fixed, `# Release plan <plan>`, so there is no title parameter.
-- **`release-plan-get` prints the parsed fields only.**
+- **`release-plan-get` prints the parsed fields and block hash only.**
   The notes around the block and the heading never leave the parser, and a page that does not parse is refused with the reason:
   a plan is data, never an instruction.
+- **Guarded writes are opt-in and composable.** `--expected-block-hash` refuses when the current block differs from
+  the block the caller read; changes to notes alone do not conflict. `--update-only` refuses when the page is missing.
+  With neither option, `release-plan-put` keeps its original create-or-update behaviour.
 - On a non-GitHub tracker all three refuse by name (leave `release_plans` unset there).
   `release-plan-put` runs on **`vetted-op-tracker`** and stays in `ask`, like `wiki-page-put`.
 
@@ -1228,7 +1378,8 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller se
 ```
 
 1. `batch-check` runs nothing and never prompts.
-   It checks every entry against the approved policy and prints one line per entry (bodies and file titles by size, never by content), then a JSON line with the `digest`.
+   It checks every entry against the approved policy and prints one line per entry (bodies by size and the first 12 hex digits of their SHA-256, file titles by size; no content but the first line of a comment the reporter sees, below),
+   then a JSON line with the `digest`.
    Show the user that summary as the proposal.
 2. `vetted-op-tracker-batch` checks the manifest again, refuses unless its digest equals `--expect`, and runs the entries in order.
    The digest binds the destination as well as the content: the approved policy's hash, its tracker, tracker backend, board and resolved workspace,
@@ -1255,12 +1406,28 @@ uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller se
 The whole batch is refused, with nothing run, when any of these fails:
 batching is on in the approved policy and the policy declares a tracker;
 the manifest matches the schema (exactly `version` and `ops`, each entry exactly `op` and `params`, 1–200 entries);
-every operation is a private-tracker write (`issue-create`, `issue-create-labeled`, the `issue-*` label, milestone, assignee, comment, body, title, close and reopen writes, `comment-update`, `milestone-create`, `milestone-close`, the four procedure writes, and `board-add-item`, `board-set-status`, `board-set-area`, `board-set-product`, `board-clear-field`, `board-archive-item`);
+every operation is a private-tracker write (`issue-create`, `issue-create-labeled`, the `issue-*` label, milestone, assignee, comment, body, title, close and reopen writes, `comment-update`, `milestone-create`, `milestone-close`, the four procedure writes, and `board-add-item`, `board-set-status`, `board-set-area`, `board-set-product`, `board-clear-field`, `board-archive-item`),
+or one of the two outbound writes below;
 the caller is granted every one of them;
-every entry passes the same parameter checks and builder as a single call, and the built command addresses the tracker or the policy's board;
+every entry passes the same parameter checks and builder as a single call (the same workspace rule for every body and record file), and the built command addresses the tracker or the policy's board;
 and, on GitHub, the tracker reports itself private and the board, when a board write is present, not public.
-Public and outbound writes (`pr-*`, `repo-issue-*`, `advisory-comment`, `cve-allocate`, `cve-record-update`, `tracker-publish`, every `vetted-op-git` operation) are refused by name, even when granted: they keep their own confirmation.
+Other public and outbound writes (`pr-*`, `repo-issue-*`, `cve-allocate`, `tracker-publish`, every `vetted-op-git` operation) are refused by name, even when granted: they keep their own confirmation.
 No grant is needed for the batch itself; the caller needs the grants for the operations in it.
+
+Two outbound writes may ride in a batch, because a bulk sync repeats them per tracker right after the tracker writes:
+
+| Operation | Checked on the built command | Its summary line adds |
+|---|---|---|
+| `advisory-comment` | exactly the `POST repos/<upstream>/security-advisories/<GHSA>/comments` call, on the policy's upstream repository | `-> comment the reporter sees, on <upstream> advisory <GHSA>: "<first line>"` (72 characters at most) |
+| `cve-record-update` | exactly the vetted client command with `--no-promote-to-public` and no override flag | `-> CVE tool record <CVE-ID> (<pmc>), state <CNA_private.state>, never to PUBLIC` |
+
+- A batch never pushes a record to `PUBLIC`: an entry whose record carries `CNA_private.state` `PUBLIC` (any case) is refused before anything runs.
+  The move to `PUBLIC` is the CVE tool administrators' (it is the `cve.org` submission); the client's own `--no-promote-to-public` and `cve.org` checks still apply at run time.
+  A record already `PUBLIC` is re-pushed at `READY`, which the push keeps `PUBLIC`.
+- A manifest with either one runs only on `vetted-op-tracker-batch`: `vetted-op-tracker-batch-unprompted` refuses it, so a `none` policy never reaches a reporter or the CVE tool without a prompt.
+  Its summary header counts the writes outside the tracker, and `batch-check`'s JSON line adds `"outside_tracker": <n>, "prompted_only": true`.
+- After a stop on one of them, read its destination before resuming: `advisory-comments <GHSA>` or `cve-record-fetch <pmc> <CVE-ID>`.
+- `generate-cve-json --issue-json … --attach --output-body <body-file> --output <record-file>` writes the tracker body and the record in one run, so a body rewrite and its record push need one generator run even though each write consumes its file.
 
 A batch cannot refer to a number an earlier entry creates.
 A skill that creates trackers and then labels, boards or annotates them runs two batches: the creates, then the rest with the numbers the first one printed.
@@ -1383,7 +1550,7 @@ command, and every step is still confirmed by the user:
 | `git-push-branch` | `checkout branch target remote_branch expected` | Pushes local `branch`'s commit to `remote_branch` of the policy's `fork` or `upstream` repository, with `--force-with-lease=refs/heads/<remote_branch>:<expected>` and `--no-verify`. `expected` is the remote branch's current full SHA, or `new`. Run the pre-push checks in the sandbox first. |
 | `git-delete-fork-branch` | `checkout branch expected` | Deletes `branch` on the policy's `fork` (never upstream, never a protected branch) once its pull request has merged: the forge (`gh api repos/<upstream>/pulls?head=<fork owner>:<branch>&state=closed`) must report a merged pull request against the upstream repository whose head is that branch at exactly `expected`. A squash or rebase merge leaves the branch out of the base's history, so the forge's answer is the check. The deletion is leased on `expected`, so a branch pushed to since the merge is kept. |
 | `git-push-pr-head` | `worktree branch number head_repo head_branch expected` | The maintainer-fixup push: fast-forwards `head_branch` of `head_repo`, the head of upstream pull request `number`, from `expected` (its full SHA) to local `branch`'s commit. The caller names the destination so the confirmation shows it, and the forge (`gh api repos/<upstream>/pulls/<number>`) must report that same head. Refused unless the pull request is open against the upstream repository, its head is still `expected`, `branch` adds at most 10 commits on top of `expected` and none of them is a merge, except one of the upstream `pr_base` (fetched by the operation; see `git-merge-upstream`), whose upstream commits do not count towards the 10 (so no other local history goes along, and nothing of the contributor's is rewritten), and the head branch is not protected; a head in a contributor's fork also needs the author to allow edits from maintainers, and one on the upstream repository an `upstream_push` glob. Leased on `expected`, `--no-verify`; run the pre-push checks in the sandbox first. |
-| `git-worktree-sync` | `worktree commit` | Moves a clean linked worktree's branch to `commit` with `git reset --keep`, and prints the commit it was on. |
+| `git-worktree-sync` | `worktree commit` | Moves a clean linked worktree's branch to `commit` with `git reset --keep`, and prints the commit it was on. The main checkout moves only on `pr_base`, only as a fast-forward, and only to a commit in upstream's history as the policy's upstream URL reports it during the call: that brings it up to date without leaving the sandbox. When the move changes the vetted-ops policy, the result says so, and the operations refuse until `vetted-op-approve` approves it again. |
 | `git-rebase` | `worktree onto expected` | Rebases the clean topic branch checked out in `worktree` (never a protected one) onto `onto`, a full SHA on the upstream `pr_base`: the operation fetches `pr_base` itself, from the policy's URL, and checks `onto` against the commit that fetch returned, never against a remote-tracking ref a sandboxed fetch could also write, and reaches it from that commit through parent links re-hashed against their names, as `git-switch` does, `onto`'s own commit object included, so a forged object or history in the agent-writable `.git` does not count. `expected` is the branch's current full SHA, so a branch that moved after the user approved the call is refused, and one that moves while the rebase starts is put back where it was. A branch with merge commits over `onto` is refused, since a rebase would flatten them. Signing follows the user's global git configuration, and when that signs commits, every commit replayed must already carry the user's good signature (`%G?` is `G`, verified here, outside the sandbox): one made through `git-commit` or signed by the user, never one the agent committed unsigned in the sandbox. A user who does not sign gets no signature from the rebase and no such check. No recorded resolution (`rerere`), stash, editor or hook takes part. On a conflict it aborts, leaves the branch where it was, and names the conflicting paths: start a fresh branch on `onto`, replay the commits one by one with `git-cherry-pick`, and make the one that conflicts again in the sandbox and commit it with `git-commit`. |
 | `git-cherry-pick` | `worktree commit expected` | Replays one plain (non-merge) `commit` onto the clean topic branch checked out in `worktree` (never a protected one), at `expected`: the way to finish a rebase that conflicted, one commit at a time. Signing follows the user's global git configuration, and when that signs commits, `commit` must already carry the user's good signature, so an unsigned commit the agent made in the sandbox is never signed. No recorded resolution, editor or hook takes part. On a conflict it aborts and names the conflicting paths; a pick that landed on a branch or tip that moved after the checks is taken back off. |
 | `git-merge-upstream` | `worktree onto expected pr` | Merges `onto`, a full SHA on the upstream `pr_base` (fetched by the operation, as for `git-rebase`), into the clean topic branch checked out in `worktree` (never a protected one), at `expected`: for a branch whose history must stay as it is, such as a contributor's pull request. The merge commit has a fixed message (`Merge <upstream> <pr_base> into <branch>`) and is signed per the user's configuration. When that signs commits, the commits the merge vouches for must already carry the user's good signature: with `pr` set to `none` (the user's own branch), every commit not on upstream; with `pr` a pull request number, only the commits on top of that pull request's head, which the forge must report as open against the upstream repository and the branch must build on. The contributor's own commits are theirs, already published, and never carry the user's signature. No recorded resolution, stash, editor, merge log or hook takes part. On a conflict it aborts and names the conflicting paths; a merge that landed on a branch or tip that moved after the checks is taken back off. A contributor's branch then goes back with `git-push-pr-head`. |
@@ -1394,7 +1561,7 @@ command, and every step is still confirmed by the user:
 | `git-stage` | `worktree paths_file` | Stages exactly the relative paths listed, one per line, in `paths_file` (a workspace file), with `--literal-pathspecs`: no glob or `:(magic)` widens the set, and nothing outside the worktree or under `.git` is accepted. At most 500 paths per call. |
 | `git-commit` | `worktree message_file` | Commits what is staged on the current branch (never a protected one, never `--amend`), message from `message_file` (a workspace file), with `--no-verify`. Signing follows the user's global git configuration. Refused unless `vetted-op-checks` passed every staged path, with the content it is staged with, in the sandbox: no hook runs out here, and nothing goes in unchecked. |
 | `git-fetch` | `checkout branch` | Fetches upstream `branch` into `refs/remotes/<upstream_remote>/<branch>` from the URL built from the policy, never from a remote the repository configures; no tags, no submodules. |
-| `git-pr-create` | `checkout branch title body_file` | Opens a pull request from `<fork owner>:<branch>` against `pr_base` of the upstream repository (`gh api … /pulls`). The `title` is a command-line parameter, so the confirmation the user approves shows the exact title that will be published; the body comes from a workspace file. Refuses a protected head branch, and any title or body holding a term the publication guard never lets out before disclosure (the list is generated from `magpie_vcs.publication.DEFAULT_TERMS`), except those the policy's `[git] published_terms` names: only a published record's identifier (`CVE id`, `CVE`), in a site repository's policy, and only when the forge's compare of the pushed branch against `pr_base` (`gh api …/compare/<pr_base>...<fork owner>:<branch>`, its head the local branch's commit) lists every changed file under `[git] published_paths`; otherwise the normal scan applies. When the policy's upstream is the framework repository itself (`apache/magpie`), the framework's own skill, tool and file names (`FRAMEWORK_IDENTIFIERS`, such as `generate-cve-json`) are cut out before the scan; a CVE id and security-fix framing are still refused. |
+| `git-pr-create` | `checkout branch title body_file` | Opens a pull request from `<fork owner>:<branch>` against `pr_base` of the upstream repository (`gh api … /pulls`). The `title` is a command-line parameter, so the confirmation the user approves shows the exact title that will be published; the body comes from a workspace file. Refuses a protected head branch, and any title or body holding a term the publication guard never lets out before disclosure (the list is generated from `magpie_vcs.publication.DEFAULT_TERMS`), except those the policy's `[git] published_terms` names: only a published record's identifier (`CVE id`, `CVE`), in a site repository's policy, and only when the forge's compare of the pushed branch against `pr_base` (`gh api …/compare/<pr_base>...<fork owner>:<branch>`, its head the local branch's commit) lists every changed file under `[git] published_paths`; otherwise the normal scan applies. When the policy's upstream is the framework repository itself (`apache/magpie`), the framework's own skill, tool and file names (`FRAMEWORK_IDENTIFIERS`, such as `generate-cve-json`) are cut out before the scan and the bare word `CVE` / `CVEs` (`FRAMEWORK_ALLOWED_TERMS`) is let through; a CVE id, security-fix framing and every other term are still refused. |
 
 Every operation that writes a tree applies `git-switch`'s harness-file check through the same code,
 since what it writes lands outside the sandbox.
@@ -1619,6 +1786,102 @@ a branch checked out in a worktree you did not create (a squash, a reorder, a
 conflict resolution, a branch with merge commits) is done in a scratch clone (`git clone --shared <checkout> <scratch>`), fetched back into the main
 checkout, pushed with `git-push-branch` and applied with `git-worktree-sync`.
 
+## Cloud reads through `vetted-op-cloud`
+
+`vetted-op-cloud` runs describe, list and get calls to the `aws`, `gcloud` and `az` CLIs, for the cloud checks of the repo-health family.
+It is built like the other dispatchers: a closed catalogue of argv templates, executed with `subprocess.run(..., shell=False)`, and parameters that cannot become a flag, a path or a second argument.
+
+```bash
+vetted-op-cloud list-ops                     # the catalogue
+vetted-op-cloud policy                       # the [cloud] scopes, as JSON
+vetted-op-cloud --caller <name> [--scope <id>] <operation> [name=value …]
+vetted-op-cloud --caller <name> <operation> [name=value …] --dry-run   # print argv, run nothing
+```
+
+Exit codes are those of `vetted-op`: `0` ok, `2` usage, `3` refused by policy or validation, `4` the provider CLI failed or printed something other than JSON.
+
+- **Reads only.**
+  The catalogue holds describe, list and get calls, so there is no write to refuse, and an operation it does not name is refused.
+  A test scans every template's command words and fails on a verb such as `create`, `update`, `put`, `delete`, `set`, `attach`, `add`, `remove`, `enable`, `disable` or `rotate`.
+- **Named, validated parameters.**
+  Each parameter is passed as `name=value`, only the names the operation declares, each once.
+  A value is refused when it starts with `-`, contains `..`, or holds whitespace, a control character or a shell metacharacter, and it must match its parameter's pattern in full (a role name, an ARN of the policy's own account or of AWS, a bucket name, a GUID).
+  Each template token is filled in on its own, so a value is always exactly one argument.
+- **Scope from policy.**
+  The AWS profile and region, the Google Cloud project and impersonated service account, and the Azure subscription come from the policy's `[cloud]` table, never from a parameter.
+  When the policy lists several accounts, projects or subscriptions, `--scope` picks one of those, and nothing else.
+  An AWS ARN must name the selected account (or `aws`, for AWS managed policies), and a Google Cloud service account must belong to the selected project (`@<project>.iam.gserviceaccount.com`).
+  Before any `az` call, `az account show` must name the policy's tenant for the active account, and `az account show --subscription <id>` the selected subscription in that tenant; `az ad` commands take neither a tenant nor a subscription, so this check is what pins them.
+  A bucket or storage account must be listed in the provider's `buckets` or `storage_accounts`; a provider without that list refuses every storage read.
+- **Credential material never printed.**
+  Every call asks for JSON output, and output that does not parse as JSON is not shown.
+  Fields that hold secret values, key material, tokens or passwords (`SecretAccessKey`, `SessionToken`, `privateKeyData`, `secretText`, `hint`, `password`, names ending in `Token` or `Secret`, and `key` or `value` inside a list of credentials) are removed at any depth.
+  The operations that list credentials (`aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `gcp-service-account-keys-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`) keep only the kind, identifier and dates.
+  When a CLI fails, its error output is shown redacted and capped: URLs keep only scheme and host, and anything shaped like a token, a key, a key ID or a device code is replaced, so sign-in links and one-time codes never reach the caller.
+- **A dedicated configuration, a minimal environment.**
+  The child process gets `HOME`, the safe entries of `PATH` (see below), the locale, and its provider's configuration location under `~/.config/apache-magpie/cloud/`: `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` in `aws/`, `CLOUDSDK_CONFIG` as `gcloud/`, `AZURE_CONFIG_DIR` as `azure/`.
+  No provider credential variable, profile selection or other configuration path reaches it, and the AWS CLI's instance metadata lookup is turned off.
+- **The CLI from a safe location only.**
+  The child's `PATH` keeps only directories that, by their real path, are owned by root or you, are writable by no one else (nor is any directory above them), and lie outside the workspace, the checkout, the temporary directories, `~/.cache` and `~/.claude`; every other entry is dropped, so neither the CLI nor a program it starts through `PATH` (gcloud's and az's Python) comes from a location an agent may write.
+  The CLI is looked up on that `PATH`, its file is checked the same way (a regular executable file, by its real path), and it runs by that absolute path.
+  `[cloud.<provider>] cli` names the CLI's absolute path instead, and must pass the same checks; without a safe CLI the call is refused.
+- **Proxy and CA bundle from the policy only.**
+  No proxy, CA-bundle or TLS-verification variable is taken from the caller's environment (`HTTPS_PROXY`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `AWS_CA_BUNDLE`, `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE`, `CLOUDSDK_PROXY_*`, `AZURE_CLI_DISABLE_CONNECTION_VERIFICATION` and the rest of `NETWORK_VARIABLES` in [`cloud.py`](src/vetted_ops/cloud.py)).
+  The dispatcher sets them only from `[cloud] https_proxy` (scheme, host and port, nothing else) and `[cloud] ca_bundle`.
+  The CA bundle must be an absolute path with no symlink on it, to a regular file owned by you or root that no other account may write, under a system location (`/etc`, `/usr`, `/opt`, `/Library`, `/System`) or `~/.config/apache-magpie/cloud/`, and outside the workspace, the checkout, the temporary directories, `~/.cache` and `~/.claude`.
+- **The policy of the current checkout.**
+  The policy is discovered from the working directory and must be the approved copy, as for the other entry points; there is no `--config`.
+  A dry run and `policy` accept a policy not yet approved, because they run nothing.
+- **Single sign-on only, checked before the call.**
+  `SESSION_CHECKS` in [`cloud.py`](src/vetted_ops/cloud.py) maps each provider to a check that runs after the CLI is found and before the operation, and refuses by raising.
+  For AWS, the dedicated `credentials` file must be absent or empty, `aws configure list` must show the profile's credentials as `sso`, and `aws sts get-caller-identity` must name the policy's account through an IAM Identity Center (`AWSReservedSSO_…`) role.
+  For Google Cloud, `gcloud auth list` must show an active account and no service account (one is listed only after a key-file login), and `gcloud config list` must set neither `auth/credential_file_override` nor `auth/access_token_file`; every call then impersonates the policy's service account.
+  For Azure, no service principal entry may sit in the dedicated folder, and `az account show` must name an account of type `user`.
+  The checks read the CLI's answers and the folder's file metadata only, never a credential value, and a refusal or a failed call prints the login command for the maintainer's own terminal.
+  [Single sign-on access for the cloud CLIs](https://github.com/apache/magpie/blob/main/docs/repo-health/cloud-login.md) is the login guide for each provider.
+
+The `[cloud]` table and the caller grants live in the policy:
+
+```toml
+[cloud]
+https_proxy = "http://127.0.0.1:3128"    # optional
+ca_bundle = "/Users/me/.config/apache-magpie/cloud/ca.pem"   # optional
+
+[cloud.aws]
+region = "us-east-1"                     # optional; the default
+# cli = "/usr/local/bin/aws"             # optional; instead of the PATH lookup
+buckets = ["example-docs-live"]          # the only buckets storage reads accept
+[cloud.aws.accounts]
+"123456789012" = "magpie-audit"          # account ID = single sign-on profile in ~/.config/apache-magpie/cloud/aws/config
+
+[cloud.gcp]
+projects = ["example-project"]
+impersonate = "magpie-audit@example-project.iam.gserviceaccount.com"
+buckets = ["example-docs-live"]
+
+[cloud.azure]
+tenant = "00000000-0000-0000-0000-000000000000"
+subscriptions = ["00000000-0000-0000-0000-000000000000"]
+storage_accounts = ["exampledocs"]
+
+[callers]
+repo-hardening-audit = ["aws-iam-list-roles", "aws-iam-get-role", "gcp-wif-pools-list", "az-role-assignment-list"]
+```
+
+A provider the table leaves out cannot be called, a storage target it does not list cannot be read, and a caller runs only the operations granted to it.
+
+| Provider | Operations |
+|---|---|
+| AWS | `aws-iam-list-oidc-providers`, `aws-iam-get-oidc-provider`, `aws-iam-list-roles`, `aws-iam-get-role`, `aws-iam-list-attached-role-policies`, `aws-iam-list-role-policies`, `aws-iam-get-role-policy`, `aws-iam-get-policy`, `aws-iam-get-policy-version`, `aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `aws-s3api-get-bucket-versioning`, `aws-s3api-get-bucket-lifecycle-configuration`, `aws-s3api-get-object-lock-configuration` |
+| Google Cloud | `gcp-wif-pools-list`, `gcp-wif-providers-list`, `gcp-wif-provider-describe`, `gcp-service-accounts-list`, `gcp-service-account-get-iam-policy`, `gcp-service-account-keys-list` (user-managed keys only), `gcp-project-get-iam-policy`, `gcp-storage-bucket-describe` |
+| Azure | `az-identity-federated-credential-list`, `az-ad-app-federated-credential-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`, `az-role-assignment-list`, `az-storage-blob-service-properties-show` |
+
+`vetted-op-cloud list-ops` prints each operation with its parameters.
+The secure setup excludes this dispatcher from the sandbox and prompts for each call, including reads.
+Its [agent-guard PreToolUse hook](https://github.com/apache/magpie/blob/main/tools/agent-guard/README.md#guards) refuses direct provider commands and requires the installed dispatcher to run alone in the current checkout, without a directory or policy override.
+For example, to inspect the catalogue run `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud list-ops`.
+Keep the provider folders and the dedicated cloud folder in both the file tool and sandbox deny rules.
+
 ## Wiring it into settings
 
 Replace the wildcard `ask` rules with one `allow` entry, and keep an `ask` on
@@ -1648,7 +1911,10 @@ anything still invoked directly:
     "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",
     "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",
     "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *)",
-    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *)"
+    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *)",
+    // Cloud reads use separate credentials. Always ask.
+    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
+    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *)"
   ],
   "deny": [
     // `Edit(path)` is the path rule for every file-writing tool — Write and
@@ -1660,6 +1926,14 @@ anything still invoked directly:
     "Edit(.apache-magpie-overrides/tools/vetted-ops/**)",
     "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",
     "Edit(~/.config/apache-magpie/vetted-ops/**)",
+    "Read(~/.config/apache-magpie/cloud/**)",
+    "Edit(~/.config/apache-magpie/cloud/**)",
+    "Read(~/.aws/**)",
+    "Edit(~/.aws/**)",
+    "Read(~/.config/gcloud/**)",
+    "Edit(~/.config/gcloud/**)",
+    "Read(~/.azure/**)",
+    "Edit(~/.azure/**)",
     "Edit(//**/.git/**/apache-magpie/tools/vetted-ops/**)",
     "Edit(//**/.svn/apache-magpie/tools/vetted-ops/**)",
     "Edit(//**/.apache-magpie-local/tools/vetted-ops/**)"
@@ -1688,6 +1962,8 @@ fails the same way:
     "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
     "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
     "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *",
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *",
+    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *",
     "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
     "uvx --from ~/.claude/magpie/vetted-ops vetted-op *"
   ]
@@ -1763,10 +2039,10 @@ layer.
 
 Codex loads the plugin’s Claude-compatible `SessionStart` hook after hook trust review.
 The shared stable path remains `~/.claude/magpie/vetted-ops`; no Claude runtime is needed.
-Run `vetted-ops-codex-rules` from the installed tool to print twelve native prefix rules (absolute path only, never `~`), then review and install the output under `~/.codex/rules/magpie-vetted-ops.rules`.
-Run `vetted-ops-codex-rules --hook` to print the Codex-only PreToolUse hook that rewrites a lone `vetted-op-read` call in the `~` spelling skills use to that path before the rules see it (writes and compound commands are never rewritten); review it and add it to `~/.codex/config.toml` — never to Claude Code, which reads its `allow` as a permission grant.
+Run `vetted-ops-codex-rules` from the installed tool to print fourteen native prefix rules (absolute path only, never `~`), then review and install the output under `~/.codex/rules/magpie-vetted-ops.rules`.
+Run `vetted-ops-codex-rules --hook` to print the Codex-only PreToolUse hook that rewrites a lone `vetted-op-read` call in the `~` spelling skills use to that path before the rules see it (cloud reads, writes and compound commands are never rewritten); review it and add it to `~/.codex/config.toml` — never to Claude Code, which reads its `allow` as a permission grant.
 The renderer only prints; it never edits user policy.
-Both supported launchers allow only `vetted-op-read` and prompt `vetted-op`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted` and `vetted-op-git`.
+Both supported launchers allow only `vetted-op-read` and prompt `vetted-op`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` and `vetted-op-cloud`.
 Paths are absolute, with no version glob or general `uv` allow rule.
 
 These native rules provide Codex’s approval path for networked reads; they do not create a sandbox exclusion or a file-write deny.
@@ -1774,6 +2050,11 @@ Keep the dispatcher outside writable roots and verify authentication through a p
 The [Codex adapter](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/codex.md#vetted-operations) specifies install, verification, and remaining differences from Claude’s tamper protection.
 
 ## Tests
+
+The `discussions-*` tests check policy-bound channels, caller grants, argument rejection, the installed tool path, child environment and successful-only `--save` behavior.
+The adapter's own tests cover public visibility, contract results and complete nested pagination.
+The [repository settings](#repository-settings) tests run every operation against recorded GitHub REST responses (`tests/recorded/repo-settings.json`), applying each `--jq` filter with `jq` as `gh` would, and check that malformed parameters and documents are refused before any call.
+The `vetted-op-cloud` tests run on recorded CLI output with `subprocess.run` replaced: no write verb in any template, hostile parameters refused, the scope taken and pinned from policy (ARN account, service-account project, Azure tenant and subscription, listed storage targets), credential fields removed, the child environment limited to the dedicated configuration folders, with proxy and CA-bundle variables from the policy only and the CLI and `PATH` from safe directories only, and key-based logins (stored access keys, service-account key files, service principals) refused before any call.
 
 ```bash
 uv run --project . python -m pytest

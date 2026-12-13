@@ -67,7 +67,7 @@ A refusal naming the caller is a missing grant to report, never a reason to borr
 
    Then:
    ```bash
-   uv run --project <framework>/tools/security-management security-management issue-import keyword --file <scratch>/kw-<threadId>.txt
+   uvx --from <framework>/tools/security-management security-management issue-import keyword --file <scratch>/kw-<threadId>.txt
    ```
 
    Search with its `cleaned` value single-quoted (an `empty` result means no keyword search):

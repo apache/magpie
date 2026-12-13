@@ -36,4 +36,4 @@ check three things:
   name this host's uid.
 
 Rationale and the rules in full:
-[`docs/setup/secure-agent-setup.md` → Working directories under the read-outside-working-directories block](../../../../docs/setup/secure-agent-setup.md#working-directories-under-the-read-outside-working-directories-block).
+[`docs/setup/secure-agent-setup.md` → Working directories under the read-outside-working-directories block](https://magpie.apache.org/docs/setup/secure-agent-setup/#working-directories-under-the-read-outside-working-directories-block).

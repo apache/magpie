@@ -91,3 +91,6 @@ export const FRAMEWORK_IDENTIFIERS: ReadonlyArray<string> = [
 
 /** Terms scanned on the text as written, framework names included, on every repository. */
 export const ALWAYS_SCANNED_TERMS: ReadonlyArray<string> = ["CVE id", "security fix"];
+
+/** Term labels a text aimed at `FRAMEWORK_REPO` may carry as plain words; never an always-scanned one. */
+export const FRAMEWORK_ALLOWED_TERMS: ReadonlyArray<string> = ["CVE"];

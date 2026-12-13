@@ -55,7 +55,12 @@ def test_add_a_new_tracker(capsys, tmp_path):
 
 
 def test_extra_keys_of_release_plan_get_are_ignored(capsys, tmp_path):
-    plan = {**PLAN, "plan": "3.0.0", "url": "https://example.invalid/wiki/page"}
+    plan = {
+        **PLAN,
+        "plan": "3.0.0",
+        "url": "https://example.invalid/wiki/page",
+        "block_hash": "a" * 64,
+    }
     _, out = run(capsys, tmp_path, {"plan": plan, "tracker": 30})
     assert out["block"].count("\n") == 5
     assert "example.invalid" not in out["block"]

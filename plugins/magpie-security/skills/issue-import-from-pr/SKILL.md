@@ -175,9 +175,9 @@ Before running its default behaviour, this skill consults
 `security-issue-import-from-pr.md` in the personal layer
 (`.apache-magpie-local/` when the project adopted Magpie, falling back to the main checkout's in a linked worktree,
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
-[`.apache-magpie-overrides/security-issue-import-from-pr.md`](../../../../docs/setup/agentic-overrides.md) (committed, project-wide)
+[`.apache-magpie-overrides/security-issue-import-from-pr.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md) for the contract.
+See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -202,7 +202,7 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 - **Project-board write access**, for the `Assessed` column mutations in [`tools/github/project-board.md`](../../../../tools/github/project-board.md).
 - No Gmail or PonyMail: there is no inbound thread and no reporter to reply to.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
-  `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import-from-pr X`.
+  `<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-import-from-pr X`.
   It prints JSON and runs nothing; PR-derived text (title, body, author, paths) reaches it only in files written with the Write tool.
 
 `<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.

@@ -334,7 +334,9 @@ committed version with drift detection.
   `tools/setup-preflight/tests/test_attribution.py`).
   It also checks user-scope isolated-setup script copies against
   `tools/agent-isolation/shipped-hashes.json` (`isolated-setup-stale-scripts`
-  in `step-11`), gating repeats via `acknowledged_stale_copies`, supporting
+  in `step-11`), including copies unreadable from inside the sandbox even when
+  none are stale. It gates repeats via the acknowledged stale and unreadable
+  sets, supporting
   `record-keep-script-edits` per copy path and hash, and counting stale
   copies toward `upgrade.isolated_summary()` attention (tests in
   `tools/setup-preflight/tests/test_shipped_hashes.py`).
@@ -1286,6 +1288,18 @@ committed version with drift detection.
     `--dangerously-skip-permissions` ancestor or a `bypassPermissions`
     default mode, and shows none otherwise
     (`tools/agent-isolation/tests/test_sandbox_status_line.py`).
+46. The Alpha-Omega threat-model plugin is the security family's strongly recommended
+    companion, a deliberate exception to the companion page's vendor neutrality
+    (`tools/dev/companion-skills.json`, id `threat-model`, Claude Code only).
+    For `model-prepare`, `model-verify`, `model-update`, `issue-triage` and
+    `issue-invalidate` only, and only under Claude Code, the pre-flight reports
+    `threat-model-missing`, `threat-model-stale` (installed version or commit differs
+    from the local marketplace clone) or `threat-model-rubric-changed` (the model's
+    §1.1 `Rubric` row pins another copy), rules section `threat-model-companion`.
+    It reads files only; an absent plugin record counts as missing, an unreadable or
+    malformed one means silence. It never installs, and
+    `setup_preflight.threat_model_companion record-reminder` silences the same facts
+    until they change (`tools/setup-preflight/tests/test_threat_model_companion.py`).
 
 ## Validation
 

@@ -41,8 +41,9 @@ Its profile is user-scope, like the Claude Code reference setup:
 a `toolPermission` that keeps approvals (`request-review`, `proceed-in-sandbox` or `strict`, never `always-proceed`),
 `allowNonWorkspaceAccess: false`, and `permissions.allow` / `ask` / `deny` rules
 (`command(…)`, `read_file(…)`, `write_file(…)`, `read_url(…)`, `mcp(…)`; deny wins over ask over allow).
-On macOS the sandbox is a Seatbelt profile: an observed probe on `agy` 1.3.6 could read ordinary home files such as `~/.gitconfig`,
-could not list `~/.ssh`, could not write under `$HOME`, and had no network (DNS failed).
+On macOS the sandbox is a Seatbelt profile. In 1.5.23 it hides the home directory by default: an observed probe on `agy` 1.5.23
+could read `~/.gitconfig`, but not `~/plain-note.txt` or files under `~/Documents`; it could not list `~/.ssh` or write under `$HOME`,
+and reached only hosts on the proxy allowlist (a non-listed host returned `403`). An earlier 1.3.6 probe hid only sensitive paths and had no DNS.
 Domains allowed by `read_url(…)` join the sandbox's outbound allowlist.
 The sandbox covers terminal commands only: native file tools are governed by the permission rules,
 and the model, web tools, hooks, and MCP servers run outside it.
@@ -278,7 +279,7 @@ See `docs/adapters/harnesses/junie.md`.
   Claude-shaped `hookSpecificOutput` deny; inspects every shell command
   before it runs and denies the ones that break a hard framework rule,
   independent of model memory. The guard decisions live in a single
-  harness-agnostic `dispatch()` core so every wired harness enforces
+  harness-agnostic `evaluate()` core so every wired harness enforces
   an identical rule set. Git guards resolve the subcommand by walking
   past git's global options (`git -C <dir> commit`, `git -c k=v commit`,
   `git --no-pager commit`), never by a fixed argv slice, and
@@ -783,6 +784,10 @@ The reference model is four layers, layered:
      for `vetted-op-tracker-batch-unprompted` alone, which runs only a policy
      set to `private_tracker_writes = "none"` (#2369; see
      [`vetted-command-surface.md`](vetted-command-surface.md)).
+   - the cloud dispatcher `vetted-op-cloud`, in both forms and on `ask` by default (#2893).
+     Cloud reads run outside the sandbox with separate credentials.
+     The file tools and sandbox deny access to `~/.aws`, `~/.config/gcloud`,
+     `~/.azure` and `~/.config/apache-magpie/cloud`.
    - the adversarial-review tool, in its single-line form
      (`uvx --from ~/.claude/magpie/adversarial-review adversarial-review *`),
      because the reviewer CLIs need network and their own credentials

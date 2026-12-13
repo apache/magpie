@@ -30,8 +30,10 @@ license = { text = "Apache-2.0" }
 dependencies = []
 
 [project.scripts]
+setup-scaffold = "setup_preflight.scaffold:main"
 setup-preflight = "setup_preflight.cli:main"
 setup-settings-merge = "setup_preflight.settings_merge:main"
+setup-user-write = "setup_preflight.user_write:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/setup_preflight"]
@@ -60,6 +62,7 @@ dev = ["magpie-dev"]
 reads = [
   "docs/setup/secure-agent-setup.md",
   "organizations/ASF/skill-sources.md",
+  "plugins/magpie-setup/hooks/welcome-guide-command.ts",
   "plugins/magpie-setup/skills/setup/config.md",
   "plugins/magpie-setup/skills/upgrade/SKILL.md",
   "plugins/magpie-setup/skills/upgrade/launcher.md",

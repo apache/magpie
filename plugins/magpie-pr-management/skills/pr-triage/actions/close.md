@@ -12,8 +12,10 @@ Deliver the reasoning **first**, so the description already explains the close w
 2. **Close** — skip when `details.skip_close` is set (a maintainer review discussion is in flight on a ready PR; the PR stays open with both labels for a human to decide, and the preview must say so):
 
    ```bash
-   gh pr close <N> --repo <upstream>
+   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-close <N>
    ```
+
+   If the close is refused or fails, report it and do not add the label; never retry it with plain `gh`.
 
 3. **Label** — when `quality_violations_close` is configured and the label exists on the repo:
 

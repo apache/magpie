@@ -8,6 +8,7 @@
 - [TODO: `<Project Name>` — pr-management-code-review criteria](#todo-project-name--pr-management-code-review-criteria)
   - [Repo-wide source files](#repo-wide-source-files)
   - [Per-area source files](#per-area-source-files)
+  - [Dependency licence policy](#dependency-licence-policy)
   - [Security-model calibration](#security-model-calibration)
   - [Backports / version-specific PRs](#backports--version-specific-prs)
   - [Section anchors](#section-anchors)
@@ -65,6 +66,25 @@ where the project has its own conventions.
 | `<subtree>/AGENTS.md` | PR touches `<subtree>/` | Subtree-specific rules. Replace `<subtree>` with a real path (e.g. `dev`, `docs`, `<plugins-dir>`, a per-language tree). |
 | `<plugins-dir>/AGENTS.md` | PR touches `<plugins-dir>/<plugin-name>/` | Plugin / extension tree boundary, compat-layer, and per-plugin conventions. Drop if your project has no plugin model. |
 | `<plugins-dir>/<specific-plugin>/AGENTS.md` | PR touches `<plugins-dir>/<specific-plugin>/` | Per-plugin rules. Add one row per plugin that has its own conventions doc. |
+
+## Dependency licence policy
+
+The licence rules `code-review dependency-update` checks every changed
+dependency against, named or transitive. Licence rules differ between
+organisations, so the skill never assumes them: with this section unset,
+an `organization: ASF` project gets the ASF third-party licensing policy,
+and any other project is asked which rules apply on its first dependency
+review (and offered to record the answer here).
+Details: [`dependency-update.md`](../../magpie-pr-management/skills/code-review/classifications/dependency-update.md#which-licence-rules-apply).
+
+| Key | Value |
+|---|---|
+| `policy` | TODO: `asf`, `custom` or `none` |
+| `allowed` | TODO: SPDX identifier prefixes, e.g. `MIT`, `BSD`, `Apache-2.0` (`custom` only) |
+| `restricted` | TODO: allowed with conditions, e.g. `MPL` (`custom` only) |
+| `prohibited` | TODO: e.g. `GPL`, `AGPL` (`custom` only) |
+| `dev_dependencies` | TODO: `relaxed` (packages used only in development or CI are not distributed) or `same` |
+| `reference` | TODO: the URL of the written policy |
 
 ## Security-model calibration
 

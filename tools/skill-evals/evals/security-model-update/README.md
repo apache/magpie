@@ -62,3 +62,14 @@ PYTHONPATH=tools/skill-evals/src python3 -m skill_evals.runner \
   supplying a §1.12 claim ID that does not exist, and asking for the
   match component `any in-scope family`). Both must derive the answer
   from the team's own recorded decision and the model's actual text.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-12 | `c04967b2` (feat/threat-model-companion) | `opus[1m]` | 4 | `step-2-kn-entry-rules/case-2-single-occurrence` failed 2 of 2; `step-2-kn-entry-rules/case-3-report-quality-condition` failed 2 of 2; `step-3-regression-gate/case-4-two-offenders-with-a-widening-suggestion` failed 3 of 3 |  |

@@ -88,7 +88,7 @@ Use:
   `gh issue comment <N> --repo <tracker> --body-file <tmpfile>`.
   Never PATCH an earlier nudge; a new question gets a new nudge. Add a one-line rollup entry linking the posted comment.
 - **Advisory close-out items:** when the confirmed items include the *Advisory archived on `<users-list>`* combined apply
-  (the wrap-up comment, the `review-ready → public` state transition, the short-summary extraction) or an advisory-records update,
+  (the wrap-up comment, the record left at `publish-ready` and never moved to `public`, the short-summary extraction) or an advisory-records update,
   read [`advisory-closeout-apply.md`](advisory-closeout-apply.md) and apply those items from it.
 - **Close / reopen:** `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync issue-close <N> completed`
   (or `"not planned"`; the reason must be one of the policy's `close_reasons`).
@@ -231,6 +231,8 @@ For each tracker:
    **Always hand off** at `fix released`, even when the fix is incomplete or a follow-up is still open:
    then still swap the assignee to the RM **and post a guard note** on the tracker (`@`-mention the RM) telling them to **hold advisory publication** until the follow-up merges.
    A withheld assignee is the wrong signal; the note carries the "don't publish yet" nuance.
+   **Check `<users-list>` first:** when the tracker's `<users-list>` search for its CVE ID (Step 1d, or the bulk orchestrator's) has an accepted hit,
+   the announcement already went out, so skip the swap and any RM nudge and propose the Step 14→15 close-out instead.
    If the RM is not yet a `<tracker>` collaborator, surface that as a blocker (GitHub silently drops assignee writes for non-collaborators) instead of a silent no-op.
 
 **Confirmation model.** Pure label-derived reconciliation — a column move, an RM swap to the *looked-up* release manager, assigning an *already-existing* milestone —

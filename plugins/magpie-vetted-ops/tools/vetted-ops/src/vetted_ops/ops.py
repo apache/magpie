@@ -37,6 +37,7 @@ import time
 import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -94,6 +95,7 @@ _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]{0,100}$")
 
 #: A full or short git commit hash.
 _COMMIT_HASH = re.compile(r"^[0-9a-f]{7,64}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 #: A mailing-list archive thread id (lists.apache.org).
 _MAIL_THREAD = re.compile(r"^[a-z0-9]{32}$")
@@ -315,6 +317,11 @@ def commit_hash(value: str) -> str:
     return _check(_COMMIT_HASH, value, "commit hash")
 
 
+def sha256(value: str) -> str:
+    """A full lowercase SHA-256 digest."""
+    return _check(_SHA256, value, "SHA-256")
+
+
 def cve_id(value: str) -> str:
     return _check(_CVE_ID, value, "CVE id")
 
@@ -368,6 +375,36 @@ _CURSOR = re.compile(r"^(start|[A-Za-z0-9+/]{1,400}={0,2})$")
 
 def date(value: str) -> str:
     return _check(_DATE, value, "date (YYYY-MM-DD)")
+
+
+def year(value: str) -> str:
+    return _check(re.compile(r"[1-9][0-9]{3}"), value, "four-digit year")
+
+
+def month(value: str) -> str:
+    return _check(re.compile(r"(?:0?[1-9]|1[0-2])"), value, "month (1-12)")
+
+
+def since(value: str) -> str:
+    try:
+        if len(value) > 64 or not value.isprintable():
+            raise ValueError
+        relative = re.fullmatch(r"([1-9][0-9]{0,5})([hdw])", value)
+        if relative is not None:
+            seconds = int(relative[1]) * {"h": 3600, "d": 86400, "w": 604800}[relative[2]]
+            datetime.now(UTC) - timedelta(seconds=seconds)
+            return value
+        parsed = datetime.fromisoformat(value)
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            parsed = parsed.replace(tzinfo=UTC)
+        if parsed.tzinfo is None:
+            raise ValueError
+        parsed.astimezone(UTC)
+    except ValueError, OverflowError:
+        raise ParamError(
+            "since must be an ISO-8601 date, timezone-qualified timestamp, or duration such as 24h, 7d or 2w"
+        ) from None
+    return value
 
 
 def cursor(value: str) -> str:
@@ -808,6 +845,7 @@ class Op:
     #: dispatcher translates it (tracker_backends.py) — on GitHub its builder refuses;
     #: "wiki" returns a :class:`~vetted_ops.wiki_plan.WikiPlan` run through the
     #: wiki-only runner (report pages on the tracker's wiki, ops_report_store.py).
+    #: "discussions" runs the shipped public mail-archive CLI, with a fixed argv.
     backend: str = "gh"
     #: True when the operation changes state visible outside the machine.
     writes: bool = False
@@ -824,6 +862,14 @@ class Op:
     #: Admitted on `vetted-op-tracker` although not a `procedure` — a tracker
     #: write that must run outside the sandbox (the local tracker's push).
     tracker_entry: bool = False
+    #: Validators for parameters the operation's own module defines, keyed by
+    #: parameter name (fixed choices, environment names, branch patterns). Each
+    #: returns the value or raises `ParamError`, like the shared validators.
+    validators: dict[str, Callable[[str], str]] = field(default_factory=dict)
+    #: Checks the body bytes before anything runs (a JSON document's shape, for
+    #: one); receives the body and the other validated parameters, and raises
+    #: `ParamError` to refuse.
+    check_body: Callable[[bytes, dict[str, str]], None] | None = None
 
 
 def _tracker(cfg: dict[str, str]) -> str:
@@ -968,9 +1014,9 @@ OPS: dict[str, Op] = {}
 
 
 def _register(op: Op) -> None:
-    if op.backend == "http-read" and op.writes:
+    if op.backend in {"http-read", "discussions"} and op.writes:
         raise ValueError(
-            f"operation {op.name!r} has backend='http-read' but writes=True; HTTP operations must be read-only"
+            f"operation {op.name!r} has backend={op.backend!r} but writes=True; this backend must be read-only"
         )
     OPS[op.name] = op
 
@@ -2577,7 +2623,8 @@ _register(
         writes=True,
         summary=(
             "Re-run every job of one upstream workflow run — for a run held in "
-            "action_required that is not waiting for first-time-contributor approval."
+            "action_required that is not waiting for first-time-contributor approval, "
+            "or a run PR triage cancelled to re-run from scratch."
         ),
         build=lambda cfg, run_id: [
             "gh",

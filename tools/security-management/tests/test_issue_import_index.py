@@ -17,6 +17,8 @@
 
 """Local structured deduplication of already-fetched tracker bodies."""
 
+import pytest
+
 from security_management.issue_import import dedup
 
 THREAD = "19d2f402867e957e"
@@ -75,6 +77,25 @@ def test_root_message_id_matches_exactly() -> None:
     result = dedup.attribute_index([root], [issue(body)])
 
     assert root in result["tracked"]
+    assert result["untracked"] == []
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [
+        "`&lt;abc123@example.org>`",
+        "`&lt;abc123@example.org&gt;`",
+        "&lt;abc123@example.org>",
+        "&lt;abc123@example.org&gt;",
+        "`&LT;abc123@example.org&GT;`",
+    ],
+)
+def test_html_escaped_root_message_id_is_tracked(recorded: str) -> None:
+    root = "<abc123@example.org>"
+    body = field(f"https://lists.example.org/thread/zzzzzz999999\nRoot Message-ID: {recorded}")
+    result = dedup.attribute_index([root], [issue(body)])
+
+    assert [x["number"] for x in result["tracked"][root]] == [7]
     assert result["untracked"] == []
 
 

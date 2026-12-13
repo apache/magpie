@@ -3,8 +3,9 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """Sync and check the canonical forbidden-term list for public surface scrubbing.
 
-Source of truth: `DEFAULT_TERMS`, `FRAMEWORK_REPO`, `FRAMEWORK_IDENTIFIERS` and
-`ALWAYS_SCANNED_TERMS` in `tools/vcs/src/magpie_vcs/publication.py`.
+Source of truth: `DEFAULT_TERMS`, `FRAMEWORK_REPO`, `FRAMEWORK_IDENTIFIERS`,
+`ALWAYS_SCANNED_TERMS` and `FRAMEWORK_ALLOWED_TERMS` in
+`tools/vcs/src/magpie_vcs/publication.py`.
 Output targets: `plugins/magpie-security/hooks/forbidden-terms.ts` and
 `tools/vetted-ops/src/vetted_ops/forbidden_terms.py`
 
@@ -58,6 +59,7 @@ try:
     from magpie_vcs.publication import (
         ALWAYS_SCANNED_TERMS,
         DEFAULT_TERMS,
+        FRAMEWORK_ALLOWED_TERMS,
         FRAMEWORK_IDENTIFIERS,
         FRAMEWORK_REPO,
     )
@@ -96,6 +98,17 @@ export const CANONICAL_FORBIDDEN_TERMS: ReadonlyArray<CanonicalForbiddenTerm> = 
 """
 
 
+def check_framework_allowed_terms() -> None:
+    """Refuse an allowed label that is not a term, or that must be scanned everywhere."""
+    labels = {label for label, _ in DEFAULT_TERMS}
+    unknown = sorted(set(FRAMEWORK_ALLOWED_TERMS) - labels)
+    if unknown:
+        raise ValueError(f"FRAMEWORK_ALLOWED_TERMS names labels that are not in DEFAULT_TERMS: {unknown}")
+    always = sorted(set(FRAMEWORK_ALLOWED_TERMS) & set(ALWAYS_SCANNED_TERMS))
+    if always:
+        raise ValueError(f"FRAMEWORK_ALLOWED_TERMS names always-scanned terms: {always}")
+
+
 def generate_terms_data() -> list[dict[str, str]]:
     """Convert DEFAULT_TERMS into canonical serializable objects."""
     terms: list[dict[str, str]] = []
@@ -121,6 +134,9 @@ export const FRAMEWORK_IDENTIFIERS: ReadonlyArray<string> = [
 
 /** Terms scanned on the text as written, framework names included, on every repository. */
 export const ALWAYS_SCANNED_TERMS: ReadonlyArray<string> = [{always}];
+
+/** Term labels a text aimed at `FRAMEWORK_REPO` may carry as plain words; never an always-scanned one. */
+export const FRAMEWORK_ALLOWED_TERMS: ReadonlyArray<string> = [{allowed}];
 """
 
 PY_FRAMEWORK = """
@@ -134,6 +150,9 @@ FRAMEWORK_IDENTIFIERS: tuple[str, ...] = (
 
 #: Terms scanned on the text as written, framework names included, on every repository.
 ALWAYS_SCANNED_TERMS: tuple[str, ...] = ({always})
+
+#: Term labels a text aimed at FRAMEWORK_REPO may carry as plain words; never an always-scanned one.
+FRAMEWORK_ALLOWED_TERMS: tuple[str, ...] = ({allowed})
 """
 
 
@@ -150,6 +169,7 @@ def generate_ts_content(terms: list[dict[str, str]]) -> str:
             repo=json.dumps(FRAMEWORK_REPO),
             identifiers="\n".join(f"  {json.dumps(name)}," for name in FRAMEWORK_IDENTIFIERS),
             always=", ".join(json.dumps(label) for label in ALWAYS_SCANNED_TERMS),
+            allowed=", ".join(json.dumps(label) for label in FRAMEWORK_ALLOWED_TERMS),
         )
     )
     return "\n".join(lines)
@@ -169,6 +189,8 @@ def generate_py_content(terms: list[dict[str, str]]) -> str:
             identifiers="\n".join(f"    {json.dumps(name)}," for name in FRAMEWORK_IDENTIFIERS),
             always=", ".join(json.dumps(label) for label in ALWAYS_SCANNED_TERMS)
             + ("," if len(ALWAYS_SCANNED_TERMS) == 1 else ""),
+            allowed=", ".join(json.dumps(label) for label in FRAMEWORK_ALLOWED_TERMS)
+            + ("," if len(FRAMEWORK_ALLOWED_TERMS) == 1 else ""),
         )
     )
     return "\n".join(lines)
@@ -183,6 +205,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    check_framework_allowed_terms()
     data = generate_terms_data()
     targets = {TARGET_TS: generate_ts_content(data), TARGET_PY: generate_py_content(data)}
 

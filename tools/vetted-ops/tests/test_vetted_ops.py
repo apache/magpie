@@ -27,7 +27,7 @@ from typing import Any, NoReturn
 
 import pytest
 
-from vetted_ops import cli, config, cve_tool, ops, procedures, wiki
+from vetted_ops import cli, config, cve_tool, discussions, ops, procedures, wiki
 
 CONFIG_TOML = """
 workspace = '{workspace}'
@@ -92,6 +92,21 @@ def run(argv: list[str], cfg_path: Path) -> int:
     return cli.main([*argv, "--config", str(cfg_path)])
 
 
+#: Sample values for the parameters operations validate themselves
+#: (`Op.validators`, the repository settings operations), for the
+#: catalogue-wide sweeps below.
+OWN_VALIDATOR_SAMPLES = {
+    "ruleset_id": "42",
+    "branch": "main",
+    "environment": "production",
+    "pattern": "release/*",
+    "pattern_type": "branch",
+    "setting": "allow_auto_merge",
+    "enabled": "true",
+    "feature": "secret_scanning",
+}
+
+
 # --- the catalogue is closed -------------------------------------------------
 
 
@@ -125,6 +140,9 @@ def test_every_op_declares_validators_for_all_its_params() -> None:
         "action",
         "field",
         "date",
+        "year",
+        "month",
+        "since",
         "cursor",
         "board_field",
         "name",
@@ -133,16 +151,24 @@ def test_every_op_declares_validators_for_all_its_params() -> None:
     }
     for op in ops.OPS.values():
         for param in op.params:
-            assert param in known or param in op.enums or param in op.body_files, (
+            assert param in known or param in op.enums or param in op.body_files or param in op.validators, (
                 f"{op.name}: parameter {param!r} has no validator"
+            )
+            # An operation's own validator never shadows a shared one silently.
+            assert not (param in op.validators and param in known), (
+                f"{op.name}: parameter {param!r} has both a shared and an own validator"
             )
 
 
 def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
     """Every 'gh' operation must invoke nothing other than gh."""
     sample = {
+        **OWN_VALIDATOR_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
+        "year": "2026",
+        "month": "1",
+        "since": "2026-01-01T00:00:00Z",
         "cursor": "start",
         "comment_id": "1",
         "run_id": "42",
@@ -187,6 +213,8 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
     body.write_text("x")
     for op in ops.OPS.values():
         params = {p: (str(body) if p in op.body_files else sample[p]) for p in op.params}
+        if op.name == "discussions-resolve-advisory-announcement-url":
+            params["vuln_id"] = "CVE-2026-1234"
         if op.backend == "tracker-cli":
             # Exists only on a non-GitHub tracker; on GitHub the builder refuses.
             with pytest.raises(ops.ParamError, match="not applicable on the github tracker"):
@@ -212,6 +240,9 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
             # The shipped Vulnogram client, run with a fixed argv (cve_tool.py).
             assert isinstance(result, list), op.name
             assert cve_tool.is_cve_tool_argv(result), op.name
+        elif op.backend == "discussions":
+            assert isinstance(result, list), op.name
+            assert discussions.is_argv(result), op.name
         else:
             raise AssertionError(f"{op.name}: unknown backend {op.backend!r}")
 
@@ -428,6 +459,14 @@ def test_valid_commits_are_accepted(valid_commit: str) -> None:
 def test_invalid_commits_are_refused(invalid_commit: str) -> None:
     with pytest.raises(ops.ParamError):
         ops.commit_hash(invalid_commit)
+
+
+def test_a_sha256_is_exactly_64_lowercase_hex_characters() -> None:
+    digest = "a1" * 32
+    assert ops.sha256(digest) == digest
+    for invalid in ("a" * 63, "a" * 65, "A" * 64, "g" * 64):
+        with pytest.raises(ops.ParamError):
+            ops.sha256(invalid)
 
 
 @pytest.mark.parametrize(
@@ -904,6 +943,7 @@ def test_no_read_operation_sends_fields_without_an_explicit_get(policy: config.C
     that passes a field cannot reintroduce it.
     """
     sample = {
+        **OWN_VALIDATOR_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
         "cursor": "start",
@@ -1544,6 +1584,7 @@ def test_tracker_and_upstream_operations_never_cross(policy: config.Config) -> N
     for every operation rather than trusting the naming.
     """
     sample = {
+        **OWN_VALIDATOR_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
         "cursor": "start",
@@ -1650,6 +1691,7 @@ def test_ordinary_refs_still_pass(legitimate: str) -> None:
 def test_no_operation_interpolates_a_traversing_ref(policy: config.Config) -> None:
     """Belt and braces: no built argv may contain a `..` path segment."""
     sample = {
+        **OWN_VALIDATOR_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
         "cursor": "start",
@@ -2109,6 +2151,7 @@ def test_every_tracker_operation_refuses_rather_than_retargeting(
 
     def args_for(op: ops.Op) -> dict[str, str]:
         sample = {
+            **OWN_VALIDATOR_SAMPLES,
             "number": "1",
             "date": "2026-01-31",
             "cursor": "start",

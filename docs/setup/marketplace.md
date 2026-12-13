@@ -57,7 +57,7 @@ Magpie**. The [pinned snapshot install](../quick-start/other-install-methods.md)
 for the cases it does not cover.
 
 > [!IMPORTANT]
-> A marketplace install drops the 88 skills into your agent and is complete
+> A marketplace install drops the 90 skills into your agent and is complete
 > for day-to-day use. What it does **not** set up on its own is the
 > repo-side machinery — the committed pin, the gitignored snapshot, drift
 > detection, agentic overrides — or the secure-agent setup, which you run
@@ -186,7 +186,7 @@ can say so, because it is the floor everything else is managed from.
 | `magpie-release-management` | 10 | ~1.5k |
 | `magpie-pr-management` | 10 | ~1.7k |
 | `magpie-issue` | 8 | ~1.4k |
-| `magpie-repo-health` | 8 | ~1.4k |
+| `magpie-repo-health` | 10 | ~1.7k |
 | `magpie-utilities` | 8 | ~1.1k |
 | `magpie-contributor-growth` | 9 | ~1.4k |
 | `magpie-mentoring` | 5 | ~0.9k |
@@ -352,6 +352,12 @@ also prompts you to run `/magpie-setup:upgrade`.
 
 Adding the marketplace from a tag rather than untagged pins which version the
 install tracks — see [Versioning](#versioning).
+
+With the security family, also install the Alpha-Omega threat-model plugin at user scope,
+the one third-party companion Magpie recommends outright (its rubric is the one the security model skills write and check against):
+`/plugin marketplace add alpha-omega-security/threat-model`, then `/plugin install threat-model@threat-model`.
+Adding that marketplace is your decision; `setup` offers it and never adds it unasked
+([companion page](companion-skills.md#alpha-omega-threat-model)).
 
 ### OpenAI Codex CLI
 

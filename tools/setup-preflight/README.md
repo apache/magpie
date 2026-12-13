@@ -9,13 +9,16 @@
   - [Prerequisites](#prerequisites)
   - [Why it is installed into the project](#why-it-is-installed-into-the-project)
   - [Invocation](#invocation)
+  - [Template scaffold](#template-scaffold)
   - [Derived wiring merge](#derived-wiring-merge)
+  - [Per-user template](#per-user-template)
   - [Output](#output)
     - [The scopes](#the-scopes)
   - [Two rules that are the reason this is code](#two-rules-that-are-the-reason-this-is-code)
   - [Delegation](#delegation)
     - [Discovery](#discovery)
   - [Isolated-setup verification](#isolated-setup-verification)
+  - [Repo-health state](#repo-health-state)
   - [Tests](#tests)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -146,6 +149,36 @@ In the framework checkout, the same thing through the workspace:
 uv run --directory tools/setup-preflight --project . setup-preflight --skill … --hash …
 ```
 
+## Template scaffold
+
+`setup install` Step 9 scaffolds `.apache-magpie-overrides/` from the shipped
+project template. That copy is a named operation too:
+
+```bash
+uv run --project tools/setup-preflight setup-scaffold \
+  --template <snapshot-dir>/projects/_template \
+  --dest .apache-magpie-overrides --write
+```
+
+The copied checker runs the same command as a module:
+
+```bash
+PYTHONPATH="<checker-dir>" magpie-python -P -m setup_preflight.scaffold \
+  --template <snapshot-dir>/projects/_template \
+  --dest .apache-magpie-overrides --write
+```
+
+It copies the template's top-level files (a subdirectory such as `workflows/`
+holds templates other skills render, not configuration), never overwrites a
+file already present, and refuses a symlink in the template or at the
+destination.
+`.gitignore`, `pr-management-triage-ci-check-map.md`, the personal `user.md`
+and the five personal contributor-growth files are excluded by default;
+`--exclude` adds another.
+Without `--write` it reports what it would copy and leaves the destination
+alone. The report names the files it copied, skipped because they already
+exist, and excluded, and any symlink it refused.
+
 ## Derived wiring merge
 
 `setup adopt` Step 3 derives the marketplace entry, the `enabledPlugins`
@@ -189,6 +222,30 @@ A `plugins:` entry the `apache/magpie` marketplace does not ship is refused
 too: the lock is a committed file anyone can edit, so the set of plugins the
 merge may enable is closed.
 Without `--write` nothing is written.
+
+## Per-user template
+
+`setup install` Step 9b places the per-user `user.md` template. That copy is
+also a named operation:
+
+```bash
+uv run --project tools/setup-preflight setup-user-write \
+  --template <snapshot-dir>/projects/_template/user.md \
+  --dest ~/.config/apache-magpie/user.md --write
+```
+
+The copied checker runs the same command as a module:
+
+```bash
+PYTHONPATH="<checker-dir>" magpie-python -P -m setup_preflight.user_write \
+  --template <snapshot-dir>/projects/_template/user.md \
+  --dest ~/.config/apache-magpie/user.md --write
+```
+
+It never overwrites an existing `user.md`, refuses a symlink on either side,
+creates the parent directory at `0700`, and writes the file at `0600`.
+Without `--write` it reports and leaves the destination alone. The skill fills
+the `TODO` fields after the copy; the command only places the template.
 
 ## Output
 
@@ -331,9 +388,10 @@ when one of the paths it inherits from the main checkout (`.apache-magpie-local`
 or sits under one: `sandbox-add-project-root.sh` grants those reads only while they are not, and drops the grant on its next run.
 
 **`machine`** findings are about the isolated (secure agent) setup on
-this machine, reported only where it is used: `isolated-setup-changed`, `isolated-setup-stale-scripts`
-when the fingerprint of the secure-setup files differs from the one the
-last `setup-isolated-setup-update` run recorded, and
+this machine, reported only where it is used: `isolated-setup-changed` when
+the fingerprint of the secure-setup files differs from the one the last
+`setup-isolated-setup-update` run recorded, `isolated-setup-stale-scripts`
+when a user-scope script copy is stale or unreadable from inside the sandbox, and
 `isolated-setup-update-due` when that run or its last reminder is older
 than `isolated_setup_update_interval_days` (default 7). The fingerprint
 is computed on demand from the framework source, never committed:
@@ -345,6 +403,11 @@ pre-flight and the `record-*` commands agree on the tree. With none, there
 is no change report and only the timer applies.
 `magpie-python -m setup_preflight.isolated record-update | record-reminder`
 writes the stamp.
+
+The `end-of-run` item `repo-hardening-due` (rules in the `repo-hardening` section) suggests `repo-hardening-audit` once a project has a `repo_health.hardening` block in `repo-health-config.md`.
+It fires when the audit never ran, when `check_interval_days` (committed copy, default 28, `0` for no timer) have passed since the later of the last audit and the last suggestion, or when the inputs fingerprint in `repo-health-state.json` no longer matches the working tree; its facts carry the GAP count of the last audit.
+It reads local files only and never runs the audit.
+`magpie-python -m setup_preflight.repo_hardening record-suggestion` records `last_suggested_at` and the current fingerprint once the suggestion was shown; `--no-repo-hardening` leaves the item out.
 
 `magpie-python -m setup_preflight.upgrade gather` prints, read-only, what
 `setup-upgrade` decides its catalogue reads from: `layers`, `configured`,
@@ -457,6 +520,22 @@ It prints `facts` and one `findings` entry per check, 1 to 19, with a `status`
 or `conditional-checks.md` the agent finishes it with.
 It writes nothing and reaches no network; besides reading files it runs `git`, `claude --version`, and on Linux `bwrap --version` and `socat -V`,
 and it prints no shell rc line other than the matched `source` and `alias` lines.
+
+## Repo-health state
+
+`repo_health_state.py` reads and writes `repo-health-state.json`, the repo-health family's state, next to `reconciled.json` in this checkout's own personal layer (`layers.stamp_dir`).
+The layout and the schedule are those of the [repository hardening design](../../docs/designs/2026-12-12-repo-hardening.md#schedule-and-state); the file carries `"schema_version": 1`.
+
+- `load(root)` returns the empty state when the file does not exist.
+  A file that is not valid JSON, has another `schema_version` or an unexpected shape raises `StateError`, and `save` refuses to replace it.
+- `save(root, state)` writes a temporary file in the same directory, syncs it and renames it over the old one, so the file is either the old or the whole new content; the file is mode 0600.
+- `record_check(state, results, catalogue_version, fingerprint, now)` and `record_suggestion(state, now)` return an updated copy.
+- `inputs_fingerprint(root)` is `sha256:<hex>` over the paths and contents of `.asf.yaml`, `.github/workflows/**`, `.github/actions/**`, `.github/dependabot.yml` (or `.yaml`), `CODEOWNERS` (root, `.github/`, `docs/`) and `SECURITY.md` (root, `.github/`).
+  It reads the working tree only; a missing input contributes a fixed marker, and links are recorded, not followed.
+- `is_due(state, interval_days, current_fingerprint, now)` returns `(due, reason)`: due when the fingerprint changed, when `interval_days` passed since the later of `last_checked_at` and `last_suggested_at`, or when neither was recorded.
+  An interval of 0 turns the timer off, and then only a changed fingerprint makes the check due.
+
+The file is bookkeeping (`layers.BOOKKEEPING`), so writing it never makes a personal layer look configured.
 
 ## Tests
 

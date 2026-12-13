@@ -13,7 +13,7 @@ Part of the Step 4 apply loop in [`apply-and-push.md`](apply-and-push.md), which
   the RM has none left after sending the advisory email.
 
   Placeholders: `CVE_ID`, `RM_HANDLE` (from the release-manager identity resolved in Step 1f / `release-trains.md`),
-  `PUBLISH_TIMESTAMP` (from the just-completed `cve-tool publish` call),
+  `PUBLISH_TIMESTAMP` (from the just-completed push of the regenerated record at `publish-ready`),
   `ADVISORY_URL` (the archive URL captured in the same apply), and the conditional `MILESTONE_BULLET`.
 
   **`MILESTONE_BULLET` is the only conditional in the template.**
@@ -57,26 +57,27 @@ Part of the Step 4 apply loop in [`apply-and-push.md`](apply-and-push.md), which
   In the *Advisory archived on `<users-list>`* combined apply, this item runs after the CVE JSON has been regenerated and pushed:
   regenerate `<scratch>/<CVE-ID>.json` from the updated tracker first, so the `--apply` run writes the record the CVE tool now holds.
   A refresh posts the `advisory-records-refresh v1` comment instead, naming its pull request (or commit).
-- **CVE record state transition (`review-ready → public`):** run the CVE-tool interface's `publish` operation
-  ([`tools/cve-tool/README.md`](../../../../tools/cve-tool/README.md); for Vulnogram it flips the record's `CNA_private.state` from `REVIEW` to `PUBLIC` over the OAuth API).
-  It refuses the transition unless the current state is `review-ready` and the record already lists the archived advisory URL as a `vendor-advisory` reference (re-push the CVE JSON after capturing the URL, before this step);
-  `--allow-state review-ready --allow-state publish-ready` also accepts a record moved to `publish-ready` manually, and no earlier state can be published:
+- **CVE record state after the advisory (`publish-ready`, never `public`):** the project's side ends at `publish-ready`.
+  Once the archived advisory URL is captured, the regenerated CVE JSON comes out at `publish-ready` (Vulnogram `READY`) with the URL as a `vendor-advisory` reference,
+  and the Step 5 re-push lands it there. **Do not move the record to `public`, and do not run `cve-tool publish` to get it there.**
+  In the ASF CVE tool the administrators' `READY` → `PUBLIC` move *is* the submission to `cve.org`:
+  a move to `PUBLIC` made by anyone else submits nothing, takes the record out of the queue the administrators work from, and leaves it sitting in `PUBLIC` with nothing on `cve.org`.
+  Both write paths enforce it: the push (`cve-record-update`) refuses any move into `public`, and `cve-tool publish` refuses unless `cve.org` already has the record `PUBLISHED`,
+  failing closed when the CVE Services API cannot be reached; no flag skips either check.
+
+  `cve-tool publish` is left for one catch-up case only: `cve.org` already shows the record `PUBLISHED` while the CVE tool still shows `review-ready` or `publish-ready`.
+  Propose it then, never before:
 
   ```bash
-  uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool publish --cve-id <CVE-YYYY-NNNNN> --pmc <pmc>
+  uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool publish --cve-id <CVE-YYYY-NNNNN> --pmc <pmc> --allow-state review-ready --allow-state publish-ready
   ```
 
   Every `cve-tool` record command in this file takes `--pmc <pmc>`, with `<pmc>` the project's `cna_private_owner` from `<project-config>/project.md`,
   so a user holding tokens for several PMCs always uses this project's.
 
-  Use it only as part of the *Advisory archived on `<users-list>`* combined apply in [Step 2b](SKILL.md#step-2--build-a-proposal-do-not-apply-anything-yet):
-  the trigger is *"the advisory has provably shipped on `<users-list>`"*, the signal a human would use before clicking the Vulnogram `REVIEW → PUBLIC` button.
-  Outside that trigger, the state transition stays manual.
-
-  Idempotent: re-running on a record already `public` exits 0 with an informational message.
-  Exit codes match `record-update` (2 = token expired, 3 = unexpected state, 5 = save failed, 6 = other API error, 7 = unexpected envelope), plus 4 = no `vendor-advisory` reference.
-  On a non-zero exit, the combined apply stops and the failure surfaces in the recap;
-  the partial state (URL captured, labels flipped, JSON re-pushed, tracker NOT yet closed) is the recovery starting point for the next sync.
+  Exit codes match `record-update` (2 = token expired, 3 = unexpected state, 5 = save failed, 6 = other API error, 7 = unexpected envelope),
+  plus 4 = no `vendor-advisory` reference and 9 = `cve.org` has no published record (or could not be checked).
+  A later sync reads `cve.org` and records the record going live there ([`cve-regen-push.md`](cve-regen-push.md)); nothing in the close-out waits on it.
 - **Advisory short-summary extraction:** when the *Advisory archived on `<users-list>`* combined apply fires (Step 2b row),
   fetch the archived advisory email body from the `<mail-archive-url>` archive
   and extract the public-facing short summary into the *Short public summary for publish* body field **before** the Step 5 JSON regen,

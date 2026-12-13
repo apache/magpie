@@ -24,6 +24,7 @@ import {
   extractPrNumberFromCommand,
   formatTriageSummary,
   isConfinedProgressPath,
+  isTriageFollowup,
   parseTriageProgressPayload,
   processTriageCommand,
   renderTriageProgressBandComponent,
@@ -213,7 +214,7 @@ describe('triage-progress-band mod', () => {
       );
     });
 
-    test('ignores a vetted operation that is not a label write', () => {
+    test('ignores vetted operations outside label and comment writes', () => {
       assert.strictEqual(
         extractPrNumberFromCommand(
           'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-draft 911'
@@ -533,6 +534,30 @@ describe('triage-progress-band mod', () => {
       assert(updated.processedPrs?.includes(778));
     });
 
+    test('increments closed disposition through the vetted pr-close', () => {
+      const initial: TriageProgressState = {
+        skill: 'pr-triage',
+        total: 5,
+        evaluated: 1,
+        dispositions: { labeled: 1, nudged: 0, closed: 0, drafted: 0, approved: 0 },
+        remaining: 4,
+        processedPrs: [100],
+        status: 'running',
+      };
+      const close = 'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-close 779';
+      const updated = processTriageCommand(close, initial);
+      assert(updated);
+      assert.strictEqual(updated.dispositions.closed, 1);
+      assert.strictEqual(updated.dispositions.labeled, 1);
+      assert.strictEqual(updated.evaluated, 2);
+      assert(updated.processedPrs?.includes(779));
+      assert.strictEqual(extractPrNumberFromCommand(close), 779);
+      assert.strictEqual(isTriageFollowup(close), true);
+      assert.strictEqual(processTriageCommand(close.replace('pr-close', '--dry-run pr-close'), initial), undefined);
+      // `run-rerun` and other vetted writes are not dispositions.
+      assert.strictEqual(processTriageCommand(close.replace('pr-close 779', 'run-rerun 8001'), initial), undefined);
+    });
+
     test('deduplicates multiple actions on the same PR without double-incrementing evaluated', () => {
       const initial: TriageProgressState = {
         skill: 'pr-triage',
@@ -569,6 +594,38 @@ describe('triage-progress-band mod', () => {
         status: 'running',
       };
     }
+
+    test('counts only a successful vetted comment as a nudge, even with a label-like path', () => {
+      const command =
+        'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage ' +
+        'pr-comment 779 "/workspace/pr-add-label notes.md"';
+      assert.strictEqual(extractPrNumberFromCommand(command), 779);
+      assert.strictEqual(processTriageCommand(command, null), undefined);
+      const preview = command.replace('--caller', '--dry-run --caller');
+      assert.strictEqual(processTriageCommand(preview, sweepInProgress()), undefined);
+      assert.strictEqual(processTriageCommand(command, sweepInProgress(), { ok: false, exitCode: 3 }), undefined);
+      const updated = must(processTriageCommand(command, sweepInProgress(), { ok: true, exitCode: 0 }));
+      assert.strictEqual(updated.dispositions.nudged, 1);
+      assert.strictEqual(updated.dispositions.labeled, 1);
+      assert.strictEqual(updated.evaluated, 2);
+      const label = vettedAdd.replace('ready for maintainer review', 'pr-comment');
+      assert.strictEqual(must(processTriageCommand(label, updated)).dispositions.nudged, 1);
+    });
+
+    test('keeps quoted policy paths together and counts only executed writes', () => {
+      const label = vettedAdd.replace('--caller', '--policy-from="/work/other site" --caller');
+      const write = label.replace(/pr-add-label .+$/, 'pr-comment 778 /workspace/body.md');
+      assert.strictEqual(extractPrNumberFromCommand(label), 778);
+      assert.strictEqual(must(processTriageCommand(write, sweepInProgress())).dispositions.nudged, 1);
+      assert.strictEqual(must(processTriageCommand(label, sweepInProgress())).dispositions.labeled, 2);
+    });
+
+    test('ignores printed commands and invalid PR numbers', () => {
+      assert.strictEqual(processTriageCommand('echo ' + vettedAdd, sweepInProgress()), undefined);
+      assert.strictEqual(processTriageCommand('uv run echo ' + vettedAdd, sweepInProgress()), undefined);
+      assert.strictEqual(extractPrNumberFromCommand('MAGPIE_ALLOW_MENTIONS=1 ' + vettedAdd), 778);
+      assert.strictEqual(extractPrNumberFromCommand(vettedAdd.replace('778', '10000000000')), null);
+    });
 
     test('does not count a label write the policy refused (exit 5)', () => {
       const updated = processTriageCommand(vettedAdd, sweepInProgress(), { ok: false, exitCode: 5 });
@@ -884,6 +941,35 @@ describe('triage-progress-band mod', () => {
       assert.strictEqual(state.evaluated, 1);
       assert.strictEqual(state.remaining, 0);
       assert.strictEqual(JSON.stringify(state.processedPrs), JSON.stringify([42]));
+    });
+
+    test('vetted label removal and comment delivery preserve the last PR and count only the posted note', async () => {
+      const test$ = createMockEngine();
+      const run = (command: string, exitCode = 0) =>
+        handleBashToolCall(test$, { command }, () => ({ result: { exitCode } }));
+      const write = 'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage ';
+      const remove = write + 'pr-remove-label 42 "ready for maintainer review"';
+      const comment = write + 'pr-comment 42 "/workspace/gh pr close.md"';
+      await run('gh pr list --limit 1');
+      await run(remove);
+      assert.strictEqual(must(await getTriageProgressState(test$)).evaluated, 0);
+      await run(vettedLabelCommand(42));
+      await run(remove, 5);
+      await run(remove);
+      await run(comment, 3);
+      await run(comment + ' --dry-run');
+      const before = must(await getTriageProgressState(test$));
+      assert.strictEqual(before.status, 'completed');
+      assert.strictEqual(before.dispositions.nudged, 0);
+      await run(comment);
+      const after = must(await getTriageProgressState(test$));
+      assert.strictEqual(after.status, 'completed');
+      assert.strictEqual(after.evaluated, 1);
+      assert.strictEqual(after.dispositions.labeled, 1);
+      assert.strictEqual(after.dispositions.nudged, 1);
+      assert.strictEqual(after.dispositions.closed, 0);
+      await run(write + 'issue-comment 9 "/workspace/pr-add-label.md"');
+      assert.strictEqual(await getTriageProgressState(test$), null);
     });
 
     test('a refused label keeps the completed sweep exactly as it was', async () => {

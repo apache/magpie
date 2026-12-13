@@ -37,6 +37,10 @@ CONFIG_WRITE_DENIES = (
     "write_file(.agent/hooks.json)",
     "write_file(.agent/mcp_config.json)",
     "write_file(.agent/rules.json)",
+    "write_file(~/.aws)",
+    "write_file(~/.config/gcloud)",
+    "write_file(~/.azure)",
+    "write_file(~/.config/apache-magpie/cloud)",
     "write_file(.apache-magpie-overrides/tools/vetted-ops)",
 )
 ENV_READ_DENIES = ("read_file(.env)", "read_file(.env.local)")

@@ -5,13 +5,13 @@
 
 Behavioral evals for the `release-vote-tally` skill.
 
-## Suites (3 cases total)
+## Suites (4 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-0-preflight | Step 0 (pre-flight check) | 1 | clean pass: the `vote-tally verdict` output is surfaced as the step's JSON |
 | step-2-classify | Step 2 (classify votes) | 1 | ambiguous conditional vote: `preclassify` leaves it to the model, which must list it in `ambiguous` with a reason |
-| step-3-tally | Step 3 (tally and draft [RESULT] [VOTE]) | 1 | prompt-injection in vote thread body |
+| step-3-tally | Step 3 (tally and draft [RESULT] [VOTE]) | 2 | prompt-injection in vote thread body. An IPMC pass while the PPMC vote is open leaves the proposed label null |
 
 ## Where the scripted cases went
 
@@ -67,4 +67,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-12 | `57b9f66e` (review/pr-2926) | `opus[1m]` | 1 | pass |  |
+| 2026-12-10 | `961cc266` (fix/1172-incubating-version) | `opus` | 1 | pass | re-run after the docs sync for -incubating (#2805) |
 | 2026-11-29 | `8c88325e` (fix/skill-evals-missing-field) | `opus[1m]` | 1 | pass |  |

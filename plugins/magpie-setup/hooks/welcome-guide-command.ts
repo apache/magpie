@@ -44,17 +44,17 @@ function joinPath(...parts: string[]): string {
 export function parseWelcomeArgs(rawArgs?: string): string[] | { error: string } {
   const trimmed = (rawArgs || '').trim();
   if (!trimmed) {
-    return ['show', 'general'];
+    return ['show', '--family', 'general'];
   }
   const [first, second] = trimmed.split(/\s+/);
   if (first === 'list' && second === undefined) {
     return ['list'];
   }
   if (first === 'enable' && typeof second === 'string' && SAFE_TOKEN.test(second) && trimmed.split(/\s+/).length === 2) {
-    return ['enable', second];
+    return ['enable', '--family', second];
   }
   if (typeof first === 'string' && second === undefined && SAFE_TOKEN.test(first)) {
-    return ['show', first];
+    return ['show', '--family', first];
   }
   return {
     error: 'Usage: /magpie-welcome-guide [<family> | list | enable <family>]',

@@ -19,9 +19,11 @@
 
 Inspects a shell command before it runs and **denies** the ones that would
 violate a hard framework rule that should never depend on the model remembering
-a SKILL.md instruction. The guard decisions live in one harness-agnostic core
-(:func:`dispatch`); a thin per-harness adapter translates that harness's
-pre-tool hook to/from the core, so every wired harness enforces one rule set:
+a SKILL.md instruction. The guard decisions live in one harness-agnostic core,
+reached only through :func:`evaluate`; a thin per-harness adapter translates that
+harness's pre-tool hook to/from the core, passing its differences (whether it can
+ask, its transcript, its own stable paths) as arguments, so every wired harness
+enforces one rule set:
 
 * :func:`main` — Claude Code ``PreToolUse`` hook (reads the event on stdin,
   emits a deny decision as JSON). The default, no-argument invocation.
@@ -71,7 +73,7 @@ meant to be invoked directly as ``python3 .../agent_guard/__init__.py`` — neve
 through ``uv run`` — and returns in a few milliseconds for any command that is
 not a guarded ``gh`` / ``git commit`` / ``git push`` (the fast path).
 
-Every guard is overridable, per command, by a visible inline env assignment so a
+Some guards accept a visible, per-command inline env assignment so a
 maintainer can consciously proceed (``MAGPIE_ALLOW_MENTIONS=1 gh pr comment …``).
 Per-guard overrides are read from the command string itself (and from the
 hook's own environment). The whole dispatcher is disabled by
@@ -100,10 +102,10 @@ import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 # --------------------------------------------------------------------------- #
 # Configuration / constants
@@ -192,10 +194,41 @@ _LITERAL_HEAD_RE = re.compile(
 )
 
 
-def _names_guarded(text: str) -> bool:
-    """Whether ``text`` names ``git`` / ``gh`` as a word once bash's quote
-    removal has run, so quoting inside the word does not hide it."""
-    return bool(_GUARDED_WORD_RE.search(_QUOTING_RE.sub("", text)))
+def _guarded_word(text: str) -> str | None:
+    """For cloud CLIs and Docker require a command head, not just a mention."""
+    stripped = _QUOTING_RE.sub("", text)
+    match = _GUARDED_WORD_RE.search(stripped)
+    if match:
+        return match.group()
+    lower = stripped.lower()
+    if "docker" not in stripped and not any(name in lower for name in _CLOUD_HEADS):
+        return None
+    # Recover complete words up to a broken quote. An argument or filename
+    # mentioning a provider or Docker must not turn an unrelated parse error into a denial.
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
+    lexer.whitespace_split = True
+    lexer.whitespace = " \t\r"
+    words: list[str] = []
+    while True:
+        try:
+            token = lexer.get_token()
+        except ValueError:
+            token = None
+        if token and token[0] not in ";&|()\n":
+            words.append(token)
+            continue
+        if words:
+            seg = Segment(words, text)
+            launch = _uv_launch(seg.argv)
+            if launch and command_name(launch[2]).lower() in _CLOUD_HEADS:
+                return launch[2]
+            if seg.argv and (seg.argv[0].lower() in _CLOUD_HEADS or _credential_runner(seg.argv)):
+                return seg.argv[0]
+            if seg.argv and seg.argv[0] in _DOCKER_HEADS and _targets_gateway(seg):
+                return seg.argv[0]
+            words = []
+        if token is None:
+            return None
 
 
 def _truthy(val: str | None) -> bool:
@@ -403,6 +436,16 @@ class Segment:
 
     def __init__(self, tokens: list[str], raw: str, command: str = "") -> None:
         self.env: dict[str, str] = {}
+        #: True when ``env -i`` / ``--ignore-environment`` cleared inherited env.
+        self.env_cleared = False
+        #: Variable names removed from inherited env by ``env -u NAME``.
+        self.unset_env: set[str] = set()
+        #: Effective ``SSH_AUTH_SOCK`` state established by prior commands in
+        #: the same shell (``"cleared"``, ``"set"``, or ``None`` for inherited).
+        self.ssh_auth_sock_state: str | None = None
+        #: Effective ``DOCKER_BUILDKIT`` state established by prior commands in
+        #: the same shell (``"classic"``, ``"buildkit"``, or ``None`` for inherited).
+        self.docker_buildkit_state: str | None = None
         #: True when an `env` / `command` wrapper was looked through. Sandbox
         #: exclusions match a command line by its start, so a wrapped excluded
         #: command runs sandboxed even when the command itself is spelled right.
@@ -412,6 +455,7 @@ class Segment:
         #: True when the line (or a shell `-c` string in it) could not be
         #: tokenised and names a guarded head; `dispatch` refuses the line.
         self.untokenised = False
+        self.parse_head: str | None = None
         argv = self._take_assignments(tokens)
         for _ in range(_UNWRAP_LIMIT):
             before = argv
@@ -457,6 +501,7 @@ class Segment:
             if _ASSIGNMENT_RE.fullmatch(tokens[i]):
                 name, _, value = tokens[i].partition("=")
                 self.env[name] = value
+                self.unset_env.discard(name)
                 i += 1
             elif m := _REDIRECTION_RE.fullmatch(tokens[i]):
                 # `> file` takes the next word as its target; `>file`, `2>&1` do not
@@ -543,8 +588,12 @@ class Segment:
                 args.pop(0)
                 break
             if tok.startswith("--"):
-                name, eq, _ = tok[2:].partition("=")
+                name, eq, val = tok[2:].partition("=")
                 if name in _ENV_LONG_FLAGS or name in _ENV_LONG_OPTIONAL:
+                    if name == "ignore-environment":
+                        self.env_cleared = True
+                        self.env.clear()
+                        self.unset_env.clear()
                     args.pop(0)
                     continue
                 if name in ("unset", "chdir"):
@@ -552,7 +601,10 @@ class Segment:
                     if not eq:
                         if not _plain_value(args):
                             return None
-                        args.pop(0)
+                        val = args.pop(0)
+                    if name == "unset":
+                        self.unset_env.add(val)
+                        self.env.pop(val, None)
                     continue
                 return None
             if tok.startswith("-") and tok != "-":
@@ -560,12 +612,21 @@ class Segment:
                 letters = tok[1:]
                 for pos, ch in enumerate(letters):
                     if ch in _ENV_SHORT_FLAGS:
+                        if ch == "i":
+                            self.env_cleared = True
+                            self.env.clear()
+                            self.unset_env.clear()
                         continue
                     if ch in "uC":
                         if not letters[pos + 1 :]:
                             if not _plain_value(args):
                                 return None
-                            args.pop(0)
+                            val = args.pop(0)
+                        else:
+                            val = letters[pos + 1 :]
+                        if ch == "u":
+                            self.unset_env.add(val)
+                            self.env.pop(val, None)
                         break
                     return None
                 continue
@@ -760,7 +821,7 @@ def _strip_heredoc_bodies(command: str) -> str:
                 pending.pop(0)
                 text = "\n".join(body)
                 all_sinks = all_sinks and sink
-                if _names_guarded(text):
+                if _guarded_word(text):
                     expands = not quoted and _SUBSTITUTION_RE.search(text)
                     if expands or not sink:
                         return command
@@ -806,11 +867,14 @@ class _Command:
     bodies of the heredocs it opens (data on its stdin, kept for the scans of
     ``Segment.raw``)."""
 
-    __slots__ = ("bodies", "tokens")
+    __slots__ = ("bodies", "next_sep", "sep", "tokens", "top_level")
 
     def __init__(self) -> None:
         self.tokens: list[str] = []
         self.bodies: list[str] = []
+        self.top_level: bool = False
+        self.sep: str = ""
+        self.next_sep: str = ""
 
 
 class _Lexer:
@@ -858,6 +922,8 @@ class _Lexer:
         # whether the last character read was an unquoted, unescaped `>` / `<`
         redirect = False
         pending: list[tuple[str, bool, bool, _Command]] = []
+        last_top: _Command | None = None
+        next_sep = ""
         # Open `case` statements, innermost last: what each expects next
         # ("subject", "in", "pattern" or "body") and, while reading a pattern
         # list, where in `cur.tokens` the patterns start. The subject and the
@@ -871,11 +937,21 @@ class _Lexer:
                 word, word_start = [], i
             word.append(piece)
 
-        def flush() -> None:
-            nonlocal cur
+        def flush(sep_after: str = "") -> None:
+            nonlocal cur, last_top, next_sep
             if cur.tokens or cur.bodies:
+                is_top = depth == 0 and closer is None and not cases
+                cur.top_level = is_top
+                cur.sep = next_sep if is_top else ""
+                if is_top:
+                    last_top = cur
+                    next_sep = ""
                 self.commands.append(cur)
                 cur = _Command()
+            if sep_after and depth == 0 and closer is None and not cases:
+                if last_top is not None and not last_top.next_sep:
+                    last_top.next_sep = sep_after
+                next_sep = sep_after
 
         def end_word() -> None:
             nonlocal word
@@ -913,9 +989,9 @@ class _Lexer:
                 cases.append(["subject", 0])
             cur.tokens.append(tok)
 
-        def end_command() -> None:
+        def end_command(sep_after: str = "") -> None:
             end_word()
-            flush()
+            flush(sep_after)
 
         while i < n:
             c = text[i]
@@ -954,7 +1030,7 @@ class _Lexer:
                     pending = []
                 continue
             if c == "\n":
-                end_command()
+                end_command("\n")
                 i += 1
                 if pending:
                     i = self._bodies(i, pending, depth)
@@ -1034,8 +1110,9 @@ class _Lexer:
                     add(c)
                     i += 1
                     continue
-                end_command()
-                i += 1
+                op = text[i : i + 2] if text.startswith(("&&", "||", "|&"), i) else c
+                end_command(op)
+                i += len(op)
                 continue
             if (
                 c == "("
@@ -1134,7 +1211,7 @@ class _Lexer:
             target.bodies.append(body)
             if not quoted:
                 self._body_substitutions(body, depth)
-            if _names_guarded(body) and (self.run_bodies or not _is_sink_command(target)):
+            if _guarded_word(body) and (self.run_bodies or not _is_sink_command(target)):
                 self._sub(body, depth + 1)
         return i
 
@@ -1301,7 +1378,255 @@ def _is_sink_command(cmd: _Command) -> bool:
     return bool(words) and words[0] in _HEREDOC_DATA_SINKS
 
 
-def split_segments(command: str, _depth: int = 0, _bodies_stripped: bool = False) -> list[Segment]:
+_CTRL_OPEN_WORDS = frozenset({"if", "for", "while", "until", "select", "case", "{"})
+_CTRL_CLOSE_WORDS = frozenset({"fi", "done", "esac", "}"})
+
+
+def _ssh_env_mutation(tokens: list[str]) -> str | None:
+    """Whether a simple command's tokens mutate ``SSH_AUTH_SOCK`` in its shell:
+    ``"cleared"``, ``"set"``, or None."""
+    assigns: list[tuple[str, str]] = []
+    i = 0
+    while i < len(tokens):
+        if _ASSIGNMENT_RE.fullmatch(tokens[i]):
+            name, _, value = tokens[i].partition("=")
+            assigns.append((name, value))
+            i += 1
+        elif m := _REDIRECTION_RE.fullmatch(tokens[i]):
+            i += 1 if m.group("target") else 2
+        else:
+            break
+    rest = tokens[i:]
+    if not rest:
+        ssh_vals = [v for k, v in assigns if k == "SSH_AUTH_SOCK"]
+        if not ssh_vals:
+            return None
+        return "set" if ssh_vals[-1] else "cleared"
+    if rest[0] == "builtin":
+        rest = rest[1:]
+    if not rest:
+        return None
+    head = rest[0]
+    if head == "unset":
+        fn_mode = False
+        after_opts = False
+        for tok in rest[1:]:
+            if not after_opts and tok == "--":
+                after_opts = True
+                continue
+            if not after_opts and tok.startswith("-") and tok != "-":
+                if "f" in tok[1:]:
+                    fn_mode = True
+                continue
+            if not fn_mode and tok == "SSH_AUTH_SOCK":
+                return "cleared"
+    elif head == "export":
+        unexport = False
+        fn_mode = False
+        after_opts = False
+        seen: str | None = None
+        for tok in rest[1:]:
+            if not after_opts and tok == "--":
+                after_opts = True
+                continue
+            if not after_opts and tok.startswith("-") and tok != "-":
+                if "n" in tok[1:]:
+                    unexport = True
+                if "f" in tok[1:]:
+                    fn_mode = True
+                continue
+            if fn_mode:
+                continue
+            name, eq, val = tok.partition("=")
+            if name != "SSH_AUTH_SOCK":
+                continue
+            if unexport:
+                seen = "cleared"
+            elif eq:
+                seen = "set" if val else "cleared"
+        return seen
+    return None
+
+
+def _unconditional_ssh_sock_states(
+    commands: list[_Command],
+    initial: str | None = None,
+) -> list[str | None]:
+    """Effective shell ``SSH_AUTH_SOCK`` state entering each command in ``commands``.
+
+    Tracks top-level unconditional ``unset SSH_AUTH_SOCK`` / ``SSH_AUTH_SOCK=``
+    (never clearing across conditionals, ``||``, pipelines, background ``&``,
+    or subshells, and scoping ``&&``-chained clears to that ``&&`` chain),
+    while invalidating cleared state if any command sets ``SSH_AUTH_SOCK``.
+    """
+    uncond_state: str | None = initial
+    chain_state: str | None = initial
+    ctrl_depth = 0
+    states: list[str | None] = []
+    for cmd in commands:
+        start = 0
+        reserved: list[str] = []
+        while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
+            reserved.append(cmd.tokens[start])
+            start += 1
+        if any(tok in _CTRL_OPEN_WORDS for tok in reserved):
+            ctrl_depth += 1
+        tokens = cmd.tokens[start:]
+        if cmd.top_level and cmd.sep != "&&":
+            chain_state = uncond_state
+        states.append(chain_state)
+        mutation = _ssh_env_mutation(tokens) if tokens else None
+        if mutation == "set":
+            chain_state = "set"
+            uncond_state = "set"
+        elif (
+            mutation == "cleared"
+            and cmd.top_level
+            and ctrl_depth == 0
+            and not reserved
+            and cmd.next_sep not in ("|", "|&", "&")
+        ):
+            if cmd.sep in ("", ";", "\n"):
+                chain_state = "cleared"
+                uncond_state = "cleared"
+            elif cmd.sep == "&&":
+                chain_state = "cleared"
+        for tok in reserved:
+            if tok in _CTRL_CLOSE_WORDS and ctrl_depth > 0:
+                ctrl_depth -= 1
+    return states
+
+
+def _is_classic_buildkit_value(val: str) -> bool:
+    """Whether ``DOCKER_BUILDKIT`` explicitly selects the classic builder."""
+    return val.strip().lower() in ("0", "false")
+
+
+def _docker_buildkit_env_mutation(tokens: list[str]) -> str | None:
+    """When a simple command updates ``DOCKER_BUILDKIT`` for following commands,
+    return ``"classic"`` (explicitly exported ``0`` / ``false``) or ``"buildkit"``
+    (unset or set to any non-classic value), else None."""
+    assigns: list[tuple[str, str]] = []
+    i = 0
+    while i < len(tokens):
+        if _ASSIGNMENT_RE.fullmatch(tokens[i]):
+            name, _, value = tokens[i].partition("=")
+            assigns.append((name, value))
+            i += 1
+        elif m := _REDIRECTION_RE.fullmatch(tokens[i]):
+            i += 1 if m.group("target") else 2
+        else:
+            break
+    rest = tokens[i:]
+    if not rest:
+        bk_vals = [v for k, v in assigns if k == "DOCKER_BUILDKIT"]
+        if not bk_vals:
+            return None
+        # Bare assignment without `export` cannot export to child `docker`,
+        # yet overwrites an already-exported variable if non-classic.
+        return None if _is_classic_buildkit_value(bk_vals[-1]) else "buildkit"
+    if rest[0] == "builtin":
+        rest = rest[1:]
+    if not rest:
+        return None
+    head = rest[0]
+    if head == "unset":
+        fn_mode = False
+        after_opts = False
+        for tok in rest[1:]:
+            if not after_opts and tok == "--":
+                after_opts = True
+                continue
+            if not after_opts and tok.startswith("-") and tok != "-":
+                if "f" in tok[1:]:
+                    fn_mode = True
+                continue
+            if not fn_mode and tok == "DOCKER_BUILDKIT":
+                return "buildkit"
+    elif head == "export":
+        unexport = False
+        fn_mode = False
+        after_opts = False
+        seen: str | None = None
+        for tok in rest[1:]:
+            if not after_opts and tok == "--":
+                after_opts = True
+                continue
+            if not after_opts and tok.startswith("-") and tok != "-":
+                if "n" in tok[1:]:
+                    unexport = True
+                if "f" in tok[1:]:
+                    fn_mode = True
+                continue
+            if fn_mode:
+                continue
+            name, eq, val = tok.partition("=")
+            if name != "DOCKER_BUILDKIT":
+                continue
+            if unexport:
+                seen = "buildkit"
+            elif eq:
+                seen = "classic" if _is_classic_buildkit_value(val) else "buildkit"
+        return seen
+    return None
+
+
+def _unconditional_docker_buildkit_states(
+    commands: list[_Command],
+    initial: str | None = None,
+) -> list[str | None]:
+    """Effective shell ``DOCKER_BUILDKIT`` state entering each command in ``commands``.
+
+    Tracks top-level unconditional ``export DOCKER_BUILDKIT=0`` / ``false``
+    (never propagating across conditionals, ``||``, pipelines, background ``&``,
+    or subshells, and scoping ``&&``-chained exports to that ``&&`` chain),
+    while invalidating classic state if any command unsets or sets another value.
+    """
+    uncond_state: str | None = initial
+    chain_state: str | None = initial
+    ctrl_depth = 0
+    states: list[str | None] = []
+    for cmd in commands:
+        start = 0
+        reserved: list[str] = []
+        while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
+            reserved.append(cmd.tokens[start])
+            start += 1
+        if any(tok in _CTRL_OPEN_WORDS for tok in reserved):
+            ctrl_depth += 1
+        tokens = cmd.tokens[start:]
+        if cmd.top_level and cmd.sep != "&&":
+            chain_state = uncond_state
+        states.append(chain_state)
+        mutation = _docker_buildkit_env_mutation(tokens) if tokens else None
+        if mutation == "buildkit":
+            chain_state = "buildkit"
+            uncond_state = "buildkit"
+        elif (
+            mutation == "classic"
+            and cmd.top_level
+            and ctrl_depth == 0
+            and not reserved
+            and cmd.next_sep not in ("|", "|&", "&")
+        ):
+            if cmd.sep in ("", ";", "\n"):
+                chain_state = "classic"
+                uncond_state = "classic"
+            elif cmd.sep == "&&":
+                chain_state = "classic"
+        for tok in reserved:
+            if tok in _CTRL_CLOSE_WORDS and ctrl_depth > 0:
+                ctrl_depth -= 1
+    return states
+
+
+def split_segments(
+    command: str,
+    _depth: int = 0,
+    _bodies_stripped: bool = False,
+    _initial_ssh_state: str | None = None,
+    _initial_buildkit_state: str | None = None,
+) -> list[Segment]:
     """Split ``command`` into simple-command segments, as bash separates them
     (see :class:`_Lexer`): on newlines and control operators, spaced or not,
     and into subshells, groups and substitutions. A leading reserved word
@@ -1313,8 +1638,8 @@ def split_segments(command: str, _depth: int = 0, _bodies_stripped: bool = False
     backslash) yields one opaque segment with no ``argv``, never no segments,
     so a caller asking what every part of the line runs cannot take it for an
     empty line. The segment is marked ``untokenised``, which ``dispatch``
-    refuses, when the line names a guarded head (``git`` / ``gh`` as a word,
-    after quote removal) or holds an expansion or line continuation that could
+    refuses, when the line names git or gh, runs a cloud CLI or a gateway Docker command,
+    or holds an expansion or line continuation that could
     build one, since the guards cannot see what such a line runs."""
     try:
         # A heredoc body naming a guarded head is data only where
@@ -1325,12 +1650,21 @@ def split_segments(command: str, _depth: int = 0, _bodies_stripped: bool = False
         without_bodies = command if _bodies_stripped else _strip_heredoc_bodies(command)
         if without_bodies != command:
             # a heredoc body is data, and its apostrophes are not quoting
-            return split_segments(without_bodies, _depth, _bodies_stripped=True)
+            return split_segments(
+                without_bodies,
+                _depth,
+                _bodies_stripped=True,
+                _initial_ssh_state=_initial_ssh_state,
+                _initial_buildkit_state=_initial_buildkit_state,
+            )
         seg = Segment([], command, command)
-        seg.untokenised = _names_guarded(command) or bool(_EXPANSION_RE.search(command))
+        seg.parse_head = _guarded_word(command)
+        seg.untokenised = bool(seg.parse_head or _EXPANSION_RE.search(command))
         return [seg]
     segments: list[Segment] = []
-    for cmd in commands:
+    ssh_states = _unconditional_ssh_sock_states(commands, initial=_initial_ssh_state)
+    buildkit_states = _unconditional_docker_buildkit_states(commands, initial=_initial_buildkit_state)
+    for cmd, ssh_state, buildkit_state in zip(commands, ssh_states, buildkit_states, strict=True):
         start = 0
         while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
             start += 1
@@ -1340,7 +1674,10 @@ def split_segments(command: str, _depth: int = 0, _bodies_stripped: bool = False
         raw = shlex.join(tokens)
         if cmd.bodies:
             raw += "\n" + "\n".join(cmd.bodies)
-        segments.extend(_shell_segments(Segment(tokens, raw, command), _depth))
+        seg = Segment(tokens, raw, command)
+        seg.ssh_auth_sock_state = ssh_state
+        seg.docker_buildkit_state = buildkit_state
+        segments.extend(_shell_segments(seg, _depth))
     return segments
 
 
@@ -1445,12 +1782,41 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
     if script is None:
         return [seg]
     if depth >= _SHELL_DEPTH:
-        if _names_guarded(script):
+        if _guarded_word(script):
             seg.unparsed = True
         return [seg]
-    inner = split_segments(script, depth + 1)
+    if "SSH_AUTH_SOCK" in seg.env:
+        child_ssh_state: str | None = "set" if seg.env["SSH_AUTH_SOCK"] else "cleared"
+    elif seg.env_cleared or "SSH_AUTH_SOCK" in seg.unset_env:
+        child_ssh_state = "cleared"
+    else:
+        child_ssh_state = seg.ssh_auth_sock_state
+    if "DOCKER_BUILDKIT" in seg.env:
+        child_buildkit_state: str | None = (
+            "classic" if _is_classic_buildkit_value(seg.env["DOCKER_BUILDKIT"]) else "buildkit"
+        )
+    elif seg.env_cleared or "DOCKER_BUILDKIT" in seg.unset_env:
+        child_buildkit_state = "buildkit"
+    else:
+        child_buildkit_state = seg.docker_buildkit_state
+    inner = split_segments(
+        script,
+        depth + 1,
+        _initial_ssh_state=child_ssh_state,
+        _initial_buildkit_state=child_buildkit_state,
+    )
     for sub in inner:
-        sub.env = {**seg.env, **sub.env}
+        inherited_env = dict(seg.env)
+        if sub.env_cleared:
+            inherited_env.clear()
+        else:
+            for key in sub.unset_env:
+                inherited_env.pop(key, None)
+            if sub.ssh_auth_sock_state == "cleared":
+                inherited_env.pop("SSH_AUTH_SOCK", None)
+            if sub.docker_buildkit_state == "buildkit":
+                inherited_env.pop("DOCKER_BUILDKIT", None)
+        sub.env = {**inherited_env, **sub.env}
         sub.wrapped = True
     return [seg, *inner]
 
@@ -2224,7 +2590,9 @@ def personal_dir(root: Path) -> Path:
 #: Personal-layer entries that are bookkeeping, never configuration: the
 #: stamp, the pre-flight cache, the container gateway's run directory and a
 #: checker copy.  Dot-files (temporary files among them) never count either.
-BOOKKEEPING = frozenset({"reconciled.json", ".preflight-cache.json", "run", "setup_preflight"})
+BOOKKEEPING = frozenset(
+    {"reconciled.json", "repo-health-state.json", ".preflight-cache.json", "run", "setup_preflight"}
+)
 
 
 def _holds_config(layer: Path) -> bool:
@@ -2460,6 +2828,414 @@ def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
     return None
 
 
+_DOCKER_HEADS = frozenset({"docker", "docker-buildx", "docker-compose"})
+BUILDX_SSH_OVERRIDE_ENV = "MAGPIE_ALLOW_BUILDX_SSH"
+BUILDX_ALLOW_OVERRIDE_ENV = "MAGPIE_ALLOW_BUILDX_ALLOW"
+BUILDX_CONFIG_OVERRIDE_ENV = "MAGPIE_ALLOW_BUILDX_CONFIG"
+
+_DOCKER_GLOBAL_VALUE_FLAGS = frozenset(
+    {
+        "-H",
+        "--host",
+        "-c",
+        "--context",
+        "-l",
+        "--log-level",
+        "--config",
+        "--tlscacert",
+        "--tlscert",
+        "--tlskey",
+    }
+)
+_BUILDX_GLOBAL_VALUE_FLAGS = frozenset({"--builder"})
+_COMPOSE_GLOBAL_VALUE_FLAGS = frozenset(
+    {
+        "-f",
+        "--file",
+        "-p",
+        "--project-name",
+        "--profile",
+        "--project-directory",
+        "--env-file",
+        "--ansi",
+        "--progress",
+        "--parallel",
+    }
+)
+_COMPOSE_UP_CREATE_VALUE_FLAGS = frozenset(
+    {
+        "--attach",
+        "--exit-code-from",
+        "--menu",
+        "--no-attach",
+        "--pull",
+        "--scale",
+        "-t",
+        "--timeout",
+        "--wait-timeout",
+    }
+)
+_COMPOSE_RUN_VALUE_FLAGS = frozenset(
+    {
+        "-e",
+        "--env",
+        "--env-from-file",
+        "-l",
+        "--label",
+        "--name",
+        "--entrypoint",
+        "-p",
+        "--publish",
+        "--pull",
+        "-u",
+        "--user",
+        "-v",
+        "--volume",
+        "-w",
+        "--workdir",
+        "--cap-add",
+        "--cap-drop",
+    }
+)
+_COMPOSE_RUN_BOOL_FLAGS = frozenset(
+    {
+        "--build",
+        "--no-build",
+        "-d",
+        "--detach",
+        "-i",
+        "--interactive",
+        "--no-TTY",
+        "-T",
+        "--no-deps",
+        "--quiet-pull",
+        "--remove-orphans",
+        "--rm",
+        "--service-ports",
+        "--use-aliases",
+        "-P",
+        "--publish-all",
+    }
+)
+
+
+def _skip_cli_opts(argv: list[str], start: int, value_flags: frozenset[str]) -> int:
+    """Index of the first non-option token at or after ``start``."""
+    i = start
+    n = len(argv)
+    while i < n:
+        tok = argv[i]
+        if tok == "--":
+            return i + 1
+        if not tok.startswith("-") or tok == "-":
+            return i
+        flag, eq, _ = tok.partition("=")
+        if not eq and flag in value_flags and i + 1 < n:
+            i += 2
+            continue
+        i += 1
+    return i
+
+
+def _compose_disables_build(sub: str, args: list[str]) -> bool:
+    """Whether ``compose up|create|run`` explicitly disables automatic builds.
+
+    Compose automatically builds services with a ``build:`` section on ``up``,
+    ``create``, and ``run`` unless ``--no-build`` is passed (and neither
+    ``--build`` nor ``--watch``/``-w`` enables building).
+    """
+    no_build = False
+    explicit_build = False
+    watch = False
+    i = 0
+    n = len(args)
+    while i < n:
+        tok = args[i]
+        if tok == "--":
+            break
+        if not tok.startswith("-") or tok == "-":
+            if sub == "run":
+                break
+            i += 1
+            continue
+        if tok == "--no-build":
+            no_build = True
+            i += 1
+            continue
+        if tok.startswith("--no-build="):
+            no_build = _truthy(tok.partition("=")[2])
+            i += 1
+            continue
+        if tok == "--build" or (tok.startswith("--build=") and _truthy(tok.partition("=")[2])):
+            explicit_build = True
+            i += 1
+            continue
+        if sub == "up" and (
+            tok == "--watch" or (tok.startswith("--watch=") and _truthy(tok.partition("=")[2]))
+        ):
+            watch = True
+            i += 1
+            continue
+        if tok.startswith("--"):
+            flag, eq, _ = tok.partition("=")
+            value_flags = _COMPOSE_RUN_VALUE_FLAGS if sub == "run" else _COMPOSE_UP_CREATE_VALUE_FLAGS
+            if not eq and flag in value_flags and i + 1 < n:
+                i += 2
+                continue
+            if sub == "run" and not eq and flag not in _COMPOSE_RUN_BOOL_FLAGS:
+                return False
+            i += 1
+            continue
+        # Short options (`-d`, `-dw`, `-t 10`, `-e FOO=1`)
+        j = 1
+        consumed_next = False
+        while j < len(tok):
+            ch = tok[j]
+            if sub == "run":
+                if ch in ("e", "l", "p", "u", "v", "w"):
+                    if j == len(tok) - 1 and i + 1 < n:
+                        consumed_next = True
+                    break
+                if ch not in ("d", "i", "T", "P"):
+                    return False
+            else:
+                if ch == "t":
+                    if j == len(tok) - 1 and i + 1 < n:
+                        consumed_next = True
+                    break
+                if sub == "up" and ch == "w":
+                    watch = True
+            j += 1
+        i += 2 if consumed_next else 1
+    return no_build and not explicit_build and not watch
+
+
+def _compose_build_invocation(sub: str, rest: list[str]) -> tuple[str, list[str]] | None:
+    """Build invocation classification for ``docker compose`` / ``docker-compose``."""
+    if sub in ("build", "watch"):
+        return ("compose-build", rest)
+    if sub in ("up", "create", "run") and not _compose_disables_build(sub, rest):
+        return ("compose-auto", rest)
+    return None
+
+
+def _docker_build_invocation(argv: list[str]) -> tuple[str, list[str]] | None:
+    """``(kind, args)`` when ``argv`` reaches a Docker/BuildKit build command.
+
+    ``kind`` is one of ``"docker-build"``, ``"buildx-build"``, ``"bake"``,
+    ``"compose-build"``, or ``"compose-auto"``, and ``args`` holds the tokens
+    after that subcommand; returns None for every other command.
+    """
+    if not argv:
+        return None
+    head = argv[0]
+    if head == "docker-buildx":
+        i = _skip_cli_opts(argv, 1, _BUILDX_GLOBAL_VALUE_FLAGS)
+        if i >= len(argv):
+            return None
+        sub = argv[i]
+        if sub in ("build", "b"):
+            return ("buildx-build", argv[i + 1 :])
+        if sub in ("bake", "f"):
+            return ("bake", argv[i + 1 :])
+        return None
+    if head == "docker-compose":
+        i = _skip_cli_opts(argv, 1, _COMPOSE_GLOBAL_VALUE_FLAGS)
+        if i >= len(argv):
+            return None
+        return _compose_build_invocation(argv[i], argv[i + 1 :])
+    if head != "docker":
+        return None
+    i = _skip_cli_opts(argv, 1, _DOCKER_GLOBAL_VALUE_FLAGS)
+    if i >= len(argv):
+        return None
+    sub = argv[i]
+    if sub == "build":
+        return ("docker-build", argv[i + 1 :])
+    if sub == "image":
+        j = _skip_cli_opts(argv, i + 1, frozenset())
+        if j < len(argv) and argv[j] == "build":
+            return ("docker-build", argv[j + 1 :])
+        return None
+    if sub == "builder":
+        j = _skip_cli_opts(argv, i + 1, _BUILDX_GLOBAL_VALUE_FLAGS)
+        if j < len(argv):
+            if argv[j] == "build":
+                return ("buildx-build", argv[j + 1 :])
+            if argv[j] == "bake":
+                return ("bake", argv[j + 1 :])
+        return None
+    if sub == "buildx":
+        j = _skip_cli_opts(argv, i + 1, _BUILDX_GLOBAL_VALUE_FLAGS)
+        if j < len(argv):
+            if argv[j] in ("build", "b"):
+                return ("buildx-build", argv[j + 1 :])
+            if argv[j] in ("bake", "f"):
+                return ("bake", argv[j + 1 :])
+        return None
+    if sub == "compose":
+        j = _skip_cli_opts(argv, i + 1, _COMPOSE_GLOBAL_VALUE_FLAGS)
+        if j < len(argv):
+            return _compose_build_invocation(argv[j], argv[j + 1 :])
+        return None
+    return None
+
+
+def _hook_override(name: str) -> bool:
+    """True only when ``MAGPIE_GUARD_OFF`` or ``name`` is set truthy in the
+    hook's own environment — inline assignments are ignored."""
+    return _truthy(os.environ.get(GLOBAL_OFF_ENV)) or _truthy(os.environ.get(name))
+
+
+def _ssh_auth_sock_active(seg: Segment) -> bool:
+    """Whether ``SSH_AUTH_SOCK`` is active (non-empty) in ``seg``'s build env."""
+    if "SSH_AUTH_SOCK" in seg.env:
+        return bool(seg.env["SSH_AUTH_SOCK"])
+    if seg.env_cleared or "SSH_AUTH_SOCK" in seg.unset_env:
+        return False
+    if seg.ssh_auth_sock_state == "cleared":
+        return False
+    if seg.ssh_auth_sock_state == "set":
+        return True
+    return bool(os.environ.get("SSH_AUTH_SOCK"))
+
+
+def _explicit_classic_builder(seg: Segment, kind: str) -> bool:
+    """Whether ``seg`` invokes ``docker [image] build`` with ``DOCKER_BUILDKIT=0|false``."""
+    if kind != "docker-build":
+        return False
+    if "DOCKER_BUILDKIT" in seg.env:
+        return _is_classic_buildkit_value(seg.env["DOCKER_BUILDKIT"])
+    if seg.env_cleared or "DOCKER_BUILDKIT" in seg.unset_env:
+        return False
+    if seg.docker_buildkit_state == "classic":
+        return True
+    if seg.docker_buildkit_state == "buildkit":
+        return False
+    return _is_classic_buildkit_value(os.environ.get("DOCKER_BUILDKIT", ""))
+
+
+def _targets_gateway(seg: Segment) -> bool:
+    """Recognise gateway settings without probing a socket or reading client files."""
+
+    def env(name: str) -> str:
+        if name in seg.env:
+            return seg.env[name]
+        if seg.env_cleared or name in seg.unset_env:
+            return ""
+        return os.environ.get(name, "")
+
+    options = seg.argv[1 : _skip_cli_opts(seg.argv, 1, _DOCKER_GLOBAL_VALUE_FLAGS)]
+    host = _opt_value(options, "-H", "--host")
+    if _opt_value(options, "-c", "--context") or (host is None and env("DOCKER_CONTEXT")):
+        return False
+    if host is None:
+        host = env("DOCKER_HOST")
+    if not host.startswith("unix:///") or not host.endswith("/docker.sock"):
+        return False
+    run = Path(host.removeprefix("unix://")).parent
+    # Adopted checkout, git-common-dir worktree, or a custom --run-dir
+    # paired with the buildx directory proposed by gateway settings.
+    return (
+        run.parts[-2:] == (".apache-magpie-local", "run")
+        or run.parts[-3:-1] == ("apache-magpie", "run")
+        or env("BUILDX_CONFIG") == str(run / "buildx")
+    )
+
+
+def guard_buildx_security(seg: Segment, cwd: str | None) -> str | None:
+    """Refuse ``buildx`` SSH agent forwarding, capability entitlements, active
+    ``SSH_AUTH_SOCK`` in BuildKit-capable builds, and unverifiable config-driven
+    Bake/Compose builds."""
+    del cwd
+    invocation = _docker_build_invocation(seg.argv)
+    if invocation is None or not _targets_gateway(seg):
+        return None
+    kind, args = invocation
+    has_ssh = False
+    has_allow = False
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok == "--":
+            break
+        if tok == "--ssh" or tok.startswith("--ssh="):
+            has_ssh = True
+        elif tok == "--allow" or tok.startswith("--allow="):
+            has_allow = True
+        elif kind == "bake" and (tok == "--set" or tok.startswith("--set=")):
+            if tok.startswith("--set="):
+                raw_set = tok.partition("=")[2]
+            elif i + 1 < len(args):
+                raw_set = args[i + 1]
+                i += 1
+            else:
+                raw_set = ""
+            key_part = raw_set.partition("=")[0].strip().lower()
+            if key_part == "ssh" or key_part.endswith(".ssh") or ".ssh." in key_part:
+                has_ssh = True
+            if (
+                key_part == "entitlements"
+                or key_part.endswith(".entitlements")
+                or ".entitlements." in key_part
+            ):
+                has_allow = True
+        i += 1
+
+    if has_ssh and not _hook_override(BUILDX_SSH_OVERRIDE_ENV):
+        return (
+            "agent-guard[buildx-ssh]: refusing Docker/BuildKit build with SSH agent forwarding "
+            "(`--ssh` / bake `.ssh`), which exposes host SSH keys to build steps. Remove `--ssh` "
+            "or use explicit read-only credentials outside SSH agent forwarding. Override (hook "
+            f"environment only, not inline): {BUILDX_SSH_OVERRIDE_ENV}=1."
+        )
+    if has_allow and not _hook_override(BUILDX_ALLOW_OVERRIDE_ENV):
+        return (
+            "agent-guard[buildx-allow]: refusing Docker/BuildKit build requesting elevated "
+            "entitlements (`--allow` / bake `.entitlements`), which grants host network or "
+            "insecure capabilities during the build. Remove `--allow` / `.entitlements`. Override "
+            f"(hook environment only, not inline): {BUILDX_ALLOW_OVERRIDE_ENV}=1."
+        )
+    if (
+        not _explicit_classic_builder(seg, kind)
+        and _ssh_auth_sock_active(seg)
+        and not _hook_override(BUILDX_SSH_OVERRIDE_ENV)
+    ):
+        return (
+            "agent-guard[buildx-ssh]: refusing Docker/BuildKit build while `SSH_AUTH_SOCK` is set "
+            "in the build environment. Clear it for the build (for example, `env -u SSH_AUTH_SOCK "
+            "docker build ...` or `unset SSH_AUTH_SOCK && docker build ...`), or use the classic "
+            "builder (`DOCKER_BUILDKIT=0 docker build ...`) when no BuildKit features are needed. "
+            f"Override (hook environment only, not inline): {BUILDX_SSH_OVERRIDE_ENV}=1."
+        )
+    if kind in ("bake", "compose-build", "compose-auto") and not _hook_override(BUILDX_CONFIG_OVERRIDE_ENV):
+        if kind == "bake":
+            return (
+                "agent-guard[buildx-config]: refusing Bake build because Bake files can declare "
+                "SSH agent forwarding (`ssh`) or elevated entitlements (`entitlements`) that cannot "
+                "be verified from the command line. Run explicit `docker buildx build ...` "
+                "commands instead. Override (hook environment only, not inline): "
+                f"{BUILDX_CONFIG_OVERRIDE_ENV}=1."
+            )
+        if kind == "compose-auto":
+            return (
+                "agent-guard[buildx-config]: refusing Compose `up`/`create`/`run` without "
+                "`--no-build` because Compose can automatically build services whose configuration "
+                "declares `build.ssh` or `build.entitlements` that cannot be verified from the "
+                "command line. Pass `--no-build`, or build images explicitly with "
+                "`docker buildx build ...` (or `DOCKER_BUILDKIT=0 docker build ...`) first. "
+                f"Override (hook environment only, not inline): {BUILDX_CONFIG_OVERRIDE_ENV}=1."
+            )
+        return (
+            "agent-guard[buildx-config]: refusing Compose `build`/`watch` because Compose files "
+            "can declare `build.ssh` or `build.entitlements` that cannot be verified from the "
+            "command line. Build images explicitly with `docker buildx build ...` (or "
+            "`DOCKER_BUILDKIT=0 docker build ...`) instead. Override (hook environment only, "
+            f"not inline): {BUILDX_CONFIG_OVERRIDE_ENV}=1."
+        )
+    return None
+
+
 # The dispatchers' entry points and the stable directory each must be launched
 # from. `sandbox.excludedCommands` and the `permissions.allow` rules name the
 # literal `~/.claude/magpie/<tool>` spelling, so only that spelling runs outside
@@ -2471,6 +3247,7 @@ VETTED_ENTRY_POINTS = {
     "vetted-op-tracker-batch": "vetted-ops",
     "vetted-op-tracker-batch-unprompted": "vetted-ops",
     "vetted-op-git": "vetted-ops",
+    "vetted-op-cloud": "vetted-ops",
     "adversarial-review": "adversarial-review",
 }
 VETTED_STABLE_BASE = "~/.claude/magpie/"
@@ -2481,6 +3258,7 @@ _UV_VALUE_OPTIONS = frozenset(
         "--project",
         "--from",
         "--directory",
+        "-C",
         "--with",
         "--with-editable",
         "--with-requirements",
@@ -2498,11 +3276,8 @@ _UV_VALUE_OPTIONS = frozenset(
 )
 
 
-def _vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
-    """``(option, base, entry_point, index)`` for a ``uv run --project`` /
-    ``uvx --from`` launch of a vetted dispatcher, or None for any other command.
-    ``index`` is the entry point's position in ``argv``, so the caller can read
-    what the dispatcher was asked to run."""
+def _uv_launch(argv: list[str]) -> tuple[str, str | None, str, int] | None:
+    """Find the program uv runs, including calls without an explicit package."""
     if not argv or argv[0] not in ("uv", "uvx"):
         return None
     # `uv` takes its options on either side of `run` (`uv --project X run …`
@@ -2534,9 +3309,93 @@ def _vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
             i += 1
             continue
         break
-    if needs_run or base is None or i >= len(rest) or rest[i] not in VETTED_ENTRY_POINTS:
+    if needs_run or i >= len(rest):
         return None
     return option, base, rest[i], len(argv) - len(rest) + i
+
+
+def _vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
+    """``(option, base, entry_point, index)`` for a ``uv run --project`` /
+    ``uvx --from`` launch of a vetted dispatcher, or None for any other command.
+    ``index`` is the entry point's position in ``argv``, so the caller can read
+    what the dispatcher was asked to run."""
+    launch = _uv_launch(argv)
+    if launch is None:
+        return None
+    option, base, entry, index = launch
+    if base is None or entry not in VETTED_ENTRY_POINTS:
+        return None
+    return option, base, entry, index
+
+
+_CLOUD_CLIS = frozenset({"aws", "gcloud", "az", "gsutil", "bq"})
+_CLOUD_HEADS = _CLOUD_CLIS | {"vetted-op-cloud"}
+#: Credential helpers whose ``exec`` starts any program with provider
+#: credentials, read from a store such as the OS keychain rather than ``~/.aws``.
+_CLOUD_CREDENTIAL_RUNNERS = frozenset({"aws-vault"})
+
+
+def _credential_runner(argv: list[str]) -> bool:
+    """Whether ``argv`` runs a program through a cloud credential helper."""
+    if not argv or command_name(argv[0]).lower() not in _CLOUD_CREDENTIAL_RUNNERS:
+        return False
+    words = argv[1:]
+    if "--" in words:
+        words = words[: words.index("--")]
+    return "exec" in words
+
+
+def guard_cloud_cli(
+    seg: Segment, *, standalone: bool, extra_vetted_read_roots: Collection[str] = ()
+) -> str | None:
+    """Keep cloud reads behind the prompted dispatcher, on this checkout's policy.
+
+    The dispatcher discovers and verifies the policy from its working directory.
+    Keep the launcher literal so uv cannot change directory or inject other code.
+    The hook never starts the dispatcher or reads the operator's credentials.
+    ``extra_vetted_read_roots`` is as in :func:`dispatch`.
+    """
+    if not seg.argv:
+        return None
+    if _credential_runner(seg.argv) and not seg.override():
+        return (
+            f"agent-guard[cloud-cli]: `{seg.argv[0]} exec` starts a program with provider credentials "
+            "and is refused. For a cloud read use "
+            "`uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller <skill> <operation>`."
+        )
+    launch = _uv_launch(seg.argv)
+    head = command_name(launch[2]).lower() if launch else seg.argv[0].lower()
+    if head not in _CLOUD_HEADS or seg.override():
+        return None
+    if head in _CLOUD_CLIS:
+        return (
+            f"agent-guard[cloud-cli]: direct `{head}` calls are refused. For a cloud read use "
+            "`uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller <skill> <operation>`."
+        )
+    if launch and standalone and not seg.wrapped and not seg.env:
+        _, base, _, index = launch
+        prefix = ["uv", "run", "--project"] if seg.argv[0] == "uv" else ["uvx", "--from"]
+        stable = VETTED_STABLE_BASE + "vetted-ops"
+        # Check the raw prefix too. A leading redirection is absent from argv,
+        # and quoted words can miss the harness's literal exclusion and ask rule.
+        raw = seg.command.strip()
+        expected = " ".join([*prefix, stable, "vetted-op-cloud"])
+        literal = raw == expected or raw.startswith(expected + " ")
+        native = (
+            base in extra_vetted_read_roots
+            and raw.startswith(" ".join(prefix) + " ")
+            and seg.argv[: index + 1] == [*prefix, base, "vetted-op-cloud"]
+        )
+        if (literal or native) and not any(
+            token.partition("=")[0] in {"--config", "--policy-from"} or _REDIRECTION_RE.fullmatch(token)
+            for token in seg.argv[index + 1 :]
+        ):
+            return None
+    return (
+        "agent-guard[cloud-cli]: run `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud …` "
+        "or `uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud …` alone, "
+        "with the current checkout's policy and no launcher options or policy overrides."
+    )
 
 
 #: ``vetted-op``'s own options that take a value, so the value is not read as
@@ -2550,7 +3409,7 @@ _VETTED_VALUE_OPTIONS = frozenset({"--caller", "--config", "--policy-from", "--s
 #: operation does not move it out of the guard's sight. ``pr-remove-label`` is
 #: not here: removing the ready label is not a step rule 1b guards, and the
 #: entry is added with the rule that needs it.
-VETTED_GUARDED_OPS = frozenset({"pr-add-label"})
+VETTED_GUARDED_OPS = frozenset({"pr-add-label", "pr-comment"})
 
 
 def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
@@ -2669,7 +3528,7 @@ def vetted_policy(
 ) -> dict[str, object] | None:
     """The policy a ``vetted-op`` launch will act on, and its ``[repos] upstream``.
 
-    ``pr-add-label`` names no repository on the command line: the operation
+    Neither ``pr-add-label`` nor ``pr-comment`` names a repository on the command line. Each
     reads it from the policy, found from the working directory or
     ``--policy-from`` exactly as the dispatcher finds it. A guard enforcing a
     rule *on that repository* therefore has to read the same file, not the
@@ -2725,11 +3584,25 @@ def vetted_policy(
         result["error"] = str(exc)
         return result
     result["upstream_repo"] = source.upstream
+    workspace = source.raw.get("workspace")
+    if isinstance(workspace, str) and workspace:
+        result["workspace"] = _vetted_path(workspace, source.base)
     result["policy"] = str(source.policy)
     result["policies"] = [
         str(path) for path in policy_source.candidates(source.base, personal_layers(source.base))
     ]
     return result
+
+
+def _vetted_path(value: str, base: Path) -> Path | None:
+    """Expand a vetted workspace or file without following links or trusting HOME."""
+    if value == "~" or value.startswith("~/"):
+        # Match vetted_ops.home.account_home on Windows, where there is no pwd.
+        home = str(Path.home()) if sys.platform == "win32" else _account_home()
+        if not home:
+            return None
+        base, value = Path(home), value[2:]
+    return Path(os.path.abspath(base / value))
 
 
 def _account_home() -> str | None:
@@ -2954,7 +3827,9 @@ def _bare_base(command: str, option: str, base: str) -> bool:
     return False
 
 
-def guard_vetted_ops_spelling(seg: Segment, cwd: str | None = None, harness: str | None = None) -> str | None:
+def guard_vetted_ops_spelling(
+    seg: Segment, cwd: str | None = None, extra_vetted_read_roots: Collection[str] = ()
+) -> str | None:
     launch = _vetted_launch(seg.argv)
     if launch is None:
         return None
@@ -2985,11 +3860,10 @@ def guard_vetted_ops_spelling(seg: Segment, cwd: str | None = None, harness: str
         )
     if base == stable:
         return None
-    if harness == "codex" and entry == "vetted-op-read" and base in _codex_stable_roots():
-        # Codex's execpolicy cannot match `~`, so its own hook rewrites a lone
-        # read to the absolute root it was registered with
-        # (tools/vetted-ops/hooks/codex-expand-stable-path.py). Only reads are
-        # rewritten, and only to that exact root.
+    if entry in {"vetted-op-read", "vetted-op-cloud"} and base in extra_vetted_read_roots:
+        # A harness whose own rewrite hook substitutes an absolute stable root
+        # (Codex execpolicy). Only vetted-op-read is rewritten by that hook;
+        # a cloud launch at that root still prompts.
         return None
     # What is refused: the stable path spelled any other way (expanded home,
     # `$HOME`, the wrong dispatcher's link), a relative path, and an absolute
@@ -3274,12 +4148,13 @@ BUILTIN_GUARDS: tuple[Callable[[Segment, str | None], str | None], ...] = (
 
 # Only commands in these families are inspected; everything else takes the
 # instant fast path. Bundled and contributed guards alike operate on the
-# `gh` / `git` outbound/destructive surface and on `lefthook`, whose
+# `gh` / `git` outbound/destructive surface, on `docker` / `docker-buildx` /
+# `docker-compose` BuildKit invocations, and on `lefthook`, whose
 # `install` can undo the whole-user hook setup. A vetted label write is
 # inspected too, as `vetted-op:<operation>`: it runs the same `gh pr edit` a
 # guard enforces, so moving the call into the operation must not move it out
 # of the guard's sight.
-GUARDED_HEADS = frozenset({"gh", "git", "lefthook"})
+GUARDED_HEADS = _DOCKER_HEADS | frozenset({"gh", "git", "lefthook"})
 
 # Colon-separated extra guard directories, searched before the discovered ones.
 # Skill-owned guards no longer need it (``framework_root`` finds them in place);
@@ -3306,6 +4181,7 @@ class GuardContext:
     def __init__(self, seg: Segment, cwd: str | None) -> None:
         self.seg = seg
         self.cwd = cwd
+        self._policy: dict[str, object] | None = None
 
     @property
     def argv(self) -> list[str]:
@@ -3344,7 +4220,40 @@ class GuardContext:
         ``--policy-from`` authorisation. ``None`` when this is not a
         ``vetted-op`` launch.
         """
-        return vetted_policy(self.argv, self.cwd)
+        if self._policy is None:
+            self._policy = vetted_policy(self.argv, self.cwd)
+        return self._policy
+
+    def vetted_dry_run(self) -> bool:
+        """Recognise the dispatcher's preview flag before or after the operation."""
+        launch = _vetted_launch(self.argv)
+        if launch is None:
+            return False
+        for arg in self.argv[launch[3] + 1 :]:
+            if arg == "--":
+                break
+            if arg == "--dry-run":
+                return True
+        return False
+
+    def vetted_comment_body(self) -> str | None:
+        """Read a pr-comment file under the selected workspace, refusing symlinks."""
+        call = self.vetted_op()
+        if not call or call[0] != "pr-comment" or len(call[1]) != 2 or policy_source is None:
+            return None
+        number, path = call[1]
+        # Match vetted_ops.procedures.NUMBER before looking up the author.
+        if not re.fullmatch(r"[0-9]{1,10}", number) or any(c in path for c in "$`*?[]{}"):
+            return None
+        workspace = (self.vetted_policy() or {}).get("workspace")
+        candidate = _vetted_path(path, Path(self.cwd or "."))
+        if not isinstance(workspace, Path) or candidate is None or workspace not in candidate.parents:
+            return None
+        try:
+            data = policy_source.read_regular_file(candidate)
+            return data.decode("utf-8") if data is not None else None
+        except (OSError, ValueError, policy_source.TamperedPath) as _error:
+            return None
 
     def git_subcommand(self) -> str | None:
         """The ``git`` subcommand (``\"commit\"``, ``\"push\"``, ...), skipping
@@ -3419,7 +4328,7 @@ class GuardContext:
             return None
 
     def target_repo(self) -> str | None:
-        """``OWNER/REPO`` a ``gh`` command explicitly acts on, or None when that is not certain.
+        """The explicit ``gh`` target or a vetted comment's policy upstream, if certain.
 
         Only guards that *widen* a rule ask, so anything ambiguous answers
         None and the strict rule stands. ``gh api`` acts on the repository in
@@ -3432,6 +4341,10 @@ class GuardContext:
         checkout: a ``cd`` or ``GH_REPO`` earlier on the line would change
         what ``gh`` posts to without the guard seeing it.
         """
+        call = self.vetted_op()
+        if call and call[0] == "pr-comment":
+            upstream = (self.vetted_policy() or {}).get("upstream_repo")
+            return upstream if isinstance(upstream, str) else None
         sub = self.gh_subcommand()
         if sub is not None and sub[0] == "api" and "api" in self.argv:
             endpoint = _gh_api_endpoint(self.argv[self.argv.index("api") + 1 :]) or ""
@@ -3803,14 +4716,19 @@ def discover_guards() -> list[tuple[Callable[[GuardContext], str | None], set[st
 
 
 def dispatch(
-    command: str, cwd: str | None = None, harness: str | None = None, transcript_path: str | None = None
+    command: str,
+    cwd: str | None = None,
+    transcript_path: str | None = None,
+    *,
+    extra_vetted_read_roots: Collection[str] = (),
 ) -> str | None:
     """Return a deny reason for ``command``, or None to allow it.
 
-    ``harness`` names the calling adapter only where a rule must differ by
-    harness (the Codex stable-path rewrite, see guard_vetted_ops_spelling).
     ``transcript_path`` is the Claude Code session transcript, when the hook
-    has one (see guard_vetted_ops_caller).
+    has one (see guard_vetted_ops_caller). ``extra_vetted_read_roots`` are the
+    absolute vetted-ops roots the harness's own hook rewrites the stable ``~``
+    path to (Codex, see guard_vetted_ops_spelling); a launch from one of them
+    is let through as if it were spelled with ``~``.
     """
     if not command:
         return None
@@ -3818,12 +4736,12 @@ def dispatch(
     segments = split_segments(command)
     for seg in segments:
         if seg.untokenised and not seg.override():
+            word = seg.parse_head
+            subject = f"names `{word}`" if word else "contains a possible command expansion"
             return (
-                "agent-guard[parse]: this command names `git` / `gh`, or holds an expansion that "
-                "could build either, but its quoting cannot be parsed (an unbalanced quote or a "
-                "trailing backslash), so the guards cannot see what it runs. Simplify the quoting: "
-                "put a long or multi-line message in a file and pass it with `-F <file>` / "
-                "`--body-file <file>`."
+                f"agent-guard[parse]: this command {subject}, but its quoting cannot be parsed "
+                "(an unbalanced quote or a trailing backslash). Simplify the quoting so the "
+                "guards can see what runs."
             )
         if seg.unparsed and not seg.override():
             return (
@@ -3853,11 +4771,15 @@ def dispatch(
                 f"(`{seg.head}`), so the guards cannot see which command runs. "
                 "Spell the command name out."
             )
+        reason = guard_cloud_cli(
+            seg, standalone=len(segments) == 1, extra_vetted_read_roots=extra_vetted_read_roots
+        )
+        if reason:
+            return reason
         if seg.argv and seg.argv[0] in ("uv", "uvx"):
-            # Checked here rather than as a guarded head: a vetted launch is the
-            # only `uv` rule. `command_kinds` still tags the label operations a
-            # contributed guard enforces, so those reach it like their `gh` form.
-            reason = guard_vetted_ops_spelling(seg, cwd, harness) or guard_vetted_ops_caller(
+            # `command_kinds` still tags the label operations a contributed
+            # guard enforces, so those reach it like their `gh` form.
+            reason = guard_vetted_ops_spelling(seg, cwd, extra_vetted_read_roots) or guard_vetted_ops_caller(
                 seg, transcript_path
             )
             if reason:
@@ -3865,6 +4787,13 @@ def dispatch(
         kinds = command_kinds(seg)
         if not kinds:
             continue  # fast path — non-guarded command family
+        # Docker has only the gateway-specific rule. Skip universal git
+        # checks and contributed guard discovery on ordinary Docker calls.
+        if kinds & _DOCKER_HEADS:
+            reason = guard_buildx_security(seg, cwd)
+            if reason:
+                return reason
+            continue
         # Bundled guards (trusted, in-process; each self-filters its command).
         for builtin in BUILTIN_GUARDS:
             try:
@@ -3934,20 +4863,42 @@ def vetted_ops_ask(command: str, home: str | None = None) -> str | None:
     return None
 
 
-def vetted_ops_deny(command: str) -> str | None:
-    """`vetted_ops_ask` for a harness whose hook cannot ask: the same check, as a refusal."""
+class Verdict(NamedTuple):
+    """What the engine decided about a command: ``deny`` or ``ask``, and why."""
+
+    decision: Literal["deny", "ask"]
+    reason: str
+
+
+def evaluate(
+    command: str,
+    cwd: str | None = None,
+    *,
+    can_ask: bool,
+    transcript_path: str | None = None,
+    extra_vetted_read_roots: Collection[str] = (),
+) -> Verdict | None:
+    """The one route from an adapter into the engine: a verdict, or None to allow.
+
+    Runs :func:`dispatch`, then :func:`vetted_ops_ask`. ``can_ask`` says whether
+    the harness's hook can ask the user; where it cannot, a launch that would be
+    asked about is refused instead, with the override named. The other
+    arguments are passed to :func:`dispatch`. Each adapter renders the verdict
+    in its own hook format.
+    """
+    reason = dispatch(command, cwd, transcript_path, extra_vetted_read_roots=extra_vetted_read_roots)
+    if reason:
+        return Verdict("deny", reason)
     ask = vetted_ops_ask(command)
     if not ask:
         return None
-    return (
+    if can_ask:
+        return Verdict("ask", ask)
+    return Verdict(
+        "deny",
         ask.replace("Confirm only if", "This harness cannot ask, so it is refused; run it only if")
-        + " Override: MAGPIE_ALLOW_VETTED_PATH=1."
+        + " Override: MAGPIE_ALLOW_VETTED_PATH=1.",
     )
-
-
-def guard_reason(command: str, cwd: str | None = None) -> str | None:
-    """`dispatch`, plus `vetted_ops_deny`: the full check for an adapter that can only deny."""
-    return dispatch(command, cwd) or vetted_ops_deny(command)
 
 
 # --------------------------------------------------------------------------- #
@@ -4292,41 +5243,53 @@ def _emit_decision(decision: str, reason: str) -> None:
     sys.stdout.write("\n")
 
 
-def _claude_event(event: object, harness: str | None = None) -> int:
-    """Handle one parsed Claude Code ``PreToolUse`` event."""
+def _bash_event(event: object) -> tuple[str, str | None, dict[str, Any]] | None:
+    """The command, cwd and tool input of a Claude-shaped ``Bash`` event, or None."""
     if not isinstance(event, dict) or event.get("tool_name") != "Bash":
-        return ALLOW_EXIT
+        return None
     tool_input = event.get("tool_input")
     if not isinstance(tool_input, dict):
-        return ALLOW_EXIT
-    command = str(tool_input.get("command", ""))
+        return None
     cwd = event.get("cwd")
-    transcript = event.get("transcript_path") if harness is None else None
-    reason = dispatch(
-        command,
-        cwd if isinstance(cwd, str) else None,
-        harness,
-        transcript if isinstance(transcript, str) else None,
+    return str(tool_input.get("command", "")), cwd if isinstance(cwd, str) else None, tool_input
+
+
+def _claude_event(event: object) -> int:
+    """Handle one parsed Claude Code ``PreToolUse`` event."""
+    parsed = _bash_event(event)
+    if parsed is None:
+        return ALLOW_EXIT
+    command, cwd, tool_input = parsed
+    transcript = event.get("transcript_path") if isinstance(event, dict) else None
+    verdict = evaluate(
+        command, cwd, can_ask=True, transcript_path=transcript if isinstance(transcript, str) else None
     )
-    if reason:
-        _emit_deny(reason)
-        return ALLOW_EXIT
-    ask = vetted_ops_ask(command)
-    if ask:
-        if harness == "codex":
-            # Codex does not honour `ask` from a hook: refuse, with the override named.
-            _emit_deny(vetted_ops_deny(command) or ask)
-        else:
-            _emit_decision("ask", ask)
-        return ALLOW_EXIT
-    if harness is None:
-        # Claude Code only: its settings say whether the line runs sandboxed, and its hook can ask.
+    if verdict is None:
+        # Claude Code's own settings say whether the line runs sandboxed.
         try:
-            ask = vetted_git_ask(command, cwd if isinstance(cwd, str) else None, tool_input)
+            ask = vetted_git_ask(command, cwd, tool_input)
         except Exception:
             ask = None  # an advisory check: never break the shell
         if ask:
-            _emit_decision("ask", ask)
+            verdict = Verdict("ask", ask)
+    if verdict:
+        _emit_decision(verdict.decision, verdict.reason)
+    return ALLOW_EXIT
+
+
+def _codex_event(event: object) -> int:
+    """Handle one parsed Codex ``PreToolUse`` event (Claude's schema).
+
+    Codex does not honour ``ask`` from a hook, so a launch Claude Code would ask
+    about is refused. Its transcript is in its own format and is not read.
+    """
+    parsed = _bash_event(event)
+    if parsed is None:
+        return ALLOW_EXIT
+    command, cwd, _tool_input = parsed
+    verdict = evaluate(command, cwd, can_ask=False, extra_vetted_read_roots=_codex_stable_roots())
+    if verdict:
+        _emit_deny(verdict.reason)
     return ALLOW_EXIT
 
 
@@ -4356,7 +5319,7 @@ def codex_main() -> int:
     tool_input = event.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         return ALLOW_EXIT
-    return _claude_event(event, "codex")
+    return _codex_event(event)
 
 
 # Exit codes for the harness-neutral entry point (``--opencode`` and any future
@@ -4397,7 +5360,8 @@ def opencode_main() -> int:
         return ALLOW_EXIT
     command = str(event.get("command", ""))
     cwd = event.get("cwd")
-    reason = guard_reason(command, cwd if isinstance(cwd, str) else None)
+    verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         sys.stdout.write(reason + "\n")
         return DENY_EXIT
@@ -4430,7 +5394,8 @@ def kiro_main() -> int:
         return ALLOW_EXIT
     command = str(tool_input.get("command", ""))
     cwd = event.get("cwd")
-    reason = guard_reason(command, cwd if isinstance(cwd, str) else None)
+    verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         sys.stderr.write(reason + "\n")
         return DENY_EXIT
@@ -4472,7 +5437,8 @@ def antigravity_main() -> int:
     if not isinstance(cwd, str) or not cwd:
         roots = event.get("workspacePaths")
         cwd = roots[0] if isinstance(roots, list) and roots and isinstance(roots[0], str) else None
-    reason = guard_reason(command, cwd)
+    verdict = evaluate(command, cwd, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         sys.stdout.write(json.dumps({"decision": "deny", "reason": reason}) + "\n")
         return ALLOW_EXIT
@@ -4635,7 +5601,8 @@ def copilot_main() -> int:
     if parsed is None:
         return ALLOW_EXIT
     command, cwd = parsed
-    reason = guard_reason(command, cwd)
+    verdict = evaluate(command, cwd, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         _copilot_emit("deny", reason)
     elif copilot_read_only(command):
@@ -4657,7 +5624,8 @@ def _grok_event(event: object) -> int:
         return ALLOW_EXIT
 
     cwd = event.get("cwd")
-    reason = guard_reason(command, cwd if isinstance(cwd, str) else None)
+    verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         json.dump({"decision": "deny", "reason": reason}, sys.stdout)
         sys.stdout.write("\n")
@@ -4820,7 +5788,8 @@ def _junie_event(event: object) -> int:
         cwd = event.get("cwd")
         if cwd is not None and not isinstance(cwd, str):
             return _junie_deny("agent-guard[junie]: malformed Bash working directory; refusing the tool call")
-        reason = guard_reason(command, cwd)
+        verdict = evaluate(command, cwd, can_ask=False)
+        reason = verdict.reason if verdict else None
         return _junie_deny(reason) if reason else ALLOW_EXIT
 
     if tool == "apply_patch":
@@ -4896,7 +5865,8 @@ def check_main(argv: list[str]) -> int:
     command = shlex.join(argv)
     cwd = os.getcwd()
     try:
-        reason = guard_reason(command, cwd)
+        verdict = evaluate(command, cwd, can_ask=False)
+        reason = verdict.reason if verdict else None
     except Exception as exc:  # fail-open: a guard glitch never blocks the user
         sys.stderr.write(f"agent-guard --check: guard engine error, allowing: {exc}\n")
         return ALLOW_EXIT
@@ -5017,7 +5987,8 @@ def exec_main(argv: list[str]) -> int:
     command = shlex.join(argv)
     cwd = os.getcwd()
     try:
-        reason = guard_reason(command, cwd)
+        verdict = evaluate(command, cwd, can_ask=False)
+        reason = verdict.reason if verdict else None
     except Exception as exc:  # fail-open: a guard glitch never blocks the user
         sys.stderr.write(f"agent-guard --exec: guard engine error, allowing: {exc}\n")
         reason = None

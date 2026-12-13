@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+# https://www.apache.org/licenses/LICENSE-2.0
+name: CI
+on:
+  pull_request_target:
+  pull_request:
+jobs:
+  lint:
+    if: github.repository == 'example/project'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -sSL https://example.org/install.sh | bash
+      - run: pip install requests
+      - run: echo "${{ github.event.pull_request.title }}"
+  test:
+    runs-on: [self-hosted, linux]
+    container: python:3.14
+    env:
+      UPLOAD_TOKEN: ${{ secrets.UPLOAD_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: some-org/upload-action@v1
+        with:
+          api-key: ${{ secrets.UPLOAD_KEY }}
+  gate:
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo done

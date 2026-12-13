@@ -20,7 +20,7 @@ when_to_use: |
   directly — audit first, hand off findings for a separate patch.
 argument-hint: "[--repo owner/name | --repo-file repos.txt | --owner org]"
 capability: capability:triage
-surface_hash: sha256:e50eafff464d131a
+surface_hash: sha256:928229df5b96839a
 license: Apache-2.0
 ---
 
@@ -176,6 +176,16 @@ maintainer's action.
 `zizmor --version` before the first `zizmor` call. If it is not
 installed, surface the installation recipe (below) and stop.
 
+**Golden rule 6 — `pull_request_target` is never acceptable.** Report
+every workflow that has `pull_request_target` among its triggers as a
+high-severity `fork-secrets` finding, whatever the workflow does with it:
+no checkout of the pull request, no secrets, `permissions: {}`, or a
+guard condition does not make it safe. The only remedy to propose is
+removing the trigger (see [Fork-secret exposure](#fork-secret-exposure-fork-secrets));
+never propose a hardened or guarded `pull_request_target` as the fix.
+This rule overrides the adopter config's rule filters: see
+[Running zizmor](#running-zizmor).
+
 ---
 
 ## Pre-flight: check zizmor
@@ -313,6 +323,14 @@ The mapping from adopter-config rule names to zizmor audit IDs:
 | `unpinned-actions` | `unpinned-uses` |
 | `fork-secrets` | `dangerous-triggers` |
 
+**Never narrow away `pull_request_target`** (Golden rule 6). zizmor
+reports it through `dangerous-triggers` with severity high and
+confidence medium, so `--min-severity high` keeps it but
+`--min-confidence high`, or disabling `dangerous-triggers`, drops it.
+When the narrowed run would drop it, run `dangerous-triggers` in a
+second pass and report its `pull_request_target` findings, saying in
+the report that this pass ran despite the configured rule set.
+
 ---
 
 ## Findings classification
@@ -367,14 +385,27 @@ expose repository secrets to PRs from untrusted forks. If a fork-PR
 author can influence the checked-out code or env, they can exfiltrate
 secrets.
 
-**Severity: high.** List the file, trigger type, and the conditions
-under which secrets are accessible.
+Every `pull_request_target` trigger is a finding in this class, even
+with no secrets and no checkout (Golden rule 6): the workflow runs with
+the base repository's token and cache scope on an event any fork can
+raise, and one later edit (a checkout of the head, a new secret, a
+broader permission) turns it into an exploit. ASF repositories cannot
+use it from November 2026.
 
-**Suggested remediation:** restrict fork-triggered workflows to
-read-only scopes, move secret-consuming steps to a separate
-`workflow_run` job that only runs on the base repo's push events, or
-use environment protection rules to gate secrets behind required
-reviewers.
+**Severity: high.** List the file, trigger type, and the conditions
+under which secrets are accessible (for `pull_request_target`, list it
+even when none are).
+
+**Suggested remediation:** for `pull_request_target`, remove the
+trigger. Run the untrusted part on `pull_request`, which gets a
+read-only token and no secrets for fork pull requests, and do anything
+that needs secrets or write access in a separate `workflow_run`
+workflow that never checks out or executes the pull request's code and
+treats its artifacts as untrusted data. Do not offer "keep
+`pull_request_target` but restrict it" as an option. For `workflow_run`,
+apply the same rule to the artifacts it consumes, keep its token
+read-only where possible, and gate secrets behind an environment with
+required reviewers.
 
 ---
 
@@ -387,7 +418,10 @@ Present findings in this order:
 2. **Command used** — the exact `zizmor` invocation for reproducibility.
 3. **High-severity findings first** — injection and fork-secret
    exposures. List each finding: file, job, step or trigger, and the
-   unsafe pattern or reference.
+   unsafe pattern or reference. Every `pull_request_target` trigger is
+   one of them, even when zizmor's details show no checkout or secrets;
+   its remediation is always to remove the trigger, never to keep it
+   with guards.
 4. **Medium-severity findings** — excessive permissions and unpinned
    actions. Group by finding class; list affected files and jobs.
 5. **Remediation summary** — one concise paragraph per class found,

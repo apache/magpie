@@ -171,7 +171,8 @@ triage history back into the document.
 - Bug hunting. A model describes the project as it is, not its defects; a
   vulnerability found while modelling goes to the security process.
 - Installing the external skill set. The rubric is referenced by URL; no
-  skill-source descriptor or pinned fetch is wired in.
+  skill-source descriptor or pinned fetch is wired in. Setup recommends the
+  plugin and the pre-flight reminds about it; neither installs it.
 
 ## Acceptance criteria
 
@@ -188,6 +189,11 @@ triage history back into the document.
 6. Every claim in a scanner `threat_model.md` cites the model section it
    summarises, a claim the model lacks is reported as a gap rather than
    written, and the copy records the model commit it came from (#1786).
+7. A model records its rubric as the §1.1 row `Rubric | Alpha-Omega threat-model
+   <version> @ <commit>`: prepare writes it, update keeps it, and verify reports a
+   header without a version, or one that differs from the installed rubric, as a soft gap
+   that never changes the grade. The plugin itself is recommended, never installed
+   ([adoption and setup](adoption-and-setup.md), item 46).
 
 ## Validation
 

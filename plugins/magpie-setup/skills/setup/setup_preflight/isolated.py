@@ -1036,6 +1036,11 @@ def record(root: Path, event: str, today: date | None = None) -> dict[str, objec
             del block["enabled"]
         block.pop("kept_script_edits", None)
         block.pop("acknowledged_stale_copies", None)
+        _, unreadable = stale_script_copies_status(root)
+        if unreadable:
+            block["acknowledged_unreadable_copies"] = unreadable
+        else:
+            block.pop("acknowledged_unreadable_copies", None)
         block["updated_at"] = day
         if fingerprint:
             block["fingerprint"] = fingerprint
@@ -1044,9 +1049,13 @@ def record(root: Path, event: str, today: date | None = None) -> dict[str, objec
         block["reminded_at"] = day
         if fingerprint:
             block["acknowledged"] = fingerprint
-        stale, _ = stale_script_copies_status(root)
+        stale, unreadable = stale_script_copies_status(root)
         if stale:
             block["acknowledged_stale_copies"] = {str(item["copy"]): str(item["sha256"]) for item in stale}
+        if unreadable:
+            block["acknowledged_unreadable_copies"] = unreadable
+        else:
+            block.pop("acknowledged_unreadable_copies", None)
     elif event == "keep_script_edits":
         raw_kept = block.get("kept_script_edits")
         kept: dict[str, str] = dict(raw_kept) if isinstance(raw_kept, dict) else {}

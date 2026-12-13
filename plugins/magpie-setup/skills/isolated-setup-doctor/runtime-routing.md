@@ -5,34 +5,34 @@
 
 Read from `SKILL.md` § *Runtime routing* when the selected harness is not Claude Code.
 
-When the active harness is Codex, first require the static verification in [docs/adapters/harnesses/codex.md](../../../../docs/adapters/harnesses/codex.md#verify), then run the shared live environment probes inside the active Codex sandbox.
+When the active harness is Codex, first require the static verification in [docs/adapters/harnesses/codex.md](https://magpie.apache.org/docs/adapters/harnesses/codex/#verify), then run the shared live environment probes inside the active Codex sandbox.
 Attribute failures separately to native sandbox/network denial, approval policy, or the POSIX agent-iso layer.
 Do not prescribe a `.claude` settings change for a Codex failure.
 Then stop before the Claude-specific branch below.
 
 When the selected runtime is Antigravity, follow
-[docs/adapters/harnesses/antigravity.md](../../../../docs/adapters/harnesses/antigravity.md#doctor): verify the user-scope profile first, then diagnose the actual tool result in the active Antigravity session.
+[docs/adapters/harnesses/antigravity.md](https://magpie.apache.org/docs/adapters/harnesses/antigravity/#doctor): verify the user-scope profile first, then diagnose the actual tool result in the active Antigravity session.
 Distinguish sandbox limits, permission-rule denials, guard-hook failures, and wrapper or authentication problems.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the Claude-specific probes below.
 
 When the selected runtime is Goose, follow
-[docs/adapters/harnesses/goose.md](../../../../docs/adapters/harnesses/goose.md#doctor): verify the plugin, its sandbox runtime and the launcher first, then diagnose the actual tool result in the active Goose session.
+[docs/adapters/harnesses/goose.md](https://magpie.apache.org/docs/adapters/harnesses/goose/#doctor): verify the plugin, its sandbox runtime and the launcher first, then diagnose the actual tool result in the active Goose session.
 Distinguish sandbox limits or a missing sandbox runtime, hook denials (deny rules or the guard), a hook that failed closed, approve-mode declines, and wrapper or provider-key problems.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the Claude-specific probes below.
 
-When the selected runtime is Junie CLI, follow [docs/adapters/harnesses/junie.md](../../../../docs/adapters/harnesses/junie.md#verify) for static hook, staged-guard, sandbox-policy and launcher checks before diagnosing a live failure.
+When the selected runtime is Junie CLI, follow [docs/adapters/harnesses/junie.md](https://magpie.apache.org/docs/adapters/harnesses/junie/#verify) for static hook, staged-guard, sandbox-policy and launcher checks before diagnosing a live failure.
 Distinguish a missing or non-fail-closed hook, shell-guard denial, sensitive native-path denial, environment stripping, sandbox filesystem/network behavior, and provider or wrapper failures.
 Do not infer native-read, MCP, hook-process or IDE-plugin isolation from a passing CLI command; mark untested behavior unverified.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the Claude-specific probes below.
 
 When the selected runtime is Pi, follow
-[docs/adapters/harnesses/pi.md](../../../../docs/adapters/harnesses/pi.md#doctor): verify the package install first, then diagnose the actual tool result in the active Pi session.
+[docs/adapters/harnesses/pi.md](https://magpie.apache.org/docs/adapters/harnesses/pi/#doctor): verify the package install first, then diagnose the actual tool result in the active Pi session.
 Distinguish sandbox limits or a sandbox that could not start, permission-rule denials, guard denials, and wrapper or authentication problems.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the Claude-specific probes below.
 
-When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](../../../../docs/adapters/harnesses/copilot.md#doctor): verify the hook first, then diagnose the actual tool result in the live session.
+When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](https://magpie.apache.org/docs/adapters/harnesses/copilot/#doctor): verify the hook first, then diagnose the actual tool result in the live session.
 
-When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](../../../../docs/adapters/harnesses/grok.md#verify) for the static check first: `grok inspect --json` should show exactly one active Magpie action-guard hook. Then diagnose the actual tool result in the active Grok session.
+When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](https://magpie.apache.org/docs/adapters/harnesses/grok/#verify) for the static check first: `grok inspect --json` should show exactly one active Magpie action-guard hook. Then diagnose the actual tool result in the active Grok session.
 Distinguish guard denials (an `agent-guard[...]` reason), a hook process that failed closed (exit 2, as a missing Python hook target gives), Grok permission rules or prompts, a project hook Grok has not been trusted to run, and provider or login problems.
 Do not infer native-file, MCP or process isolation from the guard: it inspects shell commands only.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the numbered probes below, which test Claude Code's sandbox.

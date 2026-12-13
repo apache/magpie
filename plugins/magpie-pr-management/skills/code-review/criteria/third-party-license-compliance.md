@@ -39,6 +39,16 @@ clearly from an upstream library or external author, route to this category
 instead — the fix is to preserve the original header and update `LICENSE`,
 not to replace it with an Apache header.
 
+## Dependencies in a lockfile
+
+A lockfile change is not a copied file, but every package it resolves can be a dependency the project releases with.
+[`code-review dependency-update`](../classifications/dependency-update.md) classifies the licence of every package the change adds, upgrades or downgrades, named or transitive, against the project's licence policy
+([which rules apply](../classifications/dependency-update.md#which-licence-rules-apply): the configured policy, else the organisation's, else the maintainer's answer; the ASF categories only for an ASF project):
+prohibited is `blocking`; restricted, unlisted or missing, and a licence that changed since the old version are `major`.
+A development-only package, which the project does not distribute, weighs less where the policy says so.
+An SPDX `OR` lets the project choose the most permissive alternative; `AND` needs every part.
+For an ASF project's Category B dependency, or any dependency a convenience binary bundles, check that `LICENSE` / `NOTICE` cover it before the release, and say so in the review.
+
 Source: `https://www.apache.org/legal/resolved.html` and
 `https://www.apache.org/legal/apply-license.html`.
 

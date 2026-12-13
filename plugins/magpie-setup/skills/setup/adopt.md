@@ -16,9 +16,9 @@ up on clone:
 
 Neither is required to use Magpie in this repo. A contributor can
 install whatever they like and ignore both; see
-[`docs/setup/individual-use.md`](../../../../docs/setup/individual-use.md).
+[`docs/setup/individual-use.md`](https://magpie.apache.org/docs/setup/individual-use/).
 The reader-facing page for this sub-action is
-[`docs/setup/team-adoption.md`](../../../../docs/setup/team-adoption.md).
+[`docs/setup/team-adoption.md`](https://magpie.apache.org/docs/setup/team-adoption/).
 
 ## Inputs
 
@@ -64,6 +64,9 @@ installed, not to match what the framework has started shipping.
 - `magpie-security` — **cost.**
   It is maintainer-only work;
   committing it would make every contributor pay its always-on context cost for work only one person does.
+  Whoever runs it on Claude Code should also install the Alpha-Omega threat-model plugin at user scope, the security family's strongly recommended companion:
+  print `/plugin marketplace add alpha-omega-security/threat-model` and `/plugin install threat-model@threat-model`, and never run them unasked
+  ([companion page](../../../../docs/setup/companion-skills.md#alpha-omega-threat-model)).
 - `magpie-contributor-growth` — **gaming risk.**
   It is excluded from adoption by default; see below.
 
@@ -156,6 +159,10 @@ maintainer confirm. Never lower `min_version`: if the existing floor is
 *higher* than the installed version, keep the existing value and say
 so — a floor going backwards would silently withdraw a requirement the
 project already made.
+Before rewriting the existing lock, create the setup-write marker the lock
+guard reads (`mkdir -p .apache-magpie-local && : > .apache-magpie-local/setup-write-ok`),
+and remove it once the lock is staged, or before stopping on any failure:
+the guard refuses a direct write of an existing lock without it.
 
 `git add` the lock. **Never commit** — the floor lands through the
 project's normal review process, like any other committed file.
@@ -352,7 +359,7 @@ whatever they put there.
 ## Step 4 — The project's configuration store
 
 `.apache-magpie-overrides/` is the committed half of the lookup chain
-in [`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md).
+in [`docs/setup/agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/).
 There are two ways to fill it, and the maintainer may well need both
 in one run.
 
@@ -451,7 +458,7 @@ It is the project's choice: a personal layer cannot turn it off, and it changes 
 `commit-attribution.toml` would otherwise be scaffolded unasked: it is
 project policy, and unlike other configuration the project's value
 wins over every contributor's
-([`commit-attribution.md`](../../../../docs/setup/commit-attribution.md#how-the-convention-is-resolved)).
+([`commit-attribution.md`](https://magpie.apache.org/docs/setup/commit-attribution/#how-the-convention-is-resolved)).
 One structured question, with these options:
 
 - `generated-by` — `Generated-by: <agent> (<model>)`; the ASF
@@ -571,7 +578,7 @@ say it, do not raise it.
 would, as an override, weaken a confirmation gate or the safety,
 confidentiality or privacy baseline is **not** proposed. Name it, say
 which baseline it would have crossed, and move on. This is the
-[hard rule](../../../../docs/setup/agentic-overrides.md#hard-rules)
+[hard rule](https://magpie.apache.org/docs/setup/agentic-overrides/#hard-rules)
 every override surface already carries; this step is the first one that
 *generates* override content, so it states the rule rather than
 inheriting it silently.
@@ -583,7 +590,7 @@ Each accepted deviation becomes an override file at
 contract allows — skip a step, replace a step, add a step, pre-empt a
 decision-table row. It must also say *why*, citing the document it came
 from, exactly as
-[`docs/setup/agentic-overrides.md`](../../../../docs/setup/agentic-overrides.md#what-an-override-file-should-explain)
+[`docs/setup/agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/#what-an-override-file-should-explain)
 requires: an override whose reason is "adopt proposed it" is
 unmaintainable the moment the project's policy changes.
 

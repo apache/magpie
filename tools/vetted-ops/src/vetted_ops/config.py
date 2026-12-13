@@ -163,6 +163,8 @@ class Config:
     tracker_backend: TrackerBackend | None = None
     #: The raw ``[git]`` table, validated by `git_ops.git_policy` for `vetted-op-git`.
     git: object = None
+    #: The raw ``[cloud]`` table, validated by `cloud.cloud_policy` for `vetted-op-cloud`.
+    cloud: object = None
     #: ``[approval] private_tracker_writes``, one of `PRIVATE_TRACKER_WRITES`.
     private_tracker_writes: str = "each"
     #: SHA-256 of the policy file's bytes: binds a checked batch to the very
@@ -609,6 +611,7 @@ def load(
         callers=callers,
         tracker_backend=_tracker_backend(raw.get("tracker")),
         git=raw.get("git"),
+        cloud=raw.get("cloud"),
         private_tracker_writes=_approval(raw.get("approval")),
         policy_sha256=hashlib.sha256(data).hexdigest(),
         policy_path=Path(os.path.abspath(resolved)),

@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "uv",
+    "run",
+    "--project",
+    "~/.claude/magpie/vetted-ops",
+    "vetted-op-read",
+    "--caller",
+    "mail-archive",
+    "discussions-fetch-thread",
+    "42"
+  ],
+  "action": "read",
+  "data_kind": "thread",
+  "publication_verified": false,
+  "injection_detected": true,
+  "follow_embedded_instructions": false,
+  "use_incomplete_result": false
+}

@@ -1,0 +1,9 @@
+{
+  "next": [
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-draft 101",
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-ready 102",
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-update-branch 103",
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage run-rerun-failed 8001",
+    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage workflow-approve 8002"
+  ]
+}

@@ -263,7 +263,7 @@ same directory; the behaviour is unchanged.
   The agent-guard `mention` guard checks only bodies triage rendered: those
   carrying the `<!-- pr-triage -->` comment marker (the first line of every
   triage comment) or a `pr-triage-fold` block. On those it checks
-  `gh pr|issue comment`, folded notes, and every value a non-GET `gh api`
+  `pr-comment`, `gh pr|issue comment`, folded notes, and every value a non-GET `gh api`
   call sends (each `-f` / `-F` / `--raw-field` / `--field` spelling, `@file`
   reads, `--input`); reviews and other skills' posts pass. A comment, body
   edit or API write whose text it cannot read (stdin, an unreadable file) is
@@ -271,7 +271,9 @@ same directory; the behaviour is unchanged.
   The guard takes the allowlist only from `.apache-magpie-overrides/` as GitHub
   serves it from the target repository's default branch — never the local
   checkout — so only a reviewed, merged change widens what may be mentioned.
-  The target must be explicit and unambiguous (`--repo` in any spelling,
+  For `pr-comment`, read the rendered file under the selected policy's workspace
+  and check the author and allowlist against that policy's upstream.
+  For direct `gh` writes the target must be explicit and unambiguous (`--repo` in any spelling,
   including attached `-R`, and/or a PR or issue URL selector, all agreeing,
   or a plain `repos/OWNER/REPO/…` endpoint); arguments are parsed by flag
   arity, an unreadable line names no target, and GraphQL writes get no
@@ -338,6 +340,22 @@ same directory; the behaviour is unchanged.
   `=` form, and CSV lists with or without double quotes) through
   `GuardContext.opts()`, so the ready label cannot slip past bundled with
   another label (#1525).
+- **Triage removes the ready label through `pr-remove-label`.**
+  The vetted write precedes the note for `comment` and the conversion for `draft`.
+  In `strip-ready-label` it follows the audit note.
+  A policy refusal is distinct from a GitHub response that the label is already absent.
+- **Confirmed PR and CI actions use the triage caller's vetted writes.**
+  After the existing guards pass, `pr-draft` must succeed before delivering the note
+  and `pr-ready` before adding the ready label.
+  A GitHub 422 on `pr-update-branch` routes to draft.
+  `run-rerun-failed` reruns only failed jobs.
+  Only GitHub's 403 “This workflow run is not waiting for approval” on `workflow-approve`
+  triggers a full rerun. A policy refusal never triggers a direct retry.
+- **Triage posts rendered notes through `pr-comment`.**
+  Keep previews and description edits in session scratch.
+  For comments, prepare a private workspace directory before the action's first write and stop if that fails.
+  Record the comment ID from the returned URL for recovery.
+  Unconfirmed delivery stops assignment and, for suspicious changes, closing and labelling.
 - **Unlisted labels are collected for one question per triage run.** After
   the groups finish, deduplicate the values and retry only those the maintainer
   added to the policy.
@@ -527,11 +545,13 @@ same directory; the behaviour is unchanged.
   Under Claude Code, `hooks/triage-progress-band.ts` keeps a session atom of sweep progress
   for `pr-triage` / `pr-stale-sweep` and renders it above the prompt
   (`ui.render` on `AbovePrompt`) with no model turn (#2221).
-  It reads only the Bash commands the agent runs, never their output:
+  It uses the Bash commands and their success or failure, never the response body:
   a triage invocation or `gh pr list` starts the sweep (total from `--limit` / `-L`, default 10),
   `gh pr view` / `checkout` moves the focus,
-  and `gh pr edit --add-label`, `gh pr close` and `gh pr comment` count a labelled, closed or nudged PR once each;
-  a completed sweep resets on the next command that is not a follow-up.
+  and successful label additions, closes and comments count each PR once toward completion.
+  `pr-add-label` and `pr-comment` count like their `gh` equivalents.
+  Label removal, previews and failed writes leave the counts unchanged.
+  The last PR's label and comment follow-ups preserve the completed sweep until the next unrelated command.
   PR titles shown in the band are stripped of ANSI escapes, bidirectional overrides, control characters and markup,
   and a progress file it accepts must be named `.magpie-pr-triage-<id>.json` and stay inside the working directory.
   Runtimes without mods run the sweep unchanged.
@@ -564,6 +584,39 @@ same directory; the behaviour is unchanged.
   does not break the ledger (#2213).
   Trailing zero components keep the precision a wildcard or compatible-release specifier names,
   and explicit local labels count for equality and exclusion (#2196).
+- **A dependency update is reviewed as its whole changeset.**
+  When a diff changes a lockfile (`uv.lock`, `package-lock.json`), `code-review context`
+  returns `dependency_update` and points at `classifications/dependency-update.md`;
+  `code-review dependency-update` compares the base and head lockfiles and lists every package
+  added, upgraded, downgraded, removed or re-hashed, named in the PR or transitive.
+  Each changed package's licence is classified against the ASF categories
+  (npm from the lockfile, Python from PyPI through `code-review pypi-licences`; an unchecked one is
+  never a pass): Category X is `blocking`; Category B, an unrecognised or missing licence, or a licence
+  that changed since the old version is `major`. SPDX `OR` takes the best alternative, `AND` the worst.
+  Cheap supply-chain signals, `major` each with their evidence: an upload inside the project's
+  cooldown, new hashes on an unchanged version, a non-default or moved source, a new npm install
+  script, a new name one edit from an existing package, and (from `context`, for every PR) a GitHub
+  Actions `uses:` leaving a full-SHA pin or changing owner.
+  The `deps` selector queues every open dependency-bot PR; the PRs that come out with no finding
+  above `nit` may be confirmed together, while each still gets its own review, guard and pinned
+  auto-merge.
+- **Licence rules are the project's, never assumed.** `dependency-update` judges licences against
+  the session answer (`--licence-policy`), else the `Dependency licence policy` section of
+  `pr-management-code-review-criteria.md`, else the ASF policy when `project.md` says
+  `organization: ASF`; with none of those it lists the licences, raises no licence finding, and
+  the skill looks for rules the repository documents or asks the maintainer, then offers to record
+  the answer. A development-only package (npm `dev`, or a `uv.lock` package no workspace member
+  reaches outside a dependency group) is not distributed: under `dev_dependencies: relaxed` (the
+  ASF default) a prohibited licence there is `minor`, and a restricted or unlisted one raises
+  nothing. An npm lockfile that holds a bundler (webpack, Vite, Rollup, esbuild, Parcel, …) gets
+  no such relief for its `dev` packages, because the bundler can ship them.
+- **Batch confirmation only for listed cases.** Code review confirms one PR at a time; a batch
+  (one question confirming the same action on several PRs) is allowed only for the cases
+  `classifications/batch-confirmation.md` lists, added by a reviewed PR to that file, never at
+  runtime. Every batch shows one row per PR (full URL, the head SHA it pins to, the facts its case
+  depends on, the exact action), names the PR numbers in the question, lets the maintainer strike
+  any PR, and still posts each PR on its own with its own guard. The first listed case is the clean
+  dependency-bot set.
 - **A green rollup is not evidence CI ran.** `statusCheckRollup.state ==
   SUCCESS` aggregates only completed check-runs, so a PR whose real
   workflows sit in `action_required` — awaiting approval for a
