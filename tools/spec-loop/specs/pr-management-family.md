@@ -515,7 +515,8 @@ same directory; the behaviour is unchanged.
   a single commit on top of it signed by the viewer alone; a released run
   executes that head's code in CI.
   `render --auto-merge` re-runs the disposition gates, refuses a viewer that
-  disagrees with the saved read, and emits `gh pr merge --auto
+  disagrees with the saved read, names the gate when the review does not
+  approve, and emits `gh pr merge --auto
   --match-head-commit <reviewed head>`, so a later push cannot ride the
   approval into a merge; the method is the repository's
   `viewerDefaultMergeMethod`, squash when unknown (#1983).
