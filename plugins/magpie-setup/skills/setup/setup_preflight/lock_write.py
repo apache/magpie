@@ -240,9 +240,15 @@ def validate_floor(plugins: list[str]) -> None:
     missing = {"magpie-setup", "magpie-vetted-ops"} - set(plugins)
     if missing:
         raise Refused(f"the floor must list {', '.join(sorted(missing))}")
-    families = {"magpie-security", "magpie-setup", "magpie-pr-management",
-                "magpie-release-management", "magpie-contributor-growth",
-                "magpie-repo-health", "magpie-utilities"}
+    families = {
+        "magpie-security",
+        "magpie-setup",
+        "magpie-pr-management",
+        "magpie-release-management",
+        "magpie-contributor-growth",
+        "magpie-repo-health",
+        "magpie-utilities",
+    }
     if set(plugins) & families and "magpie-security-tools" not in plugins:
         raise Refused("a floor with any of those families must also list magpie-security-tools")
 

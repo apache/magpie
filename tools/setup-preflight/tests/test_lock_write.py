@@ -210,9 +210,19 @@ def test_cli_refusal_reports_json_on_stdout(tmp_path, capsys):
     lock = tmp_path / ".apache-magpie.lock"
     lock.write_text(OLD, encoding="utf-8")
     code = lock_write.main(
-        ["--lock", str(lock), "--min-version", "0.1.0",
-         "--plugin", "magpie-setup", "--plugin", "magpie-vetted-ops",
-         "--plugin", "magpie-security-tools", "--write"]
+        [
+            "--lock",
+            str(lock),
+            "--min-version",
+            "0.1.0",
+            "--plugin",
+            "magpie-setup",
+            "--plugin",
+            "magpie-vetted-ops",
+            "--plugin",
+            "magpie-security-tools",
+            "--write",
+        ]
     )
     assert code == 2
     payload = json.loads(capsys.readouterr().out)
@@ -223,8 +233,17 @@ def test_cli_refusal_reports_json_on_stdout(tmp_path, capsys):
 def test_cli_refuses_a_floor_without_vetted_ops(tmp_path, capsys):
     lock = tmp_path / ".apache-magpie.lock"
     code = lock_write.main(
-        ["--lock", str(lock), "--min-version", "0.3.0",
-         "--plugin", "magpie-setup", "--plugin", "magpie-security-tools", "--write"]
+        [
+            "--lock",
+            str(lock),
+            "--min-version",
+            "0.3.0",
+            "--plugin",
+            "magpie-setup",
+            "--plugin",
+            "magpie-security-tools",
+            "--write",
+        ]
     )
     assert code == 2
     payload = json.loads(capsys.readouterr().out)
@@ -234,8 +253,17 @@ def test_cli_refuses_a_floor_without_vetted_ops(tmp_path, capsys):
 def test_cli_refuses_a_floor_without_security_tools(tmp_path, capsys):
     lock = tmp_path / ".apache-magpie.lock"
     code = lock_write.main(
-        ["--lock", str(lock), "--min-version", "0.3.0",
-         "--plugin", "magpie-setup", "--plugin", "magpie-vetted-ops", "--write"]
+        [
+            "--lock",
+            str(lock),
+            "--min-version",
+            "0.3.0",
+            "--plugin",
+            "magpie-setup",
+            "--plugin",
+            "magpie-vetted-ops",
+            "--write",
+        ]
     )
     assert code == 2
     payload = json.loads(capsys.readouterr().out)
@@ -245,9 +273,21 @@ def test_cli_refuses_a_floor_without_security_tools(tmp_path, capsys):
 def test_cli_refuses_a_url_that_is_not_owner_name(tmp_path, capsys):
     lock = tmp_path / ".apache-magpie.lock"
     code = lock_write.main(
-        ["--lock", str(lock), "--min-version", "0.3.0",
-         "--plugin", "magpie-setup", "--plugin", "magpie-vetted-ops",
-         "--plugin", "magpie-security-tools", "--url", "apache/magpie\nmin_version: 0.0.1", "--write"]
+        [
+            "--lock",
+            str(lock),
+            "--min-version",
+            "0.3.0",
+            "--plugin",
+            "magpie-setup",
+            "--plugin",
+            "magpie-vetted-ops",
+            "--plugin",
+            "magpie-security-tools",
+            "--url",
+            "apache/magpie\nmin_version: 0.0.1",
+            "--write",
+        ]
     )
     assert code == 2
     payload = json.loads(capsys.readouterr().out)
