@@ -1178,6 +1178,40 @@ def test_stage_and_commit_a_listed_change(
     assert _git(wt, "status", "--porcelain") == "?? other.txt"
 
 
+def _tracked_under_ignored(git: Git, wpolicy: LocalPolicy, repo: Path) -> Path:
+    """A worktree with `.tool/rules` tracked although `.gitignore` ignores `.tool`."""
+    wt = _linked(git, wpolicy, repo)
+    (wt / ".gitignore").write_text(".tool\n")
+    (wt / ".tool").mkdir()
+    (wt / ".tool" / "rules").write_text("a\n")
+    _git(wt, "add", "-f", ".gitignore", ".tool/rules")
+    _git(wt, "commit", "-q", "-m", "track a file under an ignored directory")
+    return wt
+
+
+def test_stage_a_tracked_file_under_an_ignored_directory(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    wt = _tracked_under_ignored(git, wpolicy, repo)
+    (wt / ".tool" / "rules").write_text("b\n")
+    (wt / "new.txt").write_text("new")
+    paths = _file(workspace, "p", ".tool/rules\nnew.txt\n")
+    out = git_ops.stage_paths(git, wpolicy, {"worktree": str(wt), "paths_file": paths}, False)
+    assert "staged 2 path" in out
+    assert _git(wt, "diff", "--cached", "--name-only").splitlines() == [".tool/rules", "new.txt"]
+
+
+def test_stage_still_refuses_a_new_file_under_an_ignored_directory(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    wt = _tracked_under_ignored(git, wpolicy, repo)
+    (wt / ".tool" / "secret").write_text("x\n")
+    paths = _file(workspace, "p", ".tool/secret\n")
+    with pytest.raises(git_ops.GitFailed):
+        git_ops.stage_paths(git, wpolicy, {"worktree": str(wt), "paths_file": paths}, False)
+    assert _git(wt, "diff", "--cached", "--name-only") == ""
+
+
 def test_stage_uses_literal_pathspecs(git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path) -> None:
     wt = _linked(git, wpolicy, repo)
     (wt / "a.txt").write_text("a")
