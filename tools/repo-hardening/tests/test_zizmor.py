@@ -321,3 +321,10 @@ jobs:
     report, stderr = invoke(tmp_path, capsys, code=1)
     assert stderr and report["errors"]
     assert any(f.get("trigger") == "pull_request_target" for f in report["findings"])
+
+
+def test_enabled_rules_flag_needs_at_least_one_class(tmp_path):
+    # An empty `--enabled-rules` would silently narrow the scan to no rule class.
+    with pytest.raises(SystemExit) as exit_info:
+        tool.main([str(tmp_path), "--enabled-rules"])
+    assert exit_info.value.code == 2

@@ -256,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project-root", type=Path, default=Path(), help="Magpie config root (default: cwd)")
     parser.add_argument("--scratch", type=Path, help="parent of the temporary config directory")
     parser.add_argument(
-        "--enabled-rules", nargs="*", choices=RULES, default=list(RULES), help="narrow the configured classes"
+        "--enabled-rules", nargs="+", choices=RULES, default=list(RULES), help="narrow the configured classes"
     )
     args = parser.parse_args(argv)
     try:
