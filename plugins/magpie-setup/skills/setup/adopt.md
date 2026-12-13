@@ -124,28 +124,32 @@ project's adoption record, and it is harness-neutral: run it on **every**
 client, including the ones that cannot express the derived wiring in
 Step 3.
 
-Run it from the framework checkout:
+Run it from the adopting repository's root, through the installed
+pre-flight package with the same `PYTHONPATH` selector as
+[Step 3](#step-3--write-the-derived-wiring), first **without** `--write`:
 
 ```bash
-uv run --project tools/setup-preflight setup-lock-write --write \
-  --lock <adopter-root>/.apache-magpie.lock \
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+  magpie-python -P -m setup_preflight.lock_write \
   --min-version <version> \
   --plugin magpie-setup --plugin magpie-utilities \
   --plugin magpie-agent-guard --plugin magpie-vetted-ops \
   --plugin magpie-security-tools
 ```
 
-Pass `--lock` explicitly: the default resolves relative to the framework
-checkout, where it names Magpie's own local marker rather than the
-adopting repository's lock.
+That run reports the change and leaves the file alone.
+Show the user the report (and, on a re-adoption, the floor diff below), including any `comments_dropped` or `comment_lines_dropped`,
+and run the same command again with `--write` only once they confirm.
+From the run's directory, the default `--lock` is the adopting repository's `.apache-magpie.lock`.
 
-On an installed copy, run the same command through the installed
-pre-flight package selector from
-[Step 3](#step-3--write-the-derived-wiring), replacing
-`-m setup_preflight.settings_merge` with `-m setup_preflight.lock_write`.
+When developing Magpie itself, the same command runs from the framework checkout
+as `uv run --project tools/setup-preflight setup-lock-write`;
+there, pass `--lock <adopter-root>/.apache-magpie.lock` explicitly,
+because the default names Magpie's own local marker and the command refuses it.
 
-Without `--write` it reports the change and leaves the file alone. It
-preserves the `reconciled:` block and the comment lines above plugin
+The command refuses a floor that breaks the Step 1 rules
+(no `magpie-setup` or `magpie-vetted-ops`, or a family that needs `magpie-security-tools` without it).
+It preserves the `reconciled:` block and the comment lines above plugin
 entries, and it refuses to lower `min_version`. It writes this shape:
 
 ```text

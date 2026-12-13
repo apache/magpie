@@ -292,3 +292,19 @@ def test_cli_refuses_a_url_that_is_not_owner_name(tmp_path, capsys):
     assert code == 2
     payload = json.loads(capsys.readouterr().out)
     assert "owner/name" in payload["error"]
+
+
+def test_a_comment_the_floor_does_not_keep_is_reported(tmp_path):
+    lock = tmp_path / ".apache-magpie.lock"
+    lock.write_text(
+        OLD.replace(
+            "min_version:  0.2.0", "# raised after the 0.2 audit\nmin_version:  0.2.0  # see the audit"
+        ),
+        encoding="utf-8",
+    )
+    report = lock_write.run(lock, "0.3.0", ["magpie-setup", "magpie-utilities"], write=True)
+    assert report["comment_lines_dropped"] == [
+        "# raised after the 0.2 audit",
+        "min_version:  0.2.0  # see the audit",
+    ]
+    assert report["comments_preserved"] == ["magpie-setup"]

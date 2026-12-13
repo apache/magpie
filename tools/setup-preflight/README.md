@@ -266,7 +266,10 @@ The copied checker runs the same command as a module:
 
 ```bash
 PYTHONPATH="<checker-dir>" magpie-python -P -m setup_preflight.lock_write --write \
-  --min-version 0.3.0 --plugin magpie-setup --plugin magpie-security-tools
+  --min-version 0.3.0 \
+  --plugin magpie-setup --plugin magpie-utilities \
+  --plugin magpie-agent-guard --plugin magpie-vetted-ops \
+  --plugin magpie-security-tools
 ```
 
 It writes only the floor. It carries over the `reconciled:` block and the
@@ -275,7 +278,10 @@ plugin the `apache/magpie` marketplace does not ship, and refuses any other
 marketplace until `--accept-marketplace` confirms it.
 Without `--write` it reports the change and leaves the file alone.
 The report names the action, the plugins, whether the reconciliation block was
-preserved, and which comments were kept or dropped.
+preserved, which plugin comments were kept or dropped, and every other
+comment line the new lock does not carry (`comment_lines_dropped`).
+It also refuses a floor without `magpie-setup` and `magpie-vetted-ops`, or one
+that lists a family needing `magpie-security-tools` without it.
 
 ## Output
 

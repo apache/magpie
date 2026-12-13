@@ -34,7 +34,9 @@ Run it as a console script (`setup-lock-write`, from the `setup-preflight`
 workspace member) or as a module:
 
     python3 -m setup_preflight.lock_write --min-version 0.3.0 \
-      --plugin magpie-setup --plugin magpie-utilities --write
+      --plugin magpie-setup --plugin magpie-utilities \
+      --plugin magpie-agent-guard --plugin magpie-vetted-ops \
+      --plugin magpie-security-tools --write
 
 Without `--write` it reports what it would write and leaves the file alone.
 The report is JSON:
@@ -42,7 +44,12 @@ The report is JSON:
     {"action": "create" | "update" | "unchanged" | "refuse",
      "path": ".apache-magpie.lock", "min_version": "0.3.0",
      "plugins": ["magpie-setup", ...], "preserved_reconciled": true,
-     "comments_preserved": ["magpie-setup", ...]}
+     "comments_preserved": ["magpie-setup", ...],
+     "comments_dropped": [...], "comment_lines_dropped": [...]}
+
+`comment_lines_dropped` lists every line of the old lock that carried a
+comment and is not in the new one: a comment the floor does not keep (above
+`method:`, say, or inline on `min_version:`) is reported, never lost silently.
 """
 
 from __future__ import annotations
@@ -124,6 +131,12 @@ def _reconciled_block(text: str) -> str:
             end = i
             break
     return "\n".join(lines[start:end]).rstrip() + "\n"
+
+
+def _comment_lines_dropped(old_text: str, new_text: str) -> list[str]:
+    """Lines of the old lock that carry a comment and are not in the new one."""
+    kept = {line.rstrip() for line in new_text.splitlines()}
+    return [line.rstrip() for line in old_text.splitlines() if "#" in line and line.rstrip() not in kept]
 
 
 def _render(
@@ -220,6 +233,7 @@ def run(
             "preserved_reconciled": bool(reconciled),
             "comments_preserved": sorted(set(plugins) & set(comments)),
             "comments_dropped": sorted(set(comments) - set(plugins)),
+            "comment_lines_dropped": [],
         }
     action = "update" if old_text else "create"
     if write:
@@ -232,6 +246,7 @@ def run(
         "preserved_reconciled": bool(reconciled),
         "comments_preserved": sorted(set(plugins) & set(comments)),
         "comments_dropped": sorted(set(comments) - set(plugins)),
+        "comment_lines_dropped": _comment_lines_dropped(old_text, new_text),
     }
 
 
