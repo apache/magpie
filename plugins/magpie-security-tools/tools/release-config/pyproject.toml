@@ -48,6 +48,13 @@ minversion = "8.0"
 addopts = "-ra -q"
 testpaths = ["tests"]
 
+[tool.uv]
+exclude-newer = "7 days"
+# Built non-editably as a local dependency of security-management (through
+# generate-cve-json) under uvx.
+# Include sources so contributor edits rebuild the cached wheel.
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }]
+
 [tool.magpie.checks]
 # Repository files consumed by this member's tests (paths are repo-relative).
 reads = [
@@ -57,6 +64,3 @@ reads = [
   "plugins/magpie-setup/templates/release-build.md",
   "plugins/magpie-setup/templates/release-management-config.md",
 ]
-
-[tool.uv]
-exclude-newer = "7 days"
