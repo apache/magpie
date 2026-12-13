@@ -264,15 +264,7 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
     So before presenting the merged proposal, write `{tracker, now, reports, preflight_trackers, nudge_summary_threshold, nudge_after_days, security_list, public_lists, project_name, people, user, issue_url_prefix, organization, own_names, own_packages, own_integration_names, cve_tool_url}` and run `<sm> nudge-summary` (its `stage` defaults to `preview`).
     `own_packages` are the `packageName` values of [`scope-labels.md`](../../../../<project-config>/scope-labels.md):
     an ASF project's name inside one of them (`<Name> provider` for `...-providers-<name>`) is the project's own package, not another project.
-    `own_integration_names` flattens the table's exact integration phrases across all packages, splitting semicolon-separated phrases;
-    an empty cell or the literal `none` contributes no phrase.
-    Every phrase must name exactly one ASF project and have some declared own package that names the project.
-    After removing that project name (with optional `Apache` and possessive), at least one word must remain and every remaining space- or hyphen-separated word must be from this closed list (singular or plural as shown): provider(s), hook(s), operator(s), sensor(s), connector(s), plugin(s), integration(s), client(s), adapter(s), extension(s), trigger(s), transfer(s), backend(s), executor(s).
-    Surrounding punctuation such as a trailing colon is ignored.
-    Spell the ASF project name with the detector's case-sensitive spelling in the configuration;
-    after validation, matching that whole alias in content is case-insensitive.
-    Reword or remove a guardrail hit by default;
-    add an alias only for the project's own package component; the closed list excludes the other project's server, broker, releases and issues.
+    Prepare and use `own_integration_names` under the [shared alias rules](guardrail-check.md#own-integration-name-aliases).
     **Every open decision gets a deadline and a default.**
     Ask the operator for the deadline (one date for the run is fine, e.g. before the next release cut),
     propose a default for each question (the action taken if nobody objects: a disposition, a severity, a close),
