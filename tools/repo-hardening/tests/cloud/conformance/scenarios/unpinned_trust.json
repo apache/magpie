@@ -1,0 +1,7 @@
+{
+  "name": "unpinned trust",
+  "set": {
+    "records.identities.0.trust.repository_id_pinned": false,
+    "expected_results.H-CL-02": "GAP"
+  }
+}

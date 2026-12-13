@@ -202,7 +202,7 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 - **Project-board write access**, for the `Assessed` column mutations in [`tools/github/project-board.md`](../../../../tools/github/project-board.md).
 - No Gmail or PonyMail: there is no inbound thread and no reporter to reply to.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
-  `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import-from-pr X`.
+  `<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-import-from-pr X`.
   It prints JSON and runs nothing; PR-derived text (title, body, author, paths) reaches it only in files written with the Write tool.
 
 `<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.

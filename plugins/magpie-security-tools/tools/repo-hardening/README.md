@@ -7,10 +7,12 @@
 - [repo-hardening](#repo-hardening)
   - [Prerequisites](#prerequisites)
   - [The catalogue](#the-catalogue)
+  - [Workflow evidence](#workflow-evidence)
   - [The validator](#the-validator)
   - [Profile and measure selection](#profile-and-measure-selection)
   - [File checks](#file-checks)
   - [API checks](#api-checks)
+  - [Cloud contract](#cloud-contract)
   - [Results, summary and state](#results-summary-and-state)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
@@ -30,15 +32,15 @@ and the `repo-hardening-audit` and `repo-hardening-apply` skills of the repo-hea
 
 ## Prerequisites
 
-- **Runtime:** Python 3.14+ run via `uv`; standard library only (the catalogue is TOML, read with `tomllib`).
-- **CLIs:** None beyond the runtime.
+- **Runtime:** Python 3.14+ via `uv`, with the sibling [repo-health-config](../repo-health-config/README.md) loader for workflow evidence.
+- **CLIs:** `zizmor` 1.32.0 or later on `PATH` for workflow evidence only.
 - **Credentials / auth:** None.
 - **Network:** Runs fully offline on the local catalogue file and the project's config layers; the admin check and the GitHub settings are read by the caller through vetted ops and passed in as files.
 
 ## The catalogue
 
 [`src/repo_hardening/catalogue.toml`](src/repo_hardening/catalogue.toml) has one `[[measure]]` table per measure.
-It is TOML rather than YAML so that the package stays on the standard library.
+The validator reads it with the standard library module `tomllib`.
 
 | Field | Meaning |
 |---|---|
@@ -57,11 +59,46 @@ It is TOML rather than YAML so that the package stays on the standard library.
 An `asf` measure has only the `asf` route.
 A measure that applies to all repositories names no ASF-only system outside `routes.asf`.
 
+## Workflow evidence
+
+For `workflow-security-audit --hardening-json`, run from the adopting project's root with a local checkout of its upstream.
+The default human report and remote batches keep their existing commands.
+
+```bash
+uv run --project <framework>/tools/repo-hardening repo-hardening-zizmor path/to/checkout --scratch <scratch>
+```
+
+`--project-root` selects the Magpie configuration independently of the scanned checkout.
+Put `repo_health:` on its own line as in the template so both configuration layers expose their settings.
+The tool reads `workflow_security_audit.enabled_rules` from the first configuration file, personal layer first.
+`--enabled-rules injection fork-secrets`, for example, can narrow that list.
+The validated `repo_health.hardening` opt-outs combine committed and personal decisions, including categories, through the `until` day in UTC.
+The temporary zizmor configuration disables excluded audits unless another active measure needs the same audit.
+The scan refuses non-regular workflow, action, Dependabot and pre-commit YAML inputs and runs with `--offline --quiet --no-progress --no-ignores --persona pedantic --format json --collect all`.
+The pedantic persona includes permissions findings that regular mode omits.
+If the filters disable `dangerous-triggers`, a second pass without configuration keeps only `pull_request_target` findings.
+
+Stdout is JSON for one checkout.
+`findings` keeps the audit, severity, primary path and one-based line, trigger when applicable, and all matching catalogue `measure_ids` (empty for an unmapped audit).
+`disabled` lists excluded audits and `opted_out` names the active measures with their `personal` flags.
+These are supporting diagnostics from the `zizmor` source.
+Keep them separate from the file check's single result per measure.
+In particular, H-WF-01 needs the repository's default token permission, and offline scans skip `impostor-commit` for H-WF-02.
+The catalogue also maps `dependabot-cooldown` to H-DP-01, whose four-to-seven-day range differs from zizmor's default threshold.
+
+Exit 0 means the scan completed, including zizmor finding exits 11–14.
+Exit 1 means validation or scanning failed (`ok: false`), including collection warnings and invalid output.
+Keep stderr and any returned findings, correct the failure and rerun.
+Exit 2 is a usage error.
+
 ## The validator
+
+Run these examples from the framework checkout.
+The second command needs the audit skill's pages, which ship with the repo-health plugin.
 
 ```bash
 uv run --project tools/repo-hardening repo-hardening-catalogue-validate
-uv run --project tools/repo-hardening repo-hardening-catalogue-validate path/to/catalogue.toml --pages-dir path/to/checks
+uv run --project tools/repo-hardening repo-hardening-catalogue-validate --pages-dir plugins/magpie-repo-health/skills/hardening-audit/checks
 ```
 
 It refuses:
@@ -79,7 +116,21 @@ With `--pages-dir DIR` it also requires a page `DIR/<ID>.md` for every measure; 
 
 The same checks are importable: `repo_hardening.validate(path, pages_dir=None)` returns the list of problems, empty when the catalogue is valid, and `repo_hardening.measures()` returns the entries.
 
-The `repo-hardening-catalogue` prek hook runs the validator on every change to this tool, and the tests under `tests/` run in the workspace test suite.
+In the framework checkout, the `repo-hardening-catalogue` prek hook supplies the audit skill's `checks/` directory.
+The workspace tests also check that page IDs, evidence sources and management profiles match the catalogue.
+
+The pages are maintainer references, independent of which checks the current audit implements.
+For each ID, keep file, GitHub API and external evidence separate.
+The report combines the results it receives without checking that every source for an ID was covered.
+For a measure with several sources, a PASS from one source alone cannot establish an overall PASS.
+For example, finding no publishing workflow tells you nothing about the live environment rules.
+Report a confirmed shortfall as GAP, and leave an unreadable field UNKNOWN with a question for its owner.
+A current opt-out with a reason stays visible as OPTED-OUT.
+Use only the selected profile's route and compare declared settings with live values under `asf`.
+Use permitted reads only.
+For cloud checks without a configured provider, ask the maintainer and record the date of the answer.
+The audit records its state but never changes repository settings or handles secret values.
+Routes describe proposals for review, including work an administrator must perform when no vetted operation is available.
 
 ## Profile and measure selection
 
@@ -157,6 +208,37 @@ vetted-op-read --caller repo-hardening-audit --save ruleset-get-42.json ruleset-
   Stdout is a short summary with the count per status.
 
 Secret checks see names only: the reads never return a value, and the variable reads are not used.
+
+## Cloud contract
+
+[`src/repo_hardening/cloud/contract.py`](src/repo_hardening/cloud/contract.py) defines the frozen provider-neutral records and the read-only `CloudAdapter` protocol for identity discovery, trust, static credential metadata, permissions, session limits, storage protection and last use.
+Adapters represent a field hidden by a permission error with `Unknown`, while `None` means that the provider does not record or support that field.
+For `StaticCredential.last_used`, adapters use `NeverUsed` only when the provider explicitly reports that the credential has never been used, such as the N/A result from AWS `get-access-key-last-used`.
+`collect_snapshot` calls the operation interface and keeps only normalized records, including the `owner/name` repository passed to identity discovery.
+`evaluate_cloud` applies one set of pass rules to H-CL-01 through H-CL-08 and emits the same `PASS`, `GAP` and `UNKNOWN` result records as the other checks.
+An unreadable field remains in the evidence, but does not hide a definite GAP found in other readable data; UNKNOWN is used only when no gap is established.
+Workflow facts that the cloud contract cannot discover, including purpose, longest job duration, whether the cloud change was applied before the relying workflow, whether a current workflow logs in as each identity, the unused-credential cutoff and expected OIDC subjects, are explicit `EvaluationParameters`; a missing required mapping key makes its dependent measure UNKNOWN with a `not configured` reason.
+H-CL-02 accepts the GitHub Actions issuer with an optional trailing slash or one enterprise-slug path, and accepts either the default repository/environment subject or a wildcard-free customized key:value subject that names an environment and the repository.
+Expected numeric repository and owner IDs are resolved and compared only when a subject carries the corresponding claim, so an absent, unreadable or invalid expected numeric ID does not affect a default `repo:` subject.
+A customized subject that identifies only `repository_id` is UNKNOWN until an expected ID confirms that it belongs to the snapshot repository.
+H-CL-03 matches normalized action text case-insensitively and treats only a bare `*`, a service-wide `<service>:*` (including `*:*`), and a provider-wide role wildcard as a definite wildcard-write GAP.
+Other `*` or `?` action patterns are UNKNOWN with a request to confirm that they are read-only, unless the adapter's `wildcard_write` field already establishes a GAP; resource `*` alone is not rejected because the contract cannot distinguish read-only actions that require it.
+H-CL-04 also matches actions case-insensitively.
+For a provider without deny rules, only Allow grants are considered and an overlap exists when the unneeded action and grant patterns can match a common action; provider action globs use `*` for any run and `?` for one character, with brackets treated literally.
+For a provider with deny rules, a matching Deny covers a service only when its normalized resources are empty (the provider expresses no resource scope) or contain the exact `*` resource; a resource-scoped deny does not provide service-wide coverage.
+Predefined roles such as `roles/editor` cannot be expanded by this contract and must reach it as effective actions when that distinction matters.
+H-CL-05 requires `applied_before_workflow[identity]` to be true: false is a GAP, while a missing, unreadable or invalid value is UNKNOWN with a request to confirm that the cloud change preceded the relying workflow.
+It rejects non-positive maxima and maxima shorter than the longest job before consulting a provider floor, so a definite duration GAP wins over irrelevant floor uncertainty.
+A maximum passes only when it is between the longest job and the greater of that duration and the configured provider floor, inclusive; AWS defaults to a `3600`-second floor, and a maximum above the longest job is UNKNOWN when the provider has no configured floor, with a request to confirm whether the provider permits a lower lifetime.
+H-CL-06 interprets `lifecycle_owner_hint` per storage target: the hint names the one place that owns that target's lifecycle configuration, while different targets may have different owners.
+H-CL-07 compares every cloud identity with `referenced_by_workflows[identity]`: false is a GAP because no workflow uses the identity any more, true passes the identity check, and a missing or unreadable value is UNKNOWN with a request to confirm that a workflow still logs in as that identity.
+Identity `last_used` is supporting evidence only and never decides its status.
+Static credentials retain the time rule: last use before the cutoff is a GAP; `NeverUsed` with creation before the cutoff is a GAP and with creation on or after it passes; `NeverUsed` with missing, unreadable or invalid creation and `last_used=None` are UNKNOWN.
+H-CL-08 requires every actual and expected subject to pass the H-CL-02 repository/environment subject validator before equal sets can PASS; empty, wildcarded, malformed or wrong-repository subjects are GAPs even when both sets are identical.
+H-CL-09 through H-CL-12 inspect configuration as code and remain part of T20b rather than this evaluator.
+
+Every provider adapter reuses the recorded scenarios and harness under [`tests/cloud/conformance/`](https://github.com/apache/magpie/blob/main/tools/repo-hardening/tests/cloud/conformance).
+The suite covers pinned trust, unpinned trust, a static key, wildcard write, versioning off, CI version deletion, a short session, an identity no current workflow uses (with stale last use retained as evidence), and a permission error that must yield UNKNOWN rather than GAP.
 
 ## Results, summary and state
 

@@ -837,14 +837,16 @@ repos:
         pass_filenames: false
 
   # Validate the repository-hardening catalogue (tools/repo-hardening):
-  # IDs, categories, field values, the zizmor audit allowlist, routes, and
-  # no ASF wording in measures that apply to every repository. Per-measure
-  # pages are not required yet (`--pages-dir` is off by default).
+  # IDs, categories, field values, the zizmor audit allowlist, routes,
+  # scope wording and a page for each measure in the audit skill.
   - repo: local
     hooks:
       - id: repo-hardening-catalogue
-        name: repo-hardening-catalogue (catalogue fields, IDs and scope wording)
+        name: repo-hardening-catalogue (catalogue fields, IDs, scope wording and pages)
         language: system
-        entry: uv run --project tools/repo-hardening repo-hardening-catalogue-validate
-        files: ^tools/repo-hardening/(src/.*|pyproject\.toml)$
+        entry: >-
+          uv run --project tools/repo-hardening repo-hardening-catalogue-validate
+          --pages-dir plugins/magpie-repo-health/skills/hardening-audit/checks
+        # A deletion or a move out of checks/ can leave no matching path.
+        always_run: true
         pass_filenames: false

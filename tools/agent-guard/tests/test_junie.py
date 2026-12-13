@@ -49,7 +49,7 @@ def _file_event(tool: str, file_path: object) -> dict[str, object]:
 def test_denied_command_exits_2_with_reason_on_stderr_and_decision(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None: "blocked by test")
+    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None, *_, **__: "blocked by test")
     _feed(monkeypatch, _event("git push"))
 
     assert agent_guard.junie_main() == agent_guard.DENY_EXIT == 2
@@ -62,7 +62,7 @@ def test_denied_command_exits_2_with_reason_on_stderr_and_decision(
 def test_allowed_command_is_silent(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None: None)
+    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None, *_, **__: None)
     _feed(monkeypatch, _event())
 
     assert agent_guard.junie_main() == agent_guard.ALLOW_EXIT
@@ -241,7 +241,7 @@ def test_unsupported_tool_event_fails_closed(
 
 def test_cwd_is_forwarded_when_a_string(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[object] = []
-    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None: seen.append(cwd))
+    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None, *_, **__: seen.append(cwd))
     event = _event()
     event["cwd"] = "/work"
     _feed(monkeypatch, event)
@@ -272,7 +272,7 @@ def test_malformed_or_unrelated_input_fails_closed(monkeypatch: pytest.MonkeyPat
 
 
 def test_cli_routes_junie_flag(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None: "no")
+    monkeypatch.setattr(agent_guard, "dispatch", lambda command, cwd=None, *_, **__: "no")
     _feed(monkeypatch, _event("git push"))
 
     assert agent_guard.cli(["--junie"]) == agent_guard.DENY_EXIT

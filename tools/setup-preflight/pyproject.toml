@@ -63,6 +63,7 @@ dev = ["magpie-dev"]
 reads = [
   "docs/setup/secure-agent-setup.md",
   "organizations/ASF/skill-sources.md",
+  "plugins/magpie-setup/hooks/welcome-guide-command.ts",
   "plugins/magpie-setup/skills/setup/config.md",
   "plugins/magpie-setup/skills/upgrade/SKILL.md",
   "plugins/magpie-setup/skills/upgrade/launcher.md",

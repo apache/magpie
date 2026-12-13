@@ -19,6 +19,8 @@
 
 import io
 import json
+import shutil
+import subprocess
 from datetime import date
 from pathlib import Path
 from typing import override
@@ -689,6 +691,39 @@ def test_the_footer_is_shared_and_filled_in_per_guide() -> None:
 def test_list_prints_every_guide(capsys) -> None:
     assert welcome.main(["list"]) == 0
     assert capsys.readouterr().out.split() == welcome.guides()
+
+
+WELCOME_MOD = REPO_ROOT / "plugins" / "magpie-setup" / "hooks" / "welcome-guide-command.ts"
+
+
+def _mod_arguments(typed: str) -> list[str]:
+    """The arguments the `/magpie-welcome-guide` mod passes to this command for what the user typed."""
+    node = shutil.which("node")
+    if node is None:
+        return pytest.skip("node is not installed")
+    script = (
+        f"import {{ parseWelcomeArgs }} from {json.dumps(WELCOME_MOD.as_uri())};"
+        "console.log(JSON.stringify(parseWelcomeArgs(process.argv[1])));"
+    )
+    result = subprocess.run(
+        [node, "--experimental-strip-types", "--input-type=module", "-e", script, "--", typed],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    if "bad option: --experimental-strip-types" in result.stderr:
+        return pytest.skip("this node cannot strip TypeScript types")
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+@pytest.mark.parametrize("typed", ["", "security", "enable security", "list"])
+def test_the_welcome_guide_mod_passes_arguments_the_command_accepts(
+    typed: str, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(project)  # `enable` works on the current directory
+    assert welcome.main(_mod_arguments(typed)) == 0
 
 
 def _plugin_skill(base: Path, name: str, family: str) -> Path:

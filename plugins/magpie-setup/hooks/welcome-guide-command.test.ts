@@ -28,16 +28,16 @@ function assert(condition: unknown, message?: string): void {
 
 describe('parseWelcomeArgs', () => {
   test('defaults to show general when empty', () => {
-    assert(JSON.stringify(parseWelcomeArgs('')) === JSON.stringify(['show', 'general']));
-    assert(JSON.stringify(parseWelcomeArgs('   ')) === JSON.stringify(['show', 'general']));
+    assert(JSON.stringify(parseWelcomeArgs('')) === JSON.stringify(['show', '--family', 'general']));
+    assert(JSON.stringify(parseWelcomeArgs('   ')) === JSON.stringify(['show', '--family', 'general']));
   });
 
   test('parses list, show <family>, and enable <family>', () => {
     assert(JSON.stringify(parseWelcomeArgs('list')) === JSON.stringify(['list']));
-    assert(JSON.stringify(parseWelcomeArgs('security')) === JSON.stringify(['show', 'security']));
+    assert(JSON.stringify(parseWelcomeArgs('security')) === JSON.stringify(['show', '--family', 'security']));
     assert(
       JSON.stringify(parseWelcomeArgs('enable security')) ===
-        JSON.stringify(['enable', 'security'])
+        JSON.stringify(['enable', '--family', 'security'])
     );
   });
 
@@ -70,6 +70,7 @@ describe('executeWelcomeGuide', () => {
           '-m',
           'setup_preflight.welcome',
           'show',
+          '--family',
           'security',
         ])
     );

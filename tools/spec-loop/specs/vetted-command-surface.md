@@ -619,7 +619,8 @@ pick onto a moved branch is taken back off), `git-worktree-add` and
 `git-worktree-remove`
 (never `--force`), and the publishing steps (#2224): `git-stage` (exactly the
 relative paths listed in a workspace file, as literal pathspecs inside the
-worktree), `git-commit` (what is staged, on a non-protected branch, message from
+worktree; a tracked file through `add -u`, so an ignore rule over its directory
+does not refuse it, while a new ignored file stays refused), `git-commit` (what is staged, on a non-protected branch, message from
 a workspace file, signed as `commit.gpgSign` reads in that repository), `git-fetch` (one upstream
 branch from the policy's URL into `refs/remotes/<upstream_remote>/<branch>`) and
 `git-pr-create` (a pull request from `<fork>:<branch>` against `pr_base`, the

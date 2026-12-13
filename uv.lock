@@ -1384,16 +1384,24 @@ dev = [{ name = "magpie-dev", editable = "tools/dev" }]
 name = "repo-hardening"
 version = "0.1.0"
 source = { editable = "tools/repo-hardening" }
+dependencies = [
+    { name = "repo-health-config" },
+]
 
 [package.dev-dependencies]
 dev = [
     { name = "magpie-dev" },
+    { name = "zizmor" },
 ]
 
 [package.metadata]
+requires-dist = [{ name = "repo-health-config", editable = "tools/repo-health-config" }]
 
 [package.metadata.requires-dev]
-dev = [{ name = "magpie-dev", editable = "tools/dev" }]
+dev = [
+    { name = "magpie-dev", editable = "tools/dev" },
+    { name = "zizmor", specifier = ">=1.32.0" },
+]
 
 [[package]]
 name = "repo-health-config"
