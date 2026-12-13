@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 import agent_guard.policy_source
+from agent_guard.harnesses import claude
 
 REAL_POLICY_PATH = agent_guard.policy_source.DEFAULT_RELATIVE_PATH
 REAL_PERSONAL_POLICY_PATH = agent_guard.policy_source.PERSONAL_RELATIVE_PATH
@@ -54,7 +55,7 @@ def _env(monkeypatch):
             return "0" * 40 if word in BRANCHES else None
         return None
 
-    monkeypatch.setattr(agent_guard, "_run", fake_run)
+    monkeypatch.setattr(claude, "_run", fake_run)
 
 
 def _project(tmp_path, *, policy=POLICY + GIT_TABLE, sandbox=None, approve=True):
@@ -80,7 +81,7 @@ def _project(tmp_path, *, policy=POLICY + GIT_TABLE, sandbox=None, approve=True)
 
 
 def ask(root, home, command, tool_input=None, cwd=None):
-    return agent_guard.vetted_git_ask(
+    return claude.vetted_git_ask(
         command,
         str(cwd or root),
         tool_input or {"command": command},
@@ -228,7 +229,7 @@ def test_managed_settings_take_precedence(tmp_path):
     (managed / "managed-settings.json").write_text(json.dumps({"sandbox": {"enabled": False}}))
     command = "git rebase upstream/main"
     assert (
-        agent_guard.vetted_git_ask(
+        claude.vetted_git_ask(
             command,
             str(root),
             {"command": command},
@@ -333,7 +334,7 @@ def test_an_approved_copy_that_is_a_symlink_does_not_count(tmp_path):
 
 def test_without_the_shared_resolver_it_never_fires(tmp_path, monkeypatch):
     root, home = _project(tmp_path)
-    monkeypatch.setattr(agent_guard, "policy_source", None)
+    monkeypatch.setattr(claude, "policy_source", None)
     assert ask(root, home, "git rebase upstream/main") is None
 
 
@@ -358,7 +359,7 @@ def _hook(monkeypatch, capsys, root, home, command, harness_main=None):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(root))
-    monkeypatch.setattr(agent_guard, "CLAUDE_MANAGED_DIRS", ())
+    monkeypatch.setattr(claude, "CLAUDE_MANAGED_DIRS", ())
     event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(root)}
     monkeypatch.setattr("sys.stdin", _Stdin(json.dumps(event)))
     assert (harness_main or agent_guard.main)() == 0
