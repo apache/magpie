@@ -85,7 +85,7 @@ uv run --project tools/symlink-lint symlink-lint
 The action guard (`tools/agent-guard`) intercepts shell commands *before*
 they run and denies ones that break hard framework rules (unauthorized
 `git push`, wrong commit-trailer format, premature `--ready-for-review`,
-…). The guard *decisions* live in one harness-agnostic `dispatch()` core;
+…). The guard *decisions* live in one harness-agnostic core, reached through `evaluate()`;
 each harness gets a thin adapter translating its hook format.
 
 **For runtimes with a pre-tool hook API:** add an adapter following the
@@ -93,13 +93,13 @@ existing OpenCode example.
 
 ```text
 tools/agent-guard/
-  src/agent_guard/__init__.py    ← dispatch() core + thin CLI adapters
+  src/agent_guard/__init__.py    ← evaluate() core + thin CLI adapters
   src/agent_guard/guards.d/      ← individual guard scripts
   opencode/plugin.js             ← OpenCode adapter (JS plugin)
   tests/                         ← test suite including per-harness cases
 ```
 
-The core (`__init__.py`) exposes `dispatch()` plus one thin `*_main()`
+The core (`__init__.py`) exposes `evaluate()` plus one thin `*_main()`
 function per hook-shaped harness (`opencode_main()`, `kiro_main()`,
 …). The `cli()` router near the end of the file selects those adapters
 from flags such as `--opencode` and `--kiro`. To add another hook-shaped
@@ -107,8 +107,11 @@ harness, follow that pattern:
 
 1. Parse the harness's pre-tool hook payload (stdin JSON, env vars,
    CLI args, or a native plugin format — check the runtime docs).
-2. Call `dispatch(command_string)` from the core module.
-3. Return the harness's expected "allow" or "block" response.
+2. Call `evaluate(command_string, cwd, can_ask=...)` from the core module.
+   Pass `can_ask=True` only if the hook can ask the user;
+   harness differences are arguments, never a branch on the harness name in the core.
+3. Render the returned verdict (`None`, or `deny`/`ask` with a reason)
+   as the harness's expected response.
 4. Add a `--<runtime>` branch in `cli()` that routes to the new
    `*_main()` function.
 

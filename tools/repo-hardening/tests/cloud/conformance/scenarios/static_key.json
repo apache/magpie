@@ -1,0 +1,14 @@
+{
+  "name": "static key",
+  "set": {
+    "records.identities.0.static_credentials": [
+      {
+        "kind": "access key",
+        "id": "AKIA...EXAMPLE",
+        "created": "2026-12-01T00:00:00+00:00",
+        "last_used": "2026-12-10T12:00:00+00:00"
+      }
+    ],
+    "expected_results.H-CL-01": "GAP"
+  }
+}

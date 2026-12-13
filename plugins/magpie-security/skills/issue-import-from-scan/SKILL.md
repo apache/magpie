@@ -220,7 +220,7 @@ in addition to the report store and the optional report-back PR (Step F); [the p
 privacy-LLM gate-check passes (the scan + tracker reads may include
 third-party PII); a `tools/scan-format/` adapter that recognises each
 scan folder; and the [`security-management`](../../../../tools/security-management/README.md) tool —
-`<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import-from-scan X`. It prints JSON and runs nothing but the local `gpg`, in `open-archive` (so `gpg` must be installed for an email scan); scan text reaches it only in files written with the Write tool, under `<scratch>` (the session scratch directory, absolute).
+`<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-import-from-scan X`. It prints JSON and runs nothing but the local `gpg`, in `open-archive` (so `gpg` must be installed for an email scan); scan text reaches it only in files written with the Write tool, under `<scratch>` (the session scratch directory, absolute).
 
 ## Step A — Read BOTH the finding index and the per-finding evidence
 
