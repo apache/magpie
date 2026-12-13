@@ -552,12 +552,43 @@ def _wildcard_action_risk(action: object) -> str | None:
 
 
 def _actions_overlap(first: str, second: str) -> bool:
-    """Return whether either case-insensitive provider pattern can match the other."""
+    """Return whether two case-insensitive provider action globs intersect.
+
+    Provider globs use ``*`` for any run (including empty) and ``?`` for one
+    character. Brackets are literals, intentionally narrowing the old
+    ``fnmatchcase`` behavior because provider action patterns do not define
+    bracket classes.
+    """
     normalized_first = first.casefold()
     normalized_second = second.casefold()
-    return fnmatchcase(normalized_first, normalized_second) or fnmatchcase(
-        normalized_second, normalized_first
-    )
+    pending = [(0, 0)]
+    seen: set[tuple[int, int]] = set()
+    while pending:
+        first_index, second_index = pending.pop()
+        if (first_index, second_index) in seen:
+            continue
+        seen.add((first_index, second_index))
+        if first_index == len(normalized_first) and second_index == len(normalized_second):
+            return True
+        if first_index < len(normalized_first) and normalized_first[first_index] == "*":
+            pending.append((first_index + 1, second_index))
+            if second_index < len(normalized_second):
+                pending.append((first_index, second_index + 1))
+            continue
+        if second_index < len(normalized_second) and normalized_second[second_index] == "*":
+            pending.append((first_index, second_index + 1))
+            if first_index < len(normalized_first):
+                pending.append((first_index + 1, second_index))
+            continue
+        if first_index == len(normalized_first) or second_index == len(normalized_second):
+            continue
+        if (
+            normalized_first[first_index] == "?"
+            or normalized_second[second_index] == "?"
+            or normalized_first[first_index] == normalized_second[second_index]
+        ):
+            pending.append((first_index + 1, second_index + 1))
+    return False
 
 
 def _deny_covers(action: str, denied: str) -> bool:

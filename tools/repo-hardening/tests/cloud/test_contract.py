@@ -445,6 +445,54 @@ def test_h_cl_04_no_deny_overlap_is_bidirectional_case_insensitive_and_allow_onl
     assert contract.evaluate_measure("H-CL-04", snapshot, concrete_unneeded)["status"] == "PASS"
 
 
+def test_h_cl_04_no_deny_detects_intersecting_wildcard_patterns(contract, baseline) -> None:
+    parameters = replace(
+        baseline.parameters,
+        supports_denies={"publish": False},
+        unneeded_actions={"publish": ("Microsoft.Storage/*/delete",)},
+    )
+    grant = contract.Grant("Microsoft.Storage/storageAccounts/*", ("*",), "Allow")
+    snapshot = _permission_snapshot(contract, baseline, grants=(grant,))
+    assert contract.evaluate_measure("H-CL-04", snapshot, parameters)["status"] == "GAP"
+
+
+def test_h_cl_04_no_deny_keeps_disjoint_wildcard_patterns(contract, baseline) -> None:
+    parameters = replace(
+        baseline.parameters,
+        supports_denies={"publish": False},
+        unneeded_actions={"publish": ("Microsoft.Storage/*/delete",)},
+    )
+    grant = contract.Grant("Microsoft.Compute/*", ("*",), "Allow")
+    snapshot = _permission_snapshot(contract, baseline, grants=(grant,))
+    assert contract.evaluate_measure("H-CL-04", snapshot, parameters)["status"] == "PASS"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ("", "", True),
+        ("", "*", True),
+        ("*", "", True),
+        ("a", "", False),
+        ("", "a", False),
+        ("Microsoft.Storage/read", "microsoft.storage/READ", True),
+        ("a", "b", False),
+        ("?", "x", True),
+        ("x", "?", True),
+        ("?", "", False),
+        ("*/delete", "storageAccounts/*", True),
+        ("storageAccounts/*", "*/delete", True),
+        ("*a", "*a", True),
+        ("read*", "read", True),
+        ("read?", "read", False),
+        ("[ab]", "a", False),
+        ("[ab]", "[AB]", True),
+    ],
+)
+def test_actions_overlap_provider_glob_edges(contract, first: str, second: str, expected: bool) -> None:
+    assert contract._actions_overlap(first, second) is expected
+
+
 def test_h_cl_04_only_unscoped_denies_cover_a_service(contract, baseline) -> None:
     parameters = replace(
         baseline.parameters,

@@ -174,7 +174,7 @@ A customized subject that identifies only `repository_id` is UNKNOWN until an ex
 H-CL-03 matches normalized action text case-insensitively and treats only a bare `*`, a service-wide `<service>:*` (including `*:*`), and a provider-wide role wildcard as a definite wildcard-write GAP.
 Other `*` or `?` action patterns are UNKNOWN with a request to confirm that they are read-only, unless the adapter's `wildcard_write` field already establishes a GAP; resource `*` alone is not rejected because the contract cannot distinguish read-only actions that require it.
 H-CL-04 also matches actions case-insensitively.
-For a provider without deny rules, only Allow grants are considered and an overlap exists when either the unneeded action or the grant pattern matches the other.
+For a provider without deny rules, only Allow grants are considered and an overlap exists when the unneeded action and grant patterns can match a common action; provider action globs use `*` for any run and `?` for one character, with brackets treated literally.
 For a provider with deny rules, a matching Deny covers a service only when its normalized resources are empty (the provider expresses no resource scope) or contain the exact `*` resource; a resource-scoped deny does not provide service-wide coverage.
 Predefined roles such as `roles/editor` cannot be expanded by this contract and must reach it as effective actions when that distinction matters.
 H-CL-05 requires `applied_before_workflow[identity]` to be true: false is a GAP, while a missing, unreadable or invalid value is UNKNOWN with a request to confirm that the cloud change preceded the relying workflow.
