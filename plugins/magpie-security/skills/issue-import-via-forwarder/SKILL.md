@@ -221,7 +221,7 @@ Before running, the skill needs:
   This sub-skill consumes the redacted body the parent passed in and does not re-run the gate-check (see the last Hard rule).
 - **The parent skill has already done its `gh` auth pre-flight**; the sub-skill inherits it.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
-  `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import-via-forwarder X`.
+  `<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-import-via-forwarder X`.
   It prints JSON and runs nothing; the message and every value lifted from it reach it only in files written with the Write tool, under `<scratch>` (the session scratch directory, absolute).
 
 ---
@@ -299,7 +299,7 @@ Name the milestone the draft is for — `receipt`, `accepted-valid`, `assessed-i
 or the do-not-relay `workflow-status`, `credit-confirmation`, `reviewer-comment`, `sync-rollup` — and write the matched adapter's `forwarders.<name>` block to `<scratch>/fwd-adapter.json`:
 
 ```bash
-uv run --project <framework>/tools/security-management security-management issue-import-via-forwarder route --mode <mode> --milestone <kind> --adapter <scratch>/fwd-adapter.json
+uvx --from <framework>/tools/security-management security-management issue-import-via-forwarder route --mode <mode> --milestone <kind> --adapter <scratch>/fwd-adapter.json
 ```
 
 It prints the components ([what each is](outcomes/route.md)):

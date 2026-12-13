@@ -1501,11 +1501,11 @@ def test_vetted_ops_spelling_codex_keeps_its_absolute_rewrite(monkeypatch, tmp_p
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))  # no registration: the default root
     home = pwd.getpwuid(os.getuid()).pw_dir
     command = f"uv run --project {home}/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
-    assert agent_guard.dispatch(command, harness="codex") is None
+    assert agent_guard.dispatch(command, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is None
     assert agent_guard.dispatch(command) is not None
     # Any other `.claude/magpie` root is one the agent could have built: refused.
     other = "uv run --project /elsewhere/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
-    assert agent_guard.dispatch(other, harness="codex") is not None
+    assert agent_guard.dispatch(other, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is not None
 
 
 def _register_codex_hook(codex_home, root):
@@ -1537,7 +1537,9 @@ def test_vetted_ops_spelling_codex_accepts_only_its_registered_root(monkeypatch,
     pytest.importorskip("pwd")
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     _register_codex_hook(tmp_path, "/srv/account/.claude/magpie/vetted-ops")
-    assert (agent_guard.dispatch(command, harness="codex") is None) is allowed
+    assert (
+        agent_guard.dispatch(command, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is None
+    ) is allowed
     # Outside Codex the `~` spelling is the only one.
     assert agent_guard.dispatch(command) is not None
 
@@ -1566,7 +1568,7 @@ def test_vetted_ops_spelling_reads_a_commented_codex_registration(monkeypatch, t
     # Valid TOML a person might add by hand: an inline comment after the value.
     config.write_text(config.read_text().replace("\ntimeout", "  # reviewed\ntimeout"))
     command = "uv run --project /srv/account/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
-    assert agent_guard.dispatch(command, harness="codex") is None
+    assert agent_guard.dispatch(command, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is None
 
 
 def test_vetted_ops_spelling_finds_the_checkout_from_any_cwd(monkeypatch, tmp_path):
@@ -1610,7 +1612,7 @@ def test_vetted_ops_spelling_codex_matches_a_symlinked_home_as_spelled(monkeypat
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))  # no registration: the default root
     # The rewrite hook keeps the database spelling of the home, symlink and all.
     command = f"uv run --project {linked}/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
-    assert agent_guard.dispatch(command, harness="codex") is None
+    assert agent_guard.dispatch(command, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is None
 
 
 def test_vetted_ops_spelling_exempts_the_accounts_own_plugin_cache(monkeypatch, tmp_path):
@@ -2041,19 +2043,22 @@ def test_codex_refuses_what_claude_would_ask_about(monkeypatch, capsys, tmp_path
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     event = {"tool_name": "Bash", "tool_input": {"command": READ}}
-    assert agent_guard._claude_event(event, "codex") == 0
+    assert agent_guard._codex_event(event) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert "MAGPIE_ALLOW_VETTED_PATH=1" in payload["hookSpecificOutput"]["permissionDecisionReason"]
 
 
-def test_guard_reason_refuses_a_checkout_launch_for_harnesses_that_cannot_ask(monkeypatch, tmp_path):
+def test_evaluate_refuses_a_checkout_launch_for_harnesses_that_cannot_ask(monkeypatch, tmp_path):
     home = _magpie_home(tmp_path, tmp_path / "code" / "magpie" / "tools" / "vetted-ops")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
-    reason = agent_guard.guard_reason(READ)
-    assert reason and "vetted-ops-source" in reason and "MAGPIE_ALLOW_VETTED_PATH=1" in reason
-    assert agent_guard.guard_reason("git status") is None
+    verdict = agent_guard.evaluate(READ, can_ask=False)
+    assert verdict and verdict.decision == "deny"
+    assert "vetted-ops-source" in verdict.reason and "MAGPIE_ALLOW_VETTED_PATH=1" in verdict.reason
+    asked = agent_guard.evaluate(READ, can_ask=True)
+    assert asked and asked.decision == "ask" and "MAGPIE_ALLOW_VETTED_PATH=1" not in asked.reason
+    assert agent_guard.evaluate("git status", can_ask=False) is None
 
 
 def test_opencode_refuses_a_checkout_launch(monkeypatch, capsys, tmp_path):

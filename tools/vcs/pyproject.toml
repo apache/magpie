@@ -47,6 +47,11 @@ minversion = "8.0"
 addopts = "-ra -q"
 testpaths = ["tests"]
 
+[tool.uv]
+# Built non-editably as a local dependency of security-management under uvx.
+# Include sources so contributor edits rebuild the cached wheel.
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }]
+
 [dependency-groups]
 # The shared toolchain (mypy, pytest, ruff) comes from `magpie-dev`
 # (tools/dev), declared once for the whole workspace. The checks run each tool

@@ -44,8 +44,8 @@ guard is an additional boundary, not a replacement for the dispatcher.
 | Captured shell tool | `run_terminal_command` | reads `toolInput.command` |
 | Workspace path | `GROK_WORKSPACE_ROOT` | source/snapshot project hook |
 | Plugin path | `GROK_PLUGIN_ROOT` | marketplace/plugin hook |
-| Deny | JSON decision with reason | shared `dispatch()` result |
-| Allow | exit 0 | shared `dispatch()` result |
+| Deny | JSON decision with reason | shared `evaluate()` result |
+| Allow | exit 0 | shared `evaluate()` result |
 
 ## Verified runtime
 
@@ -125,7 +125,7 @@ because xAI is not in the default-approved set, skills that read `<private-list>
 ## Guard behavior
 
 For a relevant `run_terminal_command` event, the adapter passes the command and
-optional string `cwd` to the harness-neutral `dispatch()` core.
+optional string `cwd` to the harness-neutral `evaluate()` core.
 
 A denial emits a Grok deny decision containing the shared guard reason and exits
 with the guard deny code.

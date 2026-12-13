@@ -98,9 +98,11 @@ def test_codex_uses_only_its_absolute_prompted_root(monkeypatch, tmp_path):
     root = str(tmp_path / "installed")
     monkeypatch.setattr(agent_guard, "_codex_stable_roots", lambda: {root})
     command = f"uvx --from {root} vetted-op-cloud {READ}"
-    assert agent_guard.dispatch(command, harness="codex") is None
-    assert agent_guard.dispatch(command, harness="claude")
-    assert agent_guard.dispatch(command.replace(root, root + "-other"), harness="codex")
+    assert agent_guard.dispatch(command, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is None
+    assert agent_guard.dispatch(command)
+    assert agent_guard.dispatch(
+        command.replace(root, root + "-other"), extra_vetted_read_roots=agent_guard._codex_stable_roots()
+    )
     assert not agent_guard.copilot_read_only(f"{CLOUD} {READ}")
 
 

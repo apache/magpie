@@ -179,7 +179,7 @@ is the Codex mapping of RFC-AI-0004 Principle 1 (human-in-the-loop).
 
 Codex supports a synchronous native `PreToolUse` hook for shell commands, including unified exec.
 The canonical hook event names these calls `Bash` and supplies `tool_input.command` and `cwd`.
-The `--codex` adapter in [`tools/agent-guard`](../../../tools/agent-guard/README.md#codex) passes them to the same `dispatch()` core as Claude Code.
+The `--codex` adapter in [`tools/agent-guard`](../../../tools/agent-guard/README.md#codex) passes them to the same `evaluate()` core as Claude Code.
 A guard hit emits `hookSpecificOutput.permissionDecision: "deny"`; ordinary commands emit no approval and remain subject to sandbox and native approval policy.
 The marketplace plugin’s existing Claude-compatible registration also accepts Codex’s canonical event.
 

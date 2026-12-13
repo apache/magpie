@@ -44,7 +44,7 @@ itself preceded by `---`.
 Run the parser; it reads the file by path, so no finding text passes through argv:
 
 ```bash
-uv run --project <framework>/tools/security-management security-management issue-import-from-md parse <file> --upstream <upstream>
+uvx --from <framework>/tools/security-management security-management issue-import-from-md parse <file> --upstream <upstream>
 ```
 
 It splits the file on `(?m)^---\s*$`, drops whitespace-only blocks, and pairs each block holding a `**Severity:**` line with the block just before it
