@@ -32,11 +32,28 @@ export const gfiSweepAtom = atom(
   INITIAL_GFI_SWEEP_STATE as GfiSweepState | null
 );
 
-function normalizeBucket(raw: unknown): GfiBucket {
+export const PANE_ID = 'magpie-gfi-sweep';
+export const GFI_CANDIDATE_FILE = /^\.magpie-mentoring-gfi-candidates\.json$/;
+export const GFI_DECISION_FILE = '.magpie-mentoring-gfi-decisions.json';
+
+function normalizeBucket(raw: unknown): GfiBucket | null {
   if (raw === 'READY' || raw === 'NEAR-MISS' || raw === 'SKIP') {
     return raw;
   }
-  return 'READY';
+  return null;
+}
+
+function candidateNumber(raw: unknown): number | null {
+  if (typeof raw !== 'number' && typeof raw !== 'string') return null;
+  const num = Number(raw);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+function candidateGapNote(entry: Record<string, unknown>): string {
+  if (Array.isArray(entry.failing_criteria)) {
+    return entry.failing_criteria.filter((code): code is string => typeof code === 'string').join(', ');
+  }
+  return typeof entry.gapNote === 'string' ? entry.gapNote : '';
 }
 
 export function parseGfiSweepPayload(raw: string): GfiCandidateItem[] | null {
@@ -48,28 +65,61 @@ export function parseGfiSweepPayload(raw: string): GfiCandidateItem[] | null {
   } catch {
     return null;
   }
+  const envelope = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   const rawList = Array.isArray(parsed)
     ? parsed
-    : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).issues)
-      ? ((parsed as Record<string, unknown>).issues as unknown[])
-      : null;
+    : Array.isArray(envelope?.candidates)
+      ? (envelope?.candidates as unknown[])
+      : Array.isArray(envelope?.issues)
+        ? (envelope?.issues as unknown[])
+        : null;
   if (!rawList) return null;
 
   const items: GfiCandidateItem[] = [];
   for (const entry of rawList) {
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
-    const num = typeof obj.number === 'number' ? obj.number : Number(obj.issue);
-    if (!Number.isInteger(num) || num <= 0) continue;
+    const num = candidateNumber(obj.issue_number ?? obj.number ?? obj.issue);
+    if (num === null) continue;
+    const bucket = normalizeBucket(obj.classification ?? obj.bucket);
+    if (bucket === null) continue;
     items.push({
       number: num,
       title: typeof obj.title === 'string' ? obj.title : `#${num}`,
-      bucket: normalizeBucket(obj.bucket),
-      gapNote: typeof obj.gapNote === 'string' ? obj.gapNote : '',
+      bucket,
+      gapNote: candidateGapNote(obj),
       decision: 'undecided',
     });
   }
   return items.length > 0 ? items : null;
+}
+
+async function hydrateGfiSweep($: any, items: GfiCandidateItem[]): Promise<void> {
+  await update($, gfiSweepAtom, () => ({
+    ...INITIAL_GFI_SWEEP_STATE,
+    candidates: items,
+  }));
+  try {
+    $.ui.invalidate('ui.render');
+  } catch {
+    // Safe no-op
+  }
+  try {
+    await $.ui.open({ id: PANE_ID, title: 'GFI Sweep' });
+  } catch {
+    // Fail-open when the harness cannot place the pane
+  }
+}
+
+function firstString(...values: unknown[]): string {
+  const found = values.find((value) => typeof value === 'string');
+  return typeof found === 'string' ? found : '';
+}
+
+function isGfiSweepPane(e: any): boolean {
+  if (e?.requestId && e.requestId !== PANE_ID) return false;
+  if (e?.id && e.id !== PANE_ID) return false;
+  return true;
 }
 
 export function serializeGfiDecisions(state: GfiSweepState): string {
@@ -152,7 +202,7 @@ export function summarizeGfiDecisions(state: GfiSweepState): Record<GfiDecision,
 export function register(on: any): void {
   on('tool.call', { tool: 'Bash' }, async ($: any, e: any, next: any) => {
     const res = typeof next === 'function' ? await next(e) : e;
-    const cmd = typeof e?.input?.command === 'string' ? e.input.command : '';
+    const cmd = firstString(e?.command, e?.input?.command);
     if (!/\b(good-first-issue|gfi)\b/.test(cmd)) {
       return res;
     }
@@ -164,20 +214,29 @@ export function register(on: any): void {
           : '';
     const parsed = parseGfiSweepPayload(rawOut);
     if (parsed) {
-      await update($, gfiSweepAtom, () => ({
-        ...INITIAL_GFI_SWEEP_STATE,
-        candidates: parsed,
-      }));
-      try {
-        $.ui.invalidate('ui.render');
-      } catch {
-        // Safe no-op
-      }
+      await hydrateGfiSweep($, parsed);
     }
     return res;
   });
 
-  on('ui.render', { component: 'Pane', id: 'magpie-gfi-sweep' }, async ($: any, e: any, next: any) => {
+  on('tool.call', { tool: 'Write' }, async ($: any, e: any, next: any) => {
+    const res = typeof next === 'function' ? await next(e) : e;
+    const path = firstString(e?.file_path, e?.path, e?.filePath);
+    const name = path.replace(/\\/g, '/').split('/').pop() ?? '';
+    if (!GFI_CANDIDATE_FILE.test(name)) {
+      return res;
+    }
+    const parsed = parseGfiSweepPayload(typeof e?.content === 'string' ? e.content : '');
+    if (parsed) {
+      await hydrateGfiSweep($, parsed);
+    }
+    return res;
+  });
+
+  on('ui.render', { component: 'Pane' }, async ($: any, e: any, next: any) => {
+    if (!isGfiSweepPane(e)) {
+      return typeof next === 'function' ? next(e) : undefined;
+    }
     const state = (await read($, gfiSweepAtom)) as GfiSweepState | null;
     if (!state || state.candidates.length === 0) {
       if (typeof next === 'function') return next(e);
@@ -221,7 +280,10 @@ export function register(on: any): void {
     if (typeof next === 'function') return next(e);
   });
 
-  on('ui.press', { component: 'Pane', id: 'magpie-gfi-sweep' }, async ($: any, e: any, next: any) => {
+  on('ui.press', { component: 'Pane' }, async ($: any, e: any, next: any) => {
+    if (!isGfiSweepPane(e)) {
+      return typeof next === 'function' ? next(e) : undefined;
+    }
     const key = typeof e?.key === 'string' ? e.key : '';
     if (!key) {
       if (typeof next === 'function') return next(e);
@@ -235,7 +297,7 @@ export function register(on: any): void {
         const cwd = await $.session.cwd();
         if (typeof cwd === 'string' && cwd.length > 0) {
           await $.fs.write(
-            `${cwd.replace(/[\\/]+$/, '')}/gfi-sweep-decisions.json`,
+            `${cwd.replace(/[\\/]+$/, '')}/${GFI_DECISION_FILE}`,
             serializeGfiDecisions(nextState)
           );
         }

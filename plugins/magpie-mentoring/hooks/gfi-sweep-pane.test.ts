@@ -97,4 +97,55 @@ describe('gfi-sweep-pane', () => {
     assert(state.bucketFilter === 'READY');
     assert(filteredGfiCandidates(state).length === 1);
   });
+
+  test('reads the Step 2 classification and drops entries without one', () => {
+    const parsed = parseGfiSweepPayload(
+      JSON.stringify({
+        schema_version: 1,
+        candidates: [
+          { issue_number: 7, title: 'Add a flag', classification: 'READY', failing_criteria: [] },
+          { issue_number: 8, title: 'No classification' },
+          { issue_number: 9, title: 'Unknown classification', classification: 'MAYBE' },
+          {
+            issue_number: 10,
+            title: 'Refactor the scheduler',
+            classification: 'NEAR-MISS',
+            failing_criteria: ['G2', 'G3'],
+          },
+        ],
+      })
+    );
+    assert(parsed !== null && parsed.length === 2);
+    assert(parsed[0]?.number === 7);
+    assert(parsed[0]?.bucket === 'READY');
+    assert(parsed[1]?.number === 10);
+    assert(parsed[1]?.bucket === 'NEAR-MISS');
+    assert(parsed[1]?.gapNote === 'G2, G3');
+  });
+
+  test('stores the sweep a candidates file write carries', async ($: any, on: any) => {
+    const stored: string[] = [];
+    const opened: string[] = [];
+    on('state.set', (_: any, e: any, next: any) => {
+      stored.push(e?.key);
+      return next(e);
+    });
+    on('ui.open', (_: any, e: any) => {
+      opened.push(e?.id);
+      return { value: { isPlaced: true } };
+    });
+    on('tool.call', () => ({ result: {} }));
+
+    await $.tool.call({
+      tool: 'Write',
+      file_path: '/repo/.magpie-mentoring-gfi-candidates.json',
+      content: JSON.stringify({
+        schema_version: 1,
+        candidates: [{ issue_number: 42, title: 'Add a flag', classification: 'READY' }],
+      }),
+    });
+
+    assert(stored.includes('gfiSweep'), `expected the sweep to be stored, got ${JSON.stringify(stored)}`);
+    assert(opened.includes('magpie-gfi-sweep'), `expected the pane to open, got ${JSON.stringify(opened)}`);
+  });
 });
