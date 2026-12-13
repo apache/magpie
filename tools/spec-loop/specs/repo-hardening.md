@@ -38,6 +38,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 - Planned configuration: the `repo_health.hardening` block in `plugins/magpie-setup/templates/repo-health-config.md`.
 - Planned state: `repo-health-state.json` in the personal layer.
 - Preflight suggestion: `plugins/magpie-setup/skills/setup/setup_preflight/repo_hardening.py` (the `repo-hardening-due` item, its `repo-hardening` section and the `record-suggestion` command), following `isolated-setup-update/preflight-proposal.md`.
+- Eval suites: `tools/skill-evals/evals/repo-hardening-audit/` and `tools/skill-evals/evals/repo-hardening-apply/`.
 
 ## Behaviour & contract
 
@@ -129,9 +130,9 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/repo-harde
 
 ## Known gaps
 
-- **Partly built.**
-  The catalogue, the configuration block, the state file, the audit, the apply skill's file changes, and the provider-neutral cloud contract and conformance suite have shipped; the apply skill's settings and cloud steps, the cloud adapters and the eval suites are proposed, and the tasks and their dependencies are in the plan.
-  <!-- gap-closes-when: path-exists:tools/skill-evals/evals/repo-hardening-apply -->
+- **Cloud implementation remains.**
+  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; the AWS, Google Cloud and Azure adapters and the apply skill's cloud drafts and templates remain proposed in the plan.
+  <!-- gap-closes-when: path-exists:plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud -->
 - **Open design questions.**
   One audit skill or one per category; whether a fingerprint change alone triggers a suggestion; the `share_state` default; batching of INFRA requests; whether the CI template ships first.
   <!-- gap-closes-when: none (narrative) -->
