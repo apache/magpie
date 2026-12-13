@@ -29,6 +29,7 @@
 # AWS account access through IAM Identity Center
 
 This page is for maintainers who look after a project's AWS account and want both themselves and their coding agents to reach it without a long-lived secret anywhere.
+For the step-by-step guide to give each maintainer once they have an account, see [Set up your AWS access for use with Magpie](aws-access-guide.md).
 The end state:
 
 | Who | Signs in with | Credential | Lifetime | Where it is kept |
