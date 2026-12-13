@@ -33,7 +33,7 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = [["aws", "gcloud", "az"]],
+    pattern = [["aws", "gcloud", "az", "gsutil", "bq", "aws-vault"]],
     decision = "forbidden",
     justification = "Cloud reads require the approved vetted-op-cloud catalogue and the current checkout's policy.",
 )
