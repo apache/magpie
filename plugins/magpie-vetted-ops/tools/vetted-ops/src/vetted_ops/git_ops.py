@@ -2935,11 +2935,23 @@ def stage_paths(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     # Literal pathspecs: no glob or `:(magic)` in a listed path widens what is staged.
     # Attributes come from the empty tree (`check_repository_config`), so no
     # `.gitattributes` in the working tree can switch on a clean filter.
-    args = ["--literal-pathspecs", "add", "--", *paths]
+    # A tracked file goes through `add -u`: it stages only what the index already
+    # holds, so the user's ignore rules (a global excludes file can cover a whole
+    # directory such as `.codex`) cannot refuse it. Every other path keeps the
+    # plain `add`, which still refuses a new file that an ignore rule covers.
+    listed = set(git.run(worktree.path, "--literal-pathspecs", "ls-files", "-z", "--", *paths).split("\0"))
+    tracked = [path for path in paths if path in listed]
+    other = [path for path in paths if path not in listed]
+    commands = [
+        ["--literal-pathspecs", "add", *flags, "--", *group]
+        for flags, group in ((["-u"], tracked), ([], other))
+        if group
+    ]
     if dry_run:
-        return " ".join(git.argv(worktree.path, *args))
+        return "\n".join(" ".join(git.argv(worktree.path, *args)) for args in commands)
     check_repository_config(git, worktree)
-    git.run(worktree.path, *args)
+    for args in commands:
+        git.run(worktree.path, *args)
     return f"staged {len(paths)} path(s) in {worktree.path}"
 
 
