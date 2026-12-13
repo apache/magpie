@@ -19,9 +19,11 @@
 
 Inspects a shell command before it runs and **denies** the ones that would
 violate a hard framework rule that should never depend on the model remembering
-a SKILL.md instruction. The guard decisions live in one harness-agnostic core
-(:func:`dispatch`); a thin per-harness adapter translates that harness's
-pre-tool hook to/from the core, so every wired harness enforces one rule set:
+a SKILL.md instruction. The guard decisions live in one harness-agnostic core,
+reached only through :func:`evaluate`; a thin per-harness adapter translates that
+harness's pre-tool hook to/from the core, passing its differences (whether it can
+ask, its transcript, its own stable paths) as arguments, so every wired harness
+enforces one rule set:
 
 * :func:`main` — Claude Code ``PreToolUse`` hook (reads the event on stdin,
   emits a deny decision as JSON). The default, no-argument invocation.
@@ -71,7 +73,7 @@ meant to be invoked directly as ``python3 .../agent_guard/__init__.py`` — neve
 through ``uv run`` — and returns in a few milliseconds for any command that is
 not a guarded ``gh`` / ``git commit`` / ``git push`` (the fast path).
 
-Every guard is overridable, per command, by a visible inline env assignment so a
+Some guards accept a visible, per-command inline env assignment so a
 maintainer can consciously proceed (``MAGPIE_ALLOW_MENTIONS=1 gh pr comment …``).
 Per-guard overrides are read from the command string itself (and from the
 hook's own environment). The whole dispatcher is disabled by
@@ -100,10 +102,10 @@ import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 # --------------------------------------------------------------------------- #
 # Configuration / constants
@@ -193,15 +195,16 @@ _LITERAL_HEAD_RE = re.compile(
 
 
 def _guarded_word(text: str) -> str | None:
-    """Keep the git/gh word check. For Docker require a gateway command head."""
+    """For cloud CLIs and Docker require a command head, not just a mention."""
     stripped = _QUOTING_RE.sub("", text)
     match = _GUARDED_WORD_RE.search(stripped)
     if match:
         return match.group()
-    if "docker" not in stripped:
+    lower = stripped.lower()
+    if "docker" not in stripped and not any(name in lower for name in _CLOUD_HEADS):
         return None
     # Recover complete words up to a broken quote. An argument or filename
-    # mentioning Docker must not turn an unrelated parse error into a denial.
+    # mentioning a provider or Docker must not turn an unrelated parse error into a denial.
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
     lexer.whitespace_split = True
     lexer.whitespace = " \t\r"
@@ -216,6 +219,11 @@ def _guarded_word(text: str) -> str | None:
             continue
         if words:
             seg = Segment(words, text)
+            launch = _uv_launch(seg.argv)
+            if launch and command_name(launch[2]).lower() in _CLOUD_HEADS:
+                return launch[2]
+            if seg.argv and (seg.argv[0].lower() in _CLOUD_HEADS or _credential_runner(seg.argv)):
+                return seg.argv[0]
             if seg.argv and seg.argv[0] in _DOCKER_HEADS and _targets_gateway(seg):
                 return seg.argv[0]
             words = []
@@ -1630,7 +1638,7 @@ def split_segments(
     backslash) yields one opaque segment with no ``argv``, never no segments,
     so a caller asking what every part of the line runs cannot take it for an
     empty line. The segment is marked ``untokenised``, which ``dispatch``
-    refuses, when the line names git or gh, runs a gateway Docker command,
+    refuses, when the line names git or gh, runs a cloud CLI or a gateway Docker command,
     or holds an expansion or line continuation that could
     build one, since the guards cannot see what such a line runs."""
     try:
@@ -3239,6 +3247,7 @@ VETTED_ENTRY_POINTS = {
     "vetted-op-tracker-batch": "vetted-ops",
     "vetted-op-tracker-batch-unprompted": "vetted-ops",
     "vetted-op-git": "vetted-ops",
+    "vetted-op-cloud": "vetted-ops",
     "adversarial-review": "adversarial-review",
 }
 VETTED_STABLE_BASE = "~/.claude/magpie/"
@@ -3249,6 +3258,7 @@ _UV_VALUE_OPTIONS = frozenset(
         "--project",
         "--from",
         "--directory",
+        "-C",
         "--with",
         "--with-editable",
         "--with-requirements",
@@ -3266,11 +3276,8 @@ _UV_VALUE_OPTIONS = frozenset(
 )
 
 
-def _vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
-    """``(option, base, entry_point, index)`` for a ``uv run --project`` /
-    ``uvx --from`` launch of a vetted dispatcher, or None for any other command.
-    ``index`` is the entry point's position in ``argv``, so the caller can read
-    what the dispatcher was asked to run."""
+def _uv_launch(argv: list[str]) -> tuple[str, str | None, str, int] | None:
+    """Find the program uv runs, including calls without an explicit package."""
     if not argv or argv[0] not in ("uv", "uvx"):
         return None
     # `uv` takes its options on either side of `run` (`uv --project X run …`
@@ -3302,9 +3309,93 @@ def _vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
             i += 1
             continue
         break
-    if needs_run or base is None or i >= len(rest) or rest[i] not in VETTED_ENTRY_POINTS:
+    if needs_run or i >= len(rest):
         return None
     return option, base, rest[i], len(argv) - len(rest) + i
+
+
+def _vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
+    """``(option, base, entry_point, index)`` for a ``uv run --project`` /
+    ``uvx --from`` launch of a vetted dispatcher, or None for any other command.
+    ``index`` is the entry point's position in ``argv``, so the caller can read
+    what the dispatcher was asked to run."""
+    launch = _uv_launch(argv)
+    if launch is None:
+        return None
+    option, base, entry, index = launch
+    if base is None or entry not in VETTED_ENTRY_POINTS:
+        return None
+    return option, base, entry, index
+
+
+_CLOUD_CLIS = frozenset({"aws", "gcloud", "az", "gsutil", "bq"})
+_CLOUD_HEADS = _CLOUD_CLIS | {"vetted-op-cloud"}
+#: Credential helpers whose ``exec`` starts any program with provider
+#: credentials, read from a store such as the OS keychain rather than ``~/.aws``.
+_CLOUD_CREDENTIAL_RUNNERS = frozenset({"aws-vault"})
+
+
+def _credential_runner(argv: list[str]) -> bool:
+    """Whether ``argv`` runs a program through a cloud credential helper."""
+    if not argv or command_name(argv[0]).lower() not in _CLOUD_CREDENTIAL_RUNNERS:
+        return False
+    words = argv[1:]
+    if "--" in words:
+        words = words[: words.index("--")]
+    return "exec" in words
+
+
+def guard_cloud_cli(
+    seg: Segment, *, standalone: bool, extra_vetted_read_roots: Collection[str] = ()
+) -> str | None:
+    """Keep cloud reads behind the prompted dispatcher, on this checkout's policy.
+
+    The dispatcher discovers and verifies the policy from its working directory.
+    Keep the launcher literal so uv cannot change directory or inject other code.
+    The hook never starts the dispatcher or reads the operator's credentials.
+    ``extra_vetted_read_roots`` is as in :func:`dispatch`.
+    """
+    if not seg.argv:
+        return None
+    if _credential_runner(seg.argv) and not seg.override():
+        return (
+            f"agent-guard[cloud-cli]: `{seg.argv[0]} exec` starts a program with provider credentials "
+            "and is refused. For a cloud read use "
+            "`uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller <skill> <operation>`."
+        )
+    launch = _uv_launch(seg.argv)
+    head = command_name(launch[2]).lower() if launch else seg.argv[0].lower()
+    if head not in _CLOUD_HEADS or seg.override():
+        return None
+    if head in _CLOUD_CLIS:
+        return (
+            f"agent-guard[cloud-cli]: direct `{head}` calls are refused. For a cloud read use "
+            "`uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller <skill> <operation>`."
+        )
+    if launch and standalone and not seg.wrapped and not seg.env:
+        _, base, _, index = launch
+        prefix = ["uv", "run", "--project"] if seg.argv[0] == "uv" else ["uvx", "--from"]
+        stable = VETTED_STABLE_BASE + "vetted-ops"
+        # Check the raw prefix too. A leading redirection is absent from argv,
+        # and quoted words can miss the harness's literal exclusion and ask rule.
+        raw = seg.command.strip()
+        expected = " ".join([*prefix, stable, "vetted-op-cloud"])
+        literal = raw == expected or raw.startswith(expected + " ")
+        native = (
+            base in extra_vetted_read_roots
+            and raw.startswith(" ".join(prefix) + " ")
+            and seg.argv[: index + 1] == [*prefix, base, "vetted-op-cloud"]
+        )
+        if (literal or native) and not any(
+            token.partition("=")[0] in {"--config", "--policy-from"} or _REDIRECTION_RE.fullmatch(token)
+            for token in seg.argv[index + 1 :]
+        ):
+            return None
+    return (
+        "agent-guard[cloud-cli]: run `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud …` "
+        "or `uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud …` alone, "
+        "with the current checkout's policy and no launcher options or policy overrides."
+    )
 
 
 #: ``vetted-op``'s own options that take a value, so the value is not read as
@@ -3736,7 +3827,9 @@ def _bare_base(command: str, option: str, base: str) -> bool:
     return False
 
 
-def guard_vetted_ops_spelling(seg: Segment, cwd: str | None = None, harness: str | None = None) -> str | None:
+def guard_vetted_ops_spelling(
+    seg: Segment, cwd: str | None = None, extra_vetted_read_roots: Collection[str] = ()
+) -> str | None:
     launch = _vetted_launch(seg.argv)
     if launch is None:
         return None
@@ -3767,11 +3860,10 @@ def guard_vetted_ops_spelling(seg: Segment, cwd: str | None = None, harness: str
         )
     if base == stable:
         return None
-    if harness == "codex" and entry == "vetted-op-read" and base in _codex_stable_roots():
-        # Codex's execpolicy cannot match `~`, so its own hook rewrites a lone
-        # read to the absolute root it was registered with
-        # (tools/vetted-ops/hooks/codex-expand-stable-path.py). Only reads are
-        # rewritten, and only to that exact root.
+    if entry in {"vetted-op-read", "vetted-op-cloud"} and base in extra_vetted_read_roots:
+        # A harness whose own rewrite hook substitutes an absolute stable root
+        # (Codex execpolicy). Only vetted-op-read is rewritten by that hook;
+        # a cloud launch at that root still prompts.
         return None
     # What is refused: the stable path spelled any other way (expanded home,
     # `$HOME`, the wrong dispatcher's link), a relative path, and an absolute
@@ -4624,14 +4716,19 @@ def discover_guards() -> list[tuple[Callable[[GuardContext], str | None], set[st
 
 
 def dispatch(
-    command: str, cwd: str | None = None, harness: str | None = None, transcript_path: str | None = None
+    command: str,
+    cwd: str | None = None,
+    transcript_path: str | None = None,
+    *,
+    extra_vetted_read_roots: Collection[str] = (),
 ) -> str | None:
     """Return a deny reason for ``command``, or None to allow it.
 
-    ``harness`` names the calling adapter only where a rule must differ by
-    harness (the Codex stable-path rewrite, see guard_vetted_ops_spelling).
     ``transcript_path`` is the Claude Code session transcript, when the hook
-    has one (see guard_vetted_ops_caller).
+    has one (see guard_vetted_ops_caller). ``extra_vetted_read_roots`` are the
+    absolute vetted-ops roots the harness's own hook rewrites the stable ``~``
+    path to (Codex, see guard_vetted_ops_spelling); a launch from one of them
+    is let through as if it were spelled with ``~``.
     """
     if not command:
         return None
@@ -4674,11 +4771,15 @@ def dispatch(
                 f"(`{seg.head}`), so the guards cannot see which command runs. "
                 "Spell the command name out."
             )
+        reason = guard_cloud_cli(
+            seg, standalone=len(segments) == 1, extra_vetted_read_roots=extra_vetted_read_roots
+        )
+        if reason:
+            return reason
         if seg.argv and seg.argv[0] in ("uv", "uvx"):
-            # Checked here rather than as a guarded head: a vetted launch is the
-            # only `uv` rule. `command_kinds` still tags the label operations a
-            # contributed guard enforces, so those reach it like their `gh` form.
-            reason = guard_vetted_ops_spelling(seg, cwd, harness) or guard_vetted_ops_caller(
+            # `command_kinds` still tags the label operations a contributed
+            # guard enforces, so those reach it like their `gh` form.
+            reason = guard_vetted_ops_spelling(seg, cwd, extra_vetted_read_roots) or guard_vetted_ops_caller(
                 seg, transcript_path
             )
             if reason:
@@ -4762,20 +4863,42 @@ def vetted_ops_ask(command: str, home: str | None = None) -> str | None:
     return None
 
 
-def vetted_ops_deny(command: str) -> str | None:
-    """`vetted_ops_ask` for a harness whose hook cannot ask: the same check, as a refusal."""
+class Verdict(NamedTuple):
+    """What the engine decided about a command: ``deny`` or ``ask``, and why."""
+
+    decision: Literal["deny", "ask"]
+    reason: str
+
+
+def evaluate(
+    command: str,
+    cwd: str | None = None,
+    *,
+    can_ask: bool,
+    transcript_path: str | None = None,
+    extra_vetted_read_roots: Collection[str] = (),
+) -> Verdict | None:
+    """The one route from an adapter into the engine: a verdict, or None to allow.
+
+    Runs :func:`dispatch`, then :func:`vetted_ops_ask`. ``can_ask`` says whether
+    the harness's hook can ask the user; where it cannot, a launch that would be
+    asked about is refused instead, with the override named. The other
+    arguments are passed to :func:`dispatch`. Each adapter renders the verdict
+    in its own hook format.
+    """
+    reason = dispatch(command, cwd, transcript_path, extra_vetted_read_roots=extra_vetted_read_roots)
+    if reason:
+        return Verdict("deny", reason)
     ask = vetted_ops_ask(command)
     if not ask:
         return None
-    return (
+    if can_ask:
+        return Verdict("ask", ask)
+    return Verdict(
+        "deny",
         ask.replace("Confirm only if", "This harness cannot ask, so it is refused; run it only if")
-        + " Override: MAGPIE_ALLOW_VETTED_PATH=1."
+        + " Override: MAGPIE_ALLOW_VETTED_PATH=1.",
     )
-
-
-def guard_reason(command: str, cwd: str | None = None) -> str | None:
-    """`dispatch`, plus `vetted_ops_deny`: the full check for an adapter that can only deny."""
-    return dispatch(command, cwd) or vetted_ops_deny(command)
 
 
 # --------------------------------------------------------------------------- #
@@ -5120,41 +5243,53 @@ def _emit_decision(decision: str, reason: str) -> None:
     sys.stdout.write("\n")
 
 
-def _claude_event(event: object, harness: str | None = None) -> int:
-    """Handle one parsed Claude Code ``PreToolUse`` event."""
+def _bash_event(event: object) -> tuple[str, str | None, dict[str, Any]] | None:
+    """The command, cwd and tool input of a Claude-shaped ``Bash`` event, or None."""
     if not isinstance(event, dict) or event.get("tool_name") != "Bash":
-        return ALLOW_EXIT
+        return None
     tool_input = event.get("tool_input")
     if not isinstance(tool_input, dict):
-        return ALLOW_EXIT
-    command = str(tool_input.get("command", ""))
+        return None
     cwd = event.get("cwd")
-    transcript = event.get("transcript_path") if harness is None else None
-    reason = dispatch(
-        command,
-        cwd if isinstance(cwd, str) else None,
-        harness,
-        transcript if isinstance(transcript, str) else None,
+    return str(tool_input.get("command", "")), cwd if isinstance(cwd, str) else None, tool_input
+
+
+def _claude_event(event: object) -> int:
+    """Handle one parsed Claude Code ``PreToolUse`` event."""
+    parsed = _bash_event(event)
+    if parsed is None:
+        return ALLOW_EXIT
+    command, cwd, tool_input = parsed
+    transcript = event.get("transcript_path") if isinstance(event, dict) else None
+    verdict = evaluate(
+        command, cwd, can_ask=True, transcript_path=transcript if isinstance(transcript, str) else None
     )
-    if reason:
-        _emit_deny(reason)
-        return ALLOW_EXIT
-    ask = vetted_ops_ask(command)
-    if ask:
-        if harness == "codex":
-            # Codex does not honour `ask` from a hook: refuse, with the override named.
-            _emit_deny(vetted_ops_deny(command) or ask)
-        else:
-            _emit_decision("ask", ask)
-        return ALLOW_EXIT
-    if harness is None:
-        # Claude Code only: its settings say whether the line runs sandboxed, and its hook can ask.
+    if verdict is None:
+        # Claude Code's own settings say whether the line runs sandboxed.
         try:
-            ask = vetted_git_ask(command, cwd if isinstance(cwd, str) else None, tool_input)
+            ask = vetted_git_ask(command, cwd, tool_input)
         except Exception:
             ask = None  # an advisory check: never break the shell
         if ask:
-            _emit_decision("ask", ask)
+            verdict = Verdict("ask", ask)
+    if verdict:
+        _emit_decision(verdict.decision, verdict.reason)
+    return ALLOW_EXIT
+
+
+def _codex_event(event: object) -> int:
+    """Handle one parsed Codex ``PreToolUse`` event (Claude's schema).
+
+    Codex does not honour ``ask`` from a hook, so a launch Claude Code would ask
+    about is refused. Its transcript is in its own format and is not read.
+    """
+    parsed = _bash_event(event)
+    if parsed is None:
+        return ALLOW_EXIT
+    command, cwd, _tool_input = parsed
+    verdict = evaluate(command, cwd, can_ask=False, extra_vetted_read_roots=_codex_stable_roots())
+    if verdict:
+        _emit_deny(verdict.reason)
     return ALLOW_EXIT
 
 
@@ -5184,7 +5319,7 @@ def codex_main() -> int:
     tool_input = event.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         return ALLOW_EXIT
-    return _claude_event(event, "codex")
+    return _codex_event(event)
 
 
 # Exit codes for the harness-neutral entry point (``--opencode`` and any future
@@ -5225,7 +5360,8 @@ def opencode_main() -> int:
         return ALLOW_EXIT
     command = str(event.get("command", ""))
     cwd = event.get("cwd")
-    reason = guard_reason(command, cwd if isinstance(cwd, str) else None)
+    verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         sys.stdout.write(reason + "\n")
         return DENY_EXIT
@@ -5258,7 +5394,8 @@ def kiro_main() -> int:
         return ALLOW_EXIT
     command = str(tool_input.get("command", ""))
     cwd = event.get("cwd")
-    reason = guard_reason(command, cwd if isinstance(cwd, str) else None)
+    verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         sys.stderr.write(reason + "\n")
         return DENY_EXIT
@@ -5300,7 +5437,8 @@ def antigravity_main() -> int:
     if not isinstance(cwd, str) or not cwd:
         roots = event.get("workspacePaths")
         cwd = roots[0] if isinstance(roots, list) and roots and isinstance(roots[0], str) else None
-    reason = guard_reason(command, cwd)
+    verdict = evaluate(command, cwd, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         sys.stdout.write(json.dumps({"decision": "deny", "reason": reason}) + "\n")
         return ALLOW_EXIT
@@ -5463,7 +5601,8 @@ def copilot_main() -> int:
     if parsed is None:
         return ALLOW_EXIT
     command, cwd = parsed
-    reason = guard_reason(command, cwd)
+    verdict = evaluate(command, cwd, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         _copilot_emit("deny", reason)
     elif copilot_read_only(command):
@@ -5485,7 +5624,8 @@ def _grok_event(event: object) -> int:
         return ALLOW_EXIT
 
     cwd = event.get("cwd")
-    reason = guard_reason(command, cwd if isinstance(cwd, str) else None)
+    verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         json.dump({"decision": "deny", "reason": reason}, sys.stdout)
         sys.stdout.write("\n")
@@ -5648,7 +5788,8 @@ def _junie_event(event: object) -> int:
         cwd = event.get("cwd")
         if cwd is not None and not isinstance(cwd, str):
             return _junie_deny("agent-guard[junie]: malformed Bash working directory; refusing the tool call")
-        reason = guard_reason(command, cwd)
+        verdict = evaluate(command, cwd, can_ask=False)
+        reason = verdict.reason if verdict else None
         return _junie_deny(reason) if reason else ALLOW_EXIT
 
     if tool == "apply_patch":
@@ -5724,7 +5865,8 @@ def check_main(argv: list[str]) -> int:
     command = shlex.join(argv)
     cwd = os.getcwd()
     try:
-        reason = guard_reason(command, cwd)
+        verdict = evaluate(command, cwd, can_ask=False)
+        reason = verdict.reason if verdict else None
     except Exception as exc:  # fail-open: a guard glitch never blocks the user
         sys.stderr.write(f"agent-guard --check: guard engine error, allowing: {exc}\n")
         return ALLOW_EXIT
@@ -5845,7 +5987,8 @@ def exec_main(argv: list[str]) -> int:
     command = shlex.join(argv)
     cwd = os.getcwd()
     try:
-        reason = guard_reason(command, cwd)
+        verdict = evaluate(command, cwd, can_ask=False)
+        reason = verdict.reason if verdict else None
     except Exception as exc:  # fail-open: a guard glitch never blocks the user
         sys.stderr.write(f"agent-guard --exec: guard engine error, allowing: {exc}\n")
         reason = None

@@ -17,6 +17,7 @@
     - [`flaky-test-triage` (experimental)](#flaky-test-triage-experimental)
     - [`dependency-license-audit` (experimental)](#dependency-license-audit-experimental)
     - [`repo-hardening-audit` (experimental)](#repo-hardening-audit-experimental)
+    - [`repo-hardening-apply` (experimental)](#repo-hardening-apply-experimental)
   - [Status](#status)
   - [Adopter contract](#adopter-contract)
   - [Cross-references](#cross-references)
@@ -269,9 +270,20 @@ The admin check runs through the `repo-viewer-permissions` vetted-ops read under
 
 ---
 
+### `repo-hardening-apply` (experimental)
+
+Turns the GAP measures of a `repo-hardening-audit` summary into changes.
+For the measures that live in files it edits the workflows, `dependabot.yml`, `CODEOWNERS`, `SECURITY.md`, and `.asf.yaml` under the `asf` profile, through the recipes of `repo-hardening-apply-files` ([tool](../../tools/repo-hardening/README.md#file-recipes)).
+It shows the full diff first, writes the files and makes one local commit through `vetted-op-git` after the user approves, and drafts the pull request title and body for the user to confirm before anything is pushed.
+Under `asf`, after an `.asf.yaml` change merges, it reminds the user to check the commits@ list for the tooling's error mail.
+
+**Adopter contract**: reads the audit summary of the same session and `<project-config>/project.md` for `<upstream>`; the git steps run under the `repo-hardening-apply` caller.
+
+---
+
 ## Status
 
-**Experimental.** All nine skills shipped. No adopter-pilot evaluation
+**Experimental.** All ten skills shipped. No adopter-pilot evaluation
 has run end-to-end yet; shape may change between framework versions.
 
 To provide pilot feedback, copy

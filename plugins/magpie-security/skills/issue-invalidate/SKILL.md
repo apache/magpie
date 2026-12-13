@@ -227,7 +227,7 @@ Before running, the skill needs:
   Without it the skill still closes the tracker, and surfaces the missing draft as a follow-up the user must do by hand before the close is complete.
 
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
-  `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-invalidate X --input <scratch>/<file>.json`.
+  `<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-invalidate X --input <scratch>/<file>.json`.
   It prints JSON and runs nothing; tracker text reaches it only in files written with the Write tool.
 
 ---

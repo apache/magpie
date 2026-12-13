@@ -60,7 +60,9 @@ exits `2` with `{"ok": false, "refused": "<why>"}`.
 
 ## Prerequisites
 
-- **Runtime:** Python 3.14+, stdlib only; run with `uv run --project <framework>/tools/security-management`.
+- **Runtime:** Python 3.14+, stdlib only; run with `uvx --from <framework>/tools/security-management`.
+  `uvx` keeps its environment in uv's cache and writes nothing into the project directory,
+  so it also works when `<framework>` is a read-only copy such as the plugin install.
   It imports three stdlib-only workspace members instead of copying their rules:
   [`github-body-field`](../github-body-field/README.md) (what a `### Field` section is) and
   [`generate-cve-json`](../cve-tool-vulnogram/generate-cve-json/README.md) (the bot/AI credit policy) and
@@ -74,7 +76,7 @@ exits `2` with `{"ok": false, "refused": "<why>"}`.
 Untrusted text reaches the tool only through a file the agent wrote with its Write tool, never through argv:
 
 ```bash
-uv run --project <framework>/tools/security-management security-management issue-import render-body \
+uvx --from <framework>/tools/security-management security-management issue-import render-body \
   --input <scratch>/body-<threadId>.json
 ```
 

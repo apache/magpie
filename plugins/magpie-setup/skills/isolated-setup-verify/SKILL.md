@@ -112,7 +112,7 @@ The canonical list lives in
 [docs/setup/secure-agent-setup.md → Verification → Via a Claude Code prompt](https://magpie.apache.org/docs/setup/secure-agent-setup/#via-a-claude-code-prompt-1).
 Walk each in order.
 
-**Run the checker first.** Checks 1 to 6, the static halves of 8 and 19, and 11 are mechanical, and so are the conditions that make 9, 10, 12, 13, 15, 16, 17 and 19 apply; a read-only checker decides them.
+**Run the checker first.** Checks 1 to 6, the static parts of 8, 9 and 19, and 11 are mechanical, and so are the conditions that make 9, 10, 12, 13, 15, 16, 17 and 19 apply; a read-only checker decides them.
 Run it in the sandbox from the project root, with every skill's pre-flight `PYTHONPATH`:
 
 ```bash
@@ -178,9 +178,9 @@ At or above the floor, suggest `@latest` if it is not already the newest, as a n
    [`conditional-checks.md`](conditional-checks.md#check-8--whole-user-scope-detection).
    Otherwise it is per-project scope, fully covered by the two sub-checks above.
 
-9. **The vetted-ops split and exclusion.** Only when the adopter routes forge operations through the `vetted-ops` dispatcher.
+9. **The vetted-ops split and exclusion.** Only when the adopter routes forge operations or cloud reads through the `vetted-ops` dispatcher.
    No `.apache-magpie-overrides/tools/vetted-ops/config.toml` and no `vetted-op` rule → report **n/a** and move on.
-   The sandbox not enabled → **n/a** as well: install Step V skips the bypass without it, so every vetted operation keeps its prompt; a `vetted-op-read` allow rule or exclusion present anyway is ✗.
+   The sandbox not enabled → **n/a** as well: install Step V skips the bypass without it, so every vetted operation keeps its prompt; a `vetted-op-read` or `vetted-op-cloud` allow rule or exclusion present anyway is ✗.
    Otherwise:
    [`conditional-checks.md`](conditional-checks.md#check-9--the-vetted-ops-split-and-exclusion).
 

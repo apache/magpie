@@ -156,6 +156,67 @@ def test_baseline_allows_and_excludes_every_vetted_op_read_form(baseline: dict[s
     assert f"Bash({form} {VETTED_OP_READ})" in baseline["permissions"]["allow"]
 
 
+@pytest.mark.parametrize("form", ["uv run --project", "uvx --from"])
+def test_cloud_dispatcher_defaults_to_ask_outside_the_sandbox(baseline: dict[str, Any], form: str) -> None:
+    settings = copy.deepcopy(baseline)
+    command = f"{form} ~/.claude/magpie/vetted-ops vetted-op-cloud *"
+    rule = f"Bash({command})"
+    permissions = settings["permissions"]
+    assert rule in permissions["ask"]
+    assert rule not in permissions["allow"]
+    exclusions = settings["sandbox"]["excludedCommands"]
+    exclusions.remove(command)
+    assert any("excludedCommands" in e and command in e for e in check_invariants(settings))
+
+    exclusions.append(command)
+    permissions["ask"].remove(rule)
+    assert any("permissions.ask" in e and command in e for e in check_invariants(settings))
+    # A reviewed opt-in is scoped to the same dispatcher and launch path.
+    permissions["allow"].append(rule)
+    assert check_invariants(settings) == []
+
+
+@pytest.mark.parametrize("directory", [".aws", ".config/gcloud", ".azure", ".config/apache-magpie"])
+@pytest.mark.parametrize("tool", ["Read", "Edit"])
+def test_cloud_credentials_require_native_tool_denials(
+    baseline: dict[str, Any], directory: str, tool: str
+) -> None:
+    settings = copy.deepcopy(baseline)
+    rule = f"{tool}(~/{directory}/**)"
+    settings["permissions"]["deny"].remove(rule)
+    assert any("permissions.deny" in e and rule in e for e in check_invariants(settings))
+
+
+@pytest.mark.parametrize("directory", [".aws", ".config/gcloud", ".azure", ".config/apache-magpie/cloud"])
+def test_sandbox_grants_cannot_open_cloud_credentials(baseline: dict[str, Any], directory: str) -> None:
+    settings = copy.deepcopy(baseline)
+    for key in ("allowRead", "allowWrite"):
+        settings["sandbox"]["filesystem"][key].append(_absolute_home(f"~/{directory}/config"))
+    errors = check_invariants(settings)
+    for key in ("allowRead", "allowWrite"):
+        assert any(key in e and directory in e for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    "path", ["~/.azure", "~/.aws/config", "~/.config", "~/.config/apache-magpie/cloud/azure"]
+)
+def test_extra_working_directories_must_not_expose_cloud_credentials(
+    baseline: dict[str, Any], path: str
+) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["additionalDirectories"] = [path]
+    errors = check_invariants(settings)
+    assert any("additionalDirectories" in e and "cloud credentials" in e for e in errors), errors
+
+
+def test_readable_config_parent_requires_cloud_denies(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append("~/.config")
+    errors = check_invariants(settings)
+    for path in ("~/.config/apache-magpie/cloud", "~/.config/gcloud"):
+        assert any("denyRead" in e and path in e for e in errors), errors
+
+
 def test_baseline_never_allows_the_vetted_op_write_dispatcher(baseline: dict[str, Any]) -> None:
     # `--caller` is an argv string the caller picks, so an allow on the write
     # dispatcher would grant the whole catalogue. It stays on ask.

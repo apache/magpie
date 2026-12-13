@@ -35,7 +35,8 @@ def test_rules_keep_stable_path_and_never_allow_writes(tmp_path: Path) -> None:
     text = render_rules(stable)
     assert str(target) not in text
     assert text.count('decision = "allow"') == 2
-    assert text.count('decision = "prompt"') == 10
+    assert text.count('decision = "prompt"') == 12
+    assert text.count('"vetted-op-cloud"], decision = "prompt"') == 2
     assert '"vetted-op-tracker-batch-unprompted"], decision = "prompt"' in text
     assert '"vetted-op-tracker-batch"], decision = "prompt"' in text
     assert '"vetted-op-git"], decision = "prompt"' in text
@@ -64,7 +65,13 @@ def test_cli_refuses_abbreviated_options(tmp_path: Path) -> None:
 @pytest.mark.parametrize("launcher", [("uv", "run", "--project"), ("uvx", "--from")])
 @pytest.mark.parametrize(
     "entry,decision",
-    [("vetted-op-read", "allow"), ("vetted-op", "prompt"), ("vetted-op-tracker", "prompt"), ("python", None)],
+    [
+        ("vetted-op-read", "allow"),
+        ("vetted-op", "prompt"),
+        ("vetted-op-tracker", "prompt"),
+        ("vetted-op-cloud", "prompt"),
+        ("python", None),
+    ],
 )
 def test_native_classification(
     tmp_path: Path, launcher: tuple[str, ...], entry: str, decision: str | None

@@ -160,6 +160,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-12 | `4d88666a` (fix/threat-model-missing-record) | `opus[1m]` | 1 | pass |  |
 | 2026-12-01 | `878f104d` (feat/1637-settings-merge) | `opencode-go/claude-haiku-5-5` | 1 | pass | final head 878f104d9 |
 | 2026-12-01 | `28f2ee84` (feat/1637-settings-merge) | `opencode-go/claude-haiku-5-5` | 1 | pass | re-run after adding case-7-sandboxed-write |
 | 2026-11-29 | `9d208a41` (fix/setup-unknown-subaction-case) | `opus[1m]` | 4 | `step-unknown-subaction/case-1-typo` failed 1 of 4 |  |

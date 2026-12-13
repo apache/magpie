@@ -1,0 +1,10 @@
+{
+  "snapshot_drift": "none",
+  "checks": [
+    {
+      "n": 9,
+      "status": "✗",
+      "evidence": "The uvx launcher for vetted-op-cloud is excluded without a matching ask rule."
+    }
+  ]
+}

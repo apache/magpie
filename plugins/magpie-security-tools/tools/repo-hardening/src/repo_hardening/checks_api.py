@@ -60,7 +60,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from repo_hardening import asf_yaml
+from repo_hardening import yaml_subset
 
 SOURCE = "api"
 SCHEMA = 1
@@ -1172,6 +1172,36 @@ def compare_declared(ctx: Context, declared: dict[str, Any]) -> _Comparison:
     return cmp
 
 
+#: The ``github`` keys of ``.asf.yaml`` the declared-versus-live comparison reads.
+COMPARED_KEYS = (
+    "protected_branches",
+    "rulesets",
+    "environments",
+    "pull_requests",
+    "enabled_merge_buttons",
+    "dependabot_alerts",
+)
+
+
+def declared_github(text: str) -> dict[str, Any]:
+    """The compared ``github`` keys of an ``.asf.yaml`` document; other keys are dropped.
+
+    Parsed as ``.asf.yaml`` is read: YAML 1.1 booleans, and anchors, aliases,
+    tags or a second document raise :class:`yaml_subset.YamlError`.
+    """
+    document = yaml_subset.loads(text, yaml11=True, strict=True)
+    if document is None:
+        return {}
+    if not isinstance(document, dict):
+        raise ValueError("the document is not a mapping")
+    github = document.get("github")
+    if github is None:
+        return {}
+    if not isinstance(github, dict):
+        raise ValueError("`github` is not a mapping")
+    return {key: github[key] for key in COMPARED_KEYS if key in github}
+
+
 def check_asf_03(ctx: Context) -> Result:
     if ctx.repo is None:
         return Result("H-ASF-03", "UNKNOWN", "no checkout given (--repo), so .asf.yaml was not compared")
@@ -1179,8 +1209,8 @@ def check_asf_03(ctx: Context) -> Result:
     if not path.is_file():
         return Result("H-ASF-03", "PASS", "no .asf.yaml in the checkout, so nothing is declared")
     try:
-        declared = asf_yaml.declared_github(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, asf_yaml.YamlError) as exc:
+        declared = declared_github(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
         return Result("H-ASF-03", "UNKNOWN", f".asf.yaml could not be read: {exc}")
     cmp = compare_declared(ctx, declared)
     if cmp.differ:

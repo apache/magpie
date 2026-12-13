@@ -47,7 +47,9 @@ def test_rewrites_a_lone_read_call(command: str, expected: str) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        # Write entry points must always prompt, so the hook never touches them.
+        # Cloud reads and write entry points must always prompt. Never emit an allow.
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller audit aws-iam-list-roles",
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud policy",
         "uv run --project ~/.claude/magpie/vetted-ops vetted-op x",
         "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker status",
         # Anything beyond one plain read call.

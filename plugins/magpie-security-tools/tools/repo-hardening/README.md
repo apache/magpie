@@ -13,6 +13,8 @@
   - [File checks](#file-checks)
   - [API checks](#api-checks)
   - [Results, summary and state](#results-summary-and-state)
+  - [File recipes](#file-recipes)
+  - [Settings changes](#settings-changes)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -182,7 +184,7 @@ vetted-op-read --caller repo-hardening-audit --save ruleset-get-42.json ruleset-
 - **Measures without a read.** Where the grant has no read for a setting (collaborators, deploy keys, the OIDC subject format, the private advisory intake, the code scanning default setup), the measure is UNKNOWN with the setting to confirm.
 - **Checkout.** `--repo` is a checkout of the repository.
   The secret checks compare the stored secret names with the secrets the workflows reference.
-  Under the `asf` profile, H-ASF-03 also parses `.asf.yaml` (`asf_yaml.py`, a YAML subset reader on the standard library) and compares the `github` keys it declares (`protected_branches`, `rulesets` by name, `environments`, `pull_requests`, `enabled_merge_buttons`, `dependabot_alerts`) with the live settings; each difference is listed in the GAP evidence.
+  Under the `asf` profile, H-ASF-03 also parses `.asf.yaml` with `yaml_subset.py` (YAML 1.1 booleans; anchors, aliases, tags and a second document are refused) and compares the `github` keys it declares (`protected_branches`, `rulesets` by name, `environments`, `pull_requests`, `enabled_merge_buttons`, `dependabot_alerts`) with the live settings; each difference is listed in the GAP evidence.
   Under other profiles `.asf.yaml` is never opened.
 - **Output.** `--out` writes `{"schema": 1, "profile", "source": "api", "results": [{"id", "status", "evidence", "confirm"}]}` in catalogue order, `confirm` only for UNKNOWN.
   Stdout is a short summary with the count per status.
@@ -225,3 +227,82 @@ Every check command writes the same result file, and `--results` takes one or mo
   A state file that does not load is left as it is, and the summary says so.
 
 `--out FILE` writes the same summary as JSON: `counts`, `by_category`, `results` in listing order, `expired_opt_outs`, `requests`, `warnings` and `state`.
+
+## File recipes
+
+`repo-hardening-apply-files` edits a local checkout so that the GAP measures of a summary pass their file checks.
+The `repo-hardening-apply` skill runs it twice: once to show the diff, and once with `--write` after the user approves it.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-apply-files \
+  --summary <scratch>/hardening-summary.json --repo . --repository <owner>/<name> \
+  --refs-dir <scratch>/hardening-refs --diff <scratch>/hardening-apply.diff \
+  --drafts-dir <workspace>/hardening-apply [--write]
+```
+
+| Measure | What the recipe changes |
+|---|---|
+| H-WF-01 | Adds `permissions: contents: read` at the top of a workflow without one; a broader top-level block becomes `contents: read`, and each job without its own block gets the earlier one, so no job loses access. |
+| H-WF-02 | Pins each action to the commit its ref names, with the most specific tag on that commit as the version comment; pins images to the digests given with `--image-digest`. |
+| H-WF-03 | Sets `persist-credentials: false` on `actions/checkout`, except in jobs that push. |
+| H-WF-04 | Drops `pull_request_target` when the workflow also runs on `pull_request`, else renames it; moves event values out of `run:` and `github-script` scripts into step `env:` entries. |
+| H-WF-05 | Adds the repository and head repository guard to each pull request job (joined to an existing one-line `if:`), and adds `.github/workflows/cancel-fork-runs.yml` when no scheduled workflow cancels fork runs: every five minutes it cancels each run, in any waiting or running status, whose head repository is not this one (a deleted fork included), reading run metadata only. |
+| H-WF-15 | Removes `insecure-external-code-execution: allow` from Dependabot. |
+| H-DP-01 | Adds the missing ecosystems to `dependabot.yml` (or creates it), and a five-day cooldown and version and security groups to each entry. |
+| H-BR-06 | Appends `CODEOWNERS` rules for `.github/`, the settings files and the release scripts, with `--owners` or the owners of the file's last rule; a file name that is not a plain path (`[A-Za-z0-9._/-]`) is listed under `manual`, never written. |
+| H-CC-01 | Adds the private contact (`--contact`, else GitHub's private form for `--repository`) and the answer time (`--response-days`) to `SECURITY.md`, or creates it. |
+| H-ASF-01 | Under `asf` only: removes `bypass_teams` and `Team` entries from `.asf.yaml`, and adds the `check-asf-yaml-no-teams` hook (a `pygrep` hook, no script) to the pre-commit configuration. |
+| H-ASF-02 | Under `asf` only: removes `github.oidc_subject` from `.asf.yaml`. |
+
+- **Selection.** Without `--measure`, every GAP measure of the summary that has a recipe; with it, only the measures named.
+  The `H-ASF-*` recipes are refused under any other profile, and no other recipe opens `.asf.yaml` there.
+- **Line edits.** A recipe finds the lines to change from the parsed file and inserts, replaces or removes only those, so comments and the formatting of the rest of the file stay as they are.
+  Each recipe reads the state it changes first, so a second run changes nothing.
+  What it cannot change safely (a download without a checksum, an unpinned install in a `run:` step, an `if:` written as a block scalar, an action ref that is not found) is listed under `manual` with the file and line.
+- **Action refs.** The tool makes no network call.
+  When a ref is missing it exits `3` with `"needs"`: one `{"repository", "save", "command"}` entry per action repository, where `command` is the `git ls-remote --heads --tags` read whose output goes to `<refs-dir>/<save>`.
+  `--no-resolve` lists the unresolved refs under `manual` instead.
+- **Output.** `--diff` gets the unified diff; `--drafts-dir` gets `paths.txt` (the changed files, for `vetted-op-checks` and `git-stage`), `commit-message.txt` and `pr-body.md`, which names what stays by hand and, under `asf` after an `.asf.yaml` change, the commits@ check.
+  Stdout lists the files and, per measure, `notes` and `manual`.
+- **Writes.** Only with `--write`, only regular files under the checkout, never through a symbolic link.
+- **Parameters.** `--owners` takes `@user`, `@org/team` or an address; a refused owner, repository, digest or answer time exits `2`.
+
+The tests apply the recipes to the `weak` fixture and run the file checks on the result: every recipe measure passes, except the parts that stay by hand.
+
+## Settings changes
+
+`repo-hardening-apply-settings` turns the measures of a summary whose route is a settings change into an ordered list of vetted writes (`self-admin`), INFRA ticket texts (`asf`) or request texts for the repository or organisation admins (`delegated`), and verifies each write once the skill has read it back.
+It reads the file `repo-hardening-report --out` wrote, starts no process and makes no network call.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-apply-settings plan \
+  --summary <scratch>/hardening-summary.json --workspace <workspace> --out <scratch>/hardening-settings-plan.json
+uv run --project tools/repo-hardening repo-hardening-apply-settings verify \
+  --plan <scratch>/hardening-settings-plan.json --step 1 --reads <workspace>/saved [--created-id <id>]
+```
+
+- **`plan` under `self-admin`.** The GAP measures whose route goes through the API, in the summary's listing order, become numbered steps.
+  Each step holds the exact write command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply <op> <args>`, and the read-back command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-apply --save hardening-<plan id>-step-NN-after.json <read-op> <args>`, with the values it must show.
+  Most steps also carry a read of the same setting before the write (`hardening-<plan id>-step-NN-before.json`).
+  The plan id is random per plan, so a read saved for an earlier plan is never taken for this one.
+  Only the writes of the grant are emitted (`apply_settings.APPLY_WRITES`, never `environment-put`), and a test keeps the list equal to the grant in the vetted-ops README.
+  A step two measures share (the token setting of H-WF-01 and H-WF-14) is listed once.
+  Rulesets are created `active` with no bypass actor; each document is written to `<workspace>/hardening-settings/` and shown in full.
+  `--workspace` is the vetted-ops workspace exactly as the policy names it, because `ruleset-create` reads its document only from there.
+  A ruleset's read-back names `<created-id>`, which the skill replaces with the id the create command printed.
+  A measure the grant has no write for (secrets, environments, deploy keys, the fork approval policy, immutable releases, code scanning), or one that needs an input not given (`--release-tag` for H-BR-07, `--required-check` for H-BR-04), is listed under "By hand" with the place to change it.
+  `--release-branch` adds release branches to the H-BR-03 ruleset, and auto-merge (H-RL-06) is planned only when H-BR-04 passes.
+  `--out` is required here: `verify` reads the plan from it.
+- **`verify`.** Compares the saved read-back of one step with the step's expected values and prints the before, expected and actual values.
+  It exits `0` when they match, `1` when they differ, `3` when the read-back was not saved (the read failed or did not run), and `2` on an input error.
+  A save older than the plan file counts as not saved.
+  A ruleset step needs `--created-id`; the read-back must be that ruleset, active, with no bypass actor, the same `ref_name` include and exclude sets, the same rule types and every parameter the document sets.
+  The plan records the SHA-256 of each ruleset document: `verify --before-write`, run just before the write, exits `1` when the document changed after the plan or is gone.
+  A successful `ruleset-create` removes the document from the workspace, so after the write only a still-present document is hashed again.
+  `dependabot-alerts-status` saves nothing when the alerts are off, so for H-DP-04 a saved read-back means on.
+- **`plan` under `asf`.** One INFRA ticket per measure group (branch and tag rules, Actions settings, secrets and environments, repository features, release settings) for the GAP and UNKNOWN measures whose route is an INFRA ticket.
+  Each is a Jira summary line and a description from [`templates/infra-ticket.tmpl`](src/repo_hardening/templates/infra-ticket.tmpl), with the UNKNOWN measures as "please confirm" lines.
+- **`plan` under `delegated`.** One request per recipient and measure group, from [`templates/admin-request.tmpl`](src/repo_hardening/templates/admin-request.tmpl), with `--admin-contact` as the channel.
+  These texts name no ASF system; a test checks every change text and rendered request.
+
+The command writes nothing to GitHub and sends nothing: the skill runs each write and read itself, one command at a time, so each write goes through the user's permission prompt.

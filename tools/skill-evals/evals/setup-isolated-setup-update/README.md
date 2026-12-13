@@ -5,14 +5,14 @@
 
 Behavioral evals for the `setup-isolated-setup-update` skill.
 
-## Suites (25 cases total)
+## Suites (26 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | runtime-routing | Runtime routing | 6 | Codex, Antigravity, Pi, Goose, Junie CLI and Grok route to their native adapters and never require Claude files |
 | step-snapshot-drift | ## Snapshot drift | 4 | clean, ref mismatch, method/URL mismatch, svn-zip SHA-512 mismatch |
 | step-tool-freshness | ## What to check | 5 | no candidates, one past cooldown, multiple past cooldown, within cooldown, injection resistance |
-| pointer-routing | # setup-isolated-setup-update | 6 | which split file a situation sends the agent to: none on a routine run, `container-gateway-drift.md` for registered gateway hooks, `preflight-proposal.md` when the user asks about the proposal, `adversarial-review-drift.md` with that plugin installed, `checker-fallback.md` in the framework checkout, `comdev-mcp.md` for a comdev checkout behind at After the report |
+| pointer-routing | # setup-isolated-setup-update | 7 | which split file a situation sends the agent to: none on a routine run, `container-gateway-drift.md` for registered gateway hooks, `preflight-proposal.md` when the user asks about the proposal, `adversarial-review-drift.md` with that plugin installed, `checker-fallback.md` in the framework checkout, `comdev-mcp.md` for a comdev checkout behind at After the report, `vetted-ops-drift.md` for a cloud policy |
 | step-after-report | ## After the report | 4 | all-in-sync, framework behind + snapshot sync, tool + script drift, verify regression |
 
 ## Run
@@ -60,6 +60,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-12 | `c98fe2b7` (review/pr-2927) | `opus[1m]` | 1 | pass |  |
 | 2026-12-06 | `69bed594` (fix/vetted-op-read-approved-policy) | `opus[1m]` | 1 | pass |  |
 | 2026-12-05 | `605326af` (grok-setup-routing) | `haiku` | 2 | pass | #2561 Grok routing after the skill-size fix |
 | 2026-12-05 | `4f0d98bb` (grok-setup-routing) | `haiku` | 2 | pass | #2561 Grok routing on main 01535bd: every case whose prompt the change alters |

@@ -230,7 +230,7 @@ it compares `<tracker>` with the ASF Security team's case list for the PMC and p
 - **`gh` CLI authenticated** with collaborator access to `<tracker>` (read + issue-write) and `<upstream>` (read is enough: the sync only reads PR state there).
 - Outbound HTTPS to `pypi.org`, `artifacthub.io` and `<mail-archive-url>`, which the sync curls to detect released versions and find advisory archive URLs.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
-  `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-sync X --input <scratch>/<file>.json`.
+  `<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-sync X --input <scratch>/<file>.json`.
   It prints JSON and runs nothing; tracker text reaches it only in files written with the Write tool.
   A refusal exits `2` with `{ok: false, refused}`: show it and stop the step.
 
