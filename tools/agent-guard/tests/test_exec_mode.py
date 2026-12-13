@@ -264,7 +264,7 @@ def windows_exec(tmp_path, monkeypatch: pytest.MonkeyPatch):
         calls.append((argv, executable))
         return subprocess.CompletedProcess(argv, 0)
 
-    monkeypatch.setattr(agent_guard, "guard_reason", lambda command, cwd: None)
+    monkeypatch.setattr(agent_guard, "evaluate", lambda command, cwd, **_: None)
     monkeypatch.setattr(agent_guard.subprocess, "run", run)
     monkeypatch.setattr(agent_guard.os, "name", "nt")
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))

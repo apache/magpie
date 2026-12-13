@@ -41,7 +41,7 @@ A deterministic pre-execution guard dispatcher. It inspects every shell command
 rule — protections that must not depend on the model remembering a `SKILL.md`
 instruction.
 
-The guard *decisions* live in one harness-agnostic core (`dispatch()`); a thin
+The guard *decisions* live in one harness-agnostic core (`evaluate()`); a thin
 adapter per harness translates that harness's pre-tool hook to/from the core,
 so every wired harness enforces an identical rule set from one source of truth:
 
@@ -446,7 +446,7 @@ Note: `/magpie-setup:setup` currently installs the engine only on the Claude pat
 general installer that drops it for non-Claude-only adopters is a pending
 follow-up (see [`docs/adapters/add-a-harness.md`](../../docs/adapters/add-a-harness.md)).
 
-Because every harness calls `dispatch()`, the bundled and skill-contributed
+Because every harness calls `evaluate()`, the bundled and skill-contributed
 guards, the `MAGPIE_*` overrides, and the deny reasons are identical to the
 Claude Code and OpenCode paths — verified end-to-end: with this hook wired,
 Kiro refuses a `Co-Authored-By` commit (quoting the `commit-trailer` reason and
@@ -550,7 +550,7 @@ additionally verified on Grok Build 1.0.50 (`c58f321264ba`).
 
 Grok sends the command in `toolInput.command`.
 The adapter forwards that command and an optional string `cwd` to the shared
-`dispatch()` core.
+`evaluate()` core.
 A guard hit returns Grok's deny decision with the shared reason.
 An allowed shell command exits 0 without emitting a decision.
 
@@ -635,7 +635,7 @@ A program name whose last part ends in a dot or a space, or holds a `:` (a data 
 A bare name gets `.exe` when it has no extension and is looked up in the absolute `PATH` entries only, never in the working directory; pass a path to run a program from there.
 A `.bat` or `.cmd` target is refused when an argument contains a character `cmd.exe` acts on (`"`, `%`, `!`, `^`, `&`, `|`, `<`, `>`, `(`, `)` or a line break), because `cmd.exe` reads a batch file's arguments again by its own rules.
 
-Both modes use the same `dispatch()` core as the Claude Code and OpenCode
+Both modes use the same `evaluate()` core as the Claude Code and OpenCode
 adapters, so the guard decisions are identical regardless of which path you use.
 Both are **fail-open**: a guard glitch never hard-blocks the user (and `--exec`
 bounds any accidental wrapper recursion instead of looping forever).

@@ -19,9 +19,11 @@
 
 Inspects a shell command before it runs and **denies** the ones that would
 violate a hard framework rule that should never depend on the model remembering
-a SKILL.md instruction. The guard decisions live in one harness-agnostic core
-(:func:`dispatch`); a thin per-harness adapter translates that harness's
-pre-tool hook to/from the core, so every wired harness enforces one rule set:
+a SKILL.md instruction. The guard decisions live in one harness-agnostic core,
+reached only through :func:`evaluate`; a thin per-harness adapter translates that
+harness's pre-tool hook to/from the core, passing its differences (whether it can
+ask, its transcript, its own stable paths) as arguments, so every wired harness
+enforces one rule set:
 
 * :func:`main` — Claude Code ``PreToolUse`` hook (reads the event on stdin,
   emits a deny decision as JSON). The default, no-argument invocation.
@@ -100,10 +102,10 @@ import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 # --------------------------------------------------------------------------- #
 # Configuration / constants
@@ -3343,12 +3345,15 @@ def _credential_runner(argv: list[str]) -> bool:
     return "exec" in words
 
 
-def guard_cloud_cli(seg: Segment, *, standalone: bool, harness: str | None) -> str | None:
+def guard_cloud_cli(
+    seg: Segment, *, standalone: bool, extra_vetted_read_roots: Collection[str] = ()
+) -> str | None:
     """Keep cloud reads behind the prompted dispatcher, on this checkout's policy.
 
     The dispatcher discovers and verifies the policy from its working directory.
     Keep the launcher literal so uv cannot change directory or inject other code.
     The hook never starts the dispatcher or reads the operator's credentials.
+    ``extra_vetted_read_roots`` is as in :func:`dispatch`.
     """
     if not seg.argv:
         return None
@@ -3377,8 +3382,7 @@ def guard_cloud_cli(seg: Segment, *, standalone: bool, harness: str | None) -> s
         expected = " ".join([*prefix, stable, "vetted-op-cloud"])
         literal = raw == expected or raw.startswith(expected + " ")
         native = (
-            harness == "codex"
-            and base in _codex_stable_roots()
+            base in extra_vetted_read_roots
             and raw.startswith(" ".join(prefix) + " ")
             and seg.argv[: index + 1] == [*prefix, base, "vetted-op-cloud"]
         )
@@ -3823,7 +3827,9 @@ def _bare_base(command: str, option: str, base: str) -> bool:
     return False
 
 
-def guard_vetted_ops_spelling(seg: Segment, cwd: str | None = None, harness: str | None = None) -> str | None:
+def guard_vetted_ops_spelling(
+    seg: Segment, cwd: str | None = None, extra_vetted_read_roots: Collection[str] = ()
+) -> str | None:
     launch = _vetted_launch(seg.argv)
     if launch is None:
         return None
@@ -3854,13 +3860,10 @@ def guard_vetted_ops_spelling(seg: Segment, cwd: str | None = None, harness: str
         )
     if base == stable:
         return None
-    if (
-        harness == "codex"
-        and entry in {"vetted-op-read", "vetted-op-cloud"}
-        and base in _codex_stable_roots()
-    ):
-        # Codex execpolicy names the absolute stable root. Only vetted-op-read
-        # is rewritten by its hook. A cloud launch at that root still prompts.
+    if entry in {"vetted-op-read", "vetted-op-cloud"} and base in extra_vetted_read_roots:
+        # A harness whose own rewrite hook substitutes an absolute stable root
+        # (Codex execpolicy). Only vetted-op-read is rewritten by that hook;
+        # a cloud launch at that root still prompts.
         return None
     # What is refused: the stable path spelled any other way (expanded home,
     # `$HOME`, the wrong dispatcher's link), a relative path, and an absolute
@@ -4713,14 +4716,19 @@ def discover_guards() -> list[tuple[Callable[[GuardContext], str | None], set[st
 
 
 def dispatch(
-    command: str, cwd: str | None = None, harness: str | None = None, transcript_path: str | None = None
+    command: str,
+    cwd: str | None = None,
+    transcript_path: str | None = None,
+    *,
+    extra_vetted_read_roots: Collection[str] = (),
 ) -> str | None:
     """Return a deny reason for ``command``, or None to allow it.
 
-    ``harness`` names the calling adapter only where a rule must differ by
-    harness (the Codex stable-path rewrite, see guard_vetted_ops_spelling).
     ``transcript_path`` is the Claude Code session transcript, when the hook
-    has one (see guard_vetted_ops_caller).
+    has one (see guard_vetted_ops_caller). ``extra_vetted_read_roots`` are the
+    absolute vetted-ops roots the harness's own hook rewrites the stable ``~``
+    path to (Codex, see guard_vetted_ops_spelling); a launch from one of them
+    is let through as if it were spelled with ``~``.
     """
     if not command:
         return None
@@ -4763,13 +4771,15 @@ def dispatch(
                 f"(`{seg.head}`), so the guards cannot see which command runs. "
                 "Spell the command name out."
             )
-        reason = guard_cloud_cli(seg, standalone=len(segments) == 1, harness=harness)
+        reason = guard_cloud_cli(
+            seg, standalone=len(segments) == 1, extra_vetted_read_roots=extra_vetted_read_roots
+        )
         if reason:
             return reason
         if seg.argv and seg.argv[0] in ("uv", "uvx"):
             # `command_kinds` still tags the label operations a contributed
             # guard enforces, so those reach it like their `gh` form.
-            reason = guard_vetted_ops_spelling(seg, cwd, harness) or guard_vetted_ops_caller(
+            reason = guard_vetted_ops_spelling(seg, cwd, extra_vetted_read_roots) or guard_vetted_ops_caller(
                 seg, transcript_path
             )
             if reason:
@@ -4853,20 +4863,42 @@ def vetted_ops_ask(command: str, home: str | None = None) -> str | None:
     return None
 
 
-def vetted_ops_deny(command: str) -> str | None:
-    """`vetted_ops_ask` for a harness whose hook cannot ask: the same check, as a refusal."""
+class Verdict(NamedTuple):
+    """What the engine decided about a command: ``deny`` or ``ask``, and why."""
+
+    decision: Literal["deny", "ask"]
+    reason: str
+
+
+def evaluate(
+    command: str,
+    cwd: str | None = None,
+    *,
+    can_ask: bool,
+    transcript_path: str | None = None,
+    extra_vetted_read_roots: Collection[str] = (),
+) -> Verdict | None:
+    """The one route from an adapter into the engine: a verdict, or None to allow.
+
+    Runs :func:`dispatch`, then :func:`vetted_ops_ask`. ``can_ask`` says whether
+    the harness's hook can ask the user; where it cannot, a launch that would be
+    asked about is refused instead, with the override named. The other
+    arguments are passed to :func:`dispatch`. Each adapter renders the verdict
+    in its own hook format.
+    """
+    reason = dispatch(command, cwd, transcript_path, extra_vetted_read_roots=extra_vetted_read_roots)
+    if reason:
+        return Verdict("deny", reason)
     ask = vetted_ops_ask(command)
     if not ask:
         return None
-    return (
+    if can_ask:
+        return Verdict("ask", ask)
+    return Verdict(
+        "deny",
         ask.replace("Confirm only if", "This harness cannot ask, so it is refused; run it only if")
-        + " Override: MAGPIE_ALLOW_VETTED_PATH=1."
+        + " Override: MAGPIE_ALLOW_VETTED_PATH=1.",
     )
-
-
-def guard_reason(command: str, cwd: str | None = None) -> str | None:
-    """`dispatch`, plus `vetted_ops_deny`: the full check for an adapter that can only deny."""
-    return dispatch(command, cwd) or vetted_ops_deny(command)
 
 
 # --------------------------------------------------------------------------- #
@@ -5211,41 +5243,53 @@ def _emit_decision(decision: str, reason: str) -> None:
     sys.stdout.write("\n")
 
 
-def _claude_event(event: object, harness: str | None = None) -> int:
-    """Handle one parsed Claude Code ``PreToolUse`` event."""
+def _bash_event(event: object) -> tuple[str, str | None, dict[str, Any]] | None:
+    """The command, cwd and tool input of a Claude-shaped ``Bash`` event, or None."""
     if not isinstance(event, dict) or event.get("tool_name") != "Bash":
-        return ALLOW_EXIT
+        return None
     tool_input = event.get("tool_input")
     if not isinstance(tool_input, dict):
-        return ALLOW_EXIT
-    command = str(tool_input.get("command", ""))
+        return None
     cwd = event.get("cwd")
-    transcript = event.get("transcript_path") if harness is None else None
-    reason = dispatch(
-        command,
-        cwd if isinstance(cwd, str) else None,
-        harness,
-        transcript if isinstance(transcript, str) else None,
+    return str(tool_input.get("command", "")), cwd if isinstance(cwd, str) else None, tool_input
+
+
+def _claude_event(event: object) -> int:
+    """Handle one parsed Claude Code ``PreToolUse`` event."""
+    parsed = _bash_event(event)
+    if parsed is None:
+        return ALLOW_EXIT
+    command, cwd, tool_input = parsed
+    transcript = event.get("transcript_path") if isinstance(event, dict) else None
+    verdict = evaluate(
+        command, cwd, can_ask=True, transcript_path=transcript if isinstance(transcript, str) else None
     )
-    if reason:
-        _emit_deny(reason)
-        return ALLOW_EXIT
-    ask = vetted_ops_ask(command)
-    if ask:
-        if harness == "codex":
-            # Codex does not honour `ask` from a hook: refuse, with the override named.
-            _emit_deny(vetted_ops_deny(command) or ask)
-        else:
-            _emit_decision("ask", ask)
-        return ALLOW_EXIT
-    if harness is None:
-        # Claude Code only: its settings say whether the line runs sandboxed, and its hook can ask.
+    if verdict is None:
+        # Claude Code's own settings say whether the line runs sandboxed.
         try:
-            ask = vetted_git_ask(command, cwd if isinstance(cwd, str) else None, tool_input)
+            ask = vetted_git_ask(command, cwd, tool_input)
         except Exception:
             ask = None  # an advisory check: never break the shell
         if ask:
-            _emit_decision("ask", ask)
+            verdict = Verdict("ask", ask)
+    if verdict:
+        _emit_decision(verdict.decision, verdict.reason)
+    return ALLOW_EXIT
+
+
+def _codex_event(event: object) -> int:
+    """Handle one parsed Codex ``PreToolUse`` event (Claude's schema).
+
+    Codex does not honour ``ask`` from a hook, so a launch Claude Code would ask
+    about is refused. Its transcript is in its own format and is not read.
+    """
+    parsed = _bash_event(event)
+    if parsed is None:
+        return ALLOW_EXIT
+    command, cwd, _tool_input = parsed
+    verdict = evaluate(command, cwd, can_ask=False, extra_vetted_read_roots=_codex_stable_roots())
+    if verdict:
+        _emit_deny(verdict.reason)
     return ALLOW_EXIT
 
 
@@ -5275,7 +5319,7 @@ def codex_main() -> int:
     tool_input = event.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         return ALLOW_EXIT
-    return _claude_event(event, "codex")
+    return _codex_event(event)
 
 
 # Exit codes for the harness-neutral entry point (``--opencode`` and any future
@@ -5316,7 +5360,8 @@ def opencode_main() -> int:
         return ALLOW_EXIT
     command = str(event.get("command", ""))
     cwd = event.get("cwd")
-    reason = guard_reason(command, cwd if isinstance(cwd, str) else None)
+    verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         sys.stdout.write(reason + "\n")
         return DENY_EXIT
@@ -5349,7 +5394,8 @@ def kiro_main() -> int:
         return ALLOW_EXIT
     command = str(tool_input.get("command", ""))
     cwd = event.get("cwd")
-    reason = guard_reason(command, cwd if isinstance(cwd, str) else None)
+    verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         sys.stderr.write(reason + "\n")
         return DENY_EXIT
@@ -5391,7 +5437,8 @@ def antigravity_main() -> int:
     if not isinstance(cwd, str) or not cwd:
         roots = event.get("workspacePaths")
         cwd = roots[0] if isinstance(roots, list) and roots and isinstance(roots[0], str) else None
-    reason = guard_reason(command, cwd)
+    verdict = evaluate(command, cwd, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         sys.stdout.write(json.dumps({"decision": "deny", "reason": reason}) + "\n")
         return ALLOW_EXIT
@@ -5554,7 +5601,8 @@ def copilot_main() -> int:
     if parsed is None:
         return ALLOW_EXIT
     command, cwd = parsed
-    reason = guard_reason(command, cwd)
+    verdict = evaluate(command, cwd, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         _copilot_emit("deny", reason)
     elif copilot_read_only(command):
@@ -5576,7 +5624,8 @@ def _grok_event(event: object) -> int:
         return ALLOW_EXIT
 
     cwd = event.get("cwd")
-    reason = guard_reason(command, cwd if isinstance(cwd, str) else None)
+    verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
+    reason = verdict.reason if verdict else None
     if reason:
         json.dump({"decision": "deny", "reason": reason}, sys.stdout)
         sys.stdout.write("\n")
@@ -5739,7 +5788,8 @@ def _junie_event(event: object) -> int:
         cwd = event.get("cwd")
         if cwd is not None and not isinstance(cwd, str):
             return _junie_deny("agent-guard[junie]: malformed Bash working directory; refusing the tool call")
-        reason = guard_reason(command, cwd)
+        verdict = evaluate(command, cwd, can_ask=False)
+        reason = verdict.reason if verdict else None
         return _junie_deny(reason) if reason else ALLOW_EXIT
 
     if tool == "apply_patch":
@@ -5815,7 +5865,8 @@ def check_main(argv: list[str]) -> int:
     command = shlex.join(argv)
     cwd = os.getcwd()
     try:
-        reason = guard_reason(command, cwd)
+        verdict = evaluate(command, cwd, can_ask=False)
+        reason = verdict.reason if verdict else None
     except Exception as exc:  # fail-open: a guard glitch never blocks the user
         sys.stderr.write(f"agent-guard --check: guard engine error, allowing: {exc}\n")
         return ALLOW_EXIT
@@ -5936,7 +5987,8 @@ def exec_main(argv: list[str]) -> int:
     command = shlex.join(argv)
     cwd = os.getcwd()
     try:
-        reason = guard_reason(command, cwd)
+        verdict = evaluate(command, cwd, can_ask=False)
+        reason = verdict.reason if verdict else None
     except Exception as exc:  # fail-open: a guard glitch never blocks the user
         sys.stderr.write(f"agent-guard --exec: guard engine error, allowing: {exc}\n")
         reason = None

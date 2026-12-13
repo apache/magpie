@@ -279,7 +279,7 @@ See `docs/adapters/harnesses/junie.md`.
   Claude-shaped `hookSpecificOutput` deny; inspects every shell command
   before it runs and denies the ones that break a hard framework rule,
   independent of model memory. The guard decisions live in a single
-  harness-agnostic `dispatch()` core so every wired harness enforces
+  harness-agnostic `evaluate()` core so every wired harness enforces
   an identical rule set. Git guards resolve the subcommand by walking
   past git's global options (`git -C <dir> commit`, `git -c k=v commit`,
   `git --no-pager commit`), never by a fixed argv slice, and
