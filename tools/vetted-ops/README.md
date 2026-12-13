@@ -1211,7 +1211,8 @@ prompts. `vetted-op` can run the same operations, but only inside the sandbox.
   start a second one.
 - `rollup-amend-latest` refuses unless the latest entry's action equals `action`,
   so a concurrent entry by someone else is never overwritten,
-  and refuses when the latest entry holds a nested `<details>` block.
+  and refuses when the latest entry holds a nested `<details>` block
+  or an earlier entry is missing its `</details>`.
 - `rollup-fold` keeps the legacy comment's date and author, left-trims its lines,
   refuses the rollup itself and a comment belonging to another issue, and deletes
   the legacy comment only after the append succeeded.

@@ -153,6 +153,7 @@ The dispatcher refuses a plan bound to any repository other than the policy's
 tracker.
 `rollup-amend-latest` refuses when the latest entry carries a different action
 or holds a nested `<details>` block,
+or when an earlier entry is missing its `</details>`,
 and `rollup-fold` refuses the rollup comment itself or a comment that belongs
 to another issue, and deletes the folded comment only after the append
 succeeded.

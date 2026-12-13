@@ -512,7 +512,8 @@ def _fold_second_rollup(r: Runner, *, number: str, legacy: dict[str, object]) ->
     # around safely; refuse rather than merge into the middle of it.
     if any("<details" in e.body for e in [*iter_entries(rollup_body), *entries]):
         raise ProcedureRefused(
-            f"an entry on the rollup or in comment {comment_id} holds a nested <details> block; fold it by hand"
+            f"an entry on the rollup or in comment {comment_id} holds a nested <details> block, "
+            "or an earlier entry on the rollup is missing its </details>; fold it by hand"
         )
     rollup_id = _rest_id(r, rollup)
     new_body = insert_entries_by_date(rollup_body, entries)

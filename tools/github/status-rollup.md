@@ -209,6 +209,7 @@ replaces the body of the most recent entry (keeping its date and user)
 when a later step of the same pass has to fill in a value such as a
 draft id;
 it refuses when the latest entry holds a nested `<details>` block
+or an earlier entry is missing its `</details>`,
 or carries a different action.
 
 ### 2b. Create a new rollup

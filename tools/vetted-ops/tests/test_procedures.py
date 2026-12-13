@@ -417,8 +417,9 @@ def test_replace_latest_entry_refuses_an_earlier_entry_missing_its_close() -> No
     latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body="old")
     body = rollup_format.rebuild_with_appended_entry(f"{MARKER}\n{earlier}", latest)
 
-    with pytest.raises(ValueError, match="nested <details>"):
+    with pytest.raises(ValueError, match="nested <details>") as exc_info:
         rollup_format.replace_latest_entry(body, "NEW")
+    assert "missing its </details>" in str(exc_info.value)
 
 
 @pytest.mark.parametrize("variant", ["split-tag", "fenced-close", "crlf"])
@@ -749,6 +750,23 @@ def test_fold_refuses_when_an_entry_holds_a_nested_details_block() -> None:
     )
     with pytest.raises(procedures.ProcedureRefused, match="nested <details>"):
         procedures.rollup_fold(runner(fake), number="7", comment_id="999", action="x")
+    assert fake.writes == []
+
+
+def test_fold_names_an_earlier_rollup_entry_missing_its_close() -> None:
+    earlier = rollup_format.build_entry(date="2026-01-01", user="bob", action="A", body="old").removesuffix(
+        "</details>"
+    )
+    latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="B", body="current")
+    canonical = rollup_format.rebuild_with_appended_entry(f"{MARKER}\n{earlier}", latest)
+    fake = FakeGh(
+        comments=[rollup_comment(canonical)],
+        legacy=legacy_comment(body=dated_rollup("2026-02-01", marker=LEGACY_MARKER), user={"login": "bob"}),
+    )
+
+    with pytest.raises(procedures.ProcedureRefused, match="nested <details>") as exc_info:
+        procedures.rollup_fold(runner(fake), number="7", comment_id="999", action="x")
+    assert "missing its </details>" in str(exc_info.value)
     assert fake.writes == []
 
 

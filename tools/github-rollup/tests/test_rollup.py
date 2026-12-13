@@ -363,8 +363,9 @@ def test_replace_latest_entry_refuses_an_earlier_entry_missing_its_close():
     latest = build_entry(date="2026-05-29", user="@a", action="Sync", body="old")
     body = rebuild_with_appended_entry(f"{ROLLUP_MARKER}\n{earlier}", latest)
 
-    with pytest.raises(ValueError, match="nested <details>"):
+    with pytest.raises(ValueError, match="nested <details>") as exc_info:
         replace_latest_entry(body, "NEW")
+    assert "missing its </details>" in str(exc_info.value)
 
 
 @pytest.mark.parametrize("variant", ["split-tag", "fenced-close", "crlf"])

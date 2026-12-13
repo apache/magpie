@@ -301,7 +301,10 @@ def replace_latest_entry(existing_body: str, new_entry: str) -> str:
     suffix = body[cut:]
     top_level_matches = _top_level_open_tags(body)
     if suffix.count(f"\n{_CLOSE_TAG}") > 1 or top_level_matches[-1].start() != cut:
-        raise ValueError("the latest entry holds a nested <details> block; amend it by hand")
+        raise ValueError(
+            "the latest entry holds a nested <details> block, or an earlier entry is missing its "
+            "</details>; amend it by hand"
+        )
     return f"{body[:cut]}{new_entry}"
 
 
