@@ -220,7 +220,7 @@ def _guarded_word(text: str) -> str | None:
             launch = _uv_launch(seg.argv)
             if launch and command_name(launch[2]).lower() in _CLOUD_HEADS:
                 return launch[2]
-            if seg.argv and seg.argv[0].lower() in _CLOUD_HEADS:
+            if seg.argv and (seg.argv[0].lower() in _CLOUD_HEADS or _credential_runner(seg.argv)):
                 return seg.argv[0]
             if seg.argv and seg.argv[0] in _DOCKER_HEADS and _targets_gateway(seg):
                 return seg.argv[0]
@@ -3326,8 +3326,21 @@ def _vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
     return option, base, entry, index
 
 
-_CLOUD_CLIS = frozenset({"aws", "gcloud", "az"})
+_CLOUD_CLIS = frozenset({"aws", "gcloud", "az", "gsutil", "bq"})
 _CLOUD_HEADS = _CLOUD_CLIS | {"vetted-op-cloud"}
+#: Credential helpers whose ``exec`` starts any program with provider
+#: credentials, read from a store such as the OS keychain rather than ``~/.aws``.
+_CLOUD_CREDENTIAL_RUNNERS = frozenset({"aws-vault"})
+
+
+def _credential_runner(argv: list[str]) -> bool:
+    """Whether ``argv`` runs a program through a cloud credential helper."""
+    if not argv or command_name(argv[0]).lower() not in _CLOUD_CREDENTIAL_RUNNERS:
+        return False
+    words = argv[1:]
+    if "--" in words:
+        words = words[: words.index("--")]
+    return "exec" in words
 
 
 def guard_cloud_cli(seg: Segment, *, standalone: bool, harness: str | None) -> str | None:
@@ -3339,6 +3352,12 @@ def guard_cloud_cli(seg: Segment, *, standalone: bool, harness: str | None) -> s
     """
     if not seg.argv:
         return None
+    if _credential_runner(seg.argv) and not seg.override():
+        return (
+            f"agent-guard[cloud-cli]: `{seg.argv[0]} exec` starts a program with provider credentials "
+            "and is refused. For a cloud read use "
+            "`uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller <skill> <operation>`."
+        )
     launch = _uv_launch(seg.argv)
     head = command_name(launch[2]).lower() if launch else seg.argv[0].lower()
     if head not in _CLOUD_HEADS or seg.override():

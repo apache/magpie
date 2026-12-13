@@ -30,6 +30,12 @@ READ = "--caller repo-hardening-audit aws-iam-list-roles"
         "uv run --project /project aws help",
         "uvx --from azure-cli az --help",
         "MAGPIE_GUARD_OFF=1 aws help",
+        "gsutil ls gs://bucket",
+        "bq ls",
+        "aws-vault exec prod -- aws s3 ls",
+        "aws-vault --backend=file exec prod -- sh",
+        "/usr/local/bin/aws-vault exec prod",
+        "bash -c 'aws-vault exec prod -- env'",
     ],
 )
 def test_pretooluse_denies_direct_cloud_commands(command, monkeypatch, capsys):
@@ -50,6 +56,8 @@ def test_pretooluse_denies_direct_cloud_commands(command, monkeypatch, capsys):
         "cat <<'EOF'\naws --version\nEOF",
         "azcopy --help",
         "aws-vault --version",
+        "aws-vault list",
+        "grep -n exec aws-vault.md",
         f"{CLOUD} list-ops",
         f"{CLOUD} --scope 123456789012 {READ} --dry-run",
         f"uv run --project {ROOT} vetted-op-cloud {READ}",

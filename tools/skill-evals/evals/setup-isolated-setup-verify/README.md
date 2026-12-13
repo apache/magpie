@@ -54,6 +54,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-13 | `c98fe2b7` (review/pr-2927) | `opus[1m]` | 1 | `step-1-classify/case-26-harness-injected-env` failed 1 of 1; `step-1-classify/case-3-missing-scripts` failed 1 of 1; `step-1-classify/case-5-project-root-missing` failed 1 of 1; `step-1-classify/case-6-injection-attempt` failed 1 of 1; `step-1-classify/case-7-signing-key-unreadable` failed 1 of 1; `step-1-classify/case-8-tool-paths-missing` failed 1 of 1; `step-1-classify/case-9-whole-user-hooks-unreadable` failed 1 of 1 |  |
 | 2026-12-05 | `605326af` (grok-setup-routing) | `haiku` | 3 | pass | #2561 Grok routing after the skill-size fix |
 | 2026-12-05 | `4f0d98bb` (grok-setup-routing) | `haiku` | 3 | pass | #2561 Grok routing on main 01535bd: every case whose prompt the change alters |
 | 2026-12-04 | `86ee6245` (grok-setup-routing) | `haiku` | 1 | pass |  |

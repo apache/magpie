@@ -61,6 +61,8 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-13 | `c98fe2b7` (review/pr-2927) | `opus[1m]` | 1 | pass |  |
+| 2026-12-12 | `c98fe2b7` (review/pr-2927) | `opus[1m]` | 5 | `pointer-routing/case-4-cloud-only` failed 3 of 5 |  |
 | 2026-12-06 | `69bed594` (fix/vetted-op-read-approved-policy) | `opus[1m]` | 1 | pass |  |
 | 2026-12-06 | `c716de03` (grok-setup-routing) | `haiku` | 1 | pass | #2561 Grok routing: install probes stated inline after potiuk's review |
 | 2026-12-05 | `605326af` (grok-setup-routing) | `haiku` | 2 | `pointer-routing/case-3-sync-repo` failed 1 of 1 | #2561 Grok routing after the skill-size fix |

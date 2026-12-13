@@ -818,7 +818,7 @@ reason; the fix is the smallest reviewed catalogue or caller-policy entry.
 Native harness approval is an additional layer, not a replacement. The
 harness pages link to it, except Kiro and OpenCode.
 
-The `cloud-cli` guard rejects direct `aws`, `gcloud` and `az` invocations (#2893).
+The `cloud-cli` guard rejects direct `aws`, `gcloud`, `az`, `gsutil` and `bq` invocations, and `aws-vault exec` (#2893).
 Cloud reads use the installed `vetted-op-cloud` dispatcher alone with the current checkout's approved policy.
 The guard refuses directory and policy overrides.
 
