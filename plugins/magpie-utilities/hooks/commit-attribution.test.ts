@@ -537,8 +537,8 @@ template = "Generated-by: {agent} #ai-review"
         fakeNext
       );
 
-      assertStrictEqual(denyResult?.decision, 'deny');
-      assert(denyResult?.reason?.includes('agent-guard[commit-trailer]'));
+      assert(denyResult?.deny?.includes('agent-guard[commit-trailer]'));
+      assertStrictEqual(denyResult?.decision, undefined);
       assertStrictEqual(nextCalled, false);
     });
 
