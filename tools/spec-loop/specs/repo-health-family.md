@@ -100,6 +100,12 @@ grouped, prioritised report → wait for confirmation before any write.
   `experimental`. It picks the management profile on every run and filters
   the catalogue by `applies_to` through `repo-hardening-select`
   (`tools/repo-hardening/`); its checks per measure are proposed.
+- Tenth skill: `repo-hardening-apply` (turns the GAP measures of a
+  `repo-hardening-audit` summary into file changes through the recipes of
+  `repo-hardening-apply-files`; see [repo-hardening.md](repo-hardening.md)).
+  `mode: Drafting`, `experimental`. It commits locally through
+  `vetted-op-git` after the user approves the diff and drafts the PR for the
+  user to confirm; its settings step is proposed.
 - Design docs: `docs/repo-health/README.md` — family overview and the
   adopter contract; `docs/repo-health/install.md` (*Install & first runs*)
   — the `/plugin install` line, the generated *Before the first run* config
@@ -184,6 +190,7 @@ test -f .agents/skills/magpie-license-compliance-audit/SKILL.md
 test -f .agents/skills/magpie-flaky-test-triage/SKILL.md
 test -f .agents/skills/magpie-workflow-optimization/SKILL.md
 test -f .agents/skills/magpie-repo-hardening-audit/SKILL.md
+test -f .agents/skills/magpie-repo-hardening-apply/SKILL.md
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
 ```
 
@@ -199,8 +206,8 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   covers the six audit skills (not `audit-finding-fix` or
   `workflow-optimization`); adopters copy it into their `<project-config>/`
   and fill in the relevant keys.
-- **No adopter pilot has run any family skill end-to-end.** All nine
+- **No adopter pilot has run any family skill end-to-end.** All ten
   shipped skills (the six audits, `audit-finding-fix`,
-  `workflow-optimization` and `repo-hardening-audit`) are `experimental` in `docs/modes.md`; behaviour may change as cross-org run
+  `workflow-optimization`, `repo-hardening-audit` and `repo-hardening-apply`) are `experimental` in `docs/modes.md`; behaviour may change as cross-org run
   volumes expose edge cases in classification, runner-label handling, and
   dependency-manager detection.

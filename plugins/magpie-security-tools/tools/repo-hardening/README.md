@@ -12,6 +12,7 @@
   - [File checks](#file-checks)
   - [API checks](#api-checks)
   - [Results, summary and state](#results-summary-and-state)
+  - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -193,6 +194,47 @@ Every check command writes the same result file, and `--results` takes one or mo
   A state file that does not load is left as it is, and the summary says so.
 
 `--out FILE` writes the same summary as JSON: `counts`, `by_category`, `results` in listing order, `expired_opt_outs`, `requests`, `warnings` and `state`.
+
+## File recipes
+
+`repo-hardening-apply-files` edits a local checkout so that the GAP measures of a summary pass their file checks.
+The `repo-hardening-apply` skill runs it twice: once to show the diff, and once with `--write` after the user approves it.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-apply-files \
+  --summary <scratch>/hardening-summary.json --repo . --repository <owner>/<name> \
+  --refs-dir <scratch>/hardening-refs --diff <scratch>/hardening-apply.diff \
+  --drafts-dir <workspace>/hardening-apply [--write]
+```
+
+| Measure | What the recipe changes |
+|---|---|
+| H-WF-01 | Adds `permissions: contents: read` at the top of a workflow without one; a broader top-level block becomes `contents: read`, and each job without its own block gets the earlier one, so no job loses access. |
+| H-WF-02 | Pins each action to the commit its ref names, with the most specific tag on that commit as the version comment; pins images to the digests given with `--image-digest`. |
+| H-WF-03 | Sets `persist-credentials: false` on `actions/checkout`, except in jobs that push. |
+| H-WF-04 | Drops `pull_request_target` when the workflow also runs on `pull_request`, else renames it; moves event values out of `run:` and `github-script` scripts into step `env:` entries. |
+| H-WF-05 | Adds the repository and head repository guard to each pull request job (joined to an existing one-line `if:`), and adds `.github/workflows/cancel-fork-runs.yml` when no scheduled workflow cancels fork runs: every five minutes it cancels each run, in any waiting or running status, whose head repository is not this one (a deleted fork included), reading run metadata only. |
+| H-WF-15 | Removes `insecure-external-code-execution: allow` from Dependabot. |
+| H-DP-01 | Adds the missing ecosystems to `dependabot.yml` (or creates it), and a five-day cooldown and version and security groups to each entry. |
+| H-BR-06 | Appends `CODEOWNERS` rules for `.github/`, the settings files and the release scripts, with `--owners` or the owners of the file's last rule; a file name that is not a plain path (`[A-Za-z0-9._/-]`) is listed under `manual`, never written. |
+| H-CC-01 | Adds the private contact (`--contact`, else GitHub's private form for `--repository`) and the answer time (`--response-days`) to `SECURITY.md`, or creates it. |
+| H-ASF-01 | Under `asf` only: removes `bypass_teams` and `Team` entries from `.asf.yaml`, and adds the `check-asf-yaml-no-teams` hook (a `pygrep` hook, no script) to the pre-commit configuration. |
+| H-ASF-02 | Under `asf` only: removes `github.oidc_subject` from `.asf.yaml`. |
+
+- **Selection.** Without `--measure`, every GAP measure of the summary that has a recipe; with it, only the measures named.
+  The `H-ASF-*` recipes are refused under any other profile, and no other recipe opens `.asf.yaml` there.
+- **Line edits.** A recipe finds the lines to change from the parsed file and inserts, replaces or removes only those, so comments and the formatting of the rest of the file stay as they are.
+  Each recipe reads the state it changes first, so a second run changes nothing.
+  What it cannot change safely (a download without a checksum, an unpinned install in a `run:` step, an `if:` written as a block scalar, an action ref that is not found) is listed under `manual` with the file and line.
+- **Action refs.** The tool makes no network call.
+  When a ref is missing it exits `3` with `"needs"`: one `{"repository", "save", "command"}` entry per action repository, where `command` is the `git ls-remote --heads --tags` read whose output goes to `<refs-dir>/<save>`.
+  `--no-resolve` lists the unresolved refs under `manual` instead.
+- **Output.** `--diff` gets the unified diff; `--drafts-dir` gets `paths.txt` (the changed files, for `vetted-op-checks` and `git-stage`), `commit-message.txt` and `pr-body.md`, which names what stays by hand and, under `asf` after an `.asf.yaml` change, the commits@ check.
+  Stdout lists the files and, per measure, `notes` and `manual`.
+- **Writes.** Only with `--write`, only regular files under the checkout, never through a symbolic link.
+- **Parameters.** `--owners` takes `@user`, `@org/team` or an address; a refused owner, repository, digest or answer time exits `2`.
+
+The tests apply the recipes to the `weak` fixture and run the file checks on the result: every recipe measure passes, except the parts that stay by hand.
 
 ## Settings changes
 

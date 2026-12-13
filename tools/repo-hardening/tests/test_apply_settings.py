@@ -155,7 +155,8 @@ def test_the_write_grant_matches_the_vetted_ops_readme():
     match = re.search(r'^"repo-hardening-apply"\s*=\s*(\[.*?\])', text, re.MULTILINE | re.DOTALL)
     assert match, "the repo-hardening-apply grant is no longer in the vetted-ops README"
     granted = set(tomllib.loads("grant = " + re.sub(r"#[^\n]*", "", match.group(1)))["grant"])
-    assert granted == APPLY_WRITES | APPLY_READS
+    # The git-* steps belong to the file changes (vetted-git-publish), not to the settings plan.
+    assert {op for op in granted if not op.startswith("git-")} == APPLY_WRITES | APPLY_READS
 
 
 def test_measures_without_an_operation_or_an_input_are_made_by_hand():
