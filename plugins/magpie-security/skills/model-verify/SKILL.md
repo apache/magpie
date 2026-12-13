@@ -276,7 +276,7 @@ a bare heading counts as missing.
 written or last checked against, `| Rubric | Alpha-Omega threat-model <version> @ <commit> |`.
 A header with no such row, or one with no version and commit, is reported as a soft gap with the
 remediation of adding the pin of the rubric this run checked against.
-A pin older than the installed rubric is reported the same way, naming both.
+A pin that differs from the installed rubric is reported the same way, naming both.
 
 Not part of the minimum bar — good to have, verification passes without them:
 §1.6 build-time and configuration variants (required only when the project has

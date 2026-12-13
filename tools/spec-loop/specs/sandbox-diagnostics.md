@@ -233,6 +233,11 @@ error, and two skills that probe or verify the setup on demand.
 
 ## Behaviour & contract
 
+- **Cloud reads.** With the sandbox enabled, check 9 verifies both `vetted-op-cloud` launcher exclusions
+  and approval rules, the credential protections and the direct CLI denies (#2893).
+  A configured cloud policy triggers this check even if all launcher rules are missing.
+  The operator confirms live hook registration and trust before running a cloud read.
+
 - **The catalog is the source of truth.** The hook, the doctor and the
   verify skill are discoverability layers over it. A new failure mode
   lands as a catalog entry first; the same change adds a `match … hint=`

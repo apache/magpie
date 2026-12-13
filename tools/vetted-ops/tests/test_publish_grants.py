@@ -50,6 +50,8 @@ NOT_NEEDED: dict[str, set[str]] = {
     "issue-fix-workflow": DRAFT_PR_FLOW,
     "audit-finding-fix": DRAFT_PR_FLOW,
     "release-prepare": DRAFT_PR_FLOW,
+    # Opens a ready pull request the user confirmed, and labels nothing.
+    "repo-hardening-apply": {"pr-add-label"},
 }
 
 

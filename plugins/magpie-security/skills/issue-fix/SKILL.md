@@ -226,7 +226,7 @@ Write its exit and JSON (`{exit, result, error}`) and run `<sm> flow`:
 
 ## Step 0 — Pre-flight check
 
-`<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-fix X --input <scratch>/<file>.json`
+`<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-fix X --input <scratch>/<file>.json`
 ([`security-management`](../../../../tools/security-management/README.md)); it prints JSON and runs nothing, and public-bound text reaches it only in files written with the Write tool.
 
 Do **all** of these before the Step 1 sync.

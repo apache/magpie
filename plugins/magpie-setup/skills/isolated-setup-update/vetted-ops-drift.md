@@ -6,13 +6,17 @@
 Read from `SKILL.md` § *The vetted-ops split and exclusion* when the adopter uses the `vetted-ops` dispatcher.
 
 **First, and most important: has `vetted-op` drifted into `allow`?**
-Only `vetted-op-read` belongs there.
+Only `vetted-op-read` belongs there by default.
 The write dispatcher in an `allow` list grants the whole catalogue, because whoever runs an invocation chooses the caller name it passes.
 Report that as a must-fix, ahead of anything else in this section.
 `vetted-op-tracker` or `vetted-op-git` in `allow`, or an excluded write dispatcher with no matching `ask` rule, is the same must-fix.
 `vetted-op-tracker`, `vetted-op-git` and `vetted-op` each in `ask` and in `sandbox.excludedCommands` (both the `uv run --project` and `uvx --from` forms) is the intended wiring; a missing entry is drift, since without the exclusion their writes fail in the sandbox (for `vetted-op-git`, an SSH push gets no connection through the sandbox's proxy and a linked worktree's administrative directory is read-only there).
 `vetted-op-tracker-batch` and `vetted-op-tracker-batch-unprompted` are wired the same way.
 `vetted-op-tracker-batch` in `allow` is the same must-fix as any write dispatcher there; `vetted-op-tracker-batch-unprompted` in `allow` is correct only when the approved policy sets `[approval] private_tracker_writes = "none"`, and a must-fix otherwise.
+
+For `vetted-op-cloud`, compare both exclusions, both approval rules, the credential denies and the
+`cloud-cli` hook with [verification check 9](../isolated-setup-verify/conditional-checks.md#check-9--the-vetted-ops-split-and-exclusion).
+Treat a missing protection as drift. Ask the maintainer to confirm any deliberate opt-in before preserving a cloud `allow`.
 
 **Second, `permissions.deny` still covers both surfaces**, each with an `Edit` rule:
 

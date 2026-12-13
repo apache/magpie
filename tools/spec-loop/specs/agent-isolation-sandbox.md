@@ -279,7 +279,7 @@ See `docs/adapters/harnesses/junie.md`.
   Claude-shaped `hookSpecificOutput` deny; inspects every shell command
   before it runs and denies the ones that break a hard framework rule,
   independent of model memory. The guard decisions live in a single
-  harness-agnostic `dispatch()` core so every wired harness enforces
+  harness-agnostic `evaluate()` core so every wired harness enforces
   an identical rule set. Git guards resolve the subcommand by walking
   past git's global options (`git -C <dir> commit`, `git -c k=v commit`,
   `git --no-pager commit`), never by a fixed argv slice, and
@@ -784,6 +784,10 @@ The reference model is four layers, layered:
      for `vetted-op-tracker-batch-unprompted` alone, which runs only a policy
      set to `private_tracker_writes = "none"` (#2369; see
      [`vetted-command-surface.md`](vetted-command-surface.md)).
+   - the cloud dispatcher `vetted-op-cloud`, in both forms and on `ask` by default (#2893).
+     Cloud reads run outside the sandbox with separate credentials.
+     The file tools and sandbox deny access to `~/.aws`, `~/.config/gcloud`,
+     `~/.azure` and `~/.config/apache-magpie/cloud`.
    - the adversarial-review tool, in its single-line form
      (`uvx --from ~/.claude/magpie/adversarial-review adversarial-review *`),
      because the reviewer CLIs need network and their own credentials

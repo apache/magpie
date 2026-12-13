@@ -152,6 +152,11 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
    - `permissions.deny` contains the verbatim entries listed in
      [`src/sandbox_lint/__init__.py`](src/sandbox_lint/__init__.py)
      (`REQUIRED_PERMISSIONS_DENY`).
+   - Both launchers of `vetted-op-cloud` use the protected vetted-ops
+     path and require confirmation outside the sandbox. A maintainer may
+     move the exact rules to `allow` after reviewing the read catalogue.
+     The agent cannot read or edit `~/.aws`, `~/.azure`, `~/.config/gcloud`
+     or the dedicated provider folders under `~/.config/apache-magpie/cloud/`.
    - When a `Bash(...)` permission rule or a `sandbox.excludedCommands`
      entry names a vetted-op dispatcher (the defensive `Edit` deny rules
      alone do not count), the read dispatcher never prompts:

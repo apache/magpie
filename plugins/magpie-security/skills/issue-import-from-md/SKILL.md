@@ -216,7 +216,7 @@ Before running, the skill needs:
 - **Read access to the markdown file** — the skill expects an
   absolute path or a path relative to `cwd`.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
-  `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import-from-md X`.
+  `<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-import-from-md X`.
   It prints JSON and runs nothing; finding-derived text reaches it only in the findings file itself or in files written with the Write tool.
 
 No Gmail, no PonyMail, no `<upstream>` access: there is no inbound thread and no reporter.
@@ -272,7 +272,7 @@ inside a double-quoted `gh search issues "<keywords>"`, `$(...)` and backticks w
 `<scratch>/import-md-<basename>-<index>-kw.txt` (`<basename>` is the source filename without `.md`), then clean it:
 
 ```bash
-uv run --project <framework>/tools/security-management security-management issue-import-from-md keyword --file <scratch>/import-md-<basename>-<index>-kw.txt --tracker <tracker>
+uvx --from <framework>/tools/security-management security-management issue-import-from-md keyword --file <scratch>/import-md-<basename>-<index>-kw.txt --tracker <tracker>
 ```
 
 It keeps only `A-Za-z0-9._ -` (`tr -cd 'A-Za-z0-9._ -'`, never a leading `-`) and prints `cleaned` and the plain `search_command` with it single-quoted:

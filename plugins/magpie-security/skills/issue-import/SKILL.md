@@ -204,7 +204,7 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 - **At least one mail-source backend** covering `list_recent_threads`, `read_thread` and `create_draft` ([which, and why](backends/mail-source-probe.md#which-backends-the-skill-needs)).
 - **`gh` authenticated** with collaborator access to `<tracker>`.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
-  `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-import X`.
+  `<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-import X`.
   It prints JSON and runs nothing; report-derived text reaches it only in files written with the Write tool.
 
 Scratch files (Steps 2a, 2c, 7) live under `<scratch>/`, the session scratch directory as an absolute path (fall back to `$TMPDIR`);

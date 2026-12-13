@@ -332,6 +332,9 @@ def check_codex_invariants(
             "rules/magpie.rules: git fetch must not be allowed; a prefix rule also matches "
             "--upload-pack, which runs a command, and local-path remotes"
         )
+    for cli in ("aws", "gcloud", "az", "gsutil", "bq", "aws-vault"):
+        if not any(rule.matches(cli) for rule in forbidden_rules):
+            errors.append(f"rules/magpie.rules: direct {cli} commands must be forbidden")
     if not any(rule.has("gh", "auth", "token") for rule in forbidden_rules):
         errors.append("rules/magpie.rules: gh auth token must be forbidden")
     if not any(rule.has("gh", "auth", "refresh") for rule in forbidden_rules):

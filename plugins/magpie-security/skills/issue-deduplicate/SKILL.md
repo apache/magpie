@@ -245,7 +245,7 @@ does **not** auto-pick. Practical guidance to offer when asked:
 - **`gh` CLI authenticated** with collaborator (issue-write) access to `<tracker>`.
 - **`uv` installed**, for the Step 5 CVE-JSON regeneration.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
-  `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-deduplicate X --input <scratch>/<file>.json`.
+  `<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-deduplicate X --input <scratch>/<file>.json`.
   It prints JSON and runs nothing; tracker text reaches it only in files written with the Write tool.
   A refusal exits `2` with `{ok: false, refused}`: show it and stop the step.
 

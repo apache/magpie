@@ -156,10 +156,21 @@ def test_mirror_names_count(project: Path, config: Path) -> None:
     assert codes(project, config, skill="magpie-security-issue-invalidate") == ["threat-model-missing"]
 
 
-def test_silent_when_the_records_cannot_be_read(project: Path, config: Path) -> None:
-    assert codes(project, config) == []  # no installed_plugins.json at all
+def test_no_plugin_record_at_all_is_missing(project: Path, config: Path) -> None:
+    assert not (config / "plugins" / "installed_plugins.json").exists()
+    assert codes(project, config) == ["threat-model-missing"]
+
+
+def test_silent_when_the_record_is_malformed(project: Path, config: Path) -> None:
     (config / "plugins").mkdir(parents=True)
     (config / "plugins" / "installed_plugins.json").write_text("{not json", encoding="utf-8")
+    assert codes(project, config) == []
+    (config / "plugins" / "installed_plugins.json").write_text('{"plugins": []}', encoding="utf-8")
+    assert codes(project, config) == []
+
+
+def test_silent_when_the_record_is_unreadable(project: Path, config: Path) -> None:
+    (config / "plugins" / "installed_plugins.json").mkdir(parents=True)  # exists, read fails
     assert codes(project, config) == []
 
 

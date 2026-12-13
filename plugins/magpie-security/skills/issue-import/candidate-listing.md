@@ -137,7 +137,7 @@ Never read a body to decide.
 and `threads[]`, each `{thread_id, messages: [{subject, from}]}` — then:
 
 ```bash
-uv run --project <framework>/tools/security-management security-management issue-import prefilter --threads <scratch>/threads.json
+uvx --from <framework>/tools/security-management security-management issue-import prefilter --threads <scratch>/threads.json
 ```
 
 It applies the rules in order, the first match winning, and prints each thread's `decision`, `rule` and `class`:

@@ -179,7 +179,8 @@ def test_the_equals_form_is_read(skills, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "entry", ["vetted-op-tracker-batch", "vetted-op-tracker-batch-unprompted", "vetted-op-git"]
+    "entry",
+    ["vetted-op-tracker-batch", "vetted-op-tracker-batch-unprompted", "vetted-op-git", "vetted-op-cloud"],
 )
 def test_every_vetted_op_entry_point_is_checked(skills, tmp_path, entry):
     t = write(tmp_path / "s.jsonl", skill_call("cve-allocate"))
@@ -411,7 +412,7 @@ def test_codex_transcripts_are_not_read(skills, tmp_path, capsys):
         "transcript_path": t,
         "tool_input": {"command": LAUNCH.format(caller="security-issue-sync")},
     }
-    assert agent_guard._claude_event(event, "codex") == 0
+    assert agent_guard._codex_event(event) == 0
     assert "vetted-ops-caller" not in capsys.readouterr().out
 
 

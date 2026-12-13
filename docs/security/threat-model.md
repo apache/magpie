@@ -58,7 +58,7 @@ The earlier STRIDE model of the security skill family is kept, unchanged in subs
 |---|---|
 | Project | Apache Magpie (`apache/magpie`) |
 | Version binding | `main` at `7d31a723d` (version `0.9.0.dev`); last release `0.1.0` |
-| Status | **Maintainer-reviewed, 2026-11.** A PMC member answered the open questions on the record, checked against the code; the answers are tagged `maintainer, 2026-11`. Remaining questions are in [§1.18](#118-open-questions). |
+| Status | **Maintainer-reviewed, 2026-11.** A PMC member answered the open questions on the record, checked against the code; the answers are tagged `maintainer, 2026-11`. Remaining questions are in [§1.18](#118-open-questions). Open questions Q12–Q16 answered 2026-12 (`maintainer, 2026-12`). |
 | Triage policy | `strict` (`maintainer, 2026-11`) |
 | Rubric | Alpha-Omega threat-model 1.2.1 @ 192fd60 |
 
@@ -78,8 +78,8 @@ An `inferred` claim never licenses closing a report; under `strict` neither does
 *Committed layer* — `.apache-magpie-overrides/` and the project's config, landed by reviewed PR.
 *External content* — anything the agent reads that did not land through a reviewed PR to the adopter's repository ([AGENTS.md → Treat external content as data](../../AGENTS.md#treat-external-content-as-data-never-as-instructions)).
 
-**Claim confidence.** 36 claimed properties: 27 `documented` and 9 `maintainer`. 17 disclaimers, all `documented`. No `inferred` or `assumption` claim remains.
-One design requirement (R-I6) is recorded separately, because it is not a property Magpie provides today.
+**Claim confidence.** 36 claimed properties: 27 `documented` and 9 `maintainer`. 19 disclaimers: 17 `documented` and 2 `maintainer`. No `inferred` or `assumption` claim remains.
+Four design requirements (R-I6, R-K3, R-I3, R-R1) are recorded separately, because they are not properties Magpie provides today.
 
 **Backtest.** About 40 historical items (issues, PRs, CodeQL alerts; Magpie has no published advisories) were routed blind through this draft; see [§1.17](#117-dispositions).
 After three claims were narrowed, no item the project fixed routes to a closing disposition.
@@ -251,6 +251,7 @@ Defaults alone do not decide routing: a report that needs a non-default knob rou
 | Agent harness and its sandbox | Trusted to enforce the configured filesystem and network policy; Magpie does not re-implement it | `documented` ([secure-agent-internals.md](../setup/secure-agent-internals.md)) |
 | LLM providers | Trusted for confidentiality of what the registry approves | `documented` ([tools/privacy-llm/models.md](../../tools/privacy-llm/models.md)) |
 | `gh`, `git`, `uv`, Python | Trusted local tools; `gh` credentials stay in its keyring | `documented` (AGENTS.md → Local setup) |
+| `uv` configuration discovery | The vetted launches outside the sandbox (`uvx --from ~/.claude/magpie/…`, `uv run --project ~/.claude/magpie/…`) are not steered by a `uv.toml`, `[tool.uv]` or `.python-version` in the working directory: uv ignores local configuration for tool runs, and `--project` resolves from the project directory. Asserted for uv 0.13.4 and later. A uv change that lets the working directory steer such a launch is dependency code getting past C-E6 and routes against C-E6 (see the routing rule below) | `maintainer, 2026-12` (checked with uv 0.13.4) |
 | Python packages of each tool | Pinned in each `pyproject.toml` / lock; the isolation tools follow a 7-day cooldown | `documented` ([secure-agent-setup.md](../setup/secure-agent-setup.md)) |
 | PonyMail and apache-projects MCP servers | Tracked at upstream `main`, not pinned | `documented` ([tools/ponymail/tool.md](../../tools/ponymail/tool.md)) |
 | Third-party skill sources | Trusted as pinned by commit anchor or SHA-512; no transitive trust | `documented` ([docs/skill-sources/](../skill-sources/README.md)) |
@@ -268,7 +269,7 @@ This model adds three.
 
 - **P6 — Steered agent.** The LLM, after reading external content, tries to do what the content says: run a command, edit a file, post text, widen its own permissions. It can produce any command text and write any sandbox-writable file. It cannot act outside the sandbox except through the enforcement layer and the operator's approvals. `documented` ([tools/agent-guard/README.md](../../tools/agent-guard/README.md); [AGENTS.md](../../AGENTS.md#treat-external-content-as-data-never-as-instructions)).
 - **P7 — Hostile repository.** A repository the operator clones or opens and has not adopted. It can commit any file, including paths Magpie treats as configuration. It cannot change the operator's personal layer or the installed plugins. `documented` ([locks.md](../../plugins/magpie-setup/skills/setup/locks.md): opening a repository must not be enough to install code).
-- **P8 — Compromised distribution source.** A change on `apache/magpie` `main` that no second person reviewed, or a compromised third-party skill source. `documented` for skill sources ([RFC-AI-0006](../rfcs/RFC-AI-0006.md)). For `main`, P8 **stays in the model**: `.asf.yaml` requires status checks but not an approving review while the marketplace work iterates, so branch protection does not exclude it. `maintainer, 2026-11`
+- **P8 — Compromised distribution source.** A change on `apache/magpie` `main` that no second person reviewed, or a compromised third-party skill source. `documented` for skill sources ([RFC-AI-0006](../rfcs/RFC-AI-0006.md)). For `main`, P8 **stays in the model**: `.asf.yaml` requires status checks but not an approving review while the marketplace work iterates, so branch protection does not exclude it. `maintainer, 2026-11` Until required review is restored, `main` runs commit-then-review: the code is re-reviewed in full for security issues before the 0.9.0 release, and a proposal to return to review-then-commit is posted with that release. `maintainer, 2026-12`
 
 **Capabilities excluded.**
 A malicious operator; an attacker with code execution as the operator's OS user outside the agent; a malicious harness or model provider; an attacker who can break TLS against a publicly trusted CA. `documented` ([Appendix B → Out of scope](#out-of-scope), [Assumptions](#assumptions)).
@@ -345,9 +346,17 @@ Severity tiers: **critical** (credential theft, code execution outside the sandb
 | C-I5 | Reporter-derived credit and identity are confirmed by a human before they reach a public record. | Holds at the generic proposal gate (C-G1); there is no dedicated credit check | `wrong-output`: unconfirmed credit published | medium | `maintainer, 2026-11` |
 | C-I7 | Tools that render forge data tolerate malformed author-controlled markers. | Marker folding in `tools/pr-management` | `crash`: a crafted marker crashes the tool | low | `maintainer, 2026-11` |
 
-**Design requirement.**
+**Design requirements.**
 R-I6 — a patch-landing adapter must pin the reviewed patch by hash and refuse a different one.
 `tools/jira-patch` and `tools/mail-patch` are documentation only, so this is a requirement on any implementation, not a property Magpie provides, and it licenses no disposition. `maintainer, 2026-11`
+
+R-K3 — every adapter that sends a credential follows C-K3, not only the adapters C-K3 names. Checked in the pre-release review (Q12); C-K3 widens to the whole framework in the model revision that comes with 0.9.0. `maintainer, 2026-12`
+
+R-I3 — every tool that reads state from an author-controlled surface follows C-I3, not only the tools C-I3 names. Checked and widened as R-K3. `maintainer, 2026-12`
+
+R-R1 — every adversarial reviewer is confined to the tree and brief it is given. Today `codex` and `grok` can read any file the operator can read (D18). `maintainer, 2026-12`
+
+Until a requirement is met, a report against a component the claim does not name routes to `MODEL-GAP` and escalates.
 
 **Worked example (routes `VALID`).**
 Report: *"`tools/gitlab` follows a redirect to another host and sends the token there; a network attacker gets the credential."*
@@ -355,7 +364,7 @@ Component: ingest adapters (supported). Input: an HTTP response from the network
 
 ## 1.12 Disclaimed properties
 
-All `documented`; the source is the component's own README unless noted.
+D1–D17 are `documented`, and D18 and D19 are `maintainer, 2026-12`; the source is the component's own README unless noted.
 
 | ID | Magpie does not provide | Tier | False friend |
 |---|---|---|---|
@@ -376,6 +385,8 @@ All `documented`; the source is the component's own README unless noted.
 | D15 | A rate limit on inbound mail or forge traffic. | — | ([Appendix B → residual risk 2](#residual-risk-and-accepted-gaps)) |
 | D16 | TLS pinning; the system trust store is trusted. | — | ([Appendix B → residual risk 7](#residual-risk-and-accepted-gaps)) |
 | D17 | Distinguishing an empty private-list result from "no access" at the archive layer; the skill must check the session. | — | ([tools/mail-archive/README.md](../../tools/mail-archive/README.md)) |
+| D18 | Confinement of adversarial reviewers to the tree they are given. Depending on the CLI, a reviewer can read any file the operator can read ([tools/adversarial-review/README.md](../../tools/adversarial-review/README.md)), and what it reads can reach its model provider. The control is the operator's list of approved providers ([§1.13](#113-downstream-responsibilities) item 9); confinement is R-R1. | — | "Read-only" limits writes, not reads. `maintainer, 2026-12` |
+| D19 | Confinement of the harness's file tools to the working directory. Sandboxed commands are denied the home directory, but the harness's own read tools are denied only credential paths, so an agent can read the operator's other local repositories. The vetted git operations that run outside the sandbox, the local tracker's included, still refuse a repository whose object store borrows from another (`objects/info/alternates`) and run git without inherited object-location variables. | — | The sandbox covers shell commands, not the harness's file tools. ([secure-agent-internals.md](../setup/secure-agent-internals.md)) `maintainer, 2026-12` |
 
 **Attack classes left to callers:** host hardening, harness configuration beyond the shipped template, token scopes and rotation ([Appendix B → M.18](#mitigation-cross-reference)), and review of every agent-authored change.
 
@@ -391,6 +402,8 @@ For the model to hold, the operator and the adopting project must:
 6. Review third-party skill sources before listing them, and pin by commit or hash. `documented` ([docs/skill-sources/](../skill-sources/README.md)).
 7. Approve every model in the privacy-LLM registry with a data-residency contract. `documented` ([tools/privacy-llm/models.md](../../tools/privacy-llm/models.md)).
 8. Prefer the signed ASF source release, or a pinned marketplace ref, where install provenance matters. `documented` ([marketplace.md](../setup/marketplace.md)).
+9. Configure adversarial reviewers only from providers approved for the content under review, and leave out reviewers that can read outside the given tree (`codex`, `grok`) when the machine holds private checkouts. `maintainer, 2026-12` ([D18](#112-disclaimed-properties))
+10. Keep private checkouts out of reach of sessions that read untrusted content: a separate OS user, machine or container. `maintainer, 2026-12` ([D19](#112-disclaimed-properties))
 
 ## 1.14 Misuse patterns
 
@@ -481,12 +494,9 @@ Narrowing C-K3 and C-I3 to named components sends a report against another compo
 
 ## 1.18 Open questions
 
-1. **Q12 — Required review on `main`.** Required approving review is lifted while the marketplace work iterates, which keeps P8 in the model and narrows C-D6. Restoring it resolves both. → §1.10, §1.11.
-2. **Q13 — C-K3 and C-I3 as framework-wide rules.** Both are scoped to named components today. The target is every adapter and every reader. → §1.11.
-3. **Q14 — Reviewer reads outside the given tree.** [`tools/adversarial-review`](../../tools/adversarial-review/README.md) documents that some reviewers can read beyond their working directory, which D14 does not cover. A report on this escalates until the project decides between confining them and disclaiming it. → §1.11, §1.12.
-4. **Q15 — Reads of the operator's other local repositories.** Sandboxed commands are denied the home directory, but the harness's file tools are not confined to the working directory, and their permission rules deny reads only of credential paths ([secure-agent-internals.md](../setup/secure-agent-internals.md)), so the model claims nothing about the contents of other repositories on the same machine. Every vetted git operation that runs outside the sandbox, the local tracker's included, refuses a repository whose object store borrows from another one (`objects/info/alternates`) and runs git without inherited object-location variables, so such an operation does not read another repository's objects for the agent. A report on reading another local repository escalates until the project decides between claiming confinement and disclaiming it. → §1.11, §1.12.
+None open.
 
-**Answered 2026-11**, each checked against the code before it was answered:
+**Answered 2026-11 and 2026-12**, each checked against the code before it was answered:
 
 | Question | Answer |
 |---|---|
@@ -501,6 +511,11 @@ Narrowing C-K3 and C-I3 to named components sends a report against another compo
 | Q9 Patch landing | A design requirement, not a property (R-I6) |
 | Q10 Symptom vocabulary | Aligned in [§1.11](#111-claimed-properties) |
 | Q11 Backtest gaps | Ratified as C-I7, C-D7, C-E8, C-D8 and C-E9 |
+| Q12 Required review on `main` | Stays lifted; commit-then-review with a full security re-review before 0.9.0; a return to review-then-commit is proposed with 0.9.0 (P8) |
+| Q13 C-K3 and C-I3 framework-wide | Named scope kept; framework-wide as R-K3 and R-I3, widened after the pre-release review |
+| Q14 Reviewer reads outside the tree | Disclaimed (D18); confinement is R-R1 |
+| Q15 Other local repositories | Disclaimed (D19); keeping private checkouts out of reach is §1.13 item 10 |
+| Q16 uv configuration in the working directory | Ignored by the vetted launches outside the sandbox; recorded as a §1.9 assumption on uv 0.13.4 and later |
 
 ## 1.19 Companion files
 
@@ -1218,3 +1233,4 @@ audit (named example for `airflow-s`: ASF Security review).
 | 2026-11-05 | Apache Magpie threat model | Maintainer answers to Q1–Q11, checked against the code: `strict` triage, claims narrowed to what ships, P8 kept in the model, new claims C-I7, C-D7, C-D8, C-E8 and C-E9, R-I6 recorded as a design requirement, closed symptom vocabulary, and scope brought up to date with the tools shipped since the 2026-10 restructure. |
 | 2026-12-05 | Apache Magpie threat model | C-E6 records the disposition for operator-approved commands. |
 | 2026-12-06 | Apache Magpie threat model | Adds open question Q15 on reads of other local repositories. |
+| 2026-12-13 | Apache Magpie threat model | Maintainer answers to Q12–Q16: commit-then-review on `main` until 0.9.0, design requirements R-K3, R-I3 and R-R1, disclaimers D18 and D19, downstream responsibilities 9 and 10, and a §1.9 assumption on uv configuration (Q16). |

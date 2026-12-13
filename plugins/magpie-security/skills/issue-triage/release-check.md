@@ -78,7 +78,7 @@ Never turn a check that could not run into `false`: only a `false` that was obse
 Write `{releases, releases_capped, release_tag_pattern, affected_paths, introducing_commit, evidence: [{tag, path_present, commit_contained}]}` and run:
 
 ```bash
-uv run --project <framework>/tools/security-management security-management issue-triage released --input <scratch>/released.json
+uvx --from <framework>/tools/security-management security-management issue-triage released --input <scratch>/released.json
 ```
 
 | `verdict` | When | What it changes |

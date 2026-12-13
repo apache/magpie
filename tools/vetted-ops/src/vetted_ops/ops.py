@@ -2623,7 +2623,8 @@ _register(
         writes=True,
         summary=(
             "Re-run every job of one upstream workflow run — for a run held in "
-            "action_required that is not waiting for first-time-contributor approval."
+            "action_required that is not waiting for first-time-contributor approval, "
+            "or a run PR triage cancelled to re-run from scratch."
         ),
         build=lambda cfg, run_id: [
             "gh",

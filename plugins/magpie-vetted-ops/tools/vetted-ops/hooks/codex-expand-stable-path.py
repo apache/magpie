@@ -14,7 +14,7 @@ This hook closes the gap before the policy runs, for reads only: when the
 whole command is exactly one ``vetted-op-read`` call in that spelling, with
 plain or simply quoted arguments, it rewrites the path to the absolute stable
 path. Anything chained, redirected, substituted or spanning lines is left
-alone, and so are the write entry points, which must always prompt.
+alone. Cloud reads and the write entry points must always prompt.
 ``vetted-ops-codex-rules --hook`` renders the registration with
 ``--stable-path`` set to the path it writes into the rules, so the two cannot
 disagree; only without that argument does the home directory come from the
