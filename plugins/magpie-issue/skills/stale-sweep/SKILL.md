@@ -412,10 +412,10 @@ Re-read the draft once with the issue metadata beside it. Verify:
   vulnerability descriptions).
 
 A draft that fails the self-check is rewritten before being shown to the
-user. When the `magpie-issue` mod is available, staging candidates in
-`.magpie-issue-stale-candidates.json` opens the curation pane and saves
-pre-selections to `.magpie-issue-stale-decisions.json` (Step 5 confirmation
-still applies).
+user.
+
+Before Step 5, if the `magpie-issue` mod is available, write
+`.magpie-issue-stale-candidates.json` (`{"schema_version": 1, "candidates": [{"issue_number": 1234, "title": "...", "author": "...", "disposition": "REQUEST-UPDATE" | "CLOSE-STALE", "days_idle": 95, "remaining_days": 85}]}`) to open the curation pane; in Step 5, read `.magpie-issue-stale-decisions.json` (matching `schema_version: 1` and staged issue numbers) as pre-selections while keeping Step 5 confirmation mandatory, and delete both staging files on cancel or completion.
 
 ---
 

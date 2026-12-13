@@ -23,7 +23,6 @@ export async function getStaleSweepPaneState($: any): Promise<StaleSweepPaneStat
 export async function setStaleSweepPaneState($: any, state: StaleSweepPaneState | null): Promise<void> {
   try {
     await update($, staleSweepPaneState, () => state);
-    try { $.ui.invalidate('ui.render'); } catch { /* fail-open */ }
   } catch { /* fail-open */ }
 }
 

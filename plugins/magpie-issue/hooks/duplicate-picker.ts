@@ -1322,10 +1322,10 @@ export function register(hooks: any): void {
   hooks('ui.render', { component: 'Pane' }, async ($: any, e: any, next: any) => {
     try {
       if (e) {
-        if (e.requestId && !['duplicate-picker', 'stale-sweep'].includes(e.requestId)) {
+        if (e.requestId && e.requestId !== 'duplicate-picker') {
           return typeof next === 'function' ? next(e) : undefined;
         }
-        if (e.id && !['duplicate-picker', 'stale-sweep'].includes(e.id)) {
+        if (e.id && e.id !== 'duplicate-picker') {
           return typeof next === 'function' ? next(e) : undefined;
         }
       }
