@@ -191,7 +191,7 @@ triage history back into the document.
    written, and the copy records the model commit it came from (#1786).
 7. A model records its rubric as the §1.1 row `Rubric | Alpha-Omega threat-model
    <version> @ <commit>`: prepare writes it, update keeps it, and verify reports a
-   header without a version, or one older than the installed rubric, as a soft gap
+   header without a version, or one that differs from the installed rubric, as a soft gap
    that never changes the grade. The plugin itself is recommended, never installed
    ([adoption and setup](adoption-and-setup.md), item 46).
 
