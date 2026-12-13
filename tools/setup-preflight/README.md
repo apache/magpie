@@ -255,16 +255,18 @@ That write is a named operation too:
 
 ```bash
 uv run --project tools/setup-preflight setup-lock-write --write \
+  --lock <adopter-root>/.apache-magpie.lock \
   --min-version 0.3.0 \
   --plugin magpie-setup --plugin magpie-utilities \
-  --plugin magpie-agent-guard --plugin magpie-vetted-ops
+  --plugin magpie-agent-guard --plugin magpie-vetted-ops \
+  --plugin magpie-security-tools
 ```
 
 The copied checker runs the same command as a module:
 
 ```bash
 PYTHONPATH="<checker-dir>" magpie-python -P -m setup_preflight.lock_write --write \
-  --min-version 0.3.0 --plugin magpie-setup
+  --min-version 0.3.0 --plugin magpie-setup --plugin magpie-security-tools
 ```
 
 It writes only the floor. It carries over the `reconciled:` block and the

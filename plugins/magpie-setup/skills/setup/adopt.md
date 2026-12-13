@@ -128,10 +128,16 @@ Run it from the framework checkout:
 
 ```bash
 uv run --project tools/setup-preflight setup-lock-write --write \
+  --lock <adopter-root>/.apache-magpie.lock \
   --min-version <version> \
   --plugin magpie-setup --plugin magpie-utilities \
-  --plugin magpie-agent-guard --plugin magpie-vetted-ops
+  --plugin magpie-agent-guard --plugin magpie-vetted-ops \
+  --plugin magpie-security-tools
 ```
+
+Pass `--lock` explicitly: the default resolves relative to the framework
+checkout, where it names Magpie's own local marker rather than the
+adopting repository's lock.
 
 On an installed copy, run the same command through the installed
 pre-flight package selector from
@@ -154,6 +160,7 @@ plugins:
   - magpie-utilities
   - magpie-agent-guard
   - magpie-vetted-ops
+  - magpie-security-tools
 ```
 
 - **`min_version` is the Magpie version installed on this machine right

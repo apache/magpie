@@ -22,6 +22,7 @@ import json
 import pytest
 
 from setup_preflight import lock_write
+from setup_preflight.lockfile import load
 
 OLD = """\
 # .apache-magpie.lock — committed; the project's floor.
@@ -40,6 +41,25 @@ reconciled:
   at:      2026-01-01
   skills:
     magpie-setup: sha256:abc123
+"""
+
+# A lock whose floor fields sit after `reconciled:`, which the reader accepts.
+FIELDS_AFTER_RECONCILED = """\
+# .apache-magpie.lock — committed; the project's floor.
+
+method:       marketplace
+url:          apache/magpie
+
+reconciled:
+  version: 0.1.0
+  at:      2026-01-01
+  skills:
+    magpie-setup: sha256:abc123
+
+min_version:  0.1.0
+
+plugins:
+  - magpie-setup
 """
 
 
@@ -78,6 +98,52 @@ def test_a_re_adoption_preserves_comments_and_the_reconciled_block(tmp_path):
     assert "magpie-utilities" not in text
     assert "reconciled:\n  version: 0.2.0\n  at:      2026-01-01\n" in text
     assert "    magpie-setup: sha256:abc123\n" in text
+
+
+def test_two_writes_round_trip_the_version_and_plugins(tmp_path):
+    lock = tmp_path / ".apache-magpie.lock"
+    lock.write_text(FIELDS_AFTER_RECONCILED, encoding="utf-8")
+    lock_write.run(lock, "0.2.0", ["magpie-setup", "magpie-utilities"], write=True)
+    report = lock_write.run(
+        lock,
+        "0.3.0",
+        ["magpie-setup", "magpie-utilities", "magpie-agent-guard"],
+        write=True,
+    )
+    assert report["action"] == "update"
+    parsed = load(lock)
+    assert parsed is not None
+    assert parsed.min_version == "0.3.0"
+    assert parsed.plugins == ["magpie-setup", "magpie-utilities", "magpie-agent-guard"]
+
+
+def test_a_stamp_with_an_inline_comment_is_preserved(tmp_path):
+    lock = tmp_path / ".apache-magpie.lock"
+    lock.write_text(OLD.replace("reconciled:\n", "reconciled:  # last checked\n"), encoding="utf-8")
+    report = lock_write.run(lock, "0.3.0", ["magpie-setup", "magpie-utilities"], write=True)
+    text = lock.read_text(encoding="utf-8")
+    assert report["preserved_reconciled"] is True
+    assert "reconciled:  # last checked\n  version: 0.2.0\n" in text
+    parsed = load(lock)
+    assert parsed is not None
+    assert parsed.reconciled is not None
+    assert parsed.reconciled.version == "0.2.0"
+
+
+def test_an_inline_plugins_comment_does_not_hide_the_acceptance_comment(tmp_path):
+    lock = tmp_path / ".apache-magpie.lock"
+    text = OLD.replace("plugins:\n", "plugins:  # adopted families\n").replace(
+        "  - magpie-setup\n", "  - magpie-setup  # required\n"
+    )
+    lock.write_text(text, encoding="utf-8")
+    report = lock_write.run(lock, "0.3.0", ["magpie-setup", "magpie-utilities"], write=True)
+    assert report["comments_preserved"] == ["magpie-setup"]
+    assert report["comments_dropped"] == []
+    written = lock.read_text(encoding="utf-8")
+    assert "plugins:  # adopted families\n" in written
+    assert (
+        "  # contributor-growth gaming risk accepted; config stays personal\n  - magpie-setup  # required\n"
+    ) in written
 
 
 def test_refuses_to_lower_min_version_and_leaves_the_file_alone(tmp_path):

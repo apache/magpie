@@ -56,7 +56,7 @@ import tempfile
 from pathlib import Path
 
 from . import version
-from .lockfile import MalformedLock, load
+from .lockfile import MalformedLock, load, strip_comment
 from .settings_merge import known_plugins
 
 DEFAULT_LOCK = Path(".apache-magpie.lock")
@@ -68,42 +68,72 @@ class Refused(ValueError):
     """The lock cannot be written without losing or weakening its record."""
 
 
-def _plugin_comments(text: str) -> dict[str, str]:
-    """Comment lines directly above each `- plugin` entry in `plugins:`."""
+def _plugin_layout(text: str) -> tuple[str | None, dict[str, str], dict[str, str]]:
+    """The `plugins:` header line and, per entry, its comments and original line.
+
+    Matching uses the reader's normalization (`strip_comment`), so an inline
+    comment on the header or on an entry does not hide either one.  The lines
+    kept for output are the originals, because the comment above an entry is
+    the accepted-risk record `adopt` Step 1 writes.
+    """
+    header: str | None = None
     comments: dict[str, str] = {}
+    entries: dict[str, str] = {}
     pending: list[str] = []
     in_plugins = False
     for line in text.splitlines():
-        stripped = line.strip()
+        normalized = strip_comment(line)
+        body = normalized.strip()
         if not in_plugins:
-            if line == "plugins:":
+            if body == "plugins:":
                 in_plugins = True
+                header = line.rstrip()
             continue
-        if not stripped:
-            pending = []
+        if not body:
+            if line.strip().startswith("#"):
+                pending.append(line.rstrip())
+            else:
+                pending = []
             continue
-        if stripped.startswith("#"):
-            pending.append(line.rstrip())
-            continue
-        if stripped.startswith("- "):
+        if normalized == normalized.lstrip(" "):
+            break
+        if body.startswith("- "):
+            name = body[2:].strip()
             if pending:
-                comments[stripped[2:].strip()] = "\n".join(pending)
+                comments[name] = "\n".join(pending)
+            entries[name] = line.rstrip()
             pending = []
             continue
         break
-    return comments
+    return header, comments, entries
 
 
 def _reconciled_block(text: str) -> str:
-    """The `reconciled:` block, verbatim, including any trailing comment lines."""
+    """The `reconciled:` block, verbatim, stopping at the next top-level field."""
     lines = text.splitlines()
-    start = next((i for i, line in enumerate(lines) if line == "reconciled:"), None)
+    start = next((i for i, line in enumerate(lines) if strip_comment(line).strip() == "reconciled:"), None)
     if start is None:
         return ""
-    return "\n".join(lines[start:]).rstrip() + "\n"
+    end = len(lines)
+    for i in range(start + 1, len(lines)):
+        normalized = strip_comment(lines[i])
+        if not normalized.strip():
+            continue
+        if normalized == normalized.lstrip(" "):
+            end = i
+            break
+    return "\n".join(lines[start:end]).rstrip() + "\n"
 
 
-def _render(url: str, min_version: str, plugins: list[str], comments: dict[str, str], reconciled: str) -> str:
+def _render(
+    url: str,
+    min_version: str,
+    plugins: list[str],
+    header: str | None,
+    comments: dict[str, str],
+    entries: dict[str, str],
+    reconciled: str,
+) -> str:
     lines = [
         HEADER.rstrip("\n"),
         "",
@@ -111,12 +141,12 @@ def _render(url: str, min_version: str, plugins: list[str], comments: dict[str, 
         f"url:          {url}",
         f"min_version:  {min_version}",
         "",
-        "plugins:",
+        header or "plugins:",
     ]
     for plugin in plugins:
         if plugin in comments:
             lines.append(comments[plugin])
-        lines.append(f"  - {plugin}")
+        lines.append(entries.get(plugin, f"  - {plugin}"))
     body = "\n".join(lines) + "\n"
     if reconciled:
         body += "\n" + reconciled
@@ -175,9 +205,9 @@ def run(
             if existing.min_version and version.below(min_version, existing.min_version):
                 raise Refused(f"refusing to lower min_version from {existing.min_version} to {min_version}")
 
-    comments = _plugin_comments(old_text)
+    header, comments, entries = _plugin_layout(old_text)
     reconciled = _reconciled_block(old_text)
-    new_text = _render(url, min_version, plugins, comments, reconciled)
+    new_text = _render(url, min_version, plugins, header, comments, entries, reconciled)
     if old_text == new_text:
         return {
             "action": "unchanged",
