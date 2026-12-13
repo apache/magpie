@@ -60,9 +60,12 @@ A measure that applies to all repositories names no ASF-only system outside `rou
 
 ## The validator
 
+Run these examples from the framework checkout.
+The second command needs the audit skill's pages, which ship with the repo-health plugin.
+
 ```bash
 uv run --project tools/repo-hardening repo-hardening-catalogue-validate
-uv run --project tools/repo-hardening repo-hardening-catalogue-validate path/to/catalogue.toml --pages-dir path/to/checks
+uv run --project tools/repo-hardening repo-hardening-catalogue-validate --pages-dir plugins/magpie-repo-health/skills/hardening-audit/checks
 ```
 
 It refuses:
@@ -80,7 +83,21 @@ With `--pages-dir DIR` it also requires a page `DIR/<ID>.md` for every measure; 
 
 The same checks are importable: `repo_hardening.validate(path, pages_dir=None)` returns the list of problems, empty when the catalogue is valid, and `repo_hardening.measures()` returns the entries.
 
-The `repo-hardening-catalogue` prek hook runs the validator on every change to this tool, and the tests under `tests/` run in the workspace test suite.
+In the framework checkout, the `repo-hardening-catalogue` prek hook supplies the audit skill's `checks/` directory.
+The workspace tests also check that page IDs, evidence sources and management profiles match the catalogue.
+
+The pages are maintainer references, independent of which checks the current audit implements.
+For each ID, keep file, GitHub API and external evidence separate.
+The report combines the results it receives without checking that every source for an ID was covered.
+For a measure with several sources, a PASS from one source alone cannot establish an overall PASS.
+For example, finding no publishing workflow tells you nothing about the live environment rules.
+Report a confirmed shortfall as GAP, and leave an unreadable field UNKNOWN with a question for its owner.
+A current opt-out with a reason stays visible as OPTED-OUT.
+Use only the selected profile's route and compare declared settings with live values under `asf`.
+Use permitted reads only.
+For cloud checks without a configured provider, ask the maintainer and record the date of the answer.
+The audit records its state but never changes repository settings or handles secret values.
+Routes describe proposals for review, including work an administrator must perform when no vetted operation is available.
 
 ## Profile and measure selection
 
