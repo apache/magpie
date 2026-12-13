@@ -413,10 +413,14 @@ def rollup_amend_latest(r: Runner, *, number: str, action: str, text: str) -> in
     if not entries:
         raise ProcedureRefused(f"rollup on {r.tracker}#{number} has no entries")
     latest = entries[-1]
+    entry = build_entry(date=latest.date, user=latest.user, action=latest.action, body=text)
+    try:
+        new_body = replace_latest_entry(existing, entry)
+    except ValueError as exc:
+        raise ProcedureRefused(str(exc)) from exc
     if latest.action != action:
         raise ProcedureRefused(f"latest entry is {latest.action!r}, not {action!r}; refusing to amend")
-    entry = build_entry(date=latest.date, user=latest.user, action=latest.action, body=text)
-    _patch_comment(r, _rest_id(r, rollup), replace_latest_entry(existing, entry))
+    _patch_comment(r, _rest_id(r, rollup), new_body)
     _say(f"{'dry-run: ' if r.dry_run else ''}amended latest entry on {r.tracker}#{number} ({action!r})")
     _print_url("" if r.dry_run else str(rollup.get("url") or ""))
     return 0

@@ -207,7 +207,9 @@ envelope and the ruler. `--dry-run` reports create-vs-append without
 writing. `amend-latest <N> --action "<Action>" --entry-body-file …`
 replaces the body of the most recent entry (keeping its date and user)
 when a later step of the same pass has to fill in a value such as a
-draft id; it refuses when the latest entry carries a different action.
+draft id;
+it refuses when the latest entry holds a nested `<details>` block
+or carries a different action.
 
 ### 2b. Create a new rollup
 
