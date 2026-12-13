@@ -7,7 +7,7 @@ Responders need a procedure for containing a leak and verifying revocation.
 
 Check for rotation, deletion of affected logs, audit log review and confirmation that the old credential no longer works.
 
-- **External** Locate those four steps in the project's published procedure if it hosts the runbook outside the repository.
+- **External** Locate those steps in the project's published procedure if it hosts the runbook outside the repository.
 - **GitHub API** For a repository runbook, check the current version for the same steps through a permitted read or ask its owner to confirm them.
 
 Record what each source confirms.
