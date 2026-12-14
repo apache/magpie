@@ -47,9 +47,11 @@ so every wired harness enforces an identical rule set from one source of truth:
 
 - **Claude Code** — a [`PreToolUse`](https://code.claude.com/docs/en/hooks)
   hook on the `Bash` matcher (the default, no-argument invocation).
-- **OpenCode** — a [plugin](https://opencode.ai/docs/plugins/) on the
-  `tool.execute.before` hook for the `bash` tool, which blocks a call by
-  throwing (`magpie-python -m agent_guard --opencode`). See [Wiring](#wiring).
+- **OpenCode** — a [plugin](https://opencode.ai/docs/build/plugins/) that
+  supports OpenCode V1 (`tool.execute.before` for the `bash` tool) and V2
+  (`setup(ctx)` registering `ctx.tool.hook("execute.before", ...)` for the
+  `shell`/`bash` tool), blocking a call by throwing
+  (`magpie-python -m agent_guard --opencode`). See [Wiring](#wiring).
 - **Pi** — Magpie's user-scope Pi extension, which sends every `bash` call to
   `magpie-python -m agent_guard --pi` (the OpenCode transport) and blocks it
   on a deny or when the launcher cannot run. See [Pi](#pi).
@@ -340,12 +342,17 @@ Hook errors and timeouts are non-blocking in Codex, and interactive `write_stdin
 ### OpenCode
 
 The same engine backs OpenCode via the plugin in
-[`opencode/plugin.js`](opencode/plugin.js). OpenCode aborts a tool call whose
-[`tool.execute.before`](https://opencode.ai/docs/plugins/) handler throws, so
-the plugin forwards each `bash` command to
+[`opencode/plugin.js`](opencode/plugin.js). The plugin exports a V2 default
+definition (`id` `magpie.agent-guard`, `setup(ctx)` registering
+`ctx.tool.hook("execute.before", ...)`) and a V1 `server()` compatibility
+entrypoint (`tool.execute.before`), plus the named `AgentGuardPlugin` export
+for older V1 loaders, so one symlinked file serves OpenCode 1.18.29+ and V2.
+OpenCode aborts a tool call whose before-execute hook throws, so the plugin
+forwards each `bash` (V1) or `shell` (V2) command to
 `PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --opencode` and
 throws with the deny reason when the shared core denies it — the OpenCode
-equivalent of a Claude `PreToolUse` deny.
+equivalent of a Claude `PreToolUse` deny. In V2, the call's `workdir` is used
+as the guard's working directory when present.
 
 Symlink the plugin from the framework checkout into OpenCode's plugin directory
 (`.opencode/plugin/` in the project, or `~/.config/opencode/plugin/` globally):
@@ -363,8 +370,8 @@ Install `magpie-python` first, as described in [Prerequisites](#prerequisites).
 Without it, every guarded call is blocked and the error gives the two install commands.
 The plugin must remain a symlink to the file in the framework checkout so its
 shared helper and `tools/agent-guard/src` resolve from that real path. A copied
-plugin blocks every non-empty `bash` call with a message explaining that it must
-be symlinked. OpenCode no longer reads `MAGPIE_AGENT_GUARD` and does not use
+plugin blocks every non-empty `bash` or `shell` call with a message explaining
+that it must be symlinked. OpenCode no longer reads `MAGPIE_AGENT_GUARD` and does not use
 `.claude/hooks/agent-guard.py`; its engine is the framework checkout's
 `tools/agent-guard/src`.
 

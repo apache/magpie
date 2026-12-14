@@ -155,10 +155,43 @@ test("the launcher gets -m agent_guard, the harness flag, PYTHONPATH and the com
 	}
 });
 
-async function opencodePlugin(worktree?: string) {
-	const { AgentGuardPlugin } = await import(pathToFileURL(OPENCODE_PLUGIN).href);
+async function opencodeModule(url = pathToFileURL(OPENCODE_PLUGIN).href) {
+	return import(url);
+}
+
+async function opencodePlugin(worktree?: string, url = pathToFileURL(OPENCODE_PLUGIN).href) {
+	const { AgentGuardPlugin } = await opencodeModule(url);
 	return AgentGuardPlugin({ worktree });
 }
+
+async function opencodeV2Plugin(directory = "/work", url = pathToFileURL(OPENCODE_PLUGIN).href) {
+	const { default: definition } = await opencodeModule(url);
+	let hook: ((event: any) => Promise<void> | void) | undefined;
+	await definition.setup({
+		location: { directory },
+		tool: {
+			hook: async (name: string, callback: (event: any) => Promise<void> | void) => {
+				assert.equal(name, "execute.before");
+				hook = callback;
+				return { dispose: async () => {} };
+			},
+		},
+	});
+	assert.equal(typeof hook, "function");
+	const registered = hook!;
+	return async (event: any) => {
+		await registered(event);
+	};
+}
+
+test("the OpenCode plugin exports the V2 definition and the V1 compatibility entrypoint", async () => {
+	const { default: definition, AgentGuardPlugin } = await opencodeModule();
+	assert.equal(typeof definition.id, "string");
+	assert.ok(definition.id.length > 0);
+	assert.equal(typeof definition.setup, "function");
+	assert.equal(typeof definition.server, "function");
+	assert.equal(definition.server, AgentGuardPlugin);
+});
 
 test("the OpenCode plugin rejects a denied bash command with the guard reason", async () => {
 	withStub("echo 'agent-guard[no-verify]: no'; exit 2");
@@ -242,6 +275,91 @@ test("the OpenCode plugin resolves guard.ts and the guard source through an inst
 			{ tool: "bash" },
 			{ args: { command: "git commit --no-verify" } },
 		),
+		{ message: "agent-guard[no-verify]: no" },
+	);
+});
+
+test("the OpenCode V2 plugin rejects a denied shell command with the guard reason", async () => {
+	withStub("echo 'agent-guard[no-verify]: no'; exit 2");
+	const hook = await opencodeV2Plugin("/work");
+	await assert.rejects(
+		hook({ tool: "shell", input: { command: "git commit --no-verify" } }),
+		{ message: "agent-guard[no-verify]: no" },
+	);
+});
+
+test("the OpenCode V2 plugin also inspects the bash alias", async () => {
+	const log = withStub("exit 0");
+	const hook = await opencodeV2Plugin("/work");
+	await hook({ tool: "bash", input: { command: "git status" } });
+	const [args, , stdin] = readFileSync(log, "utf8").split("\n");
+	assert.equal(args, "-m agent_guard --opencode");
+	assert.deepEqual(JSON.parse(stdin), { command: "git status", cwd: "/work" });
+});
+
+test("the OpenCode V2 plugin rejects a shell command when the launcher is missing", async () => {
+	process.env.PATH = tempDir("magpie-guard-empty-");
+	const hook = await opencodeV2Plugin("/work");
+	await assert.rejects(
+		hook({ tool: "shell", input: { command: "git status" } }),
+		{ message: LAUNCHER_MISSING },
+	);
+});
+
+test("the OpenCode V2 plugin allows a shell command when the guard exits 0", async () => {
+	withStub("exit 0");
+	const hook = await opencodeV2Plugin("/work");
+	await hook({ tool: "shell", input: { command: "git status" } });
+});
+
+test("the OpenCode V2 plugin does not start the launcher for non-shell tools or empty commands", async () => {
+	const log = withStub("exit 0");
+	const hook = await opencodeV2Plugin("/work");
+	await hook({ tool: "read", input: { command: "git status" } });
+	await hook({ tool: "shell", input: { command: "" } });
+	assert.equal(existsSync(log), false);
+});
+
+test("the OpenCode V2 plugin sends the location directory or workdir as cwd", async () => {
+	const log = withStub("exit 0");
+	const hook = await opencodeV2Plugin("/plugin-location");
+	await hook({ tool: "shell", input: { command: "git status" } });
+	assert.deepEqual(JSON.parse(readFileSync(log, "utf8").split("\n")[2]), {
+		command: "git status",
+		cwd: "/plugin-location",
+	});
+	await hook({ tool: "shell", input: { command: "git status", workdir: "subdir" } });
+	assert.deepEqual(JSON.parse(readFileSync(log, "utf8").split("\n")[2]), {
+		command: "git status",
+		cwd: "/plugin-location/subdir",
+	});
+});
+
+test("a copied OpenCode V2 plugin fails closed for shell and allows non-shell tools", async () => {
+	const project = tempDir("magpie-opencode-copy-v2-");
+	const pluginDir = join(project, ".opencode", "plugin");
+	mkdirSync(pluginDir, { recursive: true });
+	writeFileSync(join(project, "package.json"), '{"type":"module"}\n');
+	const installedPlugin = join(pluginDir, "agent-guard.js");
+	copyFileSync(OPENCODE_PLUGIN, installedPlugin);
+	const hook = await opencodeV2Plugin(project, `${pathToFileURL(installedPlugin).href}?copy-v2-test`);
+	await hook({ tool: "read", input: { command: "git status" } });
+	await assert.rejects(
+		hook({ tool: "shell", input: { command: "git status" } }),
+		/could not load its guard helper/,
+	);
+});
+
+test("the OpenCode V2 plugin resolves guard.ts and the guard source through an install symlink", async () => {
+	const project = tempDir("magpie-opencode-symlink-v2-");
+	const pluginDir = join(project, ".opencode", "plugin");
+	mkdirSync(pluginDir, { recursive: true });
+	const installedPlugin = join(pluginDir, "agent-guard.js");
+	symlinkSync(OPENCODE_PLUGIN, installedPlugin);
+	withStub("echo 'agent-guard[no-verify]: no'; exit 2");
+	const hook = await opencodeV2Plugin(project, `${pathToFileURL(installedPlugin).href}?symlink-v2-test`);
+	await assert.rejects(
+		hook({ tool: "shell", input: { command: "git commit --no-verify" } }),
 		{ message: "agent-guard[no-verify]: no" },
 	);
 });
