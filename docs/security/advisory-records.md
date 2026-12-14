@@ -34,16 +34,20 @@ the file change, and the version-control commands that publish it.
 
 ## When it runs
 
-**When the advisory is announced.** The record is public the moment the advisory is archived on the project's public list,
-so sync writes it in the same pass that records the announcement: the *Advisory archived on `<users-list>`* combined apply
+**When the advisory is announced.** Sync proposes the record in the same pass that records the announcement: the *Advisory archived on `<users-list>`* combined apply
 ([Step 1d](../../plugins/magpie-security/skills/issue-sync/gather.md#1d-mine-comments-and-mail-messages-for-actionable-signals))
-captures the archive URL, regenerates the CVE JSON with it as a `vendor-advisory` reference, and then proposes the site record
-from that just-regenerated JSON, as one more item of the same batch and under the same confirmation.
-The planner gets `--announced-url <archive URL>` and refuses unless the record carries exactly that URL as a `vendor-advisory` reference,
-so a mistaken run cannot record an embargoed CVE.
-The record is written the way the planner always writes it: sorted keys, the configured indent, without `CNA_private`.
+captures the archive URL, regenerates the CVE JSON with it as a `vendor-advisory` reference, and then proposes the site record,
+as one more item of the same batch and under the same confirmation.
+The site gets the record **as cve.org serves it**, never the CNA tool's export: only cve.org's copy carries `datePublished`,
+which a site typically dates and sorts its records by, and the rest of what cve.org adds on publication.
+So the planner takes the saved `cve-check-published <CVE-ID>` output as `--cve-org-record`, beside the regenerated JSON as `--record`,
+and refuses unless cve.org lists the record `PUBLISHED` with a `datePublished` and holds the content the tracker owns.
+Until it does (cve.org has not published it, or not taken the update that added the archive URL), the item waits: sync runs the planner again on a later pass,
+and nothing falls back to the export.
+The planner also gets `--announced-url <archive URL>` and refuses unless the record carries exactly that URL as a `vendor-advisory` reference.
+The file is written with sorted keys, the configured indent, non-ASCII characters as they are and a trailing newline.
 When one sync announces several trackers (a bulk sync, typically), their records go to the site together, in one change:
-one planner run with a `--record` and an `--announced-url <CVE-ID>=<URL>` per tracker, and in pull-request mode one pull request,
+one planner run with a `--record`, a `--cve-org-record` and an `--announced-url <CVE-ID>=<URL>` per tracker, and in pull-request mode one pull request,
 which every tracker's status comment names ([`cve-json-file` layout](../../tools/cve-tool-vulnogram/generate-cve-json/README.md) only).
 
 **When cve.org lists it.** In the [Step 1g](../../plugins/magpie-security/skills/issue-sync/gather.md#1g-recently-closed-trackers--check-cveorg-publication-state) closed-bucket scan,
@@ -51,7 +55,7 @@ once cve.org reports the CVE `PUBLISHED` (the condition sync uses for the final 
 a record already on the site is checked once more against the record regenerated now;
 sync proposes a refresh only when the two differ, and records the refresh with an `advisory-records-refresh v1` comment.
 A tracker that was announced without the step (the configuration came later, or the announcement apply skipped it) gets the record here instead,
-with the cve.org gate: `PUBLISHED` *and* a `vendor-advisory` reference in the record.
+with the same gate: cve.org lists it `PUBLISHED` *and* the record carries a `vendor-advisory` reference.
 
 A tracker whose CVE is already recorded gets no new record, and neither does one that carries the `advisory-records v1` marker comment sync posts after a successful run.
 
@@ -59,7 +63,7 @@ A tracker whose CVE is already recorded gets no new record, and neither does one
 
 | Layout | What it changes | Example of a project laid out this way |
 |---|---|---|
-| `cve-json-file` | Adds `<CVE-ID>.json` to a directory of the site repository: the CVE 5.x record [`generate-cve-json`](../../tools/cve-tool-vulnogram/generate-cve-json/README.md) emits, without the CNA tool's internal `CNA_private` block. The site builds its vulnerability pages from these files. | Apache HTTP Server keeps them under `content/security/json/` in its site repository |
+| `cve-json-file` | Adds `<CVE-ID>.json` to a directory of the site repository: the CVE 5.x record as cve.org serves it, checked against the one [`generate-cve-json`](../../tools/cve-tool-vulnogram/generate-cve-json/README.md) emits from the tracker. The site builds its vulnerability pages from these files. | Apache HTTP Server keeps them under `content/security/json/` in its site repository |
 | `release-page` | Inserts an entry into the page for the fixed release's line, inside the section for that release; a missing section is created in newest-first order. | Apache Tomcat keeps one `xdocs/security-<line>.xml` page per release line in its Subversion site |
 
 The shipped `release-page` example templates follow that XML shape:
@@ -178,7 +182,7 @@ The planner cannot see an open pull request, since the base branch does not hold
 | … merged | proposes a status comment opening with `<!-- apache-magpie: advisory-records-merged v1 -->` and the ticked security-pages checklist item |
 | … closed without merging | a blocker naming the pull request; nothing is re-proposed until the team decides how to record the CVE (to try again, a team member deletes the status comment, and the operator the branch on the fork and in the working copy) |
 | an `advisory-records-merged v1` comment (or a direct-mode `advisory-records v1` comment), cve.org not `PUBLISHED` yet | done for now |
-| … and cve.org lists the CVE `PUBLISHED` | reads the site's copy of the record from the forge (`vetted-op-read … repo-file <path> <base>` with `--save`) and runs the planner against it (`--from-saved`) with `--recheck` and the record regenerated now, which compares contents (a JSON file with the rendered record in the content the tracker owns, so a file stored as cve.org publishes it matches; a page entry with the entry rendered from it): `unchanged` → one closing `advisory-records-recheck v1` comment, so the site is read once; a difference → proposes a refresh, the same publication on a `advisory-records/<CVE-ID>-refresh` branch; a page entry that does not match → a blocker for the team to compare by hand, never reported as matching; a failed read → try again next sync |
+| … and cve.org lists the CVE `PUBLISHED` | reads the site's copy of the record from the forge (`vetted-op-read … repo-file <path> <base>` with `--save`) and runs the planner against it (`--from-saved`) with `--recheck` and the record regenerated now, and the saved cve.org record (`--cve-org-record`), which compares contents (a JSON file must be a copy cve.org served, with its `datePublished`, and equal the rendered record in the content the tracker owns, so a file stored as cve.org publishes it matches and one holding the CNA tool's export is replaced; a page entry with the entry rendered from it): `unchanged` → one closing `advisory-records-recheck v1` comment, so the site is read once; a difference → proposes a refresh, the same publication on a `advisory-records/<CVE-ID>-refresh` branch; a page entry that does not match → a blocker for the team to compare by hand, never reported as matching; a failed read → try again next sync |
 | an `advisory-records-refresh v1` comment naming a pull request | follows it like the first one: open → waits; merged → proposes the `advisory-records-refresh-merged v1` comment; closed without merging → proposes the refresh again, on `advisory-records/<CVE-ID>-refresh-<N>` |
 | an `advisory-records-recheck v1` or `advisory-records-refresh-merged v1` comment | done |
 
@@ -261,7 +265,7 @@ Until both are there, `vetted-op-git` refuses and sync hands over the `magpie-vc
 
 ### The publication guards
 
-The pull request is opened only after the planner's gate (the confirmed announcement URL as the record's `vendor-advisory` reference, or cve.org `PUBLISHED` and a `vendor-advisory` reference), so naming the CVE is right.
+The pull request is opened only after the planner's gate (cve.org `PUBLISHED` and a `vendor-advisory` reference, the confirmed announcement URL when one is given), so naming the CVE is right.
 Four guards look at publishing commands; each was checked against the commands above:
 
 - **agent-guard's `security-language` guard** refuses a CVE ID in the title or body of any `gh pr create`, whatever the repository, except a private destination (`tracker_repo` or `private_repos`), which a site repository is not.
@@ -283,10 +287,10 @@ Four guards look at publishing commands; each was checked against the commands a
 
 A project that starts recording after some advisories have shipped can add the missing ones in one change.
 Generate each published record into one directory (`generate-cve-json <N> --output <dir>/<CVE-ID>.json` for each closed `announced` tracker),
-save each one's cve.org state beside it (`cve-check-published <CVE-ID>` as `<dir>/<CVE-ID>.cve-org.json`),
+save each one's cve.org record beside it (`cve-check-published <CVE-ID>` as `<dir>/<CVE-ID>.cve-org.json`),
 and run the planner with `--backfill <dir>` instead of `--record` (the `cve-json-file` layout only).
 It lists the records that pass the cve.org gate and that the site does not hold yet, skips the others with a reason
-(not public yet, already on the site, on the site with other content), and proposes one change, one commit and, in pull-request mode, one pull request
+(not public yet, cve.org behind the tracker, already on the site, on the site with other content), and proposes one change adding each one's cve.org record, one commit and, in pull-request mode, one pull request
 (`advisory-records/backfill`, titled `Add <N> published records to the security pages`), with the same commands as a single record, `--vetted-git` included.
 A record on the site with other content is left alone; the post-publication check of each tracker proposes its refresh.
 For one pull request per record instead, run the planner once per record.

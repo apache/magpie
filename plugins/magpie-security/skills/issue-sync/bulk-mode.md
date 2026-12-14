@@ -322,6 +322,8 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    plan their records with **one** planner run ([`post-advisory-records.md`](post-advisory-records.md), *Several trackers announced in one run*),
    show it as one item of the merged proposal naming every tracker, and run its commands once, after every one of those trackers' regen push.
    In pull-request mode that is one site pull request; each tracker then gets its own `advisory-records v1` comment naming the shared URL.
+   Each record goes to the site as cve.org serves it, from its saved `cve-check-published` output; while cve.org has not published one of them, the planner refuses the batch:
+   say *"waiting for cve.org"* and plan the batch again on a later sync, never with the export in place of a cve.org record.
 
 5b. **Chain: import, triage, then review the fix PRs others opened.**
     After the apply loop and the [Step 5d sweep](apply-and-push.md#step-5d--end-of-sync-reconciliation-sweep-board--milestone--rm-hand-off), and before the state summary (step 6),

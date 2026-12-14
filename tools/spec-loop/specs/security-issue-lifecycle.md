@@ -1051,25 +1051,34 @@ publication, with a human gate and an audit-log entry at every step.
   request's URL, an open or merged one found by its branch is never opened
   twice, and a later sync posts an `advisory-records-merged` comment with the
   ticked checklist item once it merges (a closed one is a blocker).
-  The record goes to the site when the advisory is announced, not when
-  cve.org lists it: the *advisory archived* combined apply gains a step that
-  runs the planner with `--announced-url <archive URL>` (the gate: the record
-  carries that URL as its `vendor-advisory` reference) on the record the
-  apply has just regenerated and pushed, confirmed with that batch. Several
-  trackers announced in one run (a bulk sync) share one planner run, with a
-  `--record` and an `--announced-url <CVE-ID>=<URL>` per tracker and the
-  announcement date: one change, one commit and one site pull request
-  (`advisory-records/<date>`), which every tracker's marker comment names and
-  each follows to its own merged comment; a record not announced at its URL
-  refuses the batch, and one already on the site is left out. The
+  A `cve-json-file` site gets the record as cve.org serves it (the saved
+  `cve-check-published` output, `--cve-org-record`), never the CNA tool's
+  export, which lacks `datePublished` and the rest of what cve.org adds; the
+  planner refuses a cve.org record that is not `PUBLISHED`, has no
+  `datePublished`, or differs from the regenerated record in the content the
+  tracker owns, and nothing falls back to the export. The *advisory archived*
+  combined apply gains a step that runs the planner with
+  `--announced-url <archive URL>` (the record must also carry that URL as its
+  `vendor-advisory` reference) on the record the apply has just regenerated
+  and pushed, confirmed with that batch, once cve.org lists the record;
+  before that the step proposes nothing and says it is waiting for cve.org.
+  Several trackers announced in one run (a bulk sync) share one planner run,
+  with a `--record`, a `--cve-org-record` and an
+  `--announced-url <CVE-ID>=<URL>` per tracker and the announcement date: one
+  change, one commit and one site pull request (`advisory-records/<date>`),
+  which every tracker's marker comment names and each follows to its own
+  merged comment; a record cve.org has not published or not announced at its
+  URL refuses the batch, and one already on the site is left out. The
   Step 1g pass then catches trackers announced without it, and, once cve.org
   lists a CVE the site already records, reads the site's copy, re-runs the
   planner against it and proposes a refresh only when the content differs
   (`recheck` → `site_recheck` → `recheck_unchanged`, `refresh`,
   `recheck_unverified` or `retry_recheck`). The planner's `--recheck`
-  compares contents: a JSON file must equal the rendered record in the
-  content the tracker owns (what cve.org adds on publication is ignored, so
-  a file stored as cve.org publishes it matches) and a page
+  compares contents: a JSON file must be a copy cve.org served (with its
+  `datePublished`) and equal the rendered record in the content the tracker
+  owns (what cve.org adds on publication is otherwise ignored, so a file
+  stored as cve.org publishes it matches and one holding the export is
+  replaced) and a page
   entry the rendered entry, else `unverified`, a blocker never reported as
   matching. A refresh pull request is followed like the first one (open
   waits, merged asks for an `advisory-records-refresh-merged` comment, closed
@@ -1094,8 +1103,9 @@ publication, with a human gate and an audit-log entry at every step.
   message ends with the project's commit-attribution trailer
   (`--commit-trailer`, or `--no-commit-trailer`), else the framework's
   `Generated-by: <agent name and version>` (`--agent`); one is required.
-  `--backfill DIR` proposes one change, and one pull request, adding every
-  published record in `DIR` that the site does not hold yet (`cve-json-file`).
+  `--backfill DIR` proposes one change, and one pull request, adding the
+  cve.org record of every published record in `DIR` that the site does not
+  hold yet (`cve-json-file`).
 - **Sync never moves a CVE record to `PUBLIC` (#1795).**
   The *advisory archived* combined apply re-pushes the regenerated record
   at `READY`, with the archived URL as a `vendor-advisory` reference, and

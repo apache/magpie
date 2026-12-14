@@ -17,17 +17,22 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   and in pull-request mode the lookup in [`closed-tracker-check.md`](closed-tracker-check.md) (`find_pr`: its branch, or a batch pull request listing it) finds no open or merged pull request.
   Generate the record the apply is about to push, with the confirmed URL:
   `generate-cve-json <N> --advisory-url <URL> --output <scratch>/<CVE-ID>.json`,
-  and run the planner on it with `--announced-url <URL>` and `--public-date <the announcement's date>` in place of the cve.org flags
+  save the record cve.org serves with `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --save cveorg-<CVE-ID>.json cve-check-published <CVE-ID>`,
+  and run the planner on both with `--cve-org-record <saved file>`, `--announced-url <URL>` and `--public-date <the announcement's date>`
   ([`closed-tracker-check.md`](closed-tracker-check.md) step 4 maps the configuration to flags).
+  A `cve-json-file` site gets the saved cve.org record, never the export in `<scratch>`: only cve.org's copy carries `datePublished`, which the site dates and sorts by.
   A change becomes one more item of the same batch, under the same confirmation; no change, no item.
+  When the planner refuses because cve.org has not published the record, or has not taken the update with the archive URL yet, there is no item:
+  say *"waiting for cve.org"* and propose it on a later sync (the trigger after cve.org below); never write the export in its place.
 
   **Several trackers announced in one run** (a bulk sync, or one sync over several trackers) get **one** site change, not one per tracker:
-  generate each record as above, then run the planner **once** with the cve-json-file layout,
-  one `--record <scratch>/<CVE-ID>.json --announced-url <CVE-ID>=<URL>` pair per tracker, and `--public-date <the announcement's date>`.
+  generate and save each record as above, then run the planner **once** with the cve-json-file layout,
+  one `--record <scratch>/<CVE-ID>.json --cve-org-record <saved file> --announced-url <CVE-ID>=<URL>` set per tracker, and `--public-date <the announcement's date>`.
   It plans one branch (`advisory-records/<date>`), one commit and, in pull-request mode, one pull request titled
   *"Add N CVE records published on `<date>` to the security pages"* whose body lists each record with its file and announcement.
   Leave out `--pr-branch` and `--pr-title` with a `{cve_id}` placeholder: a batch takes `{count}` and `{date}` only, and refuses the rest.
-  The planner refuses the whole batch when one record is not announced at the URL given for it, and leaves out a record the site already holds.
+  The planner refuses the whole batch when cve.org has not published one record yet or one is not announced at the URL given for it, and leaves out a record the site already holds.
+  On a refusal for cve.org, wait and run the batch again on a later sync rather than dropping the record from it.
   That is **one** item in the merged proposal, listing every tracker it records, with one confirmation; its commands run once.
   A release-page layout has no batch: run it per tracker as before.
 
@@ -44,8 +49,8 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   On Subversion, say that the `commit` publishes the change.
   With no working copy, the item is the single `checkout` command; the change is proposed on the next sync.
   At the announcement the item runs after the apply has regenerated and pushed the CVE JSON (its steps 4 and 5):
-  the `--apply` run takes the record regenerated then, so the site gets exactly the JSON the CVE tool holds
-  (sorted keys, the configured indent, no `CNA_private`).
+  the `--apply` run checks the saved cve.org record against the record regenerated then, and the site gets the cve.org record
+  (sorted keys, the configured indent, non-ASCII characters as they are, a trailing newline).
 
   **Pull-request mode** (`advisory_records.publish: pull-request`). Show the pull request's title and body with the commands,
   and say that the push publishes the branch on the fork and the last command publishes the pull request;
@@ -99,12 +104,13 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
 - **Advisory-records check after cve.org** — Step 1g returned `recheck`: the record went to the site earlier
   (an `advisory-records-merged v1` comment, or a direct-mode `advisory-records v1` comment) and cve.org now lists the CVE `PUBLISHED`.
   With a site policy, read the site's copy of each file the record touches from the forge, never the checkout: `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`,
-  and run the planner (no `--apply`) with `--recheck --from-saved <path>=<saved file>` (or `--site-absent <path>` for a 404) and the record regenerated now.
+  and run the planner (no `--apply`) with `--recheck --from-saved <path>=<saved file>` (or `--site-absent <path>` for a 404), the record regenerated now,
+  and, for `cve-json-file`, the cve.org record saved now as `--cve-org-record`.
   A GitHub site without a site policy is read with `gh api 'repos/<site repo>/contents/<path>?ref=<base>' --jq .content` (the `.content` it prints is what `--from-saved` takes),
   once `<path>` and `<base>` each match `^[A-Za-z0-9._/-]+$`, start with no `-` and contain no `..`; stop and ask the user when one does not.
   A direct-mode site with a working copy the session can read (a Subversion site among them) is rechecked there instead:
-  bring it up to date with the `update` command and run the planner with `--recheck --working-copy <copy>`. `--recheck` compares contents, not presence: a JSON file must equal the rendered record in the content the tracker owns
-  (a file stored as cve.org publishes it matches; what cve.org adds, such as the ADP container and the publication dates, is ignored),
+  bring it up to date with the `update` command and run the planner with `--recheck --working-copy <copy>`. `--recheck` compares contents, not presence: a JSON file must be a copy cve.org served (with its `datePublished`) and equal the rendered record in the content the tracker owns
+  (a file stored as cve.org publishes it matches, and one holding the CNA tool's export is replaced by the cve.org record; what cve.org adds, such as the ADP container and the publication dates, is otherwise ignored),
   and a page entry must match the entry rendered from it, or the planner reports `unverified`, since a hand-kept page entry cannot be replaced safely.
   Pass `site_recheck: unchanged` for `unchanged`, `differs` for a proposed change, `unverified` for `unverified`, and `failed` when the read fails.
   `recheck_unverified` is a blocker: the team compares the entry by hand and records the result with the closing comment below; it is never reported as matching.
