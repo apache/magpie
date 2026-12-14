@@ -15,21 +15,23 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""The reminder about the Alpha-Omega threat-model companion plugin.
+"""The reminder about the plugin a project's security-model implementation needs.
 
-The security family's model skills write and check a threat model against
-the Alpha-Omega rubric, and its triage skills route reports through that
-model, so the rubric's own plugin is a strongly recommended companion
-(`tools/dev/companion-skills.json`, id `threat-model`).  For those skills
-only, the pre-flight reports one of three cases:
+The security family's model skills write and check a threat model through the
+implementation of the security-model contract (`tools/security-model/`) that
+the project names in `<project-config>/security-model.md`
+(`security_model.implementation`).  `built-in` needs no plugin, and is what a
+project that names none gets, so the pre-flight recommends nothing then.  An
+implementation backed by a Claude Code plugin (`IMPLEMENTATIONS`) gets, for
+the model and triage skills only, one of three cases:
 
-* **`missing`** — Claude Code has no `threat-model@threat-model` install that
-  applies here (user scope, or project or local scope for this checkout).
+* **`missing`** — Claude Code has no install of the implementation's plugin
+  that applies here (user scope, or project or local scope for this checkout).
 * **`stale`** — the installed version or commit differs from the local
   clone of its marketplace.
 * **`rubric-changed`** — the threat model's §1.1 header records the rubric it
-  was written against (`Rubric | Alpha-Omega threat-model <version> @
-  <commit>`), and the installed copy is another one.
+  was written against (`Rubric | <implementation> <version> @ <commit>`),
+  names this implementation, and the installed copy is another one.
 
 Offline and read-only: it reads Claude Code's plugin records, the
 marketplace clone and the model file, and nothing else.  On any other
@@ -59,16 +61,29 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .layers import main_worktree, merged_stamp, own_stamp, stamp_dir, write_stamp
+from .layers import config_layers, main_worktree, merged_stamp, own_stamp, stamp_dir, write_stamp
 
 if TYPE_CHECKING:
     from .core import Finding
 
 BLOCK = "threat_model_companion"
 SECTION = "threat-model-companion"
-PLUGIN = "threat-model@threat-model"
-MARKETPLACE = "threat-model"
-MARKETPLACE_SOURCE = "alpha-omega-security/threat-model"
+CONFIG_FILE = "security-model.md"
+DEFAULT_IMPLEMENTATION = "built-in"
+
+#: Implementations of the security-model contract backed by a Claude Code
+#: plugin: the plugin, its marketplace, and the name its rubric pin starts
+#: with.  One without an entry (`built-in`, or one this version does not
+#: know) needs no plugin, so there is nothing to remind about.
+IMPLEMENTATIONS: dict[str, dict[str, str]] = {
+    "alpha-omega": {
+        "plugin": "threat-model@threat-model",
+        "marketplace": "threat-model",
+        "marketplace_source": "alpha-omega-security/threat-model",
+        "plugin_name": "threat-model",
+        "pin": "Alpha-Omega threat-model",
+    },
+}
 
 #: The skills the reminder is for, by frontmatter `name:` and by the
 #: `magpie-security-<name>` mirror name a pinned-snapshot install uses.
@@ -87,9 +102,27 @@ MODEL_PATHS = (
 
 _RUBRIC_ROW = re.compile(r"^\|\s*Rubric\s*\|(?P<value>.*)\|\s*$", re.MULTILINE)
 _RUBRIC_PIN = re.compile(
-    r"Alpha-Omega threat-model\s+(?P<version>[0-9A-Za-z][\w.+-]*)\s*@\s*(?P<commit>[0-9a-f]{7,40})\b"
+    r"^\s*(?P<name>\S.*?)\s+(?P<version>[0-9A-Za-z][\w.+-]*)\s*@\s*(?P<commit>[0-9a-f]{7,40})\b"
 )
+_SECURITY_MODEL_BLOCK = re.compile(r"^security_model:[ \t]*\n(?P<body>(?:[ \t]+.*\n?)*)", re.MULTILINE)
+_IMPLEMENTATION = re.compile(r"^[ \t]+implementation:[ \t]*(?P<value>[A-Za-z0-9_-]+)", re.MULTILINE)
 _SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+# --- reading what is configured -----------------------------------------------------
+
+
+def implementation(root: Path) -> str:
+    """The implementation `security-model.md` names, personal layer first; `built-in` when none does."""
+    for layer in config_layers(root):
+        try:
+            text = (layer / CONFIG_FILE).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        block = _SECURITY_MODEL_BLOCK.search(text)
+        value = _IMPLEMENTATION.search(block.group("body")) if block else None
+        return value.group("value") if value else DEFAULT_IMPLEMENTATION
+    return DEFAULT_IMPLEMENTATION
 
 
 # --- reading what is installed ------------------------------------------------------
@@ -114,7 +147,7 @@ def _same_dir(a: object, b: Path) -> bool:
         return False
 
 
-def installed(root: Path, config: Path) -> dict[str, str]:
+def installed(root: Path, config: Path, plugin: str) -> dict[str, str]:
     """The install that applies to `root`: `{"version", "commit", "scope"}`; `{}` when there is none.
 
     A project or local install for this checkout (or its main checkout)
@@ -128,9 +161,9 @@ def installed(root: Path, config: Path) -> dict[str, str]:
         return {}
     if not isinstance(data, dict) or not isinstance(data.get("plugins"), dict):
         raise ValueError("installed_plugins.json has no plugins map")
-    entries = data["plugins"].get(PLUGIN) or []
+    entries = data["plugins"].get(plugin) or []
     if not isinstance(entries, list):
-        raise ValueError(f"{PLUGIN} is not a list")
+        raise ValueError(f"{plugin} is not a list")
     projects = [root, main_worktree(root) or root]
     chosen: dict[str, object] | None = None
     for entry in entries:
@@ -178,11 +211,11 @@ def _git_head(clone: Path) -> str | None:
     return None
 
 
-def marketplace(config: Path) -> dict[str, str] | None:
+def marketplace(config: Path, name: str, plugin_name: str) -> dict[str, str] | None:
     """The local marketplace clone's `{"version", "commit"}`; `None` when it cannot be read."""
     try:
         known = _json(config / "plugins" / "known_marketplaces.json")
-        entry = known.get(MARKETPLACE) if isinstance(known, dict) else None
+        entry = known.get(name) if isinstance(known, dict) else None
         location = entry.get("installLocation") if isinstance(entry, dict) else None
         if not isinstance(location, str) or not location:
             return None
@@ -192,7 +225,7 @@ def marketplace(config: Path) -> dict[str, str] | None:
     version = None
     if isinstance(manifest, dict):
         for plugin in manifest.get("plugins") or []:
-            if isinstance(plugin, dict) and plugin.get("name") == "threat-model" and plugin.get("version"):
+            if isinstance(plugin, dict) and plugin.get("name") == plugin_name and plugin.get("version"):
                 version = str(plugin["version"])
         if version is None:
             meta = manifest.get("metadata")
@@ -203,7 +236,7 @@ def marketplace(config: Path) -> dict[str, str] | None:
 
 
 def recorded_rubric(root: Path) -> dict[str, str] | None:
-    """The rubric the model's §1.1 header records: `{"path", "version", "commit"}`; `None` without a pin."""
+    """The rubric the model's §1.1 header records: `{"path", "name", "version", "commit"}`; `None` without a pin."""
     for rel in MODEL_PATHS:
         try:
             text = (root / rel).read_text(encoding="utf-8")
@@ -215,7 +248,12 @@ def recorded_rubric(root: Path) -> dict[str, str] | None:
         pin = _RUBRIC_PIN.search(row.group("value"))
         if pin is None:
             return None
-        return {"path": rel.as_posix(), "version": pin.group("version"), "commit": pin.group("commit")}
+        return {
+            "path": rel.as_posix(),
+            "name": pin.group("name"),
+            "version": pin.group("version"),
+            "commit": pin.group("commit"),
+        }
     return None
 
 
@@ -224,28 +262,49 @@ def recorded_rubric(root: Path) -> dict[str, str] | None:
 
 def state(root: Path, config: Path) -> dict[str, object] | None:
     """The facts of a reminder, or `None` when there is nothing to say or it cannot be told."""
+    name = implementation(root)
+    impl = IMPLEMENTATIONS.get(name)
+    if impl is None:
+        return None
     try:
-        have = installed(root, config)
+        have = installed(root, config, impl["plugin"])
     except OSError, ValueError:
         return None
     if not have:
         return {
             "case": "missing",
-            "marketplace": MARKETPLACE_SOURCE,
-            "install": [f"/plugin marketplace add {MARKETPLACE_SOURCE}", f"/plugin install {PLUGIN}"],
+            "implementation": name,
+            "plugin": impl["plugin"],
+            "marketplace": impl["marketplace_source"],
+            "install": [
+                f"/plugin marketplace add {impl['marketplace_source']}",
+                f"/plugin install {impl['plugin']}",
+            ],
         }
-    market = marketplace(config)
+    market = marketplace(config, impl["marketplace"], impl["plugin_name"])
     if market is not None:
         version_moved = bool(market["version"] and have["version"] and market["version"] != have["version"])
         commit_moved = bool(market["commit"] and have["commit"] and market["commit"] != have["commit"])
         if version_moved or commit_moved:
-            return {"case": "stale", "installed": have, "marketplace": market}
+            return {
+                "case": "stale",
+                "implementation": name,
+                "plugin": impl["plugin"],
+                "installed": have,
+                "marketplace": market,
+            }
     pin = recorded_rubric(root)
-    if pin is not None:
+    if pin is not None and pin["name"] == impl["pin"]:
         version_differs = bool(have["version"]) and pin["version"] != have["version"]
         commit_differs = bool(have["commit"]) and not have["commit"].startswith(pin["commit"])
         if version_differs or commit_differs:
-            return {"case": "rubric-changed", "installed": have, "model": pin}
+            return {
+                "case": "rubric-changed",
+                "implementation": name,
+                "plugin": impl["plugin"],
+                "installed": have,
+                "model": pin,
+            }
     return None
 
 

@@ -64,9 +64,8 @@ installed, not to match what the framework has started shipping.
 - `magpie-security` — **cost.**
   It is maintainer-only work;
   committing it would make every contributor pay its always-on context cost for work only one person does.
-  Whoever runs it on Claude Code should also install the Alpha-Omega threat-model plugin at user scope, the security family's strongly recommended companion:
-  print `/plugin marketplace add alpha-omega-security/threat-model` and `/plugin install threat-model@threat-model`, and never run them unasked
-  ([companion page](../../../../docs/setup/companion-skills.md#alpha-omega-threat-model)).
+  When the project's `security_model.implementation` names a plugin-backed implementation, whoever runs it on Claude Code also needs that plugin at user scope:
+  print the install commands from its implementation README (for `alpha-omega`, [`tools/security-model-alpha-omega`](../../../../tools/security-model-alpha-omega/README.md)), and never run them unasked.
 - `magpie-contributor-growth` — **gaming risk.**
   It is excluded from adoption by default; see below.
 

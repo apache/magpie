@@ -1313,14 +1313,18 @@ committed version with drift detection.
     `--dangerously-skip-permissions` ancestor or a `bypassPermissions`
     default mode, and shows none otherwise
     (`tools/agent-isolation/tests/test_sandbox_status_line.py`).
-46. The Alpha-Omega threat-model plugin is the security family's strongly recommended
-    companion, a deliberate exception to the companion page's vendor neutrality
-    (`tools/dev/companion-skills.json`, id `threat-model`, Claude Code only).
-    For `model-prepare`, `model-verify`, `model-update`, `issue-triage` and
-    `issue-invalidate` only, and only under Claude Code, the pre-flight reports
+46. The security family recommends a plugin only for the security-model implementation
+    the project names in `<project-config>/security-model.md`
+    (`security_model.implementation`, personal layer first): `built-in`, the default
+    when none is named, needs none, and every companion entry, Alpha-Omega's included
+    (`tools/dev/companion-skills.json`, id `threat-model`), stays neutral.
+    For a plugin-backed implementation (today `alpha-omega`), and for `model-prepare`,
+    `model-verify`, `model-update`, `issue-triage` and `issue-invalidate` only, and only
+    under Claude Code, the pre-flight reports
     `threat-model-missing`, `threat-model-stale` (installed version or commit differs
     from the local marketplace clone) or `threat-model-rubric-changed` (the model's
-    §1.1 `Rubric` row pins another copy), rules section `threat-model-companion`.
+    §1.1 `Rubric` row names this implementation and pins another copy), rules section
+    `threat-model-companion`.
     It reads files only; an absent plugin record counts as missing, an unreadable or
     malformed one means silence. It never installs, and
     `setup_preflight.threat_model_companion record-reminder` silences the same facts
