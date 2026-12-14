@@ -48,6 +48,8 @@ Part of the Step 4 apply loop in [`apply-and-push.md`](apply-and-push.md), which
   The comment follows a successful `gh pr create` (or records the pull request Step 1g found, for `record_pr`):
   line 1 is the same marker, then one sentence naming the file(s) and the pull request's full URL, which later syncs read back,
   and no checklist item — the record is live only once the pull request merges, which the `advisory-records-merged v1` comment records.
+  A batch ([`post-advisory-records.md`](post-advisory-records.md), several trackers announced in one run) posts this comment on **every** tracker it recorded,
+  each naming that tracker's own file and the one shared pull request URL; a tracker the planner left out (already on the site) gets none.
   A failed command posts nothing; report it in the recap with the command's output.
   If the push succeeded but `gh pr create` failed, say so and offer only that command again, on the user's confirmation:
   the branch is already on the fork, so re-running the earlier commands would stop at `new-branch`.

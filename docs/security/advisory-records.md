@@ -42,6 +42,9 @@ from that just-regenerated JSON, as one more item of the same batch and under th
 The planner gets `--announced-url <archive URL>` and refuses unless the record carries exactly that URL as a `vendor-advisory` reference,
 so a mistaken run cannot record an embargoed CVE.
 The record is written the way the planner always writes it: sorted keys, the configured indent, without `CNA_private`.
+When one sync announces several trackers (a bulk sync, typically), their records go to the site together, in one change:
+one planner run with a `--record` and an `--announced-url <CVE-ID>=<URL>` per tracker, and in pull-request mode one pull request,
+which every tracker's status comment names ([`cve-json-file` layout](../../tools/cve-tool-vulnogram/generate-cve-json/README.md) only).
 
 **When cve.org lists it.** In the [Step 1g](../../plugins/magpie-security/skills/issue-sync/gather.md#1g-recently-closed-trackers--check-cveorg-publication-state) closed-bucket scan,
 once cve.org reports the CVE `PUBLISHED` (the condition sync uses for the final *"CVE is live"* reporter email),

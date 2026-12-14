@@ -14,12 +14,22 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   **Trigger, at the announcement.** The *Advisory archived on `<users-list>`* combined apply is being proposed
   (the user confirmed the archive URL; [`gather.md` 1d](gather.md#1d-mine-comments-and-mail-messages-for-actionable-signals)),
   `advisory_records` is configured, no comment carries the `advisory-records v1` marker,
-  and in pull-request mode `gh pr list --repo <site repo> --head <branch> --state all` finds no open or merged pull request.
+  and in pull-request mode the lookup in [`closed-tracker-check.md`](closed-tracker-check.md) (`find_pr`: its branch, or a batch pull request listing it) finds no open or merged pull request.
   Generate the record the apply is about to push, with the confirmed URL:
   `generate-cve-json <N> --advisory-url <URL> --output <scratch>/<CVE-ID>.json`,
   and run the planner on it with `--announced-url <URL>` and `--public-date <the announcement's date>` in place of the cve.org flags
   ([`closed-tracker-check.md`](closed-tracker-check.md) step 4 maps the configuration to flags).
   A change becomes one more item of the same batch, under the same confirmation; no change, no item.
+
+  **Several trackers announced in one run** (a bulk sync, or one sync over several trackers) get **one** site change, not one per tracker:
+  generate each record as above, then run the planner **once** with the cve-json-file layout,
+  one `--record <scratch>/<CVE-ID>.json --announced-url <CVE-ID>=<URL>` pair per tracker, and `--public-date <the announcement's date>`.
+  It plans one branch (`advisory-records/<date>`), one commit and, in pull-request mode, one pull request titled
+  *"Add N CVE records published on `<date>` to the security pages"* whose body lists each record with its file and announcement.
+  Leave out `--pr-branch` and `--pr-title` with a `{cve_id}` placeholder: a batch takes `{count}` and `{date}` only, and refuses the rest.
+  The planner refuses the whole batch when one record is not announced at the URL given for it, and leaves out a record the site already holds.
+  That is **one** item in the merged proposal, listing every tracker it records, with one confirmation; its commands run once.
+  A release-page layout has no batch: run it per tracker as before.
 
   **Trigger, after cve.org.** Step 1g recorded `advisory_records_pending: true` for a closed-`announced` tracker
   the announcement pass did not record (no `advisory-records v1` comment): cve.org reports the CVE `PUBLISHED`,
