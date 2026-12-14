@@ -170,6 +170,10 @@ acceptance:
     only when the maintainer explicitly asks, and every surface that reads
     it — the derived wiring, verify, uninstall, unadopt — reads the lock's
     `plugins` list in floor order rather than a fixed count.
+    A floor that lists any of `magpie-security`, `magpie-setup`, `magpie-pr-management`,
+    `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health` or `magpie-utilities`
+    also lists `magpie-security-tools`, where the framework tools those families run ship,
+    so the default floor carries five plugins (#1787, #2833).
   - `magpie-contributor-growth` is not adoptable by default: `adopt`
     explains the gaming risk of committed contributor-growth
     configuration, recommends a personal install, and adds the family only
@@ -340,6 +344,14 @@ committed version with drift detection.
   `record-keep-script-edits` per copy path and hash, and counting stale
   copies toward `upgrade.isolated_summary()` attention (tests in
   `tools/setup-preflight/tests/test_shipped_hashes.py`).
+  It also carries `user_write` (`setup-user-write`, #2842), which install Step 9b runs to place the personal `user.md` from `plugins/magpie-setup/templates/user.md`.
+  It never overwrites, refuses a symlink, and creates the parent at 0700 and the file at 0600 (tests in `tools/setup-preflight/tests/test_user_write.py`).
+  It also carries `scaffold` (`setup-scaffold`, #2836), which install Step 9 runs to copy the project template's top-level files into `.apache-magpie-overrides/` once.
+  It never overwrites and refuses a symlink in the template or at the destination.
+  It excludes `user.md`, the personal contributor-growth files and `workflows/` by default (tests in `tools/setup-preflight/tests/test_scaffold.py`).
+  It also carries `lock_write` (`setup-lock-write`, #2833), which adopt Step 2 runs: first without `--write`, then with it after the user confirms the report.
+  It writes only the marketplace floor, preserves the `reconciled:` block and the plugin comment lines, and reports `comments_dropped` / `comment_lines_dropped`.
+  It refuses to lower `min_version`, a floor without `magpie-setup` or `magpie-vetted-ops` (or without `magpie-security-tools` when a family needs it), and a plugin or marketplace the shipped catalog does not allow (tests in `tools/setup-preflight/tests/test_lock_write.py`).
 - Project templates: `plugins/magpie-setup/templates/` (#1410), the
   scaffold `setup config` copies adopter configuration from.
   `projects/_template` is a symlink to it, so older paths keep resolving;
@@ -355,6 +367,10 @@ committed version with drift detection.
   `magpie-python -P -m setup_preflight.welcome show`, lists the guides that ship for
   an unknown name, and runs `welcome enable` only when asked to bring a
   guide back. The `setup welcome` sub-action is an alias for it.
+  Under Claude Code, `plugins/magpie-setup/hooks/welcome-guide-command.ts`, registered from `drift-check.ts`,
+  adds a zero-token `/magpie-welcome-guide [<family> | list | enable <family>]` command (#2779).
+  It runs `launcher/magpie-python -P -m setup_preflight.welcome` (`show --family general` when no argument is given) with a 30-second timeout and no model turn.
+  It accepts only a lowercase family token and prints a usage line for anything else (#2952).
 - Skill: `setup-status` — renders a Markdown adoption dashboard: install
   method and pin, drift between local and committed locks, which skills
   are wired in the current repo.
@@ -526,6 +542,8 @@ committed version with drift detection.
   The check is the shared pre-flight block's `setup_preflight` run (see
   criteria 4 and 24); skills carry no `## Snapshot drift` section of their
   own (removed in #1470).
+  The block's commands use the Claude Code marketplace spelling and say how to name them elsewhere: `/magpie-setup <arg>` on a pinned-snapshot or self-adopted install, `$magpie-setup <arg>` on Codex, and upgrade as its own skill (`magpie-setup-upgrade`, `$magpie-setup-upgrade` on Codex), never an argument to setup.
+  When the runtime or installed name is unknown, the agent names the skill and asks rather than printing a command that may not exist (#2785).
 - **Session-start drift banner (Claude Code).** The `magpie-setup` plugin
   ships a Claude Code mod, `plugins/magpie-setup/hooks/drift-check.ts`
   (registered in `hooks/hooks.json`, #1552), that reads the committed lock
@@ -546,6 +564,11 @@ committed version with drift detection.
   shows nothing.
   Any error is a silent no-op; the `check-upgrade.sh` command hook stays
   wired beside it for sessions where mods do not load.
+- **The committed lock is not written by hand (Claude Code).**
+  `drift-check.ts` registers `tool.call` guards on Write and Edit, with `plugins/magpie-setup/hooks/lock-write-guard.ts`, that deny a direct write of an existing `.apache-magpie.lock` (#2810).
+  The setup steps that rewrite it are reconcile, adopt Step 2 on a re-adoption, and update's opt-in family recording and `bump-committed`.
+  Each creates `.apache-magpie-local/setup-write-ok` before the write and removes it afterwards; the guard ignores a marker older than ten minutes.
+  Creating a lock that does not yet exist, and `.apache-magpie.local.lock`, are not guarded.
 - **Dangerous-permissions system message (Claude Code, mods or not).**
   `plugins/magpie-setup/hooks/permission-mode-warn.sh`, a settings hook
   wired in `hooks.json` on `SessionStart` (no matcher) and
@@ -703,9 +726,10 @@ committed version with drift detection.
   the personal layer and `.apache-magpie-overrides/`, without editing or
   removing either file. The safety baseline still applies.
 - **Adoption records a floor, not a pin.** On the marketplace path,
-  `adopt` writes `.apache-magpie.lock` with `method: marketplace`, a
-  `min_version` equal to the version installed at adopt time, and a
-  plugin list seeded with the framework's four. Both are minimums:
+  `adopt` writes `.apache-magpie.lock` with `method: marketplace`, through
+  `setup-lock-write`, a `min_version` equal to the version installed at
+  adopt time, and a plugin list seeded with the framework's four plus
+  `magpie-security-tools` (#1787, #2833). Both are minimums:
   contributors may run newer versions and more plugins, and nothing is
   ever downgraded, removed, or pinned. The derived
   `extraKnownMarketplaces` entry is written untagged.
@@ -1271,8 +1295,9 @@ committed version with drift detection.
     directory from the `index.js` its registration names (user, per-project
     or `./.mcp.json`), prints only resolved paths, and skips a checkout
     whose origin is not `apache/comdev`, that is off `main`, or whose fetch
-    failed; a refresh only fast-forwards to the checked `origin/main`
-    (#2199, #2202;
+    failed; a refresh only fast-forwards to the checked `origin/main`,
+    and the "run this again with refresh=" hint is printed only when at least one checkout is behind
+    (#2199, #2202, #2765;
     `plugins/magpie-setup/skills/isolated-setup-update/tests/test_comdev_mcp.py`).
 45. In Claude Code, a session whose permission mode is `bypassPermissions`
     gets the `!!! PERMISSIONS SKIPPED` system message at session start and

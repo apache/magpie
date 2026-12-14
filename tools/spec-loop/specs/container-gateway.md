@@ -279,8 +279,9 @@ there would run unsandboxed at the next session start (#1784).
   Homebrew and system locations, then uv-managed CPython under
   `~/.local/share/uv/python` (newest first), the one exemption from the
   `~/.local` refusal, holding only for a real, unlinked directory and only
-  while no settings scope grants writes over it; the first 3.11+
-  interpreter outside every writable root wins. A virtualenv or launcher
+  while no settings scope grants writes over it; the first 3.14+
+  interpreter (the gateway's `requires-python`; a test keeps the hook's
+  floor equal to it, #2850) outside every writable root wins. A virtualenv or launcher
   stub is never run, `<prefix>/lib/python3.X` must be a real directory,
   and every symlink in the standard library and the libpython beside it
   must stay inside the prefix or pass only through system locations at

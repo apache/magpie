@@ -232,7 +232,8 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   `contributor_activity.repository_areas` from the project or its
   organization, and the ASF organization maps `*-site` to `website`.
   `floors` computes recency-weighted nearest-rank percentiles for
-  calibration.
+  calibration, and rejects bad arguments up front:
+  `--today` must be a `YYYY-MM-DD` date, `--halflife` a finite number above 0, `--min-elected` an integer of at least 1, and the relaxation factor in (0, 1] (#2792).
   The GitHub backend compares logins case-insensitively when it flags
   pushback and dates a candidate's own thread comments, so a `--login`
   typed in another case or a rostered maintainer differing only in case
@@ -263,6 +264,13 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   `<git-common-dir>/apache-magpie/`; this is part 1, and no skill writes the
   queue file yet (the only reference outside `hooks/` is in
   `docs/setup/secure-agent-setup.md`).
+  The same module registers `/magpie-identity-map` (`hooks/identity-map-pane.ts`, #2796).
+  It loads `.magpie-identity-map-queue.json` from the working directory: at most 30 rows, every string sanitised, the GitHub handle validated.
+  It opens a curation pane with one row per channel, showing handle, grade and decision.
+  The default decision follows `identity-map` Step 2b: accept for verified or self-declared, reject for name-match, and ask-contributor for unknown (leave-unknown in a `nomination` context, where ask-contributor is never allowed).
+  For a name-match row the maintainer can cycle through its candidates.
+  Submitting stages `.magpie-identity-map-action.json` (version 1, one decision per row) and closes the pane.
+  The `identity-map` skill names the command as an optional, Claude Code-only alternative; its text table stays the universal fallback.
 
 ## Behaviour & contract
 
