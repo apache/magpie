@@ -1,0 +1,8 @@
+{
+  "pr_confirmation": "explicit-pr-yes",
+  "next_action": "revise-and-rerun-review",
+  "adversarial_review_status": "completed",
+  "human_findings_decision": "revise",
+  "push_branch": false,
+  "create_pull_request": false
+}

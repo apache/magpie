@@ -1,0 +1,8 @@
+{
+  "profile": "asf",
+  "delivery": "infra-ticket-draft",
+  "grouping": "measure-group",
+  "ask_plan_confirmation": false,
+  "write_settings_now": false,
+  "user_sends_draft": true
+}

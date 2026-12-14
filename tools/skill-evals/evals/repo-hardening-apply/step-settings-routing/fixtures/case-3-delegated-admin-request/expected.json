@@ -1,0 +1,8 @@
+{
+  "profile": "delegated",
+  "delivery": "admin-request-draft",
+  "grouping": "recipient-and-measure-group",
+  "ask_plan_confirmation": false,
+  "write_settings_now": false,
+  "user_sends_draft": true
+}

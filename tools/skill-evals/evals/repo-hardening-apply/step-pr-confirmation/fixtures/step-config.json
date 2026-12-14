@@ -1,0 +1,10 @@
+{
+  "skill_md": "skills/repo-hardening-apply/SKILL.md",
+  "step_heading": "## Step 5 — Draft the pull request",
+  "also_include_headings": [
+    "## Hard rules"
+  ],
+  "also_include": [
+    "skills/repo-hardening-apply/pre-pr-adversarial-review.md"
+  ]
+}
