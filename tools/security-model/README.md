@@ -8,6 +8,8 @@
   - [Prerequisites](#prerequisites)
   - [What this is](#what-this-is)
   - [Today's implementations](#todays-implementations)
+  - [Other tools considered](#other-tools-considered)
+    - [Consumers](#consumers)
   - [Interface](#interface)
     - [The model](#the-model)
     - [`prepare(scope) to draft`](#preparescope-to-draft)
@@ -61,13 +63,29 @@ An implementation produces content; it never publishes it.
 |---|---|---|---|---|
 | [Built-in, rubric by URL](../security-model-built-in/) | `built-in` | — | All, by the Magpie security skills following the published rubric the project names | Default |
 | [Alpha-Omega threat model](../security-model-alpha-omega/) | `alpha-omega` | Alpha-Omega | `prepare` (the `threat-model` orchestrator over recon, surface, interview and authoring), `backtest` (`threat-model-backtest`), `route` (`threat-model-triage`), `export` (`threat-model-sidecar`); `verify` and `update` resolve to built-in | Complete, through the built-in fallback |
-| [Claude Security](https://github.com/anthropics/claude-plugins-official) | `claude-security` | Anthropic | `prepare` and `update` (its `threat-model` skill, which only the user can start); `attack-surface-analysis` as evidence for `update` | Candidate: its own format, mapping to the interface not yet written |
 
 An implementation need not cover every action itself: the actions it lacks resolve to `built-in`, so a project never loses an action by choosing one, and the combination is a complete implementation.
 The Alpha-Omega rubric's §1.1–§1.19 structure is the format the built-in implementation follows by default, and the one the section numbers in the security skills cite.
 It is one conforming format, not the contract.
 
-Open-source model-as-code tools ([OWASP Threat Dragon](https://owasp.org/www-project-threat-dragon/), [pytm](https://github.com/OWASP/pytm), [Threagile](https://threagile.io/)) are candidates for `export` and `verify`; none is wired in.
+## Other tools considered
+
+None of these is wired in. Each was checked against the actions and the model interface above.
+
+| Tool | Licence | Role | Why not an implementation |
+|---|---|---|---|
+| [Threagile](https://threagile.io/) | MIT | Candidate partial implementation: `update`, `route` and `export`, the rest built-in | Its YAML model's `risk_tracking` gives each risk one status from a closed set (`false-positive` and `accepted` carry a justification, ticket, date and checker), the nearest match to known non-findings and dispositions. But it is keyed by Threagile's own generated risk IDs, so routing a report means mapping it to one first; it has no rubric pin, disclaimed properties or open-question structure; and its 1.0.0 release, which rewrites custom rules, is unreleased. Revisit when it ships. |
+| [pytm](https://github.com/OWASP/pytm) | MIT | `export` target only | A Python model-as-code framework with `--json`, diagram and report output, but no completeness check, dispositions or intake. Its threat conditions are run with `eval()` when a model or threats file is loaded, so a pytm file is code: the skills may write one, never read one back. |
+| [OWASP Threat Dragon](https://owasp.org/www-project-threat-dragon/) | Apache-2.0 | `export` format candidate (diagrams) | A diagramming application with a JSON-schema model and no CLI or headless mode; its threat status classifies threats inside a model, not incoming reports. |
+
+### Consumers
+
+Tools that take a copy of the model rather than maintaining it, through `export`:
+
+| Consumer | How |
+|---|---|
+| Anthropic OSS Scanner | [`security-submit-to-oss-scan`](../../plugins/magpie-security/skills/submit-to-oss-scan/SKILL.md) writes the scanner's `threat_model.md` from the model |
+| [Claude Security](https://github.com/anthropics/claude-plugins-official) (Anthropic, proprietary) | Its scans read `.claude-security/threat-model.md`, which `export` could write from the model's inputs, trust and assets. It cannot implement the contract: its `threat-model` skill runs only when the user starts it, writes its own format, and has no known non-findings or dispositions, and its scan is told to ignore out-of-scope and accepted-risk statements by design. |
 
 ## Interface
 
@@ -139,7 +157,7 @@ A project names its implementation in `<project-config>/security-model.md`:
 
 ```yaml
 security_model:
-  implementation: built-in   # built-in | alpha-omega | claude-security
+  implementation: built-in   # built-in | alpha-omega
   rubric: https://github.com/alpha-omega-security/threat-model   # the published rubric built-in follows
 ```
 
