@@ -57,6 +57,7 @@ A per-tool patch is not enough: the parent launch happens before vetted-ops code
    It never falls back to `~/.cache/uv`.
 5. **An explicit escape hatch for development.**
    A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but the launcher refuses a path inside the project or inside a sandbox-writable root.
+   The launcher refuses a resolved `uv` on `PATH` in either place for the same reason.
    The launcher cannot tell where a variable in its environment came from, so the override is safe only because of how the launch leaves the sandbox:
    the exclusion matches the bare launcher command line, so a launch with `MAGPIE_VETTED_OPS_UV_CACHE=…` set in front of it runs inside the sandbox and fails there, and agent-guard's `excluded-chain` check refuses the chained form.
    This is the same shape as the existing policy-source override.
@@ -83,7 +84,7 @@ Use versioned directories and a stable link:
     current -> 2026-12-08-<hash>
 ```
 
-The session hook publishes a versioned directory and points `current` at it with `ln -sfn`.
+The session hook publishes a versioned directory and points `current` at the newest version directory with `ln -sfn`, so a session on an older installed version does not move the link back after an upgrade.
 That swap is not atomic: there is a short gap in which a launcher run finds no `current` and fails closed rather than falling back to the writable cache.
 A failed build leaves `current` untouched.
 The launcher reads `current` on every run, so the next command uses the new cache and an in-flight command keeps the directory it started with.
@@ -107,6 +108,7 @@ The cache stays outside that directory so an upgrade can replace it without touc
 - A test asserts `MAGPIE_VETTED_OPS_UV_CACHE` cannot point inside the project or a sandbox-writable root.
 - A `sandbox-lint` check asserts that a launch with `MAGPIE_VETTED_OPS_UV_CACHE` set in front of the launcher is not excluded from the sandbox.
 - A test for the versioned publish: a failed build leaves `current` unchanged; a successful one repoints it at the new version.
+- A test asserts an older session does not move `current` back and that version ordering is numeric, with a final release above its dev builds.
 - A `sandbox-lint` fixture that omits the deny fails the new check.
 - An integration test starts a fake child backend through the launcher and asserts the child sees the same `UV_CACHE_DIR`.
 
@@ -129,4 +131,4 @@ The cache stays outside that directory so an upgrade can replace it without touc
 - The versioned symlink must be on the same filesystem for the link swap; the design keeps it under one directory.
 - The wrapper changes the invocation shape that `sandbox.excludedCommands` matches.
   The settings and skills must change together, and the setup verify check must prove the new form is excluded.
-- Windows has no `os.replace` directory swap guarantee for a symlink; the design should document the supported platforms and fall back to a rename-with-retry where needed.
+- Windows has no portable symlink swap guarantee; the design should document the supported platforms and fall back to a rename-with-retry where needed.

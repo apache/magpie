@@ -200,7 +200,7 @@ advisory rather than enforced.
 Layers 0–2 are unchanged and still carry the load.
 
 **The uv cache is still a shared boundary.** The parent `uv run`/`uvx` and the tools it starts reuse `~/.cache/uv`, which the sandbox can write.
-[A protected uv cache for vetted operations](../../docs/designs/2026-12-08-vetted-ops-uv-cache.md) proposes closing that.
+The stable path carries a `vetted-op` launcher that uses [a protected uv cache](#the-protected-uv-cache) instead; moving the remaining settings and skill call sites to it is tracked in [the design](../../docs/designs/2026-12-08-vetted-ops-uv-cache.md).
 
 ## Configuration
 
@@ -813,9 +813,10 @@ The stable path carries a `vetted-op` launcher that sets `UV_CACHE_DIR` to the p
 
 The first argument selects the console script. Without one, the write dispatcher `vetted-op` runs.
 The plugin's session hook publishes a directory per installed version under
-`~/.local/share/apache-magpie/vetted-ops/uv-cache/` and points `current` at the newest one on an upgrade.
+`~/.local/share/apache-magpie/vetted-ops/uv-cache/` and points `current` at the newest installed version, so an older session does not move it back after an upgrade.
 A missing or unwritable cache fails closed with the directory to create; the launcher never falls back to `~/.cache/uv`.
 A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but not inside the project or a sandbox-writable root.
+The launcher imposes the same check on the `uv` it resolves from `PATH`.
 
 > [!NOTE]
 > The skills and the permission rules still spell the `uv run --project` and `uvx --from` forms in this release.

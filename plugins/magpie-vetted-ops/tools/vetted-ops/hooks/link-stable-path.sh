@@ -113,7 +113,69 @@ if [ -n "$cache_ready" ]; then
   if [ -d "$cache_version" ] && [ ! -L "$cache_version" ]; then
     current_cache="$uv_cache/current"
     if [ ! -e "$current_cache" ] || [ -L "$current_cache" ]; then
-      ln -sfn "$cache_version" "$current_cache" 2>/dev/null || true
+      # Point `current` at the newest installed version, not whichever session
+      # ran last: an older session must not move it back after an upgrade.
+      # Version strings are dotted release numbers with an optional `.devN`;
+      # compare them numerically, with a final release above its dev builds.
+      cache_versions=
+      for cache_dir in "$uv_cache"/*; do
+        [ -d "$cache_dir" ] && [ ! -L "$cache_dir" ] || continue
+        cache_name=${cache_dir##*/}
+        case "$cache_name" in
+          current | .*) continue ;;
+        esac
+        cache_versions="$cache_versions$cache_name"$'\n'
+      done
+      newest_cache=$(printf '%s' "$cache_versions" | awk '
+        function parse(v, out,   n, parts, i, nrel) {
+          n = split(v, parts, ".")
+          nrel = n
+          out["dev"] = -1
+          if (n > 1 && substr(parts[n], 1, 3) == "dev") {
+            if (substr(parts[n], 4) !~ /^[0-9]+$/) return 0
+            out["dev"] = substr(parts[n], 4) + 0
+            nrel = n - 1
+          }
+          for (i = 1; i <= nrel; i++) {
+            if (parts[i] !~ /^[0-9]+$/) return 0
+            out[i] = parts[i] + 0
+          }
+          out["n"] = nrel
+          return 1
+        }
+        function cmp(a, b,   A, B, n, i, x, y, oka, okb) {
+          oka = parse(a, A)
+          okb = parse(b, B)
+          if (oka && !okb) return 1
+          if (!oka && okb) return -1
+          if (!oka && !okb) {
+            if (a < b) return -1
+            if (a > b) return 1
+            return 0
+          }
+          n = A["n"] > B["n"] ? A["n"] : B["n"]
+          for (i = 1; i <= n; i++) {
+            x = i <= A["n"] ? A[i] : 0
+            y = i <= B["n"] ? B[i] : 0
+            if (x < y) return -1
+            if (x > y) return 1
+          }
+          if (A["dev"] < 0 && B["dev"] < 0) return 0
+          if (A["dev"] < 0) return 1
+          if (B["dev"] < 0) return -1
+          if (A["dev"] < B["dev"]) return -1
+          if (A["dev"] > B["dev"]) return 1
+          return 0
+        }
+        BEGIN { best = "" }
+        {
+          if (best == "" || cmp($0, best) > 0) best = $0
+        }
+        END { if (best != "") print best }
+      ' 2>/dev/null || true)
+      if [ -n "$newest_cache" ]; then
+        ln -sfn "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null || true
+      fi
     fi
   fi
 fi

@@ -40,9 +40,8 @@ def _repo(tmp_path: Path) -> Path:
     return repo
 
 
-def _uv(tmp_path: Path, *, inside_project: bool = False) -> Path:
-    bin_dir = _repo(tmp_path) if inside_project else tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
+def _write_uv(bin_dir: Path) -> Path:
+    bin_dir.mkdir(parents=True, exist_ok=True)
     uv = bin_dir / "uv"
     uv.write_text(
         '#!/bin/sh\nprintf "CACHE=%s\\n" "${UV_CACHE_DIR:-}"\nprintf "ARGV=%s\\n" "$*"\n',
@@ -50,6 +49,13 @@ def _uv(tmp_path: Path, *, inside_project: bool = False) -> Path:
     )
     uv.chmod(0o755)
     return bin_dir
+
+
+def _uv(tmp_path: Path, *, inside_project: bool = False, home: Path | None = None) -> Path:
+    if inside_project:
+        return _write_uv(_repo(tmp_path))
+    home = home or _home(tmp_path)
+    return _write_uv(home / ".local" / "bin")
 
 
 def _run(
@@ -61,7 +67,7 @@ def _run(
     extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     home = home or _home(tmp_path)
-    bin_dir = _uv(tmp_path)
+    bin_dir = _uv(tmp_path, home=home)
     env = {
         **os.environ,
         "HOME": str(home),
@@ -172,6 +178,40 @@ def test_a_uv_inside_the_project_is_refused(tmp_path: Path) -> None:
     )
     assert done.returncode == 2
     assert "uv on PATH is inside the project" in done.stderr
+
+
+@pytest.mark.parametrize("cache_dir", [".cache/uv-bin", "xdg-cache/bin"])
+def test_a_uv_under_a_sandbox_writable_cache_directory_is_refused(tmp_path: Path, cache_dir: str) -> None:
+    home = _home(tmp_path)
+    bin_dir = _write_uv(home / cache_dir)
+    done = _run(
+        tmp_path,
+        ["--caller", "x", "list-ops"],
+        home=home,
+        extra_env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "XDG_CACHE_HOME": str(home / "xdg-cache"),
+        },
+    )
+    assert done.returncode == 2
+    assert "uv on PATH is inside a sandbox-writable directory" in done.stderr
+
+
+def test_a_uv_in_a_sandbox_writable_temporary_directory_is_refused(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    temp_root = tmp_path / "tmp-root"
+    bin_dir = _write_uv(temp_root / "bin")
+    done = _run(
+        tmp_path,
+        ["--caller", "x", "list-ops"],
+        home=home,
+        extra_env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "TMPDIR": str(temp_root),
+        },
+    )
+    assert done.returncode == 2
+    assert "uv on PATH is inside a sandbox-writable directory" in done.stderr
 
 
 @pytest.mark.parametrize("entry", ["vetted-op-tracker", "vetted-op-tracker-batch", "vetted-op-git"])

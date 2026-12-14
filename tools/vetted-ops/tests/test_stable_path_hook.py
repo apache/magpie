@@ -115,6 +115,34 @@ def test_the_protected_uv_cache_follows_upgrades(tmp_path: Path) -> None:
     assert os.readlink(base / "current") == str(base / "2.0")
 
 
+def test_an_older_session_does_not_move_the_cache_link_back(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    base = home / ".local" / "share" / "apache-magpie" / "vetted-ops" / "uv-cache"
+    old = _plugin(tmp_path, "1.0.0")
+    new = _plugin(tmp_path, "2.0.0")
+    _run(home, old)
+    _run(home, new)
+    _run(home, old)
+    assert (base / "1.0.0").is_dir()
+    assert (base / "2.0.0").is_dir()
+    assert os.readlink(base / "current") == str(base / "2.0.0")
+
+
+def test_the_cache_link_points_at_the_highest_version(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    base = home / ".local" / "share" / "apache-magpie" / "vetted-ops" / "uv-cache"
+    versions = ["0.9.0", "0.10.0", "1.0.0.dev20261214", "1.0.0"]
+    plugins = {version: _plugin(tmp_path, version) for version in versions}
+    for version in versions:
+        _run(home, plugins[version])
+        assert os.readlink(base / "current") == str(base / version)
+    for version in ["0.9.0", "1.0.0.dev20261214", "0.10.0"]:
+        _run(home, plugins[version])
+        assert os.readlink(base / "current") == str(base / "1.0.0")
+
+
 def test_a_real_directory_at_the_cache_current_is_left_alone(tmp_path: Path) -> None:
     home = tmp_path / "home"
     current = home / ".local" / "share" / "apache-magpie" / "vetted-ops" / "uv-cache" / "current"

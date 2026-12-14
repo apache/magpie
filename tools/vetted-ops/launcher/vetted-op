@@ -26,6 +26,7 @@
 #
 # A maintainer running from a checkout may point MAGPIE_VETTED_OPS_UV_CACHE at
 # another directory, but not inside the project or a sandbox-writable root.
+# The launcher refuses a `uv` on PATH in either place for the same reason.
 # The permission rule matches the bare launcher command line, so a launch that
 # sets the variable in front of it runs inside the sandbox and fails there.
 
@@ -52,6 +53,49 @@ if [ -z "$home" ]; then
   echo "vetted-op: HOME is not set" >&2
   exit 2
 fi
+if ! home_real=$( { CDPATH= cd -- "$home" && pwd -P; } 2>/dev/null ); then
+  home_real=$home
+fi
+
+# sandbox_writable <path>: true when a sandboxed command can write the path:
+# inside the project, under uv's cache directories, or under a temporary
+# directory outside the user's home. A path under home elsewhere is protected
+# by the sandbox's allow-list, so it is allowed even when the test home itself
+# sits under a temporary directory.
+sandbox_writable() {
+  sw_path=$1
+  case $sw_path in
+    "$project" | "$project"/*) return 0 ;;
+  esac
+  for sw_writable in "$home/.cache" "${XDG_CACHE_HOME:-}"; do
+    [ -n "$sw_writable" ] || continue
+    [ -d "$sw_writable" ] || continue
+    sw_writable_real=$( { CDPATH= cd -- "$sw_writable" && pwd -P; } 2>/dev/null ) || continue
+    case $sw_path in
+      "$sw_writable_real" | "$sw_writable_real"/*) return 0 ;;
+    esac
+  done
+  case $sw_path in
+    "$home_real" | "$home_real"/*) return 1 ;;
+  esac
+  sw_tmp_roots=$(
+    for sw_dir in "${TMPDIR:-}" /tmp /private/tmp /var/tmp /private/var/tmp \
+      /var/folders /private/var/folders; do
+      [ -n "$sw_dir" ] || continue
+      [ -d "$sw_dir" ] || continue
+      CDPATH= cd -- "$sw_dir" 2>/dev/null && pwd -P
+    done
+  )
+  while IFS= read -r sw_dir; do
+    [ -n "$sw_dir" ] || continue
+    case $sw_path in
+      "$sw_dir" | "$sw_dir"/*) return 0 ;;
+    esac
+  done <<EOF
+$sw_tmp_roots
+EOF
+  return 1
+}
 
 protected="$home/.local/share/apache-magpie/vetted-ops/uv-cache/current"
 cache=${MAGPIE_VETTED_OPS_UV_CACHE:-$protected}
@@ -68,52 +112,17 @@ if [ -n "${MAGPIE_VETTED_OPS_UV_CACHE:-}" ]; then
   fi
   # The override is a development escape hatch. Refuse a path a sandboxed
   # command can write: the project, uv's cache under home, and temporary
-  # directories. A path under home elsewhere is protected by the sandbox's
-  # allow-list, so it is allowed even when the test home itself sits under a
-  # temporary directory.
+  # directories.
   case $cache_real in
     "$project" | "$project"/*)
       echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE cannot be inside the project: $cache_real" >&2
       exit 2
       ;;
   esac
-  home_cache="$home/.cache"
-  xdg_cache=${XDG_CACHE_HOME:-}
-  for writable in "$home_cache" "$xdg_cache"; do
-    [ -n "$writable" ] || continue
-    [ -d "$writable" ] || continue
-    writable_real=$( { CDPATH= cd -- "$writable" && pwd -P; } 2>/dev/null ) || continue
-    case $cache_real in
-      "$writable_real" | "$writable_real"/*)
-        echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE cannot be inside a sandbox-writable directory: $cache_real" >&2
-        exit 2
-        ;;
-    esac
-  done
-  case $cache_real in
-    "$home" | "$home"/*) ;;
-    *)
-      resolved=$(
-        for dir in "${TMPDIR:-}" /tmp /private/tmp /var/tmp /private/var/tmp \
-          /var/folders /private/var/folders; do
-          [ -n "$dir" ] || continue
-          [ -d "$dir" ] || continue
-          CDPATH= cd -- "$dir" 2>/dev/null && pwd -P
-        done
-      )
-      while IFS= read -r dir; do
-        [ -n "$dir" ] || continue
-        case $cache_real in
-          "$dir" | "$dir"/*)
-            echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE cannot be inside a sandbox-writable directory: $cache_real" >&2
-            exit 2
-            ;;
-        esac
-      done <<EOF
-$resolved
-EOF
-      ;;
-  esac
+  if sandbox_writable "$cache_real"; then
+    echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE cannot be inside a sandbox-writable directory: $cache_real" >&2
+    exit 2
+  fi
 fi
 
 if [ -z "$cache_real" ] || [ ! -d "$cache_real" ] || [ ! -w "$cache_real" ]; then
@@ -141,6 +150,11 @@ case $uv in
     exit 2
     ;;
 esac
+if sandbox_writable "$uv"; then
+  echo "vetted-op: the uv on PATH is inside a sandbox-writable directory: $uv" >&2
+  echo "Put a uv installed outside the project and the sandbox-writable roots first on PATH, then retry." >&2
+  exit 2
+fi
 
 export UV_CACHE_DIR="$cache_real"
 
