@@ -55,13 +55,14 @@ A change (PR, skill, tool adapter, release) that violates a principle is wrong e
 
 ## Amending these principles
 
-This document is binding on contributors, committers, and the PMC of the Magpie project, and on adopter projects to the extent they consume the framework unmodified. Editing it follows the same process as a code-modification vote (consensus approval):
+This document is binding on contributors, committers, and the PMC of the Magpie project, and on adopter projects to the extent they consume the framework unmodified. Editing it follows the same process as a code modification (consensus approval):
 
 - A principle amendment is proposed as a PR against this file plus a thread on the project's PMC private list (`private@<project>.apache.org`) and a mirrored thread on `dev@<project>.apache.org` for public visibility.
-- The voting window is at least 72 hours from the [VOTE] message.
-- Passage requires ≥3 binding +1 votes from PMC members and zero binding -1 vetoes. A binding -1 must include a technical justification; without one it is invalid and has no weight. A valid -1 stops the amendment until the objection is addressed or withdrawn.
-- Lazy consensus does NOT apply to principle changes. Silence is not consent here.
-- The PR merges only after the vote result is recorded on the dev list and linked from the merge commit.
+- It passes either by a [VOTE] or, when the discussion has already reached consensus, by [LAZY CONSENSUS].
+- A [VOTE] stays open at least 72 hours and passes with ≥3 binding +1 votes from PMC members and zero binding -1 vetoes.
+- A [LAZY CONSENSUS] call states the amendment and links its discussion; it stays open at least 72 hours and passes when no PMC member objects. Any binding -1, or any PMC member asking for a vote, turns it into a [VOTE].
+- A binding -1 must include a technical justification; without one it is invalid and has no weight. A valid -1 stops the amendment until the objection is addressed or withdrawn.
+- The PR merges only after the result is recorded on the dev list and linked from the merge commit.
 
 Anyone may propose an amendment by opening the PR; the mailing-list threads and the binding vote belong to the Magpie PMC, because this file is the governance document of an ASF project. Adopter projects that need a principle to read differently for their own use rely on overrides (principle 14) rather than amending this file.
 
