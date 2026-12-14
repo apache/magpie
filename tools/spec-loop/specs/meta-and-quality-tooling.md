@@ -104,6 +104,11 @@ trustworthy as it grows.
   `legacy: true` records (#1626).
   Repository-relative paths in a run record and in the journal's `git show`
   lookups are written in POSIX form on every platform (#2712).
+  The journal's git commands run with `GIT_CONFIG_*` pins (`core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, `protocol.*`, `submodule.recurse`), appended after any the caller set, and with `GIT_NO_LAZY_FETCH=1`.
+  `git status` also passes `--ignore-submodules`.
+  Every filter driver the git configuration defines has its clean, smudge and process commands pinned empty and `required` set to false, so no repository filter runs (#2777).
+  `find_repo_root` has one implementation, in the journal, which the runner delegates to.
+  It takes a `.git` only when it is not a symlink and is either a git directory holding `HEAD` or a `gitdir:` file naming one.
   The model comes from the best evidence available, and `model_source` says
   which: `--journal-model`, a `--model` flag in the `--cli` string, then for a
   `claude` CLI `ANTHROPIC_MODEL` and the `model` key of its settings files, so
@@ -270,7 +275,7 @@ trustworthy as it grows.
   with no bare-Python fallback, and `--verbose` / `-v`, `--help` / `-h` and
   `--root` passed through.
   `skills-command.test.ts` covers it.
-  The same module registers two more mods, so `hooks.json` still lists only
+  The same module registers four more mods, so `hooks.json` still lists only
   `skills-command.ts` and the plugin manifest declares `"types": "./hooks/types.d.ts"`:
   - `hooks/token-meter-band.ts` (#2237) renders a zero-token band above the prompt
     (`ui.render` on `AbovePrompt`) from `$.session.usage()`:
@@ -290,6 +295,15 @@ trustworthy as it grows.
     Its `tool.call` hook on Bash denies a `git commit` carrying a `Co-Authored-By:` trailer
     unless the convention is `co-authored-by` (or `MAGPIE_ALLOW_COAUTHOR=1` / `MAGPIE_GUARD_OFF=1`),
     with the agent-guard `commit-trailer` message, and fails open on its own errors.
+  - `hooks/report-issue-guard.ts` (#2806) is a `tool.call` guard on Bash.
+    It refuses a `gh issue create` whose `--title` / `-t`, `--body` / `-b` or `--body-file` / `-F` content still matches a `report-framework-issue` Step 2 category: `cve-id`, `secret`, `private-endpoint` or `local-path`.
+    A relative body file is resolved from the session's working directory.
+    The refusal starts with `magpie-utilities:` and names the categories found, never the matched text.
+    `MAGPIE_ALLOW_PUBLIC_SCRUB=1` is the explicit override.
+    Both Bash guards return `{ deny: reason }`, the only shape the mod engine acts on (#2967).
+  - `hooks/prepare-for-agents-command.ts` (#2780) registers a zero-token Claude Code command named `magpie-prepare-for-agents` (a mod command, not the skill).
+    It runs `prepare-for-agents`' `scripts/inventory.py` scorecard through the plugin's `launcher/magpie-python` against the session root, with a 30-second timeout and no model turn.
+    It takes no arguments and prints a usage line if given any.
 - `tools/skill-token-count/` measures full local skill files with pinned
   `tiktoken` / `cl100k_base` deterministically on demand (#1394).
   `--check` (the default, run by prek and a dedicated path-filtered CI
@@ -334,6 +348,8 @@ trustworthy as it grows.
   (`-t` and line continuations included, `install -d` excepted), and the
   check fails when either section heading is missing rather than reading the
   whole file (#2759).
+  `tools/dev/check-setup-no-improvised-code.py` (the `check-setup-no-improvised-code` hook) fails when an instruction under `plugins/magpie-setup/skills/` tells the agent to write a file itself, compose a script, hand-write a file or use inline code, so every setup write goes through a shipped operation (#2837).
+  A prohibition passes only when its negator sits in the imperative's own clause (after the last `,`, `;` or `:`); inline code and fenced blocks are quotations and are skipped.
 
 ## Behaviour & contract
 
