@@ -352,6 +352,134 @@ def test_iter_entries_skips_the_canonical_marker_line() -> None:
     assert [(e.action, e.body) for e in entries] == [("Import", "entry 0"), ("Sync", "entry 1")]
 
 
+def test_replace_latest_entry_refuses_a_nested_block_in_the_latest_entry() -> None:
+    nested = rollup_format.build_entry(date="2026-01-01", user="x", action="Example", body="inside")
+    latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body=f"x\n{nested}")
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        rollup_format.replace_latest_entry(rollup_format.build_new_rollup_body(latest), "NEW")
+
+
+def test_replace_latest_entry_refuses_two_nested_blocks_in_the_latest_entry() -> None:
+    first = rollup_format.build_entry(date="2025-12-31", user="x", action="First", body="one")
+    second = rollup_format.build_entry(date="2026-01-01", user="x", action="Second", body="two")
+    latest = rollup_format.build_entry(
+        date="2026-01-02", user="bob", action="Sync", body=f"{first}\n{second}"
+    )
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        rollup_format.replace_latest_entry(rollup_format.build_new_rollup_body(latest), "NEW")
+
+
+def test_replace_latest_entry_refuses_missing_outer_close_with_closed_nested_block() -> None:
+    nested = rollup_format.build_entry(date="2026-01-01", user="x", action="Example", body="inside")
+    latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body=f"x\n{nested}")
+    latest = latest.removesuffix("\n\n</details>")
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        rollup_format.replace_latest_entry(rollup_format.build_new_rollup_body(latest), "NEW")
+
+
+def test_replace_latest_entry_refuses_indented_nested_close() -> None:
+    nested = rollup_format.build_entry(date="2026-01-01", user="x", action="Example", body="inside")
+    nested = nested.replace("\n\n</details>", "\n\n  </details>")
+    latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body=f"x\n{nested}")
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        rollup_format.replace_latest_entry(rollup_format.build_new_rollup_body(latest), "NEW")
+
+
+def test_replace_latest_entry_refuses_unclosed_canonical_nested_open() -> None:
+    nested = "<details><summary>2026-01-01 · @x · Example</summary>\n\ninside"
+    latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body=f"x\n{nested}")
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        rollup_format.replace_latest_entry(rollup_format.build_new_rollup_body(latest), "NEW")
+
+
+def test_replace_latest_entry_allows_a_nested_block_in_an_earlier_entry() -> None:
+    nested = rollup_format.build_entry(date="2025-12-31", user="x", action="Example", body="inside")
+    earlier = rollup_format.build_entry(date="2026-01-01", user="bob", action="Import", body=f"x\n{nested}")
+    latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body="old")
+    replacement = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body="NEW")
+    earlier_rollup = rollup_format.build_new_rollup_body(earlier)
+    body = rollup_format.rebuild_with_appended_entry(earlier_rollup, latest)
+
+    assert rollup_format.replace_latest_entry(body, replacement) == rollup_format.rebuild_with_appended_entry(
+        earlier_rollup, replacement
+    )
+
+
+def test_replace_latest_entry_refuses_an_earlier_entry_missing_its_close() -> None:
+    earlier = rollup_format.build_entry(
+        date="2026-01-01", user="bob", action="Import", body="old"
+    ).removesuffix("</details>")
+    latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body="old")
+    body = rollup_format.rebuild_with_appended_entry(f"{MARKER}\n{earlier}", latest)
+
+    with pytest.raises(ValueError, match="nested <details>") as exc_info:
+        rollup_format.replace_latest_entry(body, "NEW")
+    assert "missing its </details>" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("variant", ["split-tag", "fenced-close", "crlf"])
+def test_replace_latest_entry_ignores_noncanonical_content_in_an_earlier_entry(
+    variant: str,
+) -> None:
+    if variant == "split-tag":
+        earlier_body = "<details>\n<summary>Logs</summary>\nold log\n</details>"
+    elif variant == "fenced-close":
+        earlier_body = "```\n</details>\n```"
+    else:
+        earlier_body = "old"
+    earlier = rollup_format.build_entry(date="2026-01-01", user="bob", action="Import", body=earlier_body)
+    if variant == "crlf":
+        earlier = earlier.replace("\n", "\r\n")
+    latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body="old")
+    replacement = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body="NEW")
+    earlier_rollup = f"{MARKER}\n{earlier}"
+    body = rollup_format.rebuild_with_appended_entry(earlier_rollup, latest)
+
+    assert rollup_format.replace_latest_entry(body, replacement) == rollup_format.rebuild_with_appended_entry(
+        earlier_rollup, replacement
+    )
+
+
+def test_replace_latest_entry_fenced_close_cannot_hide_nested_latest_entry() -> None:
+    earlier = rollup_format.build_entry(
+        date="2026-01-01", user="bob", action="Import", body="```\n</details>\n```"
+    )
+    embedded = rollup_format.build_entry(date="2026-01-02", user="x", action="Embedded", body="inside")
+    latest = rollup_format.build_entry(
+        date="2026-01-03", user="bob", action="Sync", body=f"Quote:\n{embedded}"
+    )
+    body = rollup_format.rebuild_with_appended_entry(rollup_format.build_new_rollup_body(earlier), latest)
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        rollup_format.replace_latest_entry(body, "NEW")
+
+
+def test_replace_latest_entry_allows_an_inline_details_mention() -> None:
+    latest = rollup_format.build_entry(
+        date="2026-01-02", user="bob", action="Sync", body="the `<details>` tag"
+    )
+    body = rollup_format.build_new_rollup_body(latest)
+
+    assert rollup_format.replace_latest_entry(body, "NEW").endswith("NEW")
+
+
+def test_replace_latest_entry_keeps_normal_output_unchanged() -> None:
+    earlier = rollup_format.build_entry(date="2026-01-01", user="bob", action="Import", body="first")
+    latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body="old")
+    replacement = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body="NEW")
+    earlier_rollup = rollup_format.build_new_rollup_body(earlier)
+    body = rollup_format.rebuild_with_appended_entry(earlier_rollup, latest)
+
+    assert rollup_format.replace_latest_entry(body, replacement) == rollup_format.rebuild_with_appended_entry(
+        earlier_rollup, replacement
+    )
+
+
 def test_dry_run_makes_no_writes_and_never_echoes_the_body(capsys: pytest.CaptureFixture[str]) -> None:
     old = existing_rollup("Import")
     fake = FakeGh(comments=[rollup_comment(old)])
@@ -374,6 +502,78 @@ def test_amend_refuses_when_the_latest_action_differs() -> None:
     with pytest.raises(procedures.ProcedureRefused, match="refusing to amend"):
         procedures.rollup_amend_latest(runner(fake), number="7", action="CVE allocated", text="x")
     assert fake.writes == []
+
+
+def test_amend_nested_refusal_wins_over_action_mismatch() -> None:
+    nested = rollup_format.build_entry(date="2026-01-01", user="x", action="Embedded", body="inside")
+    outer = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body=f"Report:\n{nested}")
+    fake = FakeGh(comments=[rollup_comment(rollup_format.build_new_rollup_body(outer))])
+
+    with pytest.raises(procedures.ProcedureRefused, match="nested <details>") as exc_info:
+        procedures.rollup_amend_latest(runner(fake), number="7", action="Sync", text="NEW")
+    assert "latest entry is 'Embedded'" not in str(exc_info.value)
+    assert fake.writes == []
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_amend_refuses_nested_details_in_latest_entry(dry_run: bool) -> None:
+    nested = rollup_format.build_entry(date="2026-01-01", user="x", action="Embedded", body="inside")
+    outer = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body=f"Report:\n{nested}")
+    fake = FakeGh(comments=[rollup_comment(rollup_format.build_new_rollup_body(outer))])
+
+    with pytest.raises(procedures.ProcedureRefused, match="nested <details>"):
+        procedures.rollup_amend_latest(
+            runner(fake, dry_run=dry_run), number="7", action="Embedded", text="NEW"
+        )
+    assert fake.writes == []
+
+
+def test_amend_fenced_close_cannot_hide_nested_latest_entry() -> None:
+    earlier = rollup_format.build_entry(
+        date="2025-12-31", user="bob", action="Import", body="```\n</details>\n```"
+    )
+    nested = rollup_format.build_entry(date="2026-01-01", user="x", action="Embedded", body="inside")
+    latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body=f"Quote:\n{nested}")
+    body = rollup_format.rebuild_with_appended_entry(rollup_format.build_new_rollup_body(earlier), latest)
+    fake = FakeGh(comments=[rollup_comment(body)])
+
+    with pytest.raises(procedures.ProcedureRefused, match="nested <details>"):
+        procedures.rollup_amend_latest(runner(fake), number="7", action="Embedded", text="NEW")
+    assert fake.writes == []
+
+
+@pytest.mark.parametrize("variant", ["missing-outer-close", "indented-nested-close", "unclosed-nested-open"])
+def test_amend_refuses_missed_nested_shapes_without_writing(variant: str) -> None:
+    nested = rollup_format.build_entry(date="2026-01-01", user="x", action="Embedded", body="inside")
+    if variant == "indented-nested-close":
+        nested = nested.replace("\n\n</details>", "\n\n  </details>")
+    elif variant == "unclosed-nested-open":
+        nested = nested.removesuffix("\n\n</details>")
+    outer = rollup_format.build_entry(date="2026-01-02", user="bob", action="Sync", body=f"Report:\n{nested}")
+    if variant == "missing-outer-close":
+        outer = outer.removesuffix("\n\n</details>")
+    fake = FakeGh(comments=[rollup_comment(rollup_format.build_new_rollup_body(outer))])
+
+    with pytest.raises(procedures.ProcedureRefused, match="nested <details>"):
+        procedures.rollup_amend_latest(runner(fake, dry_run=True), number="7", action="Sync", text="NEW")
+    assert fake.writes == []
+
+
+def test_amend_allows_nested_details_in_earlier_entry() -> None:
+    nested = rollup_format.build_entry(date="2026-01-01", user="x", action="Embedded", body="inside")
+    first = rollup_format.build_entry(
+        date="2026-01-02", user="bob", action="Import", body=f"Report:\n{nested}"
+    )
+    latest = rollup_format.build_entry(date="2026-01-03", user="bob", action="Sync", body="current")
+    earlier_rollup = rollup_format.build_new_rollup_body(first)
+    body = rollup_format.rebuild_with_appended_entry(earlier_rollup, latest)
+    fake = FakeGh(comments=[rollup_comment(body)])
+
+    procedures.rollup_amend_latest(runner(fake), number="7", action="Sync", text="NEW")
+    [(_, stdin)] = fake.writes
+    assert stdin is not None
+    assert stdin.decode().startswith(f"{earlier_rollup}\n\n---\n\n")
+    assert stdin.decode().endswith("NEW\n\n</details>")
 
 
 def test_amend_replaces_only_the_latest_entry_keeping_date_and_user() -> None:
@@ -550,6 +750,23 @@ def test_fold_refuses_when_an_entry_holds_a_nested_details_block() -> None:
     )
     with pytest.raises(procedures.ProcedureRefused, match="nested <details>"):
         procedures.rollup_fold(runner(fake), number="7", comment_id="999", action="x")
+    assert fake.writes == []
+
+
+def test_fold_names_an_earlier_rollup_entry_missing_its_close() -> None:
+    earlier = rollup_format.build_entry(date="2026-01-01", user="bob", action="A", body="old").removesuffix(
+        "</details>"
+    )
+    latest = rollup_format.build_entry(date="2026-01-02", user="bob", action="B", body="current")
+    canonical = rollup_format.rebuild_with_appended_entry(f"{MARKER}\n{earlier}", latest)
+    fake = FakeGh(
+        comments=[rollup_comment(canonical)],
+        legacy=legacy_comment(body=dated_rollup("2026-02-01", marker=LEGACY_MARKER), user={"login": "bob"}),
+    )
+
+    with pytest.raises(procedures.ProcedureRefused, match="nested <details>") as exc_info:
+        procedures.rollup_fold(runner(fake), number="7", comment_id="999", action="x")
+    assert "missing its </details>" in str(exc_info.value)
     assert fake.writes == []
 
 

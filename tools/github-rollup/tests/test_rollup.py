@@ -28,6 +28,7 @@ from github_rollup.rollup import (
     iter_entries,
     parse_summary_line,
     rebuild_with_appended_entry,
+    replace_latest_entry,
 )
 
 MARKER_LINE = (
@@ -294,6 +295,123 @@ def test_round_trip_three_appends_keeps_count():
             build_entry(date=f"2026-05-0{i}", user="@a", action=action, body=f"b{i}"),
         )
     assert [e.action for e in iter_entries(existing)] == ["x1", "x2", "x3"]
+
+
+# ---------------------------------------------------------------------------
+# replace_latest_entry
+# ---------------------------------------------------------------------------
+
+
+def test_replace_latest_entry_refuses_a_nested_block_in_the_latest_entry():
+    nested = build_entry(date="2026-05-29", user="@x", action="Example", body="inside")
+    latest = build_entry(date="2026-05-30", user="@a", action="Sync", body=f"Report:\n{nested}")
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        replace_latest_entry(build_new_rollup_body(latest), "NEW")
+
+
+def test_replace_latest_entry_refuses_two_nested_blocks_in_the_latest_entry():
+    first = build_entry(date="2026-05-28", user="@x", action="First", body="one")
+    second = build_entry(date="2026-05-29", user="@x", action="Second", body="two")
+    latest = build_entry(date="2026-05-30", user="@a", action="Sync", body=f"{first}\n{second}")
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        replace_latest_entry(build_new_rollup_body(latest), "NEW")
+
+
+def test_replace_latest_entry_refuses_missing_outer_close_with_closed_nested_block():
+    nested = build_entry(date="2026-05-29", user="@x", action="Example", body="inside")
+    latest = build_entry(date="2026-05-30", user="@a", action="Sync", body=f"Report:\n{nested}")
+    latest = latest.removesuffix("\n\n</details>")
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        replace_latest_entry(build_new_rollup_body(latest), "NEW")
+
+
+def test_replace_latest_entry_refuses_indented_nested_close():
+    nested = build_entry(date="2026-05-29", user="@x", action="Example", body="inside")
+    nested = nested.replace("\n\n</details>", "\n\n  </details>")
+    latest = build_entry(date="2026-05-30", user="@a", action="Sync", body=f"Report:\n{nested}")
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        replace_latest_entry(build_new_rollup_body(latest), "NEW")
+
+
+def test_replace_latest_entry_refuses_unclosed_canonical_nested_open():
+    nested = "<details><summary>2026-05-29 · @x · Example</summary>\n\ninside"
+    latest = build_entry(date="2026-05-30", user="@a", action="Sync", body=f"Report:\n{nested}")
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        replace_latest_entry(build_new_rollup_body(latest), "NEW")
+
+
+def test_replace_latest_entry_allows_a_nested_block_in_an_earlier_entry():
+    nested = build_entry(date="2026-05-27", user="@x", action="Example", body="inside")
+    earlier = build_entry(date="2026-05-28", user="@a", action="Import", body=f"Report:\n{nested}")
+    latest = build_entry(date="2026-05-29", user="@a", action="Sync", body="old")
+    replacement = build_entry(date="2026-05-29", user="@a", action="Sync", body="NEW")
+    earlier_rollup = build_new_rollup_body(earlier)
+    body = rebuild_with_appended_entry(earlier_rollup, latest)
+
+    assert replace_latest_entry(body, replacement) == rebuild_with_appended_entry(earlier_rollup, replacement)
+
+
+def test_replace_latest_entry_refuses_an_earlier_entry_missing_its_close():
+    earlier = build_entry(date="2026-05-28", user="@a", action="Import", body="old").removesuffix(
+        "</details>"
+    )
+    latest = build_entry(date="2026-05-29", user="@a", action="Sync", body="old")
+    body = rebuild_with_appended_entry(f"{ROLLUP_MARKER}\n{earlier}", latest)
+
+    with pytest.raises(ValueError, match="nested <details>") as exc_info:
+        replace_latest_entry(body, "NEW")
+    assert "missing its </details>" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("variant", ["split-tag", "fenced-close", "crlf"])
+def test_replace_latest_entry_ignores_noncanonical_content_in_an_earlier_entry(variant):
+    if variant == "split-tag":
+        earlier_body = "<details>\n<summary>Logs</summary>\nold log\n</details>"
+    elif variant == "fenced-close":
+        earlier_body = "```\n</details>\n```"
+    else:
+        earlier_body = "old"
+    earlier = build_entry(date="2026-05-28", user="@a", action="Import", body=earlier_body)
+    if variant == "crlf":
+        earlier = earlier.replace("\n", "\r\n")
+    latest = build_entry(date="2026-05-29", user="@a", action="Sync", body="old")
+    replacement = build_entry(date="2026-05-29", user="@a", action="Sync", body="NEW")
+    earlier_rollup = f"{ROLLUP_MARKER}\n{earlier}"
+    body = rebuild_with_appended_entry(earlier_rollup, latest)
+
+    assert replace_latest_entry(body, replacement) == rebuild_with_appended_entry(earlier_rollup, replacement)
+
+
+def test_replace_latest_entry_fenced_close_cannot_hide_nested_latest_entry():
+    earlier = build_entry(date="2026-05-28", user="@a", action="Import", body="```\n</details>\n```")
+    embedded = build_entry(date="2026-05-29", user="@x", action="Embedded", body="inside")
+    latest = build_entry(date="2026-05-30", user="@a", action="Sync", body=f"Quote:\n{embedded}")
+    body = rebuild_with_appended_entry(build_new_rollup_body(earlier), latest)
+
+    with pytest.raises(ValueError, match="nested <details>"):
+        replace_latest_entry(body, "NEW")
+
+
+def test_replace_latest_entry_allows_an_inline_details_mention():
+    latest = build_entry(date="2026-05-29", user="@a", action="Sync", body="the `<details>` tag")
+    body = build_new_rollup_body(latest)
+
+    assert replace_latest_entry(body, "NEW").endswith("NEW")
+
+
+def test_replace_latest_entry_keeps_normal_output_unchanged():
+    earlier = build_entry(date="2026-05-28", user="@a", action="Import", body="first")
+    latest = build_entry(date="2026-05-29", user="@a", action="Sync", body="old")
+    replacement = build_entry(date="2026-05-29", user="@a", action="Sync", body="NEW")
+    earlier_rollup = build_new_rollup_body(earlier)
+    body = rebuild_with_appended_entry(earlier_rollup, latest)
+
+    assert replace_latest_entry(body, replacement) == rebuild_with_appended_entry(earlier_rollup, replacement)
 
 
 # ---------------------------------------------------------------------------
