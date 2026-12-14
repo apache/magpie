@@ -15,7 +15,7 @@
     - [Repositories in scope](#repositories-in-scope)
     - [Model revision date](#model-revision-date)
     - [Scanner threat-model summaries](#scanner-threat-model-summaries)
-    - [Rubric](#rubric)
+    - [Implementation](#implementation)
     - [Where substantive conversation goes](#where-substantive-conversation-goes)
     - [PR conventions](#pr-conventions)
 
@@ -116,13 +116,22 @@ amendments in one month must still be told apart. Leave the table empty when the
 | Scanner | Copy location | Derived from model commit |
 |---|---|---|
 
-### Rubric
+### Implementation
 
+Which implementation of the [security-model contract](../tools/security-model/README.md)
+prepares, verifies and maintains the model, and the published rubric it follows:
+
+```yaml
+security_model:
+  implementation: alpha-omega
+  rubric: https://github.com/alpha-omega-security/threat-model
+```
+
+Magpie's model is written with the Alpha-Omega threat-model plugin; where it is not installed,
+the skills fall back to `built-in` and follow the same rubric by URL.
 The section numbers the skills cite (§1.15 known non-findings, §1.17
-dispositions) are coordinates into the Alpha-Omega threat-model
-specification: <https://github.com/alpha-omega-security/threat-model>.
-Magpie references it and keeps no local copy. Override this only if the
-project measures its model against a different published rubric.
+dispositions) are coordinates into the default rubric's structure;
+Magpie references it and keeps no local copy.
 
 ### Where substantive conversation goes
 

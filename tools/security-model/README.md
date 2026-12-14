@@ -59,8 +59,8 @@ An implementation produces content; it never publishes it.
 
 | Implementation | `security_model.implementation` | Vendor | Actions | Status |
 |---|---|---|---|---|
-| Built-in, rubric by URL | `built-in` | — | All, by the Magpie security skills following the published rubric the project names | Default |
-| [Alpha-Omega threat model](https://github.com/alpha-omega-security/threat-model) | `alpha-omega` | Alpha-Omega | `prepare` (the `threat-model` orchestrator over recon, surface, interview and authoring), `backtest` (`threat-model-backtest`), `route` (`threat-model-triage`), `export` (`threat-model-sidecar`); `verify` and `update` resolve to built-in | Complete, through the built-in fallback |
+| [Built-in, rubric by URL](../security-model-built-in/) | `built-in` | — | All, by the Magpie security skills following the published rubric the project names | Default |
+| [Alpha-Omega threat model](../security-model-alpha-omega/) | `alpha-omega` | Alpha-Omega | `prepare` (the `threat-model` orchestrator over recon, surface, interview and authoring), `backtest` (`threat-model-backtest`), `route` (`threat-model-triage`), `export` (`threat-model-sidecar`); `verify` and `update` resolve to built-in | Complete, through the built-in fallback |
 | [Claude Security](https://github.com/anthropics/claude-plugins-official) | `claude-security` | Anthropic | `prepare` and `update` (its `threat-model` skill, which only the user can start); `attack-surface-analysis` as evidence for `update` | Candidate: its own format, mapping to the interface not yet written |
 
 An implementation need not cover every action itself: the actions it lacks resolve to `built-in`, so a project never loses an action by choosing one, and the combination is a complete implementation.
