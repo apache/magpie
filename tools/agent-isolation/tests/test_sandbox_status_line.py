@@ -142,6 +142,7 @@ def _run(
     parent_args: tuple[str, ...] = (),
     pr: str | None = None,
     extra_env: dict[str, str] | None = None,
+    project_dir: Path | None = None,
 ) -> str:
     env = dict(GIT_ENV)
     env["HOME"] = str(home)
@@ -155,7 +156,10 @@ def _run(
         # Also any launcher this machine has installed (~/.local/bin).
         path = os.pathsep.join(d for d in path.split(os.pathsep) if not (Path(d) / "magpie-python").exists())
     env["PATH"] = f"{bin_dir}{os.pathsep}{path}"
-    payload = json.dumps({"cwd": str(cwd), "model": {"display_name": "Opus 5"}})
+    data: dict = {"cwd": str(cwd), "model": {"display_name": "Opus 5"}}
+    if project_dir is not None:
+        data["workspace"] = {"current_dir": str(cwd), "project_dir": str(project_dir)}
+    payload = json.dumps(data)
     start = tmp_path / "session"
     start.mkdir(exist_ok=True)
     # `parent_args` stands in for the `claude` command line the script runs
@@ -480,6 +484,67 @@ class TestFolderSegment:
     ) -> None:
         repo = _init_repo(tmp_path / "repo")
         assert _folder(_run(repo, home, tmp_path)) == "repo"
+
+
+class TestLaunchDirectory:
+    """The folder names the launch directory; another checkout follows in parentheses."""
+
+    def test_unmoved_session_shows_only_the_project(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        assert _folder(_run(repo, home, tmp_path, project_dir=repo)) == "repo"
+
+    def test_subdirectory_of_the_project_adds_nothing(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        sub = repo / "src"
+        sub.mkdir()
+        assert _folder(_run(sub, home, tmp_path, project_dir=repo)) == "repo"
+
+    def test_worktree_of_the_same_repo_shows_its_name(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        wt = tmp_path / "scratch" / "fix-thing"
+        _git(repo, "worktree", "add", "-q", "-b", "fix-thing", str(wt))
+        assert _folder(_run(wt, home, tmp_path, project_dir=repo)) == "repo (fix-thing)"
+
+    def test_nested_claude_code_worktree_counts_as_moved(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        wt = repo / ".claude" / "worktrees" / "fix-thing"
+        _git(repo, "worktree", "add", "-q", "-b", "fix-thing", str(wt))
+        assert _folder(_run(wt, home, tmp_path, project_dir=repo)) == "repo (fix-thing)"
+
+    def test_another_repository_shows_its_full_name(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        other = _init_repo(tmp_path / "other")
+        wt = tmp_path / "other-feature"
+        _git(other, "worktree", "add", "-q", "-b", "feature", str(wt))
+        assert _folder(_run(other, home, tmp_path, project_dir=repo)) == "repo (other)"
+        assert _folder(_run(wt, home, tmp_path, project_dir=repo)) == "repo (other/feature)"
+
+    def test_launched_in_a_worktree_keeps_it_back_in_the_main_checkout(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        wt = tmp_path / "repo.feature-x"
+        _git(repo, "worktree", "add", "-q", "-b", "feature-x", str(wt))
+        assert _folder(_run(wt, home, tmp_path, project_dir=wt)) == "repo/feature-x"
+        assert _folder(_run(repo, home, tmp_path, project_dir=wt)) == "repo/feature-x (repo)"
+
+    def test_git_segment_follows_the_current_checkout(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        wt = tmp_path / "scratch" / "fix-thing"
+        _git(repo, "worktree", "add", "-q", "-b", "fix-thing", str(wt))
+        assert _run(wt, home, tmp_path, project_dir=repo).split(" | ")[1].startswith("fix-thing")
 
 
 # ---------------------------------------------------------------------------

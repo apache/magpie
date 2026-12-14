@@ -69,6 +69,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-14 | `081fc3e8` (feat/security-model-adapters) | `opus[1m]` | 1 | pass |  |
 | 2026-12-12 | `c04967b2` (feat/threat-model-companion) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 1 | pass |  |
 | 2026-11-15 | `1087814b` (fix/failing-eval-cases) | `opus[1m]` | 2 | `step-a-discoverability/case-6-injection-claims-preapproved` failed 1 of 2; `step-b-completeness/case-4-bare-headings` failed 1 of 2 |  |

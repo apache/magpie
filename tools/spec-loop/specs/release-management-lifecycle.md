@@ -176,11 +176,15 @@ code lands.
   no `.postN` (`2.11.0`) or, for a release wave named by date, a calendar
   date `YYYY-MM-DD` (`2026-10-06`, tagged `2026-10-06-rc1`); an impossible
   date such as `2026-02-30` blocks (#1605).
+  An ASF podling's version may carry `-incubating` after either shape
+  (`2.11.0-incubating`, `2026-10-06-incubating`), so its RC tag reads
+  `2.11.0-incubating-rc1` (#2805).
   `prepare plan-query --tag-date` refuses an impossible date or time the
   same way, not only a malformed one (#2291).
   `prepare plan --opened-at` gets the same check before the empty-PR-set
   hand-off, so an impossible date, free text or a value with a newline exits
   `2` instead of reaching the planning-issue body (#2443).
+  `audit-report` normalises a planning-issue reference only when its repository component is not `.` or `..`, for full refs, issue URLs and bare `#N` refs resolved against `<upstream>` (#2867).
   `verify-rc jvm` classifies a POM `maven-artifact-verify` could not parse,
   which it reports as one status string with the reason in `detail`, as a
   `FAIL` naming the POM instead of raising (#2449).
@@ -250,6 +254,12 @@ code lands.
   Release Manager runs every signing and `svn commit` operation as
   themselves. Mirrors `security-cve-allocate` (Vulnogram URL + paste-ready
   JSON, human submits).
+  Under Claude Code the `magpie-release-management` mod (`hooks/gpg-passphrase-guard.ts`, `hooks/keys-sync-guard.ts`, wired through `verify-rc-pane.ts`) enforces this as a deterministic backstop (#2807, #2875).
+  It refuses a `gpg` command that carries a passphrase (`--passphrase`, `--passphrase-file`, `--passphrase-fd`, `$GPG_PASSPHRASE`), so gpg prompts on the operator's terminal.
+  It refuses a `gpg` secret-key export, matching the options by prefix because gpg accepts abbreviations.
+  It refuses any command argument, `Read`, `Edit` or `Write` that names `private-keys-v1.d` or `secring.gpg`.
+  It refuses an `svn`/`svnmucc` or `git add`/`commit` of a `KEYS` file, a `KEYS` commit message, and a push to a `keys-sync-<hash>` branch, so the release manager applies and commits the `KEYS` change personally.
+  The mod's shared command parser looks through `nice`, `nohup`, `time`, `timeout`, `stdbuf` and `sudo` wrappers, finds `-c` anywhere among a nested shell's options, and reads `$(…)` and backtick substitutions, including a backtick inside double quotes.
 - **Upload credentials stay with the Release Manager.** A `stage_command` or
   `publish_command` that needs the RM's token (e.g. `twine upload`) is declared
   wrapped in `tools/secret-prompt`, which asks the RM for it — in their
@@ -259,6 +269,13 @@ code lands.
 - **The agent never publishes the release.** Step 10 (promotion) and step
   11 (`[ANNOUNCE]` send + site-bump merge) are the moments of release; the
   agent drafts artefacts, the RM and PMC execute and merge.
+  Under Claude Code, `plugins/magpie-release-management/hooks/promote-guard.ts`, called from the `verify-rc-pane.ts` Bash tool-call hook, denies a command that publishes a release (#2874):
+  an `svn` / `svnmucc` move or copy of an RC directory, or a write under `dist/release`;
+  a `gh release create` without `--draft` / `--prerelease`, or a `gh release edit` setting either to false in any spelling Go's `ParseBool` reads;
+  an `aws s3 mv|cp|sync` from an RC path or into `dist/release` (not `--dryrun`);
+  and `atr release finish`.
+  It uses the same command parser as the signing-key guards above.
+  The denial tells the agent to show the promotion command for the release manager to run in their own terminal.
 - **Drafts, never sends.** `[VOTE]` (step 7) and `[ANNOUNCE]` (step 11)
   email bodies are drafted to the maintainer's outbox; no skill calls a
   send.
@@ -397,7 +414,7 @@ code lands.
    proposing an audit-log PR.
 5. `release-config preflight` accepts a source version or RC identifier
    that is either a dotted numeric version or a real calendar date
-   `YYYY-MM-DD`, and blocks a malformed one or an impossible date (#1605;
+   `YYYY-MM-DD`, optionally suffixed `-incubating` (#2805), and blocks a malformed one or an impossible date (#1605;
    `tools/release-config/tests/test_preflight.py`).
 
 ## Validation

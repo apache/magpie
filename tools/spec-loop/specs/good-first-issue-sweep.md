@@ -66,6 +66,11 @@ already sitting in the backlog.
   then `.apache-magpie-overrides/good-first-issue-sweep.md`.
 - Tracker read / label-write access via `tools/github` (`gh issue list`,
   `gh issue edit`).
+- Mod (Claude Code, additive): `plugins/magpie-mentoring/hooks/gfi-sweep-pane.ts`, the plugin's first mod (#2793).
+  It is wired through `hooks/hooks.json` `modules`, with `"types": "./hooks/types.d.ts"` in the manifest, and Codex reads an empty `hooks/codex-hooks.json` through `.codex-plugin/plugin.json`.
+  It hydrates a pane from the JSON issue list a Bash command matching `good-first-issue` or `gfi` prints, with READY / NEAR-MISS / SKIP buckets.
+  The maintainer marks each issue include, skip or undecided and can filter by bucket.
+  On `Enter` the pane writes `gfi-sweep-decisions.json` (`confirmed`, `include`, `skip`) to the working directory; no label is applied from the pane.
 
 ## Behaviour & contract
 
@@ -144,4 +149,7 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/good-first
   sections (code pointer, acceptance criteria) in-session before re-scoring.
   `SKILL.md` § Hard rules still says the skill proposes NEAR-MISS edits and
   never applies them.
+  <!-- gap-closes-when: none (narrative) -->
+- **The sweep pane's decisions are not read back.**
+  `gfi-sweep-decisions.json` lands in the working directory and the skill does not read it yet; label writes still go through the skill's own confirmation (#2793).
   <!-- gap-closes-when: none (narrative) -->

@@ -59,8 +59,11 @@ and the `advisory-records v1` comment names it, so `done` waits for an `advisory
 `closed-announced` may first ask for that pull request's state, as two plain read-only commands (`<site repo>` is `pull_request.repo`, or the `owner/name` of a GitHub `repository` URL):
 
 - `check_pr` — the comment names `records_pr_url`: `gh pr view <records_pr_url> --json state,url`; pass its `state` as `records_pr_state`.
-- `find_pr` — no comment yet: `gh pr list --repo <site repo> --head <pull_request.branch with the CVE ID> --state all --json state,url`;
-  pass an `OPEN` or `MERGED` entry over a `CLOSED` one as `records_pr_state` and `records_pr_url`, or `records_pr_state: NONE` when the list is empty.
+- `find_pr` — no comment yet: `gh pr list --repo <site repo> --head <pull_request.branch with the CVE ID> --state all --json state,url`,
+  and, for a batch that recorded it with others, `gh pr list --repo <site repo> --search '<CVE-ID> in:body' --state all --json state,url,headRefName`,
+  keeping only entries whose `headRefName` starts with `advisory-records/`;
+  pass an `OPEN` or `MERGED` entry over a `CLOSED` one as `records_pr_state` and `records_pr_url`, or `records_pr_state: NONE` when both lists are empty.
+  Several trackers can name one batch pull request: each follows it on its own, and each gets its own merged comment.
 - A failed lookup passes `records_pr_lookup_failed: true` (`retry_pr_lookup`: try again next sync, propose nothing).
 
 The answer is `pr_open` (observed state *"advisory records: <URL> open"*, nothing to propose), `pr_merged` (propose the merged comment),

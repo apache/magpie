@@ -112,8 +112,9 @@ grouped, prioritised report → wait for confirmation before any write.
   table, *Works well with* and *Try these first*.
 - Adopter config: `plugins/magpie-setup/templates/repo-health-config.md`
   (shipped inside the `magpie-setup` plugin) —
-  per-skill switches (deprecated-runner families, zizmor rule classes,
-  dependency-manager selection, SPDX expression, flaky-test window).
+  per-skill switches, read by the skills that declare it in `requires_config`:
+  `repo_health.ci_runner_audit` (`deprecated_runner_labels`, each passed to the scanner as `--retired-label` on top of the built-in list, and `extra_repos`), zizmor rule classes, `dependency-license-audit`'s `managers`, `license-compliance-audit`'s `required_spdx_expression`, `source_paths` and `skip_paths` (`--declared-spdx` overrides the expression for one run), and the flaky-test window (#2918).
+  Audits write their intermediate files to the session scratch directory (`<scratch>`), never `/tmp`.
 
 ## Behaviour & contract
 
@@ -148,6 +149,9 @@ grouped, prioritised report → wait for confirmation before any write.
   A repository whose own run exits outside 0 and 11–14, or that the
   batch's stderr names in a collection warning, is the scan failure
   listed in the report.
+- **`pull_request_target` is always a finding.** `workflow-security-audit` reports every workflow with a `pull_request_target` trigger as a high-severity `fork-secrets` finding, even with no checkout, no secrets and `permissions: {}` (#2870).
+  The only remedy it proposes is removing the trigger: `pull_request` for the untrusted part, plus a separate `workflow_run` workflow that never runs the pull request's code; it never proposes a hardened or guarded `pull_request_target`.
+  Adopter rule narrowing cannot hide it: when `--min-confidence high` or a disabled `dangerous-triggers` would drop it, the skill runs `dangerous-triggers` in a second pass and says so in the report.
 - **No `gh` inside command substitution.** `workflow-security-audit` never
   passes `--gh-token "$(gh auth token)"` to zizmor: under the secure setup
   a `gh` inside `$(…)` stays sandboxed and cannot read its credentials.

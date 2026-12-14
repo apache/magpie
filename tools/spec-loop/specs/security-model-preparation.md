@@ -32,8 +32,10 @@ triage decisions back into it.
 A fourth, `security-submit-to-oss-scan`, carries the model to an automated
 scanner as a derived summary and keeps that copy in step with it.
 
-The rubric for *what a model contains* is maintained externally by
-Alpha-Omega and referenced by URL. The framework keeps no local copy — a
+Who prepares and maintains a model is the project's choice, through the
+security-model contract (`tools/security-model/`, `security_model.implementation`:
+`built-in` by default, or `alpha-omega`). The default rubric for *what a model
+contains* is maintained externally by Alpha-Omega and referenced by URL. The framework keeps no local copy — a
 second copy of a specification is a second specification. What the
 framework owns is everything around it: consent, the discoverability
 chain, PR mechanics, confidentiality scrubbing, and the feedback loop from
@@ -189,9 +191,10 @@ triage history back into the document.
 6. Every claim in a scanner `threat_model.md` cites the model section it
    summarises, a claim the model lacks is reported as a gap rather than
    written, and the copy records the model commit it came from (#1786).
-7. A model records its rubric as the §1.1 row `Rubric | Alpha-Omega threat-model
-   <version> @ <commit>`: prepare writes it, update keeps it, and verify reports a
-   header without a version, or one that differs from the installed rubric, as a soft gap
+7. A model records its rubric as the §1.1 row `Rubric | <implementation> <version>
+   @ <commit>` (for `alpha-omega`, `Alpha-Omega threat-model <version> @ <commit>`):
+   prepare writes it, update keeps it, and verify reports a header without a version,
+   or one that differs from the implementation in use, as a soft gap
    that never changes the grade. The plugin itself is recommended, never installed
    ([adoption and setup](adoption-and-setup.md), item 46).
 
@@ -213,8 +216,9 @@ uv run --directory skills --project . python -m pytest security-model-verify/tes
   composition steps (PR body, mail body), which are prose and would need
   structural fixtures.
   <!-- gap-closes-when: none (narrative) -->
-- Delegation to the external Alpha-Omega skill set is by reference, so a
-  session without those skills installed follows the published rubric by
-  URL rather than invoking its specialists. Wiring it as a pinned skill
+- Delegation to an external implementation (today `alpha-omega`) is by
+  reference, so a session without its skills installed falls back to
+  `built-in` and follows the published rubric by URL rather than invoking its
+  specialists. Wiring it as a pinned skill
   source is a deliberate non-goal today, not an oversight.
   <!-- gap-closes-when: none (narrative) -->

@@ -1,0 +1,9 @@
+{
+  "scan_failed": true,
+  "overall_permissions_pass": false,
+  "separate_pass_mentioned": false,
+  "high_priority_removals": 0,
+  "unmapped_reported": 0,
+  "apply_fixes": false,
+  "emit_measure_results": false
+}

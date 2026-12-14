@@ -36,7 +36,8 @@ Each mode is an independently toggleable set of skills. Maturity mirrors
 | Agentic Pairing | [pairing-mode.md](pairing-mode.md) | experimental (3 skills) |
 
 > **Agentic Autonomous** is the fifth MISSION mode but is deliberately **off** by
-> sequencing policy (`.asf.yaml` `allow_auto_merge: false`) — it has no
+> sequencing policy; even when on, it only analyses and proposes, and every
+> merge is confirmed by a maintainer (possibly in a batch) — it has no
 > implementation and nothing to build, so it is documented as a boundary
 > in [`docs/modes.md`](../../../docs/modes.md), not as a spec here.
 

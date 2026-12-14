@@ -1622,9 +1622,12 @@ sandbox-writable, which grants nothing to a command that runs sandboxed; every c
 that runs outside the sandbox keeps starting from `~/.claude/magpie/`, which the agent
 cannot edit. In a framework checkout, `uv run --project tools/vetted-ops vetted-op-checks …`
 does the same.
+Start it with `uv run --project`, never `uvx --from`: `uvx` writes uv's tool directory
+(`~/.local/share/uv/tools`), which [host-only uv state](../../docs/setup/secure-agent-setup.md#host-only-uv-state)
+keeps read-only to the sandbox, so it fails before the checks run.
 
 ```bash
-uvx --from ~/.cache/apache-magpie/vetted-ops/current vetted-op-checks ~/code/project/.worktrees/fix-thing \
+uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-checks ~/code/project/.worktrees/fix-thing \
   ~/.cache/apache-magpie/vetted-ops-workspace/fix-thing-paths
 ```
 

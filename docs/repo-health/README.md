@@ -101,7 +101,7 @@ list and for repositories to audit alongside the upstream repository.
 ### `workflow-security-audit` (experimental)
 
 Runs [`zizmor`](https://woodruffw.github.io/zizmor/) — the GitHub Actions
-security scanner already wired into the framework's own pre-commit suite —
+security scanner used in the framework's CI —
 across one repository, an explicit repository set, or a whole GitHub org and
 surfaces findings for human review.
 
@@ -122,6 +122,10 @@ edits workflow files, opens PRs, or posts comments.
 **Adopter contract**: reads `<project-config>/repo-health-config.md`
 (`workflow_security_audit.enabled_rules`) to select which rule classes to
 enable. All classes are enabled by default.
+
+For the adopting project's upstream, add `--hardening-json` to get [offline workflow evidence](../../tools/repo-hardening/README.md#workflow-evidence) by catalogue ID.
+The generated zizmor configuration honours active hardening opt-outs.
+Every `pull_request_target` trigger still appears in the report.
 
 ---
 

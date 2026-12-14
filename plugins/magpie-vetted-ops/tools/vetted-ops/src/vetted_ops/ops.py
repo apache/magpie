@@ -1120,6 +1120,13 @@ _register(
     )
 )
 
+#: Upper bound for the label reads. `gh label list` stops at its `--limit`
+#: without saying so, and a list cut short makes a missing label look absent
+#: (a repository with about 330 labels lost every one past the 200th). `gh`
+#: pages through the labels a hundred at a time and stops at the last one,
+#: so a bound far above any real repository costs nothing on a small one.
+_LABEL_LIMIT = "1000"
+
 _register(
     Op(
         name="label-list",
@@ -1132,7 +1139,7 @@ _register(
             "--repo",
             _tracker(cfg),
             "--limit",
-            "200",
+            _LABEL_LIMIT,
             "--json",
             "name,color",
         ],
@@ -1151,7 +1158,7 @@ _register(
             "--repo",
             _upstream(cfg),
             "--limit",
-            "200",
+            _LABEL_LIMIT,
             "--json",
             "name",
         ],

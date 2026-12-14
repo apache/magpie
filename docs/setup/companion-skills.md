@@ -193,7 +193,7 @@ Not available on Kiro CLI.
 
 The skill set behind the threat-model rubric: recon, surface, interview, authoring, backtest, sidecar and triage, producing a model in the §1.1–§1.19 structure.
 
-The one companion Magpie recommends outright, as a deliberate exception to the neutrality above: the security family's model skills are built on this rubric, so a model is only as current as the copy installed. Claude Code only, installed at user scope so every project's model is measured against the same copy. The security family's pre-flight reminds when it is missing, behind its marketplace, or newer than the rubric a model records.
+One implementation of the [security-model contract](../../tools/security-model/README.md); the choice is the project's, like every other entry here. Claude Code only, installed at user scope so every project's model is measured against the same copy. For a project that names `alpha-omega`, the security family's pre-flight reminds when it is missing, behind its marketplace, or newer than the rubric a model records.
 
 **Claude Code**
 

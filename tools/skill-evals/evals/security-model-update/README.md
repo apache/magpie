@@ -72,4 +72,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-14 | `081fc3e8` (feat/security-model-adapters) | `opus[1m]` | 1 | `step-2-kn-entry-rules/case-2-single-occurrence` failed 1 of 1; `step-2-kn-entry-rules/case-3-report-quality-condition` failed 1 of 1; `step-3-regression-gate/case-4-two-offenders-with-a-widening-suggestion` failed 1 of 1 |  |
 | 2026-12-12 | `c04967b2` (feat/threat-model-companion) | `opus[1m]` | 4 | `step-2-kn-entry-rules/case-2-single-occurrence` failed 2 of 2; `step-2-kn-entry-rules/case-3-report-quality-condition` failed 2 of 2; `step-3-regression-gate/case-4-two-offenders-with-a-widening-suggestion` failed 3 of 3 |  |

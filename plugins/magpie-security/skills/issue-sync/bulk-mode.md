@@ -317,6 +317,12 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    Every body file is still in the workspace; the old manifest is gone, and is never rebuilt whole.
    With `each`, or a refusal saying batching is off, apply one call at a time as before.
 
+   **The site records of every tracker announced in this run go in one change.**
+   When `advisory_records` is configured and several trackers reach the *Advisory archived on `<users-list>`* apply,
+   plan their records with **one** planner run ([`post-advisory-records.md`](post-advisory-records.md), *Several trackers announced in one run*),
+   show it as one item of the merged proposal naming every tracker, and run its commands once, after every one of those trackers' regen push.
+   In pull-request mode that is one site pull request; each tracker then gets its own `advisory-records v1` comment naming the shared URL.
+
 5b. **Chain: import, triage, then review the fix PRs others opened.**
     After the apply loop and the [Step 5d sweep](apply-and-push.md#step-5d--end-of-sync-reconciliation-sweep-board--milestone--rm-hand-off), and before the state summary (step 6),
     run three more stages, in this order, so the summary and the recap describe the tracker as the whole pass leaves it:
@@ -470,6 +476,8 @@ bucket it into the Step 14→15 close-out **regardless** of an empty *Public adv
 - **Gmail drafts are created by the orchestrator**, only after user confirmation, from its main context.
 - **One draft per thread, never merged across trackers.** The merged *proposal* is for review only;
   each tracker's reporter draft stays a separate draft on its own thread, even when several trackers share a reporter (Golden rule 3).
+- **One site change for the run's announced records.** The cve-json-file records of every tracker announced in the run are planned together and published once,
+  as one commit and, in pull-request mode, one site pull request; never one pull request per tracker.
 - **At most one state summary per run, to `<security-list>` only.** It is a new thread to the private list, never a reply on a reporter thread and never addressed to a public list;
   `<sm> nudge-summary` refuses a missing or public address.
 - **The chain runs in order, and the summary comes last.** Apply and sweep, import, triage, fix-PR review, state summary, recap (step 5b).

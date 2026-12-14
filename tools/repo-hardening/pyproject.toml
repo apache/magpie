@@ -26,10 +26,13 @@ description = "Repository-hardening catalogue as data, its validator, and the pr
 readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
-# stdlib-only — the catalogue is TOML, read with tomllib.
-dependencies = []
+dependencies = ["repo-health-config"]
+
+[tool.uv.sources]
+repo-health-config = { workspace = true }
 
 [project.scripts]
+repo-hardening-zizmor = "repo_hardening.zizmor:main"
 repo-hardening-catalogue-validate = "repo_hardening:main"
 repo-hardening-select = "repo_hardening.selection:main"
 repo-hardening-check-files = "repo_hardening.checks_files:main"
@@ -63,4 +66,4 @@ testpaths = ["tests"]
 # (tools/dev), declared once for the whole workspace. The checks run each tool
 # via `uv run --directory <member> --project . python -m <tool>` — see
 # tools/dev/run-workspace-check.sh.
-dev = ["magpie-dev"]
+dev = ["magpie-dev", "zizmor>=1.32.0"]

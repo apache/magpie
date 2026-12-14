@@ -161,6 +161,14 @@ same directory; the behaviour is unchanged.
   The same module also registers the triage sweep progress band from
   `hooks/triage-progress-band.ts` (#2221);
   see *The triage progress band is additive* below.
+  It also registers the stale-sweep curation pane from `hooks/pr-stale-sweep-pane.ts` (#2816):
+  its mod command, named `magpie-pr-stale-sweep`, reads `.magpie-pr-stale-sweep-queue.json` (at most 100 PRs), lets the maintainer mark each PR `draft`, `close` or `skip`, and on Enter writes `.magpie-pr-stale-sweep-action.json` (`version: 1` plus the decisions);
+  the pane takes no GitHub action itself.
+  The same module answers a zero-token mod command named `magpie-pre-first-pr-check` (`hooks/pre-first-pr-check-command.ts`, #2814): a Markdown checklist over `origin/main...HEAD` covering
+  added `.py/.ts/.js/.md/.sh/.yml/.yaml` files without an Apache-2.0 SPDX header,
+  commits missing a `Generated-by:` trailer,
+  an AI `Co-Authored-By:` trailer,
+  and added lines still carrying an unresolved framework placeholder (`<PROJECT>`, `<upstream>`, `<tracker>` and the like).
   `code-review slop-comment` takes `--saved-dir` and resolves the viewer's role as `disposition` does
   (`--permission`, else the saved `permission.txt`, else the saved PR read),
   and `render` shares that helper, so a maintainer's slop warning carries the maintainer footer;
@@ -194,6 +202,9 @@ same directory; the behaviour is unchanged.
   over reads saved with `vetted-op-read --save`; one file per gate, bucket,
   tier and drop reason under `classifications/`, and
   `actions/{present,approve,hand-off}.md`.
+  Under Claude Code, `hooks/merge-candidates-pane.ts`, registered from `review-findings.ts` (#2783), hydrates a pane from the JSON a `quick-merge screen` Bash call prints (`ready` / `needs_approval` / `candidates`).
+  The maintainer marks each PR approve, skip or undecided, toggles the diff summary, and filters by bucket.
+  On `Enter` the pane writes `quick-merge-decisions.json` (`confirmed`, `approve`, `skip`) to the working directory; nothing is approved or merged from the pane.
 - Skill: `pr-management-shepherd` (`shepherd/`) — gets the viewer's own open
   PRs to a mergeable state and keeps the default branch green: one action per
   PR from a fixed table (rebase, rerun a job cancelled at its time limit, fix a
@@ -350,7 +361,10 @@ same directory; the behaviour is unchanged.
   A GitHub 422 on `pr-update-branch` routes to draft.
   `run-rerun-failed` reruns only failed jobs.
   Only GitHub's 403 “This workflow run is not waiting for approval” on `workflow-approve`
-  triggers a full rerun. A policy refusal never triggers a direct retry.
+  triggers a full rerun, through `run-rerun`, which cancel-and-rerun also uses.
+  `close`, `close-stale` and flag-suspicious close through `pr-close`; a failed close skips the close label, and flag-suspicious stops before labelling (#2932).
+  A policy refusal or failure is reported and never retried with plain `gh`.
+  `gh run cancel`, the PR body edit and assigning the author stay on `gh`.
 - **Triage posts rendered notes through `pr-comment`.**
   Keep previews and description edits in session scratch.
   For comments, prepare a private workspace directory before the action's first write and stop if that fails.
@@ -515,7 +529,8 @@ same directory; the behaviour is unchanged.
   a single commit on top of it signed by the viewer alone; a released run
   executes that head's code in CI.
   `render --auto-merge` re-runs the disposition gates, refuses a viewer that
-  disagrees with the saved read, and emits `gh pr merge --auto
+  disagrees with the saved read, names the gate when the review does not
+  approve, and emits `gh pr merge --auto
   --match-head-commit <reviewed head>`, so a later push cannot ride the
   approval into a merge; the method is the repository's
   `viewerDefaultMergeMethod`, squash when unknown (#1983).
@@ -802,4 +817,11 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   the surface is not written down in one place
   (`docs/pr-management/README.md` lists `pr-stale-sweep` in its skill table
   with no comparison to the triage sweeps).
+  <!-- gap-closes-when: none (narrative) -->
+- **Curation panes write decisions no skill reads yet.**
+  `pr-stale-sweep` does not stage `.magpie-pr-stale-sweep-queue.json` or read `.magpie-pr-stale-sweep-action.json`, so its pane works only with a queue staged by hand (#2816).
+  `quick-merge-decisions.json` lands in the working directory and no step of `pr-management-merge-candidates` reads it (#2783).
+  <!-- gap-closes-when: none (narrative) -->
+- **The `magpie-pre-first-pr-check` mod command is not registered.**
+  It has only a `command.run` handler: `review-findings.ts` never passes it to `$.command.register` at session start, and it calls `$.proc.run` where the other mods use `$.process.run` (#2814).
   <!-- gap-closes-when: none (narrative) -->

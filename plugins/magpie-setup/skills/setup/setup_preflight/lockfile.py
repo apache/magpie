@@ -76,7 +76,8 @@ class LocalLock:
     fetched_at: str | None = None
 
 
-def _strip_comment(line: str) -> str:
+def strip_comment(line: str) -> str:
+    """Drop an inline comment and trailing whitespace, as the reader matches lines."""
     return line.split("#", 1)[0].rstrip()
 
 
@@ -86,7 +87,7 @@ def parse(text: str) -> Lock:
     scalar_keys = {f.name for f in fields(Lock)} - {"plugins", "reconciled"}
     section: str | None = None
     for raw in text.splitlines():
-        line = _strip_comment(raw)
+        line = strip_comment(raw)
         if not line.strip():
             continue
         indent = len(line) - len(line.lstrip(" "))
@@ -152,7 +153,7 @@ def parse_local(text: str) -> LocalLock:
     """Parse the local lock: `key: value` lines only, under its own keys."""
     local = LocalLock()
     for raw in text.splitlines():
-        line = _strip_comment(raw)
+        line = strip_comment(raw)
         if not line.strip():
             continue
         if line[0] == " " or ":" not in line:
