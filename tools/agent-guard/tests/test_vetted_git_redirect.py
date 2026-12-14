@@ -333,7 +333,7 @@ def test_an_approved_copy_that_is_a_symlink_does_not_count(tmp_path):
 
 def test_without_the_shared_resolver_it_never_fires(tmp_path, monkeypatch):
     root, home = _project(tmp_path)
-    monkeypatch.setattr(agent_guard, "_policy_source", lambda: None)
+    monkeypatch.setattr(agent_guard, "policy_source", None)
     assert ask(root, home, "git rebase upstream/main") is None
 
 

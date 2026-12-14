@@ -94,6 +94,8 @@ existing OpenCode example.
 ```text
 tools/agent-guard/
   src/agent_guard/__init__.py    ← evaluate() core + thin CLI adapters
+  src/agent_guard/layers.py      ← where a project's configuration lives
+  src/agent_guard/policy_source.py ← vetted-ops policy resolver (generated)
   src/agent_guard/guards.d/      ← individual guard scripts
   opencode/plugin.js             ← OpenCode adapter (JS plugin)
   tests/                         ← test suite including per-harness cases

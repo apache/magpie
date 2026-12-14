@@ -2104,8 +2104,15 @@ guard would run twice on every command.
 A setup wired before the plugin shipped copied the engine to
 `~/.claude/scripts/agent-guard.py` with a `guards.d/` beside it, and
 wired this entry into `~/.claude/settings.json`.
-`setup-isolated-setup-update` still recognises that shape; once the
-plugin is enabled, remove both. For reference, the entry looked like:
+**That shape no longer runs:** the engine is a package that imports its
+sibling modules, so a lone copy of it blocks every `Bash` call with a
+message naming this migration. That holds only when the entry runs it under
+`magpie-python`: an older `python3 "$HOME/.claude/scripts/agent-guard.py"`
+entry cannot even parse the engine (3.14 syntax) on an older `python3`, exits 1,
+and Claude Code then runs every command **unguarded**. Check the entry, not just
+the file. Install the plugin, then remove the copy, its
+`guards.d/` and the entry; `setup-isolated-setup-update` reports a leftover
+one as that migration. For reference, the entry looked like:
 
 ```jsonc
 {

@@ -68,10 +68,13 @@ them** via the discovery mechanism below — e.g. the ``mention`` and
 ``mark-ready`` guards live in ``skills/pr-management-triage/guards/`` and the
 ``security-language`` guard in ``skills/security-issue-fix/guards/``.
 
-The hook fires on *every* ``Bash`` call, so this module is **stdlib-only** and
-meant to be invoked directly as ``python3 .../agent_guard/__init__.py`` — never
-through ``uv run`` — and returns in a few milliseconds for any command that is
-not a guarded ``gh`` / ``git commit`` / ``git push`` (the fast path).
+The hook fires on *every* ``Bash`` call, so this package is **stdlib-only** and
+run as ``PYTHONPATH=<src> magpie-python -m agent_guard`` — never through
+``uv run`` — and returns in a few milliseconds for any command that is not a
+guarded ``gh`` / ``git commit`` / ``git push`` (the fast path). It is always
+run as a package, so its helpers are ordinary sibling modules: ``layers``
+(where a project's configuration lives) and ``policy_source`` (the vetted-ops
+policy resolver).
 
 Some guards accept a visible, per-command inline env assignment so a
 maintainer can consciously proceed (``MAGPIE_ALLOW_MENTIONS=1 gh pr comment …``).
@@ -102,10 +105,42 @@ import re
 import shlex
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable, Collection
 from pathlib import Path
-from types import ModuleType
 from typing import Any, Literal, NamedTuple
+
+# Run as a lone file — the pre-plugin ``~/.claude/scripts/agent-guard.py`` — the
+# sibling imports below cannot resolve. Block (exit 2) with the way out rather than
+# die on the import: any other exit is a non-blocking hook error, and the command
+# would then run unguarded.
+if not __package__:
+    sys.stderr.write(
+        "agent-guard: blocked, this copy of the engine can no longer run on its own: it is a package"
+        " (run as `PYTHONPATH=<src> magpie-python -m agent_guard`). Install the magpie-agent-guard"
+        " plugin, then remove this file, the guards.d/ beside it and its ~/.claude/settings.json"
+        " hook entry; see"
+        " https://magpie.apache.org/docs/setup/secure-agent-setup/#pre-plugin-setups-legacy\n"
+    )
+    raise SystemExit(2)
+
+from .layers import OVERRIDES_DIR, main_worktree, personal_layers
+
+#: The read-only policy resolution the vetted-ops write entry points also run.
+#:
+#: ``policy_source.py`` beside this file is generated, byte for byte, from
+#: ``tools/vetted-ops/src/vetted_ops/policy_source.py`` by
+#: ``tools/dev/sync-policy-source.py``: one implementation of "which policy does
+#: this write act on, and which repository does it name", not two that drift.
+#:
+#: ``None`` when the resolver cannot be imported — a hand-assembled copy left the
+#: file behind, or it is damaged: `vetted_policy` then refuses every vetted label
+#: write, which is the one rule that needs it, instead of the whole hook dying at
+#: import and taking every other rule with it.
+try:
+    from . import policy_source
+except Exception:  # any failure to load it must leave the other rules running
+    policy_source = None
 
 # --------------------------------------------------------------------------- #
 # Configuration / constants
@@ -2276,22 +2311,8 @@ def _find_repo_root(start: Path) -> Path | None:
 
 
 # --------------------------------------------------------------------------- #
-# Where a project's Magpie configuration lives
-#
-# A copy of `setup_preflight/layers.py`, inlined because this file runs as a
-# plain script (``python3 .../agent_guard/__init__.py``) and cannot import a
-# sibling.  Keep ``git_common_dir`` identical to that copy;
-# ``tools/setup-preflight/tests/test_layers.py`` checks every copy.  Adopted
-# repository (a committed ``.apache-magpie.lock``): the personal layer is
-# ``<repo>/.apache-magpie-local/``.  Not adopted: ``<git-common-dir>/apache-magpie/``,
-# with a legacy in-tree ``.apache-magpie-local/`` still read after it.  The
-# committed layer is ``<repo>/.apache-magpie-overrides/``.  Nothing here
-# creates a directory.
+# gh argument parsing
 # --------------------------------------------------------------------------- #
-
-LOCK_NAME = ".apache-magpie.lock"
-LOCAL_DIR = ".apache-magpie-local"
-OVERRIDES_DIR = ".apache-magpie-overrides"
 
 _REPO_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*")
 
@@ -2455,189 +2476,6 @@ def _gh_target_args(args: list[str]) -> tuple[list[str], list[str]] | None:
     return repos, positionals
 
 
-GIT_HOME_NAME = "apache-magpie"
-
-
-def _absolute(path: Path) -> Path:
-    return Path(os.path.normpath(os.path.abspath(path)))
-
-
-def git_common_dir(root: Path) -> Path | None:
-    """The repository's common git directory, or `None` when `root` is not a repo.
-
-    `<root>/.git` a directory → that directory.  A file reading
-    `gitdir: <path>` (a linked worktree, or a submodule) → that worktree git
-    directory, and then the directory its `commondir` file names (relative
-    to the worktree git directory), when it has one.  Relative paths resolve
-    against the file that holds them.
-    """
-    dotgit = _absolute(root) / ".git"
-    if dotgit.is_dir():
-        return dotgit
-    if not dotgit.is_file():
-        return None
-    try:
-        first = dotgit.read_text(encoding="utf-8").splitlines()[0].strip()
-    except OSError, UnicodeDecodeError, IndexError:
-        return None
-    if not first.startswith("gitdir:"):
-        return None
-    target = first.removeprefix("gitdir:").strip()
-    if not target:
-        return None
-    gitdir = _absolute(dotgit.parent / target)
-    if not gitdir.is_dir():
-        return None
-    commondir = gitdir / "commondir"
-    if not commondir.is_file():
-        return gitdir
-    try:
-        common = commondir.read_text(encoding="utf-8").strip()
-    except OSError, UnicodeDecodeError:
-        return None
-    if not common:
-        return gitdir
-    resolved = _absolute(gitdir / common)
-    return resolved if resolved.is_dir() else None
-
-
-def adopted(root: Path) -> bool:
-    """Whether the project has adopted Magpie: a committed lock exists."""
-    return (root / LOCK_NAME).is_file()
-
-
-def main_worktree(root: Path) -> Path | None:
-    """The main checkout of the linked worktree `root`, or `None`.
-
-    `<root>/.git` a file whose common git directory is named `.git` and is
-    the `.git` directory of its parent (a non-bare main checkout) → that
-    parent.  `None` for the main checkout itself, a bare repository, a
-    submodule, or no repository.  Reads files only, never spawns `git`.
-
-    The main checkout is located from the worktree's `.git` file, which an
-    agent able to write the worktree can rewrite.  That only selects
-    configuration the agent could already write into the worktree's own
-    `.apache-magpie-local/`, so following it grants no new capability.
-    """
-    if not (_absolute(root) / ".git").is_file():
-        return None
-    common = git_common_dir(root)
-    if common is None or common.name != ".git":
-        return None
-    main = common.parent
-    return main if (main / ".git").is_dir() else None
-
-
-def svn_admin_dir(root: Path) -> Path | None:
-    """`<root>/.svn` when `root` is the root of a Subversion working copy, else `None`.
-
-    Subversion keeps one `.svn`, holding a `wc.db`, at the root of a working
-    copy.  Only `root`'s own is accepted, as with `.git`: following one in an
-    ancestor would let any directory above the project redirect where its
-    configuration is read and written.  Reads files only, never spawns `svn`.
-    """
-    admin = _absolute(root) / ".svn"
-    return admin if (admin / "wc.db").is_file() else None
-
-
-def unadopted_home(root: Path) -> Path:
-    """Where an unadopted project keeps personal configuration; never created here.
-
-    `<git-common-dir>/apache-magpie` in a git repository, else
-    `<.svn>/apache-magpie` in a Subversion working copy: both inside the
-    VCS's own directory, so never committed.  With no VCS at all there is
-    nothing to commit it to, so it is the in-tree `<root>/.apache-magpie-local`.
-
-    A VCS directory is trusted as the home only when it is this user's and
-    the only one at the root.  With both a `.git` and a Subversion working
-    copy there, one may be versioned content of the other's checkout
-    (Subversion versions a `.git/`, git a `.svn/`), so a crafted tree could
-    supply configuration where nobody looks; and a directory another user
-    owns is one git itself would not trust (`safe.directory`).  Either way
-    the home is the in-tree `<root>/.apache-magpie-local`, in plain sight.
-    """
-    common = git_common_dir(root)
-    svn = svn_admin_dir(root)
-    admin = common if svn is None else svn if common is None else None
-    if admin is None:
-        return root / LOCAL_DIR
-    getuid = getattr(os, "getuid", None)
-    try:
-        if getuid is not None and os.stat(admin).st_uid != getuid():
-            return root / LOCAL_DIR
-    except OSError:
-        return root / LOCAL_DIR
-    return admin / GIT_HOME_NAME
-
-
-def personal_dir(root: Path) -> Path:
-    """Where this user's configuration for `root` is written; never created here.
-
-    Adopted → `<root>/.apache-magpie-local`, except in a linked worktree
-    that has none while its main checkout has one: then the main
-    checkout's, so a worktree writes where it already reads.  Not adopted →
-    `unadopted_home`.  May not exist yet.
-    """
-    if adopted(root):
-        own = root / LOCAL_DIR
-        main = main_worktree(root)
-        if _holds_config(own) or main is None or not (main / LOCAL_DIR).is_dir():
-            return own
-        return main / LOCAL_DIR
-    return unadopted_home(root)
-
-
-#: Personal-layer entries that are bookkeeping, never configuration: the
-#: stamp, the pre-flight cache, the container gateway's run directory and a
-#: checker copy.  Dot-files (temporary files among them) never count either.
-BOOKKEEPING = frozenset(
-    {"reconciled.json", "repo-health-state.json", ".preflight-cache.json", "run", "setup_preflight"}
-)
-
-
-def _holds_config(layer: Path) -> bool:
-    """Whether `layer` holds any configuration, not only bookkeeping.
-
-    A layer that exists but cannot be listed counts as holding some, so
-    configuration is never redirected away from it on a read error.
-    """
-    try:
-        names = [entry.name for entry in layer.iterdir()]
-    except FileNotFoundError, NotADirectoryError:
-        return False
-    except OSError:
-        return True
-    return any(name not in BOOKKEEPING and not name.startswith(".") for name in names)
-
-
-def personal_layers(root: Path) -> list[Path]:
-    """Every personal directory a config file is looked up in, first match wins.
-
-    Adopted → `<root>/.apache-magpie-local`, then, in a linked worktree,
-    the main checkout's when it exists: `.apache-magpie-local/` is
-    gitignored, so a new worktree has none, and a file missing from its own
-    is found in the main checkout's.  Not adopted → `unadopted_home`
-    (in git, already shared by every worktree), then a legacy in-tree
-    `.apache-magpie-local/`.
-    """
-    if adopted(root):
-        found = [root / LOCAL_DIR]
-        main = main_worktree(root)
-        if main is not None and (main / LOCAL_DIR).is_dir():
-            found.append(main / LOCAL_DIR)
-        return found
-    found = [unadopted_home(root)]
-    legacy = root / LOCAL_DIR
-    if legacy.is_dir() and legacy not in found:
-        found.append(legacy)
-    return found
-
-
-def config_layers(root: Path) -> list[Path]:
-    """Every directory a config file is looked up in, first match wins."""
-    return [*personal_layers(root), root / OVERRIDES_DIR]
-
-
 ATTRIBUTION_PROJECT_DIR = OVERRIDES_DIR
 
 
@@ -2653,10 +2491,6 @@ def _read_attribution(path: Path) -> str | None:
         return None
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"{path}: {exc}") from exc
-    # Imported here, not at the top: the module must import on a pre-3.11
-    # ``python3`` so ``_reexec_under_supported_python`` can run.
-    import tomllib
-
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
@@ -3452,60 +3286,6 @@ def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
     return args[i], args[i + 1 :]
 
 
-#: The read-only policy resolution the vetted-ops write entry points also run.
-#:
-#: ``policy_source.py`` beside this file is generated, byte for byte, from
-#: ``tools/vetted-ops/src/vetted_ops/policy_source.py`` by
-#: ``tools/dev/sync-policy-source.py``: one implementation of "which policy does
-#: this write act on, and which repository does it name", not two that drift.
-#: Loaded here rather than at the top of the module for the same reason the TOML
-#: reader is: on a pre-3.11 ``python3`` this module still has to import, so
-#: `_reexec_under_supported_python` can replace the interpreter.
-#:
-#: ``None`` when the resolver cannot be loaded at all — a hand-assembled copy
-#: left the file behind, or it is damaged: `vetted_policy` then refuses every
-#: vetted label write, which is the one rule that needs it, instead of the whole
-#: hook dying at import and taking every other rule with it.
-def _load_policy_source() -> Any:
-    """The generated resolver, as a package submodule or from beside this file.
-
-    ``__package__`` alone does not decide it: a package whose ``__init__.py`` was
-    loaded from a path (a cached plugin copy, this engine's own discovery tests)
-    carries a package name that is not in ``sys.modules``, and importing a
-    ``.policy_source`` relative to it fails. Registered package first, then the
-    file beside this one. ``None`` only when neither yields a working module.
-    """
-    try:
-        if __package__ and __package__ in sys.modules:
-            try:
-                return importlib.import_module(".policy_source", __package__)
-            except ImportError:
-                pass
-        beside = Path(__file__).with_name("policy_source.py")
-        if not beside.is_file():
-            return None
-        spec = importlib.util.spec_from_file_location("agent_guard_policy_source", beside)
-        if spec is None or spec.loader is None:
-            return None
-        module = importlib.util.module_from_spec(spec)
-        # Registered before it runs: the module defines dataclasses, and
-        # resolving their annotations looks the defining module up here.
-        sys.modules[spec.name] = module
-        loaded = False
-        try:
-            spec.loader.exec_module(module)
-            loaded = True
-        finally:
-            if not loaded:
-                sys.modules.pop(spec.name, None)
-        return module
-    except Exception:
-        return None
-
-
-policy_source: Any = _load_policy_source()
-
-
 def _vetted_policy_from(args: list[str]) -> tuple[str | None, int]:
     """``(--policy-from value, how many times it was given)``, both spellings.
 
@@ -3663,10 +3443,8 @@ def _codex_stable_roots() -> set[str]:
     roots = {f"{home.rstrip('/')}/{VETTED_STABLE_BASE[2:]}vetted-ops"}
     config = Path(os.environ.get("CODEX_HOME") or f"{home}/.codex") / "config.toml"
     try:
-        import tomllib  # 3.11+, the engine's floor.
-
         data = tomllib.loads(config.read_text(encoding="utf-8"))
-    except ImportError, OSError, ValueError:
+    except OSError, ValueError:
         return roots
     for command in _toml_commands(data):
         if _CODEX_HOOK_SCRIPT not in command:
@@ -5038,18 +4816,6 @@ def claude_sandboxed(
     return not _runs_excluded(split_segments(command), _excluded_patterns(layers))
 
 
-def _policy_source() -> ModuleType | None:
-    """The shared policy resolver (`policy_source`), or None when the engine runs without it.
-
-    Imported lazily: the engine also runs as a single file, with no sibling to import.
-    """
-    try:
-        from agent_guard import policy_source
-    except ImportError:
-        return None
-    return policy_source
-
-
 def _approved_git_policy(root: Path, home: Path) -> bool:
     """Whether `vetted-op-git` would act on the policy discovered from ``root``, with `[git]` values.
 
@@ -5062,7 +4828,7 @@ def _approved_git_policy(root: Path, home: Path) -> bool:
     operator's own `operator-git.toml` table for its upstream. Anything missing,
     unreadable or tampered with counts as no: this guard only advises.
     """
-    ps = _policy_source()
+    ps = policy_source
     if ps is None:
         return False
     try:
@@ -5847,7 +5613,7 @@ def check_main(argv: list[str]) -> int:
     Stdout is used (matching the ``--opencode`` convention) so callers can
     capture the reason::
 
-        reason=$(python3 agent-guard.py --check git push origin main)
+        reason=$(PYTHONPATH=/path/to/agent-guard/src magpie-python -m agent_guard --check git push origin main)
         if [ $? -eq 2 ]; then echo "blocked: $reason"; exit 1; fi
         git push origin main
 
@@ -5961,15 +5727,15 @@ def exec_main(argv: list[str]) -> int:
 
         # As a shell alias (project .bashrc / .zshrc). Safe: aliases are
         # invisible to os.execvp, so the bare name resolves to the real binary.
-        alias git='python3 /path/to/agent-guard.py --exec git'
-        alias gh='python3 /path/to/agent-guard.py --exec gh'
+        alias git='PYTHONPATH=/path/to/agent-guard/src magpie-python -m agent_guard --exec git'
+        alias gh='PYTHONPATH=/path/to/agent-guard/src magpie-python -m agent_guard --exec gh'
 
         # As a wrapper script named 'git' earlier on $PATH than the real one.
         # It MUST exec the real git by absolute path — otherwise --exec would
         # re-resolve the bare name 'git' through $PATH, find this wrapper again,
         # and loop. Adjust the path to your real git.
         #!/usr/bin/env bash
-        exec python3 /path/to/agent-guard.py --exec /usr/bin/git "$@"
+        exec env PYTHONPATH=/path/to/agent-guard/src magpie-python -m agent_guard --exec /usr/bin/git "$@"
 
     On allow, ``argv[0]`` is passed to :func:`os.execvp`, which resolves a bare
     name through ``$PATH``; pass an absolute path when a same-named wrapper
@@ -6074,50 +5840,3 @@ def cli(argv: list[str] | None = None) -> int:
     if args and args[0] == "--exec":
         return exec_main(args[1:])
     return main()
-
-
-_MIN_PYTHON = (3, 11)
-_REEXEC_VAR = "_AGENT_GUARD_REEXEC"
-
-
-def _reexec_under_supported_python() -> None:
-    """Re-run this script under a 3.11+ interpreter when ``python3`` is older.
-
-    Hooks invoke the engine as a bare ``python3``, which resolves through the
-    user's ``PATH`` — often an activated project virtualenv pinned to an older
-    Python. Look for a versioned ``python3.N`` instead of failing; when there is
-    none, exit 1 with an actionable message rather than an ImportError
-    traceback on every shell call.
-    """
-    if sys.version_info[:2] >= _MIN_PYTHON:
-        # Drop the marker so commands the guard runs (``--exec``) do not
-        # inherit it and skip the search in a nested guard run.
-        os.environ.pop(_REEXEC_VAR, None)
-        return
-    import shutil
-
-    found = ".".join(map(str, sys.version_info[:3]))
-    if os.environ.get(_REEXEC_VAR):
-        sys.stderr.write(
-            f"agent-guard: needs Python 3.11+, but the interpreter it re-ran under is "
-            f"{found} ({sys.executable}). The guard is NOT running. "
-            "Check which python3.N is first on PATH.\n"
-        )
-        raise SystemExit(1)
-    # Probes python3.20 down to python3.11; raise the upper bound when 3.21 ships.
-    for minor in range(20, _MIN_PYTHON[1] - 1, -1):
-        interpreter = shutil.which(f"python3.{minor}")
-        if interpreter:
-            os.environ[_REEXEC_VAR] = "1"
-            os.execv(interpreter, [interpreter, os.path.abspath(__file__), *sys.argv[1:]])
-    sys.stderr.write(
-        f"agent-guard: needs Python 3.11+, but python3 is {found} ({sys.executable}) "
-        "and no python3.11+ is on PATH. The guard is NOT running. "
-        "Install Python 3.11+ or put a newer python3 first on PATH.\n"
-    )
-    raise SystemExit(1)
-
-
-if __name__ == "__main__":
-    _reexec_under_supported_python()
-    raise SystemExit(cli())

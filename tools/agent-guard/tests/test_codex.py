@@ -91,7 +91,7 @@ def test_real_guard_blocks_before_side_effect(tmp_path):
     marker = tmp_path / "should-not-exist"
     command = f"git commit --no-verify -m test; touch {marker}"
     proc = subprocess.run(
-        [sys.executable, agent_guard.__file__, "--codex"],
+        [sys.executable, "-m", "agent_guard", "--codex"],
         input=json.dumps(event(command, cwd=str(Path(__file__).resolve().parents[3]))),
         text=True,
         capture_output=True,

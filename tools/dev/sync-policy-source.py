@@ -7,9 +7,9 @@ Source of truth: `tools/vetted-ops/src/vetted_ops/policy_source.py`.
 Output targets:
 
 * `tools/agent-guard/src/agent_guard/policy_source.py` — the same bytes, with a
-  note after the licence saying where they come from. The guard is loaded as
-  `python3 .../agent_guard/__init__.py` with no installed package, so it cannot
-  import `vetted_ops`; it carries the resolver instead, and a second
+  note after the licence saying where they come from. The guard runs as
+  `PYTHONPATH=<src> magpie-python -m agent_guard` with no installed package, so it
+  cannot import `vetted_ops`; it carries the resolver instead, and a second
   implementation of the same authorisation rule is exactly what must not exist.
 * `plugins/magpie-agent-guard/tools/agent-guard/src/agent_guard/policy_source.py`
   and `plugins/magpie-vetted-ops/tools/vetted-ops/src/vetted_ops/policy_source.py`
@@ -46,7 +46,7 @@ NOTE = (
     "#\n"
     "# This file is the one implementation the vetted-ops write entry points and\n"
     "# agent-guard's rule 1b both resolve a label write's target with. It lives here\n"
-    "# because the guard runs as a single file with no installed package, and a copy\n"
+    "# because the guard runs with no installed package beside its own, and a copy\n"
     "# someone edits by hand would drift from the dispatcher's answer.\n"
 )
 

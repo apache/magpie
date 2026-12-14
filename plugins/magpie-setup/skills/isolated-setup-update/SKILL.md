@@ -164,7 +164,9 @@ Walk each:
    There is then no user-scope copy to diff and no `guards.d` to sync, and an absent `~/.claude/scripts/agent-guard.py` is **the expected shape, not drift**.
    Surface instead the plugin's version against the framework's (refresh with `/plugin`), and any leftover user-scope copy from earlier hand-wiring.
 
-   Only when the plugin is **not** enabled does the user-scope wiring apply; diff it like any other script, per [`script-inventory.md`](script-inventory.md).
+   When the plugin is **not** enabled, a pre-plugin `~/.claude/scripts/agent-guard.py` is no longer diffed: the engine runs only as a package (`-m agent_guard`).
+   A lone copy blocks every `Bash` call under `magpie-python`, but fails open under an older system Python; the canary below exposes that.
+   Report it as a migration: install the plugin, then remove the copy, its `guards.d/` and its `~/.claude/settings.json` entry ([Pre-plugin setups](https://magpie.apache.org/docs/setup/secure-agent-setup/#pre-plugin-setups-legacy)).
 
    **Either way, confirm the guard actually denies.**
    A `git commit --no-verify --dry-run` is the cheap canary: the bundled `no-verify` guard blocks it before the commit runs, so a command that goes through means the hook is not firing, whatever the files and settings say.
