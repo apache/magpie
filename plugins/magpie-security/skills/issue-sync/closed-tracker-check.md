@@ -79,8 +79,11 @@ or the planner steps below, with `records_pr_closed_url` when only a closed pull
    the working copy is `user.md → environment.advisory_records_clone`, else `advisory_records.working_copy`,
    and the fork and its remote are `user.md → environment.advisory_records_fork` / `advisory_records_fork_remote`, else the `pull_request` keys:
    ```bash
-   uv run --project <framework>/tools/cve-tool-vulnogram/generate-cve-json advisory-records --layout <layout> --working-copy <path> --path '<path template>' --record <scratch>/<CVE-ID>.json --cve-org-state PUBLISHED --date-published <datePublished> [--reported-date <date>] [layout flags]
+   uv run --project <framework>/tools/cve-tool-vulnogram/generate-cve-json advisory-records --layout <layout> --working-copy <path> --path '<path template>' --record <scratch>/<CVE-ID>.json --cve-org-record <saved cve.org record> [--reported-date <date>] [layout flags]
    ```
+   `<saved cve.org record>` is the `cve-check-published` read above, run again with `--save cveorg-<CVE-ID>.json` (the path it prints):
+   a `cve-json-file` site gets that record as cve.org serves it, never the export in `<scratch>`, and the planner refuses until cve.org lists it `PUBLISHED` with a `datePublished`.
+   A `release-page` site may pass `--cve-org-state PUBLISHED --date-published <datePublished>` instead.
    In pull-request mode under the secure setup, add `--vetted-git --worktree-root <dir> --workspace <dir>` when the site policy is in place
    (`uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --policy-from <site checkout> policy` prints its `worktree_roots` and `workspace`);
    the commands are then `vetted-op-git` operations ([`docs/security/advisory-records.md`](../../../../docs/security/advisory-records.md#publishing-through-vetted-op-git)).
