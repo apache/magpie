@@ -581,6 +581,12 @@ contract:security-cross-ref:
           - any-glob-to-any-file:
               - 'tools/osv/**'
 
+contract:security-model:
+  - any:
+      - changed-files:
+          - any-glob-to-any-file:
+              - 'tools/security-model/**'
+
 contract:security-tracker:
   - any:
       - changed-files:

@@ -69,6 +69,7 @@ upstream_labels = [
     "contract:scan-format",
     "contract:security-cross-ref",
     "contract:security-tracker",
+    "contract:security-model",
     "contract:source-control",
     "contract:tracker",
     "contract:typed-decision",
