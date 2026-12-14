@@ -354,9 +354,8 @@ See `docs/adapters/harnesses/junie.md`.
   without an extension gets `.exe` and is looked up in the absolute `PATH`
   entries only, never the working directory, and a `.bat` / `.cmd` target
   is refused when an argument holds a character `cmd.exe` acts on (#2659).
-  Run directly as a bare `python3` older than 3.11, the engine still
-  re-runs itself under the newest `python3.N` (3.11+) on `PATH`, and exits
-  1 with an actionable message when none exists.
+  The engine needs Python 3.14 (`magpie-python`) and no longer re-runs
+  itself under another interpreter (#2639); an older `python3` cannot parse it.
   The `commit-trailer` guard follows the project's commit-attribution
   convention (#1385): it denies a `Co-Authored-By:` trailer unless the
   convention resolved for the repository being committed to (following

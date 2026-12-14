@@ -62,7 +62,7 @@ skills you want, one at a time.
 
 ## Deterministic guard rules
 
-`agent-guard.py --kiro` matches the shell tool, runs the shared `evaluate()`
+`PYTHONPATH=<src> magpie-python -m agent_guard --kiro` matches the shell tool, runs the shared `evaluate()`
 core, and on a deny writes the reason to stderr and exits `2`. Register it in
 the agent configuration's `hooks` field; the full recipe, including the event
 shape Kiro sends, is in the
