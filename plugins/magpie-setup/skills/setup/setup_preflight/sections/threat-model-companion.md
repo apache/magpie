@@ -1,24 +1,26 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-## threat-model-companion — the Alpha-Omega threat-model plugin
+## threat-model-companion — the security-model implementation's plugin
 
-This skill writes, checks or routes reports through a threat model built on the
-[Alpha-Omega threat-model rubric](https://github.com/alpha-omega-security/threat-model).
-Its plugin is a strongly recommended companion of the security family: with it,
-the model skills delegate to the maintained rubric skills instead of following
-the rubric by URL. Say which case applies, in one or two lines:
+This skill writes, checks or routes reports through the project's threat model,
+which the project prepares with the implementation of the
+[security-model contract](../../../../../../tools/security-model/README.md) it names in
+`security_model.implementation` (`facts.implementation`). That implementation is
+backed by a Claude Code plugin (`facts.plugin`); with it installed, the model skills
+delegate to its skills instead of following the rubric by URL. Say which case
+applies, in one or two lines:
 
-- **`threat-model-missing`** — Claude Code has no `threat-model@threat-model`
-  install for this project or user. Recommend installing it at user scope,
-  and print the two commands from `facts.install` for the user to run; adding
-  the `alpha-omega-security/threat-model` marketplace is their trust decision.
+- **`threat-model-missing`** — Claude Code has no `facts.plugin` install for this
+  project or user. Say the project's configured implementation uses it, and print
+  the two commands from `facts.install` for the user to run; adding the
+  `facts.marketplace` marketplace is their trust decision. Without it the skills
+  fall back to `built-in` and follow the rubric by URL.
 - **`threat-model-stale`** — the installed copy (`facts.installed`) differs from
   its marketplace clone (`facts.marketplace`). Suggest
-  `/plugin marketplace update threat-model`, then updating the plugin from
-  `/plugin`.
+  `/plugin marketplace update`, then updating `facts.plugin` from `/plugin`.
 - **`threat-model-rubric-changed`** — the model at `facts.model.path` records
-  rubric `facts.model.version @ facts.model.commit`, and the installed copy is
+  `facts.model.name facts.model.version @ facts.model.commit`, and the installed copy is
   `facts.installed.version @ facts.installed.commit`. Suggest running
   `security-model-verify` (`/magpie-security:model-verify`) against the
   installed rubric.
