@@ -57,8 +57,8 @@ Where the pre-flight on <PROJECT>'s security model stands:
   at <path>. Adjust or close it as you see fit.>
 
 - Completeness: your model is substantive on <the sections that landed
-  well>. Measured against the Alpha-Omega threat-model rubric
-  (https://github.com/alpha-omega-security/threat-model) we noticed a
+  well>. Measured against the <rubric name> rubric
+  (<rubric URL from security_model.rubric>) we noticed a
   few gaps. None of these block anything; closing them mostly reduces
   the noise an automated review sends back to you:
 
