@@ -28,7 +28,6 @@ from typing import Any
 import pytest
 
 import repo_hardening.cloud.aws as aws_module
-from repo_hardening.cloud.aws import AwsAdapter
 from repo_hardening.cloud.contract import (
     NEVER_USED,
     UNKNOWN,
@@ -100,8 +99,8 @@ def _identity() -> CiIdentity:
     return CiIdentity("aws", "publish", "Widget publisher", "123456789012")
 
 
-def _adapter(runner: RecordedRunner, **kwargs: Any) -> AwsAdapter:
-    return AwsAdapter(runner, iam_users_by_identity={"publish": ("publish",)}, **kwargs)
+def _adapter(runner: RecordedRunner, **kwargs: Any) -> aws_module.AwsAdapter:
+    return aws_module.AwsAdapter(runner, iam_users_by_identity={"publish": ("publish",)}, **kwargs)
 
 
 def _response(runner: RecordedRunner, operation: str, **params: str) -> dict[str, Any]:
@@ -571,7 +570,7 @@ def test_exact_stringlike_repo_subject_does_not_supply_numeric_pin() -> None:
 
 
 def test_static_credentials_require_explicit_iam_user_mapping() -> None:
-    result = AwsAdapter(RecordedRunner()).get_static_credentials(_identity())
+    result = aws_module.AwsAdapter(RecordedRunner()).get_static_credentials(_identity())
     assert isinstance(result, Unknown)
     assert result.reason == "IAM users that CI signs in with are not configured"
 
@@ -581,9 +580,9 @@ def test_configured_missing_iam_user_is_unknown_and_names_user() -> None:
     runner.responses[_key("aws-iam-list-access-keys", {"user": "ci-publisher"})] = {
         "error": {"code": "NoSuchEntity", "message": "missing"}
     }
-    result = AwsAdapter(runner, iam_users_by_identity={"publish": ("ci-publisher",)}).get_static_credentials(
-        _identity()
-    )
+    result = aws_module.AwsAdapter(
+        runner, iam_users_by_identity={"publish": ("ci-publisher",)}
+    ).get_static_credentials(_identity())
     assert isinstance(result, Unknown)
     assert "ci-publisher" in result.reason
 
