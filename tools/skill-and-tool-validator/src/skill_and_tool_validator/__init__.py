@@ -396,6 +396,7 @@ TOOL_CAPABILITIES = {
     "contract:typed-decision",
     "contract:people",
     "contract:security-tracker",
+    "contract:security-model",
     "contract:body-field",
     "contract:hook-manager",
     "contract:sbom-pipeline",
