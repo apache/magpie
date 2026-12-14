@@ -26,9 +26,14 @@
 # tells several sessions apart across worktrees and repos — which
 # project, which branch, which PR:
 #
-#   [sandbox]  <folder>   | <branch><dirty><ahead/behind>
-#                         | #<PR> <title>
-#                         | <model>
+#   [sandbox]  <project> [(<checkout>)]   | <branch><dirty><ahead/behind>
+#                                         | #<PR> <title>
+#                                         | <model>
+#
+# - <project> is the directory Claude Code was launched in
+#   (`workspace.project_dir`), for the whole session. Only when the session
+#   has moved to another checkout or worktree does that one follow in
+#   parentheses; the branch and PR segments describe where it is now.
 #
 # Claude-Code-only, unlike the harness-agnostic helpers alongside it:
 # it is wired through Claude Code's `statusLine` setting, is fed Claude
@@ -134,7 +139,11 @@ set -u
 input=$(cat)
 
 # ---------------------------------------------------------------------------
-# 0. Parse stdin once — pull out cwd and model display name.
+# 0. Parse stdin once — pull out cwd, the launch directory and the model.
+#    `workspace.project_dir` is the directory Claude Code was started in and
+#    stays put for the session; `cwd` follows the session when it moves to
+#    another checkout or worktree. A payload without it (an older harness)
+#    falls back to <cwd>, which is the line this script always rendered.
 # ---------------------------------------------------------------------------
 # magpie-python, not python3: it runs only an interpreter the sandbox cannot
 # write, and starts `-c` with -P, so a json.py planted in the session's
@@ -145,19 +154,35 @@ try:
     d = json.load(sys.stdin)
 except Exception:
     print(); sys.exit(0)
-cwd = d.get("cwd") or (d.get("workspace") or {}).get("current_dir") or ""
+ws = d.get("workspace") or {}
+cwd = d.get("cwd") or ws.get("current_dir") or ""
+project = ws.get("project_dir") or ""
 m = d.get("model") or {}
 model = m.get("display_name") or m.get("id") or ""
-print(f"{cwd}\t{model}")' 2>/dev/null)
-cwd=${parsed%%$'\t'*}
-model=${parsed#*$'\t'}
+print(f"{cwd}\t{project}\t{model}")' 2>/dev/null)
+cwd="" project_dir="" model=""
+if [ -n "$parsed" ]; then
+    cwd=${parsed%%$'\t'*}
+    rest=${parsed#*$'\t'}
+    project_dir=${rest%%$'\t'*}
+    model=${rest#*$'\t'}
+fi
 [ -z "$cwd" ] && cwd="$PWD"
+[ -z "$project_dir" ] && project_dir="$cwd"
+# Physical paths, so /tmp and /private/tmp (or any symlinked parent) compare
+# equal to what git reports.
+real=$(cd "$cwd" 2>/dev/null && pwd -P) && cwd=$real
+real=$(cd "$project_dir" 2>/dev/null && pwd -P) && project_dir=$real
 
 # ---------------------------------------------------------------------------
 # 1. Worktree roots
-#    `wt_root` is the working tree containing <cwd>; `main_root` is the main
-#    checkout, set only when <cwd> sits in a *linked* worktree. Both feed the
-#    folder segment below and the settings walk in section 5.
+#    `resolve_checkout <dir>` sets `co_root` (the working tree containing
+#    <dir>), `co_common` (its common git dir), `co_main` (the main checkout,
+#    set only for a *linked* worktree), `co_source` (the repository name of a
+#    linked worktree) and `co_wt` (that worktree's display name). It runs for
+#    <cwd>, whose `wt_root` and `main_root` feed the git and PR segments and
+#    the settings walk in section 5, and for the launch directory, which
+#    names the project the folder segment always shows.
 #
 #    `--git-dir` != `--git-common-dir` is the exact test for "linked
 #    worktree" and is layout-agnostic — it holds for worktrunk's sibling
@@ -166,20 +191,21 @@ model=${parsed#*$'\t'}
 #    anywhere else. Matching on the directory name instead would only ever
 #    know the layouts someone thought to enumerate.
 # ---------------------------------------------------------------------------
-wt_root=""
-main_root=""
-source_name=""
-if wt_root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then
-    gdir=$(git -C "$cwd" rev-parse --git-dir 2>/dev/null || true)
-    gcommon=$(git -C "$cwd" rev-parse --git-common-dir 2>/dev/null || true)
-    # Both come back relative to <cwd> when <cwd> *is* the working-tree
-    # root and absolute from a subdirectory below it, so resolve each to
-    # a real path before comparing — a raw string compare reports every
+resolve_checkout() {
+    local d=$1 gdir gcommon
+    co_root="" co_common="" co_main="" co_source="" co_wt=""
+    co_root=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) || { co_root=""; return 0; }
+    gdir=$(git -C "$d" rev-parse --git-dir 2>/dev/null || true)
+    gcommon=$(git -C "$d" rev-parse --git-common-dir 2>/dev/null || true)
+    # Both come back relative to <d> when <d> *is* the working-tree root
+    # and absolute from a subdirectory below it, so resolve each to a real
+    # path before comparing — a raw string compare reports every
     # subdirectory of a plain checkout as a linked worktree.
-    [ -n "$gdir" ] && [[ "$gdir" != /* ]] && gdir="$cwd/$gdir"
-    [ -n "$gcommon" ] && [[ "$gcommon" != /* ]] && gcommon="$cwd/$gcommon"
+    [ -n "$gdir" ] && [[ "$gdir" != /* ]] && gdir="$d/$gdir"
+    [ -n "$gcommon" ] && [[ "$gcommon" != /* ]] && gcommon="$d/$gcommon"
     gdir=$(cd "$gdir" 2>/dev/null && pwd -P) || gdir=""
     gcommon=$(cd "$gcommon" 2>/dev/null && pwd -P) || gcommon=""
+    co_common=$gcommon
     if [ -n "$gdir" ] && [ -n "$gcommon" ] && [ "$gdir" != "$gcommon" ]; then
         # <main>/.git -> <main>, but only when the common dir *is* a `.git`.
         # `git clone --bare` + `git worktree add` is a linked worktree with no
@@ -190,54 +216,97 @@ if wt_root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then
         # else's project and can send the tag either way.
         case "$gcommon" in
             */.git)
-                main_root=$(cd "$gcommon/.." 2>/dev/null && pwd -P) || main_root=""
-                [ "$main_root" = "$wt_root" ] && main_root=""
-                source_name=${main_root:+$(basename "$main_root")}
+                co_main=$(cd "$gcommon/.." 2>/dev/null && pwd -P) || co_main=""
+                [ "$co_main" = "$co_root" ] && co_main=""
+                co_source=${co_main:+$(basename "$co_main")}
                 ;;
             *)
                 # Bare: no settings scope to read, but the repository still has
                 # a name worth rendering — `<repo>.git` -> `<repo>`.
-                main_root=""
-                source_name=$(basename "$gcommon")
-                source_name=${source_name%.git}
+                co_main=""
+                co_source=$(basename "$gcommon")
+                co_source=${co_source%.git}
                 ;;
         esac
     fi
-else
-    wt_root=""
-fi
+    if [ -n "$co_source" ]; then
+        co_wt=$(basename "$co_root")
+        # worktrunk names worktrees "<repo>.<branch>" as siblings of the main
+        # checkout, so the repo name would otherwise appear twice. Strip the
+        # repeated prefix and its separator; layouts that do not repeat it
+        # (".claude/worktrees/<name>") fall through untouched.
+        case "$co_wt" in
+            "$co_source"[._-]*) co_wt=${co_wt#"$co_source"?} ;;
+        esac
+    fi
+}
+
+resolve_checkout "$cwd"
+wt_root=$co_root
+main_root=$co_main
+cwd_common=$co_common
+cwd_source=$co_source
+cwd_wt=$co_wt
+
+resolve_checkout "$project_dir"
+project_root=$co_root
+project_common=$co_common
+project_source=$co_source
+project_wt=$co_wt
 
 # ---------------------------------------------------------------------------
 # 2. Folder (colour-coded by hash)
-#    In a linked worktree we render "<source>/<worktree>" with each segment
-#    hash-coloured independently — the source colour stays stable across all
-#    worktrees of the same repo.
+#    Always the project the session was launched in. A linked worktree
+#    renders as "<source>/<worktree>", each segment hash-coloured
+#    independently, so the source colour stays stable across all worktrees
+#    of the same repo.
+#
+#    When the session has since moved to *another* checkout or worktree,
+#    that one follows in parentheses: "magpie (fix-thing)". Only the
+#    worktree name when it belongs to the same repository; "<repo>" or
+#    "<repo>/<worktree>" otherwise. A move to a subdirectory of the same
+#    working tree is not a new checkout and adds nothing.
 # ---------------------------------------------------------------------------
-folder=$(basename "$cwd")
-worktree_name=""
-if [ -n "$source_name" ]; then
-    worktree_name=$(basename "$wt_root")
-    folder=$source_name
-    # worktrunk names worktrees "<repo>.<branch>" as siblings of the main
-    # checkout, so the repo name would otherwise appear twice. Strip the
-    # repeated prefix and its separator; layouts that do not repeat it
-    # (".claude/worktrees/<name>") fall through untouched.
-    case "$worktree_name" in
-        "$folder"[._-]*) worktree_name=${worktree_name#"$folder"?} ;;
-    esac
-fi
-
 palette=(33 39 45 51 75 81 87 105 111 117 123 141 147 153 159 165 171 177 183 189 195 201 207 213 219 220 226 214 208 202 196 199 203 209 215 221 227 154 118 82 46 47 48 49 50 84 120 156 190 228)
 n=${#palette[@]}
-idx=$(printf '%s' "$folder" | cksum | awk '{print $1}')
-color=${palette[$((idx % n))]}
-folder_out=$(printf '\033[38;5;%dm%s\033[0m' "$color" "$folder")
 
-if [ -n "$worktree_name" ]; then
-    wt_idx=$(printf '%s' "$worktree_name" | cksum | awk '{print $1}')
-    wt_color=${palette[$((wt_idx % n))]}
-    wt_out=$(printf '\033[38;5;%dm%s\033[0m' "$wt_color" "$worktree_name")
-    folder_out="$folder_out/$wt_out"
+paint() {
+    local idx
+    idx=$(printf '%s' "$1" | cksum | awk '{print $1}')
+    printf '\033[38;5;%dm%s\033[0m' "${palette[$((idx % n))]}" "$1"
+}
+
+# render <source> <worktree> <name>: "<source>/<worktree>" for a linked
+# worktree, else <name>.
+render() {
+    if [ -n "$1" ]; then
+        printf '%s/%s' "$(paint "$1")" "$(paint "$2")"
+    else
+        paint "$3"
+    fi
+}
+
+# inside <path> <root>: <path> is <root> or below it.
+inside() { [ "$1" = "$2" ] || [[ "$1" == "$2"/* ]]; }
+
+folder_out=$(render "$project_source" "$project_wt" "$(basename "$project_dir")")
+
+# Compared by working tree, not by path: Claude Code's own
+# `<project>/.claude/worktrees/<name>` sits *under* the project directory
+# and is still another checkout.
+moved=""
+if [ -n "$wt_root" ]; then
+    [ "$wt_root" = "$project_root" ] || moved=1
+else
+    inside "$cwd" "${project_root:-$project_dir}" || moved=1
+fi
+if [ -n "$moved" ]; then
+    if [ -n "$cwd_source" ] && [ -n "$project_common" ] && [ "$cwd_common" = "$project_common" ]; then
+        here=$(paint "$cwd_wt")
+    else
+        here=$(render "$cwd_source" "$cwd_wt" "$(basename "${wt_root:-$cwd}")")
+    fi
+    folder_out="$folder_out ($here)"
 fi
 
 # ---------------------------------------------------------------------------
