@@ -1055,7 +1055,13 @@ publication, with a human gate and an audit-log entry at every step.
   cve.org lists it: the *advisory archived* combined apply gains a step that
   runs the planner with `--announced-url <archive URL>` (the gate: the record
   carries that URL as its `vendor-advisory` reference) on the record the
-  apply has just regenerated and pushed, confirmed with that batch. The
+  apply has just regenerated and pushed, confirmed with that batch. Several
+  trackers announced in one run (a bulk sync) share one planner run, with a
+  `--record` and an `--announced-url <CVE-ID>=<URL>` per tracker and the
+  announcement date: one change, one commit and one site pull request
+  (`advisory-records/<date>`), which every tracker's marker comment names and
+  each follows to its own merged comment; a record not announced at its URL
+  refuses the batch, and one already on the site is left out. The
   Step 1g pass then catches trackers announced without it, and, once cve.org
   lists a CVE the site already records, reads the site's copy, re-runs the
   planner against it and proposes a refresh only when the content differs

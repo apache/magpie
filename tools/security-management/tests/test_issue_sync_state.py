@@ -608,6 +608,29 @@ def test_a_closed_unrecorded_pull_request_is_named(capsys, tmp_path):
     assert "records_pr_state" not in out
 
 
+_BATCH_PR = "https://github.com/example/server-site/pull/18"
+
+
+@pytest.mark.parametrize("pr_state", ["OPEN", "MERGED", "CLOSED"])
+def test_trackers_recorded_by_one_batch_pull_request_each_follow_it(capsys, tmp_path, pr_state):
+    """A batch adds several records in one pull request, and each tracker's comment names it.
+
+    Every tracker follows the shared pull request on its own: none of them
+    waits for another, and each gets its own merged comment once it merges.
+    """
+    step = {"OPEN": "pr_open", "MERGED": "pr_merged", "CLOSED": "pr_closed"}[pr_state]
+    for record_id in ("CVE-2026-00001", "CVE-2026-00004"):
+        comment = (
+            "<!-- apache-magpie: advisory-records v1 -->\n"
+            f"Opened {_BATCH_PR} to add `security/{record_id}.json`, with the other records announced the same day."
+        )
+        out = ok(
+            capsys, tmp_path, "closed-announced", pr_mode(comments=[team(comment)], records_pr_state=pr_state)
+        )
+        assert out["advisory_records"] == step
+        assert out["records_pr_url"] == _BATCH_PR
+
+
 def test_a_recorded_pull_request_is_followed_in_direct_mode_too(capsys, tmp_path):
     data = closed(advisory_records_configured=True, comments=[team(_RECORDED)], records_pr_state="MERGED")
     assert ok(capsys, tmp_path, "closed-announced", data)["advisory_records"] == "pr_merged"
