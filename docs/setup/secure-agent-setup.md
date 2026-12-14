@@ -2509,6 +2509,10 @@ another when several are open across worktrees and repos:
   `<repo>.<branch>/` directories (the repeated `<repo>.` prefix is
   stripped, so `cpython.gh-156021` reads `cpython/gh-156021`), Claude
   Code's own `.claude/worktrees/<name>`, or a plain `git worktree add`;
+  it is always the directory the session was launched in, and only when
+  the session has moved to another checkout or worktree does that one
+  follow in parentheses (`magpie (fix-thing)`; `<repo>` or
+  `<repo>/<worktree>` for another repository);
 - **the git branch**, with a dirty marker and ahead/behind against the
   upstream — read from local refs only, no network (changes inside
   submodules are not counted); `?` in place of the
