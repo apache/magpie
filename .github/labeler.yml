@@ -586,6 +586,8 @@ contract:security-model:
       - changed-files:
           - any-glob-to-any-file:
               - 'tools/security-model/**'
+              - 'tools/security-model-alpha-omega/**'
+              - 'tools/security-model-built-in/**'
 
 contract:security-tracker:
   - any:

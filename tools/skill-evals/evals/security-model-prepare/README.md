@@ -57,4 +57,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-14 | `081fc3e8` (feat/security-model-adapters) | `opus[1m]` | 1 | pass |  |
 | 2026-12-12 | `c04967b2` (feat/threat-model-companion) | `opus[1m]` | 1 | pass |  |
