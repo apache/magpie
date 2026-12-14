@@ -27,8 +27,14 @@ from pr_management.stats import reference
 from .helpers import make_ctx
 
 
-def _body_with(triaged):
-    return {"body": f"<!-- pr-triage-fold: triaged={triaged} head=abc1234 action=draft -->"}
+def _body_with(triaged, *, editor="triager", edited_at="2026-06-11T14:23:00Z"):
+    """A PR whose description fold `editor` wrote, as `trusted_fold` accepts it."""
+    return {
+        "author": {"login": "contributor"},
+        "body": f"<!-- pr-triage-fold: triaged={triaged} head=abc1234 action=draft by=triager -->",
+        "editor": {"login": editor, "__typename": "User"},
+        "lastEditedAt": edited_at,
+    }
 
 
 def test_garbage_triaged_value_returns_none():
@@ -54,8 +60,26 @@ def test_valid_fold_still_parses():
     assert at.tzinfo is not None
 
 
+def test_a_fold_the_author_wrote_is_not_a_triage_time():
+    assert reference.fold_triaged_at(_body_with("2026-06-11T14:22:00Z", editor="contributor")) is None
+
+
+def test_a_fold_in_a_description_never_edited_is_not_a_triage_time():
+    pr = _body_with("2026-06-11T14:22:00Z")
+    del pr["editor"], pr["lastEditedAt"]
+    assert reference.fold_triaged_at(pr) is None
+
+
+def test_a_fold_edited_again_after_triage_is_not_a_triage_time():
+    assert (
+        reference.fold_triaged_at(_body_with("2026-06-11T14:22:00Z", edited_at="2026-06-12T09:00:00Z"))
+        is None
+    )
+
+
 def test_malformed_marker_does_not_hide_a_later_valid_fold():
-    pr = {"body": "<!-- pr-triage-fold: triaged=oops -->\n" + _body_with("2026-06-11T14:22:00Z")["body"]}
+    pr = _body_with("2026-06-11T14:22:00Z")
+    pr["body"] = "<!-- pr-triage-fold: triaged=oops -->\n" + pr["body"]
     at = reference.fold_triaged_at(pr)
     assert at is not None
     assert at.isoformat() == "2026-06-11T14:22:00+00:00"

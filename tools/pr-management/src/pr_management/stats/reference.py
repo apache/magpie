@@ -40,7 +40,7 @@ from datetime import UTC, datetime, timedelta
 from itertools import batched
 from pathlib import Path
 
-from .. import markers, people
+from .. import markers, model, people
 from ..code_review import codeowners as codeowners_rules
 
 # --------------------------------------------------------------------------
@@ -335,8 +335,11 @@ def fold_triaged_at(pr):
     or zone-less ``triaged=`` is no timestamp, and a malformed marker above
     the real block cannot hide it). A fold carrying a confirmation request is
     not a triage marker (shared rules). A fold is always AI-drafted.
+    The description is the PR author's to edit, so the fold counts only
+    through ``markers.trusted_fold``, the rule PR triage applies.
     """
-    fold = markers.parse_fold(pr.get("body") or "")
+    fields = ("body", "author", "editor", "lastEditedAt")
+    fold = markers.trusted_fold(model.from_node({"number": 0, **{k: pr.get(k) for k in fields}}))
     if fold is None or fold.action == markers.CONFIRMATION_ACTION:
         return None
     return fold.triaged

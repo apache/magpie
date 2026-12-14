@@ -7,6 +7,8 @@ Only when `values.trusted_hardware_attestation_required` is `true` (`signing_mod
 
 The planning issue must carry a `release-verify-rc` comment with the **Reproducibility validated on trusted hardware** attestation for *this* `<version>-rc<N>`
 (every artefact `identical`, `--trusted-hardware` asserted by the committer).
+It counts only from a comment whose author is a committer on the repository (author association `OWNER`, `MEMBER` or `COLLABORATOR`):
+anyone can post that text, so a comment by any other account is ignored and listed in the verdict.
 Without it, the verdict's blocker says what to run:
 `release-verify-rc <version>-rc<N> --trusted-hardware --post-to <planning-issue>`, on the committer's own machine.
 Automated release signing requires every artefact to be rebuilt bit-by-bit identical on trusted hardware before publication
