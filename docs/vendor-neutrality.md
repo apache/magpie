@@ -163,7 +163,7 @@ with pluggable backends already include:
 | [`tools/mail-source`](../tools/mail-source/) | mbox, IMAP, Gmail API ([`tools/gmail`](../tools/gmail/)), Mailman 3 |
 | [`tools/forwarder-relay`](../tools/forwarder-relay/) | ASF Security relay, huntr.com, HackerOne triagers |
 | [`tools/scan-format`](../tools/scan-format/) | security-scanner report formats (ASVS reference) |
-| [`tools/security-model`](../tools/security-model/) | threat-model implementations: built-in (rubric by URL), Alpha-Omega `threat-model`, Claude Security |
+| [`tools/security-model`](../tools/security-model/) | threat-model implementations: built-in (rubric by URL), Alpha-Omega `threat-model`; Threagile as a candidate |
 | [`tools/vcs`](../tools/vcs/) | Git, Mercurial, Fossil, Subversion (complete); Jujutsu, Perforce (extension points) |
 | [`tools/typed-decision`](../tools/typed-decision/) | TypeSafe Jev API (cloud), in-tree local provider (Ollama / llama.cpp / vLLM) |
 | [`tools/people`](../tools/people/) | Forge / tracker accounts — GitHub (profile, collaborators, teams), Jira (profile lookup); GitLab, Forgejo, Bitbucket (extension points) |
@@ -217,7 +217,7 @@ contract for one vendor:
 | [`tools/mail-source`](../tools/mail-source/) | mbox, IMAP, Gmail API ([`tools/gmail`](../tools/gmail/)), Mailman 3 ([`tools/mail-source/mailman3`](../tools/mail-source/mailman3/)) | — |
 | [`tools/forwarder-relay`](../tools/forwarder-relay/) | ASF-security ([`tools/gmail/asf-relay.md`](../tools/gmail/asf-relay.md)) | huntr.com, HackerOne |
 | [`tools/scan-format`](../tools/scan-format/) | ASVS | other scanner formats |
-| [`tools/security-model`](../tools/security-model/) | [`tools/security-model-built-in`](../tools/security-model-built-in/) (rubric by URL), [`tools/security-model-alpha-omega`](../tools/security-model-alpha-omega/) | Claude Security, OWASP Threat Dragon, pytm, Threagile |
+| [`tools/security-model`](../tools/security-model/) | [`tools/security-model-built-in`](../tools/security-model-built-in/) (rubric by URL), [`tools/security-model-alpha-omega`](../tools/security-model-alpha-omega/) | Threagile (partial, pending its 1.0.0); pytm and OWASP Threat Dragon as `export` targets |
 | [`tools/vcs`](../tools/vcs/) | Git | Mercurial, Subversion, … |
 | [`tools/typed-decision`](../tools/typed-decision/) | TypeSafe Jev API, in-tree local provider (Ollama / llama.cpp / vLLM) ([#1431](https://github.com/apache/magpie/issues/1431)) | — |
 | [`tools/people`](../tools/people/) | [`tools/github`](../tools/github/operations.md#people) (every verb), [`tools/jira`](../tools/jira/README.md#people-and-contributor-activity-reads) (profile lookup) | GitLab, Forgejo, Bitbucket |
