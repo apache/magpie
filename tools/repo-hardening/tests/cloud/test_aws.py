@@ -1,0 +1,1073 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""AWS adapter tests over recorded ``aws --output json`` response shapes."""
+
+from __future__ import annotations
+
+import copy
+import json
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import repo_hardening.cloud.aws as aws_module
+from repo_hardening.cloud.aws import AwsAdapter
+from repo_hardening.cloud.contract import (
+    NEVER_USED,
+    UNKNOWN,
+    CiIdentity,
+    CloudSnapshot,
+    EvaluationParameters,
+    IdentityRecords,
+    Unknown,
+    evaluate_measure,
+)
+
+from .conformance.harness import assert_adapter_conforms
+from .conformance.scenario import load_scenario, scenario_names
+
+FIXTURES = Path(__file__).with_name("fixtures") / "aws"
+ALLOWED_OPERATIONS = frozenset(
+    {
+        "aws-iam-list-oidc-providers",
+        "aws-iam-get-oidc-provider",
+        "aws-iam-list-roles",
+        "aws-iam-get-role",
+        "aws-iam-list-attached-role-policies",
+        "aws-iam-list-role-policies",
+        "aws-iam-get-role-policy",
+        "aws-iam-get-policy",
+        "aws-iam-get-policy-version",
+        "aws-iam-list-access-keys",
+        "aws-iam-get-access-key-last-used",
+        "aws-s3api-get-bucket-versioning",
+        "aws-s3api-get-bucket-lifecycle-configuration",
+        "aws-s3api-get-object-lock-configuration",
+    }
+)
+
+
+class RecordedError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class RecordedRunner:
+    def __init__(self, scenario_name: str = "pinned_trust") -> None:
+        self.paths = (FIXTURES / "_baseline.json", FIXTURES / f"{scenario_name}.json")
+        self.read_paths: list[Path] = []
+        responses: dict[tuple[str, tuple[tuple[str, str], ...]], dict[str, Any]] = {}
+        for path in self.paths:
+            document = json.loads(path.read_text(encoding="utf-8"))
+            self.read_paths.append(path)
+            for response in document["responses"]:
+                responses[_key(response["operation"], response["params"])] = response
+        self.responses = responses
+        self.calls: list[tuple[str, dict[str, str]]] = []
+
+    def __call__(self, operation: str, params: Mapping[str, str]) -> object:
+        assert operation in ALLOWED_OPERATIONS
+        self.calls.append((operation, dict(params)))
+        response = self.responses[_key(operation, params)]
+        if error := response.get("error"):
+            raise RecordedError(error["code"], error["message"])
+        return copy.deepcopy(response["result"])
+
+
+def _key(operation: str, params: Mapping[str, str]) -> tuple[str, tuple[tuple[str, str], ...]]:
+    return operation, tuple(sorted(params.items()))
+
+
+def _identity() -> CiIdentity:
+    return CiIdentity("aws", "publish", "Widget publisher", "123456789012")
+
+
+def _adapter(runner: RecordedRunner, **kwargs: Any) -> AwsAdapter:
+    return AwsAdapter(runner, iam_users_by_identity={"publish": ("publish",)}, **kwargs)
+
+
+def _response(runner: RecordedRunner, operation: str, **params: str) -> dict[str, Any]:
+    return runner.responses[_key(operation, params)]["result"]
+
+
+def test_fixture_directory_exists_and_each_conformance_fixture_is_read() -> None:
+    assert FIXTURES.is_dir()
+    read: set[Path] = set()
+    for name in scenario_names():
+        runner = RecordedRunner(name)
+        read.update(runner.read_paths)
+    expected = {FIXTURES / "_baseline.json", *(FIXTURES / f"{name}.json" for name in scenario_names())}
+    assert read == expected
+    assert read
+
+
+def test_aws_adapter_passes_every_shared_scenario() -> None:
+    # This is deliberately a runtime loop: fixture paths are not read during collection.
+    for name in scenario_names():
+        assert_adapter_conforms(lambda _: _adapter(RecordedRunner(name)), load_scenario(name))
+
+
+def test_runner_uses_only_closed_catalogue_operations() -> None:
+    runner = RecordedRunner()
+    scenario = load_scenario("pinned_trust")
+    assert_adapter_conforms(lambda _: _adapter(runner), scenario)
+    assert {operation for operation, _ in runner.calls} <= ALLOWED_OPERATIONS
+    assert runner.calls
+
+
+def test_denied_permission_reads_are_unknown_per_affected_field() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-iam-list-attached-role-policies", {"role": "publish"})] = {
+        "error": {"code": "AccessDenied", "message": "not authorized"}
+    }
+    permissions = _adapter(runner).get_permissions(_identity())
+    assert not isinstance(permissions, Unknown)
+    assert isinstance(permissions.grants, Unknown)
+    assert isinstance(permissions.denies, Unknown)
+    assert isinstance(permissions.wildcard_write, Unknown)
+
+
+def test_removing_permission_code_guard_breaks_the_denied_read_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-iam-list-attached-role-policies", {"role": "publish"})] = {
+        "error": {"code": "AccessDenied", "message": "not authorized"}
+    }
+    monkeypatch.setattr(aws_module, "_PERMISSION_CODES", frozenset())
+    permissions = _adapter(runner).get_permissions(_identity())
+    assert not isinstance(permissions, Unknown)
+    assert isinstance(permissions.grants, Unknown)
+    assert permissions.grants.reason == "AWS error accessdenied"
+
+
+def test_denied_role_read_makes_role_operations_unknown() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-iam-get-role", {"role": "publish"})] = {
+        "error": {"code": "AccessDenied", "message": "Access Denied"}
+    }
+    adapter = _adapter(runner)
+    assert isinstance(adapter.get_trust(_identity()), Unknown)
+    assert isinstance(adapter.get_session_limit(_identity()), Unknown)
+    assert isinstance(adapter.last_used(_identity()), Unknown)
+
+
+def test_denied_access_key_reads_are_unknown_at_the_credential_field() -> None:
+    runner = RecordedRunner("static_key")
+    runner.responses[_key("aws-iam-get-access-key-last-used", {"access_key_id": "AKIA...EXAMPLE"})] = {
+        "error": {"code": "AccessDenied", "message": "Access Denied"}
+    }
+    credentials = _adapter(runner).get_static_credentials(_identity())
+    assert not isinstance(credentials, Unknown)
+    assert isinstance(credentials[0].last_used, Unknown)
+
+    runner = RecordedRunner()
+    runner.responses[_key("aws-iam-list-access-keys", {"user": "publish"})] = {
+        "error": {"code": "AccessDenied", "message": "Access Denied"}
+    }
+    assert isinstance(_adapter(runner).get_static_credentials(_identity()), Unknown)
+
+
+def test_s3_not_configured_errors_are_readable_absence() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-s3api-get-bucket-lifecycle-configuration", {"bucket": "acme-widget-live"})] = {
+        "error": {"code": "NoSuchLifecycleConfiguration", "message": "not configured"}
+    }
+    runner.responses[_key("aws-s3api-get-object-lock-configuration", {"bucket": "acme-widget-live"})] = {
+        "error": {"code": "ObjectLockConfigurationNotFoundError", "message": "not configured"}
+    }
+    adapter = _adapter(runner)
+    adapter.get_permissions(_identity())
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.retention_days is None
+    assert protection.delete_protection is False
+    assert protection.lifecycle_owner_hint is None
+
+
+def test_denied_s3_reads_are_unknown_only_for_their_fields() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-s3api-get-bucket-lifecycle-configuration", {"bucket": "acme-widget-live"})] = {
+        "error": {"code": "AccessDenied", "message": "Access Denied"}
+    }
+    runner.responses[_key("aws-s3api-get-object-lock-configuration", {"bucket": "acme-widget-live"})] = {
+        "error": {"code": "AccessDenied", "message": "Access Denied"}
+    }
+    adapter = _adapter(runner)
+    adapter.get_permissions(_identity())
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.versioning is True
+    assert isinstance(protection.retention_days, Unknown)
+    assert isinstance(protection.lifecycle_owner_hint, Unknown)
+    assert isinstance(protection.delete_protection, Unknown)
+
+
+def test_access_key_na_result_is_never_used() -> None:
+    runner = RecordedRunner("static_key")
+    response = _response(runner, "aws-iam-get-access-key-last-used", access_key_id="AKIA...EXAMPLE")
+    response["AccessKeyLastUsed"] = {"ServiceName": "N/A", "Region": "N/A"}
+    credentials = _adapter(runner).get_static_credentials(_identity())
+    assert not isinstance(credentials, Unknown)
+    assert credentials[0].last_used is NEVER_USED
+
+
+def test_string_and_list_conditions_with_for_any_value_are_normalized() -> None:
+    runner = RecordedRunner()
+    for operation, params in (
+        ("aws-iam-list-roles", {}),
+        ("aws-iam-get-role", {"role": "publish"}),
+    ):
+        result = _response(runner, operation, **params)
+        role = result["Roles"][0] if "Roles" in result else result["Role"]
+        statement = role["AssumeRolePolicyDocument"]["Statement"][0]
+        statement["Condition"] = {
+            "StringEquals": {
+                "token.actions.githubusercontent.com:aud": ["sts.amazonaws.com"],
+                "token.actions.githubusercontent.com:repository_id": "123456789",
+                "token.actions.githubusercontent.com:repository_owner_id": "987654",
+            },
+            "ForAnyValue:StringLike": {
+                "token.actions.githubusercontent.com:sub": ["repo:acme/widget:environment:release"]
+            },
+        }
+    adapter = _adapter(runner)
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    identity = identities[0]
+    trust = adapter.get_trust(identity)
+    assert not isinstance(trust, Unknown)
+    assert trust.audiences == ("sts.amazonaws.com",)
+    assert trust.subjects == ("repo:acme/widget:environment:release",)
+    assert trust.repository_id_pinned is True
+
+
+@pytest.mark.parametrize(
+    ("operator", "suffix"),
+    [
+        ("StringEqualsIgnoreCase", "sub"),
+        ("ArnLike", "aud"),
+        ("StringNotEquals", "sub"),
+    ],
+)
+def test_unsupported_subject_or_audience_operator_is_unknown(operator: str, suffix: str) -> None:
+    runner = RecordedRunner()
+    key = f"token.actions.githubusercontent.com:{suffix}"
+    for operation, params in (
+        ("aws-iam-list-roles", {}),
+        ("aws-iam-get-role", {"role": "publish"}),
+    ):
+        result = _response(runner, operation, **params)
+        role = result["Roles"][0] if "Roles" in result else result["Role"]
+        condition = role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]
+        condition["StringEquals"].pop(key)
+        condition[operator] = {key: "repo:acme/widget:environment:release"}
+    adapter = _adapter(runner)
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    trust = adapter.get_trust(identities[0])
+    assert not isinstance(trust, Unknown)
+    value = trust.subjects if suffix == "sub" else trust.audiences
+    assert value == Unknown(f"unsupported condition operator {operator}")
+
+
+@pytest.mark.parametrize(
+    ("url", "discovered"),
+    [
+        ("token.actions.githubusercontent.com/acme", True),
+        ("https://token.actions.githubusercontent.com/acme/extra", False),
+    ],
+)
+def test_provider_uses_contract_github_enterprise_issuer_rule(url: str, discovered: bool) -> None:
+    runner = RecordedRunner()
+    arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+    _response(runner, "aws-iam-get-oidc-provider", oidc_provider_arn=arn)["Url"] = url
+    identities = _adapter(runner).discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    assert bool(identities) is discovered
+
+
+def test_missing_oidc_provider_discovers_no_identity() -> None:
+    runner = RecordedRunner()
+    _response(runner, "aws-iam-list-oidc-providers")["OpenIDConnectProviderList"] = []
+    assert _adapter(runner).discover_ci_identities("acme/widget") == ()
+
+
+def test_oidc_provider_deleted_between_list_and_get_is_not_unknown() -> None:
+    runner = RecordedRunner()
+    arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+    runner.responses[_key("aws-iam-get-oidc-provider", {"oidc_provider_arn": arn})] = {
+        "error": {"code": "NoSuchEntity", "message": "provider does not exist"}
+    }
+    assert _adapter(runner).discover_ci_identities("acme/widget") == ()
+
+
+def test_denied_oidc_provider_read_makes_discovery_unknown() -> None:
+    runner = RecordedRunner()
+    arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+    runner.responses[_key("aws-iam-get-oidc-provider", {"oidc_provider_arn": arn})] = {
+        "error": {"code": "AccessDenied", "message": "Access Denied"}
+    }
+    assert isinstance(_adapter(runner).discover_ci_identities("acme/widget"), Unknown)
+
+
+def test_multiple_roles_are_discovered_with_paths_ignored() -> None:
+    runner = RecordedRunner()
+    roles = _response(runner, "aws-iam-list-roles")["Roles"]
+    second = copy.deepcopy(roles[0])
+    second.update(
+        {
+            "Path": "/teams/release/",
+            "RoleName": "publish-backup",
+            "Arn": "arn:aws:iam::123456789012:role/teams/release/publish-backup",
+            "Description": "Backup publisher",
+        }
+    )
+    roles.append(second)
+    identities = _adapter(runner).discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    assert [identity.id for identity in identities] == ["publish", "publish-backup"]
+    assert [identity.display_name for identity in identities] == ["Widget publisher", "Backup publisher"]
+
+
+def test_duplicate_provider_urls_follow_the_roles_exact_principal_arn() -> None:
+    runner = RecordedRunner()
+    providers = _response(runner, "aws-iam-list-oidc-providers")["OpenIDConnectProviderList"]
+    duplicate_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com/enterprise"
+    providers.append({"Arn": duplicate_arn})
+    original = _response(
+        runner,
+        "aws-iam-get-oidc-provider",
+        oidc_provider_arn="arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    )
+    runner.responses[_key("aws-iam-get-oidc-provider", {"oidc_provider_arn": duplicate_arn})] = {
+        "result": copy.deepcopy(original)
+    }
+    identities = _adapter(runner).discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    assert len(identities) == 1
+
+
+def test_truncated_roles_are_unknown_instead_of_silently_incomplete() -> None:
+    runner = RecordedRunner()
+    result = _response(runner, "aws-iam-list-roles")
+    result.update({"IsTruncated": True, "Marker": "next-page"})
+    assert isinstance(_adapter(runner).discover_ci_identities("acme/widget"), Unknown)
+
+
+def test_url_encoded_inline_policy_document_is_decoded_as_json() -> None:
+    runner = RecordedRunner()
+    response = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")
+    response["PolicyDocument"] = (
+        "%7B%22Version%22%3A%222012-10-17%22%2C%22Statement%22%3A%5B%7B%22Effect%22%3A%22Deny%22%2C"
+        "%22Action%22%3A%22ec2%3A%2A%22%2C%22Resource%22%3A%22%2A%22%7D%5D%7D"
+    )
+    permissions = _adapter(runner).get_permissions(_identity())
+    assert not isinstance(permissions, Unknown)
+    assert not isinstance(permissions.denies, Unknown)
+    assert permissions.denies[0].action_or_role == "ec2:*"
+
+
+@pytest.mark.parametrize("document", ["{not-json", ["not", "an", "object"]])
+def test_unparsable_policy_document_makes_permissions_unknown(document: object) -> None:
+    runner = RecordedRunner()
+    response = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")
+    response["PolicyDocument"] = document
+    permissions = _adapter(runner).get_permissions(_identity())
+    assert not isinstance(permissions, Unknown)
+    assert permissions.grants == Unknown("policy document could not be parsed")
+    assert permissions.denies == Unknown("policy document could not be parsed")
+    assert permissions.wildcard_write == Unknown("policy document could not be parsed")
+
+
+@pytest.mark.parametrize("document", ["{not-json", ["not", "an", "object"]])
+def test_unparsable_trust_document_is_unknown_after_principal_discovery(document: object) -> None:
+    runner = RecordedRunner()
+    adapter = _adapter(runner)
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    _response(runner, "aws-iam-get-role", role="publish")["Role"]["AssumeRolePolicyDocument"] = document
+    assert adapter.get_trust(identities[0]) == Unknown("policy document could not be parsed")
+
+
+def test_unparsable_listed_role_trust_makes_discovery_unknown() -> None:
+    runner = RecordedRunner()
+    _response(runner, "aws-iam-list-roles")["Roles"][0]["AssumeRolePolicyDocument"] = "{not-json"
+    assert _adapter(runner).discover_ci_identities("acme/widget") == Unknown(
+        "trust document could not be parsed for role publish"
+    )
+
+
+def test_explicit_deny_prevents_storage_delete_capability() -> None:
+    runner = RecordedRunner("ci_can_delete_versions")
+    response = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")
+    response["PolicyDocument"]["Statement"].append(
+        {"Effect": "Deny", "Action": "s3:DeleteObjectVersion", "Resource": "arn:aws:s3:::acme-widget-live/*"}
+    )
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    adapter.get_permissions(_identity())
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.ci_can_delete_versions is False
+
+
+def test_deny_trust_statement_creates_nothing_but_missing_sub_is_discovered() -> None:
+    runner = RecordedRunner()
+    role = _response(runner, "aws-iam-list-roles")["Roles"][0]
+    role["AssumeRolePolicyDocument"]["Statement"] = [
+        {
+            "Effect": "Deny",
+            "Principal": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+        },
+        {
+            "Effect": "Allow",
+            "Principal": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+        },
+    ]
+    identities = _adapter(runner).discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    assert [identity.id for identity in identities] == ["publish"]
+
+
+def test_any_relevant_allow_without_subject_or_audience_prevents_pooled_pins() -> None:
+    runner = RecordedRunner()
+    for operation, params in (
+        ("aws-iam-list-roles", {}),
+        ("aws-iam-get-role", {"role": "publish"}),
+    ):
+        result = _response(runner, operation, **params)
+        role = result["Roles"][0] if "Roles" in result else result["Role"]
+        statement = copy.deepcopy(role["AssumeRolePolicyDocument"]["Statement"][0])
+        statement.pop("Condition")
+        role["AssumeRolePolicyDocument"]["Statement"].append(statement)
+    adapter = _adapter(runner)
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    trust = adapter.get_trust(identities[0])
+    assert not isinstance(trust, Unknown)
+    assert trust.subjects == ()
+    assert trust.audiences == ()
+
+
+def test_wildcard_subject_is_retained_but_not_pinned() -> None:
+    runner = RecordedRunner()
+    for operation, params in (
+        ("aws-iam-list-roles", {}),
+        ("aws-iam-get-role", {"role": "publish"}),
+    ):
+        result = _response(runner, operation, **params)
+        role = result["Roles"][0] if "Roles" in result else result["Role"]
+        condition = role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]
+        condition["StringEquals"].pop("token.actions.githubusercontent.com:sub")
+        condition["StringLike"] = {
+            "token.actions.githubusercontent.com:sub": "repo:acme/widget:environment:*"
+        }
+    adapter = _adapter(runner)
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    identity = identities[0]
+    trust = adapter.get_trust(identity)
+    assert not isinstance(trust, Unknown)
+    assert trust.subjects == ("repo:acme/widget:environment:*",)
+    assert trust.environment_pinned is False
+    assert trust.repository_id_pinned is True
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "repo:acme/*:pull_request",
+        "repo:acme/*:ref:refs/tags/*",
+        "repo:acme/*:environment:prod",
+        "repo:acme/widget",
+        "*",
+    ],
+)
+def test_iam_glob_subject_that_can_name_repo_is_discovered(subject: str) -> None:
+    runner = RecordedRunner()
+    role = _response(runner, "aws-iam-list-roles")["Roles"][0]
+    role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"] = {
+        "StringLike": {"token.actions.githubusercontent.com:sub": subject}
+    }
+    identities = _adapter(runner).discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    assert [identity.id for identity in identities] == ["publish"]
+
+
+def test_iam_glob_subject_for_another_owner_is_not_discovered() -> None:
+    runner = RecordedRunner()
+    role = _response(runner, "aws-iam-list-roles")["Roles"][0]
+    role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"] = {
+        "StringLike": {"token.actions.githubusercontent.com:sub": "repo:other/*"}
+    }
+    assert _adapter(runner).discover_ci_identities("acme/widget") == ()
+
+
+@pytest.mark.parametrize(
+    ("subject", "kwargs"),
+    [
+        ("environment:prod:repo:acme/widget", {}),
+        ("repository_owner_id:1:repo:acme/widget:environment:prod", {"repository_owner_id": "1"}),
+        ("repository_owner_id:1:*", {}),
+    ],
+)
+def test_discovery_includes_repo_claims_anywhere_and_undecidable_numeric_patterns(
+    subject: str, kwargs: dict[str, str]
+) -> None:
+    runner = RecordedRunner()
+    for operation, params in (
+        ("aws-iam-list-roles", {}),
+        ("aws-iam-get-role", {"role": "publish"}),
+    ):
+        result = _response(runner, operation, **params)
+        role = result["Roles"][0] if "Roles" in result else result["Role"]
+        role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"] = {
+            "StringLike": {"token.actions.githubusercontent.com:sub": subject}
+        }
+    adapter = _adapter(runner, **kwargs)
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    assert [identity.id for identity in identities] == ["publish"]
+    trust = adapter.get_trust(identities[0])
+    assert not isinstance(trust, Unknown)
+    assert trust.subjects == (subject,)
+
+
+def test_exact_stringlike_repo_subject_does_not_supply_numeric_pin() -> None:
+    runner = RecordedRunner()
+    for operation, params in (
+        ("aws-iam-list-roles", {}),
+        ("aws-iam-get-role", {"role": "publish"}),
+    ):
+        result = _response(runner, operation, **params)
+        role = result["Roles"][0] if "Roles" in result else result["Role"]
+        condition = role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]
+        subject = condition["StringEquals"].pop("token.actions.githubusercontent.com:sub")
+        condition["StringEquals"].pop("token.actions.githubusercontent.com:repository_id")
+        condition["StringLike"] = {"token.actions.githubusercontent.com:sub": subject}
+    adapter = _adapter(runner)
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    trust = adapter.get_trust(identities[0])
+    assert not isinstance(trust, Unknown)
+    assert trust.repository_id_pinned is False
+
+
+def test_static_credentials_require_explicit_iam_user_mapping() -> None:
+    result = AwsAdapter(RecordedRunner()).get_static_credentials(_identity())
+    assert isinstance(result, Unknown)
+    assert result.reason == "IAM users that CI signs in with are not configured"
+
+
+def test_configured_missing_iam_user_is_unknown_and_names_user() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-iam-list-access-keys", {"user": "ci-publisher"})] = {
+        "error": {"code": "NoSuchEntity", "message": "missing"}
+    }
+    result = AwsAdapter(runner, iam_users_by_identity={"publish": ("ci-publisher",)}).get_static_credentials(
+        _identity()
+    )
+    assert isinstance(result, Unknown)
+    assert "ci-publisher" in result.reason
+
+
+def test_allow_notresource_is_a_conservative_wildcard_grant() -> None:
+    runner = RecordedRunner()
+    document = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")[
+        "PolicyDocument"
+    ]
+    document["Statement"].append(
+        {"Effect": "Allow", "Action": "s3:DeleteObjectVersion", "NotResource": "arn:aws:s3:::logs/*"}
+    )
+    permissions = _adapter(runner).get_permissions(_identity())
+    assert not isinstance(permissions, Unknown)
+    assert not isinstance(permissions.grants, Unknown)
+    assert permissions.grants[-1].resources == ("*",)
+    assert permissions.wildcard_write is True
+
+
+def test_read_only_allow_notresource_is_not_a_wildcard_write() -> None:
+    runner = RecordedRunner()
+    document = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")[
+        "PolicyDocument"
+    ]
+    document["Statement"].append(
+        {"Effect": "Allow", "Action": "s3:GetObject", "NotResource": "arn:aws:s3:::private/*"}
+    )
+    permissions = _adapter(runner).get_permissions(_identity())
+    assert not isinstance(permissions, Unknown)
+    assert permissions.wildcard_write is False
+
+
+def test_allow_notaction_records_wildcard_grant_for_h_cl_04_overlap() -> None:
+    runner = RecordedRunner()
+    document = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")[
+        "PolicyDocument"
+    ]
+    document["Statement"].append(
+        {"Effect": "Allow", "NotAction": "iam:*", "Resource": "arn:aws:s3:::acme-widget-live/*"}
+    )
+    permissions = _adapter(runner).get_permissions(_identity())
+    assert not isinstance(permissions, Unknown)
+    assert not isinstance(permissions.grants, Unknown)
+    assert permissions.grants[-1].action_or_role == "*"
+    snapshot = CloudSnapshot(
+        "acme/widget",
+        (IdentityRecords(_identity(), UNKNOWN, (), permissions, UNKNOWN, None),),
+        (),
+    )
+    result = evaluate_measure(
+        "H-CL-04",
+        snapshot,
+        EvaluationParameters(
+            supports_denies={"publish": False},
+            unneeded_actions={"publish": ("s3:DeleteObjectVersion",)},
+        ),
+    )
+    assert result["status"] == "GAP"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"Condition": {"StringEquals": {"aws:PrincipalTag/team": "release"}}},
+        {"NotResource": "arn:aws:s3:::logs/*"},
+    ],
+)
+def test_conditional_and_notresource_denies_are_not_normalized_as_reliable_denies(
+    extra: dict[str, Any],
+) -> None:
+    runner = RecordedRunner()
+    document = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")[
+        "PolicyDocument"
+    ]
+    statement = {"Effect": "Deny", "Action": "s3:DeleteObjectVersion", **extra}
+    if "NotResource" not in extra:
+        statement["Resource"] = "*"
+    document["Statement"].append(statement)
+    permissions = _adapter(runner).get_permissions(_identity())
+    assert not isinstance(permissions, Unknown)
+    assert not isinstance(permissions.denies, Unknown)
+    assert all(deny.action_or_role != "s3:DeleteObjectVersion" for deny in permissions.denies)
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("S3:Delete*Version", "arn:aws:s3:::*/*"),
+        ("s3:*", "arn:aws:s3:::acme-*/*"),
+    ],
+)
+def test_iam_action_and_s3_resource_globs_report_delete_capability(action: str, resource: str) -> None:
+    runner = RecordedRunner()
+    document = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")[
+        "PolicyDocument"
+    ]
+    document["Statement"].append({"Effect": "Allow", "Action": action, "Resource": resource})
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.ci_can_delete_versions is True
+
+
+@pytest.mark.parametrize(
+    ("resource", "bucket"),
+    [("arn:aws:s3:::acme*", "acme-live"), ("arn:*:s3:::acme-live/*", "acme-live")],
+)
+def test_whole_object_glob_and_wildcard_partition_cover_delete_target(resource: str, bucket: str) -> None:
+    assert aws_module._allow_resource_covers_target((resource,), bucket, "s3:DeleteObjectVersion")
+
+
+@pytest.mark.parametrize(
+    ("action", "field", "resource"),
+    [
+        (
+            "s3:DeleteObjectVersion",
+            "ci_can_delete_versions",
+            "arn:aws:s3:::acme-widget-live/releases/*",
+        ),
+        (
+            "s3:BypassGovernanceRetention",
+            "ci_can_change_protection",
+            "arn:aws:s3:::acme-*/releases/*",
+        ),
+        (
+            "s3:PutObjectRetention",
+            "ci_can_change_protection",
+            "arn:aws:s3:::acme-widget-live/releases/*",
+        ),
+    ],
+)
+def test_any_object_path_allow_reports_object_level_capability(
+    action: str, field: str, resource: str
+) -> None:
+    runner = RecordedRunner()
+    document = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")[
+        "PolicyDocument"
+    ]
+    document["Statement"].append({"Effect": "Allow", "Action": action, "Resource": resource})
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert getattr(protection, field) is True
+
+
+@pytest.mark.parametrize(
+    "deny",
+    [
+        {
+            "Effect": "Deny",
+            "Action": "s3:DeleteObjectVersion",
+            "Resource": "arn:aws:s3:::acme-widget-live/*",
+            "Condition": {"StringEquals": {"aws:PrincipalTag/team": "other"}},
+        },
+        {
+            "Effect": "Deny",
+            "Action": "s3:DeleteObjectVersion",
+            "Resource": "arn:aws:s3:::acme-widget-live/protected/*",
+        },
+        {
+            "Effect": "Deny",
+            "Action": "s3:DeleteObjectVersion",
+            "NotResource": "arn:aws:s3:::logs/*",
+        },
+    ],
+)
+def test_non_whole_target_deny_does_not_cancel_capability(deny: dict[str, Any]) -> None:
+    runner = RecordedRunner("ci_can_delete_versions")
+    document = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")[
+        "PolicyDocument"
+    ]
+    document["Statement"].append(deny)
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.ci_can_delete_versions is True
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketObjectLockConfiguration",
+        "s3:PutBucketVersioning",
+        "s3:BypassGovernanceRetention",
+        "s3:PutObjectRetention",
+    ],
+)
+def test_service_authorization_action_names_report_change_protection(action: str) -> None:
+    runner = RecordedRunner()
+    document = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")[
+        "PolicyDocument"
+    ]
+    document["Statement"].append({"Effect": "Allow", "Action": action, "Resource": "*"})
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.ci_can_change_protection is True
+
+
+def test_custom_subject_numeric_ids_are_discovered_and_pinned() -> None:
+    runner = RecordedRunner()
+    subject = "repository_owner_id:101:repository_id:202:environment:release"
+    for operation, params in (
+        ("aws-iam-list-roles", {}),
+        ("aws-iam-get-role", {"role": "publish"}),
+    ):
+        result = _response(runner, operation, **params)
+        role = result["Roles"][0] if "Roles" in result else result["Role"]
+        role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]["StringEquals"][
+            "token.actions.githubusercontent.com:sub"
+        ] = subject
+    adapter = _adapter(runner, repository_id="202", repository_owner_id="101")
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    trust = adapter.get_trust(identities[0])
+    assert not isinstance(trust, Unknown)
+    assert trust.repository_id_pinned is True
+    assert trust.owner_id_pinned is True
+
+
+def test_custom_numeric_subject_without_ids_or_repo_is_conservatively_discovered() -> None:
+    runner = RecordedRunner()
+    role = _response(runner, "aws-iam-list-roles")["Roles"][0]
+    role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]["StringEquals"][
+        "token.actions.githubusercontent.com:sub"
+    ] = "repository_owner_id:101:repository_id:202:environment:release"
+    identities = _adapter(runner).discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    assert [identity.id for identity in identities] == ["publish"]
+
+
+@pytest.mark.parametrize(
+    ("subject", "repository_id", "repository_owner_id", "discovered"),
+    [
+        ("repository_owner_id:101:repository_id:999:environment:release", "202", "101", False),
+        ("repository_owner_id:101:repository_id:999:environment:release", None, "101", True),
+        ("repo:acme/widget:repository_id:999:environment:release", "202", "101", False),
+    ],
+)
+def test_every_configured_numeric_claim_must_match(
+    subject: str, repository_id: str | None, repository_owner_id: str | None, discovered: bool
+) -> None:
+    runner = RecordedRunner()
+    role = _response(runner, "aws-iam-list-roles")["Roles"][0]
+    role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]["StringEquals"][
+        "token.actions.githubusercontent.com:sub"
+    ] = subject
+    adapter = _adapter(
+        runner,
+        repository_id=repository_id,
+        repository_owner_id=repository_owner_id,
+    )
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    assert bool(identities) is discovered
+
+
+def test_mismatching_configured_numeric_ids_unpin_exact_key_conditions() -> None:
+    runner = RecordedRunner()
+    adapter = _adapter(runner, repository_id="202", repository_owner_id="101")
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    trust = adapter.get_trust(identities[0])
+    assert not isinstance(trust, Unknown)
+    assert trust.repository_id_pinned is False
+    assert trust.owner_id_pinned is False
+
+
+def test_numeric_key_conditions_pin_and_are_not_other_conditions() -> None:
+    runner = RecordedRunner()
+    adapter = _adapter(runner, repository_id="123456789", repository_owner_id="987654")
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    trust = adapter.get_trust(identities[0])
+    assert not isinstance(trust, Unknown)
+    assert trust.repository_id_pinned is True
+    assert trust.owner_id_pinned is True
+    assert trust.other_conditions == ("repository_visibility:public",)
+
+
+def test_exact_stringlike_set_operator_numeric_key_pins() -> None:
+    runner = RecordedRunner()
+    for operation, params in (
+        ("aws-iam-list-roles", {}),
+        ("aws-iam-get-role", {"role": "publish"}),
+    ):
+        result = _response(runner, operation, **params)
+        role = result["Roles"][0] if "Roles" in result else result["Role"]
+        condition = role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]
+        value = condition["StringEquals"].pop("token.actions.githubusercontent.com:repository_id")
+        condition["ForAnyValue:StringLike"] = {"token.actions.githubusercontent.com:repository_id": value}
+    adapter = _adapter(runner, repository_id="123456789")
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    trust = adapter.get_trust(identities[0])
+    assert not isinstance(trust, Unknown)
+    assert trust.repository_id_pinned is True
+
+
+def test_numeric_pin_must_be_present_on_every_federated_allow_statement() -> None:
+    runner = RecordedRunner()
+    for operation, params in (
+        ("aws-iam-list-roles", {}),
+        ("aws-iam-get-role", {"role": "publish"}),
+    ):
+        result = _response(runner, operation, **params)
+        role = result["Roles"][0] if "Roles" in result else result["Role"]
+        statement = copy.deepcopy(role["AssumeRolePolicyDocument"]["Statement"][0])
+        statement["Condition"]["StringEquals"].pop("token.actions.githubusercontent.com:repository_id")
+        role["AssumeRolePolicyDocument"]["Statement"].append(statement)
+    adapter = _adapter(runner)
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    trust = adapter.get_trust(identities[0])
+    assert not isinstance(trust, Unknown)
+    assert trust.repository_id_pinned is False
+    assert trust.owner_id_pinned is True
+
+
+def test_unsupported_numeric_pin_operator_is_unknown() -> None:
+    runner = RecordedRunner()
+    for operation, params in (
+        ("aws-iam-list-roles", {}),
+        ("aws-iam-get-role", {"role": "publish"}),
+    ):
+        result = _response(runner, operation, **params)
+        role = result["Roles"][0] if "Roles" in result else result["Role"]
+        condition = role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]
+        value = condition["StringEquals"].pop("token.actions.githubusercontent.com:repository_id")
+        condition["StringNotEquals"] = {"token.actions.githubusercontent.com:repository_id": value}
+    adapter = _adapter(runner)
+    identities = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(identities, Unknown)
+    trust = adapter.get_trust(identities[0])
+    assert not isinstance(trust, Unknown)
+    assert trust.repository_id_pinned == Unknown("unsupported condition operator StringNotEquals")
+
+
+def test_empty_versioning_response_means_never_enabled() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-s3api-get-bucket-versioning", {"bucket": "acme-widget-live"})]["result"] = None
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.versioning is False
+
+
+def test_unrecognized_storage_error_is_field_unknown_with_code() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-s3api-get-bucket-versioning", {"bucket": "acme-widget-live"})] = {
+        "error": {"code": "NoSuchBucket", "message": "gone"}
+    }
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert isinstance(protection.versioning, Unknown)
+    assert "nosuchbucket" in protection.versioning.reason
+
+
+def test_unrecognized_identity_error_is_unknown_with_code() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-iam-list-attached-role-policies", {"role": "publish"})] = {
+        "error": {"code": "ServiceFailure", "message": "failed"}
+    }
+    permissions = _adapter(runner).get_permissions(_identity())
+    assert not isinstance(permissions, Unknown)
+    assert isinstance(permissions.grants, Unknown)
+    assert "servicefailure" in permissions.grants.reason
+
+
+def test_only_enabled_lifecycle_rules_count_and_lock_years_use_365_days() -> None:
+    runner = RecordedRunner()
+    lifecycle = _response(runner, "aws-s3api-get-bucket-lifecycle-configuration", bucket="acme-widget-live")
+    lifecycle["Rules"].append({"ID": "disabled.tf", "Status": "Disabled", "Expiration": {"Days": 1}})
+    lock = _response(runner, "aws-s3api-get-object-lock-configuration", bucket="acme-widget-live")
+    lock["ObjectLockConfiguration"]["Rule"]["DefaultRetention"] = {
+        "Mode": "GOVERNANCE",
+        "Years": 2,
+    }
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.retention_days == 730
+    assert protection.lifecycle_owner_hint != "disabled.tf"
+
+
+@pytest.mark.parametrize(
+    "default_retention",
+    [{}, {"Mode": "GOVERNANCE"}, {"Days": 30}, {"Mode": "GOVERNANCE", "Days": True}],
+)
+def test_object_lock_enabled_without_complete_default_retention_is_not_delete_protection(
+    default_retention: dict[str, Any],
+) -> None:
+    runner = RecordedRunner()
+    configuration = _response(runner, "aws-s3api-get-object-lock-configuration", bucket="acme-widget-live")[
+        "ObjectLockConfiguration"
+    ]
+    configuration["Rule"] = {"DefaultRetention": default_retention}
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.delete_protection is False
+
+
+def test_storage_capability_preserves_discovery_unknown_reason() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-iam-list-roles", {})] = {
+        "error": {"code": "AccessDenied", "message": "denied"}
+    }
+    adapter = _adapter(runner)
+    discovery = adapter.discover_ci_identities("acme/widget")
+    assert isinstance(discovery, Unknown)
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.ci_can_delete_versions == discovery
+
+
+def test_storage_capability_preserves_permission_unknown_reason() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-iam-list-attached-role-policies", {"role": "publish"})] = {
+        "error": {"code": "ServiceFailure", "message": "failed"}
+    }
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.ci_can_delete_versions == Unknown("AWS error servicefailure")
+
+
+def test_storage_capability_prefers_readable_allow_over_an_unreadable_role() -> None:
+    runner = RecordedRunner()
+    roles = _response(runner, "aws-iam-list-roles")["Roles"]
+    unreadable = copy.deepcopy(roles[0])
+    unreadable.update(
+        {
+            "RoleName": "unreadable",
+            "Arn": "arn:aws:iam::123456789012:role/github/unreadable",
+            "Description": "Unreadable publisher",
+        }
+    )
+    roles.insert(0, unreadable)
+    runner.responses[_key("aws-iam-list-attached-role-policies", {"role": "unreadable"})] = {
+        "error": {"code": "AccessDenied", "message": "denied"}
+    }
+    runner.responses[_key("aws-iam-list-role-policies", {"role": "unreadable"})] = {
+        "result": {"PolicyNames": [], "IsTruncated": False}
+    }
+    document = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")[
+        "PolicyDocument"
+    ]
+    document["Statement"].append(
+        {
+            "Effect": "Allow",
+            "Action": "s3:DeleteObjectVersion",
+            "Resource": "arn:aws:s3:::acme-widget-live/*",
+        }
+    )
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.ci_can_delete_versions is True
+
+
+def test_storage_capability_is_false_for_successful_empty_discovery() -> None:
+    runner = RecordedRunner()
+    _response(runner, "aws-iam-list-roles")["Roles"] = []
+    adapter = _adapter(runner)
+    assert adapter.discover_ci_identities("acme/widget") == ()
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.ci_can_delete_versions is False
+
+
+def test_storage_before_discovery_is_unknown_not_none() -> None:
+    protection = _adapter(RecordedRunner()).get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert isinstance(protection.ci_can_delete_versions, Unknown)

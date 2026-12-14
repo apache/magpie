@@ -1,0 +1,873 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""Normalize recorded ``vetted-op-cloud`` AWS reads into the cloud contract."""
+
+from __future__ import annotations
+
+import json
+import urllib.parse
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
+from fnmatch import fnmatchcase
+from typing import Any
+
+from .contract import (
+    NEVER_USED,
+    UNKNOWN,
+    CiIdentity,
+    CredentialLastUsed,
+    Grant,
+    MaybeUnknown,
+    Permissions,
+    ProviderOptional,
+    SessionLimit,
+    StaticCredential,
+    StorageProtection,
+    Trust,
+    Unknown,
+    _is_github_actions_issuer,
+)
+
+type OperationRunner = Callable[[str, Mapping[str, str]], object]
+
+_PERMISSION_CODES = frozenset(
+    {
+        "accessdenied",
+        "accessdeniedexception",
+        "allaccessdisabled",
+        "authorizationerror",
+        "unauthorizedoperation",
+    }
+)
+_MISSING_CODES = frozenset({"nosuchentity", "resourcenotfoundexception"})
+_NO_LIFECYCLE_CODES = frozenset({"nosuchlifecycleconfiguration"})
+_NO_OBJECT_LOCK_CODES = frozenset({"objectlockconfigurationnotfounderror"})
+# AWS Service Authorization Reference action names (not S3 API operation names):
+# https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazons3.html
+_DELETE_VERSION_ACTIONS = ("s3:DeleteObjectVersion",)
+_CHANGE_PROTECTION_ACTIONS = (
+    "s3:PutLifecycleConfiguration",
+    "s3:PutBucketObjectLockConfiguration",
+    "s3:PutBucketVersioning",
+    "s3:BypassGovernanceRetention",
+    "s3:PutObjectRetention",
+)
+
+
+class AwsAdapter:
+    """AWS implementation of the provider-neutral read-only cloud contract.
+
+    ``runner`` is the production boundary: callers invoke ``vetted-op-cloud``
+    there, while tests supply recorded JSON responses. It receives only a
+    closed-catalogue operation name and its named parameters.
+    """
+
+    def __init__(
+        self,
+        runner: OperationRunner,
+        iam_users_by_identity: Mapping[str, Sequence[str]] | None = None,
+        repository_id: str | None = None,
+        repository_owner_id: str | None = None,
+    ) -> None:
+        self._runner = runner
+        self._iam_users_by_identity = iam_users_by_identity or {}
+        self._repository_id = repository_id
+        self._repository_owner_id = repository_owner_id
+        self._roles: dict[str, Mapping[str, Any]] = {}
+        self._role_reads: dict[str, Mapping[str, Any] | Unknown] = {}
+        self._providers: dict[str, Mapping[str, Any] | Unknown] = {}
+        self._permissions: dict[str, Permissions] = {}
+        self._policy_documents: dict[str, tuple[Mapping[str, Any], ...]] = {}
+        self._discovery: tuple[CiIdentity, ...] | Unknown | None = None
+
+    def discover_ci_identities(self, repo: str) -> MaybeUnknown[Sequence[CiIdentity]]:
+        providers = self._read("aws-iam-list-oidc-providers")
+        roles = self._read("aws-iam-list-roles")
+        if isinstance(providers, Unknown):
+            self._discovery = providers
+            return providers
+        if isinstance(roles, Unknown):
+            self._discovery = roles
+            return roles
+        if _truncated(providers) or _truncated(roles):
+            self._discovery = Unknown("paginated AWS response was incomplete")
+            return self._discovery
+
+        for item in _items(providers, "OpenIDConnectProviderList"):
+            arn = _text(item.get("Arn"))
+            if not arn:
+                continue
+            response = self._read("aws-iam-get-oidc-provider", oidc_provider_arn=arn)
+            self._providers[arn] = response
+
+        identities: list[CiIdentity] = []
+        for role in _items(roles, "Roles"):
+            name = _text(role.get("RoleName"))
+            arn = _text(role.get("Arn"))
+            if not name or not arn:
+                continue
+            trust = _document(role.get("AssumeRolePolicyDocument"))
+            if isinstance(trust, Unknown):
+                self._discovery = Unknown(f"trust document could not be parsed for role {name}")
+                return self._discovery
+            provider_arns = _federated_provider_arns(trust)
+            provider_reads = (self._providers.get(provider_arn) for provider_arn in provider_arns)
+            unreadable = [
+                response
+                for response in provider_reads
+                if isinstance(response, Unknown) and response.reason != "not found"
+            ]
+            if unreadable:
+                self._discovery = unreadable[0]
+                return self._discovery
+            if not any(self._provider_is_github(provider_arn) for provider_arn in provider_arns):
+                continue
+            subjects = _trust_values(trust, "sub", provider_arns)
+            if (
+                not isinstance(subjects, Unknown)
+                and subjects
+                and not any(
+                    _subject_matches_discovery(
+                        operator,
+                        subject,
+                        repo,
+                        self._repository_id,
+                        self._repository_owner_id,
+                    )
+                    for operator, subject in subjects
+                )
+            ):
+                continue
+            self._roles[name] = role
+            identities.append(
+                CiIdentity(
+                    provider="aws",
+                    id=name,
+                    display_name=_text(role.get("Description")) or name,
+                    scope=_account_id(arn),
+                )
+            )
+        self._discovery = tuple(identities)
+        return self._discovery
+
+    def get_trust(self, identity: CiIdentity) -> MaybeUnknown[Trust]:
+        role = self._get_role(identity)
+        if isinstance(role, Unknown):
+            return role
+        document = _document(role.get("AssumeRolePolicyDocument"))
+        if isinstance(document, Unknown):
+            return document
+        provider_arns = _federated_provider_arns(document)
+        github_arns = tuple(arn for arn in provider_arns if self._provider_is_github(arn))
+        if not github_arns:
+            return Trust(UNKNOWN, (), (), False, False, False, ())
+
+        readable = [self._providers.get(arn, UNKNOWN) for arn in github_arns]
+        issuer: str | Unknown = UNKNOWN
+        for response in readable:
+            if isinstance(response, Unknown):
+                continue
+            url = _text(response.get("Url"))
+            if url:
+                issuer = url if url.startswith("https://") else f"https://{url}"
+
+        subject_pairs = _trust_values(document, "sub", github_arns)
+        audience_pairs = _trust_values(document, "aud", github_arns)
+        audiences: tuple[str, ...] | Unknown
+        if isinstance(audience_pairs, Unknown):
+            audiences = audience_pairs
+        else:
+            audiences = _unique(value for _, value in audience_pairs)
+        subjects: tuple[str, ...] | Unknown
+        if isinstance(subject_pairs, Unknown):
+            subjects = subject_pairs
+            environment_pinned: bool | Unknown = subject_pairs
+        else:
+            subjects = _unique(value for _, value in subject_pairs)
+            environment_pinned = (
+                bool(subjects)
+                and all("environment" in _subject_claims(value) for value in subjects)
+                and all("*" not in value and "?" not in value for value in subjects)
+            )
+        repository_pinned = _numeric_pin(document, "repository_id", self._repository_id, github_arns)
+        owner_pinned = _numeric_pin(document, "repository_owner_id", self._repository_owner_id, github_arns)
+        other = _other_conditions(document, github_arns)
+        return Trust(
+            issuer=issuer,
+            audiences=audiences,
+            subjects=subjects,
+            environment_pinned=environment_pinned,
+            repository_id_pinned=repository_pinned,
+            owner_id_pinned=owner_pinned,
+            other_conditions=other,
+        )
+
+    def get_static_credentials(self, identity: CiIdentity) -> MaybeUnknown[Sequence[StaticCredential]]:
+        name = _identity_id(identity)
+        users = self._iam_users_by_identity.get(name)
+        if users is None:
+            return Unknown("IAM users that CI signs in with are not configured")
+        credentials: list[StaticCredential] = []
+        for user in users:
+            response = self._read("aws-iam-list-access-keys", user=user)
+            if isinstance(response, Unknown):
+                if response.reason == "not found":
+                    return Unknown(f"configured IAM user {user!r} was not found")
+                return response
+            if _truncated(response):
+                return Unknown("paginated AWS response was incomplete")
+            for key in _items(response, "AccessKeyMetadata"):
+                key_id = _text(key.get("AccessKeyId"))
+                if not key_id:
+                    continue
+                last = self._read("aws-iam-get-access-key-last-used", access_key_id=key_id)
+                if isinstance(last, Unknown):
+                    last_used: CredentialLastUsed = last
+                else:
+                    usage = _mapping(last.get("AccessKeyLastUsed"))
+                    last_date = _datetime(usage.get("LastUsedDate"))
+                    service = _text(usage.get("ServiceName"))
+                    last_used = NEVER_USED if last_date is None and service == "N/A" else last_date
+                credentials.append(
+                    StaticCredential(
+                        kind="access key",
+                        id=key_id,
+                        created=_datetime(key.get("CreateDate")),
+                        last_used=last_used,
+                    )
+                )
+        return tuple(credentials)
+
+    def get_permissions(self, identity: CiIdentity) -> MaybeUnknown[Permissions]:
+        name = _identity_id(identity)
+        documents: list[Mapping[str, Any]] = []
+        incomplete_reasons: list[str] = []
+
+        attached = self._read("aws-iam-list-attached-role-policies", role=name)
+        if isinstance(attached, Unknown):
+            incomplete_reasons.append(attached.reason)
+        elif _truncated(attached):
+            incomplete_reasons.append("paginated AWS response was incomplete")
+        else:
+            for policy in _items(attached, "AttachedPolicies"):
+                arn = _text(policy.get("PolicyArn"))
+                if not arn:
+                    continue
+                metadata = self._read("aws-iam-get-policy", policy_arn=arn)
+                if isinstance(metadata, Unknown):
+                    incomplete_reasons.append(metadata.reason)
+                    continue
+                version = _text(_mapping(metadata.get("Policy")).get("DefaultVersionId"))
+                if not version:
+                    incomplete_reasons.append("default policy version was missing")
+                    continue
+                result = self._read("aws-iam-get-policy-version", policy_arn=arn, version=version)
+                if isinstance(result, Unknown):
+                    incomplete_reasons.append(result.reason)
+                    continue
+                document = _document(_mapping(result.get("PolicyVersion")).get("Document"))
+                if isinstance(document, Unknown):
+                    incomplete_reasons.append(document.reason)
+                else:
+                    documents.append(document)
+
+        inline = self._read("aws-iam-list-role-policies", role=name)
+        if isinstance(inline, Unknown):
+            incomplete_reasons.append(inline.reason)
+        elif _truncated(inline):
+            incomplete_reasons.append("paginated AWS response was incomplete")
+        else:
+            for policy_name in _strings(inline.get("PolicyNames")):
+                result = self._read("aws-iam-get-role-policy", role=name, policy=policy_name)
+                if isinstance(result, Unknown):
+                    incomplete_reasons.append(result.reason)
+                    continue
+                document = _document(result.get("PolicyDocument"))
+                if isinstance(document, Unknown):
+                    incomplete_reasons.append(document.reason)
+                else:
+                    documents.append(document)
+
+        grants, denies, wildcard_write = _policy_facts(documents)
+        incomplete = Unknown("; ".join(dict.fromkeys(incomplete_reasons))) if incomplete_reasons else None
+        permissions = Permissions(
+            grants=incomplete or grants,
+            denies=incomplete or denies,
+            wildcard_write=incomplete or wildcard_write,
+        )
+        self._permissions[name] = permissions
+        self._policy_documents[name] = tuple(documents)
+        return permissions
+
+    def get_session_limit(self, identity: CiIdentity) -> MaybeUnknown[SessionLimit]:
+        role = self._get_role(identity)
+        if isinstance(role, Unknown):
+            return role
+        duration = role.get("MaxSessionDuration")
+        if not isinstance(duration, int):
+            return Unknown("role MaxSessionDuration was missing")
+        return SessionLimit(duration, "role MaxSessionDuration")
+
+    def get_storage_protection(self, target: str) -> MaybeUnknown[StorageProtection]:
+        bucket = target.removeprefix("s3://").split("/", 1)[0]
+        versioning_response = self._read("aws-s3api-get-bucket-versioning", bucket=bucket)
+        lifecycle_response = self._read("aws-s3api-get-bucket-lifecycle-configuration", bucket=bucket)
+        lock_response = self._read("aws-s3api-get-object-lock-configuration", bucket=bucket)
+
+        versioning: bool | Unknown
+        if isinstance(versioning_response, Unknown):
+            versioning = _field_unknown("storage.versioning", versioning_response)
+        else:
+            versioning = versioning_response.get("Status") == "Enabled"
+
+        retention_days: int | Unknown | None = None
+        owner: str | Unknown | None = None
+        if isinstance(lifecycle_response, Unknown):
+            if lifecycle_response.reason != "not configured":
+                retention_days = _field_unknown("storage.lifecycle", lifecycle_response)
+                owner = _field_unknown("storage.lifecycle", lifecycle_response)
+        else:
+            rules = tuple(
+                rule for rule in _items(lifecycle_response, "Rules") if rule.get("Status") == "Enabled"
+            )
+            days = [day for rule in rules for day in _retention_days(rule)]
+            retention_days = min(days) if days else None
+            owners = _unique(
+                value
+                for rule in rules
+                if (value := _text(rule.get("ID"))) and ("/" in value or value.endswith(".tf"))
+            )
+            owner = (
+                owners[0] if len(owners) == 1 else (Unknown("multiple lifecycle owners") if owners else None)
+            )
+
+        delete_protection: bool | Unknown
+        if isinstance(lock_response, Unknown):
+            delete_protection = (
+                False
+                if lock_response.reason == "not configured"
+                else _field_unknown("storage.object_lock", lock_response)
+            )
+        else:
+            configuration = _mapping(lock_response.get("ObjectLockConfiguration"))
+            default = _mapping(_mapping(configuration.get("Rule")).get("DefaultRetention"))
+            mode = _text(default.get("Mode"))
+            lock_days = default.get("Days")
+            lock_years = default.get("Years")
+            delete_protection = (
+                configuration.get("ObjectLockEnabled") == "Enabled"
+                and bool(mode)
+                and (type(lock_days) is int or type(lock_years) is int)
+            )
+            if type(lock_years) is int:
+                lock_days = lock_years * 365
+            if delete_protection and type(lock_days) is int and not isinstance(retention_days, Unknown):
+                retention_days = max(retention_days or 0, lock_days)
+
+        can_delete = self._cached_action_capability(bucket, _DELETE_VERSION_ACTIONS)
+        can_change = self._cached_action_capability(bucket, _CHANGE_PROTECTION_ACTIONS)
+        return StorageProtection(versioning, retention_days, delete_protection, can_delete, can_change, owner)
+
+    def last_used(self, identity: CiIdentity) -> ProviderOptional[datetime]:
+        role = self._get_role(identity)
+        if isinstance(role, Unknown):
+            return role
+        return _datetime(_mapping(role.get("RoleLastUsed")).get("LastUsedDate"))
+
+    def _provider_is_github(self, arn: str) -> bool:
+        response = self._providers.get(arn)
+        if not isinstance(response, Mapping):
+            return False
+        url = _text(response.get("Url"))
+        issuer = url if url.startswith("https://") else f"https://{url}"
+        return _is_github_actions_issuer(issuer)
+
+    def _get_role(self, identity: CiIdentity) -> Mapping[str, Any] | Unknown:
+        name = _identity_id(identity)
+        if name not in self._role_reads:
+            response = self._read("aws-iam-get-role", role=name)
+            self._role_reads[name] = (
+                response if isinstance(response, Unknown) else _mapping(response.get("Role"))
+            )
+        return self._role_reads[name]
+
+    def _cached_action_capability(self, bucket: str, actions: Sequence[str]) -> bool | Unknown:
+        if isinstance(self._discovery, Unknown):
+            return self._discovery
+        if self._discovery == ():
+            return False
+        if self._discovery is None:
+            return Unknown("CI identity discovery has not been read")
+        for identity in self._discovery:
+            name = _identity_id(identity)
+            if name not in self._permissions:
+                self.get_permissions(identity)
+        unreadable: Unknown | None = None
+        for identity in self._discovery:
+            name = _identity_id(identity)
+            permissions = self._permissions[name]
+            if isinstance(permissions.grants, Unknown):
+                unreadable = unreadable or permissions.grants
+                continue
+            if isinstance(permissions.denies, Unknown):
+                unreadable = unreadable or permissions.denies
+                continue
+            if _documents_allow_action(self._policy_documents[name], bucket, actions):
+                return True
+        return unreadable or False
+
+    def _read(self, operation: str, **params: str) -> Mapping[str, Any] | Unknown:
+        try:
+            response = self._runner(operation, params)
+        except Exception as exc:  # the injected runner owns its concrete error type
+            code = _error_code(exc)
+            if code in _MISSING_CODES:
+                return Unknown("not found")
+            if code in _NO_LIFECYCLE_CODES | _NO_OBJECT_LOCK_CODES:
+                return Unknown("not configured")
+            if code in _PERMISSION_CODES or "permission" in str(exc).lower() or "denied" in str(exc).lower():
+                return UNKNOWN
+            return Unknown(f"AWS error {code or type(exc).__name__}")
+        if response is None and operation == "aws-s3api-get-bucket-versioning":
+            return {}
+        if not isinstance(response, Mapping):
+            raise TypeError(f"{operation} must return a JSON object")
+        return response
+
+
+def _identity_id(identity: CiIdentity) -> str:
+    if not isinstance(identity.id, str):
+        raise TypeError("AWS identity ID is unavailable")
+    return identity.id
+
+
+def _field_unknown(label: str, unknown: Unknown) -> Unknown:
+    separator = " " if unknown.reason == "permission denied" else ": "
+    return Unknown(f"{label}{separator}{unknown.reason}")
+
+
+def _mapping(value: object) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _items(value: Mapping[str, Any], key: str) -> tuple[Mapping[str, Any], ...]:
+    raw = value.get(key)
+    if not isinstance(raw, list):
+        return ()
+    return tuple(item for item in raw if isinstance(item, Mapping))
+
+
+def _strings(value: object) -> tuple[str, ...]:
+    if isinstance(value, str):
+        return (value,)
+    if isinstance(value, list):
+        return tuple(item for item in value if isinstance(item, str))
+    return ()
+
+
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _unique(values: Any) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(value for value in values if value))
+
+
+def _datetime(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    return datetime.fromisoformat(value)
+
+
+def _document(value: object) -> Mapping[str, Any] | Unknown:
+    if isinstance(value, Mapping):
+        return value
+    if not isinstance(value, str):
+        return Unknown("policy document could not be parsed")
+    decoded = urllib.parse.unquote(value)
+    try:
+        document = json.loads(decoded)
+    except json.JSONDecodeError:
+        return Unknown("policy document could not be parsed")
+    if not isinstance(document, Mapping):
+        return Unknown("policy document could not be parsed")
+    return document
+
+
+def _statements(document: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
+    raw = document.get("Statement")
+    if isinstance(raw, Mapping):
+        return (raw,)
+    if isinstance(raw, list):
+        return tuple(item for item in raw if isinstance(item, Mapping))
+    return ()
+
+
+def _federated_provider_arns(document: Mapping[str, Any]) -> tuple[str, ...]:
+    values: list[str] = []
+    for statement in _statements(document):
+        if statement.get("Effect") != "Allow":
+            continue
+        principal = statement.get("Principal")
+        if isinstance(principal, str):
+            values.extend(_strings(principal))
+        else:
+            values.extend(_strings(_mapping(principal).get("Federated")))
+    return _unique(values)
+
+
+def _condition_pairs(statement: Mapping[str, Any]) -> tuple[tuple[str, str, str], ...]:
+    pairs: list[tuple[str, str, str]] = []
+    for raw_operator, values in _mapping(statement.get("Condition")).items():
+        operator = _text(raw_operator).split(":")[-1]
+        if operator not in {"StringEquals", "StringLike"}:
+            continue
+        for key, raw in _mapping(values).items():
+            for value in _strings(raw):
+                pairs.append((operator, _text(key), value))
+    return tuple(pairs)
+
+
+def _statement_provider_arns(statement: Mapping[str, Any]) -> tuple[str, ...]:
+    principal = statement.get("Principal")
+    if isinstance(principal, str):
+        return _strings(principal)
+    return _strings(_mapping(principal).get("Federated"))
+
+
+def _trust_values(
+    document: Mapping[str, Any], suffix: str, provider_arns: Sequence[str]
+) -> tuple[tuple[str, str], ...] | Unknown:
+    found: list[tuple[str, str]] = []
+    missing = False
+    unsupported: str | None = None
+    providers = set(provider_arns)
+    for statement in _statements(document):
+        if statement.get("Effect") != "Allow" or not set(_statement_provider_arns(statement)) & providers:
+            continue
+        statement_found = False
+        for raw_operator, values in _mapping(statement.get("Condition")).items():
+            operator = _text(raw_operator).split(":")[-1]
+            for key, raw in _mapping(values).items():
+                if not _text(key).endswith(f":{suffix}"):
+                    continue
+                statement_found = True
+                if operator not in {"StringEquals", "StringLike"}:
+                    unsupported = _text(raw_operator)
+                    continue
+                found.extend((operator, value) for value in _strings(raw))
+        missing = missing or not statement_found
+    if missing:
+        return ()
+    if unsupported is not None:
+        return Unknown(f"unsupported condition operator {unsupported}")
+    return tuple(found)
+
+
+def _other_conditions(document: Mapping[str, Any], provider_arns: Sequence[str]) -> tuple[str, ...]:
+    values: list[str] = []
+    for statement in _statements(document):
+        if statement.get("Effect") != "Allow" or not set(_statement_provider_arns(statement)) & set(
+            provider_arns
+        ):
+            continue
+        for _, key, value in _condition_pairs(statement):
+            name = key.rsplit(":", 1)[-1]
+            if name not in {"sub", "aud", "repository_id", "repository_owner_id"}:
+                values.append(f"{name}:{value}")
+    return _unique(values)
+
+
+def _numeric_pin(
+    document: Mapping[str, Any],
+    claim: str,
+    configured: str | None,
+    provider_arns: Sequence[str],
+) -> bool | Unknown:
+    providers = set(provider_arns)
+    relevant = tuple(
+        statement
+        for statement in _statements(document)
+        if statement.get("Effect") == "Allow" and set(_statement_provider_arns(statement)) & providers
+    )
+    if not relevant:
+        return False
+
+    key = f"token.actions.githubusercontent.com:{claim}"
+    for statement in relevant:
+        key_values: list[str] = []
+        subject_values: list[tuple[str, str]] = []
+        unsupported_key_operator: str | None = None
+        for raw_operator, values in _mapping(statement.get("Condition")).items():
+            operator = _text(raw_operator).split(":")[-1]
+            for condition_key, raw in _mapping(values).items():
+                condition_key = _text(condition_key)
+                if condition_key == key:
+                    if operator not in {"StringEquals", "StringLike"}:
+                        unsupported_key_operator = _text(raw_operator)
+                    elif operator == "StringEquals" or all(
+                        "*" not in value and "?" not in value for value in _strings(raw)
+                    ):
+                        key_values.extend(_strings(raw))
+                elif condition_key.endswith(":sub") and operator in {
+                    "StringEquals",
+                    "StringLike",
+                }:
+                    subject_values.extend((operator, value) for value in _strings(raw))
+        if unsupported_key_operator is not None:
+            return Unknown(f"unsupported condition operator {unsupported_key_operator}")
+        exact_key_values = bool(key_values) and all(_numeric_id(value) for value in key_values)
+        if exact_key_values and (configured is None or all(value == configured for value in key_values)):
+            continue
+        exact_claim_values = bool(subject_values) and all(
+            (operator == "StringEquals" or ("*" not in subject and "?" not in subject))
+            and _numeric_id(_subject_claims(subject).get(claim, ""))
+            and (configured is None or _subject_claims(subject).get(claim) == configured)
+            for operator, subject in subject_values
+        )
+        if not exact_claim_values:
+            return False
+    return True
+
+
+def _numeric_id(value: str) -> bool:
+    return value.isascii() and value.isdigit()
+
+
+def _subject_names_repo(subject: str, repo: str) -> bool:
+    claims = _subject_claims(subject)
+    return (claims.get("repo") or claims.get("repository")) == repo
+
+
+def _subject_can_name_repo(subject: str, repo: str) -> bool:
+    claim = _subject_claims(subject).get("repo") or _subject_claims(subject).get("repository")
+    return claim is None or _iam_glob(claim, repo, case_sensitive=True)
+
+
+def _subject_claims(subject: str) -> dict[str, str]:
+    parts = subject.split(":")
+    names = {"environment", "repo", "repository", "repository_id", "repository_owner_id"}
+    return {
+        parts[index]: parts[index + 1]
+        for index in range(0, len(parts) - 1, 2)
+        if parts[index] in names and parts[index + 1]
+    }
+
+
+def _subject_matches_discovery(
+    _operator: str,
+    subject: str,
+    repo: str,
+    repository_id: str | None,
+    owner_id: str | None,
+) -> bool:
+    claims = _subject_claims(subject)
+    if not _subject_can_name_repo(subject, repo):
+        return False
+    expected = {"repository_id": repository_id, "repository_owner_id": owner_id}
+    return all(
+        expected[key] is None or expected[key] == value for key, value in claims.items() if key in expected
+    )
+
+
+def _repo_from_subjects(subjects: Sequence[str]) -> str:
+    repos = {
+        repo
+        for subject in subjects
+        if (repo := _subject_claims(subject).get("repo") or _subject_claims(subject).get("repository"))
+        and "*" not in repo
+        and "?" not in repo
+    }
+    return repos.pop() if len(repos) == 1 else ""
+
+
+def _account_id(arn: str) -> str:
+    parts = arn.split(":", 5)
+    return parts[4] if len(parts) > 4 else ""
+
+
+def _truncated(response: Mapping[str, Any]) -> bool:
+    return response.get("IsTruncated") is True or bool(response.get("Marker"))
+
+
+def _policy_facts(
+    documents: Sequence[Mapping[str, Any]],
+) -> tuple[tuple[Grant, ...], tuple[Grant, ...], bool]:
+    grants: list[Grant] = []
+    denies: list[Grant] = []
+    wildcard_write = False
+    for document in documents:
+        for statement in _statements(document):
+            effect = _text(statement.get("Effect"))
+            resources = _strings(statement.get("Resource"))
+            actions = _strings(statement.get("Action"))
+            if effect == "Allow" and "NotAction" in statement:
+                actions = ("*",)
+            if "NotResource" in statement and effect == "Allow":
+                resources = ("*",)
+            if effect == "Deny" and ("Condition" in statement or "NotResource" in statement):
+                continue
+            for action in actions:
+                grant = Grant(action, resources, effect)
+                (denies if effect == "Deny" else grants).append(grant)
+                if effect == "Allow" and (
+                    action == "*"
+                    or action.endswith(":*")
+                    or ("NotResource" in statement and _action_can_cover_writes(action))
+                ):
+                    wildcard_write = True
+    return tuple(grants), tuple(denies), wildcard_write
+
+
+def _action_can_cover_writes(action: str) -> bool:
+    operation = action.partition(":")[2].casefold()
+    return not operation.startswith(("describe", "get", "head", "list", "select"))
+
+
+def _retention_days(rule: Mapping[str, Any]) -> tuple[int, ...]:
+    candidates = (
+        _mapping(rule.get("Expiration")).get("Days"),
+        _mapping(rule.get("NoncurrentVersionExpiration")).get("NoncurrentDays"),
+    )
+    return tuple(value for value in candidates if isinstance(value, int))
+
+
+def _action_covers(pattern: str, action: str) -> bool:
+    return _iam_glob(pattern, action, case_sensitive=False)
+
+
+def _iam_glob(pattern: str, value: str, *, case_sensitive: bool) -> bool:
+    pattern = pattern.replace("[", "[[]")
+    if not case_sensitive:
+        pattern, value = pattern.lower(), value.lower()
+    return fnmatchcase(value, pattern)
+
+
+def _resource_covers_target(resources: Sequence[str], bucket: str, action: str) -> bool:
+    target = f"arn:aws:s3:::{bucket}"
+    if action.lower() in {
+        "s3:deleteobjectversion",
+        "s3:bypassgovernanceretention",
+        "s3:putobjectretention",
+    }:
+        target += "/*"
+    return any(_iam_glob(resource, target, case_sensitive=True) for resource in resources)
+
+
+def _allow_resource_covers_target(resources: Sequence[str], bucket: str, action: str) -> bool:
+    if _resource_covers_target(resources, bucket, action):
+        return True
+    if action.lower() not in {
+        "s3:deleteobjectversion",
+        "s3:bypassgovernanceretention",
+        "s3:putobjectretention",
+    }:
+        return False
+    for resource in resources:
+        if resource == "*":
+            return True
+        parts = resource.split(":", 5)
+        if (
+            len(parts) != 6
+            or parts[0] != "arn"
+            or not _iam_glob(parts[1], "aws", case_sensitive=True)
+            or parts[2:5] != ["s3", "", ""]
+        ):
+            continue
+        bucket_pattern, separator, object_pattern = parts[5].partition("/")
+        if separator and object_pattern and _iam_glob(bucket_pattern, bucket, case_sensitive=True):
+            return True
+    return False
+
+
+def _documents_allow_action(
+    documents: Sequence[Mapping[str, Any]], bucket: str, actions: Sequence[str]
+) -> bool:
+    statements = tuple(statement for document in documents for statement in _statements(document))
+    for action in actions:
+        allowed = any(
+            statement.get("Effect") == "Allow"
+            and _statement_covers(statement, bucket, action, allow_partial_object_resource=True)
+            for statement in statements
+        )
+        denied = any(
+            statement.get("Effect") == "Deny"
+            and "Condition" not in statement
+            and "NotResource" not in statement
+            and _statement_covers(statement, bucket, action)
+            for statement in statements
+        )
+        if allowed and not denied:
+            return True
+    return False
+
+
+def _statement_covers(
+    statement: Mapping[str, Any],
+    bucket: str,
+    action: str,
+    *,
+    allow_partial_object_resource: bool = False,
+) -> bool:
+    actions = _strings(statement.get("Action"))
+    excluded_actions = _strings(statement.get("NotAction"))
+    action_matches = any(_action_covers(pattern, action) for pattern in actions) or (
+        bool(excluded_actions) and not any(_action_covers(pattern, action) for pattern in excluded_actions)
+    )
+    if not action_matches:
+        return False
+    resources = _strings(statement.get("Resource"))
+    excluded_resources = _strings(statement.get("NotResource"))
+    target = f"arn:aws:s3:::{bucket}"
+    if action.lower() in {
+        "s3:deleteobjectversion",
+        "s3:bypassgovernanceretention",
+        "s3:putobjectretention",
+    }:
+        target += "/*"
+    resource_covers = (
+        _allow_resource_covers_target(resources, bucket, action)
+        if allow_partial_object_resource
+        else _resource_covers_target(resources, bucket, action)
+    )
+    return resource_covers or (
+        bool(excluded_resources)
+        and not any(_iam_glob(excluded, target, case_sensitive=True) for excluded in excluded_resources)
+    )
+
+
+def _error_code(exc: Exception) -> str:
+    for attribute in ("code", "error_code"):
+        value = getattr(exc, attribute, None)
+        if isinstance(value, str):
+            return value.lower()
+    response = getattr(exc, "response", None)
+    if isinstance(response, Mapping):
+        error = _mapping(response.get("Error"))
+        code = error.get("Code")
+        if isinstance(code, str):
+            return code.lower()
+    text = str(exc).lower()
+    return next(
+        (
+            code
+            for code in _PERMISSION_CODES | _MISSING_CODES | _NO_LIFECYCLE_CODES | _NO_OBJECT_LOCK_CODES
+            if code in text
+        ),
+        "",
+    )

@@ -1,6 +1,14 @@
 {
   "name": "CI can delete versions",
   "set": {
+    "records.identities.0.permissions.grants": [
+      {
+        "action_or_role": "s3:PutObject",
+        "resources": ["arn:aws:s3:::acme-widget-live/*"],
+        "effect": "Allow"
+      },
+      {"action_or_role": "s3:DeleteObjectVersion", "resources": ["*"], "effect": "Allow"}
+    ],
     "records.storage.0.protection.ci_can_delete_versions": true,
     "expected_results.H-CL-06": "GAP"
   }

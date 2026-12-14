@@ -1,0 +1,17 @@
+{
+  "responses": [
+    {
+      "operation": "aws-iam-list-access-keys",
+      "params": {"user": "publish"},
+      "result": {
+        "AccessKeyMetadata": [{"UserName": "publish", "AccessKeyId": "AKIA...EXAMPLE", "Status": "Active", "CreateDate": "2026-12-01T00:00:00+00:00"}],
+        "IsTruncated": false
+      }
+    },
+    {
+      "operation": "aws-iam-get-access-key-last-used",
+      "params": {"access_key_id": "AKIA...EXAMPLE"},
+      "result": {"UserName": "publish", "AccessKeyLastUsed": {"LastUsedDate": "2026-12-10T12:00:00+00:00", "ServiceName": "s3", "Region": "us-west-2"}}
+    }
+  ]
+}

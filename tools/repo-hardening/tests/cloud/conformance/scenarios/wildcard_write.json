@@ -1,6 +1,18 @@
 {
   "name": "wildcard write",
   "set": {
+    "records.identities.0.permissions.grants": [
+      {
+        "action_or_role": "s3:PutObject",
+        "resources": ["arn:aws:s3:::acme-widget-live/*"],
+        "effect": "Allow"
+      },
+      {
+        "action_or_role": "*",
+        "resources": ["arn:aws:s3:::other-bucket/*"],
+        "effect": "Allow"
+      }
+    ],
     "records.identities.0.permissions.wildcard_write": true,
     "expected_results.H-CL-03": "GAP"
   }
