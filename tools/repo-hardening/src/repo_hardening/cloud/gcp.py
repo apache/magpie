@@ -37,6 +37,7 @@ from datetime import datetime
 from typing import Any
 
 from .contract import (
+    UNBOUNDED,
     CiIdentity,
     Grant,
     MaybeUnknown,
@@ -46,6 +47,7 @@ from .contract import (
     StaticCredential,
     StorageProtection,
     Trust,
+    Unbounded,
     Unknown,
     _is_github_actions_issuer,
     _subject_claims,
@@ -614,7 +616,7 @@ class GcpAdapter:
         if not isinstance(response, (Mapping, Unknown)):
             response = Unknown("gcp-storage-bucket-describe output could not be parsed")
         versioning: ProviderOptional[bool]
-        retention_days: ProviderOptional[int]
+        retention_days: ProviderOptional[int | Unbounded]
         delete_protection: ProviderOptional[bool]
         if isinstance(response, Unknown):
             versioning = _field_unknown("storage.versioning", response)
@@ -624,11 +626,14 @@ class GcpAdapter:
             versioning = _versioning(response)
             lock_days = _seconds_to_days(_retention_policy(response).get("retentionPeriod"))
             soft_delete_days = _seconds_to_days(_soft_delete(response).get("retentionDurationSeconds"))
-            lifecycle_days = _lifecycle_delete_days(response)
+            noncurrent_days = _lifecycle_noncurrent_delete_days(response)
             delete_protection = bool(lock_days) or bool(soft_delete_days)
-            retention_days = lifecycle_days
-            if lock_days:
-                retention_days = max(retention_days or 0, lock_days)
+            if versioning:
+                retention_days = UNBOUNDED if noncurrent_days is None else noncurrent_days
+            else:
+                retention_days = soft_delete_days
+            if lock_days and not isinstance(retention_days, Unbounded):
+                retention_days = max(retention_days, lock_days)
         can_delete = self._capability(bucket, _DELETE_VERSION_ROLES)
         can_change = self._capability(bucket, _CHANGE_PROTECTION_ROLES)
         # Cloud Storage lifecycle rules carry no name or ID that could name their owner.
@@ -823,7 +828,7 @@ def _seconds_to_days(value: object) -> int:
     return seconds // 86400 if seconds > 0 else 0
 
 
-def _lifecycle_delete_days(bucket: Mapping[str, Any]) -> int | None:
+def _lifecycle_noncurrent_delete_days(bucket: Mapping[str, Any]) -> int | None:
     lifecycle = _mapping(bucket.get("lifecycle_config") or bucket.get("lifecycle"))
     days: list[int] = []
     for rule in lifecycle.get("rule", []) if isinstance(lifecycle.get("rule"), list) else []:
@@ -831,11 +836,9 @@ def _lifecycle_delete_days(bucket: Mapping[str, Any]) -> int | None:
         if _mapping(rule.get("action")).get("type") != "Delete":
             continue
         condition = _mapping(rule.get("condition"))
-        days.extend(
-            value
-            for key in ("age", "daysSinceNoncurrentTime")
-            if isinstance(value := condition.get(key), int) and not isinstance(value, bool)
-        )
+        value = condition.get("daysSinceNoncurrentTime")
+        if isinstance(value, int) and not isinstance(value, bool):
+            days.append(value)
     return min(days) if days else None
 
 

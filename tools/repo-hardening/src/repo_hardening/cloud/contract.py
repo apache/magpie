@@ -56,9 +56,15 @@ class NeverUsed:
     """A provider explicitly reported that a static credential was never used."""
 
 
+@dataclass(frozen=True)
+class Unbounded:
+    """Earlier versions are retained with no expiry."""
+
+
 UNKNOWN = Unknown()
 NOT_CONFIGURED = Unknown("not configured")
 NEVER_USED = NeverUsed()
+UNBOUNDED = Unbounded()
 
 type MaybeUnknown[T] = T | Unknown
 type ProviderOptional[T] = T | Unknown | None
@@ -125,6 +131,13 @@ class SessionLimit:
 class StorageProtection:
     """Protection for one target; the owner hint names its one lifecycle owner.
 
+    ``retention_days`` is how long an earlier version of an object stays
+    recoverable. With versioning on, it is the age at which a lifecycle rule
+    deletes noncurrent versions, or ``UNBOUNDED`` when no rule expires them.
+    With versioning off, it is the soft-delete period. A locked retention
+    policy is a floor in both cases. ``None`` means the provider does not
+    record the value.
+
     An adapter that finds lifecycle configuration in more than one place (rules
     set both in infrastructure-as-code and in the console, say) reports
     ``lifecycle_owner_hint`` as ``Unknown`` with a reason naming the sources,
@@ -132,7 +145,7 @@ class StorageProtection:
     """
 
     versioning: ProviderOptional[bool]
-    retention_days: ProviderOptional[int]
+    retention_days: ProviderOptional[int | Unbounded]
     delete_protection: ProviderOptional[bool]
     ci_can_delete_versions: ProviderOptional[bool]
     ci_can_change_protection: ProviderOptional[bool]
@@ -829,8 +842,10 @@ def _h_cl_06(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict
         retention = protection.retention_days
         if retention is None:
             findings.unknown.append(f"{state.target}: provider does not record retention")
-        elif findings.field(retention, f"{state.target}: retention") and (
-            not isinstance(retention, int) or retention <= 0
+        elif (
+            findings.field(retention, f"{state.target}: retention")
+            and not isinstance(retention, Unbounded)
+            and (not isinstance(retention, int) or isinstance(retention, bool) or retention <= 0)
         ):
             findings.gaps.append(f"{state.target}: retention is not positive")
         owner = protection.lifecycle_owner_hint

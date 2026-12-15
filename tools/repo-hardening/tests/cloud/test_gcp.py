@@ -411,6 +411,89 @@ def test_non_gcs_target_is_unknown() -> None:
     assert isinstance(_adapter(RecordedRunner()).get_storage_protection("s3://acme-widget-live"), Unknown)
 
 
+def _bucket_fixture(**overrides: Any) -> dict[str, Any]:
+    bucket = copy.deepcopy(
+        RecordedRunner().result(
+            "gcp-storage-bucket-describe",
+            gcs_bucket="acme-widget-live",
+        )
+    )
+    bucket.update(overrides)
+    return bucket
+
+
+def test_versioned_bucket_without_noncurrent_expiry_is_unbounded() -> None:
+    runner = RecordedRunner()
+    bucket = _bucket_fixture(
+        lifecycle_config={"rule": [{"action": {"type": "Delete"}, "condition": {"age": 7}}]}
+    )
+    runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    assert _protection(adapter).retention_days == gcp.UNBOUNDED
+
+
+def test_current_object_age_delete_does_not_shorten_noncurrent_retention() -> None:
+    runner = RecordedRunner()
+    bucket = _bucket_fixture(
+        lifecycle_config={
+            "rule": [
+                {"action": {"type": "Delete"}, "condition": {"daysSinceNoncurrentTime": 30}},
+                {"action": {"type": "Delete"}, "condition": {"age": 2}},
+            ]
+        }
+    )
+    runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    assert _protection(adapter).retention_days == 30
+
+
+def test_locked_retention_policy_is_a_floor_for_versioned_lifecycle_retention() -> None:
+    runner = RecordedRunner()
+    bucket = _bucket_fixture(retention_policy={"retentionPeriod": str(40 * 86400), "isLocked": True})
+    runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    assert _protection(adapter).retention_days == 40
+
+
+def test_unbounded_retention_is_not_capped_by_a_retention_policy_floor() -> None:
+    runner = RecordedRunner()
+    bucket = _bucket_fixture(
+        lifecycle_config={"rule": [{"action": {"type": "Delete"}, "condition": {"age": 7}}]},
+        retention_policy={"retentionPeriod": str(40 * 86400), "isLocked": True},
+    )
+    runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    assert _protection(adapter).retention_days == gcp.UNBOUNDED
+
+
+def test_versioning_off_uses_soft_delete_and_retention_policy_floor() -> None:
+    runner = RecordedRunner("versioning_off")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    assert _protection(adapter).retention_days == 7
+    runner = RecordedRunner("versioning_off")
+    bucket = copy.deepcopy(runner.result("gcp-storage-bucket-describe", gcs_bucket="acme-widget-live"))
+    bucket["retention_policy"] = {"retentionPeriod": str(30 * 86400), "isLocked": True}
+    runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    assert _protection(adapter).retention_days == 30
+
+
+def test_versioning_off_without_soft_delete_has_zero_retention() -> None:
+    runner = RecordedRunner("versioning_off")
+    bucket = copy.deepcopy(runner.result("gcp-storage-bucket-describe", gcs_bucket="acme-widget-live"))
+    bucket.pop("soft_delete_policy", None)
+    runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    assert _protection(adapter).retention_days == 0
+
+
 # ---- session lifetime ------------------------------------------------------
 
 
