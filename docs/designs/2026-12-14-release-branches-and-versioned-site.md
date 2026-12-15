@@ -85,7 +85,7 @@ Adopt the [Apache Airflow](https://github.com/apache/airflow/blob/main/dev/READM
 | Branch | Purpose | Who merges | Review rule |
 |---|---|---|---|
 | `main` | All development. Every change lands here first. | Committers, through a PR | **RTC**: one committer approval besides the author, CI green |
-| `v0-9-test` | The `0.9` line's integration branch: cherry-picks from `main`, release preparation | Release Manager or any committer, through a PR | PR and CI required; no extra approval, since every cherry-pick was already reviewed on `main` |
+| `v0-9-test` | The `0.9` line's integration branch: cherry-picks from `main`, release preparation | Release Manager or any committer, through a PR | PR and CI required. Cherry-picks need no extra approval, since they were reviewed on `main`; release-preparation commits made only here (version strings, CHANGELOG, NOTICE/LICENSE, KEYS) are reviewed in the promotion PR to `v0-9-stable`, which needs a PMC approval |
 | `v0-9-stable` | What the `0.9` releases are tagged from | Only through a promotion PR from `v0-9-test` | **RTC**: one PMC approval besides the Release Manager, CI and release checks green |
 
 Branch names follow Airflow's `vX-Y-test` / `vX-Y-stable` convention.
@@ -103,11 +103,11 @@ Release tags (`[0-9]*`) get a tag ruleset that forbids deleting or moving them.
 Every RC tag, and so every voted release, is a commit on `v0-9-stable`.
 Adopters who track the line, and the stable site, follow a branch that never holds half-finished work.
 
-Promotion is a pull request from `v0-9-test` into `v0-9-stable`, merged with a **merge commit**, not a squash.
-A squash would cut the ancestry between the two branches and make the next promotion conflict with the previous one.
-The repository today enables only squash merges; the `vX-Y-stable` ruleset limits that branch to merge commits (`allowed_merge_methods`), and the repository-level `enabled_merge_buttons` gains `merge: true` for it.
-`main` and `vX-Y-test` stay squash-only.
-Nothing is ever committed to `v0-9-stable` except through a promotion PR, so the merge always applies cleanly.
+Promotion is a pull request from `v0-9-test` into `v0-9-stable` for review and checks, and is completed by **fast-forwarding** `v0-9-stable` to the PR's head: `git push upstream v0-9-test:v0-9-stable` by the Release Manager after approval, which GitHub records as merging the PR.
+`v0-9-stable` therefore holds exactly the commits reviewed on `v0-9-test`, with no merge or squash commits, and the next promotion always fast-forwards from the last one.
+The merge buttons are never used for promotion, so the repository stays squash-only: `main` keeps `required_linear_history`, and the `v*-test` and `v*-stable` rulesets set it too, with `non_fast_forward` blocking anything but a fast-forward.
+Whether the ruleset accepts the push of an approved PR's head as is, or needs the Release Manager role as a bypass actor, is confirmed when the ruleset is written.
+Nothing is ever committed to `v0-9-stable` except by promotion, so the fast-forward always applies.
 
 ### Versions on each branch
 
@@ -124,7 +124,8 @@ The `bump dev version` workflow gains the ability to run on a `vX-Y-test` branch
 
 Every release goes through [Apache Trusted Releases](https://releases.apache.org/) end to end (`release_dist_backend = atr`, `release_vote_backend = atr`), as the [ATR release runbook](../release-management/atr-release-runbook.md) describes.
 The only change is where the candidate comes from: `release_branch_base` becomes the line's stable branch (`v0-9-stable`) instead of `main`.
-The release-management skills (`prepare`, `rc-cut`, `verify-rc`, `vote-draft`, `vote-tally`, `promote`, `announce-draft`, `archive-sweep`) already take the base branch from that key, so they need configuration, not code.
+`release_branch_base` becomes a template, `v{X}-{Y}-stable`, that `prepare` resolves from the version being released: a `0.9.2` patch is cut from `v0-9-stable` even while `1.0` is the active line, with no shared value to edit.
+The other release-management skills (`rc-cut`, `verify-rc`, `vote-draft`, `vote-tally`, `promote`, `announce-draft`, `archive-sweep`) already take the base branch from that key; only `prepare` needs the small change that resolves the template.
 
 As today, the Release Manager signs every artefact on their own machine and performs every publishing step; the agent drafts and verifies.
 A later step, outside this proposal, is ATR's trusted-publishing upload from a GitHub workflow triggered by an RC tag on a `vX-Y-stable` branch, using the `atr-release` environment that the `.asf.yaml` comment already anticipates.
@@ -216,7 +217,7 @@ On `v0-9-test`, through one PR, the Release Manager (with `prepare` and `pre-rel
 
 1. The Release Manager opens a PR from `v0-9-test` into `v0-9-stable`.
 2. The [release-level checks](#release-level-checks) run on it.
-3. A PMC member other than the Release Manager reviews and approves; it is merged with a merge commit.
+3. A PMC member other than the Release Manager reviews and approves; the Release Manager then fast-forwards `v0-9-stable` to the PR's head.
 
 ### 6. Release candidate
 
@@ -273,11 +274,12 @@ Rejected: the project's home page should describe what users can install today; 
 Each item is a separate PR after the PMC agrees.
 
 - [ ] Run `hardening-audit` on `apache/magpie` and keep its report as the baseline.
-- [ ] `.asf.yaml` (proposed through `hardening-apply`): restore `required_approving_review_count: 1` on `main`; add rulesets for `v*-test` and `v*-stable` (PR required, CI required, merge commits only on `v*-stable`, PMC approval on `v*-stable`); add the release-tag ruleset; enable merge commits at repository level.
+- [ ] `.asf.yaml` (proposed through `hardening-apply`): restore `required_approving_review_count: 1` on `main`; add rulesets for `v*-test` and `v*-stable` (PR required, CI required, `required_linear_history`, `non_fast_forward`, PMC approval on `v*-stable`, and the fast-forward promotion push, with a Release Manager bypass only if GitHub needs one); add the release-tag ruleset.
 - [ ] CI: make sure every required check runs on PRs into `v*-test` and `v*-stable`, and that `push` triggers cover them.
 - [ ] `bump-dev-version.yml`: open the PR against the branch it is dispatched from when that is a `vX-Y-test` branch.
 - [ ] Backport workflow for the `backport-to-vX-Y-test` labels (push-triggered, no `pull_request_target`).
-- [ ] `projects/magpie/release-management-config.md`: `release_branch_base` per line; `site_repo` and `site_pr_files`.
+- [ ] `projects/magpie/release-management-config.md`: `release_branch_base` as the `v{X}-{Y}-stable` template, plus the small `prepare` change that resolves it per release; `site_repo` and `site_pr_files`.
+- [ ] `projects/magpie/pr-management-code-review-criteria.md`: set the backport branch pattern to `v*-test` and replace the single-`main` note.
 - [ ] `projects/magpie/release-trains.md`: the `0.9` train and its branches; the support policy.
 - [ ] [`CONTRIBUTING.md`](../../CONTRIBUTING.md): base branch rules, backport labels, what goes where.
 - [ ] `apache/magpie-site`: build `/` and `/X.Y.Z/` from release tags, `dev.magpie.apache.org` from `main`, the development banner, the version selector (from `1.0.0`).
