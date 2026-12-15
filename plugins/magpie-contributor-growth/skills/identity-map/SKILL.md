@@ -311,9 +311,7 @@ option; an `unknown` row defaults to *ask contributor*, or to
 *leave unknown* in `nomination` context.
 
 When running in Claude Code with the `magpie-contributor-growth` mod
-enabled, the maintainer can also curate these rows interactively via
-`/magpie-identity-map`; the text table above remains the universal
-fallback.
+enabled, write `.magpie-identity-map-queue.json` (`{ "githubHandle": "<handle>", "context": "<context>", "displayName": "<name>", "notSearched": [...], "rows": [{ "channel": "...", "grade": "verified|self-declared|name-match|unknown", "handle": "...", "source": "...", "candidates": [...], "decision": "accept|reject|ask-contributor|leave-unknown" }] }`) so `/magpie-identity-map` opens the interactive pane. If `.magpie-identity-map-action.json` exists when confirming, load its row decisions as pre-selections while still requiring explicit maintainer confirmation. Delete both `.magpie-identity-map-queue.json` and `.magpie-identity-map-action.json` on cancel and after the run completes; the text table above remains the universal fallback.
 
 ### 2c. Record
 
