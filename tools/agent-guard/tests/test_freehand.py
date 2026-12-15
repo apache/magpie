@@ -28,10 +28,15 @@ import pytest
 import agent_guard
 
 
+def _event(command: str) -> dict[str, str]:
+    """The event Freehand's ``pre_bash`` hook receives on stdin."""
+    return {"event": "pre_bash", "session": "s1", "cwd": ".", "command": command}
+
+
 def test_freehand_allows_safe_command(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"command": "git status", "cwd": "."})))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(_event("git status"))))
     rc = agent_guard.cli(["--freehand"])
     assert rc == agent_guard.ALLOW_EXIT
     assert capsys.readouterr().out == ""
@@ -43,7 +48,7 @@ def test_freehand_denies_blocked_command(
     monkeypatch.setattr(
         sys,
         "stdin",
-        io.StringIO(json.dumps({"command": "git commit --no-verify -m test", "cwd": "."})),
+        io.StringIO(json.dumps(_event("git commit --no-verify -m test"))),
     )
     rc = agent_guard.cli(["--freehand"])
     assert rc == agent_guard.DENY_EXIT

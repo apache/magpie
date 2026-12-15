@@ -27,7 +27,7 @@ Microsoft Research's [Freehand](https://github.com/microsoft/FreeHand) (`freehan
 |---|---|---|
 | Instruction file | `AGENTS.md` (repo root down to cwd, trusted folders) | repo root `AGENTS.md` |
 | Project skills | `.agents/skills/` and `.freehand/skills/` (trusted folders) | `universal` target in `agents.md` |
-| Pre-tool hook | `pre_bash` in `~/.freehand/config.json` | `agent-guard` / command refusal |
+| Pre-tool hook | `pre_bash` in `~/.freehand/config.json` | `agent-guard --freehand` ([wiring](../../../tools/agent-guard/README.md#freehand)) |
 | Sandbox / approval | None (commands run with caller permissions) | Must run inside container or VM (`tools/agent-isolation`) |
 | Config & credentials | `~/.freehand/config.json`, `~/.freehand/auth.json` (0600), `~/.freehand/sessions/` | Sandbox deny list covers `~/.freehand/` |
 | MCP config | `mcp_servers` in `~/.freehand/config.json` (`freehand mcp add`) | Never auto-loaded from repository |
