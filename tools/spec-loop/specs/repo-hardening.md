@@ -31,7 +31,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 ## Where it lives
 
 - Design and plan: [`docs/designs/2026-12-12-repo-hardening.md`](../../../docs/designs/2026-12-12-repo-hardening.md), [`docs/designs/2026-12-12-repo-hardening-plan.md`](../../../docs/designs/2026-12-12-repo-hardening-plan.md).
-- Skills: `plugins/magpie-repo-health/skills/hardening-audit/` (`repo-hardening-audit`: configuration, selection, file checks, API checks and the combined report have shipped; `scripts/cloud/` is planned) and `plugins/magpie-repo-health/skills/hardening-apply/` (`repo-hardening-apply`: the file changes and the settings step have shipped; the cloud step is planned).
+- Skills: `plugins/magpie-repo-health/skills/hardening-audit/` (`repo-hardening-audit`: configuration, selection, file checks, API checks and the combined report have shipped; `scripts/cloud/` is planned) and `plugins/magpie-repo-health/skills/hardening-apply/` (`repo-hardening-apply`: the file changes and the settings step have shipped, and so have the cloud configuration templates under `templates/cloud/`; the cloud drafts are planned).
 - Catalogue, selection and checks: `tools/repo-hardening/` (`catalogue.toml`, its validator, `repo-hardening-select`, `repo-hardening-check-files` (#2934), `repo-hardening-check-api` (#2933), `repo-hardening-report` (#2935) and `repo-hardening-apply-settings` (#2943), with `templates/infra-ticket.tmpl` and `templates/admin-request.tmpl`).
   `yaml_subset.py` is the single standard-library reader for workflow, Dependabot, hook and `.asf.yaml` files (#2938).
 - File recipes: `tools/repo-hardening/src/repo_hardening/apply_files.py` (`repo-hardening-apply-files`), tested against the fixture repositories under `tools/repo-hardening/tests/fixtures/repos/`.
@@ -159,7 +159,7 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/repo-harde
 ## Known gaps
 
 - **Cloud implementation remains.**
-  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; the AWS, Google Cloud and Azure adapters and the apply skill's cloud drafts and templates remain proposed in the plan.
+  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; so have the apply skill's cloud configuration templates; the AWS, Google Cloud and Azure adapters and the apply skill's cloud drafts remain proposed in the plan.
   <!-- gap-closes-when: path-exists:plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud -->
 - **Open design questions.**
   One audit skill or one per category; whether a fingerprint change alone triggers a suggestion; the `share_state` default; batching of INFRA requests; whether the CI template ships first.
