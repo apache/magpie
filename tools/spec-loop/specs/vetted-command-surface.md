@@ -634,7 +634,8 @@ conflicting rebase commit by commit; when the user signs, the commit must
 already carry their signature; a conflict aborts and names the paths, and a
 pick onto a moved branch is taken back off), `git-worktree-add` and
 `git-worktree-remove`
-(never `--force`), and the publishing steps (#2224): `git-stage` (exactly the
+(never `--force`; `git-worktree-remove-batch` removes up to 50 listed in a workspace file,
+checking the whole list before removing any and keeping one with changes while the rest go), and the publishing steps (#2224): `git-stage` (exactly the
 relative paths listed in a workspace file, as literal pathspecs inside the
 worktree; a tracked file through `add -u`, so an ignore rule over its directory
 does not refuse it, while a new ignored file stays refused), `git-commit` (what is staged, on a non-protected branch, message from
