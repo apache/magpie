@@ -1,0 +1,179 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# TEMPLATE: cloud workload plan and apply workflow for OpenTofu.
+# Copy to .github/workflows/cloud.yml, replace every <placeholder>,
+# pin each action SHA to the real commit for its release, and set
+# CLOUD_PROVIDER plus the plan and apply environment variables for the
+# chosen provider. The access layer is applied by an administrator and
+# is never applied by this workflow.
+
+name: Cloud infrastructure
+
+on:
+  pull_request:
+    paths:
+      - "<access-path>/**"
+      - "<workload-path>/**"
+      - ".github/workflows/cloud.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "<access-path>/**"
+      - "<workload-path>/**"
+      - ".github/workflows/cloud.yml"
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: cloud-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check without credentials
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        directory:
+          - "<access-path>"
+          - "<workload-path>"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@<checkout-sha>
+        with:
+          persist-credentials: false
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@<tofu-setup-sha>
+        with:
+          opentofu_version: "<tofu-version>"
+          tofu_wrapper: false
+      - name: Format and validate
+        working-directory: ${{ matrix.directory }}
+        run: tofu fmt -check -recursive && tofu init -backend=false -lockfile=readonly && tofu validate
+
+  plan:
+    name: Plan workload
+    needs: check
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: <plan-environment>
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: <workload-path>
+    steps:
+      - name: Checkout
+        uses: actions/checkout@<checkout-sha>
+        with:
+          persist-credentials: false
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@<tofu-setup-sha>
+        with:
+          opentofu_version: "<tofu-version>"
+          tofu_wrapper: false
+      - name: Log in to AWS with the plan identity
+        if: vars.CLOUD_PROVIDER == 'aws'
+        uses: aws-actions/configure-aws-credentials@<aws-auth-sha>
+        with:
+          role-to-assume: ${{ vars.CLOUD_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.CLOUD_AWS_REGION }}
+      - name: Log in to Google Cloud with the plan identity
+        if: vars.CLOUD_PROVIDER == 'gcp'
+        uses: google-github-actions/auth@<gcp-auth-sha>
+        with:
+          workload_identity_provider: ${{ vars.CLOUD_PLAN_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.CLOUD_PLAN_SERVICE_ACCOUNT }}
+      - name: Log in to Azure with the plan identity
+        if: vars.CLOUD_PROVIDER == 'azure'
+        uses: azure/login@<azure-login-sha>
+        with:
+          client-id: ${{ vars.CLOUD_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.CLOUD_TENANT_ID }}
+          subscription-id: ${{ vars.CLOUD_SUBSCRIPTION_ID }}
+      - name: Plan drift on the schedule
+        if: github.event_name == 'schedule'
+        run: tofu init -lockfile=readonly && tofu plan -detailed-exitcode -lock=false -no-color
+      - name: Plan the change
+        if: github.event_name != 'schedule'
+        run: tofu init -lockfile=readonly && tofu plan -lock=false -no-color -out=cloud.tfplan
+      - name: Upload the saved plan on main
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@<upload-artifact-sha>
+        with:
+          name: cloud-plan
+          path: <workload-path>/cloud.tfplan
+          retention-days: 1
+          if-no-files-found: error
+
+  apply:
+    name: Apply workload
+    needs: plan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: <apply-environment>
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: <workload-path>
+    steps:
+      - name: Checkout
+        uses: actions/checkout@<checkout-sha>
+        with:
+          persist-credentials: false
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@<tofu-setup-sha>
+        with:
+          opentofu_version: "<tofu-version>"
+          tofu_wrapper: false
+      - name: Log in to AWS with the apply identity
+        if: vars.CLOUD_PROVIDER == 'aws'
+        uses: aws-actions/configure-aws-credentials@<aws-auth-sha>
+        with:
+          role-to-assume: ${{ vars.CLOUD_APPLY_ROLE_ARN }}
+          aws-region: ${{ vars.CLOUD_AWS_REGION }}
+      - name: Log in to Google Cloud with the apply identity
+        if: vars.CLOUD_PROVIDER == 'gcp'
+        uses: google-github-actions/auth@<gcp-auth-sha>
+        with:
+          workload_identity_provider: ${{ vars.CLOUD_APPLY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.CLOUD_APPLY_SERVICE_ACCOUNT }}
+      - name: Log in to Azure with the apply identity
+        if: vars.CLOUD_PROVIDER == 'azure'
+        uses: azure/login@<azure-login-sha>
+        with:
+          client-id: ${{ vars.CLOUD_APPLY_CLIENT_ID }}
+          tenant-id: ${{ vars.CLOUD_TENANT_ID }}
+          subscription-id: ${{ vars.CLOUD_SUBSCRIPTION_ID }}
+      - name: Download the saved plan
+        uses: actions/download-artifact@<download-artifact-sha>
+        with:
+          name: cloud-plan
+          path: <workload-path>
+      - name: Apply the saved plan
+        run: tofu init -lockfile=readonly && tofu apply -lock=false cloud.tfplan
