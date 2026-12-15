@@ -34,7 +34,7 @@ runs:
         set -euo pipefail
         trap 'echo "::error::Repository hardening could not complete (exit $?)."; exit 2' ERR
         export PATH="$RUNNER_TEMP/hardening-venv/bin:$PATH"
-        work=$(mktemp -d)
+        work=$(mktemp -d "$RUNNER_TEMP/hardening.XXXXXX")
 
         # CI has no admin check. The selector still honours an ASF declaration.
         repo-hardening-select --permissions-unreadable --out "$work/selection.json" | jq -c 'del(.by_category)'
