@@ -93,7 +93,8 @@ existing OpenCode example.
 
 ```text
 tools/agent-guard/
-  src/agent_guard/__init__.py    ← evaluate() core + thin CLI adapters
+  src/agent_guard/__init__.py    ← evaluate() core + the cli() router
+  src/agent_guard/harnesses/     ← one thin adapter module per harness
   src/agent_guard/layers.py      ← where a project's configuration lives
   src/agent_guard/policy_source.py ← vetted-ops policy resolver (generated)
   src/agent_guard/guards.d/      ← individual guard scripts
@@ -101,11 +102,12 @@ tools/agent-guard/
   tests/                         ← test suite including per-harness cases
 ```
 
-The core (`__init__.py`) exposes `evaluate()` plus one thin `*_main()`
-function per hook-shaped harness (`opencode_main()`, `kiro_main()`,
-…). The `cli()` router near the end of the file selects those adapters
+The core (`__init__.py`) exposes `evaluate()`.
+Each hook-shaped harness has its own module under `harnesses/` with a thin `*_main()` function
+(`harnesses/opencode.py`'s `opencode_main()`, `harnesses/kiro.py`'s `kiro_main()`, …).
+The `cli()` router at the end of `__init__.py` selects those adapters
 from flags such as `--opencode` and `--kiro`. To add another hook-shaped
-harness, follow that pattern:
+harness, follow that pattern in a new `harnesses/<runtime>.py`:
 
 1. Parse the harness's pre-tool hook payload (stdin JSON, env vars,
    CLI args, or a native plugin format — check the runtime docs).

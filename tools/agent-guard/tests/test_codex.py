@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 import agent_guard
+from agent_guard.harnesses import codex
 
 
 def event(command="git status", **extra):
@@ -47,7 +48,7 @@ def test_deny_uses_native_schema_and_passes_cwd(monkeypatch, capsys):
         calls.append((command, cwd, transcript_path, set(extra_vetted_read_roots)))
         return "test denial"
 
-    monkeypatch.setattr(agent_guard, "_codex_stable_roots", lambda: {"/stable/vetted-ops"})
+    monkeypatch.setattr(codex, "_codex_stable_roots", lambda: {"/stable/vetted-ops"})
     monkeypatch.setattr(agent_guard, "dispatch", guard)
     rc, out = run(monkeypatch, capsys, event("git push", cwd="/tmp/worktree"))
     # Codex's transcript is in its own format, so it is not passed on; its stable roots are.

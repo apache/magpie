@@ -57,10 +57,12 @@ def _import_package(package: Path, name: str, monkeypatch):
 
 
 def _copy_package(target: Path) -> Path:
-    """Copy the engine's modules, and nothing else, into ``target``."""
-    target.mkdir(parents=True)
-    for source in Path(agent_guard.__file__).parent.glob("*.py"):
-        (target / source.name).write_bytes(source.read_bytes())
+    """Copy the engine's modules and its ``harnesses`` subpackage, and nothing else, into ``target``."""
+    source = Path(agent_guard.__file__).parent
+    for module in [*source.glob("*.py"), *source.glob("harnesses/*.py")]:
+        copy = target / module.relative_to(source)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes(module.read_bytes())
     return target
 
 

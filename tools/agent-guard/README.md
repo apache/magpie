@@ -42,7 +42,7 @@ rule — protections that must not depend on the model remembering a `SKILL.md`
 instruction.
 
 The guard *decisions* live in one harness-agnostic core (`evaluate()`); a thin
-adapter per harness translates that harness's pre-tool hook to/from the core,
+adapter per harness, one module each under `src/agent_guard/harnesses/`, translates that harness's pre-tool hook to/from the core,
 so every wired harness enforces an identical rule set from one source of truth:
 
 - **Claude Code** — a [`PreToolUse`](https://code.claude.com/docs/en/hooks)

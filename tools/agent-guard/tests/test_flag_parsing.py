@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 import agent_guard
+from agent_guard.harnesses import claude
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TRIAGE_GUARDS = REPO_ROOT / "plugins" / "magpie-pr-management" / "skills" / "pr-triage" / "guards"
@@ -207,7 +208,7 @@ def test_unsplittable_line_is_one_opaque_segment(tmp_path, variant):
     settings = {"sandbox": {"enabled": True, "excludedCommands": ["~/.claude/scripts/tool.sh"]}}
     (project / ".claude" / "settings.json").write_text(json.dumps(settings))
     sandboxed = [
-        agent_guard.claude_sandboxed(command, {}, project, tmp_path / "home", managed_dirs=())
+        claude.claude_sandboxed(command, {}, project, tmp_path / "home", managed_dirs=())
         for command in ("printf done", variant)
     ]
     assert sandboxed == [True, True]

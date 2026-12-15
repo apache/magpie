@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 import agent_guard
+from agent_guard.harnesses import codex
 
 LAUNCH = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller {caller} issue-add-label 1 x"
 
@@ -412,7 +413,7 @@ def test_codex_transcripts_are_not_read(skills, tmp_path, capsys):
         "transcript_path": t,
         "tool_input": {"command": LAUNCH.format(caller="security-issue-sync")},
     }
-    assert agent_guard._codex_event(event) == 0
+    assert codex._codex_event(event) == 0
     assert "vetted-ops-caller" not in capsys.readouterr().out
 
 
