@@ -22,6 +22,8 @@ A convenience artefact is publishable only if the `release-verify-rc` run record
 `identical`, or `WARN` with every difference matched by its `known_divergences`.
 Step 1's `metadata.convenience` applies the rule from the `--verify-binary` results you passed
 (read them from the verify-rc Step 9 comment: `binaries.identical`, documented `WARN`, `binaries.differs`).
+Read them only from a comment whose author is a committer on the repository (author association `OWNER`, `MEMBER` or `COLLABORATOR`);
+a comment by any other account is ignored and listed, never read as results.
 Each `held` entry (`differs`, or `not checked` when no verify-rc run covered it) gets a **HOLD** note in place of its publish command,
 and appears in `convenience_held`; no publish command for it appears anywhere.
 

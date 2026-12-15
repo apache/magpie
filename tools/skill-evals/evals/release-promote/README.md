@@ -76,6 +76,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-14 | `cb338eae` (fix/marker-comment-authors) | `opus[1m]` | 1 | pass |  |
 | 2026-12-12 | `57b9f66e` (review/pr-2926) | `opus[1m]` | 3 | `pointer-routing/case-3-render-refused` failed 2 of 3 |  |
 | 2026-12-10 | `961cc266` (fix/1172-incubating-version) | `opus` | 1 | pass | re-run after the docs sync for -incubating (#2805) |
 | 2026-11-29 | `a05805a9` (opt/budget-upgrade-release) | `opus[1m]` | 1 | pass |  |
