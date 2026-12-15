@@ -102,6 +102,55 @@ def test_a_readable_copy_for_the_checks_follows_upgrades(tmp_path: Path) -> None
     assert (base / "2.0" / ".complete").is_file()
 
 
+def test_the_protected_uv_cache_follows_upgrades(tmp_path: Path) -> None:
+    """The launcher runs outside the sandbox; its cache must be out of reach there."""
+    home = tmp_path / "home"
+    home.mkdir()
+    base = home / ".local" / "share" / "apache-magpie" / "vetted-ops" / "uv-cache"
+    _run(home, _plugin(tmp_path, "1.0"))
+    assert (base / "1.0").is_dir()
+    assert os.readlink(base / "current") == str(base / "1.0")
+    _run(home, _plugin(tmp_path, "2.0"))
+    assert (base / "2.0").is_dir()
+    assert os.readlink(base / "current") == str(base / "2.0")
+
+
+def test_an_older_session_does_not_move_the_cache_link_back(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    base = home / ".local" / "share" / "apache-magpie" / "vetted-ops" / "uv-cache"
+    old = _plugin(tmp_path, "1.0.0")
+    new = _plugin(tmp_path, "2.0.0")
+    _run(home, old)
+    _run(home, new)
+    _run(home, old)
+    assert (base / "1.0.0").is_dir()
+    assert (base / "2.0.0").is_dir()
+    assert os.readlink(base / "current") == str(base / "2.0.0")
+
+
+def test_the_cache_link_points_at_the_highest_version(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    base = home / ".local" / "share" / "apache-magpie" / "vetted-ops" / "uv-cache"
+    versions = ["0.9.0", "0.10.0", "1.0.0.dev20261214", "1.0.0"]
+    plugins = {version: _plugin(tmp_path, version) for version in versions}
+    for version in versions:
+        _run(home, plugins[version])
+        assert os.readlink(base / "current") == str(base / version)
+    for version in ["0.9.0", "1.0.0.dev20261214", "0.10.0"]:
+        _run(home, plugins[version])
+        assert os.readlink(base / "current") == str(base / "1.0.0")
+
+
+def test_a_real_directory_at_the_cache_current_is_left_alone(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    current = home / ".local" / "share" / "apache-magpie" / "vetted-ops" / "uv-cache" / "current"
+    current.mkdir(parents=True)
+    _run(home, _plugin(tmp_path, "1.0"))
+    assert current.is_dir() and not current.is_symlink()
+
+
 def test_a_real_directory_at_current_is_left_alone(tmp_path: Path) -> None:
     home = tmp_path / "home"
     current = home / ".cache" / "apache-magpie" / "vetted-ops" / "current"
@@ -129,6 +178,19 @@ def test_a_symlinked_cache_directory_is_never_followed(tmp_path: Path) -> None:
     (home / ".cache" / "apache-magpie" / "vetted-ops").symlink_to(elsewhere)
     _run(home, _plugin(tmp_path, "1.0"))
     assert list(elsewhere.iterdir()) == []
+
+
+def test_a_symlinked_protected_cache_is_never_followed(tmp_path: Path) -> None:
+    """A planted cache link must not stop the dispatcher copy or receive writes."""
+    home = tmp_path / "home"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    uv_cache = home / ".local" / "share" / "apache-magpie" / "vetted-ops" / "uv-cache"
+    uv_cache.parent.mkdir(parents=True)
+    uv_cache.symlink_to(elsewhere)
+    _run(home, _plugin(tmp_path, "1.0"))
+    assert list(elsewhere.iterdir()) == []
+    assert (home / ".cache" / "apache-magpie" / "vetted-ops" / "current").is_dir()
 
 
 def test_a_planted_symlink_at_the_version_is_left_alone(tmp_path: Path) -> None:

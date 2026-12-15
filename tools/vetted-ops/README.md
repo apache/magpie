@@ -14,6 +14,7 @@
   - [CLI](#cli)
     - [A value the policy does not list](#a-value-the-policy-does-not-list)
     - [Where do the dispatchers start from?](#where-do-the-dispatchers-start-from)
+    - [The protected uv cache](#the-protected-uv-cache)
     - [Is the policy approved?](#is-the-policy-approved)
     - [One resolution, also used by the guard](#one-resolution-also-used-by-the-guard)
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
@@ -199,7 +200,7 @@ advisory rather than enforced.
 Layers 0–2 are unchanged and still carry the load.
 
 **The uv cache is still a shared boundary.** The parent `uv run`/`uvx` and the tools it starts reuse `~/.cache/uv`, which the sandbox can write.
-[A protected uv cache for vetted operations](../../docs/designs/2026-12-08-vetted-ops-uv-cache.md) proposes closing that.
+The stable path carries a `vetted-op` launcher that uses [a protected uv cache](#the-protected-uv-cache) instead; moving the remaining settings and skill call sites to it is tracked in [the design](../../docs/designs/2026-12-08-vetted-ops-uv-cache.md).
 
 ## Configuration
 
@@ -797,6 +798,29 @@ The plugin cache and a copy sit under `~/.claude`, which the sandbox cannot writ
 A checkout link runs code the agent can edit, outside the sandbox, so agent-guard asks before every launch through one, `vetted-op-read` included.
 The plugin's hook moves only a link into its own cache; a copy or a checkout link is left alone.
 `source` prints that path's `kind` and where it resolves (`missing` when nothing is there); like `approval-status`, it takes no option or parameter and never prompts.
+
+### The protected uv cache
+
+The dispatchers and the tools they start run outside the sandbox, but uv otherwise resolves and reuses environments from `~/.cache/uv`, which the sandbox can write.
+That would let a sandboxed command influence the environment an outside-sandbox dispatcher later runs.
+The stable path carries a `vetted-op` launcher that sets `UV_CACHE_DIR` to the protected cache and then starts uv:
+
+```bash
+~/.claude/magpie/vetted-ops/vetted-op vetted-op-read --caller pr-management-triage pr-view 12
+~/.claude/magpie/vetted-ops/vetted-op vetted-op-tracker --caller security-issue-sync rollup-fold 212 2890012345 "Legacy status"
+~/.claude/magpie/vetted-ops/vetted-op --caller security-issue-sync issue-comment 212 <workspace>/comment.md
+```
+
+The first argument selects the console script. Without one, the write dispatcher `vetted-op` runs.
+The plugin's session hook publishes a directory per installed version under
+`~/.local/share/apache-magpie/vetted-ops/uv-cache/` and points `current` at the newest installed version, so an older session does not move it back after an upgrade.
+A missing or unwritable cache fails closed with the directory to create; the launcher never falls back to `~/.cache/uv`.
+A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but not inside the project or a sandbox-writable root.
+The launcher imposes the same check on the `uv` it resolves from `PATH`.
+
+> [!NOTE]
+> The skills and the permission rules still spell the `uv run --project` and `uvx --from` forms in this release.
+> Moving every call site to the launcher is the remaining half of [#2176](https://github.com/apache/magpie/issues/2176); the launcher and the protected cache are in place first so the migration can land in one mechanical change.
 
 ### Is the policy approved?
 

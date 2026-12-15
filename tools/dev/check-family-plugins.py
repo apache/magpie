@@ -575,6 +575,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
             "tools/vetted-ops/hooks": "tools/vetted-ops/hooks",
             "tools/vetted-ops/pyproject.toml": "tools/vetted-ops/pyproject.toml",
             "tools/vetted-ops/README.md": "tools/vetted-ops/README.md",
+            "tools/vetted-ops/launcher": "tools/vetted-ops/launcher",
             # Fixed Discussions reads use the adapter shipped beside the dispatcher.
             "tools/mail-archive-github-discussions/src/magpie_github_discussions": (
                 "tools/mail-archive-github-discussions/src/magpie_github_discussions"

@@ -371,7 +371,7 @@ supports it, the only other shipping runtime adapter is Codex
 per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
 
 The uv cache is still a shared boundary: the parent `uv run` / `uvx` of a vetted operation and the tools it starts reuse `~/.cache/uv`, which the sandbox can write.
-A protected, launcher-owned cache is proposed in `docs/designs/2026-12-08-vetted-ops-uv-cache.md` (#2176, #2790).
+The first slice of `docs/designs/2026-12-08-vetted-ops-uv-cache.md` (#2176, #2790) ships: the `vetted-op` launcher sets `UV_CACHE_DIR` to the protected cache under `~/.local/share/apache-magpie/vetted-ops/uv-cache/` and the session hook publishes a versioned directory there. Moving the settings and skill call sites to the launcher is outstanding.
 
 ## Future work
 
