@@ -532,6 +532,134 @@ Ask for those reviewers' addresses, and never guess them.
 A non-empty answer is written as one list in `.apache-magpie-overrides/project.md` that repeats `security@apache.org` and adds the confirmed addresses, because a project value replaces the organization default rather than merging with it.
 An empty answer leaves the key absent, so the inherited address stays in effect.
 
+#### Repo-health hardening adoption
+
+Run this once, when Step 1 added `magpie-repo-health` to the floor on
+this run. When the lock already listed it before this run, say so in one
+line and skip: the existing `repo-health-config.md` hardening answers stay
+as they are and are not re-asked.
+
+1. **Profile and management model.**
+
+   Auto-detect first: an `apache/` remote, a root `.asf.yaml` or
+   `organization: ASF` in `project.md` proposes `asf`; otherwise propose
+   non-ASF and never write `organization: ASF` from those signals alone.
+   When a signal is present, ask the maintainer to confirm the ASF profile
+   in one structured question. On confirmation, write `organization: ASF`
+   to `.apache-magpie-overrides/project.md` if it is absent and set
+   `management_model: asf`.
+
+   For a non-ASF repository, run the API admin check:
+
+   ```bash
+   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-audit repo-viewer-permissions
+   ```
+
+   `admin: true` sets `management_model: self-admin`. Anything else, or a
+   failed or unreadable call, sets `management_model: delegated` and says
+   the audit repeats the check on every run. Never infer admin from the
+   maintainer's word alone.
+
+   Ask for `admin_contact`, the channel where requests for settings
+   changes go, under `asf` and `delegated`. Under `asf`, offer `INFRA Jira`
+   as the recommended default and accept a named channel; under
+   `delegated`, require a channel. Under `self-admin`, leave
+   `admin_contact: null`.
+
+2. **Opt-out walk-through.**
+
+   Walk the catalogue once. Ask one structured question that lists each
+   category with its one-line description (`H-BR`, `H-WF`, `H-SC`,
+   `H-CL`, `H-DP`, `H-RL`, `H-CC`, `H-MN` and, for ASF only, `H-ASF`),
+   with everything included by default, and let the maintainer opt out
+   whole categories or name individual measures. For every opted-out
+   category or measure, ask for a required `reason` and an optional
+   `until` date (`YYYY-MM-DD`); write whole categories to
+   `opt_out_categories` and individual measures to `opt_out`. An empty
+   answer keeps `opt_out: {}` and `opt_out_categories: []`. Never opt a
+   measure out silently.
+
+3. **Check interval.**
+
+   Ask for `check_interval_days` as a whole number of days at least `0`,
+   recommending the default `28`. `0` turns the timed pre-flight
+   suggestion off while a change of the hardening inputs still suggests
+   the audit. Write the answer to `check_interval_days`.
+
+4. **Cloud providers.**
+
+   Ask which cloud providers CI reaches: AWS, Google Cloud, Azure, or
+   none. For each selected provider, collect only the fields of the
+   `hardening.cloud` template for that provider:
+
+   - AWS: `accounts` as quoted 12-digit account IDs, `sso_profile`,
+     optional `identities` and `storage` targets (`s3://...`).
+   - Google Cloud: `projects`, `impersonate` as the audit service
+     account email, optional `identities` and `storage` targets
+     (`gs://...`).
+   - Azure: `subscriptions` as UUIDs, `tenant` as a UUID, optional
+     `identities` and `storage` targets
+     (`https://<account>.blob.core.windows.net/<container>`).
+
+   Never ask for, read or write a secret value, access key, token or
+   private key. Then show the matching single sign-on steps from
+   `docs/repo-health/cloud-login.md` for the maintainer to run in their
+   own terminal: create the dedicated folders under
+   `~/.config/apache-magpie/cloud/`, and for each selected provider show
+   its login command with that provider's folder variable (`aws sso
+   login --profile <sso_profile>` for AWS, `gcloud auth login` with
+   `CLOUDSDK_CONFIG` for Google Cloud, `az login --tenant <tenant>` with
+   `AZURE_CONFIG_DIR` for Azure). State that the agent never runs a
+   login, never reads the folders, and cloud measures stay UNKNOWN until
+   the maintainer has a live session. With no provider selected, leave
+   the provider blocks out.
+
+5. **Infrastructure as code.**
+
+   If at least one cloud provider is selected, ask whether cloud
+   resources are managed with Terraform or OpenTofu and record
+   `cloud.iac`: `tool` (`terraform` or `opentofu`), `repository` as
+   `owner/name` where the cloud code lives, distinct `access_path` and
+   `workload_path` directories, and distinct `environments.plan` and
+   `environments.apply` environment names.
+
+   Ask separately whether to scaffold the access and workload layers and
+   the matching workflow from the `hardening-apply` skill's
+   `templates/cloud/` directory now. On yes, copy the chosen provider's
+   `access/main.tf` and `workload/main.tf` and the chosen tool's
+   `workflows/cloud-<tool>.yml` into the repository, fill the
+   placeholders the answers already supply (the repository, environment
+   names and paths), leave the rest as placeholders rather than
+   guessing, report the copied paths, and stage them with the
+   configuration. Never run `terraform` or `tofu`, never run plan or
+   apply, and never widen the access layer's trust in this step. On no,
+   record only the `cloud.iac` configuration.
+
+6. **Write and validate the configuration.**
+
+   Edit the `hardening` block of
+   `.apache-magpie-overrides/repo-health-config.md` in place, preserving
+   the other blocks and comments and any values already set there. Run
+   the validator:
+
+   ```bash
+   uv run --project <framework>/tools/repo-health-config repo-health-config hardening
+   ```
+
+   Fix every reported error before staging; if anything still fails, do
+   not stage an incomplete edit and report the error. `git add`
+   `.apache-magpie-overrides/repo-health-config.md` and any scaffolded
+   cloud files; never commit.
+
+7. **Baseline audit.**
+
+   After the configuration is staged, run `repo-hardening-audit` once as
+   the baseline before Step 5, and report its PASS, GAP, UNKNOWN and
+   OPTED-OUT counts, plus any cloud login step still outstanding, in the
+   recap. The audit writes only its state file and never applies a
+   change. If the maintainer declined the baseline run, say it was
+   skipped and why.
+
 `git add` the store; do not commit.
 
 ### 4c — Review the project's existing process
@@ -741,6 +869,11 @@ Tell the user, in this order:
    one line.
 1d. **What delegation wrote** (4e) — each delegate, its Magpie skill
    and mode, and the matches kept on Magpie's own skill.
+1e. **Repo-health adoption** (when the step ran) — the confirmed
+   profile and management model, the chosen cloud providers and
+   infrastructure tool, whether scaffolding was copied (with its paths),
+   and the baseline audit counts, plus any cloud login step the
+   maintainer still has to run.
 2. **What the floor means** — a minimum, not a pin. Contributors on a
    newer Magpie are fine and will be told nothing; contributors behind
    it are brought up to it by the pre-flight in any skill they run.
