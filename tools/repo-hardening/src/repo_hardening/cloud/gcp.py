@@ -176,14 +176,19 @@ class VettedOpCloudRunner:
         return argv
 
     def __call__(self, operation: str, params: Mapping[str, str]) -> object:
-        done = (self.run or subprocess.run)(
-            self.argv(operation, params),
-            shell=False,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            done = (self.run or subprocess.run)(
+                self.argv(operation, params),
+                shell=False,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError as error:
+            # A launcher that is missing or cannot be executed reads nothing:
+            # report it as a failed read, so the field is Unknown, not a crash.
+            raise GcpReadError("failed", f"could not start vetted-op-cloud: {error}") from None
         stderr = (done.stderr or "").strip()
         if done.returncode in (_EXIT_USAGE, _EXIT_POLICY):
             raise GcpReadError("refused", stderr or f"vetted-op-cloud exited {done.returncode}")
