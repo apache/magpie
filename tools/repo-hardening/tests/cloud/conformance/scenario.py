@@ -22,6 +22,7 @@ from __future__ import annotations
 import copy
 import importlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -172,13 +173,51 @@ def _protection(data: Any, contract: Any) -> Any:
     return contract.StorageProtection(**{key: _unknown(value, contract) for key, value in data.items()})
 
 
-def load_scenario(name: str) -> Scenario:
-    """Load one baseline-plus-overrides fixture into normalized contract records."""
+def _apply_provider_overlay(document: dict[str, Any], overlay: Mapping[str, Any] | None) -> None:
+    """Restate records and parameters for one provider; an expected result may only become UNKNOWN.
+
+    A provider overlay restates the scenario in that provider's terms (identity
+    fields, role names, storage targets, the workflow facts keyed by them).
+    It can never make a measure pass: ``set`` may not touch ``expected_results``,
+    and ``unknown`` turns a named measure into UNKNOWN with the reason the
+    provider's reads cannot decide it.
+    """
+    if not overlay:
+        return
+    unexpected = set(overlay) - {"set", "unknown"}
+    if unexpected:
+        raise ValueError(f"provider overlay keys must be 'set' and 'unknown', got {sorted(unexpected)}")
+    for path, value in overlay.get("set", {}).items():
+        if path.split(".")[0] in {"expected_results", "name"}:
+            raise ValueError(f"a provider overlay may not set {path}")
+        _set_path(document, path, value)
+    for measure, reason in overlay.get("unknown", {}).items():
+        if measure not in document["expected_results"]:
+            raise ValueError(f"provider overlay names unknown measure {measure}")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f"provider overlay must give the reason {measure} is UNKNOWN")
+        document["expected_results"][measure] = "UNKNOWN"
+
+
+def load_scenario(
+    name: str,
+    provider_baseline: Mapping[str, Any] | None = None,
+    provider_scenario: Mapping[str, Any] | None = None,
+) -> Scenario:
+    """Load one baseline-plus-overrides fixture into normalized contract records.
+
+    An adapter whose provider cannot state the shared records verbatim passes
+    ``provider_baseline``, applied to the baseline before the scenario's own
+    overrides, and ``provider_scenario``, applied after them;
+    :func:`_apply_provider_overlay` limits what they may change.
+    """
     contract = importlib.import_module("repo_hardening.cloud.contract")
     document = copy.deepcopy(_read(BASELINE))
+    _apply_provider_overlay(document, provider_baseline)
     override = _read(SCENARIO_DIR / f"{name}.json")
     for path, value in override.get("set", {}).items():
         _set_path(document, path, value)
+    _apply_provider_overlay(document, provider_scenario)
     document["name"] = override.get("name", name)
 
     identities = tuple(

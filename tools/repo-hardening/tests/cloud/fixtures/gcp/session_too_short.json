@@ -1,0 +1,10 @@
+{
+  "description": "Google Cloud caps the token at 3600 s without the lifetime extension, so a job longer than that is the short session.",
+  "responses": [],
+  "records": {
+    "set": {
+      "records.identities.0.session_limit.max_seconds": 3600,
+      "parameters.longest_job_seconds.publish": 7200
+    }
+  }
+}

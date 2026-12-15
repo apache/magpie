@@ -1,0 +1,31 @@
+{
+  "responses": [
+    {
+      "operation": "gcp-service-account-keys-list",
+      "params": {"service_account": "publish@acme-widget.iam.gserviceaccount.com"},
+      "result": [
+        {
+          "name": "projects/acme-widget/serviceAccounts/publish@acme-widget.iam.gserviceaccount.com/keys/0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+          "keyAlgorithm": "KEY_ALG_RSA_2048",
+          "keyOrigin": "GOOGLE_PROVIDED",
+          "keyType": "USER_MANAGED",
+          "validAfterTime": "2026-12-01T00:00:00Z",
+          "validBeforeTime": "9999-12-31T23:59:59Z"
+        }
+      ]
+    }
+  ],
+  "records": {
+    "set": {
+      "records.identities.0.static_credentials": [
+        {
+          "kind": "service account key",
+          "id": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+          "created": "2026-12-01T00:00:00+00:00",
+          "last_used": {"unknown": "service account key last use needs Policy Intelligence activity, which no vetted-op-cloud operation reads"}
+        }
+      ]
+    },
+    "unknown": {"H-CL-07": "no vetted-op-cloud operation reads service account key last use"}
+  }
+}
