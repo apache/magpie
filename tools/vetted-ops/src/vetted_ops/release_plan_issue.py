@@ -57,6 +57,12 @@ def _read(plan: str, raw: bytes) -> tuple[list[str], list[object], dict[str, obj
     exact = [m for m in milestones if isinstance(m, dict) and m.get("title") == plan]
     if not exact:
         return None
+    if len(exact) > 1:
+        # GitHub refuses a second milestone with the same title; refuse rather than pick one if that ever changes.
+        urls = ", ".join(str(m.get("url")) for m in exact)
+        raise Refused(
+            f"release plan {plan!r} is ambiguous: more than one milestone is titled {plan!r} ({urls})"
+        )
     milestone = exact[0]
     issues = milestone["plans"]["nodes"]
     due = milestone.get("dueOn")

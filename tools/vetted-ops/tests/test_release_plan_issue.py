@@ -172,6 +172,13 @@ def test_only_the_exactly_named_milestone_counts() -> None:
     assert milestone["url"].endswith("/milestone/3")
 
 
+def test_two_milestones_with_the_plan_title_are_refused_not_guessed() -> None:
+    raw = _result((ISSUE_URL, GOOD), extra=("3.0.0",))
+    with pytest.raises(release_plan_issue.Refused, match="more than one milestone") as exc:
+        release_plan_issue.fields("3.0.0", raw)
+    assert "/milestone/1" in str(exc.value) and "/milestone/2" in str(exc.value)
+
+
 def test_no_milestone_is_no_release_plan() -> None:
     with pytest.raises(release_plan_issue.NoPlan, match=r"^no release plan '3\.0\.0'"):
         release_plan_issue.fields("3.0.0", _result((ISSUE_URL, GOOD), title="3.0.0rc1"))
