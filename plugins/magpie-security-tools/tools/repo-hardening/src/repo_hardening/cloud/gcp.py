@@ -507,6 +507,15 @@ class GcpAdapter:
 
     # ---- permissions -----------------------------------------------------
 
+    def _hierarchy_resources(self) -> frozenset[str]:
+        """The project's resource name and those of the supplied folders and organization."""
+        return frozenset(
+            {
+                f"//cloudresourcemanager.googleapis.com/projects/{self._project}",
+                *(f"//cloudresourcemanager.googleapis.com/{name}" for name in self._ancestors or {}),
+            }
+        )
+
     def _bindings_for(self, account: _Account) -> list[tuple[str, str, str]] | Unknown:
         """``(role, resource, member)`` for every read binding that names ``account``."""
         if self._ancestors is None:
@@ -635,9 +644,7 @@ class GcpAdapter:
                 continue
             for role, resource, _ in bindings:
                 # Project, folder and organization grants reach every bucket below them.
-                if resource == bucket_resource or resource.startswith(
-                    "//cloudresourcemanager.googleapis.com/"
-                ):
+                if resource == bucket_resource or resource in self._hierarchy_resources():
                     if role in roles:
                         return True
                     if not role.startswith("roles/"):
