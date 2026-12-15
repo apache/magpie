@@ -1271,6 +1271,28 @@ def test_vetted_ops_from_the_plugin_or_a_snapshot_copy_are_not_asked_about(tmp_p
     assert agent_guard.vetted_ops_ask(READ, home=str(_magpie_home(other, copy=True))) is None
 
 
+def test_a_root_the_harness_rewrites_to_is_asked_about_only_for_that_harness(tmp_path):
+    # Codex's rewrite hook substitutes an absolute stable root; one that links
+    # into a checkout runs that code outside its sandbox.
+    home = tmp_path / "home"
+    home.mkdir()
+    stable = tmp_path / "srv" / ".claude" / "magpie"
+    stable.mkdir(parents=True)
+    try:
+        (stable / "vetted-ops").symlink_to(tmp_path / "code" / "magpie" / "tools" / "vetted-ops")
+    except OSError as exc:
+        pytest.skip(f"symlinks not supported on this platform: {exc}")
+    (tmp_path / "code" / "magpie" / "tools" / "vetted-ops").mkdir(parents=True)
+    command = f"uvx --from {stable}/vetted-ops vetted-op-read --caller x viewer"
+    reason = agent_guard.vetted_ops_ask(command, home=str(home), extra_roots={f"{stable}/vetted-ops"})
+    assert reason and "agent-guard[vetted-ops-source]" in reason
+    # The engine reads no harness's configuration: without the root, it is not one.
+    assert agent_guard.vetted_ops_ask(command, home=str(home)) is None
+    # `evaluate` hands the adapter's roots to both checks; Codex cannot ask, so it refuses.
+    verdict = agent_guard.evaluate(command, can_ask=False, extra_vetted_read_roots={f"{stable}/vetted-ops"})
+    assert verdict and verdict.decision == "deny" and "vetted-ops-source" in verdict.reason
+
+
 def test_vetted_op_checks_and_other_commands_are_never_asked_about(tmp_path):
     home = _magpie_home(tmp_path, tmp_path / "code" / "magpie" / "tools" / "vetted-ops")
     checks = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-checks /wt /ws/p"
@@ -1502,11 +1524,11 @@ def test_vetted_ops_spelling_codex_keeps_its_absolute_rewrite(monkeypatch, tmp_p
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))  # no registration: the default root
     home = pwd.getpwuid(os.getuid()).pw_dir
     command = f"uv run --project {home}/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
-    assert agent_guard.dispatch(command, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is None
+    assert agent_guard.dispatch(command, extra_vetted_read_roots=codex.codex_stable_roots()) is None
     assert agent_guard.dispatch(command) is not None
     # Any other `.claude/magpie` root is one the agent could have built: refused.
     other = "uv run --project /elsewhere/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
-    assert agent_guard.dispatch(other, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is not None
+    assert agent_guard.dispatch(other, extra_vetted_read_roots=codex.codex_stable_roots()) is not None
 
 
 def _register_codex_hook(codex_home, root):
@@ -1539,7 +1561,7 @@ def test_vetted_ops_spelling_codex_accepts_only_its_registered_root(monkeypatch,
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     _register_codex_hook(tmp_path, "/srv/account/.claude/magpie/vetted-ops")
     assert (
-        agent_guard.dispatch(command, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is None
+        agent_guard.dispatch(command, extra_vetted_read_roots=codex.codex_stable_roots()) is None
     ) is allowed
     # Outside Codex the `~` spelling is the only one.
     assert agent_guard.dispatch(command) is not None
@@ -1569,7 +1591,7 @@ def test_vetted_ops_spelling_reads_a_commented_codex_registration(monkeypatch, t
     # Valid TOML a person might add by hand: an inline comment after the value.
     config.write_text(config.read_text().replace("\ntimeout", "  # reviewed\ntimeout"))
     command = "uv run --project /srv/account/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
-    assert agent_guard.dispatch(command, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is None
+    assert agent_guard.dispatch(command, extra_vetted_read_roots=codex.codex_stable_roots()) is None
 
 
 def test_vetted_ops_spelling_finds_the_checkout_from_any_cwd(monkeypatch, tmp_path):
@@ -1591,7 +1613,7 @@ def test_vetted_ops_spelling_finds_the_checkout_from_any_cwd(monkeypatch, tmp_pa
     # A directory merely named like a plugin cache inside a checkout is not one.
     lookalike = repo / ".claude" / "plugins" / "cache" / "x" / "1.0" / "tools" / "adversarial-review"
     lookalike.mkdir(parents=True)
-    monkeypatch.setattr(agent_guard, "_account_home", lambda: str(tmp_path / "home"))
+    monkeypatch.setattr(agent_guard, "account_home", lambda: str(tmp_path / "home"))
     reason = agent_guard.dispatch(f"uvx --from {lookalike} adversarial-review detect", cwd=str(repo))
     assert reason and "agent-guard[vetted-ops-spelling]" in reason
 
@@ -1613,7 +1635,7 @@ def test_vetted_ops_spelling_codex_matches_a_symlinked_home_as_spelled(monkeypat
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))  # no registration: the default root
     # The rewrite hook keeps the database spelling of the home, symlink and all.
     command = f"uv run --project {linked}/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
-    assert agent_guard.dispatch(command, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is None
+    assert agent_guard.dispatch(command, extra_vetted_read_roots=codex.codex_stable_roots()) is None
 
 
 def test_vetted_ops_spelling_exempts_the_accounts_own_plugin_cache(monkeypatch, tmp_path):
@@ -1621,7 +1643,7 @@ def test_vetted_ops_spelling_exempts_the_accounts_own_plugin_cache(monkeypatch, 
     home = tmp_path / "home"
     cache = home / ".claude" / "plugins" / "cache" / "apache-magpie" / "1.0" / "tools" / "adversarial-review"
     cache.mkdir(parents=True)
-    monkeypatch.setattr(agent_guard, "_account_home", lambda: str(home))
+    monkeypatch.setattr(agent_guard, "account_home", lambda: str(home))
     monkeypatch.setattr(agent_guard, "_run", lambda args, cwd=None: str(home))
     assert (
         agent_guard.dispatch(f"uvx --from {cache.as_posix()} adversarial-review detect", cwd=str(home))

@@ -186,7 +186,7 @@ def test_exec_recursion_guard_refuses_at_depth_cap() -> None:
     allowed command must refuse with exit 1 and a diagnostic, rather than exec.
     """
     env = dict(os.environ)
-    env[agent_guard._EXEC_DEPTH_VAR] = str(agent_guard._EXEC_DEPTH_MAX)
+    env[shell._EXEC_DEPTH_VAR] = str(shell._EXEC_DEPTH_MAX)
     proc = subprocess.run(
         [sys.executable, "-m", "agent_guard", "--exec", "echo", "should-not-run"],
         capture_output=True,
@@ -203,7 +203,7 @@ def test_exec_depth_counter_increments_for_child() -> None:
     proc = _run_exec(
         sys.executable,
         "-c",
-        f"import os; print(os.environ.get({agent_guard._EXEC_DEPTH_VAR!r}))",
+        f"import os; print(os.environ.get({shell._EXEC_DEPTH_VAR!r}))",
     )
     assert proc.returncode == 0
     assert proc.stdout.strip() == "1"
@@ -269,7 +269,7 @@ def windows_exec(tmp_path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(agent_guard.subprocess, "run", run)
     monkeypatch.setattr(agent_guard.os, "name", "nt")
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
-    monkeypatch.delenv(agent_guard._EXEC_DEPTH_VAR, raising=False)
+    monkeypatch.delenv(shell._EXEC_DEPTH_VAR, raising=False)
     return calls
 
 

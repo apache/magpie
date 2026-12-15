@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 
 import agent_guard
+from agent_guard.harnesses import shell
 
 CORE_DENY = "git commit -m 'x\n\nCo-Authored-By: A <a@b.c>'"
 CHECKOUT_LAUNCH = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller x viewer"
@@ -505,7 +506,7 @@ def test_adapter_verdict(
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(worktree))
-    monkeypatch.setenv(agent_guard._EXEC_DEPTH_VAR, "0")
+    monkeypatch.setenv(shell._EXEC_DEPTH_VAR, "0")
     for name in (
         "MAGPIE_GUARD_OFF",
         "MAGPIE_GUARD_DIRS",
