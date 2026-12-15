@@ -26,10 +26,16 @@ description = "Repository-hardening catalogue as data, its validator, and the pr
 readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
-# stdlib-only — the catalogue is TOML, read with tomllib.
-dependencies = []
+dependencies = ["repo-health-config"]
+
+[tool.uv]
+exclude-newer = "7 days"
+
+[tool.uv.sources]
+repo-health-config = { path = "../repo-health-config" }
 
 [project.scripts]
+repo-hardening-zizmor = "repo_hardening.zizmor:main"
 repo-hardening-catalogue-validate = "repo_hardening:main"
 repo-hardening-select = "repo_hardening.selection:main"
 repo-hardening-check-files = "repo_hardening.checks_files:main"
@@ -47,10 +53,12 @@ src = ["src", "tests"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ANN", "B", "SIM"]
 
+[tool.magpie.checks]
+reads = [
+  "plugins/magpie-repo-health/skills/hardening-audit/checks/*.md",
+]
+
 [tool.pytest.ini_options]
 minversion = "8.0"
 addopts = "-ra -q"
 testpaths = ["tests"]
-
-[tool.uv]
-exclude-newer = "7 days"

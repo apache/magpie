@@ -86,6 +86,8 @@ The AWS CLI keeps the single sign-on token cache under `~/.aws/sso/cache/`, what
 **Refused.**
 Never run `aws configure` (without `sso`) in the dedicated folder: it writes an access key to `aws/credentials`, and the dispatcher refuses every call while that file holds anything.
 
+For your own everyday access to the account and for read-only AWS access in agent sessions outside these checks, see [AWS account access through IAM Identity Center](../setup/aws-identity-center-access.md).
+
 ## Google Cloud: your login, through impersonation
 
 **Administrator, once.**

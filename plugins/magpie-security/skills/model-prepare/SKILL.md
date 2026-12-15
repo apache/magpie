@@ -156,34 +156,31 @@ safe to put in front of maintainers who did not ask for it.
 
 ## Where the model itself comes from
 
-The model-writing procedure is **not** reimplemented here. It is maintained
-publicly by Alpha-Omega:
+The model-writing procedure is **not** reimplemented here.
+It comes from the implementation of the [security-model contract](../../../../tools/security-model/README.md)
+that `<project-config>/security-model.md` names in `security_model.implementation`
+(`built-in` when it names none), against the published rubric it names in `security_model.rubric`.
+This skill performs the contract's `prepare` and `backtest` actions through that implementation:
 
-> <https://github.com/alpha-omega-security/threat-model>
-
-That skill set is an orchestrator plus specialists: recon (orient, mine the
-existing `SECURITY.md` and prior rulings), surface (the deep code pass that
-produces the per-input trust table and the contract-dimension matrix), interview
-(question waves framed as proposed answers), authoring (the prose draft),
-backtest (route historical findings through the draft before anyone signs off),
-sidecar (the machine-readable companions), and triage (route one finding against
-the finished model). Its `references/output-structure.md` defines the §1.1–§1.19
-section structure, and its §1.17 defines the closed disposition set.
-
-Magpie references it; it does not vendor or fork it. So:
-
-- **When the Alpha-Omega skills are available** in the session, delegate: run its
-  orchestrator to produce `threat-model.md`, and use this skill for everything
+- **When the implementation provides `prepare`** and its skills are available in the session, delegate:
+  run it to produce the draft (for `alpha-omega`, the plugin's `threat-model` orchestrator,
+  [mapping](../../../../tools/security-model-alpha-omega/README.md)), and use this skill for everything
   around it — the consent conversation, the PR, the review loop, the handoff.
-- **When they are not**, follow the published rubric by URL, and say in the PR
-  body which rubric the draft was written against. Do not paraphrase the rubric
-  into this file; a second copy of a spec is a second spec.
+- **Otherwise** (`built-in`, or the implementation is not available in this harness), follow the
+  published rubric by URL ([mapping](../../../../tools/security-model-built-in/README.md)), and say in
+  the PR body which rubric the draft was written against. Do not paraphrase the rubric into this file;
+  a second copy of a spec is a second spec.
+
+The section numbers this skill cites (§1.1 header, §1.15 known non-findings, §1.17 dispositions, §1.18
+open questions) are those of the default rubric's structure; an implementation with another format maps
+them in its README.
 
 Either way, record which rubric the model was written against as a row of the §1.1 header,
-`| Rubric | Alpha-Omega threat-model <version> @ <commit> |`:
-the installed plugin's version and short commit (on Claude Code, `threat-model@threat-model` in `installed_plugins.json`),
+`| Rubric | <implementation> <version> @ <commit> |`:
+the implementation's installed version and short commit (for `alpha-omega` on Claude Code,
+`Alpha-Omega threat-model <version> @ <commit>` from `threat-model@threat-model` in `installed_plugins.json`),
 or the release and commit of the published rubric followed by URL.
-The setup pre-flight compares that pin with the installed copy and suggests `security-model-verify` when they differ.
+`security-model-verify` compares that pin with the implementation in use and reports a difference as a soft gap.
 
 ## Procedure
 

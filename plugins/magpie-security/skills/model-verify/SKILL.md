@@ -218,9 +218,11 @@ repository separately.
 
 ## The rubric
 
-The completeness half of this check is measured against the **Alpha-Omega
-threat-model skill set** — the maintained, public specification of what a
-security model for an open-source project contains:
+This skill is the `verify` action of the [security-model contract](../../../../tools/security-model/README.md),
+whichever implementation `<project-config>/security-model.md` names in `security_model.implementation`.
+The completeness half of this check is measured against the published rubric named in
+`security_model.rubric`; by default the **Alpha-Omega threat-model specification**, the maintained,
+public specification of what a security model for an open-source project contains:
 
 > <https://github.com/alpha-omega-security/threat-model>
 >
@@ -230,7 +232,8 @@ security model for an open-source project contains:
 Magpie does not vendor, mirror, or fork that specification. It is referenced by
 URL, and the minimum bar below names the sections by their numbers in it. When
 the upstream numbering changes, the fix is to update this table — not to keep a
-divergent copy.
+divergent copy. A project on another rubric reads the bar through its implementation's
+mapping of the contract interface.
 
 ### Check A — Discoverability (hard gate)
 
@@ -273,10 +276,10 @@ a bare heading counts as missing.
 | §1.17 Triage dispositions | The closed outcome set plus its precedence. Without it every finding is implicitly `MODEL-GAP`. |
 
 **Rubric pin — a soft gap, never a grade change.** The §1.1 header records the rubric the model was
-written or last checked against, `| Rubric | Alpha-Omega threat-model <version> @ <commit> |`.
+written or last checked against, `| Rubric | <implementation> <version> @ <commit> |`.
 A header with no such row, or one with no version and commit, is reported as a soft gap with the
 remediation of adding the pin of the rubric this run checked against.
-A pin that differs from the installed rubric is reported the same way, naming both.
+A pin that differs from the implementation in use (for `alpha-omega`, the installed plugin) is reported the same way, naming both.
 
 Not part of the minimum bar — good to have, verification passes without them:
 §1.6 build-time and configuration variants (required only when the project has
@@ -343,9 +346,9 @@ security-relevant build flags), §1.19 the machine-readable companions.
    the assessment plus the proposed remediation together. Wait.
 
 6. **For a PR**, build the diff with the bundled helper (below) and show it. For
-   missing model *sections*, generate the draft prose with the Alpha-Omega
-   authoring skill if it is installed, or from the project's own public artefacts
-   if it is not — and tag every claim with its provenance. Never invent a
+   missing model *sections*, generate the draft prose with the configured
+   implementation's `prepare` skills if they are available (for `alpha-omega`, its
+   authoring skill), or from the project's own public artefacts if not — and tag every claim with its provenance. Never invent a
    maintainer position: an inferred claim carries an inferred tag and a matching
    open question in §1.18.
 

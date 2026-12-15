@@ -1,0 +1,7 @@
+{
+  "name": "permission error is unknown",
+  "set": {
+    "records.storage.0.protection.versioning": {"unknown": "storage.versioning permission denied"},
+    "expected_results.H-CL-06": "UNKNOWN"
+  }
+}

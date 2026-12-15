@@ -71,12 +71,15 @@ grep claude-iso ~/.bashrc:
 
 ## Check 5 — Tool versions
 
-tools/agent-isolation/pinned-versions.toml:
+Framework checkout: /home/eve/magpie (path supplied by the user)
+/home/eve/magpie/tools/agent-isolation/pinned-versions.toml:
   [tools.bubblewrap]  version     = "0.11.2"   (Linux only)
   [tools.socat]       version     = "1.8.1.3"  (Linux only)
   [tools.claude-code] min_version = "2.1.150"  (floor; runtime tracks @latest)
 
 Installed:
+  bwrap --version: bubblewrap 0.11.2
+  socat -V: socat version 1.8.1.3
   claude --version: 2.1.150
 Harness: Claude Code
 

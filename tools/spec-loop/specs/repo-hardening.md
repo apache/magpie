@@ -31,18 +31,23 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 ## Where it lives
 
 - Design and plan: [`docs/designs/2026-12-12-repo-hardening.md`](../../../docs/designs/2026-12-12-repo-hardening.md), [`docs/designs/2026-12-12-repo-hardening-plan.md`](../../../docs/designs/2026-12-12-repo-hardening-plan.md).
-- Skills: `plugins/magpie-repo-health/skills/hardening-audit/` (`repo-hardening-audit`; the profile and measure selection has shipped, its checks and `scripts/cloud/` are planned) and `plugins/magpie-repo-health/skills/hardening-apply/` (`repo-hardening-apply`; the file changes have shipped, the settings and cloud steps are planned).
-- Catalogue and selection: `tools/repo-hardening/` (`catalogue.toml`, its validator, and `repo-hardening-select`).
+- Skills: `plugins/magpie-repo-health/skills/hardening-audit/` (`repo-hardening-audit`: configuration, selection, file checks, API checks and the combined report have shipped; `scripts/cloud/` is planned) and `plugins/magpie-repo-health/skills/hardening-apply/` (`repo-hardening-apply`: the file changes and the settings step have shipped; the cloud step is planned).
+- Catalogue, selection and checks: `tools/repo-hardening/` (`catalogue.toml`, its validator, `repo-hardening-select`, `repo-hardening-check-files` (#2934), `repo-hardening-check-api` (#2933), `repo-hardening-report` (#2935) and `repo-hardening-apply-settings` (#2943), with `templates/infra-ticket.tmpl` and `templates/admin-request.tmpl`).
+  `yaml_subset.py` is the single standard-library reader for workflow, Dependabot, hook and `.asf.yaml` files (#2938).
 - File recipes: `tools/repo-hardening/src/repo_hardening/apply_files.py` (`repo-hardening-apply-files`), tested against the fixture repositories under `tools/repo-hardening/tests/fixtures/repos/`.
-- Planned configuration: the `repo_health.hardening` block in `plugins/magpie-setup/templates/repo-health-config.md`.
-- Planned state: `repo-health-state.json` in the personal layer.
+- Cloud contract: `tools/repo-hardening/src/repo_hardening/cloud/contract.py`, with the shared recorded conformance scenarios and adapter harness under `tools/repo-hardening/tests/cloud/conformance/`.
+- Configuration: the `repo_health.hardening` block in `plugins/magpie-setup/templates/repo-health-config.md`, loaded and validated by `tools/repo-health-config/` (`repo-health-config hardening`, exit 1 on errors); a personal-layer copy may only add opt-outs, marked personal (#2917).
+- State: `repo-health-state.json` in the checkout's personal layer, next to `reconciled.json`, written by `repo-hardening-report` through `setup_preflight.repo_health_state` (atomic write, mode `0600`, listed in `BOOKKEEPING` so it never makes a layer look configured; #2919, #2935).
+- Cloud login guides: `docs/repo-health/cloud-login.md` (per provider, #2928), `docs/setup/aws-identity-center-access.md` (administrator side: Identity Center permission sets, `aws-vault`, the read-only `aws-ro` wrapper, #2960) and `docs/setup/aws-access-guide.md` (maintainer walkthrough, #2961).
 - Preflight suggestion: `plugins/magpie-setup/skills/setup/setup_preflight/repo_hardening.py` (the `repo-hardening-due` item, its `repo-hardening` section and the `record-suggestion` command), following `isolated-setup-update/preflight-proposal.md`.
+- Eval suites: `tools/skill-evals/evals/repo-hardening-audit/` and `tools/skill-evals/evals/repo-hardening-apply/`.
 
 ## Behaviour & contract
 
 - **Catalogue as data.**
   Every measure has a stable ID, a category, a title saying what it does, a check kind (repository files, GitHub API, external system), `applies_to` (`all` or `asf`), routes per management model and its origin.
-  A validator refuses duplicate IDs, missing pages or routes, unknown zizmor audit names, and ASF wording in entries that apply to all repositories.
+  Each measure has a reference page in `plugins/magpie-repo-health/skills/hardening-audit/checks/<ID>.md` with its purpose, evidence by source, change routes and pitfalls.
+  The catalogue hook uses `--pages-dir` to reject missing pages alongside duplicate IDs, missing routes, unknown zizmor audit names and ASF wording outside the ASF route of generic entries.
 - **Management model.**
   `asf` only when `project.md` declares `organization: ASF`.
   Otherwise `self-admin` when `GET /repos/{owner}/{repo}` returns `permissions.admin: true`, else `delegated`; the check repeats on every run.
@@ -52,25 +57,63 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 - **Read-only audit.**
   `repo-hardening-audit` writes only its state file.
   A missing permission yields UNKNOWN with the field to confirm, never a GAP.
+  `repo-hardening-check-files` checks every selected measure whose owner (the first `check_kind`, with H-ASF-03 moved to the API) is the file checks, against a local checkout (#2934).
+  It reads regular files only: no symbolic links, FIFOs or devices, nothing above 2 MiB, nothing executed.
+  A passing file part of a measure that also has an API or external part is UNKNOWN with the setting to confirm.
+  `repo-hardening-check-api` makes no network call: it evaluates reads saved with `vetted-op-read --caller repo-hardening-audit --save` (#2933).
+  While reads are missing it writes nothing and exits 3 with a `needs` list of `{op, args, save}`.
+  A failed read is UNKNOWN; for `branch-protection-get` and `dependabot-alerts-status` it counts as off only when the viewer is known to be an admin.
+  Under `asf`, H-ASF-03 lists each difference between the `github` keys `.asf.yaml` declares and the live settings.
+  Every check writes one record per measure in the shared result shape (schema 1, `source` `files` or `api`).
 - **Changes.**
   `repo-hardening-apply` writes local commits until the maintainer confirms push and PR.
-  Under `self-admin` it shows the settings calls as one batch, applies them after the maintainer approves the batch, stops at the first failure and reads each setting back.
-  Under `asf` it drafts INFRA tickets; under `delegated` it drafts a request on the channel the maintainer names.
+  Under `self-admin`, `repo-hardening-apply-settings plan` turns each GAP routed through the API into a numbered step (#2943, #2946).
+  A step holds the exact `vetted-op` write, limited to the `repo-hardening-apply` grant, the `vetted-op-read --save` reads before and after it, and the values the read-back must show.
+  Rulesets are written active with no bypass actor.
+  The skill shows the whole plan and asks once, then runs each step as its own command line, so the permission prompt confirms each write.
+  `verify --before-write` refuses a ruleset document changed since the plan (SHA-256), and `verify` compares the read-back with the expected values.
+  The run stops at the first declined or failed write, failed read-back or differing value, and never retries on its own.
+  Save names carry the plan's random id, and a save older than the plan counts as missing.
+  The module starts no process and makes no network call.
+  Measures the grant cannot change are listed to change by hand.
+  Under `asf` it drafts INFRA tickets; under `delegated` it drafts a request on the channel the maintainer names:
+  one ticket per measure group, and one request per recipient and measure group, with no ASF wording.
   Cloud changes are drafted as infrastructure code and never applied.
 - **Opt-outs.**
   Per measure or per category, with a required reason and an optional `until` date, in the committed project configuration; personal-layer opt-outs are marked as personal.
   Opted-out measures stay in the summary; an expired `until` turns them back into GAPs.
   Opt-outs of measures mapped to zizmor audits are mirrored into the zizmor configuration of `workflow-security-audit`.
+  `repo-hardening-report` applies the opt-outs, marks selected measures no check covered as UNKNOWN, and orders measures by `priority_overrides`, `default_priority`, then catalogue order.
+  It prints counts per category, the GAP and UNKNOWN rows with evidence, the opted-out measures, and the requests grouped by recipient (#2935).
+- **Workflow evidence.**
+  `workflow-security-audit --hardening-json` runs `repo-hardening-zizmor` on the local upstream checkout.
+  It maps findings by `zizmor_audits` (including H-DP-01), retaining unmapped findings and checking `pull_request_target` even under an opt-out.
+  Diagnostics supplement the file checks without producing duplicate measure results.
+  A clean workflow scan cannot pass H-WF-01 without the default token permission from the API.
+  A failed scan reports the error and retains usable findings.
 - **Schedule and state.**
   `check_interval_days` (default 28, 0 turns it off) and a fingerprint of the hardening inputs decide when the preflight suggests the audit.
   The preflight suggests and never runs it.
   `last_checked_at`, `last_suggested_at`, the catalogue version, the fingerprint and per-measure results are kept in `repo-health-state.json`; only the date and counts may be shared in the repository, when `share_state` is on.
 - **Cloud providers.**
-  One contract (identity discovery, trust, static credentials, permissions, session limit, storage protection, last use) with adapters for AWS, Google Cloud and Azure, using read-only calls through vetted ops and the maintainer's read-only login.
+  The provider-neutral contract for identity discovery, trust, static credentials, permissions, session limit, storage protection and last use, and its shared conformance suite, have shipped; adapters for AWS, Google Cloud and Azure remain planned and use read-only calls through vetted ops and the maintainer's read-only login.
+  The contract evaluates H-CL-01 through H-CL-08 from normalized records; H-CL-09 through H-CL-12 remain with the configuration-as-code work in T20b.
+  When normalized records cannot establish a gap, a measure is UNKNOWN with the fact to confirm; a definite gap in readable data takes precedence over that uncertainty.
+  H-CL-02 resolves and compares expected numeric IDs only for subjects carrying those claims; a numeric-only customized subject without an expected repository ID is UNKNOWN, while absent, unreadable or invalid expected IDs do not affect default `repo:` subjects.
+  H-CL-03 and H-CL-04 compare normalized action text case-insensitively.
+  H-CL-03 makes only bare, service-wide and provider-wide role wildcards definite write gaps; other `*` and `?` patterns are UNKNOWN unless the adapter establishes `wildcard_write`.
+  For H-CL-04, a no-deny provider considers only Allow grants and tests whether the unneeded action and grant patterns can match a common action; a provider with deny support receives coverage only from a matching unscoped Deny, normalized as an empty resource list or an exact `*` resource.
+  H-CL-05 requires per-identity evidence that the cloud change was applied before the relying workflow: false is a GAP, while missing, unreadable or invalid evidence is UNKNOWN; definite duration gaps still win.
+  A maximum passes only when `longest_job_seconds <= max_seconds <= max(longest_job_seconds, provider floor)`; AWS defaults to a 3600-second floor, and a maximum above the longest job is UNKNOWN when the provider has no configured floor, pending confirmation that the provider permits a lower lifetime.
+  H-CL-06's lifecycle owner hint names the one configuration place for that storage target, not a global owner shared by all targets.
+  H-CL-07 compares cloud identities with the identities current workflows log in as: false workflow-reference evidence is a GAP, true passes the identity check, and missing or unreadable evidence is UNKNOWN with a request to confirm that a workflow still logs in as the identity; identity last use remains supporting evidence only.
+  Static credentials retain the time rule: last use before the cutoff is a GAP, while explicit `NeverUsed` is a GAP when created before the cutoff and passes when created on or after it; `NeverUsed` with missing, unreadable or invalid creation and `last_used=None` are UNKNOWN.
+  H-CL-08 validates every actual and expected subject as a wildcard-free default or customized repository/environment subject before set equality can PASS; equal empty, malformed, wildcarded or wrong-repository sets are GAPs.
   Cloud checks are opt-in per provider; without a configured provider the cloud measures are asked as questions and the answers are kept with their date.
 - **Cloud CLI access.**
   `aws`, `gcloud` and `az` run only through the `vetted-op-cloud` dispatcher: a closed catalogue of read operations, excluded from the sandbox, behind an `ask` rule, with a hook that refuses direct calls.
   Credentials live in dedicated folders under `~/.config/apache-magpie/cloud/` that the agent cannot read, and come from single sign-on (IAM Identity Center, `gcloud auth login` with service-account impersonation, `az login` through Entra ID) that the maintainer runs in their own terminal; key-based profiles are refused.
+  Before each operation `vetted-op-cloud` checks that the provider's session comes from single sign-on (an IAM Identity Center role, a non-service gcloud account with no credential-file or token-file override, an Azure `user` account with no service principal), and otherwise refuses with the login command (#2928).
 - **Cloud configuration as code.**
   Cloud changes are drafted as Terraform or OpenTofu (`cloud.iac.tool`), split into an access layer (federation, plan and apply identities, state backend) applied by an administrator through single sign-on, and a workload layer applied by CI.
   The workflow template plans in an environment with a required reviewer and applies the saved plan from the default branch through a second environment with required reviewers; plan and apply use separate identities, each trusting one environment through GitHub OIDC, pinned by subject and numeric repository and owner IDs where the provider allows.
@@ -115,12 +158,9 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/repo-harde
 
 ## Known gaps
 
-- **Partly built.**
-  The catalogue, the configuration block, the state file, the audit and the apply skill's file changes have shipped; the apply skill's settings and cloud steps and the eval suites are proposed, and the tasks and their dependencies are in the plan.
-  <!-- gap-closes-when: path-exists:tools/skill-evals/evals/repo-hardening-apply -->
+- **Cloud implementation remains.**
+  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; the AWS, Google Cloud and Azure adapters and the apply skill's cloud drafts and templates remain proposed in the plan.
+  <!-- gap-closes-when: path-exists:plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud -->
 - **Open design questions.**
   One audit skill or one per category; whether a fingerprint change alone triggers a suggestion; the `share_state` default; batching of INFRA requests; whether the CI template ships first.
-  <!-- gap-closes-when: none (narrative) -->
-- **Related cleanups in the family.**
-  `ci-runner-audit` ignores its config keys; `license-compliance-audit` key names differ from the template; `dependency-license-audit` lacks `requires_config`; several audits write to `/tmp`.
   <!-- gap-closes-when: none (narrative) -->

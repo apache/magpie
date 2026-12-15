@@ -292,6 +292,7 @@ Exit 1 means an input file is unusable: show the `errors` and stop.
 
 ## References
 
+- [Measure reference](checks/): one page per catalogue ID, with evidence sources, change routes and pitfalls for maintainers.
 - [Repository hardening design](../../../../docs/designs/2026-12-12-repo-hardening.md): the management model, ASF scoping, opt-outs, state and output.
 - [`tools/repo-hardening`](../../../../tools/repo-hardening/README.md): the catalogue, its validator, `repo-hardening-select` and `repo-hardening-report`.
 - [`tools/repo-health-config`](../../../../tools/repo-health-config/README.md): the `repo_health.hardening` block.

@@ -59,7 +59,14 @@ the same findings with nobody able to close them cheaply.
 
 ## The rubric is external, and stays external
 
-The specification of what a model contains is maintained publicly by
+Who prepares and maintains a model is the project's choice:
+the [security-model contract](../../tools/security-model/README.md) defines the actions
+(`prepare`, `backtest`, `verify`, `update`, `route`, `export`) and the minimal interface a model exposes,
+and `<project-config>/security-model.md` names the implementation in `security_model.implementation`:
+[`built-in`](../../tools/security-model-built-in/README.md), where the security skills follow a published rubric by URL,
+or [`alpha-omega`](../../tools/security-model-alpha-omega/README.md), which delegates to the Alpha-Omega threat-model plugin.
+
+The default rubric, the specification of what a model contains, is maintained publicly by
 **Alpha-Omega**:
 
 > <https://github.com/alpha-omega-security/threat-model>

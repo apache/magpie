@@ -14,7 +14,7 @@
     - [Normative statement](#normative-statement)
     - [Why this is the load-bearing principle](#why-this-is-the-load-bearing-principle)
     - [Five concrete consequences](#five-concrete-consequences)
-    - [Narrow auto-merge carve-out](#narrow-auto-merge-carve-out)
+    - [Agentic Autonomous: autonomous analysis, confirmed merges](#agentic-autonomous-autonomous-analysis-confirmed-merges)
     - [Anti-patterns to avoid](#anti-patterns-to-avoid)
   - [Principle 2 — Secure sandbox by default](#principle-2--secure-sandbox-by-default)
     - [Normative statement](#normative-statement-1)
@@ -144,19 +144,28 @@ A skill that triages 200 PRs in 10 minutes is doing 200 state changes. If the ma
 
 1. **Propose-then-apply, always.** The agent's natural unit of work is "here is the proposal, will you confirm?". The "apply" pass that follows confirmation is mechanical — no reasoning, no surprises, no second proposal hidden inside.
 2. **Per-proposal confirmation, no batch yes.** Multiple state changes in the same response require a confirmation surface that lets the maintainer say "1, 3, 4 yes; 2 no". `all` as a one-keystroke shortcut is acceptable; the agent must still surface every item before honouring it.
-3. **No standing pre-approvals.** A skill MUST NOT support a config switch that says "auto-approve every X-class proposal". The boundary between Agentic Drafting (agent-authored fix with human review) and Agentic Autonomous (narrowly-scoped auto-merge) is exactly this; Agentic Autonomous is governed by a separate, much stricter contract (see Principle 1, *narrow auto-merge carve-out* below).
+3. **No standing pre-approvals.** A skill MUST NOT support a config switch that says "auto-approve every X-class proposal". Agentic Autonomous does not cross this line either: it automates the analysis and the proposal, never the decision to merge (see Principle 1, *Agentic Autonomous: autonomous analysis, confirmed merges* below).
 4. **Drafts, never sends.** Outbound communication (email, chat) is **drafted** by the agent and stored in the communication system's drafts folder. The maintainer reviews and presses Send. The framework MUST NOT have a "yes, send the draft" path that bypasses the human read.
 5. **Audit log of every confirmation.** Every applied state change writes a structured audit-log entry: timestamp, maintainer identity, proposal text, applied diff, triggering skill. Open-source maintenance is a public-trust activity; the trail makes future review possible.
 
-### Narrow auto-merge carve-out
+### Agentic Autonomous: autonomous analysis, confirmed merges
 
-Agentic Autonomous ("limited fix-and-merge", in Apache Magpie's terminology) is the explicit exception. It permits auto-merge, but only after **all** of the following gate conditions hold:
+Agentic Autonomous ("limited fix-and-merge", in Apache Magpie's terminology) is not an exception to this principle.
+What runs autonomously is the work before the decision: the agent finds the eligible changes, prepares and rebases them, checks them, and proposes what to merge, at whatever volume the project needs.
+The decision to merge stays with a maintainer, always:
+
+- **Every merge is confirmed by a maintainer.** No policy, allow-list or project setting merges a change on its own; the allow-list decides only what the agent may propose.
+- **Confirmations may be batched.** Several changes of the same nature (a run of dependency bumps, say) can be reviewed, checked and approved together, under one confirmation. The batch follows consequence 2: every change in it is listed before the confirmation, and any one of them can be taken out.
+- **A forge's auto-merge is not autonomous merging.** GitHub's auto-merge, for one, merges a pull request once its checks pass: a maintainer has already decided to merge that change, and the forge only waits for the checks. Turning it on is the maintainer's decision for that one change (or their confirmation of the agent doing so), never a standing rule for a class of changes.
+- **The audit log names the maintainer** who confirmed each merge (consequence 5). Withdrawing a confirmation is the maintainer's own act, such as turning auto-merge off before the checks finish; a change to the allow-list affects only what is proposed afterwards.
+
+The mode itself is turned on only after **all** of the following gate conditions hold:
 
 - The change class is on a per-project, per-class allow-list (lint fixes, dependency bumps within an allow-list, license headers, formatting, broken-link repair). Security-class changes are explicitly out.
 - The project has been running Agentic Triage, Agentic Mentoring, and Agentic Drafting with HITL confirmation for at least two release cycles, and a contributor-sentiment evaluation says the project is healthier, not just faster. See [`docs/contributor-sentiment.md`](../contributor-sentiment.md) for the evaluation methodology and the four signal dimensions (thread tone, time-to-first-reply, first-PR retention, reviewer load) that constitute this gate.
-- Every auto-merged change is reversibly logged; reverts are one keystroke away.
+- Every merged change is reversibly logged; reverts are one keystroke away.
 
-The carve-out exists because lint-rebase-format has marginal human value and should not require a human in the loop forever. It is **off by default** in the reference implementation. A project that turns it on without first running the manual loop has skipped the proof.
+The mode exists because lint-rebase-format work is cheap to judge and costly to prepare: the agent removes the preparation, and the maintainer's confirmation of a checked batch takes seconds. It is **off by default** in the reference implementation. A project that turns it on without first running the manual loop has skipped the proof.
 
 ### Anti-patterns to avoid
 

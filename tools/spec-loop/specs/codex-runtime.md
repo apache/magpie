@@ -73,6 +73,7 @@ tool adapters, and uses its own sandbox, rules, and approvals.
    sandbox-lint reports any allow rule that runs either unprompted, taking
    Codex's strictest-matching-decision-wins evaluation into account, and the
    rule-classification probe checks both.
+   Direct `aws`, `gcloud`, `az`, `gsutil`, `bq` and `aws-vault` commands are forbidden, and sandbox-lint requires a forbidden rule covering all six (#2947).
 6. Project trust is a human decision. Setup never edits Codex trust state.
 7. The .codex policy files are committed and reviewed; existing unrelated
    .codex configuration is preserved during adoption and upgrade.

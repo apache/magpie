@@ -64,9 +64,8 @@ installed, not to match what the framework has started shipping.
 - `magpie-security` — **cost.**
   It is maintainer-only work;
   committing it would make every contributor pay its always-on context cost for work only one person does.
-  Whoever runs it on Claude Code should also install the Alpha-Omega threat-model plugin at user scope, the security family's strongly recommended companion:
-  print `/plugin marketplace add alpha-omega-security/threat-model` and `/plugin install threat-model@threat-model`, and never run them unasked
-  ([companion page](../../../../docs/setup/companion-skills.md#alpha-omega-threat-model)).
+  When the project's `security_model.implementation` names a plugin-backed implementation, whoever runs it on Claude Code also needs that plugin at user scope:
+  print the install commands from its implementation README (for `alpha-omega`, [`tools/security-model-alpha-omega`](../../../../tools/security-model-alpha-omega/README.md)), and never run them unasked.
 - `magpie-contributor-growth` — **gaming risk.**
   It is excluded from adoption by default; see below.
 
@@ -118,10 +117,39 @@ if one is already committed there, name it in the recap and recommend moving it 
 
 ## Step 2 — Write the floor lock
 
-The floor from Step 1 is recorded in `.apache-magpie.lock`, committed
-at the repo root. This is the project's adoption record, and it is
-harness-neutral: write it on **every** client, including the ones that
-cannot express the derived wiring in Step 3.
+The floor from Step 1 is written to `.apache-magpie.lock`, committed
+at the repo root, by the shipped `setup-lock-write` command. This is the
+project's adoption record, and it is harness-neutral: run it on **every**
+client, including the ones that cannot express the derived wiring in
+Step 3.
+
+Run it from the adopting repository's root, through the installed
+pre-flight package with the same `PYTHONPATH` selector as
+[Step 3](#step-3--write-the-derived-wiring), first **without** `--write`:
+
+```bash
+PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)" \
+  magpie-python -P -m setup_preflight.lock_write \
+  --min-version <version> \
+  --plugin magpie-setup --plugin magpie-utilities \
+  --plugin magpie-agent-guard --plugin magpie-vetted-ops \
+  --plugin magpie-security-tools
+```
+
+That run reports the change and leaves the file alone.
+Show the user the report (and, on a re-adoption, the floor diff below), including any `comments_dropped` or `comment_lines_dropped`,
+and run the same command again with `--write` only once they confirm.
+From the run's directory, the default `--lock` is the adopting repository's `.apache-magpie.lock`.
+
+When developing Magpie itself, the same command runs from the framework checkout
+as `uv run --project tools/setup-preflight setup-lock-write`;
+there, pass `--lock <adopter-root>/.apache-magpie.lock` explicitly,
+because the default names Magpie's own local marker and the command refuses it.
+
+The command refuses a floor that breaks the Step 1 rules
+(no `magpie-setup` or `magpie-vetted-ops`, or a family that needs `magpie-security-tools` without it).
+It preserves the `reconciled:` block and the comment lines above plugin
+entries, and it refuses to lower `min_version`. It writes this shape:
 
 ```text
 # .apache-magpie.lock — committed; the project's floor.
@@ -135,12 +163,13 @@ plugins:
   - magpie-utilities
   - magpie-agent-guard
   - magpie-vetted-ops
+  - magpie-security-tools
 ```
 
 - **`min_version` is the Magpie version installed on this machine right
   now** — the version the maintainer is actually validating against.
   Read it from `claude plugin list --json`, or from the running agent's
-  equivalent. Record it **verbatim**: a `.devNNNN` build adopted
+  equivalent. Pass it **verbatim**: a `.devNNNN` build adopted
   mid-cycle is written as it stands, not rounded up or down to a
   release. [`locks.md`](locks.md#method-marketplace--the-adoption-floor)
   explains why PEP 440 makes that correct.
@@ -151,7 +180,7 @@ plugins:
 - **`url` is `apache/magpie`.** See
   [`locks.md`](locks.md#url-is-a-security-boundary) — a floor naming
   any other marketplace loses the pre-flight's automatic behaviour, so
-  do not write one unless the user has a reason and knows the cost.
+  do not name one unless the user has a reason and knows the cost.
 
 **If a lock already exists**, this is a re-adoption. Show the diff
 between the existing floor and the one Step 1 produced, and let the

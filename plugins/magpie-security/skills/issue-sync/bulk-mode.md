@@ -318,14 +318,26 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
    Every body file is still in the workspace; the old manifest is gone, and is never rebuilt whole.
    With `each`, or a refusal saying batching is off, apply one call at a time as before.
 
-5b. **Chain: import, triage, then review the fix PRs others opened.**
-    After the apply loop and the [Step 5d sweep](apply-and-push.md#step-5d--end-of-sync-reconciliation-sweep-board--milestone--rm-hand-off), and before the state summary (step 6),
-    run three more stages, in this order, so the summary and the recap describe the tracker as the whole pass leaves it:
+   **The site records of every tracker announced in this run go in one change.**
+   When `advisory_records` is configured and several trackers reach the *Advisory archived on `<users-list>`* apply,
+   plan their records with **one** planner run ([`post-advisory-records.md`](post-advisory-records.md), *Several trackers announced in one run*),
+   show it as one item of the merged proposal naming every tracker, and run its commands once, after every one of those trackers' regen push.
+   In pull-request mode that is one site pull request; each tracker then gets its own `advisory-records v1` comment naming the shared URL.
+   Each record goes to the site as cve.org serves it, from its saved `cve-check-published` output; while cve.org has not published one of them, the planner refuses the batch:
+   say *"waiting for cve.org"* and plan the batch again on a later sync, never with the export in place of a cve.org record.
 
-    1. **Import.** Run [`security-issue-import`](../issue-import/SKILL.md) over its default window for reports on `<security-list>` that no tracker holds yet,
+5b. **Chain: allocate, import, triage, then review the fix PRs others opened.**
+    After the apply loop and the [Step 5d sweep](apply-and-push.md#step-5d--end-of-sync-reconciliation-sweep-board--milestone--rm-hand-off), and before the state summary (step 6),
+    run these stages, in this order, so the summary and the recap describe the tracker as the whole pass leaves it:
+
+    1. **Allocate, as one batch.** Collect every tracker in the run that the team decided is valid, that has no CVE yet, and that is not `defense-in-depth`.
+       Hand them to [`security-cve-allocate`](../cve-allocate/SKILL.md) together, as its [batch](../cve-allocate/batch.md): one allocation proposal and one confirmation for all of them, never one round per tracker.
+       A batch takes at most 20 trackers, so split a longer list into batches of up to 20, each confirmed once.
+       The trackers that get an ID go through the batch's own Step 4 proposal and its one bulk sync; a tracker that drops out or stays pending is listed in the recap.
+    2. **Import.** Run [`security-issue-import`](../issue-import/SKILL.md) over its default window for reports on `<security-list>` that no tracker holds yet,
        and apply the imports the operator confirms.
        Each new tracker lands in `needs triage`, so the next stage picks it up.
-    2. **Triage.** Run [`security-issue-triage`](../issue-triage/SKILL.md) twice over:
+    3. **Triage.** Run [`security-issue-triage`](../issue-triage/SKILL.md) twice over:
        first a new proposal for every `needs triage` tracker that has none (including the trackers the import just created);
        then `--retriage` on the decided or proposed trackers where a security-team member **other than the operator** replied after the latest proposal
        (not the proposer, not a skill-authored comment).
@@ -340,7 +352,8 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
        and so does one on an open fast-tracked tracker.
        A reply that settles the disposition is reported as decided, with the skill to run next ([`cve-allocate`](../cve-allocate/SKILL.md), [`issue-invalidate`](../issue-invalidate/SKILL.md) or [`issue-deduplicate`](../issue-deduplicate/SKILL.md));
        one that disagrees or adds facts gets a fresh proposal.
-    3. **Review the fix PRs others opened.** List every open `<upstream>` PR that a tracker in the run names as its fix (the subagent report's `fix_pr`, or a PR the sync linked to it)
+       A tracker the triage pass settles as valid is not allocated in this run: the recap lists it with the others still waiting for an ID, under one batch command.
+    4. **Review the fix PRs others opened.** List every open `<upstream>` PR that a tracker in the run names as its fix (the subagent report's `fix_pr`, or a PR the sync linked to it)
        and whose author is not the operator. Review each against its tracker:
        - **Scope.** Does it fix the root cause the tracker records, completely, within the fix scope the team agreed on the tracker?
        - **Public text.** Do its title, description and commit messages stay clear of the security framing?
@@ -354,12 +367,14 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
        Record each PR's outcome as `{pr, tracker, outcome, note}` for step 6:
        `outcome` is `approved`, `changes requested`, `commented` or `not reviewed`; `note` is one line for the team (*"tests missing"*), never quoted discussion.
 
-    Each chained skill keeps its own confirmation checkpoints: the import proposal, each triage comment, each review comment.
+    Each chained skill keeps its own confirmation checkpoints: the allocation batch, the import proposal, each triage comment, each review comment.
     **A declined stage stops the chain cleanly.** When the operator declines or cancels a stage, run none of the later ones,
     skip to step 6 (when a summary was kept) and the recap, and say in the recap which stages did not run.
-    A stage that finds nothing to do (no new report, nothing to triage, no PR by someone else) is not a decline: record *none* and go on.
-    The recap gets one line per stage (reports imported, proposals posted, PRs reviewed with their outcomes),
+    A stage that finds nothing to do (no tracker waiting for an ID, no new report, nothing to triage, no PR by someone else) is not a decline: record *none* and go on.
+    The recap gets one line per stage (IDs allocated, reports imported, proposals posted, PRs reviewed with their outcomes),
     and its next-step recommendation comes from the last stage that produced work, not from the sync.
+    Trackers still waiting for an ID (declined, dropped out, pending, or settled as valid by the triage stage) appear together under one batch command, `cve-allocate <N>, <N>, …`,
+    as [the next-step recommendation](next-step.md#in-bulk-mode-one-batch-command) describes.
 
 6. **State-summary draft, after the apply, the end-of-sync sweep and the chain.**
    When `parse-bulk-reply` returned `summary: draft`, run this after the apply loop, the [Step 5d sweep](apply-and-push.md#step-5d--end-of-sync-reconciliation-sweep-board--milestone--rm-hand-off) and the step 5b chain, and before the recap.
@@ -471,10 +486,13 @@ bucket it into the Step 14→15 close-out **regardless** of an empty *Public adv
 - **Gmail drafts are created by the orchestrator**, only after user confirmation, from its main context.
 - **One draft per thread, never merged across trackers.** The merged *proposal* is for review only;
   each tracker's reporter draft stays a separate draft on its own thread, even when several trackers share a reporter (Golden rule 3).
+- **One site change for the run's announced records.** The cve-json-file records of every tracker announced in the run are planned together and published once,
+  as one commit and, in pull-request mode, one site pull request; never one pull request per tracker.
 - **At most one state summary per run, to `<security-list>` only.** It is a new thread to the private list, never a reply on a reporter thread and never addressed to a public list;
   `<sm> nudge-summary` refuses a missing or public address.
-- **The chain runs in order, and the summary comes last.** Apply and sweep, import, triage, fix-PR review, state summary, recap (step 5b).
+- **The chain runs in order, and the summary comes last.** Apply and sweep, allocation batch, import, triage, fix-PR review, state summary, recap (step 5b).
   Each chained skill keeps its own confirmations; a declined stage ends the chain, and the summary and recap report what ran.
+  The trackers waiting for an ID are allocated together, as one batch per 20 trackers, never one confirmation round per tracker.
   Every review comment on a fix PR is drafted, scrubbed and posted only on the operator's confirmation.
 - **Confidentiality still applies** to subagents: no `<tracker>` content leaks into any public surface.
 - **Link-form self-check still applies** to the merged output — every `#NNN` is a clickable link per Golden rule 2.

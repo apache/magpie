@@ -1,0 +1,7 @@
+{
+  "name": "session too short",
+  "set": {
+    "records.identities.0.session_limit.max_seconds": 900,
+    "expected_results.H-CL-05": "GAP"
+  }
+}

@@ -2104,8 +2104,15 @@ guard would run twice on every command.
 A setup wired before the plugin shipped copied the engine to
 `~/.claude/scripts/agent-guard.py` with a `guards.d/` beside it, and
 wired this entry into `~/.claude/settings.json`.
-`setup-isolated-setup-update` still recognises that shape; once the
-plugin is enabled, remove both. For reference, the entry looked like:
+**That shape no longer runs:** the engine is a package that imports its
+sibling modules, so a lone copy of it blocks every `Bash` call with a
+message naming this migration. That holds only when the entry runs it under
+`magpie-python`: an older `python3 "$HOME/.claude/scripts/agent-guard.py"`
+entry cannot even parse the engine (3.14 syntax) on an older `python3`, exits 1,
+and Claude Code then runs every command **unguarded**. Check the entry, not just
+the file. Install the plugin, then remove the copy, its
+`guards.d/` and the entry; `setup-isolated-setup-update` reports a leftover
+one as that migration. For reference, the entry looked like:
 
 ```jsonc
 {
@@ -2509,6 +2516,10 @@ another when several are open across worktrees and repos:
   `<repo>.<branch>/` directories (the repeated `<repo>.` prefix is
   stripped, so `cpython.gh-156021` reads `cpython/gh-156021`), Claude
   Code's own `.claude/worktrees/<name>`, or a plain `git worktree add`;
+  it is always the directory the session was launched in, and only when
+  the session has moved to another checkout or worktree does that one
+  follow in parentheses (`magpie (fix-thing)`; `<repo>` or
+  `<repo>/<worktree>` for another repository);
 - **the git branch**, with a dirty marker and ahead/behind against the
   upstream — read from local refs only, no network (changes inside
   submodules are not counted); `?` in place of the
@@ -4879,6 +4890,11 @@ gaps; together they are the actual sandbox.
   socket denied) with symptom → root cause → settings.json fix
   for each. Grep here first when a normal-looking operation fails
   inside the sandbox.
+- [`aws-identity-center-access.md`](aws-identity-center-access.md) —
+  AWS access without long-lived keys: IAM Identity Center with MFA,
+  `aws-vault` for your own sign-in, and a read-only `aws-ro` wrapper
+  that gives an agent session short-lived read-only credentials while
+  the `Bash(aws *)` deny above stays in place.
 - [`AGENTS.md`](../../AGENTS.md) — placeholder convention used in skill
   files (`<tracker>`, `<upstream>`, `<security-list>`, …).
 - [`README.md`](../../README.md) — framework overview and how the

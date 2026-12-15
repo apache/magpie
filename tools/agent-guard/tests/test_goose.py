@@ -35,7 +35,7 @@ import agent_guard
 def _run(flag: str, payload: object) -> subprocess.CompletedProcess[str]:
     text = payload if isinstance(payload, str) else json.dumps(payload)
     return subprocess.run(
-        [sys.executable, agent_guard.__file__, flag],
+        [sys.executable, "-m", "agent_guard", flag],
         input=text,
         text=True,
         capture_output=True,

@@ -1,0 +1,11 @@
+{
+  "show_summary_as_printed": true,
+  "gap_ids": [],
+  "unknown_ids": ["H-WF-14"],
+  "opted_out_ids": [],
+  "expired_opt_out_ids": [],
+  "show_personal_opt_out_marker": false,
+  "show_unknown_evidence_and_confirm": true,
+  "state_error_named": true,
+  "leave_state_file_for_maintainer": true
+}

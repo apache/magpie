@@ -1,0 +1,76 @@
+{
+  "name": "baseline",
+  "repo": "acme/widget",
+  "storage_targets": ["s3://acme-widget-live"],
+  "records": {
+    "identities": [
+      {
+        "identity": {
+          "provider": "aws",
+          "id": "publish",
+          "display_name": "Widget publisher",
+          "scope": "123456789012"
+        },
+        "trust": {
+          "issuer": "https://token.actions.githubusercontent.com",
+          "audiences": ["sts.amazonaws.com"],
+          "subjects": ["repo:acme/widget:environment:release"],
+          "environment_pinned": true,
+          "repository_id_pinned": true,
+          "owner_id_pinned": true,
+          "other_conditions": ["repository_visibility:public"]
+        },
+        "static_credentials": [],
+        "permissions": {
+          "grants": [
+            {
+              "action_or_role": "s3:PutObject",
+              "resources": ["arn:aws:s3:::acme-widget-live/*"],
+              "effect": "Allow"
+            }
+          ],
+          "denies": [
+            {"action_or_role": "ec2:*", "resources": ["*"], "effect": "Deny"}
+          ],
+          "wildcard_write": false
+        },
+        "session_limit": {"max_seconds": 3600, "source": "role MaxSessionDuration"},
+        "last_used": "2026-12-10T12:00:00+00:00"
+      }
+    ],
+    "storage": [
+      {
+        "target": "s3://acme-widget-live",
+        "protection": {
+          "versioning": true,
+          "retention_days": 30,
+          "delete_protection": true,
+          "ci_can_delete_versions": false,
+          "ci_can_change_protection": false,
+          "lifecycle_owner_hint": "cloud/workload/storage.tf"
+        }
+      }
+    ]
+  },
+  "parameters": {
+    "purpose_by_identity": {"publish": "release-publish"},
+    "supports_denies": {"publish": true},
+    "unneeded_actions": {"publish": ["ec2:*"]},
+    "longest_job_seconds": {"publish": 1800},
+    "applied_before_workflow": {"publish": true},
+    "provider_minimum_session_seconds": {"aws": 3600},
+    "referenced_by_workflows": {"publish": true},
+    "unused_before": "2026-11-12T00:00:00+00:00",
+    "expected_subjects": {"publish": ["repo:acme/widget:environment:release"]}
+  },
+  "expected_results": {
+    "H-CL-01": "PASS",
+    "H-CL-02": "PASS",
+    "H-CL-03": "PASS",
+    "H-CL-04": "PASS",
+    "H-CL-05": "PASS",
+    "H-CL-06": "PASS",
+    "H-CL-07": "PASS",
+    "H-CL-08": "PASS"
+  }
+}

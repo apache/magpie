@@ -101,6 +101,26 @@ export interface IssueSweepProgressState {
   renderCount: number;
 }
 
+/** Candidate staged by issue-stale-sweep for maintainer curation. */
+export interface StaleSweepCandidate {
+  issue_number: number;
+  title: string;
+  author?: string;
+  disposition: 'REQUEST-UPDATE' | 'CLOSE-STALE';
+  days_idle: number;
+  remaining_days?: number;
+}
+
+/** Decisions selected in the stale-sweep pane; never tracker mutations. */
+export interface StaleSweepPaneState {
+  schema_version: 1;
+  candidates: StaleSweepCandidate[];
+  decisions: Record<number, 'REQUEST-UPDATE' | 'CLOSE-STALE' | 'SKIP'>;
+  sourcePath: string;
+  /** SHA-256 of the candidates file as written, recorded in the decisions file. */
+  candidatesSha256?: string;
+}
+
 /**
  * Result of parsing and validating an external/staged issue progress payload.
  */

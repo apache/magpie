@@ -482,9 +482,12 @@ a guard that never loads does not raise — it silently stops denying.
    - Staged copies of other versions, for this or any other harness, are
      reported as removable, with the command from
      [After an update](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#after-an-update); do not fail.
-3. **User-scope secure setup** — `~/.claude/scripts/agent-guard.py`
-   wired from `~/.claude/settings.json`
+3. **User-scope secure setup** — the `magpie-agent-guard` plugin
    ([`setup-isolated-setup-install`](../isolated-setup-install/SKILL.md)).
+   A pre-plugin `~/.claude/scripts/agent-guard.py` can no longer run:
+   the engine is a package that imports its sibling modules, so a lone copy
+   of it blocks every `Bash` call — only when its hook runs it under `magpie-python`; an older entry that starts it with the system Python instead cannot even parse the engine (3.14 syntax), exits 1, and Claude Code then runs every command unguarded. Report it, and its `~/.claude/settings.json`
+   entry, as a migration to the plugin.
 
 Skill-owned guards are **not** separately checked: the engine
 discovers every `skills/*/guards` in the framework tree it runs

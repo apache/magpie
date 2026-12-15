@@ -234,6 +234,19 @@ def rebuild_with_appended_entry(existing_body: str, new_entry: str) -> str:
     return f"{existing_body.rstrip()}{_RULER_BETWEEN_ENTRIES}{new_entry}"
 
 
+def _top_level_open_tags(body: str) -> list[re.Match[str]]:
+    """Return canonical opens not inside an earlier entry's first-close span."""
+    matches: list[re.Match[str]] = []
+    entry_end = 0
+    for match in _OPEN_TAG_RE.finditer(body):
+        if match.start() < entry_end:
+            continue
+        close_idx = body.find(f"\n{_CLOSE_TAG}", match.end())
+        entry_end = len(body) if close_idx == -1 else close_idx + len(f"\n{_CLOSE_TAG}")
+        matches.append(match)
+    return matches
+
+
 def insert_entries_by_date(existing_body: str, entries: Sequence[RollupEntry]) -> str:
     """Insert ``entries`` into ``existing_body`` in date order.
 
@@ -250,12 +263,7 @@ def insert_entries_by_date(existing_body: str, entries: Sequence[RollupEntry]) -
     # Walk entries the way `iter_entries` does: an open tag inside an entry's
     # body (a quoted example, a nested block) is part of that entry, never an
     # anchor, or a merged entry could land inside it.
-    entry_end = 0
-    for match in _OPEN_TAG_RE.finditer(body):
-        if match.start() < entry_end:
-            continue
-        close_idx = body.find(f"\n{_CLOSE_TAG}", match.end())
-        entry_end = len(body) if close_idx == -1 else close_idx + len(f"\n{_CLOSE_TAG}")
+    for match in _top_level_open_tags(body):
         parsed = parse_summary_line(match.group(1))
         if parsed is not None:
             anchors.append((match.start(), parsed.date))
@@ -277,13 +285,27 @@ def replace_latest_entry(existing_body: str, new_entry: str) -> str:
     """Replace the last `<details>` entry of ``existing_body`` with
     ``new_entry``, keeping everything before it byte-identical.
 
-    Raises ``ValueError`` when the body has no entry to replace.
+    Raises ``ValueError`` when the body has no entry to replace, or when the
+    last open tag is not a top-level entry start under the first-close walk or
+    its tail has more than one close. Those structural checks refuse a cut
+    inside an entry holding a nested ``<details>`` block. In the safe direction,
+    they also refuse when an earlier entry is missing its close, or when the
+    latest entry holds a non-canonical nested block or a fenced
+    ``</details>`` line.
     """
     body = existing_body.rstrip()
-    starts = [m.start() for m in _OPEN_TAG_RE.finditer(body)]
-    if not starts:
+    matches = list(_OPEN_TAG_RE.finditer(body))
+    if not matches:
         raise ValueError("rollup has no entries")
-    return f"{body[: starts[-1]]}{new_entry}"
+    cut = matches[-1].start()
+    suffix = body[cut:]
+    top_level_matches = _top_level_open_tags(body)
+    if suffix.count(f"\n{_CLOSE_TAG}") > 1 or top_level_matches[-1].start() != cut:
+        raise ValueError(
+            "the latest entry holds a nested <details> block, or an earlier entry is missing its "
+            "</details>; amend it by hand"
+        )
+    return f"{body[:cut]}{new_entry}"
 
 
 def left_trim_lines(text: str) -> str:

@@ -70,6 +70,14 @@ publication, with a human gate and an audit-log entry at every step.
   credit-extract, and routing rules declared in
   `tools/forwarder-relay/`; never mutates tracker state on its own.
 - **Local security triage queue pane (additive, Claude Code):** `plugins/magpie-security/hooks/security-triage-queue-pane.ts` provides a local-only `/magpie-security-queue` command (`$.fs.read` + `$.ui.open`) and interactive `Pane` UI with `[Sync]`, `[Allocate CVE]`, and `[Triage]` launcher buttons that stage commands to `.magpie-security-triage-action.json` under strict workspace confinement (Part 1; skill-side emission of `.magpie-security-triage-queue.json` is deferred to Part 2). On other harnesses or when the mod is absent, security triage skills continue normally. When writing the action file is refused or fails, the pane shows a warning instead of its "Staged" footer, so it never claims a command was staged (#2398).
+- **Scan curation pane (additive, Claude Code):** `plugins/magpie-security/hooks/scan-curation-pane.ts`, registered from `public-surface-scrub.ts` (#2781), hydrates a `magpie-scan-curation` pane from the JSON findings list a Bash command matching `scan`, `asvs` or `import-from-scan` prints.
+  The maintainer marks each finding import-as-tracker, pr-or-skip, skip or undecided, and can filter by bucket.
+  On `Enter` the pane writes `scan-curation-decisions.json` to the working directory, best effort, and stages nothing else.
+  Runtimes without mods triage the scan unchanged.
+- **`issue-import-from-md` progress band (additive, Claude Code):** `plugins/magpie-security/hooks/import-md-progress-band.ts` (#2799) keeps in-memory batch progress and renders it above the prompt (`ui.render` on `AbovePrompt`) with no model turn.
+  It updates from the skill's Writes to `import-md-<id>-proposal.json` and `import-md-<id>-recap.json`, and from Step 5d's `rollup-append` Bash calls.
+  Before display it strips ANSI escapes, bidirectional overrides, zero-width characters and control characters.
+  The skill still prints its own per-finding progress line.
 - The agent rules for tracker work (other ASF projects' issues never named,
   Privacy-LLM routing, reporter-supplied scores informational only, CVE
   references never pointing at non-public threads) live in
@@ -214,7 +222,12 @@ publication, with a human gate and an audit-log entry at every step.
   composed reply for tracker references, the CVE-tool URL, CVSS, other ASF
   projects and the private list in To/Cc, and renders the labels, board
   queries, closing comment, rollup entry (exactly one Reporter-notification
-  line or a refusal), confirmation forms, apply order and recap; mining
+  line or a refusal naming the missing field: a GHSA case without
+  `ghsa_id`, a relay without `forwarder_contact`, or a quote missing a key;
+  a GHSA closing comment not yet posted renders its URL and state as
+  `<pending>` with `needs_amend`, amended in 6f, never a
+  `GHSA-XXXX-XXXX-XXXX` or `<URL>` placeholder, #2851, #2855),
+  confirmation forms, apply order and recap; mining
   the reasoning, choosing the canned section and writing the reply stay
   with the model.
   For `security-cve-allocate` it reads the tracker and an optional CVE
@@ -231,8 +244,8 @@ publication, with a human gate and an audit-log entry at every step.
   product prefix leaves less of the record's 256), maps the API
   pre-flight and allocation exits to the next step (never re-running an
   allocation on its own), renders the API proposal, the self-service
-  recipe or a non-member's terse relay, takes the one CVE ID from the
-  paste-back, plans the reporter status draft (both routing modes, the
+  recipe or a non-member's terse relay, takes the CVE ID from the
+  paste-back (in a batch, one `<N>: CVE-…` line per tracker, #2823), plans the reporter status draft (both routing modes, the
   primary thread, an existing draft surfaced; on a tracker that merged
   several independent reporters, one plan and one draft per reporter, each
   on its own thread, a relay line being no further reporter), greps it for the CVE-tool
@@ -391,6 +404,9 @@ publication, with a human gate and an audit-log entry at every step.
   pushes (never to `PUBLIC`) and confirmed advisory replies, on the prompted
   entry point only. Gmail drafts and public comments stay one confirmation
   each, and the batch entry point refuses them by name.
+  `security-issue-triage` Step 6 posts two or more confirmed proposals as one manifest from `<sm> post-plan` (`batch-post.md`), and `security-issue-import` posts its rejections-ledger records and cross-thread comments as one manifest from `<sm> comment-plan`; with one item, or under `each`, both return the single calls (#2825, #2826).
+  `post-plan` takes only positive issue numbers; `comment-plan` also takes Jira and local-files tracker IDs and refuses a body file outside the workspace, a `..` path or a file listed twice; a batch is capped at 200 entries, and a stopped batch is read back before resuming with its resume command, so nothing posts twice.
+  GitHub advisory receipts and fold-ins stay single calls.
   A batch that stops mid-way keeps its manifest as
   `<name>.stopped-at-<N>.json` and resumes with `--start-at` under the same
   `--expect` digest, so no entry runs twice (#2676). With the default `each`
@@ -662,6 +678,8 @@ publication, with a human gate and an audit-log entry at every step.
   a second backstop behind 5c; a PR against another base (a backport branch) or a project with no `[git]`
   values configured opens with `gh pr create --web` instead
   ([vetted command surface](vetted-command-surface.md)).
+  Auto-merge stays off when the PR opens; after a reviewer approves, the user turns it on pinned to the reviewed head (`gh pr merge <N> --auto --match-head-commit <reviewed-sha>`).
+  A later push from the same account leaves auto-merge on, so before any push to an open PR the skill reads `autoMergeRequest` and `headRefOid` and, when auto-merge is on, proposes `gh pr merge <N> --disable-auto` until the new head is reviewed (#2859).
 - **A value the policy does not list stops one write, not the run (#2428, #2491).**
   The skills that make vetted tracker or upstream writes (`security-issue-import`, `-from-md`,
   `-from-pr`, `security-issue-sync`, `security-issue-fix`, `security-cve-allocate`,
@@ -680,6 +698,11 @@ publication, with a human gate and an audit-log entry at every step.
   each confirmed and each value taken from the policy's `[values]`; label changes are one call per label.
   Setting a closed milestone and creating a label have no vetted operation, so the user runs those
   commands; without the secure setup the plain `gh` commands do the same steps.
+- **Invalidate tracker writes run through granted vetted operations (#2835).**
+  `security-issue-invalidate` Steps 6b–6e post the closing comment, add and remove labels (one call per label, from the commands `<sm> labels` prints), close the issue and archive the board item with `vetted-op --caller security-issue-invalidate` (`issue-comment`, `issue-add-label`, `issue-remove-label`, `issue-close`, `board-archive-item`).
+  The rollup entry and amend stay on `vetted-op-tracker`, which refuses gh-backed operations.
+  Comment bodies are written to the policy's absolute workspace and removed at 6g.
+  A value the policy does not list exits `5` and follows `unlisted-value-ask.md`.
 - **The governance list sees reporter replies in Bcc when there is no security list (#2409).**
   `shared.recipients` resolves the security CC and Bcc for the reporter drafts of
   `security-issue-import`, `security-issue-sync`, `security-cve-allocate` and `security-issue-invalidate`:
@@ -714,6 +737,8 @@ publication, with a human gate and an audit-log entry at every step.
   cannot attach.
   The server now returns a tool's failure text (a Gmail API error, a rejected `Message-ID`) to the
   caller instead of a bare crash.
+- **An HTML-escaped Root Message-ID still reads (#2876).**
+  The import duplicate check and the shared thread reader turn `&lt;` and `&gt;` (only those two entities) back into brackets on the ``Root Message-ID:`` line before matching, so `<id>`, `&lt;id>` and `&lt;id&gt;` all read as `<id>`; id validation is unchanged.
 - **No reporter draft carries an unfilled template slot (#2675).**
   `shared.drafting` strips the `[Inline addition for this report]` reviewer label (keeping the augmentation text)
   and reports a `template-marker` hit for an unfilled slot (`HERE … FOLLOWS`, a leading `TODO`, `[ALL CAPS SLOT]`, `<Placeholder>`),
@@ -777,7 +802,9 @@ publication, with a human gate and an audit-log entry at every step.
   (no CVE)* with next step `security-issue-fix <N>`. `close` is the
   `not planned` close, except on a tracker with `pr merged` and a recorded
   fix PR: that *landed* close names the PR, keeps `pr merged`, adds no
-  `wontfix` and closes as `completed`. `issue-fix tracker-plan` drops every
+  `wontfix` and closes as `completed`.
+  When a fix PR is recorded but `pr merged` is not set, `labels` warns, naming the PR and how to get the landed close, instead of silently taking the `not planned` close (#2852).
+  `issue-fix tracker-plan` drops every
   CVE step on such a tracker and makes the milestone optional;
   `issue-sync hardening` proposes `pr created` / `pr merged` without the
   six-field CVE check, never a CVE, release or release-manager step, and the
@@ -865,6 +892,10 @@ publication, with a human gate and an audit-log entry at every step.
   A reply to a list-rewritten relay goes to the adapter's
   `contact_handle`, never to the relay's `Reply-To:`
   (`tools/gmail/asf-relay.md`).
+  A reporter-thread search never carries a negative sender term for a list-rewritten sender (`-from:<list address>`, `-"via <list>"`, a PonyMail sender negation): that would drop the outside reporter's replies (#2877).
+  Noise is filtered by subject or thread instead.
+  Only bot addresses and the team's own senders may be excluded.
+  A narrowed search that finds no reporter reply is re-run without its negative sender terms before the run concludes there was no reply (`tools/gmail/search-queries.md`, used by the sync gather step, the import candidate listing and the PonyMail report-thread recipe).
   `security-issue-sync` accepts a *Public advisory URL* only after
   `issue-sync advisory-archive` validates it (thread on the advisory
   list, root subject `<CVE-ID>: …`), and always with user confirmation.
@@ -892,6 +923,11 @@ publication, with a human gate and an audit-log entry at every step.
   on ordinary runs, but on a `fix released` transition, where the record
   still needs `allocated → review-ready`, it raises the same deferral
   blocker in the Step 6 recap as an `expired` session.
+  The `fix released` skip reads only tracker state, which lags the release manager's announcement, so `preflight` reports the trackers it skipped as `users_list_checks` (#2878).
+  The orchestrator searches the `<users-list>` archive for each one's CVE ID and gates every hit through `issue-sync advisory-archive`.
+  It then re-runs `preflight` with `announced_on_users_list`; an accepted tracker becomes `dispatch` with the rule `announcement_already_sent`, is listed in `closeout`, and gets the Step 14→15 close-out instead of a skip, hand-off or nudge.
+  The same `<users-list>` check runs before the release-manager hand-off comment and before the end-of-sync assignee swap.
+  Without that input the classification is unchanged.
 - **CVE selector and push overrides (#1554, #1558).**
   A `sync CVE-…` selector matches a tracker only when the ID appears in
   its *CVE tool link* field, so a related or cross-referenced CVE elsewhere
@@ -1025,19 +1061,34 @@ publication, with a human gate and an audit-log entry at every step.
   request's URL, an open or merged one found by its branch is never opened
   twice, and a later sync posts an `advisory-records-merged` comment with the
   ticked checklist item once it merges (a closed one is a blocker).
-  The record goes to the site when the advisory is announced, not when
-  cve.org lists it: the *advisory archived* combined apply gains a step that
-  runs the planner with `--announced-url <archive URL>` (the gate: the record
-  carries that URL as its `vendor-advisory` reference) on the record the
-  apply has just regenerated and pushed, confirmed with that batch. The
+  A `cve-json-file` site gets the record as cve.org serves it (the saved
+  `cve-check-published` output, `--cve-org-record`), never the CNA tool's
+  export, which lacks `datePublished` and the rest of what cve.org adds; the
+  planner refuses a cve.org record that is not `PUBLISHED`, has no
+  `datePublished`, or differs from the regenerated record in the content the
+  tracker owns, and nothing falls back to the export. The *advisory archived*
+  combined apply gains a step that runs the planner with
+  `--announced-url <archive URL>` (the record must also carry that URL as its
+  `vendor-advisory` reference) on the record the apply has just regenerated
+  and pushed, confirmed with that batch, once cve.org lists the record;
+  before that the step proposes nothing and says it is waiting for cve.org.
+  Several trackers announced in one run (a bulk sync) share one planner run,
+  with a `--record`, a `--cve-org-record` and an
+  `--announced-url <CVE-ID>=<URL>` per tracker and the announcement date: one
+  change, one commit and one site pull request (`advisory-records/<date>`),
+  which every tracker's marker comment names and each follows to its own
+  merged comment; a record cve.org has not published or not announced at its
+  URL refuses the batch, and one already on the site is left out. The
   Step 1g pass then catches trackers announced without it, and, once cve.org
   lists a CVE the site already records, reads the site's copy, re-runs the
   planner against it and proposes a refresh only when the content differs
   (`recheck` → `site_recheck` → `recheck_unchanged`, `refresh`,
   `recheck_unverified` or `retry_recheck`). The planner's `--recheck`
-  compares contents: a JSON file must equal the rendered record in the
-  content the tracker owns (what cve.org adds on publication is ignored, so
-  a file stored as cve.org publishes it matches) and a page
+  compares contents: a JSON file must be a copy cve.org served (with its
+  `datePublished`) and equal the rendered record in the content the tracker
+  owns (what cve.org adds on publication is otherwise ignored, so a file
+  stored as cve.org publishes it matches and one holding the export is
+  replaced) and a page
   entry the rendered entry, else `unverified`, a blocker never reported as
   matching. A refresh pull request is followed like the first one (open
   waits, merged asks for an `advisory-records-refresh-merged` comment, closed
@@ -1062,8 +1113,9 @@ publication, with a human gate and an audit-log entry at every step.
   message ends with the project's commit-attribution trailer
   (`--commit-trailer`, or `--no-commit-trailer`), else the framework's
   `Generated-by: <agent name and version>` (`--agent`); one is required.
-  `--backfill DIR` proposes one change, and one pull request, adding every
-  published record in `DIR` that the site does not hold yet (`cve-json-file`).
+  `--backfill DIR` proposes one change, and one pull request, adding the
+  cve.org record of every published record in `DIR` that the site does not
+  hold yet (`cve-json-file`).
 - **Sync never moves a CVE record to `PUBLIC` (#1795).**
   The *advisory archived* combined apply re-pushes the regenerated record
   at `READY`, with the archived URL as a `vendor-advisory` reference, and
@@ -1185,4 +1237,7 @@ magpie-python tools/dev/check-family-plugins.py
   switched to it in #1451.
   An adopter following that recipe under the secure setup hits the
   sandboxed-`gh` failure the entry point exists to avoid.
+  <!-- gap-closes-when: none (narrative) -->
+- **The scan curation pane's decisions are not read back.**
+  `scan-curation-decisions.json` lands in the working directory, not under `<git-common-dir>/apache-magpie/`, and no step of `security-issue-import-from-scan` reads it yet; the skill's own confirmation stays the only gate (#2781).
   <!-- gap-closes-when: none (narrative) -->
