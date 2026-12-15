@@ -140,7 +140,9 @@ def test_gcp_provider_condition_pins_numeric_ids():
     main = (TEMPLATES / "gcp" / "access" / "main.tf").read_text()
     assert "assertion.repository_id ==" in main
     assert "assertion.repository_owner_id ==" in main
-    assert "principal://iam.googleapis.com/" in main and "principalSet://" not in main
+    # Each service account trusts one exact subject, never a principal set.
+    assert re.search(r'^\s*member\s*=\s*"principal://iam\.googleapis\.com/\$\{[^}]+\}/subject/', main, re.M)
+    assert "principalSet://" not in main
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
