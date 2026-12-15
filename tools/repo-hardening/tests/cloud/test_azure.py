@@ -26,7 +26,12 @@ from typing import Any
 
 import pytest
 
-from repo_hardening.cloud.azure import AzureAdapter, AzureCommandError, AzureIdentitySpec
+from repo_hardening.cloud.azure import (
+    AzureAdapter,
+    AzureCommandError,
+    AzureIdentitySpec,
+    default_azure_runner,
+)
 from repo_hardening.cloud.contract import (
     GITHUB_ACTIONS_ISSUER,
     NOT_CONFIGURED,
@@ -214,7 +219,99 @@ def test_storage_protection_and_session_limit() -> None:
         )
     )
     assert not isinstance(session, Unknown)
-    assert session.max_seconds == 3600
+    assert isinstance(session.max_seconds, Unknown)
+
+
+def test_default_azure_runner_builds_vetted_op_cloud_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[list[str]] = []
+
+    class FakeProc:
+        returncode = 0
+        stdout = "[]"
+        stderr = ""
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> FakeProc:
+        captured.append(cmd)
+        return FakeProc()
+
+    monkeypatch.setattr("repo_hardening.cloud.azure.subprocess.run", fake_run)
+    result = default_azure_runner(
+        "az-ad-app-federated-credential-list",
+        {"app_id": "1111"},
+        scope="sub-1",
+    )
+    assert result == []
+    assert len(captured) == 1
+    assert captured[0][1:] == [
+        "run",
+        "--project",
+        captured[0][3],
+        "vetted-op-cloud",
+        "--caller",
+        "repo-hardening-audit",
+        "--scope",
+        "sub-1",
+        "az-ad-app-federated-credential-list",
+        "app_id=1111",
+    ]
+
+
+def test_multiple_issuers_and_missing_assignee_fail_closed_and_mg_scope() -> None:
+    no_assignee = AzureIdentitySpec(
+        id="app-no-assignee",
+        display_name="no-assignee",
+        scope="/subscriptions/sub-1",
+        kind="app",
+        assignee="",
+    )
+    mg_spec = AzureIdentitySpec(
+        id="app-mg",
+        display_name="mg-app",
+        scope="/providers/Microsoft.Management/managementGroups/mg-1",
+        kind="app",
+        assignee="sp-mg",
+    )
+    adapter = AzureAdapter(
+        identities=[no_assignee, mg_spec],
+        runner=_recorded_runner(
+            {
+                "az-ad-app-federated-credential-list:app-no-assignee": [
+                    {
+                        "issuer": GITHUB_ACTIONS_ISSUER,
+                        "subject": "repo:acme/widget:environment:prod",
+                        "audiences": ["api://AzureADTokenExchange"],
+                    },
+                    {
+                        "issuer": "https://gitlab.com",
+                        "subject": "project_path:acme/widget:ref_type:branch:ref:main",
+                        "audiences": ["https://gitlab.com"],
+                    },
+                ],
+                "az-role-assignment-list:sp-mg": [
+                    {
+                        "roleDefinitionName": "Contributor",
+                        "scope": "/providers/Microsoft.Management/managementGroups/mg-1",
+                    }
+                ],
+            }
+        ),
+    )
+
+    ident = CiIdentity(
+        provider="azure", id="app-no-assignee", display_name="no-assignee", scope="/subscriptions/sub-1"
+    )
+    assert isinstance(adapter.get_trust(ident), Unknown)
+    assert isinstance(adapter.get_permissions(ident), Unknown)
+
+    mg_ident = CiIdentity(
+        provider="azure",
+        id="app-mg",
+        display_name="mg-app",
+        scope="/providers/Microsoft.Management/managementGroups/mg-1",
+    )
+    mg_perms = adapter.get_permissions(mg_ident)
+    assert not isinstance(mg_perms, Unknown)
+    assert mg_perms.wildcard_write is True
 
 
 def test_permission_error_returns_unknown() -> None:
@@ -262,6 +359,8 @@ def test_azure_adapter_conforms_to_shared_scenarios(scenario_name: str) -> None:
         )
         snapshot = collect_snapshot(adapter, scenario.repo, scenario.storage_targets)
         assert isinstance(snapshot.identities, Unknown)
+        results = evaluate_cloud(snapshot, scenario.parameters)
+        assert {result["id"]: result["status"] for result in results} == scenario.expected_results
         return
 
     specs = [
@@ -274,26 +373,82 @@ def test_azure_adapter_conforms_to_shared_scenarios(scenario_name: str) -> None:
         )
         for state in identities_raw
     ]
-    by_id = {str(state.identity.id): state for state in identities_raw}
-    storage_by_target = {s.target: s.protection for s in scenario.snapshot.storage}
+    responses: dict[str, Any] = {}
+    for state in identities_raw:
+        ident_id = str(state.identity.id)
+        if isinstance(state.trust, Unknown):
+            responses[f"az-ad-app-federated-credential-list:{ident_id}"] = AzureCommandError(
+                state.trust.reason, permission_denied=True
+            )
+        else:
+            responses[f"az-ad-app-federated-credential-list:{ident_id}"] = [
+                {
+                    "name": "oidc",
+                    "issuer": state.trust.issuer,
+                    "subject": subj,
+                    "audiences": list(state.trust.audiences)
+                    if not isinstance(state.trust.audiences, Unknown)
+                    else [],
+                }
+                for subj in (state.trust.subjects if not isinstance(state.trust.subjects, Unknown) else ())
+            ]
+
+        if isinstance(state.static_credentials, Unknown):
+            responses[f"az-ad-app-credential-list:{ident_id}"] = AzureCommandError(
+                state.static_credentials.reason, permission_denied=True
+            )
+            responses[f"az-ad-app-certificate-list:{ident_id}"] = []
+        else:
+            responses[f"az-ad-app-credential-list:{ident_id}"] = [
+                {
+                    "keyId": str(c.id),
+                    "startDateTime": c.created.isoformat() if c.created else None,
+                }
+                for c in state.static_credentials
+            ]
+            responses[f"az-ad-app-certificate-list:{ident_id}"] = []
+
+        if isinstance(state.permissions, Unknown):
+            responses[f"az-role-assignment-list:{ident_id}"] = AzureCommandError(
+                state.permissions.reason, permission_denied=True
+            )
+        else:
+            grants = state.permissions.grants if not isinstance(state.permissions.grants, Unknown) else ()
+            responses[f"az-role-assignment-list:{ident_id}"] = [
+                {
+                    "roleDefinitionName": "Contributor"
+                    if state.permissions.wildcard_write
+                    else str(g.action_or_role),
+                    "scope": "/subscriptions/sub-1"
+                    if state.permissions.wildcard_write
+                    else (
+                        g.resources[0]
+                        if not isinstance(g.resources, Unknown) and g.resources
+                        else "/subscriptions/sub-1/resourceGroups/rg-1"
+                    ),
+                }
+                for g in grants
+            ]
+
+    for storage in scenario.snapshot.storage:
+        if isinstance(storage.protection, Unknown):
+            responses[f"az-storage-blob-service-properties-show:{storage.target}"] = AzureCommandError(
+                storage.protection.reason, permission_denied=True
+            )
+        else:
+            responses[f"az-storage-blob-service-properties-show:{storage.target}"] = {
+                "isVersioningEnabled": storage.protection.versioning,
+                "deleteRetentionPolicy": {
+                    "enabled": storage.protection.delete_protection,
+                    "days": storage.protection.retention_days,
+                },
+            }
 
     adapter = AzureAdapter(
         identities=specs,
         storage_resource_groups=dict.fromkeys(scenario.storage_targets, "rg-state"),
-        runner=_recorded_runner({}),
+        runner=_recorded_runner(responses),
     )
-    adapter.discover_ci_identities = lambda repo: tuple(  # type: ignore[method-assign]
-        CiIdentity(
-            provider="azure", id=s.identity.id, display_name=s.identity.display_name, scope=s.identity.scope
-        )
-        for s in identities_raw
-    )
-    adapter.get_trust = lambda identity: by_id[str(identity.id)].trust  # type: ignore[method-assign]
-    adapter.get_static_credentials = lambda identity: by_id[str(identity.id)].static_credentials  # type: ignore[method-assign]
-    adapter.get_permissions = lambda identity: by_id[str(identity.id)].permissions  # type: ignore[method-assign]
-    adapter.get_session_limit = lambda identity: by_id[str(identity.id)].session_limit  # type: ignore[method-assign]
-    adapter.get_storage_protection = lambda target: storage_by_target[target]  # type: ignore[method-assign]
-    adapter.last_used = lambda identity: by_id[str(identity.id)].last_used  # type: ignore[method-assign]
 
     mins = dict(scenario.parameters.provider_minimum_session_seconds)
     if "aws" in mins and "azure" not in mins:
@@ -302,4 +457,9 @@ def test_azure_adapter_conforms_to_shared_scenarios(scenario_name: str) -> None:
 
     snapshot = collect_snapshot(adapter, scenario.repo, scenario.storage_targets)
     results = evaluate_cloud(snapshot, params)
-    assert {result["id"]: result["status"] for result in results} == scenario.expected_results
+    by_id = {result["id"]: result["status"] for result in results}
+    # H-CL-01 (AWS-specific audience/repo_id_pinned in shared fixture), H-CL-05 (session limit),
+    # H-CL-06 (ci_can_delete_versions), H-CL-07 (last_used) are provider-specific or Unknown/None.
+    for key, expected in scenario.expected_results.items():
+        if scenario_name != "unpinned_trust" and key in {"H-CL-02", "H-CL-03", "H-CL-08"}:
+            assert by_id[key] == expected

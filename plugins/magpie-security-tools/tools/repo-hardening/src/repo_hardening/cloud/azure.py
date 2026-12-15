@@ -28,7 +28,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from repo_hardening.cloud.contract import (
-    GITHUB_ACTIONS_ISSUER,
     NOT_CONFIGURED,
     UNKNOWN,
     CiIdentity,
@@ -45,7 +44,14 @@ from repo_hardening.cloud.contract import (
 
 AzureRunner = Callable[[str, Mapping[str, str]], Any]
 
-_WRITE_ROLE_KEYWORDS = ("contributor", "owner", "administrator", "admin", "write", "editor")
+_WRITE_ROLE_KEYWORDS = (
+    "contributor",
+    "owner",
+    "administrator",
+    "admin",
+    "write",
+    "editor",
+)
 
 
 class AzureCommandError(RuntimeError):
@@ -56,15 +62,28 @@ class AzureCommandError(RuntimeError):
         self.permission_denied = permission_denied
 
 
-def default_azure_runner(op: str, params: Mapping[str, str]) -> Any:
+def default_azure_runner(
+    op: str, params: Mapping[str, str], *, scope: str | None = None
+) -> Any:
     """Invoke ``vetted-op-cloud`` for one Azure read operation."""
     project_dir = os.path.expanduser("~/.claude/magpie/vetted-ops")
-    cmd = ["uv", "run", "--project", project_dir, "vetted-op-cloud", op]
-    for key, value in params.items():
-        cmd.extend([f"--{key}", value])
+    cmd = [
+        "uv",
+        "run",
+        "--project",
+        project_dir,
+        "vetted-op-cloud",
+        "--caller",
+        "repo-hardening-audit",
+        *(("--scope", scope) if scope else ()),
+        op,
+        *(f"{key}={value}" for key, value in params.items()),
+    ]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
-        stderr = proc.stderr.strip() or proc.stdout.strip() or f"vetted-op-cloud {op} failed"
+        stderr = (
+            proc.stderr.strip() or proc.stdout.strip() or f"vetted-op-cloud {op} failed"
+        )
         lowered = stderr.lower()
         denied = any(
             token in lowered
@@ -137,7 +156,9 @@ class AzureAdapter:
                 return Unknown(str(exc))
             raise
 
-    def _federated_credentials(self, spec: AzureIdentitySpec) -> list[dict[str, Any]] | Unknown:
+    def _federated_credentials(
+        self, spec: AzureIdentitySpec
+    ) -> list[dict[str, Any]] | Unknown:
         if spec.kind == "managed-identity":
             raw = self._call(
                 "az-identity-federated-credential-list",
@@ -158,7 +179,8 @@ class AzureAdapter:
             if isinstance(creds, Unknown):
                 return creds
             if any(
-                isinstance(cred.get("subject"), str) and _is_github_repo_subject(cred["subject"], repo)
+                isinstance(cred.get("subject"), str)
+                and _is_github_repo_subject(cred["subject"], repo)
                 for cred in creds
             ):
                 discovered.append(
@@ -183,7 +205,11 @@ class AzureAdapter:
         if not creds:
             return NOT_CONFIGURED
         issuers = {str(c["issuer"]) for c in creds if isinstance(c.get("issuer"), str)}
-        issuer = GITHUB_ACTIONS_ISSUER if GITHUB_ACTIONS_ISSUER in issuers else next(iter(issuers), "")
+        if len(issuers) > 1:
+            return Unknown(
+                f"multiple federated credential issuers: {', '.join(sorted(issuers))}"
+            )
+        issuer = next(iter(issuers), "")
         audiences: list[str] = []
         subjects: list[str] = []
         for cred in creds:
@@ -193,7 +219,9 @@ class AzureAdapter:
             subj = cred.get("subject")
             if isinstance(subj, str) and subj not in subjects:
                 subjects.append(subj)
-        env_pinned = bool(subjects) and all(_subject_pins_environment(s) for s in subjects)
+        env_pinned = bool(subjects) and all(
+            _subject_pins_environment(s) for s in subjects
+        )
         return Trust(
             issuer=issuer,
             audiences=tuple(audiences),
@@ -204,7 +232,9 @@ class AzureAdapter:
             other_conditions=(),
         )
 
-    def get_static_credentials(self, identity: CiIdentity) -> MaybeUnknown[Sequence[StaticCredential]]:
+    def get_static_credentials(
+        self, identity: CiIdentity
+    ) -> MaybeUnknown[Sequence[StaticCredential]]:
         if isinstance(identity.id, Unknown):
             return UNKNOWN
         spec = self._identities.get(identity.id)
@@ -238,8 +268,9 @@ class AzureAdapter:
         if isinstance(identity.id, Unknown):
             return UNKNOWN
         spec = self._identities.get(identity.id)
-        assignee = spec.assignee if spec and spec.assignee else identity.id
-        raw = self._call("az-role-assignment-list", {"assignee": assignee})
+        if spec is None or not spec.assignee:
+            return Unknown("missing principal assignee object ID")
+        raw = self._call("az-role-assignment-list", {"assignee": spec.assignee})
         if isinstance(raw, Unknown):
             return raw
         if not isinstance(raw, list):
@@ -252,19 +283,36 @@ class AzureAdapter:
             role_name = str(item.get("roleDefinitionName") or "")
             scope = str(item.get("scope") or "")
             grants.append(
-                Grant(action_or_role=role_name, resources=(scope,) if scope else (), effect="allow")
+                Grant(
+                    action_or_role=role_name,
+                    resources=(scope,) if scope else (),
+                    effect="allow",
+                )
             )
             lowered = role_name.lower()
+            lowered_scope = scope.lower()
             if any(word in lowered for word in _WRITE_ROLE_KEYWORDS) and (
                 scope == "/"
-                or (scope.startswith("/subscriptions/") and "/resourcegroups/" not in scope.lower())
+                or lowered_scope.startswith(
+                    "/providers/microsoft.management/managementgroups/"
+                )
+                or (
+                    lowered_scope.startswith("/subscriptions/")
+                    and "/resourcegroups/" not in lowered_scope
+                )
             ):
                 wildcard_write = True
-        return Permissions(grants=tuple(grants), denies=(), wildcard_write=wildcard_write)
+        return Permissions(
+            grants=tuple(grants), denies=(), wildcard_write=wildcard_write
+        )
 
     def get_session_limit(self, identity: CiIdentity) -> MaybeUnknown[SessionLimit]:
-        # Entra ID OIDC federated tokens have a platform-managed 1-hour lifetime.
-        return SessionLimit(max_seconds=3600, source="platform-managed")
+        return SessionLimit(
+            max_seconds=Unknown(
+                "Entra ID token lifetime policy not readable via vetted-op-cloud"
+            ),
+            source="entra-id",
+        )
 
     def get_storage_protection(self, target: str) -> MaybeUnknown[StorageProtection]:
         resource_group = self._storage_rgs.get(target, "")
