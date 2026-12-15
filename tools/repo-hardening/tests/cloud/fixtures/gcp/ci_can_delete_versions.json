@@ -1,0 +1,24 @@
+{
+  "inputs": {
+    "bucket_policies": {
+      "acme-widget-live": {
+        "bindings": [
+          {"role": "roles/storage.objectCreator", "members": ["serviceAccount:publish@acme-widget.iam.gserviceaccount.com"]},
+          {"role": "roles/storage.objectAdmin", "members": ["serviceAccount:publish@acme-widget.iam.gserviceaccount.com"]}
+        ],
+        "etag": "CAI=",
+        "version": 1
+      }
+    }
+  },
+  "responses": [],
+  "records": {
+    "set": {
+      "records.identities.0.permissions.grants": [
+        {"action_or_role": "roles/logging.logWriter", "resources": ["//cloudresourcemanager.googleapis.com/projects/acme-widget"], "effect": "Allow"},
+        {"action_or_role": "roles/storage.objectCreator", "resources": ["//storage.googleapis.com/projects/_/buckets/acme-widget-live"], "effect": "Allow"},
+        {"action_or_role": "roles/storage.objectAdmin", "resources": ["//storage.googleapis.com/projects/_/buckets/acme-widget-live"], "effect": "Allow"}
+      ]
+    }
+  }
+}
