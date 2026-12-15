@@ -50,7 +50,8 @@ entrypoint (`tool.execute.before`), plus the named `AgentGuardPlugin` export
 for older V1 loaders, so one symlinked file works with OpenCode 1.18.29+ and
 V2. It forwards each `bash` (V1) or `shell` (V2) command to the shared
 `evaluate()` core and throws with the reason the core returns. In V2, the
-call's `workdir` is used as the guard's working directory when present.
+guard resolves the session's directory from `event.sessionID` and resolves
+the call's `workdir` against it when present.
 
 Register it by symlinking the plugin from the framework checkout into
 OpenCode's plugin directory. Do not copy it:

@@ -94,12 +94,13 @@ export default {
   async setup(ctx) {
     const guard = await loadGuard();
 
-    await ctx.tool.hook("execute.before", (event) => {
+    await ctx.tool.hook("execute.before", async (event) => {
       if (event.tool !== "shell" && event.tool !== "bash") return;
       const input = event.input;
       const command = input && typeof input === "object" ? input.command : undefined;
       if (typeof command !== "string" || !command) return;
-      const base = ctx.location?.directory ?? process.cwd();
+      const session = await ctx.session.get({ sessionID: event.sessionID });
+      const base = session.location?.directory ?? ctx.location?.directory ?? process.cwd();
       const workdir = input.workdir;
       const cwd = typeof workdir === "string" && workdir ? resolve(base, workdir) : base;
       guard(command, cwd);

@@ -351,8 +351,9 @@ OpenCode aborts a tool call whose before-execute hook throws, so the plugin
 forwards each `bash` (V1) or `shell` (V2) command to
 `PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --opencode` and
 throws with the deny reason when the shared core denies it — the OpenCode
-equivalent of a Claude `PreToolUse` deny. In V2, the call's `workdir` is used
-as the guard's working directory when present.
+equivalent of a Claude `PreToolUse` deny. In V2, the guard resolves the
+session's directory from `event.sessionID` and resolves the call's `workdir`
+against it when present.
 
 Symlink the plugin from the framework checkout into OpenCode's plugin directory
 (`.opencode/plugin/` in the project, or `~/.config/opencode/plugin/` globally):

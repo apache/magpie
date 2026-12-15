@@ -164,11 +164,22 @@ async function opencodePlugin(worktree?: string, url = pathToFileURL(OPENCODE_PL
 	return AgentGuardPlugin({ worktree });
 }
 
-async function opencodeV2Plugin(directory = "/work", url = pathToFileURL(OPENCODE_PLUGIN).href) {
+async function opencodeV2Plugin(
+	directory = "/work",
+	url = pathToFileURL(OPENCODE_PLUGIN).href,
+	sessionDirectory = directory,
+) {
 	const { default: definition } = await opencodeModule(url);
+	const sessionID = "ses_test";
 	let hook: ((event: any) => Promise<void> | void) | undefined;
 	await definition.setup({
 		location: { directory },
+		session: {
+			get: async ({ sessionID: requested }: { sessionID: string }) => {
+				assert.equal(requested, sessionID);
+				return { location: { directory: sessionDirectory } };
+			},
+		},
 		tool: {
 			hook: async (name: string, callback: (event: any) => Promise<void> | void) => {
 				assert.equal(name, "execute.before");
@@ -180,7 +191,7 @@ async function opencodeV2Plugin(directory = "/work", url = pathToFileURL(OPENCOD
 	assert.equal(typeof hook, "function");
 	const registered = hook!;
 	return async (event: any) => {
-		await registered(event);
+		await registered({ sessionID, ...event });
 	};
 }
 
@@ -320,18 +331,22 @@ test("the OpenCode V2 plugin does not start the launcher for non-shell tools or 
 	assert.equal(existsSync(log), false);
 });
 
-test("the OpenCode V2 plugin sends the location directory or workdir as cwd", async () => {
+test("the OpenCode V2 plugin sends the session directory or relative workdir as cwd", async () => {
 	const log = withStub("exit 0");
-	const hook = await opencodeV2Plugin("/plugin-location");
+	const hook = await opencodeV2Plugin(
+		"/plugin-location",
+		pathToFileURL(OPENCODE_PLUGIN).href,
+		"/session-location",
+	);
 	await hook({ tool: "shell", input: { command: "git status" } });
 	assert.deepEqual(JSON.parse(readFileSync(log, "utf8").split("\n")[2]), {
 		command: "git status",
-		cwd: "/plugin-location",
+		cwd: "/session-location",
 	});
 	await hook({ tool: "shell", input: { command: "git status", workdir: "subdir" } });
 	assert.deepEqual(JSON.parse(readFileSync(log, "utf8").split("\n")[2]), {
 		command: "git status",
-		cwd: "/plugin-location/subdir",
+		cwd: "/session-location/subdir",
 	});
 });
 
