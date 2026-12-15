@@ -1,0 +1,27 @@
+{
+  "name": "wildcard write",
+  "responses": [
+    {
+      "operation": "gcp-project-get-iam-policy",
+      "params": {},
+      "result": {
+        "bindings": [
+          {
+            "role": "roles/storage.objectCreator",
+            "members": [
+              "serviceAccount:publish@acme-project.iam.gserviceaccount.com"
+            ]
+          },
+          {
+            "role": "roles/iam.*",
+            "members": [
+              "serviceAccount:publish@acme-project.iam.gserviceaccount.com"
+            ]
+          }
+        ],
+        "etag": "BwXwildcard",
+        "version": 1
+      }
+    }
+  ]
+}

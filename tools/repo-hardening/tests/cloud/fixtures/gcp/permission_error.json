@@ -1,0 +1,15 @@
+{
+  "name": "permission error is unknown",
+  "responses": [
+    {
+      "operation": "gcp-storage-bucket-describe",
+      "params": {
+        "gcs_bucket": "acme-widget-live"
+      },
+      "error": {
+        "code": "PERMISSION_DENIED",
+        "message": "Permission denied"
+      }
+    }
+  ]
+}

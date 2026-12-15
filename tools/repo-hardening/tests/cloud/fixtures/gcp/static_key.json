@@ -1,0 +1,22 @@
+{
+  "name": "static key",
+  "responses": [
+    {
+      "operation": "gcp-service-account-keys-list",
+      "params": {
+        "service_account": "publish@acme-project.iam.gserviceaccount.com"
+      },
+      "result": [
+        {
+          "name": "projects/acme-project/serviceAccounts/publish@acme-project.iam.gserviceaccount.com/keys/key-123",
+          "keyId": "key-123",
+          "validAfterTime": "2026-12-01T00:00:00Z",
+          "validBeforeTime": "9999-12-31T23:59:59Z",
+          "keyAlgorithm": "KEY_ALG_RSA_2048",
+          "keyOrigin": "GOOGLE_PROVIDED",
+          "keyType": "USER_MANAGED"
+        }
+      ]
+    }
+  ]
+}

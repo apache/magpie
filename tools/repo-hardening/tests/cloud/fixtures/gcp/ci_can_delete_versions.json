@@ -1,0 +1,27 @@
+{
+  "name": "CI can delete versions",
+  "responses": [
+    {
+      "operation": "gcp-project-get-iam-policy",
+      "params": {},
+      "result": {
+        "bindings": [
+          {
+            "role": "roles/storage.objectCreator",
+            "members": [
+              "serviceAccount:publish@acme-project.iam.gserviceaccount.com"
+            ]
+          },
+          {
+            "role": "roles/storage.objectAdmin",
+            "members": [
+              "serviceAccount:publish@acme-project.iam.gserviceaccount.com"
+            ]
+          }
+        ],
+        "etag": "BwXdelete",
+        "version": 1
+      }
+    }
+  ]
+}

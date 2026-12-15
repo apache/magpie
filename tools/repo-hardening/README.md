@@ -13,6 +13,7 @@
   - [File checks](#file-checks)
   - [API checks](#api-checks)
   - [Cloud contract](#cloud-contract)
+    - [Google Cloud adapter](#google-cloud-adapter)
   - [Results, summary and state](#results-summary-and-state)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
@@ -239,6 +240,17 @@ H-CL-09 through H-CL-12 inspect configuration as code and remain part of T20b ra
 
 Every provider adapter reuses the recorded scenarios and harness under [`tests/cloud/conformance/`](tests/cloud/conformance/).
 The suite covers pinned trust, unpinned trust, a static key, wildcard write, versioning off, CI version deletion, a short session, an identity no current workflow uses (with stale last use retained as evidence), and a permission error that must yield UNKNOWN rather than GAP.
+
+### Google Cloud adapter
+
+[`src/repo_hardening/cloud/gcp.py`](src/repo_hardening/cloud/gcp.py) accepts an injected operation runner and calls only the Google Cloud reads in the closed `vetted-op-cloud` catalogue.
+It discovers GitHub Actions workload identity providers, the service accounts trusted through `roles/iam.workloadIdentityUser`, and the repository bindings on their service account IAM policies.
+Issuer and audiences come from the provider; subjects come from the `principal://.../subject/...` bindings; repository and owner pins come from exact equality clauses in `attributeCondition` or numeric claims in every subject, while any other condition operator is UNKNOWN rather than a pin.
+Static credentials are the user-managed service account keys; Google Cloud's key listing records no last use and the catalogue has no activity analysis read, so `last_used` is `None` and a user-managed key leaves H-CL-07 UNKNOWN.
+Permissions are the project IAM bindings that grant a role to `serviceAccount:<email>`; the catalogue has no deny-policy read, so `denies` is empty, and `wildcard_write` covers wildcard roles as well as `roles/owner` and `roles/editor`.
+Storage protection reads bucket versioning, retention or soft-delete duration, locked retention and lifecycle rules; CI delete and protection-change capabilities come from the storage roles granted to the discovered identities, so a predefined role outside that map is not expanded.
+Session lifetime defaults to 3600 seconds and can be set with `token_lifetime_seconds`, because the catalogue has no read for the organization policy that extends it.
+The recorded fixtures cover every shared scenario with Google Cloud's provider fields and the adapter's capability boundaries, including `static_key` expecting UNKNOWN for H-CL-07 because key last use is not recorded.
 
 ## Results, summary and state
 

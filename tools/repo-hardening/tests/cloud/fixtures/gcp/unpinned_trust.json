@@ -1,0 +1,31 @@
+{
+  "name": "unpinned trust",
+  "responses": [
+    {
+      "operation": "gcp-wif-provider-describe",
+      "params": {
+        "pool": "github",
+        "provider": "github-oidc"
+      },
+      "result": {
+        "name": "projects/acme-project/locations/global/workloadIdentityPools/github/providers/github-oidc",
+        "displayName": "GitHub OIDC",
+        "state": "ACTIVE",
+        "oidc": {
+          "issuerUri": "https://token.actions.githubusercontent.com",
+          "allowedAudiences": [
+            "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github"
+          ]
+        },
+        "attributeMapping": {
+          "google.subject": "assertion.sub",
+          "attribute.repository": "assertion.repository",
+          "attribute.repository_id": "assertion.repository_id",
+          "attribute.repository_owner_id": "assertion.repository_owner_id",
+          "attribute.environment": "assertion.environment"
+        },
+        "attributeCondition": "assertion.repository_owner_id == '987654' && assertion.repository_visibility == 'public'"
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "session too short",
+  "adapter": {
+    "token_lifetime_seconds": 900
+  },
+  "responses": []
+}

@@ -1,0 +1,38 @@
+{
+  "name": "versioning off",
+  "responses": [
+    {
+      "operation": "gcp-storage-bucket-describe",
+      "params": {
+        "gcs_bucket": "acme-widget-live"
+      },
+      "result": {
+        "name": "acme-widget-live",
+        "location": "US",
+        "storageClass": "STANDARD",
+        "versioning": {
+          "enabled": false
+        },
+        "retentionPolicy": {
+          "retentionPeriod": "2592000",
+          "isLocked": true
+        },
+        "softDeletePolicy": {
+          "retentionDurationSeconds": "604800"
+        },
+        "lifecycle": {
+          "rule": [
+            {
+              "action": {
+                "type": "Delete"
+              },
+              "condition": {
+                "age": 365
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

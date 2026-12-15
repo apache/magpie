@@ -1,0 +1,142 @@
+{
+  "name": "baseline",
+  "responses": [
+    {
+      "operation": "gcp-wif-pools-list",
+      "params": {},
+      "result": [
+        {
+          "name": "projects/acme-project/locations/global/workloadIdentityPools/github",
+          "displayName": "GitHub",
+          "state": "ACTIVE"
+        }
+      ]
+    },
+    {
+      "operation": "gcp-wif-providers-list",
+      "params": {
+        "pool": "github"
+      },
+      "result": [
+        {
+          "name": "projects/acme-project/locations/global/workloadIdentityPools/github/providers/github-oidc",
+          "displayName": "GitHub OIDC",
+          "state": "ACTIVE"
+        }
+      ]
+    },
+    {
+      "operation": "gcp-wif-provider-describe",
+      "params": {
+        "pool": "github",
+        "provider": "github-oidc"
+      },
+      "result": {
+        "name": "projects/acme-project/locations/global/workloadIdentityPools/github/providers/github-oidc",
+        "displayName": "GitHub OIDC",
+        "state": "ACTIVE",
+        "oidc": {
+          "issuerUri": "https://token.actions.githubusercontent.com",
+          "allowedAudiences": [
+            "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github"
+          ]
+        },
+        "attributeMapping": {
+          "google.subject": "assertion.sub",
+          "attribute.repository": "assertion.repository",
+          "attribute.repository_id": "assertion.repository_id",
+          "attribute.repository_owner_id": "assertion.repository_owner_id",
+          "attribute.environment": "assertion.environment"
+        },
+        "attributeCondition": "assertion.repository_id == '123456789' && assertion.repository_owner_id == '987654' && assertion.repository_visibility == 'public'"
+      }
+    },
+    {
+      "operation": "gcp-service-accounts-list",
+      "params": {},
+      "result": [
+        {
+          "email": "publish@acme-project.iam.gserviceaccount.com",
+          "displayName": "Widget publisher",
+          "uniqueId": "1234567890",
+          "projectId": "acme-project"
+        }
+      ]
+    },
+    {
+      "operation": "gcp-service-account-get-iam-policy",
+      "params": {
+        "service_account": "publish@acme-project.iam.gserviceaccount.com"
+      },
+      "result": {
+        "bindings": [
+          {
+            "role": "roles/iam.workloadIdentityUser",
+            "members": [
+              "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.repository/acme/widget",
+              "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/repo:acme/widget:environment:release"
+            ]
+          }
+        ],
+        "etag": "BwXbaseline",
+        "version": 1
+      }
+    },
+    {
+      "operation": "gcp-service-account-keys-list",
+      "params": {
+        "service_account": "publish@acme-project.iam.gserviceaccount.com"
+      },
+      "result": []
+    },
+    {
+      "operation": "gcp-project-get-iam-policy",
+      "params": {},
+      "result": {
+        "bindings": [
+          {
+            "role": "roles/storage.objectCreator",
+            "members": [
+              "serviceAccount:publish@acme-project.iam.gserviceaccount.com"
+            ]
+          }
+        ],
+        "etag": "BwXbaseline",
+        "version": 1
+      }
+    },
+    {
+      "operation": "gcp-storage-bucket-describe",
+      "params": {
+        "gcs_bucket": "acme-widget-live"
+      },
+      "result": {
+        "name": "acme-widget-live",
+        "location": "US",
+        "storageClass": "STANDARD",
+        "versioning": {
+          "enabled": true
+        },
+        "retentionPolicy": {
+          "retentionPeriod": "2592000",
+          "isLocked": true
+        },
+        "softDeletePolicy": {
+          "retentionDurationSeconds": "604800"
+        },
+        "lifecycle": {
+          "rule": [
+            {
+              "action": {
+                "type": "Delete"
+              },
+              "condition": {
+                "age": 365
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
