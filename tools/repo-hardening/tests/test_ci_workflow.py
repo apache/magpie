@@ -44,7 +44,7 @@ def test_installed_workflow(fixture_repo):
     workflow = TEMPLATE.read_text(encoding="utf-8").replace("<MAGPIE_COMMIT_SHA>", sha)
     (repo / ".github/workflows/repo-hardening.yml").write_text(workflow, encoding="utf-8")
     data = loads(workflow)
-    assert set(data["on"]) == {"schedule"}
+    assert set(data["on"]) == {"schedule", "workflow_dispatch"}
     (schedule,) = data["on"]["schedule"]
     assert re.fullmatch(r"\d+ \d+ \* \* [0-6]", schedule["cron"])
     assert data["permissions"] == {"contents": "read"}

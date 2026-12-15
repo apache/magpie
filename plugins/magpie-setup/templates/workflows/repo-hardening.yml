@@ -22,6 +22,7 @@
 name: Repository hardening
 
 on:
+  workflow_dispatch:
   schedule:
     - cron: "17 4 * * 1"  # Mondays at 04:17 UTC
 
