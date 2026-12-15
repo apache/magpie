@@ -324,6 +324,9 @@ def test_saved_output_is_the_rendered_fields(
     policy_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], discovered: Any
 ) -> None:
     monkeypatch.setattr(cli.subprocess, "run", FakeGh(_result((ISSUE_URL, GOOD))))
+    saved_dir = policy_path.parent / "scratch" / "saved"
+    saved_dir.mkdir(mode=0o700, parents=True)
+    (saved_dir / ".vetted-ops-save").write_text("")
     assert _run(discovered, policy_path, "--save", "plan", "release-plan-issue-get", "3.0.0") == cli.EXIT_OK
     saved = Path(json.loads(capsys.readouterr().out)["saved"]).read_text()
     assert json.loads(saved)["cut_date"] == "2026-12-17"
