@@ -21,6 +21,7 @@
     - [Copilot CLI](#copilot-cli)
     - [Grok](#grok)
     - [Junie CLI](#junie-cli)
+    - [Freehand](#freehand)
     - [Harness-neutral path (any runtime)](#harness-neutral-path-any-runtime)
   - [Contributing guards](#contributing-guards)
   - [Tests](#tests)
@@ -34,7 +35,7 @@
 
 **Capability:** substrate:action-guard
 
-**Harness:** Claude Code, Codex, OpenCode, Pi, Goose, Kiro, Antigravity, Copilot, Grok, Junie
+**Harness:** Claude Code, Codex, OpenCode, Pi, Goose, Kiro, Antigravity, Copilot, Grok, Junie, Freehand
 
 A deterministic pre-execution guard dispatcher. It inspects every shell command
 **before it runs** and **denies** the ones that would break a hard framework
@@ -75,6 +76,9 @@ so every wired harness enforces an identical rule set from one source of truth:
   using `--junie` (exit `2` plus a `decision` JSON and a stderr reason).
   Native checks cover only documented file paths; `Glob`, `Grep`, MCP, hooks and the IDE plugin are not covered.
   See [Junie CLI](#junie-cli).
+- **Freehand** — the user-only `pre_bash` hook in `~/.freehand/config.json`,
+  using `--freehand` (the OpenCode transport); a non-zero exit blocks the command.
+  See [Freehand](#freehand).
 - **Any other runtime** — the `--check` and `--exec` CLI modes let any
   harness or shell wrapper enforce guard rules without a harness-specific hook
   adapter. See [Harness-neutral path (any runtime)](#harness-neutral-path-any-runtime).
@@ -603,6 +607,37 @@ It blocks with exit `2`, a top-level `decision` JSON, and a stderr reason.
 Configure `blockOnError` and `strictJsonOutput` to make hook failures block the matched call.
 Do not infer coverage for `Glob`, `Grep`, MCP, hooks themselves, or Junie's IDE plugin.
 See [the Junie adapter](../../docs/adapters/harnesses/junie.md).
+
+### Freehand
+
+Microsoft Freehand has no sandbox and no approval prompt, so its
+[`pre_bash` hook](https://github.com/microsoft/FreeHand/blob/main/docs/config.md#commands-trust-and-hooks)
+is its only action guard.
+Freehand pipes `{"event": "pre_bash", "session": …, "cwd": …, "command": …}` to the hook on stdin
+and **blocks** the command on any non-zero exit, a timeout, or a hook that cannot start,
+returning the hook's stderr, else its stdout, to the model.
+`-m agent_guard --freehand` shares the `{"command", "cwd"}` transport with `--opencode`, `--pi` and `--goose`:
+on a deny it writes the reason to stdout and exits `2`.
+
+Register it in `~/.freehand/config.json`; Freehand never reads hooks from a repository:
+
+```json
+{
+  "hooks": {
+    "pre_bash": [
+      {
+        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; [ -n \"$MAGPIE_AGENT_GUARD_SRC\" ] || { printf 'agent-guard: blocked, MAGPIE_AGENT_GUARD_SRC is not set to the engine src directory\\n' >&2; exit 2; }; PYTHONPATH=\"$MAGPIE_AGENT_GUARD_SRC\" magpie-python -m agent_guard --freehand",
+        "timeout_s": 10
+      }
+    ]
+  }
+}
+```
+
+Set `MAGPIE_AGENT_GUARD_SRC` as for [Kiro CLI](#kiro-cli); while it is unset, or `magpie-python` is missing,
+the hook exits `2` and Freehand refuses every command, rather than run it unguarded.
+The hook covers only the bash tool, which is the only tool Freehand has; MCP servers are not covered.
+Run Freehand inside the isolation described in [the Freehand adapter](../../docs/adapters/harnesses/freehand.md).
 
 ### Harness-neutral path (any runtime)
 
