@@ -151,7 +151,9 @@ path that traverses, a method other than `GET`, `PATCH` or `DELETE`, and a
 file.
 The dispatcher refuses a plan bound to any repository other than the policy's
 tracker.
-`rollup-amend-latest` refuses when the latest entry carries a different action,
+`rollup-amend-latest` refuses when the latest entry carries a different action
+or holds a nested `<details>` block,
+or when an earlier entry is missing its `</details>`,
 and `rollup-fold` refuses the rollup comment itself or a comment that belongs
 to another issue, and deletes the folded comment only after the append
 succeeded.
@@ -323,6 +325,17 @@ call for and archives it once closed; its end-of-sync sweep archives anything
 that is not a security tracker, keeping the board security-only
 (`tools/github/project-board.md`).
 
+**Repository-settings operations (#2920).**
+`ops_repo_settings.py` reads and writes the policy's upstream repository configuration, with no repository parameter.
+Reads cover rulesets, classic branch protection, environments and their deployment branch policies, secret and variable names (never values), Actions permissions and allowed actions, workflow token permissions, the fork pull request approval policy, merge options and `security_and_analysis`, immutable releases, Dependabot alert status and the viewer's permissions.
+Writes go through `vetted-op` only and can add or tighten protection, never loosen it.
+`ruleset-create` requires `enforcement: active`, and there is no ruleset update.
+`environment-put` requires every key, `prevent_self_review: true`, one to six reviewers and exactly one branch-policy mode; it is not granted to `repo-hardening-apply`.
+`environment-branch-policy-add` refuses a pattern that starts with a wildcard.
+`repo-set-pr-option` sets `delete_branch_on_merge` and `allow_update_branch` only to true.
+`actions-restrict-workflow-permissions` (read token, no pull request approvals) and `repo-enable-security-feature` (on only) take no loosening value.
+Ruleset and environment documents are read from the workspace and checked before dispatch through the new `Op.validators` and `Op.check_body` hooks; bypass actors are limited to `RepositoryRole`, `DeployKey`, `Integration` and `OrganizationAdmin`.
+
 **Every skill carries the sandbox golden rule** (#2162).
 The shared block `tools/dev/blocks/sandbox-golden-rule.md`, kept in sync by
 `check-shared-blocks.py`, tells the agent that a step the sandbox blocks
@@ -356,6 +369,9 @@ rather than from an honour-system argument. It is not portable: Claude Code
 supports it, the only other shipping runtime adapter is Codex
 (`experimental`), and the remaining runtimes are unimplemented extension points
 per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
+
+The uv cache is still a shared boundary: the parent `uv run` / `uvx` of a vetted operation and the tools it starts reuse `~/.cache/uv`, which the sandbox can write.
+A protected, launcher-owned cache is proposed in `docs/designs/2026-12-08-vetted-ops-uv-cache.md` (#2176, #2790).
 
 ## Future work
 
@@ -405,6 +421,7 @@ per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
    Workflow run ids and REST comment ids are database ids, already past ten
    digits, so they are validated with their own bound of 19 digits (any int64);
    issue and pull request numbers keep ten (#2264).
+   Magpie's own policy and the README template also grant `pr-close` and `run-rerun` to `pr-management-triage`, for its closes and its cancel-and-rerun and 403 fallback (#2932).
    `security-issue-sync` reads a GitHub Security Advisory's comments with
    `advisory-comments` and posts a reply the reporter sees with
    `advisory-comment` (#1964).
@@ -619,7 +636,8 @@ pick onto a moved branch is taken back off), `git-worktree-add` and
 `git-worktree-remove`
 (never `--force`), and the publishing steps (#2224): `git-stage` (exactly the
 relative paths listed in a workspace file, as literal pathspecs inside the
-worktree), `git-commit` (what is staged, on a non-protected branch, message from
+worktree; a tracked file through `add -u`, so an ignore rule over its directory
+does not refuse it, while a new ignored file stays refused), `git-commit` (what is staged, on a non-protected branch, message from
 a workspace file, signed as `commit.gpgSign` reads in that repository), `git-fetch` (one upstream
 branch from the policy's URL into `refs/remotes/<upstream_remote>/<branch>`) and
 `git-pr-create` (a pull request from `<fork>:<branch>` against `pr_base`, the
@@ -821,6 +839,14 @@ harness pages link to it, except Kiro and OpenCode.
 The `cloud-cli` guard rejects direct `aws`, `gcloud`, `az`, `gsutil` and `bq` invocations, and `aws-vault exec` (#2893).
 Cloud reads use the installed `vetted-op-cloud` dispatcher alone with the current checkout's approved policy.
 The guard refuses directory and policy overrides.
+`vetted-op-cloud` runs a per-provider session check (`SESSION_CHECKS`) after the CLI is found and before the operation (#2928).
+The check uses fixed CLI reads and file metadata only, never prints a credential, and refuses with the login command for the maintainer's terminal.
+
+- AWS: the dedicated credentials file is absent or empty, `aws configure list` shows `sso`, and `sts get-caller-identity` names the policy's account through an `AWSReservedSSO_` role.
+- Google Cloud: an active non-service account, and no `auth/credential_file_override` or `auth/access_token_file`.
+- Azure: no service-principal entry in the dedicated folder, and an account of type `user`.
+
+A failed operation also prints the login command.
 
 ## Codex native integration
 

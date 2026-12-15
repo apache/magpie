@@ -1655,10 +1655,22 @@ def test_upstream_label_list_reads_the_upstream_repository(policy: config.Config
         "--repo",
         "acme/product",
         "--limit",
-        "200",
+        "1000",
         "--json",
         "name",
     ]
+
+
+@pytest.mark.parametrize("name", ["label-list", "upstream-label-list"])
+def test_label_reads_are_not_cut_short_on_a_large_repository(policy: config.Config, name: str) -> None:
+    """
+    `gh label list` stops at its `--limit` without an error, so a low bound
+    hides every label past it: a repository with about 330 labels read as 200.
+    Both label reads ask for far more than any real repository has.
+    """
+    argv = ops.OPS[name].build(policy.as_mapping())
+    assert isinstance(argv, list)
+    assert int(argv[argv.index("--limit") + 1]) >= 1000
 
 
 # --- a ref may not walk out of the policy-pinned repository -------------------

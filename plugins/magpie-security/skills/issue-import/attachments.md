@@ -77,7 +77,7 @@ That evidence comment stands in for the import's reporter-material comment: a sc
 - Write `{kind, source, thread_url, items, redact, name}` to `<scratch>/material-<id>.json` with the Write tool:
   `kind` is `reporter` (marker `<!-- apache-magpie: reporter-material v1 -->`) or `scan` (marker `<!-- apache-magpie: scan-evidence v1 -->`, the one `render-patch-comment` writes);
   `items` are the report text (the redacted body, as `text`), each saved attachment (`path`), a saved message (`eml`) and each binary (`binary`, `size`).
-  Run `uv run --project <framework>/tools/security-management security-management issue-import render-material --input <scratch>/material-<id>.json --out-dir <scratch>/material-<id>`
+  Run `uvx --from <framework>/tools/security-management security-management issue-import render-material --input <scratch>/material-<id>.json --out-dir <scratch>/material-<id>`
   ([output](../../../../tools/security-management/README.md#issue-import)).
   It quotes each item in its own `<details>` block inside a fence longer than any backtick run in it, adds the warning, redacts every email address and the `redact` strings,
   reads archives and messages in memory, and splits over GitHub's 65,536-character limit into as many comments as needed, so nothing is dropped.

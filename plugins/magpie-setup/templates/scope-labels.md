@@ -22,8 +22,8 @@ handling process (valid/invalid consensus landed). The scope:
   [`release-trains.md`](release-trains.md));
 - determines the milestone format (see
   [`milestones.md`](milestones.md));
-- maps to the `product` / `packageName` of the CVE record (see the
-  table below).
+- maps to the `product` / `packageName` of the CVE record and the exact
+  names used for the project's own integrations (see the table below).
 
 TODO: list the project's scope labels, one row per label. If a report
 affects more than one scope, the `security-issue-sync` skill surfaces
@@ -32,9 +32,22 @@ trackers.
 
 ## Scope to CVE product / package-name table
 
-| Tracker scope label | CVE product | CVE container `packageName` | Collection URL |
-|---|---|---|---|
-| TODO: e.g. `foo` | TODO: e.g. `Apache Foo` | TODO: e.g. `apache-foo` | TODO: e.g. `https://pypi.python.org` |
+| Tracker scope label | CVE product | CVE container `packageName` | Own integration names | Collection URL |
+|---|---|---|---|---|
+| TODO: e.g. `foo` | TODO: e.g. `Apache Foo` | TODO: e.g. `apache-foo` | TODO: exact phrases separated by semicolons; `none` or empty | TODO: e.g. `https://pypi.python.org` |
+
+*Own integration names* are case-insensitive exact phrases that may name an ASF project inside this package without treating it as another project's vulnerability,
+for example `Kafka provider`; `Kafka hook`; `Hive operator` when the declared package identifiers include `kafka` or `hive`.
+The guard flattens these cells across the table and ignores an empty cell or the literal `none`.
+Each phrase must name exactly one ASF project and have some declared `packageName` that names the project.
+After removing that project name (with optional `Apache`), at least one word must remain and every remaining space- or hyphen-separated word must be from this closed list (singular or plural as shown): provider(s), hook(s), operator(s), sensor(s), plugin(s), integration(s), adapter(s), extension(s), trigger(s), transfer(s), backend(s), executor(s).
+Surrounding punctuation such as a trailing colon is ignored.
+Possessive aliases are refused.
+Spell the ASF project name with the detector's case-sensitive spelling in this table;
+after validation, matching the whole alias in content is case-insensitive.
+Reword or remove a guardrail hit by default;
+list an alias only for the project's own package component; the closed list excludes the other project's server, broker, client library, connector, releases and issues.
+An adopter whose own package is a client wrapper can use the existing `packageName`-derived `<Name> <package part>` rule.
 
 ## Default `packageName` and vendor
 

@@ -207,9 +207,11 @@ def test_the_pr_author_quoting_the_marker_is_not_a_triage_marker():
 
 
 def test_a_fold_counts_and_a_stale_fold_head_counts_as_responded():
-    body = "x\n<!-- pr-triage-fold: triaged=2026-05-09T00:00:00Z head=fffffff action=draft -->\nn\n<!-- /pr-triage-fold -->"
+    body = "x\n<!-- pr-triage-fold: triaged=2026-05-09T00:00:00Z head=fffffff action=draft by=triager -->\nn\n<!-- /pr-triage-fold -->"
     pr = _pr("c", committed="2026-05-08T00:00:00Z")
     pr["body"] = body
+    pr["editor"] = {"login": "triager", "__typename": "User"}
+    pr["lastEditedAt"] = "2026-05-09T00:00:00Z"
     assert _status(pr) == ("triaged_responded", "2026-05-09T00:00:00Z")
 
 

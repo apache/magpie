@@ -229,7 +229,7 @@ With `local-files` or `jira`, read [tracker-backend.md](tracker-backend.md) befo
 `gh`, Gmail and the Privacy-LLM gate, as Step 0 checks them, and:
 
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
-  `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-triage X --input <scratch>/<file>.json`.
+  `<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-triage X --input <scratch>/<file>.json`.
   It prints JSON and runs nothing; tracker text reaches it only in files written with the Write tool.
   `<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.
 

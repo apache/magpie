@@ -940,12 +940,26 @@ def cloud_settings(root, home):
     return settings
 
 
+def write_vetted_ops_policy(root: Path, text: str) -> Path:
+    """Write the repository's vetted-ops policy, or skip where writing it is denied.
+
+    The agent sandbox denies writes to `.apache-magpie-overrides/tools/vetted-ops/`
+    under any root, pytest's temporary directory included, so the vetted checks
+    would otherwise fail here for every change; CI runs outside the sandbox.
+    """
+    policy = root / isolated_verify.VETTED_OPS_CONFIG
+    try:
+        policy.parent.mkdir(parents=True, exist_ok=True)
+        policy.write_text(text, encoding="utf-8")
+    except PermissionError as exc:
+        pytest.skip(f"cannot write the vetted-ops policy path: {exc}")
+    return policy
+
+
 def test_check_9_detects_a_cloud_policy_without_any_launcher_rules(setup) -> None:
     root, home, _ = setup
     write(root / ".claude" / "settings.json", reference(root, home))
-    policy = root / isolated_verify.VETTED_OPS_CONFIG
-    policy.parent.mkdir(parents=True, exist_ok=True)
-    policy.write_text("[cloud.aws]\n", encoding="utf-8")
+    policy = write_vetted_ops_policy(root, "[cloud.aws]\n")
     result = finding(verifier(setup), "9")
     assert result["status"] == "fail"
     assert any("vetted-op-cloud" in line for line in result["evidence"])

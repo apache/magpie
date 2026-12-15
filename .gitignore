@@ -123,6 +123,8 @@ AGENTS.md
 docs/superpowers/
 .magpie-issue-candidates-*.json
 .magpie-issue-decision-*.json
+.magpie-issue-stale-candidates.json
+.magpie-issue-stale-decisions.json
 .magpie-pairing-review-*.json
 .magpie-pairing-decision-*.json
 

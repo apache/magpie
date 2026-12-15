@@ -1081,7 +1081,7 @@ change.
   *what changed and why*) and one `## Test plan` section (how you
   verified). The `gh pr create` template in this repo matches.
 - **CI gates:** `prek run --all-files`, `zizmor`, `lychee`,
-  every entry in the `tests-ok` pytest-matrix umbrella, and the
+  the `rat` licence-header check, every entry in the `tests-ok` pytest-matrix umbrella, and the
   CodeQL analyses (`codeql-ok`) must pass.
   All gates run automatically on every PR.
 - **Reviews:** at least one approval from a repo collaborator. Any

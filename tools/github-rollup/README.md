@@ -119,7 +119,11 @@ Replace the body of the most recent entry, keeping its date and user.
 Use it when a later step of the same pass has to fill in a value the
 entry already mentions (for example a draft id). Refuses with exit 4
 when the latest entry's action is not `<label>`, so an entry someone
-else appended in the meantime is never overwritten. Body from
+else appended in the meantime is never overwritten,
+and when the latest entry holds a nested `<details>` block,
+which the replacement would cut in half,
+or an earlier entry is missing its `</details>`.
+Body from
 `--entry-body` or `--entry-body-file`; `--dry-run` supported.
 
 ### `fold <issue> --comment-id <id> --action "<label>"`
@@ -151,5 +155,5 @@ if the rollup or entries are missing.
 | 0 | Success (or `--dry-run` planned). |
 | 2 | CLI argument error (mutually-exclusive flags, missing required). |
 | 3 | Issue has no rollup yet, or rollup has no entries (for `latest` / `amend-latest`). |
-| 4 | Refused: `amend-latest` action mismatch, or `fold` pointed at the rollup itself. |
+| 4 | Refused: `amend-latest` found a nested `<details>` block, an earlier entry missing its `</details>`, or an action mismatch; or `fold` pointed at the rollup itself. |
 | other | `gh` returned non-zero; the underlying stderr is forwarded. |

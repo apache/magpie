@@ -193,6 +193,11 @@ by swapping the adapter, not the skill.
   `objects/info/alternates`, `info/grafts`, or a symbolic link at its top
   ref or location files or anywhere under `objects`, `refs`, `logs`,
   `reftable` or `info` (#2701).
+  Every git command also gives each filter driver configured in any scope an empty `clean`, `smudge` and `process` command and `required=false` (through `GIT_CONFIG_*`), with `submodule.recurse=false` and `GIT_NO_LAZY_FETCH=1`, and `git status` ignores submodules (#2819).
+  Before `publish` or `move` stages anything, `git check-attr filter` reads the attributes of the tracker files the step adds and refuses the step when any of them has a filter set (Git LFS, git-crypt, …), since the file would be committed without it (#2824, #2868).
+  Git LFS for the repository's other files is accepted, and a push sends only changes inside the tracker folder (#2868).
+  The repository config check accepts `lfs.repositoryformatversion`, since every filter driver is switched off on each call; a repository whose own `.git/config` holds `filter.lfs.*` settings (from `git lfs install --local`) is still refused, while a global Git LFS install is fine (#2882).
+  The working copy is the nearest directory whose `.git` is a git directory holding `HEAD` or a `gitdir:` file naming one; an empty directory or any other file named `.git` is passed over, and a symbolic link there is refused (#2819).
   Every input file named on the command line (`--message-file`,
   `--body-file`, `--title-file`, `--value-file`, `--entry-body-file`) is
   opened without following a final link and read only as a regular file,
@@ -227,6 +232,8 @@ by swapping the adapter, not the skill.
   also holds ordinary issues that are not trackers (#2569).
   `view` reports `milestone` as the first fix version and `fix_versions` as
   all of them (#2568).
+  `list --fix-version V` adds `fixVersion = V` to the JQL, and every list row carries `fix_versions`;
+  the Jira-only vetted operation `issue-list-fix-version` lists the issues in one state that carry one fix version, scoped to the security level, with the version validated against the policy's `milestones` and `milestones_patterns` (#2571).
   `link` adds a web link with `POST /issue/KEY/remotelink`, upserted by `globalId = url=<url>` and `https` only;
   the Jira-only vetted operation `issue-add-link number thread title` fixes its target to
   `https://lists.apache.org/thread/<thread>`, with the thread a validated 32-character archive id,

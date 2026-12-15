@@ -503,10 +503,7 @@ export function register(on: any, options: Record<string, unknown> = {}): void {
         const evaluation = evaluateCommitCommand(command, resolved);
 
         if (evaluation.blocked) {
-          return {
-            decision: 'deny',
-            reason: evaluation.reason,
-          };
+          return { deny: evaluation.reason };
         }
       } catch {
         // Fail-open: never block execution on hook error

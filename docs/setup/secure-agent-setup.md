@@ -2516,6 +2516,10 @@ another when several are open across worktrees and repos:
   `<repo>.<branch>/` directories (the repeated `<repo>.` prefix is
   stripped, so `cpython.gh-156021` reads `cpython/gh-156021`), Claude
   Code's own `.claude/worktrees/<name>`, or a plain `git worktree add`;
+  it is always the directory the session was launched in, and only when
+  the session has moved to another checkout or worktree does that one
+  follow in parentheses (`magpie (fix-thing)`; `<repo>` or
+  `<repo>/<worktree>` for another repository);
 - **the git branch**, with a dirty marker and ahead/behind against the
   upstream — read from local refs only, no network (changes inside
   submodules are not counted); `?` in place of the
@@ -4886,6 +4890,11 @@ gaps; together they are the actual sandbox.
   socket denied) with symptom → root cause → settings.json fix
   for each. Grep here first when a normal-looking operation fails
   inside the sandbox.
+- [`aws-identity-center-access.md`](aws-identity-center-access.md) —
+  AWS access without long-lived keys: IAM Identity Center with MFA,
+  `aws-vault` for your own sign-in, and a read-only `aws-ro` wrapper
+  that gives an agent session short-lived read-only credentials while
+  the `Bash(aws *)` deny above stays in place.
 - [`AGENTS.md`](../../AGENTS.md) — placeholder convention used in skill
   files (`<tracker>`, `<upstream>`, `<security-list>`, …).
 - [`README.md`](../../README.md) — framework overview and how the

@@ -1210,7 +1210,9 @@ prompts. `vetted-op` can run the same operations, but only inside the sandbox.
   and an existing rollup by anyone else makes the operation refuse rather than
   start a second one.
 - `rollup-amend-latest` refuses unless the latest entry's action equals `action`,
-  so a concurrent entry by someone else is never overwritten.
+  so a concurrent entry by someone else is never overwritten,
+  and refuses when the latest entry holds a nested `<details>` block
+  or an earlier entry is missing its `</details>`.
 - `rollup-fold` keeps the legacy comment's date and author, left-trims its lines,
   refuses the rollup itself and a comment belonging to another issue, and deletes
   the legacy comment only after the append succeeded.
@@ -1558,7 +1560,7 @@ command, and every step is still confirmed by the user:
 | `git-switch-create` | `worktree branch` | Creates a new topic `branch` (never a protected or an existing one) at upstream's `pr_base` as the policy's upstream URL reports it during the call, never a local ref, and switches the clean working tree to it with every check of `git-switch`; its harness files are upstream's, so nothing of the branch's own is there to refuse. A branch it could not switch to is deleted again. The way to start a change, or a fresh branch to finish a conflicting rebase on, in the main checkout. |
 | `git-worktree-add` | `checkout path branch start` | Creates a linked worktree at `path`, directly inside a `worktree_roots` directory, on a new `branch` at `start`. |
 | `git-worktree-remove` | `worktree` | Removes a linked worktree that has no changes (never `--force`). |
-| `git-stage` | `worktree paths_file` | Stages exactly the relative paths listed, one per line, in `paths_file` (a workspace file), with `--literal-pathspecs`: no glob or `:(magic)` widens the set, and nothing outside the worktree or under `.git` is accepted. At most 500 paths per call. |
+| `git-stage` | `worktree paths_file` | Stages exactly the relative paths listed, one per line, in `paths_file` (a workspace file), with `--literal-pathspecs`: no glob or `:(magic)` widens the set, and nothing outside the worktree or under `.git` is accepted. A tracked file is staged with `add -u`, so an ignore rule covering its directory (such as a global excludes file listing `.codex`) does not refuse it; a new file that an ignore rule covers is still refused. At most 500 paths per call. |
 | `git-commit` | `worktree message_file` | Commits what is staged on the current branch (never a protected one, never `--amend`), message from `message_file` (a workspace file), with `--no-verify`. Signing follows the user's global git configuration. Refused unless `vetted-op-checks` passed every staged path, with the content it is staged with, in the sandbox: no hook runs out here, and nothing goes in unchecked. |
 | `git-fetch` | `checkout branch` | Fetches upstream `branch` into `refs/remotes/<upstream_remote>/<branch>` from the URL built from the policy, never from a remote the repository configures; no tags, no submodules. |
 | `git-pr-create` | `checkout branch title body_file` | Opens a pull request from `<fork owner>:<branch>` against `pr_base` of the upstream repository (`gh api … /pulls`). The `title` is a command-line parameter, so the confirmation the user approves shows the exact title that will be published; the body comes from a workspace file. Refuses a protected head branch, and any title or body holding a term the publication guard never lets out before disclosure (the list is generated from `magpie_vcs.publication.DEFAULT_TERMS`), except those the policy's `[git] published_terms` names: only a published record's identifier (`CVE id`, `CVE`), in a site repository's policy, and only when the forge's compare of the pushed branch against `pr_base` (`gh api …/compare/<pr_base>...<fork owner>:<branch>`, its head the local branch's commit) lists every changed file under `[git] published_paths`; otherwise the normal scan applies. When the policy's upstream is the framework repository itself (`apache/magpie`), the framework's own skill, tool and file names (`FRAMEWORK_IDENTIFIERS`, such as `generate-cve-json`) are cut out before the scan and the bare word `CVE` / `CVEs` (`FRAMEWORK_ALLOWED_TERMS`) is let through; a CVE id, security-fix framing and every other term are still refused. |
@@ -1622,9 +1624,12 @@ sandbox-writable, which grants nothing to a command that runs sandboxed; every c
 that runs outside the sandbox keeps starting from `~/.claude/magpie/`, which the agent
 cannot edit. In a framework checkout, `uv run --project tools/vetted-ops vetted-op-checks …`
 does the same.
+Start it with `uv run --project`, never `uvx --from`: `uvx` writes uv's tool directory
+(`~/.local/share/uv/tools`), which [host-only uv state](../../docs/setup/secure-agent-setup.md#host-only-uv-state)
+keeps read-only to the sandbox, so it fails before the checks run.
 
 ```bash
-uvx --from ~/.cache/apache-magpie/vetted-ops/current vetted-op-checks ~/code/project/.worktrees/fix-thing \
+uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-checks ~/code/project/.worktrees/fix-thing \
   ~/.cache/apache-magpie/vetted-ops-workspace/fix-thing-paths
 ```
 

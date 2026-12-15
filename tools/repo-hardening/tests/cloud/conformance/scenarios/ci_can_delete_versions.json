@@ -1,0 +1,7 @@
+{
+  "name": "CI can delete versions",
+  "set": {
+    "records.storage.0.protection.ci_can_delete_versions": true,
+    "expected_results.H-CL-06": "GAP"
+  }
+}

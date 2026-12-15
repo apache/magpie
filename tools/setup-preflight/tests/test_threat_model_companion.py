@@ -15,7 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""The Alpha-Omega threat-model companion reminder: missing, stale, rubric changed, and silence."""
+"""The security-model implementation's plugin reminder: missing, stale, rubric changed, and silence."""
 
 import json
 from pathlib import Path
@@ -27,13 +27,28 @@ from setup_preflight import threat_model_companion as tmc
 
 COMMIT = "192fd60cd0afe8851128ce4c68ed68c174c11948"
 NEWER = "a" * 40
+PLUGIN = tmc.IMPLEMENTATIONS["alpha-omega"]["plugin"]
+
+
+def _configure(root: Path, body: str) -> None:
+    path = root / ".apache-magpie-overrides" / "security-model.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"# Security model\n\n### Implementation\n\n```yaml\n{body}```\n", encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def alpha_omega(project: Path) -> None:
+    """Most cases are about the one plugin-backed implementation; the neutrality cases reconfigure."""
+    _configure(
+        project, "security_model:\n  implementation: alpha-omega\n  rubric: https://example.org/rubric\n"
+    )
 
 
 def _install(config: Path, entries: list[dict[str, object]]) -> None:
     plugins = config / "plugins"
     plugins.mkdir(parents=True, exist_ok=True)
     (plugins / "installed_plugins.json").write_text(
-        json.dumps({"version": 2, "plugins": {tmc.PLUGIN: entries}}), encoding="utf-8"
+        json.dumps({"version": 2, "plugins": {PLUGIN: entries}}), encoding="utf-8"
     )
 
 
@@ -80,6 +95,7 @@ def test_missing_when_no_install_applies(project: Path, config: Path) -> None:
     _install(config, [{"scope": "project", "projectPath": "/somewhere/else", "version": "1.2.1"}])
     [finding] = tmc.findings(project, "model-prepare", "claude", config)
     assert finding.code == "threat-model-missing"
+    assert finding.facts["implementation"] == "alpha-omega"
     assert finding.facts["install"] == [
         "/plugin marketplace add alpha-omega-security/threat-model",
         "/plugin install threat-model@threat-model",
@@ -129,6 +145,7 @@ def test_rubric_changed_when_the_model_records_another_copy(project: Path, confi
     assert finding.code == "threat-model-rubric-changed"
     assert finding.facts["model"] == {
         "path": "docs/security/threat-model.md",
+        "name": "Alpha-Omega threat-model",
         "version": "1.2.1",
         "commit": COMMIT[:7],
     }
@@ -192,3 +209,35 @@ def test_record_reminder_silences_the_same_facts_until_they_change(project: Path
 
 def test_claude_config_dir_is_honoured(tmp_path: Path) -> None:
     assert tmc.claude_dir({"CLAUDE_CONFIG_DIR": str(tmp_path)}) == tmp_path
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        None,
+        "security_model:\n  implementation: built-in\n",
+        "security_model:\n  rubric: https://example.org/rubric\n",
+        "security_model:\n  implementation: some-future-tool\n",
+    ],
+    ids=["no-config", "built-in", "no-implementation-key", "unknown"],
+)
+def test_no_plugin_backed_implementation_recommends_nothing(
+    project: Path, config: Path, body: str | None
+) -> None:
+    if body is None:
+        (project / ".apache-magpie-overrides" / "security-model.md").unlink()
+    else:
+        _configure(project, body)
+    assert tmc.implementation(project) in {"built-in", "some-future-tool"}
+    assert codes(project, config) == []
+
+
+def test_a_pin_from_another_implementation_is_left_to_model_verify(project: Path, config: Path) -> None:
+    _user_install(config, version="1.3.0", commit=NEWER)
+    _marketplace(config, version="1.3.0", commit=NEWER)
+    _model(project, f"Other rubric 2.0 @ {COMMIT[:7]}")
+    assert codes(project, config) == []
+
+
+def test_the_implementation_is_read_from_the_committed_layer(project: Path) -> None:
+    assert tmc.implementation(project) == "alpha-omega"

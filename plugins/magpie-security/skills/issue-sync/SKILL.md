@@ -20,7 +20,7 @@ when_to_use: |
   reconciles the tracker with dash.security.apache.org.
 argument-hint: "[issue-number]"
 capability: capability:intake
-surface_hash: sha256:3096430f71d94061
+surface_hash: sha256:673161c98aef91c0
 license: Apache-2.0
 ---
 
@@ -230,7 +230,7 @@ it compares `<tracker>` with the ASF Security team's case list for the PMC and p
 - **`gh` CLI authenticated** with collaborator access to `<tracker>` (read + issue-write) and `<upstream>` (read is enough: the sync only reads PR state there).
 - Outbound HTTPS to `pypi.org`, `artifacthub.io` and `<mail-archive-url>`, which the sync curls to detect released versions and find advisory archive URLs.
 - **The [`security-management`](../../../../tools/security-management/README.md) tool.**
-  `<sm> X` stands for `uv run --project <framework>/tools/security-management security-management issue-sync X --input <scratch>/<file>.json`.
+  `<sm> X` stands for `uvx --from <framework>/tools/security-management security-management issue-sync X --input <scratch>/<file>.json`.
   It prints JSON and runs nothing; tracker text reaches it only in files written with the Write tool.
   A refusal exits `2` with `{ok: false, refused}`: show it and stop the step.
 
@@ -352,8 +352,8 @@ A run that recorded a disposition adds `decisions` to that input, for the [`secu
 
 ## Guardrails
 
-Before presenting the proposal, write every passage it would write — body patches, the status comment, the rollup entry, issue bodies, draft emails — as `surfaces` (`{kind, text}`, with the observed state as `observed`; a draft email also carries its `to` and `cc`) and run `<sm> check` with the project's `organization` (`ASF` or the adopter's own value), `cve_tool_url` (`cve_authority.cve_tool_url`) and `private_list`.
-It reports a reporter CVSS score outside the observed state, another ASF project's name or a cross-project phrase, a bare CVE ID on a markdown surface (or the CVE-tool URL in a reporter email), a bare `#NNN`, the private list in an email's To or Cc (it rides in Bcc only), and a template marker left in an email (`[Inline addition for this report]`, `HERE … FOLLOWS`, a leading `TODO`, `[ALL CAPS SLOT]`, `<Placeholder>`), one per passage and guardrail.
+Before presenting the proposal, write every passage it would write — body patches, the status comment, the rollup entry, issue bodies, draft emails — as `surfaces` (`{kind, text}`, with the observed state as `observed`; a draft email also carries its `to` and `cc`) and run `<sm> check` with the project's `organization` (`ASF` or the adopter's own value), `cve_tool_url` (`cve_authority.cve_tool_url`), `private_list`, `own_names`, `own_packages` and `own_integration_names` ([alias rules](guardrail-check.md)).
+It reports a reporter CVSS score outside the observed state, another ASF project's name or a cross-project phrase, a bare CVE ID on a markdown surface (or the CVE-tool URL in a reporter email), a bare `#NNN`, the private list in an email's To or Cc (it rides in Bcc only), and a [template marker](guardrail-check.md#template-markers) left in an email, one per passage and guardrail.
 Fix every hit and check again; it is the floor, not the whole review, so still read the surfaces against the rules below.
 
 - **Never send email.** Only create drafts.

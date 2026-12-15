@@ -151,7 +151,8 @@ def test_step3_case1_request_update() -> None:
 
 def test_step3_case2_close_stale_nudged() -> None:
     n = node(
-        idle=100, comments=[raw("nina-contributor", 100), raw("framework-bot", 72, C.NUDGE_MARKER + "\nHi")]
+        idle=100,
+        comments=[raw("nina-contributor", 100), raw("framework-bot", 72, C.NUDGE_MARKER + "\nHi", "MEMBER")],
     )
     item = one(n)
     assert item["class"] == "CLOSE-STALE" and item["details"]["basis"] == "nudged"
@@ -205,13 +206,15 @@ def test_gap_idle_past_close_without_a_nudge_is_nudged_not_closed() -> None:
 
 
 def test_gap_a_nudged_pr_still_inside_the_window_waits() -> None:
-    n = node(idle=60, comments=[raw("nina-contributor", 60), raw("framework-bot", 10, C.NUDGE_MARKER)])
+    n = node(
+        idle=60, comments=[raw("nina-contributor", 60), raw("framework-bot", 10, C.NUDGE_MARKER, "MEMBER")]
+    )
     item = one(n)
     assert item["class"] == "SKIP-NUDGE-PENDING" and item["remaining_days"] == 30
 
 
 def test_a_fresh_nudge_on_a_long_idle_pr_gets_the_notice_floor() -> None:
-    n = node(idle=130, comments=[raw("framework-bot", 3, C.NUDGE_MARKER)])
+    n = node(idle=130, comments=[raw("framework-bot", 3, C.NUDGE_MARKER, "MEMBER")])
     item = one(n)
     assert item["class"] == "SKIP-NUDGE-PENDING" and item["remaining_days"] == 4
 
@@ -219,7 +222,10 @@ def test_a_fresh_nudge_on_a_long_idle_pr_gets_the_notice_floor() -> None:
 def test_author_activity_after_the_nudge_resets_it() -> None:
     n = node(
         idle=50,
-        comments=[raw("framework-bot", 80, C.NUDGE_MARKER), raw("nina-contributor", 50, "still on it")],
+        comments=[
+            raw("framework-bot", 80, C.NUDGE_MARKER, "MEMBER"),
+            raw("nina-contributor", 50, "still on it"),
+        ],
     )
     assert one(n)["class"] == "REQUEST-UPDATE"
 
@@ -227,6 +233,24 @@ def test_author_activity_after_the_nudge_resets_it() -> None:
 def test_a_marker_posted_by_the_author_is_not_a_nudge() -> None:
     n = node(idle=100, comments=[raw("nina-contributor", 95, C.NUDGE_MARKER)])
     assert one(n)["class"] == "REQUEST-UPDATE"
+
+
+def test_a_marker_posted_by_a_non_maintainer_is_not_a_nudge() -> None:
+    n = node(idle=60, comments=[raw("nina-contributor", 60), raw("mallory", 10, C.NUDGE_MARKER)])
+    assert one(n)["class"] == "REQUEST-UPDATE"
+
+
+def test_a_marker_from_a_collaborator_without_write_access_is_not_a_nudge() -> None:
+    m = people.Maintainers(permissions={"triage-helper": "triage"})
+    n = node(idle=60, comments=[raw("triage-helper", 10, C.NUDGE_MARKER, "COLLABORATOR")])
+    assert one(n, maintainers=m)["class"] == "REQUEST-UPDATE"
+
+
+def test_a_marker_from_a_maintainer_still_counts() -> None:
+    m = people.Maintainers(team=frozenset({"kaxil"}))
+    n = node(idle=60, comments=[raw("nina-contributor", 60), raw("kaxil", 10, C.NUDGE_MARKER, "MEMBER")])
+    item = one(n, maintainers=m)
+    assert item["class"] == "SKIP-NUDGE-PENDING" and item["remaining_days"] == 30
 
 
 def test_over_the_cap_is_flagged_not_truncated() -> None:

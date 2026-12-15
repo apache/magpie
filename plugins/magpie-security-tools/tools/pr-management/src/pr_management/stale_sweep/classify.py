@@ -87,6 +87,7 @@ class RawComment:
     author: str
     created: dt.datetime | None
     body: str
+    association: str = ""
 
 
 def raw_comments(node: dict[str, Any]) -> list[RawComment]:
@@ -95,6 +96,7 @@ def raw_comments(node: dict[str, Any]) -> list[RawComment]:
             author=str(((c.get("author") or {}).get("login")) or "ghost"),
             created=parse_time(c.get("createdAt")),
             body=str(c.get("body") or ""),
+            association=str(c.get("authorAssociation") or ""),
         )
         for c in ((node.get("comments") or {}).get("nodes") or [])
         if c
@@ -151,9 +153,19 @@ def last_activity(pr: PR, raw: list[RawComment]) -> dt.datetime | None:
     return max(stamps) if stamps else None
 
 
-def standing_nudge(pr: PR, raw: list[RawComment]) -> dt.datetime | None:
-    """The newest nudge with no author activity after it (author activity resets the clock)."""
-    nudges = [c.created for c in raw if c.created and c.author != pr.author and NUDGE_MARKER in c.body]
+def standing_nudge(pr: PR, raw: list[RawComment], people: Maintainers) -> dt.datetime | None:
+    """The newest maintainer nudge with no author activity after it (author activity resets the clock).
+
+    Anyone can paste the marker into a comment, so it counts only from an author `people` accepts.
+    """
+    nudges = [
+        c.created
+        for c in raw
+        if c.created
+        and c.author != pr.author
+        and NUDGE_MARKER in c.body
+        and people.is_maintainer(c.author, c.association)
+    ]
     if not nudges:
         return None
     at = max(nudges)
@@ -206,7 +218,7 @@ def classify_one(
         item.cls = "SKIP-MAINTAINER-COURT"
         item.reason = "Author is waiting on a maintainer response — the next move is ours"
         return item
-    nudge = standing_nudge(pr, raw)
+    nudge = standing_nudge(pr, raw, people)
     item.nudge_at = nudge
     if idle >= plan.hard_close_days:
         item.cls, item.reason = (

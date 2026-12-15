@@ -88,20 +88,14 @@ the lifecycle and the rationale.
 | [`security-model-update`](../../plugins/magpie-security/skills/model-update/SKILL.md) | Read the decision history back into the model — new known-non-finding entries and a model-gap list, regression-checked against past valid reports. |
 | [`security-submit-to-oss-scan`](../../plugins/magpie-security/skills/submit-to-oss-scan/SKILL.md) | Prepare the enrolment (or update) PR that puts a project into Anthropic's OSS Scanner — `project.yaml`, an offline-capable `Dockerfile`, and a `threat_model.md` derived from the security model — and guide the maintainer through testing it first. |
 
-The rubric these skills measure against is maintained externally by
-Alpha-Omega (<https://github.com/alpha-omega-security/threat-model>) and
-referenced by URL; Magpie keeps no local copy.
-On Claude Code its plugin is a strongly recommended companion, installed at user scope:
-
-```text
-/plugin marketplace add alpha-omega-security/threat-model
-/plugin install threat-model@threat-model
-```
-
-With it installed the model skills delegate to the maintained rubric skills,
-and each model records the rubric it was written against in its §1.1 header (`Alpha-Omega threat-model <version> @ <commit>`).
-The pre-flight of `security-model-prepare`, `security-model-verify`, `security-model-update`, `security-issue-triage` and `security-issue-invalidate`
-reminds once when the plugin is missing, behind its marketplace, or newer than the rubric the model records;
+These skills act through the [security-model contract](../../tools/security-model/README.md):
+the project names the implementation that prepares and maintains its model in `security_model.implementation`.
+[`built-in`](../../tools/security-model-built-in/README.md), the default, follows a published rubric by URL
+(by default Alpha-Omega's, <https://github.com/alpha-omega-security/threat-model>); Magpie keeps no local copy.
+[`alpha-omega`](../../tools/security-model-alpha-omega/README.md) delegates to the Alpha-Omega threat-model plugin on Claude Code.
+Each model records the implementation and rubric it was written against in its §1.1 header (`<implementation> <version> @ <commit>`).
+When the configured implementation needs a plugin, the pre-flight of `security-model-prepare`, `security-model-verify`, `security-model-update`, `security-issue-triage` and `security-issue-invalidate`
+reminds once when it is missing, behind its marketplace, or newer than the rubric the model records;
 it never installs anything ([companion page](../setup/companion-skills.md)).
 
 ### Supporting tools
@@ -123,7 +117,7 @@ a private GitHub repository (default), [Markdown files](../../tools/local-tracke
   never on the host.
 - [**`security-model-preparation.md`**](security-model-preparation.md) —
   the produce / verify / update lifecycle for the project's own
-  security model: the external Alpha-Omega rubric, the
+  security model: the security-model contract and its rubric, the
   `AGENTS.md` → `SECURITY.md` discoverability chain and why it is the
   only hard gate, why substantive findings go to the private list
   rather than a public issue, the provenance tags that make a

@@ -57,6 +57,10 @@ merges its own work.
   and hands back a commit.
   An optional Step 8 opens a draft PR the same way, on `--draft-pr` and a
   confirmation.
+  Under Claude Code, `plugins/magpie-repo-health/hooks/audit-finding-progress-band.ts` (#2813), the repo-health plugin's first mod, renders a zero-token `AbovePrompt` band.
+  It is wired through `hooks/hooks.json` `modules`, and Codex reads an empty `hooks/codex-hooks.json` through `.codex-plugin/plugin.json`.
+  The band shows the last audit tool run and counts of clean and still-reporting re-runs, taken from each Bash call to `ruff`, `flake8`, `mypy`, `pylint`, `ty`, `zizmor`, `verum` or `caer` and its exit code.
+  The skill's Step 7 report is unchanged.
 - Other skills carry `mode: Drafting` and are specified with their own
   families: the release-management drafting skills
   ([release-management lifecycle](release-management-lifecycle.md)) and
