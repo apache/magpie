@@ -3952,3 +3952,80 @@ def test_merge_upstream_keeps_harness_files_only_the_branch_changed(
     tip = _settings(repo, '{"v": 3}', "topic settings")
     _merge(git, policy, repo, onto, tip)
     assert (repo / ".claude" / "settings.json").read_text() == '{"v": 3}'
+
+
+# --- worktree-remove-batch --------------------------------------------------
+
+
+def _batch(git: Git, wpolicy: LocalPolicy, workspace: Path, paths: list[Path], dry_run: bool = False) -> str:
+    listed = _file(workspace, "worktrees", "".join(f"{p}\n" for p in paths) + "\n")
+    return git_ops.worktree_remove_batch(git, wpolicy, {"list_file": listed}, dry_run)
+
+
+def test_worktree_remove_batch_removes_every_listed_worktree(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    paths = [_linked(git, wpolicy, repo, f"wt{i}") for i in range(3)]
+    out = _batch(git, wpolicy, workspace, paths)
+    assert not any(p.exists() for p in paths)
+    assert out.splitlines() == [*(f"removed {p}" for p in paths), "removed 3 of 3 worktrees"]
+
+
+def test_worktree_remove_batch_keeps_a_worktree_with_changes_and_removes_the_rest(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    kept, *gone = [_linked(git, wpolicy, repo, f"wt{i}") for i in range(3)]
+    (kept / "untracked").write_text("x")
+    with pytest.raises(GitRefused) as refused:
+        _batch(git, wpolicy, workspace, [kept, *gone])
+    assert kept.exists()
+    assert not any(p.exists() for p in gone)
+    lines = str(refused.value).splitlines()
+    assert lines[0].startswith(f"refused {kept}: ")
+    assert lines[1:] == [*(f"removed {p}" for p in gone), "removed 2 of 3 worktrees"]
+
+
+@pytest.mark.parametrize("bad", ["foreign", "main"])
+def test_worktree_remove_batch_refuses_a_bad_entry_before_removing_anything(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, tmp_path: Path, bad: str
+) -> None:
+    paths = [_linked(git, wpolicy, repo, f"wt{i}") for i in range(2)]
+    if bad == "main":
+        other = repo
+    else:
+        other = Path(os.path.realpath(tmp_path)) / "elsewhere"
+        other.mkdir()
+        _git(other, "init", "-q", "-b", "main")
+        _commit(other, "one")
+    with pytest.raises(GitRefused, match="nothing was removed"):
+        _batch(git, wpolicy, workspace, [*paths, other])
+    assert all(p.exists() for p in paths)
+
+
+def test_worktree_remove_batch_refuses_a_duplicate(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    path = _linked(git, wpolicy, repo, "wt")
+    with pytest.raises(GitRefused, match="more than once"):
+        _batch(git, wpolicy, workspace, [path, path.parent / "." / path.name])
+    assert path.exists()
+
+
+def test_worktree_remove_batch_refuses_an_empty_or_oversized_list(
+    git: Git, wpolicy: LocalPolicy, workspace: Path
+) -> None:
+    with pytest.raises(GitRefused, match="empty"):
+        git_ops.worktree_remove_batch(git, wpolicy, {"list_file": _file(workspace, "e", "\n  \n")}, False)
+    many = "".join(f"/nonexistent/wt{i}\n" for i in range(git_ops.MAX_WORKTREE_REMOVE_BATCH + 1))
+    with pytest.raises(GitRefused, match=f"at most {git_ops.MAX_WORKTREE_REMOVE_BATCH}"):
+        git_ops.worktree_remove_batch(git, wpolicy, {"list_file": _file(workspace, "m", many)}, False)
+
+
+def test_worktree_remove_batch_dry_run_removes_nothing(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    paths = [_linked(git, wpolicy, repo, f"wt{i}") for i in range(2)]
+    out = _batch(git, wpolicy, workspace, paths, dry_run=True)
+    assert all(p.exists() for p in paths)
+    assert all("worktree remove" in line for line in out.splitlines())
+    assert len(out.splitlines()) == 2

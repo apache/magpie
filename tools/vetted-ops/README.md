@@ -303,7 +303,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # labels pass the same scrub as the title and body first: they
                            # are public before the advisory.
                            "git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
@@ -313,61 +313,61 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 # draft-PR flows open the draft with `gh pr create --web --draft`, so they
 # need no git-pr-create or pr-add-label.
 "issue-fix-workflow"    = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
                            "git-delete-fork-branch"]
 "audit-finding-fix"     = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
                            "git-delete-fork-branch"]
 "release-prepare"       = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
                            "git-delete-fork-branch"]
 "pr-management-shepherd" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
                             "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                             "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "release-audit-report"  = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "security-submit-to-oss-scan" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                                 "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                                 "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                                  "git-switch", "git-switch-create",
                                  "git-stage", "git-commit", "git-push-branch",
                                  "git-pr-create", "pr-add-label", "upstream-label-list",
                                  "git-delete-fork-branch"]
 "committer-onboarding"  = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 # Only in a policy whose [repos] upstream is the site repository / apache/magpie.
 "release-announce-draft" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
                             "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                             "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "setup-upstream-fix"    = ["repo-issue-search", "repo-pr-search", "repo-issue-view", "pr-view",
                            "git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                            "git-push-branch", "git-pr-create", "pr-add-label",
                            "upstream-label-list", "git-delete-fork-branch"]
 "setup-override-upstream" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                             "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                             "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                              "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                              "git-push-branch", "git-pr-create", "pr-add-label",
                              "upstream-label-list", "git-delete-fork-branch"]
 # The sweep's Step 5, one PR per approved row; `areas:A` alone is the spec sync before a dev bump.
 "pre-release-sweep"     = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create", "git-stage", "git-commit",
                            "git-push-branch", "git-pr-create", "pr-add-label",
                            "upstream-label-list", "git-delete-fork-branch"]
@@ -492,7 +492,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                                "check-runs",
                                # FIXUP disposition: a worktree at the PR head, commit the fixups,
                                # fast-forward the PR's head branch.
-                               "git-worktree-add", "git-worktree-remove",
+                               "git-worktree-add", "git-worktree-remove", "git-worktree-remove-batch",
                                "git-stage", "git-commit", "git-merge-upstream",
                                "git-push-pr-head"]
 "pr-management-stats"   = ["viewer", "gql-pr-stats-open", "gql-pr-stats-closed-page",
@@ -569,7 +569,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "dependabot-alerts-status", "repo-viewer-permissions",
                            # The file changes: one local commit, then the PR the user confirms.
                            "git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "git-delete-fork-branch"]
@@ -615,7 +615,7 @@ published_paths = ["content/security/json"]
 "security-issue-sync" = [# The site's current records at the base branch, read from the forge
                          # (the sandbox cannot read the site checkout).
                          "repo-file", "repo-tree",
-                         "git-fetch", "git-worktree-add", "git-worktree-remove",
+                         "git-fetch", "git-worktree-add", "git-worktree-remove", "git-worktree-remove-batch",
                          "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                          "git-delete-fork-branch"]
 ```
@@ -1560,6 +1560,7 @@ command, and every step is still confirmed by the user:
 | `git-switch-create` | `worktree branch` | Creates a new topic `branch` (never a protected or an existing one) at upstream's `pr_base` as the policy's upstream URL reports it during the call, never a local ref, and switches the clean working tree to it with every check of `git-switch`; its harness files are upstream's, so nothing of the branch's own is there to refuse. A branch it could not switch to is deleted again. The way to start a change, or a fresh branch to finish a conflicting rebase on, in the main checkout. |
 | `git-worktree-add` | `checkout path branch start` | Creates a linked worktree at `path`, directly inside a `worktree_roots` directory, on a new `branch` at `start`. |
 | `git-worktree-remove` | `worktree` | Removes a linked worktree that has no changes (never `--force`). |
+| `git-worktree-remove-batch` | `list_file` | Removes the linked worktrees listed, one path per line, in a workspace file (at most 50), each as `git-worktree-remove` does. The whole list is checked first: an empty or oversized list, a duplicate, or an entry that is not a linked worktree of a policy checkout removes nothing. A worktree with changes is then kept while the rest still go, and the operation fails at the end with one line per worktree and `removed N of M`. A separate name, so a policy grants it on its own. |
 | `git-stage` | `worktree paths_file` | Stages exactly the relative paths listed, one per line, in `paths_file` (a workspace file), with `--literal-pathspecs`: no glob or `:(magic)` widens the set, and nothing outside the worktree or under `.git` is accepted. A tracked file is staged with `add -u`, so an ignore rule covering its directory (such as a global excludes file listing `.codex`) does not refuse it; a new file that an ignore rule covers is still refused. At most 500 paths per call. |
 | `git-commit` | `worktree message_file` | Commits what is staged on the current branch (never a protected one, never `--amend`), message from `message_file` (a workspace file), with `--no-verify`. Signing follows the user's global git configuration. Refused unless `vetted-op-checks` passed every staged path, with the content it is staged with, in the sandbox: no hook runs out here, and nothing goes in unchecked. |
 | `git-fetch` | `checkout branch` | Fetches upstream `branch` into `refs/remotes/<upstream_remote>/<branch>` from the URL built from the policy, never from a remote the repository configures; no tags, no submodules. |
