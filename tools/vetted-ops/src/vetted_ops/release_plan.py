@@ -30,7 +30,8 @@ A plan page carries exactly one fenced block::
 block never leave it, so a plan is data a skill reads, never an instruction.
 A block inside another fenced block or an HTML comment does not render as the
 plan, so it does not count as one. :func:`splice` updates the block of an
-existing page and keeps its notes.
+existing page and keeps its notes. :func:`parse_public` reads the same block
+in a public planning issue, where ``trackers`` is refused.
 Its errors name the field or the block line at fault, never the page's text,
 so a refusal carries nothing a page's author wrote.
 A leaf module (stdlib only), like ``wiki_plan``.
@@ -43,6 +44,8 @@ import re
 _OPEN = "```release-plan"
 _CLOSE = "```"
 _KEYS = ("cut_date", "release_manager", "trackers")
+#: A public plan (a planning issue on the upstream repository) never names trackers.
+_PUBLIC_KEYS = ("cut_date", "release_manager")
 _DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 #: As `ops._LOGIN`; copied, because the leaves do not import `ops`.
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -120,20 +123,26 @@ def splice(page: str, body: str) -> str:
     return "".join(old[:start] + block + old[close + 1 :])
 
 
-def parse(text: str) -> dict[str, object]:
-    """The plan's ``cut_date``, ``release_manager`` and ``trackers``; ``ValueError`` says what is wrong."""
+def _fields(text: str, keys: tuple[str, ...], *, forbidden: dict[str, str] | None = None) -> dict[str, str]:
+    """
+    The block's ``key: value`` lines, each of ``keys`` exactly once, with ``cut_date`` and ``release_manager`` checked.
+
+    A key in ``forbidden`` refuses the block with its reason, before any other check.
+    """
     fields: dict[str, str] = {}
     for number, line in enumerate(_block(text), start=1):
         if not line.strip():
             continue
         key, sep, value = line.partition(":")
         key, value = key.strip(), value.strip()
-        if not sep or key not in _KEYS:
-            raise ValueError(f"unknown or malformed line {number} in the block (keys: {list(_KEYS)})")
+        if sep and forbidden and key in forbidden:
+            raise ValueError(forbidden[key])
+        if not sep or key not in keys:
+            raise ValueError(f"unknown or malformed line {number} in the block (keys: {list(keys)})")
         if key in fields:
             raise ValueError(f"{key} is given twice")
         fields[key] = value
-    missing = [k for k in _KEYS if k not in fields]
+    missing = [k for k in keys if k not in fields]
     if missing:
         raise ValueError(f"the block lacks {missing}")
 
@@ -144,9 +153,30 @@ def parse(text: str) -> dict[str, object]:
         datetime.date.fromisoformat(cut_date)
     except ValueError:
         raise ValueError("cut_date must be a calendar date as YYYY-MM-DD") from None
-    manager = fields["release_manager"]
-    if not _LOGIN.fullmatch(manager):
+    if not _LOGIN.fullmatch(fields["release_manager"]):
         raise ValueError("release_manager must be a GitHub login")
+    return fields
+
+
+def parse_public(text: str) -> dict[str, str]:
+    """
+    The ``cut_date`` and ``release_manager`` of a public plan: the block of a planning issue on the upstream repository.
+
+    Parsed as :func:`parse` parses a wiki plan, with one difference: a public plan never
+    lists the private tracker's issues, so a ``trackers`` line refuses the block.
+    """
+    fields = _fields(
+        text,
+        _PUBLIC_KEYS,
+        forbidden={"trackers": "a public release plan must not list trackers; remove the trackers line"},
+    )
+    return {"cut_date": fields["cut_date"], "release_manager": fields["release_manager"]}
+
+
+def parse(text: str) -> dict[str, object]:
+    """The plan's ``cut_date``, ``release_manager`` and ``trackers``; ``ValueError`` says what is wrong."""
+    fields = _fields(text, _KEYS)
+    cut_date, manager = fields["cut_date"], fields["release_manager"]
     raw = [part.strip() for part in fields["trackers"].split(",")] if fields["trackers"] else []
     if not all(_ISSUE.fullmatch(part) for part in raw):
         raise ValueError("trackers must be comma-separated issue numbers")

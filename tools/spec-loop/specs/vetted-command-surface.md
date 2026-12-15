@@ -59,6 +59,14 @@ Only a block that renders as the plan counts (not one inside another fenced bloc
 `--expected-block-hash` to refuse a changed block, and may pass `--update-only` to refuse a missing page;
 both guards are optional so the unguarded command remains create-or-update for existing callers.
 
+**Public planning-issue plans.**
+The release-plan store's second backend, `upstream-issue`, is the issue on `<upstream>` labelled `release-planning` whose milestone title is exactly the plan name.
+`release-plan-issue-get <plan>` reads it through one fixed GraphQL document that is not registered as a `gql-*` operation,
+and an operation's `render` step (allowed on `gh` reads only, applied to printed and `--save`d output alike) prints the parsed `cut_date` and `release_manager`, the issue URL and the milestone's progress, never the body.
+The block is parsed with the wiki plan's parser, and a `trackers` line is refused: a public plan never lists tracker issues.
+No issue is the same "no release plan" refusal as the wiki read; two labelled issues are refused with both URLs.
+The backend has no write operation.
+
 **Public Discussions archive reads.**
 Five `discussions-*` operations implement the mail-archive verbs through the
 `discussions` backend, which cannot register a write.

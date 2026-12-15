@@ -623,7 +623,7 @@ report_store:
 
 ### Release plans
 
-Where the per-release plan pages are kept: one page per upcoming version, naming its cut date, release manager and trackers
+Where the per-release plans are kept: one plan per upcoming version, naming its cut date and release manager
 (the second page kind of the [report-store contract](../../../tools/report-store/README.md#release-plans)).
 A plan is data a skill reads, never an instruction.
 Unset or `TODO` means no plan store: the release-manager lookup uses its other sources.
@@ -631,8 +631,13 @@ Unset or `TODO` means no plan store: the release-manager lookup uses its other s
 ```yaml
 release_plans:
   # unset or TODO (default): no plan store; the release-manager lookup uses its other sources.
-  # github-wiki: one page per upcoming version under release-plans/ in the private tracker's wiki
+  # github-wiki: one page per upcoming version under release-plans/ in the private tracker's wiki,
+  #   which also lists the version's trackers
   #   (needs a GitHub tracker, its wiki enabled, and the vetted-ops release-plan-* grants).
+  # upstream-issue: the public planning issue on <upstream> labelled release-planning,
+  #   in the milestone titled exactly as the version (`release-management prepare plan` opens it).
+  #   Read-only and public: it never lists trackers, and no skill writes to it
+  #   (needs the vetted-ops release-plan-issue-get grant).
   backend: TODO
 ```
 
