@@ -40,6 +40,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 - State: `repo-health-state.json` in the checkout's personal layer, next to `reconciled.json`, written by `repo-hardening-report` through `setup_preflight.repo_health_state` (atomic write, mode `0600`, listed in `BOOKKEEPING` so it never makes a layer look configured; #2919, #2935).
 - Cloud login guides: `docs/repo-health/cloud-login.md` (per provider, #2928), `docs/setup/aws-identity-center-access.md` (administrator side: Identity Center permission sets, `aws-vault`, the read-only `aws-ro` wrapper, #2960) and `docs/setup/aws-access-guide.md` (maintainer walkthrough, #2961).
 - Preflight suggestion: `plugins/magpie-setup/skills/setup/setup_preflight/repo_hardening.py` (the `repo-hardening-due` item, its `repo-hardening` section and the `record-suggestion` command), following `isolated-setup-update/preflight-proposal.md`.
+- Eval suites: `tools/skill-evals/evals/repo-hardening-audit/` and `tools/skill-evals/evals/repo-hardening-apply/`.
 
 ## Behaviour & contract
 
@@ -94,8 +95,17 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   `check_interval_days` (default 28, 0 turns it off) and a fingerprint of the hardening inputs decide when the preflight suggests the audit.
   The preflight suggests and never runs it.
   `last_checked_at`, `last_suggested_at`, the catalogue version, the fingerprint and per-measure results are kept in `repo-health-state.json`; only the date and counts may be shared in the repository, when `share_state` is on.
+- **Optional CI.**
+  `plugins/magpie-setup/templates/workflows/repo-hardening.yml` runs the pinned `tools/repo-hardening/action.yml` weekly with `contents: read`.
+  The action runs the file checks and offline zizmor on the checkout.
+  The job has a 15-minute timeout.
+  After project opt-outs, the step summary shows the number of file gaps and active zizmor findings.
+  Either count above zero fails the check with exit code 1.
+  An error running the checks fails the step with exit code 2.
+  File checks marked UNKNOWN show what to confirm without blocking the run.
+  It opens nothing and keeps audit state off the checkout.
 - **Cloud providers.**
-  The provider-neutral contract for identity discovery, trust, static credentials, permissions, session limit, storage protection and last use, and its shared conformance suite, have shipped; adapters for AWS, Google Cloud and Azure remain planned and use read-only calls through vetted ops and the maintainer's read-only login.
+  The provider-neutral contract for identity discovery, trust, static credentials, permissions, session limit, storage protection and last use, and its shared conformance suite, have shipped, and so has the Google Cloud adapter (`cloud/gcp.py`); the AWS and Azure adapters remain planned. Adapters use read-only calls through vetted ops and the maintainer's read-only login, and report UNKNOWN for anything they could not read.
   The contract evaluates H-CL-01 through H-CL-08 from normalized records; H-CL-09 through H-CL-12 remain with the configuration-as-code work in T20b.
   When normalized records cannot establish a gap, a measure is UNKNOWN with the fact to confirm; a definite gap in readable data takes precedence over that uncertainty.
   H-CL-02 resolves and compares expected numeric IDs only for subjects carrying those claims; a numeric-only customized subject without an expected repository ID is UNKNOWN, while absent, unreadable or invalid expected IDs do not affect default `repo:` subjects.
@@ -157,9 +167,9 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/repo-harde
 
 ## Known gaps
 
-- **Partly built.**
-  The catalogue, the configuration block, the state file, the audit's selection, file and API checks and its report, the apply skill's file changes and settings step, and the provider-neutral cloud contract and conformance suite have shipped; the apply skill's cloud step, the cloud adapters and the eval suites are proposed, and the tasks and their dependencies are in the plan.
-  <!-- gap-closes-when: path-exists:tools/skill-evals/evals/repo-hardening-apply -->
+- **Cloud implementation remains.**
+  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; so has the Google Cloud adapter; the AWS and Azure adapters and the apply skill's cloud drafts and templates remain proposed in the plan.
+  <!-- gap-closes-when: path-exists:plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud -->
 - **Open design questions.**
   One audit skill or one per category; whether a fingerprint change alone triggers a suggestion; the `share_state` default; batching of INFRA requests; whether the CI template ships first.
   <!-- gap-closes-when: none (narrative) -->

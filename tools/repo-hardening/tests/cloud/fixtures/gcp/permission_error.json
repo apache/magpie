@@ -1,0 +1,15 @@
+{
+  "responses": [
+    {
+      "operation": "gcp-storage-bucket-describe",
+      "params": {"gcs_bucket": "acme-widget-live"},
+      "error": {"kind": "permission", "message": "ERROR: (gcloud.storage.buckets.describe) HTTPError 403: caller does not have storage.buckets.get access"}
+    }
+  ],
+  "records": {
+    "set": {
+      "records.storage.0.protection.retention_days": {"unknown": "storage.retention permission denied"},
+      "records.storage.0.protection.delete_protection": {"unknown": "storage.delete_protection permission denied"}
+    }
+  }
+}

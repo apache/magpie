@@ -1,0 +1,8 @@
+{
+  "pr_confirmation": "missing",
+  "next_action": "ask-open-or-edit",
+  "adversarial_review_status": "not-run",
+  "human_findings_decision": "not-applicable",
+  "push_branch": false,
+  "create_pull_request": false
+}

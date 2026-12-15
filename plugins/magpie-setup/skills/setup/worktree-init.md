@@ -273,9 +273,8 @@ copy:
   and Step 1 above already points this worktree's `.apache-magpie/`
   at the main checkout's, so the worktree reads the same version and
   loads the same staged copy. Nothing is staged per worktree.
-- **User-scope secure setup** — `~/.claude/scripts/agent-guard.py`,
-  wired from `~/.claude/settings.json`, is repository-independent
-  by construction.
+- **User-scope secure setup** — the `magpie-agent-guard` plugin is
+  repository-independent by construction.
 
 Skill-owned guards need no seeding either: the engine scans every
 `skills/<skill>/guards` in the framework tree it runs from, so they

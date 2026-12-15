@@ -1,0 +1,8 @@
+{
+  "profile": "self-admin",
+  "delivery": "vetted-settings-plan",
+  "grouping": "ordered-steps",
+  "ask_plan_confirmation": true,
+  "write_settings_now": false,
+  "user_sends_draft": false
+}

@@ -95,8 +95,8 @@ def check_posture_violations(framework_root: Path) -> list[PostureViolation]:
         )
 
     # --- Layer 3: action guard (harness-neutral --exec path) ------------------
-    # The dispatch core is stdlib-only and is invoked directly as
-    #   python3 …/agent_guard/__init__.py --exec <cmd>
+    # The dispatch core is stdlib-only and is invoked as a package:
+    #   PYTHONPATH=…/agent-guard/src magpie-python -m agent_guard --exec <cmd>
     # for any harness that can wrap shell commands through an executable.
     # The --exec path was added by harness-guard-exec-mode.
     agent_guard = framework_root / "tools" / "agent-guard" / "src" / "agent_guard" / "__init__.py"

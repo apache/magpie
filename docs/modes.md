@@ -64,7 +64,7 @@ Autonomous* (the renamed former *Auto-merge*).
 | **Drafting** | *(Agentic Drafting)* Agent drafts a fix for a well-scoped problem and opens a PR; every PR is reviewed and merged by a human committer. | stable (security-only); experimental (issue-management, audit-findings, repository hardening, release-management family, pr-management shepherd) | 14 |
 | **Pairing** | *(Agentic Pairing)* Developer-side dev-cycle skills with mentorship intrinsic — multi-agent review pipelines, self-review and pre-flight patterns, scoped fix drafting under the developer's driver's seat. | experimental | 3 |
 | **Meta** | *(framework infrastructure & authoring)* Adoption, isolation, upgrade, status, and skill-authoring flows plus read-only stats dashboards' framework plumbing. These skills are framework machinery rather than a maintainership mode; they do not act on issues, PRs, or contributor threads on their own. | stable | 24 |
-| **Agentic Autonomous** | Auto-merge restricted to objectively boring change classes only (lint, dependency bumps inside an allow-list, license-header insertion, formatting, broken-link repair). | off | 0 |
+| **Agentic Autonomous** | Autonomous analysis and merge proposals, restricted to objectively boring change classes only (lint, dependency bumps inside an allow-list, license-header insertion, formatting, broken-link repair); every merge is confirmed by a maintainer, possibly in a batch. | off | 0 |
 
 Framework-infrastructure and authoring skills carry the **Meta**
 mode — see [Meta](#meta) below.
@@ -261,7 +261,7 @@ write themselves.
 | [`pre-first-pr-check`](../plugins/magpie-pr-management/skills/pre-first-pr-check/SKILL.md) | Newcomer-facing pre-flight checklist: SPDX headers, commit-message shape, Generated-by trailer, placeholder convention. Read-only. | experimental |
 
 **Sequencing.** Agentic Pairing ships before Agentic Autonomous in the project's
-automation roadmap — full auto-merge of maintainer-driven changes
+automation roadmap — batched, maintainer-confirmed merges of agent-prepared changes
 follows only after Agentic Pairing has established that human reasoning
 and relationships, not implementation chatter, are the
 load-bearing parts of the workflow.
@@ -281,9 +281,16 @@ data says the project is healthier, not just faster.
 Security-class changes are explicitly **out** of Agentic Autonomous — no
 auto-merge ever touches anything embargoed or CVE-tagged.
 
-The framework's current `.asf.yaml` configuration reflects this
-posture: `pull_requests.allow_auto_merge` is set to `false`
-([`.asf.yaml`](../.asf.yaml)).
+Autonomous here means the analysis and the proposal, not the decision:
+the agent finds, prepares, checks and proposes the merges, and a maintainer
+confirms every one of them, possibly as one batch of similar changes
+reviewed and approved together
+([RFC-AI-0004, Principle 1](rfcs/RFC-AI-0004.md#agentic-autonomous-autonomous-analysis-confirmed-merges)).
+
+[`.asf.yaml`](../.asf.yaml) sets `pull_requests.allow_auto_merge: true`.
+That is GitHub's auto-merge: once a maintainer has decided to merge a pull request,
+GitHub merges it when its checks pass.
+It only times a merge the maintainer decided, and has nothing to do with Agentic Autonomous.
 
 When Agentic Autonomous ships, the eligible change classes will be
 declared per-adopter in `<project-config>/` and gated by an

@@ -76,7 +76,7 @@ the rest.
 
 | File | Purpose |
 |---|---|
-| [`scope-labels.md`](scope-labels.md) | Scope label → CVE product / `packageName` / collection-URL mapping. Exactly one scope label per tracker. |
+| [`scope-labels.md`](scope-labels.md) | Scope label → CVE product / `packageName` / own-integration names / collection-URL mapping. Exactly one scope label per tracker. |
 
 ### Security-model references
 

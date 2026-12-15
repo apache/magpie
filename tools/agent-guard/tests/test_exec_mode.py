@@ -34,6 +34,7 @@ import sys
 import pytest
 
 import agent_guard
+from agent_guard.harnesses import shell
 
 # ---------------------------------------------------------------------------
 # --check mode (check_main called directly — safe, no exec)
@@ -233,7 +234,7 @@ def _program(directory, name: str):
 
 def test_windows_resolves_a_bare_name_through_path_with_exe(tmp_path) -> None:
     tool = _program(tmp_path / "bin", "tool.exe")
-    assert agent_guard._windows_program("tool", str(tmp_path / "bin")) == str(tool)
+    assert shell._windows_program("tool", str(tmp_path / "bin")) == str(tool)
 
 
 def test_windows_never_takes_a_bare_name_from_the_working_directory(
@@ -241,18 +242,18 @@ def test_windows_never_takes_a_bare_name_from_the_working_directory(
 ) -> None:
     _program(tmp_path / "project", "git.exe")
     monkeypatch.chdir(tmp_path / "project")
-    assert agent_guard._windows_program("git", os.pathsep.join([".", "", "relative"])) is None
+    assert shell._windows_program("git", os.pathsep.join([".", "", "relative"])) is None
 
 
 def test_windows_takes_an_explicit_path_as_given(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     tool = _program(tmp_path / "project", "tool.exe")
     monkeypatch.chdir(tmp_path / "project")
-    assert agent_guard._windows_program(os.path.join(".", "tool"), "") == str(tool)
+    assert shell._windows_program(os.path.join(".", "tool"), "") == str(tool)
 
 
 def test_windows_keeps_a_named_extension(tmp_path) -> None:
     script = _program(tmp_path / "bin", "deploy.cmd")
-    assert agent_guard._windows_program("deploy.cmd", str(tmp_path / "bin")) == str(script)
+    assert shell._windows_program("deploy.cmd", str(tmp_path / "bin")) == str(script)
 
 
 @pytest.fixture
@@ -264,7 +265,7 @@ def windows_exec(tmp_path, monkeypatch: pytest.MonkeyPatch):
         calls.append((argv, executable))
         return subprocess.CompletedProcess(argv, 0)
 
-    monkeypatch.setattr(agent_guard, "evaluate", lambda command, cwd, **_: None)
+    monkeypatch.setattr(shell, "evaluate", lambda command, cwd, **_: None)
     monkeypatch.setattr(agent_guard.subprocess, "run", run)
     monkeypatch.setattr(agent_guard.os, "name", "nt")
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
@@ -314,4 +315,4 @@ def test_windows_exec_refuses_a_name_windows_would_rewrite(
 
 @pytest.mark.parametrize("name", ["gh", "gh.exe", "C:\\Tools\\gh.exe", "C:/Tools/gh", "./gh"])
 def test_windows_plain_names_pass(name: str) -> None:
-    assert agent_guard._windows_name_is_plain(name)
+    assert shell._windows_name_is_plain(name)

@@ -413,10 +413,14 @@ def rollup_amend_latest(r: Runner, *, number: str, action: str, text: str) -> in
     if not entries:
         raise ProcedureRefused(f"rollup on {r.tracker}#{number} has no entries")
     latest = entries[-1]
+    entry = build_entry(date=latest.date, user=latest.user, action=latest.action, body=text)
+    try:
+        new_body = replace_latest_entry(existing, entry)
+    except ValueError as exc:
+        raise ProcedureRefused(str(exc)) from exc
     if latest.action != action:
         raise ProcedureRefused(f"latest entry is {latest.action!r}, not {action!r}; refusing to amend")
-    entry = build_entry(date=latest.date, user=latest.user, action=latest.action, body=text)
-    _patch_comment(r, _rest_id(r, rollup), replace_latest_entry(existing, entry))
+    _patch_comment(r, _rest_id(r, rollup), new_body)
     _say(f"{'dry-run: ' if r.dry_run else ''}amended latest entry on {r.tracker}#{number} ({action!r})")
     _print_url("" if r.dry_run else str(rollup.get("url") or ""))
     return 0
@@ -508,7 +512,8 @@ def _fold_second_rollup(r: Runner, *, number: str, legacy: dict[str, object]) ->
     # around safely; refuse rather than merge into the middle of it.
     if any("<details" in e.body for e in [*iter_entries(rollup_body), *entries]):
         raise ProcedureRefused(
-            f"an entry on the rollup or in comment {comment_id} holds a nested <details> block; fold it by hand"
+            f"an entry on the rollup or in comment {comment_id} holds a nested <details> block, "
+            "or an earlier entry on the rollup is missing its </details>; fold it by hand"
         )
     rollup_id = _rest_id(r, rollup)
     new_body = insert_entries_by_date(rollup_body, entries)

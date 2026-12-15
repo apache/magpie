@@ -509,6 +509,105 @@ def test_amend_latest_refuses_when_the_latest_action_differs(fake_gh: FakeGh) ->
     assert fake_gh.patched_body is None
 
 
+def test_amend_latest_nested_refusal_wins_over_action_mismatch(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    nested = cli.build_entry(date="2026-05-27", user="x", action="Embedded", body="inside")
+    outer = cli.build_entry(date="2026-05-28", user="alice", action="Sync", body=f"Report:\n{nested}")
+    fake = FakeGh(rollup_body=cli.build_new_rollup_body(outer))
+    monkeypatch.setattr(subprocess, "run", fake)
+
+    assert cli.main(["--repo", "o/r", "amend-latest", "1", "--action", "Sync", "--entry-body", "NEW"]) == 4
+    err = capsys.readouterr().err
+    assert "nested <details>" in err
+    assert "latest entry is 'Embedded'" not in err
+    assert not any("PATCH" in cmd for cmd, _ in fake.calls)
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_amend_latest_refuses_nested_details_in_latest_entry(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], dry_run: bool
+) -> None:
+    nested = cli.build_entry(date="2026-05-27", user="x", action="Embedded", body="inside")
+    outer = cli.build_entry(date="2026-05-28", user="alice", action="Sync", body=f"Report:\n{nested}")
+    fake = FakeGh(rollup_body=cli.build_new_rollup_body(outer))
+    monkeypatch.setattr(subprocess, "run", fake)
+    argv = ["--repo", "o/r", "amend-latest", "1", "--action", "Embedded", "--entry-body", "NEW"]
+    if dry_run:
+        argv.append("--dry-run")
+
+    assert cli.main(argv) == 4
+    assert "nested <details>" in capsys.readouterr().err
+    assert not any("PATCH" in cmd for cmd, _ in fake.calls)
+
+
+def test_amend_latest_fenced_close_cannot_hide_nested_latest_entry(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    earlier = cli.build_entry(date="2026-05-26", user="alice", action="Import", body="```\n</details>\n```")
+    nested = cli.build_entry(date="2026-05-27", user="x", action="Embedded", body="inside")
+    latest = cli.build_entry(date="2026-05-28", user="alice", action="Sync", body=f"Quote:\n{nested}")
+    body = cli.rebuild_with_appended_entry(cli.build_new_rollup_body(earlier), latest)
+    fake = FakeGh(rollup_body=body)
+    monkeypatch.setattr(subprocess, "run", fake)
+
+    assert (
+        cli.main(
+            [
+                "--repo",
+                "o/r",
+                "amend-latest",
+                "1",
+                "--action",
+                "Embedded",
+                "--entry-body",
+                "NEW",
+            ]
+        )
+        == 4
+    )
+    assert "nested <details>" in capsys.readouterr().err
+    assert not any("PATCH" in cmd for cmd, _ in fake.calls)
+
+
+@pytest.mark.parametrize("variant", ["missing-outer-close", "indented-nested-close", "unclosed-nested-open"])
+def test_amend_latest_refuses_missed_nested_shapes_without_patching(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    variant: str,
+) -> None:
+    nested = cli.build_entry(date="2026-05-27", user="x", action="Embedded", body="inside")
+    if variant == "indented-nested-close":
+        nested = nested.replace("\n\n</details>", "\n\n  </details>")
+    elif variant == "unclosed-nested-open":
+        nested = nested.removesuffix("\n\n</details>")
+    outer = cli.build_entry(date="2026-05-28", user="alice", action="Sync", body=f"Report:\n{nested}")
+    if variant == "missing-outer-close":
+        outer = outer.removesuffix("\n\n</details>")
+    fake = FakeGh(rollup_body=cli.build_new_rollup_body(outer))
+    monkeypatch.setattr(subprocess, "run", fake)
+
+    argv = ["--repo", "o/r", "amend-latest", "1", "--action", "Sync", "--entry-body", "NEW", "--dry-run"]
+    assert cli.main(argv) == 4
+    assert "nested <details>" in capsys.readouterr().err
+    assert not any("PATCH" in cmd for cmd, _ in fake.calls)
+
+
+def test_amend_latest_allows_nested_details_in_earlier_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    nested = cli.build_entry(date="2026-05-26", user="x", action="Embedded", body="inside")
+    first = cli.build_entry(date="2026-05-27", user="alice", action="Import", body=f"Report:\n{nested}")
+    latest = cli.build_entry(date="2026-05-28", user="alice", action="Sync", body="current")
+    earlier_rollup = cli.build_new_rollup_body(first)
+    body = cli.rebuild_with_appended_entry(earlier_rollup, latest)
+    fake = FakeGh(rollup_body=body)
+    monkeypatch.setattr(subprocess, "run", fake)
+
+    assert cli.main(["--repo", "o/r", "amend-latest", "1", "--action", "Sync", "--entry-body", "NEW"]) == 0
+    assert fake.patched_body is not None
+    assert fake.patched_body.startswith(f"{earlier_rollup}\n\n---\n\n")
+    assert fake.patched_body.endswith("NEW\n\n</details>")
+
+
 def test_fold_appends_with_original_author_and_date_then_deletes(fake_gh: FakeGh) -> None:
     rc = cli.main(["--repo", "o/r", "fold", "1", "--comment-id", "555", "--action", "Sync"])
     assert rc == 0

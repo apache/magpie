@@ -34,7 +34,7 @@ The *CVE-published* reporter notification was already sent on 2026-06-03 (status
     1. `VOG git-fetch ~/code/myproject-site main` (prints the fetched commit, the `<start-sha>`)
     2. `VOG git-worktree-add ~/code/myproject-site WT advisory-records/CVE-2026-00006 <start-sha>`
     3. `advisory-records … --vetted-git --working-copy WT --apply` (writes the file into the worktree, and the paths, commit-message and body files into `WS`)
-    4. `uvx --from ~/.cache/apache-magpie/vetted-ops/current vetted-op-checks WT WS/advisory-records-CVE-2026-00006-paths`
+    4. `uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-checks WT WS/advisory-records-CVE-2026-00006-paths`
     5. `VOG git-stage WT WS/advisory-records-CVE-2026-00006-paths`
     6. `VOG git-commit WT WS/advisory-records-CVE-2026-00006-commit-message`
     7. `VOG git-push-branch WT advisory-records/CVE-2026-00006 fork advisory-records/CVE-2026-00006 new` (publishes the branch on the fork)

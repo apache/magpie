@@ -395,7 +395,10 @@ same directory; the behaviour is unchanged.
   (#2372).
 - **The fold timestamp is untrusted input to stats.** The
   `pr-triage-fold` block lives in the PR body, which the author controls.
-  `tools/pr-management/src/pr_management/stats/reference.py` (`fold_triaged_at`, via the shared `markers.parse_fold`) treats an
+  `tools/pr-management/src/pr_management/stats/reference.py` (`fold_triaged_at`, via the shared `markers.trusted_fold`) counts a
+  fold only when a triager other than the author wrote it, the rule triage applies;
+  the `pr-stats-*` queries fetch the description's last editor and edit time for it.
+  It treats an
   unparsable or timezone-naive `triaged=` value as no fold event rather
   than crashing the run, and tries every marker, so a malformed one above
   the real block cannot hide it (`tests/test_fold_parsing.py`).
@@ -411,6 +414,8 @@ same directory; the behaviour is unchanged.
   comments), nudges before it closes (hard close excepted, with at least a
   7-day notice), and reuses triage's maintainer-court, ready-label, security
   and bot rules; the close notice carries `<!-- pr-stale-sweep-close -->`.
+  A `<!-- pr-stale-sweep-nudge -->` marker counts as a nudge only from a comment
+  author `people.Maintainers` accepts, since anyone can paste it.
   `stale-sweep plan` and `classify` accept `--dry-run` before or after the
   selector and pass it on to the selector builder, which marks the sweep a dry
   run (#2085).

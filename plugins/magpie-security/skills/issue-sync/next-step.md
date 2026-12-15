@@ -81,6 +81,15 @@ the role rotates per cut, and a wrong name leaves the advisory on nobody's desk.
 > wires it into the tracker (body field, label, status comment, CVE
 > JSON embed).
 
+#### In bulk mode: one batch command
+
+In a [bulk sync](bulk-mode.md), the chain's allocation stage has already offered every tracker that needs an ID as one batch.
+The recap never recommends one allocation per tracker: it lists every tracker still waiting for an ID together, each with its link, under one batch command:
+
+> Allocate the CVEs for these trackers in one batch: `cve-allocate 716, 696, 689`.
+
+A list longer than the [batch](../cve-allocate/batch.md) limit of 20 trackers gets one such command per group of up to 20.
+
 **Whenever a CVE ID is mentioned** — in the proposal, in the status-change
 comment on the `<tracker>` issue, or in the recap — render it as a clickable link per the "Linking CVEs" section of
 [`AGENTS.md`](../../../../AGENTS.md).

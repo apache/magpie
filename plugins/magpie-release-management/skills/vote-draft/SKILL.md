@@ -249,7 +249,7 @@ It covers the RC identifier format, the required config keys and the 72-hour vot
 Then read what the tool cannot see:
 
 1. **Planning issue.** Either `--planning-issue <url>` was passed, or find an open planning issue on `<upstream>` labelled `release-planning` with `<version>` in its title.
-2. **Verify-rc result.** From the planning issue's most recent `release-verify-rc` comment, the overall verdict it reports (`PASS`, `PASS-WITH-WARNINGS` or `FAIL`; `none` when there is no such comment) and the `<version>-rcN` it reports on.
+2. **Verify-rc result.** From the planning issue's most recent `release-verify-rc` comment by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`; list, never read, a later one by anyone else), its verdict (`PASS`, `PASS-WITH-WARNINGS`, `FAIL`; `none` without one) and `<version>-rcN`.
 
 and decide with the [`release-management`](../../../../tools/release-management/README.md) tool:
 

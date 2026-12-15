@@ -131,7 +131,7 @@ jobs:
       - name: Install Python 3.14 (magpie-python never downloads one)
         run: uv python install 3.14
       - name: Sync workspace (installs the root dev group)
-        run: uv sync --all-packages --group dev
+        run: uv sync --locked --all-packages --group dev
       # Cache prek's hook environments, so each run reuses the built envs
       # instead of installing every hook's dependencies again; keyed on the
       # prek config so a hook/version change busts it.
@@ -244,7 +244,7 @@ jobs:
       # synced workspace (`tools/dev/run-workspace-check.sh`), so prek builds
       # no environment for it.
       - name: Sync workspace (installs the root dev group)
-        run: uv sync --all-packages --group dev
+        run: uv sync --locked --all-packages --group dev
       # The `hooks` job's prek hook-env cache (it holds the node env
       # `check-claude-mods` runs in), restored only: `actions/cache/restore`
       # has no post step, so this job never saves. Paths and keys must match

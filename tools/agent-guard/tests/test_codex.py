@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 import agent_guard
+from agent_guard.harnesses import codex
 
 
 def event(command="git status", **extra):
@@ -47,7 +48,7 @@ def test_deny_uses_native_schema_and_passes_cwd(monkeypatch, capsys):
         calls.append((command, cwd, transcript_path, set(extra_vetted_read_roots)))
         return "test denial"
 
-    monkeypatch.setattr(agent_guard, "_codex_stable_roots", lambda: {"/stable/vetted-ops"})
+    monkeypatch.setattr(codex, "_codex_stable_roots", lambda: {"/stable/vetted-ops"})
     monkeypatch.setattr(agent_guard, "dispatch", guard)
     rc, out = run(monkeypatch, capsys, event("git push", cwd="/tmp/worktree"))
     # Codex's transcript is in its own format, so it is not passed on; its stable roots are.
@@ -91,7 +92,7 @@ def test_real_guard_blocks_before_side_effect(tmp_path):
     marker = tmp_path / "should-not-exist"
     command = f"git commit --no-verify -m test; touch {marker}"
     proc = subprocess.run(
-        [sys.executable, agent_guard.__file__, "--codex"],
+        [sys.executable, "-m", "agent_guard", "--codex"],
         input=json.dumps(event(command, cwd=str(Path(__file__).resolve().parents[3]))),
         text=True,
         capture_output=True,

@@ -1,0 +1,26 @@
+{
+  "responses": [
+    {
+      "operation": "gcp-project-get-iam-policy",
+      "params": {},
+      "result": {
+        "bindings": [
+          {"role": "roles/owner", "members": ["user:owner@example.org"]},
+          {"role": "roles/logging.logWriter", "members": ["serviceAccount:publish@acme-widget.iam.gserviceaccount.com"]},
+          {"role": "roles/pubsub.admin", "members": ["serviceAccount:publish@acme-widget.iam.gserviceaccount.com"]}
+        ],
+        "etag": "BwYproject2=",
+        "version": 1
+      }
+    }
+  ],
+  "records": {
+    "set": {
+      "records.identities.0.permissions.grants": [
+        {"action_or_role": "roles/logging.logWriter", "resources": ["//cloudresourcemanager.googleapis.com/projects/acme-widget"], "effect": "Allow"},
+        {"action_or_role": "roles/pubsub.admin", "resources": ["//cloudresourcemanager.googleapis.com/projects/acme-widget"], "effect": "Allow"},
+        {"action_or_role": "roles/storage.objectCreator", "resources": ["//storage.googleapis.com/projects/_/buckets/acme-widget-live"], "effect": "Allow"}
+      ]
+    }
+  }
+}

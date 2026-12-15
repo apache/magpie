@@ -956,7 +956,17 @@ publication, with a human gate and an audit-log entry at every step.
   the email opens with a *Decisions needed by* block saying the default applies if nobody objects on the tracker by then,
   both are recorded in the tracker's rollup entry, and a later sync that finds a passed deadline with no objection proposes the default under the normal confirmation (#2672).
   A `needs triage` tracker with an agreed `disposition`, a fix PR or a post-triage label is grouped by that settled state, never as untriaged,
-  and the Guardrails `check` takes `own_packages` (the `packageName` values of `scope-labels.md`), so a project name inside one of the project's own package identifiers is not flagged as another ASF project.
+  and the Guardrails `check` takes `own_packages` (the `packageName` values of `scope-labels.md`) plus that table's per-package `own_integration_names`,
+  so a project name inside one of the project's own package identifiers, a derived `<Name> <package part>` phrase or a configured exact integration phrase is not flagged as another ASF project.
+  An alias must name exactly one ASF project and have some declared own package that names the project.
+  After removing that project name (with optional `Apache`), every remaining space- or hyphen-separated word must be one or more of provider(s), hook(s), operator(s), sensor(s), plugin(s), integration(s), adapter(s), extension(s), trigger(s), transfer(s), backend(s), or executor(s), with surrounding punctuation ignored;
+  possessive aliases are refused, while an adopter whose own package is a client wrapper can use the existing `own_packages`-derived `<Name> <package part>` rule;
+  its configured project name uses the detector's case-sensitive spelling, while the accepted whole phrase matches content case-insensitively.
+  Exact phrase matching does not create a bare-name allowance, so a second explicit mention such as `Apache Kafka` or `Kafka's` remains flagged.
+  The guard masks only the integration phrase and does not judge what the rest of that sentence says about it, matching the existing derived `<Name> <package part>` behavior.
+  Rewording or removing a hit is the default;
+  aliases are only for the project's own package components, and the closed list excludes the other project's server, broker, client library, connector, releases and issues.
+  A flagged, unmasked name that belongs to an own package carries a configuration hint naming the package and configured aliases.
   The command renders every summary; a manual edit is re-checked with `check` before drafting.
   Trackers the chained triage pass fast-tracked open the body in their own block (`fast_tracked`).
   The threshold and `nudge_after_days` live in the `security-issue-sync.md` override file
@@ -1051,19 +1061,34 @@ publication, with a human gate and an audit-log entry at every step.
   request's URL, an open or merged one found by its branch is never opened
   twice, and a later sync posts an `advisory-records-merged` comment with the
   ticked checklist item once it merges (a closed one is a blocker).
-  The record goes to the site when the advisory is announced, not when
-  cve.org lists it: the *advisory archived* combined apply gains a step that
-  runs the planner with `--announced-url <archive URL>` (the gate: the record
-  carries that URL as its `vendor-advisory` reference) on the record the
-  apply has just regenerated and pushed, confirmed with that batch. The
+  A `cve-json-file` site gets the record as cve.org serves it (the saved
+  `cve-check-published` output, `--cve-org-record`), never the CNA tool's
+  export, which lacks `datePublished` and the rest of what cve.org adds; the
+  planner refuses a cve.org record that is not `PUBLISHED`, has no
+  `datePublished`, or differs from the regenerated record in the content the
+  tracker owns, and nothing falls back to the export. The *advisory archived*
+  combined apply gains a step that runs the planner with
+  `--announced-url <archive URL>` (the record must also carry that URL as its
+  `vendor-advisory` reference) on the record the apply has just regenerated
+  and pushed, confirmed with that batch, once cve.org lists the record;
+  before that the step proposes nothing and says it is waiting for cve.org.
+  Several trackers announced in one run (a bulk sync) share one planner run,
+  with a `--record`, a `--cve-org-record` and an
+  `--announced-url <CVE-ID>=<URL>` per tracker and the announcement date: one
+  change, one commit and one site pull request (`advisory-records/<date>`),
+  which every tracker's marker comment names and each follows to its own
+  merged comment; a record cve.org has not published or not announced at its
+  URL refuses the batch, and one already on the site is left out. The
   Step 1g pass then catches trackers announced without it, and, once cve.org
   lists a CVE the site already records, reads the site's copy, re-runs the
   planner against it and proposes a refresh only when the content differs
   (`recheck` → `site_recheck` → `recheck_unchanged`, `refresh`,
   `recheck_unverified` or `retry_recheck`). The planner's `--recheck`
-  compares contents: a JSON file must equal the rendered record in the
-  content the tracker owns (what cve.org adds on publication is ignored, so
-  a file stored as cve.org publishes it matches) and a page
+  compares contents: a JSON file must be a copy cve.org served (with its
+  `datePublished`) and equal the rendered record in the content the tracker
+  owns (what cve.org adds on publication is otherwise ignored, so a file
+  stored as cve.org publishes it matches and one holding the export is
+  replaced) and a page
   entry the rendered entry, else `unverified`, a blocker never reported as
   matching. A refresh pull request is followed like the first one (open
   waits, merged asks for an `advisory-records-refresh-merged` comment, closed
@@ -1088,8 +1113,9 @@ publication, with a human gate and an audit-log entry at every step.
   message ends with the project's commit-attribution trailer
   (`--commit-trailer`, or `--no-commit-trailer`), else the framework's
   `Generated-by: <agent name and version>` (`--agent`); one is required.
-  `--backfill DIR` proposes one change, and one pull request, adding every
-  published record in `DIR` that the site does not hold yet (`cve-json-file`).
+  `--backfill DIR` proposes one change, and one pull request, adding the
+  cve.org record of every published record in `DIR` that the site does not
+  hold yet (`cve-json-file`).
 - **Sync never moves a CVE record to `PUBLIC` (#1795).**
   The *advisory archived* combined apply re-pushes the regenerated record
   at `READY`, with the archived URL as a `vendor-advisory` reference, and

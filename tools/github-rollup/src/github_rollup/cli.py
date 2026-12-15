@@ -294,14 +294,19 @@ def _cmd_amend_latest(args: argparse.Namespace) -> int:
         sys.stderr.write(f"rollup on {repo}#{args.issue} has no entries\n")
         return 3
     latest = entries[-1]
+    entry = build_entry(date=latest.date, user=latest.user, action=latest.action, body=body)
+    try:
+        new_rollup_body = replace_latest_entry(rollup["body"], entry)
+    except ValueError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 4
     if latest.action != args.action:
         sys.stderr.write(f"latest entry is {latest.action!r}, not {args.action!r}; refusing to amend\n")
         return 4
-    entry = build_entry(date=latest.date, user=latest.user, action=latest.action, body=body)
     if args.dry_run:
         sys.stderr.write(f"dry-run: would AMEND latest entry ({latest.action!r}, {latest.date})\n")
         return 0
-    _gh_patch_comment(rollup, repo, replace_latest_entry(rollup["body"], entry))
+    _gh_patch_comment(rollup, repo, new_rollup_body)
     sys.stderr.write(f"amended latest entry on {repo}#{args.issue} ({latest.action!r})\n")
     _print_url(str(rollup.get("url") or ""))
     return 0

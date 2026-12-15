@@ -42,7 +42,7 @@ rule — protections that must not depend on the model remembering a `SKILL.md`
 instruction.
 
 The guard *decisions* live in one harness-agnostic core (`evaluate()`); a thin
-adapter per harness translates that harness's pre-tool hook to/from the core,
+adapter per harness, one module each under `src/agent_guard/harnesses/`, translates that harness's pre-tool hook to/from the core,
 so every wired harness enforces an identical rule set from one source of truth:
 
 - **Claude Code** — a [`PreToolUse`](https://code.claude.com/docs/en/hooks)
@@ -60,7 +60,7 @@ so every wired harness enforces an identical rule set from one source of truth:
   and blocks it on a deny or when the launcher cannot run. See [Goose](#goose).
 - **Kiro CLI** — a [`preToolUse`](https://kiro.dev/docs/cli/hooks) hook on the
   `execute_bash` matcher, which blocks a call when the hook exits `2`
-  (`agent-guard.py --kiro`, reason on stderr). See [Wiring](#wiring).
+  (`-m agent_guard --kiro`, reason on stderr). See [Wiring](#wiring).
 - **Antigravity** — a [`PreToolUse`](https://antigravity.google/docs/hooks/)
   hook on `run_command`, using `--antigravity` (a JSON `deny` decision on
   stdout). The user-scope `~/.gemini/config/hooks.json` registers it once for
@@ -86,7 +86,7 @@ few milliseconds for any command that is not a guarded `gh` / `git commit` /
 
 ## Prerequisites
 
-- **Runtime:** Python stdlib only — the hook runs as `PYTHONPATH=... magpie-python -m agent_guard`: uv supplies the interpreter only, never a project environment, so nothing is built or installed. When that `python3` is older — typically an activated project virtualenv — the engine re-runs itself under the newest `python3.N` (3.11+) on `PATH`, or exits 1 with an actionable message when there is none. The test suite runs under `uv run --directory tools/agent-guard --group dev pytest`.
+- **Runtime:** Python stdlib only — the hook runs as `PYTHONPATH=... magpie-python -m agent_guard`: uv supplies the interpreter only, never a project environment, so nothing is built or installed. The engine needs Python 3.14, which `magpie-python` selects; it does not re-run itself under another interpreter, and an older `python3` cannot parse it (see [Snapshot adopters](#snapshot-adopters-magpie-setup)). The test suite runs under `uv run --directory tools/agent-guard --group dev pytest`.
 - **CLIs:** `git` and `gh` — the guards shell out (via `ctx.run`) to inspect commits, branch state, and GitHub Actions runs. None otherwise.
 - **Credentials / auth:** None. The guards read local `git` / `gh` state; `gh` must be on `PATH` for the `mark-ready` guard's Actions lookup.
 - **Network:** None in the hot path; the `mark-ready` guard reaches `api.github.com` (via `gh`) when it checks for awaiting-approval Actions runs.
@@ -318,10 +318,11 @@ Every worktree already symlinks `.apache-magpie/` to the main checkout's
 snapshot ([`worktree-init`](../../plugins/magpie-setup/skills/setup/worktree-init.md)), so a worktree reads the same version and loads the same staged copy.
 `/magpie-setup update` prints the staging command for the new version before it refreshes the snapshot.
 
-The user-scope secure setup installs the engine once at
-`~/.claude/scripts/agent-guard.py` and wires it from `~/.claude/settings.json`;
-that path is worktree- and repository-independent by construction. See
+The user-scope secure setup is the `magpie-agent-guard` plugin, which is worktree- and repository-independent by construction; see
 [`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md).
+The engine runs only as a package (`-m agent_guard`): it imports its sibling modules (`layers`, `policy_source`), so a single copied file such as a pre-plugin `~/.claude/scripts/agent-guard.py` no longer guards anything:
+run on its own under `magpie-python`, it blocks every call (exit 2) with a message naming the migration to the plugin, rather than fail open.
+Under an older `python3` it cannot parse the engine at all and exits 1, which Claude Code treats as non-blocking: the guard is then off. No code in the file can catch that, so the migration has to reach those setups through `setup-isolated-setup-update`.
 
 ### Codex
 
@@ -426,7 +427,7 @@ The same engine backs [Kiro CLI](https://kiro.dev/docs/cli/hooks) via its
 `preToolUse` hook. Kiro pipes the hook event
 (`{"tool_name": "execute_bash", "tool_input": {"command": …}, "cwd": …}`) to
 the hook command on stdin and **blocks** the tool call when that command exits
-`2`, returning its stderr to the model — so `agent-guard.py --kiro` matches the
+`2`, returning its stderr to the model — so `-m agent_guard --kiro` matches the
 shell tool, runs the shared core, and on a deny writes the reason to stderr and
 exits `2`, the Kiro equivalent of a Claude `PreToolUse` deny.
 
@@ -439,17 +440,20 @@ Register it in the agent configuration's `hooks` field
     "preToolUse": [
       {
         "matcher": "execute_bash",
-        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; magpie-python \"${MAGPIE_AGENT_GUARD:-.claude/hooks/agent-guard.py}\" --kiro"
+        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; [ -n \"$MAGPIE_AGENT_GUARD_SRC\" ] || { printf 'agent-guard: blocked, MAGPIE_AGENT_GUARD_SRC is not set to the engine src directory\\n' >&2; exit 2; }; PYTHONPATH=\"$MAGPIE_AGENT_GUARD_SRC\" magpie-python -m agent_guard --kiro"
       }
     ]
   }
 }
 ```
 
-The engine is one shared, harness-agnostic file (`--kiro` only selects the I/O
-adapter). On a repo already wired for Claude Code it lives at
-`.claude/hooks/agent-guard.py`, so the hook reuses it; a **Kiro-only** adopter
-(no `.claude/`) points `MAGPIE_AGENT_GUARD` at wherever the engine is installed.
+The engine is one shared, harness-agnostic package (`--kiro` only selects the I/O
+adapter), run as `PYTHONPATH=<src> magpie-python -m agent_guard`, where `<src>` is the
+directory holding `agent_guard/`: `tools/agent-guard/src` in a framework checkout, or
+the same path inside an installed `magpie-agent-guard` plugin. Set
+`MAGPIE_AGENT_GUARD_SRC` to it; while it is unset the hook exits `2` and refuses every
+call, rather than run unguarded. A single copied engine file, such as the retired
+`.claude/hooks/agent-guard.py`, no longer works: on its own it blocks every call.
 Note: `/magpie-setup:setup` currently installs the engine only on the Claude path — a
 general installer that drops it for non-Claude-only adopters is a pending
 follow-up (see [`docs/adapters/add-a-harness.md`](../../docs/adapters/add-a-harness.md)).
@@ -464,7 +468,7 @@ leaving the commit uncreated) while a clean commit proceeds.
 
 The same engine backs [Antigravity](https://antigravity.google/docs/hooks/) (CLI, App and IDE) via its `PreToolUse` hook on the `run_command` tool.
 Antigravity pipes the event on stdin — the shell command is `toolCall.args.CommandLine`, the workspace roots are `workspacePaths` — and reads a JSON decision from stdout.
-`agent-guard.py --antigravity` runs the shared core and prints `{"decision": "deny", "reason": …}` on a deny, which blocks the call and returns the reason to the model; anything else prints `{"decision": "allow"}`, which defers to the user's own permission rules rather than approving the call.
+`-m agent_guard --antigravity` runs the shared core and prints `{"decision": "deny", "reason": …}` on a deny, which blocks the call and returns the reason to the model; anything else prints `{"decision": "allow"}`, which defers to the user's own permission rules rather than approving the call.
 The hook runs with its `hooks.json` directory as the working directory, so Git checks use the command's `Cwd`, else the first workspace root.
 
 The guard is registered **once per user**, in `~/.gemini/config/hooks.json`, never per repository.
@@ -611,7 +615,7 @@ a policy block. Shell scripts and wrappers can inspect the exit code before
 proceeding:
 
 ```bash
-reason=$(magpie-python /path/to/agent-guard.py --check git push origin main)
+reason=$(PYTHONPATH=/path/to/agent-guard/src magpie-python -m agent_guard --check git push origin main)
 if [ $? -eq 2 ]; then
   echo "blocked: $reason" >&2
   exit 1
@@ -627,15 +631,15 @@ invocation, making `--exec` suitable as a transparent wrapper:
 ```bash
 # Shell alias in project .envrc / .bashrc. Safe: aliases are invisible to the
 # execvp that --exec uses, so the bare name resolves to the real binary.
-alias git='magpie-python /path/to/agent-guard.py --exec git'
-alias gh='magpie-python /path/to/agent-guard.py --exec gh'
+alias git='PYTHONPATH=/path/to/agent-guard/src magpie-python -m agent_guard --exec git'
+alias gh='PYTHONPATH=/path/to/agent-guard/src magpie-python -m agent_guard --exec gh'
 
 # Wrapper script named 'git' earlier on $PATH than the real one. It MUST exec
 # the real git by ABSOLUTE path — passing the bare name 'git' would make --exec
 # re-resolve it through $PATH, find this wrapper again, and loop. Adjust the
 # path to your real git (`command -v git` with this wrapper off $PATH).
 #!/usr/bin/env bash
-exec magpie-python "${MAGPIE_AGENT_GUARD:-/path/to/agent-guard.py}" --exec /usr/bin/git "$@"
+exec env PYTHONPATH=/path/to/agent-guard/src magpie-python -m agent_guard --exec /usr/bin/git "$@"
 ```
 
 On Windows, `--exec` runs the command with `subprocess.run` instead.
@@ -648,10 +652,11 @@ adapters, so the guard decisions are identical regardless of which path you use.
 Both are **fail-open**: a guard glitch never hard-blocks the user (and `--exec`
 bounds any accidental wrapper recursion instead of looping forever).
 
-Locate the engine at `agent_guard/__init__.py` inside the framework checkout,
+Run the engine as `PYTHONPATH=<src> magpie-python -m agent_guard --check …` (or `--exec …`),
+where `<src>` is `tools/agent-guard/src` inside the framework checkout,
 the installed plugin, or the [staged copy](../../docs/setup/staged-guard-engine.md) of a snapshot install
-(`~/.local/share/apache-magpie/<harness>/agent-guard/<version>/tools/agent-guard/src/agent_guard/__init__.py`);
-the file is the same and works for all three modes.
+(`~/.local/share/apache-magpie/<harness>/agent-guard/<version>/tools/agent-guard/src`);
+the package is the same and works for all three modes.
 
 ## Contributing guards
 
