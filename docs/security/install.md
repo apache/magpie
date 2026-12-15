@@ -69,7 +69,7 @@ says which file is missing.
 | [`project.md`](../../plugins/magpie-setup/templates/project.md) | Project manifest. Identity, repositories, mailing lists, tools enabled, CVE tooling, GitHub project-board + issue-template field declarations. The single file every skill reads to resolve project-scoped references. | `cve-allocate`, `issue-deduplicate`, `issue-fix`, `issue-import`, `issue-import-from-md`, `issue-import-from-pr`, `issue-import-from-scan`, `issue-import-via-forwarder`, `issue-invalidate`, `issue-triage`, `model-verify`, `submit-to-oss-scan`, `tracker-stats-dashboard` |
 | [`release-trains.md`](../../plugins/magpie-setup/templates/release-trains.md) | Active release branches, release-manager attribution per cut, rotation rosters, security-team roster. | `issue-triage` |
 | [`scanner-products.md`](../../plugins/magpie-setup/templates/scanner-products.md) | Private scanner product names, and the finder-anonymisation rule applied before anything is quoted publicly. | `issue-sync` |
-| [`scope-labels.md`](../../plugins/magpie-setup/templates/scope-labels.md) | Scope label → CVE product / `packageName` / collection-URL mapping. Exactly one scope label per tracker. | `issue-deduplicate`, `issue-import-from-md`, `issue-import-from-pr`, `issue-triage`, `tracker-stats-dashboard` |
+| [`scope-labels.md`](../../plugins/magpie-setup/templates/scope-labels.md) | Scope label → CVE product / `packageName` / own-integration names / collection-URL mapping. Exactly one scope label per tracker. | `issue-deduplicate`, `issue-import-from-md`, `issue-import-from-pr`, `issue-triage`, `tracker-stats-dashboard` |
 | [`security-intake-config.md`](../../plugins/magpie-setup/templates/security-intake-config.md) | Capability-flag vocabulary for the intake path: how reports arrive, what counts as in scope, and what a receipt says. | `issue-import` |
 | [`security-model.md`](../../plugins/magpie-setup/templates/security-model.md) | Authoritative URL for the project's Security Model + known-useful anchors + drafting rule. | `issue-triage`, `model-prepare`, `model-update`, `model-verify`, `submit-to-oss-scan` |
 | [`security-tracker-stats.md`](../../plugins/magpie-setup/templates/security-tracker-stats.md) | Which tracker fields and windows the stats dashboard reads, and what it publishes. | `tracker-stats-dashboard` |
@@ -116,13 +116,13 @@ Claude Code only: it drives subagents and a scan workflow that Agent Plugins 1.0
 
 The skill set behind the threat-model rubric: recon, surface, interview, authoring, backtest, sidecar and triage, producing a model in the §1.1–§1.19 structure.
 
-*With this family:* Strongly recommended. model-prepare, model-verify and model-update write and check a model against this rubric, and issue-triage and issue-invalidate route reports through the model's dispositions; with it installed they delegate to the maintained skills instead of following the rubric by URL.
+*With this family:* The `alpha-omega` implementation of the security-model contract. A project that names it in `security_model.implementation` has model-prepare delegate drafting and backtesting to these skills, and triage route findings through them; model-verify and model-update run built-in. Without it, or with `built-in`, the skills follow the published rubric by URL.
 
 Available on **Claude Code** only.
 
 Installing it means first adding a marketplace Magpie does not publish — `alpha-omega-security/threat-model`. The install flow asks before it does, and names whose it is.
 
-The one companion Magpie recommends outright, as a deliberate exception to the neutrality above: the security family's model skills are built on this rubric, so a model is only as current as the copy installed. Claude Code only, installed at user scope so every project's model is measured against the same copy. The security family's pre-flight reminds when it is missing, behind its marketplace, or newer than the rubric a model records.
+One implementation of the [security-model contract](../../tools/security-model/README.md); the choice is the project's, like every other entry here. Claude Code only, installed at user scope so every project's model is measured against the same copy. For a project that names `alpha-omega`, the security family's pre-flight reminds when it is missing, behind its marketplace, or newer than the rubric a model records.
 
 Install commands per agent are in
 [**Companion skill packages**](../setup/companion-skills.md).

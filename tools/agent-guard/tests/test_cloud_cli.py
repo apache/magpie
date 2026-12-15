@@ -8,6 +8,7 @@ import json
 import pytest
 
 import agent_guard
+from agent_guard.harnesses import copilot
 
 ROOT = "~/.claude/magpie/vetted-ops"
 CLOUD = f"uvx --from {ROOT} vetted-op-cloud"
@@ -103,7 +104,7 @@ def test_codex_uses_only_its_absolute_prompted_root(monkeypatch, tmp_path):
     assert agent_guard.dispatch(
         command.replace(root, root + "-other"), extra_vetted_read_roots=agent_guard._codex_stable_roots()
     )
-    assert not agent_guard.copilot_read_only(f"{CLOUD} {READ}")
+    assert not copilot.copilot_read_only(f"{CLOUD} {READ}")
 
 
 @pytest.mark.parametrize(

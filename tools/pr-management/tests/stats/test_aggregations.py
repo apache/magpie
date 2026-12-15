@@ -188,7 +188,7 @@ def test_fold_channel_triage_is_counted():
     triaged_iso = (now - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
     fold_body = (
         f"Original description.\n\n"
-        f"<!-- pr-triage-fold: triaged={triaged_iso} head=abc1234 action=comment -->\n"
+        f"<!-- pr-triage-fold: triaged={triaged_iso} head=abc1234 action=comment by=potiuk -->\n"
         f"> Maintainer triage note for @alice · by `@potiuk`\n"
         f"> see the {QC}\n"
         f"<!-- /pr-triage-fold -->"
@@ -196,6 +196,8 @@ def test_fold_channel_triage_is_counted():
     # No collaborator QC *comment* — the marker lives only in the body fold.
     pr = make_pr(50, assoc="NONE", created_days_ago=10, comments=[])
     pr["body"] = fold_body
+    pr["editor"] = {"login": "potiuk", "__typename": "User"}
+    pr["lastEditedAt"] = triaged_iso
 
     reference.classify(pr, ctx)
     assert pr["_is_triaged"] is True

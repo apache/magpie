@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 import agent_guard
+from agent_guard.harnesses import copilot
 
 
 def _run(
@@ -53,7 +54,7 @@ def _run(
     ],
 )
 def test_read_only_commands_are_allowed(command: str) -> None:
-    assert agent_guard.copilot_read_only(command)
+    assert copilot.copilot_read_only(command)
 
 
 @pytest.mark.parametrize(
@@ -79,7 +80,7 @@ def test_read_only_commands_are_allowed(command: str) -> None:
     ],
 )
 def test_other_commands_are_not_allowed(command: str) -> None:
-    assert not agent_guard.copilot_read_only(command)
+    assert not copilot.copilot_read_only(command)
 
 
 _VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
@@ -145,12 +146,12 @@ _VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
     ],
 )
 def test_vetted_read_matches_only_the_exact_launch_forms(command: str) -> None:
-    assert not agent_guard.copilot_read_only(command)
+    assert not copilot.copilot_read_only(command)
 
 
 def test_vetted_read_accepts_a_quoted_parameter_and_the_longest_save_name() -> None:
-    assert agent_guard.copilot_read_only(f'{_VETTED_READ} --caller pr-triage pr-search "is:open label:x"')
-    assert agent_guard.copilot_read_only(f"{_VETTED_READ} --caller pr-triage --save {'a' * 100} pr-view 12")
+    assert copilot.copilot_read_only(f'{_VETTED_READ} --caller pr-triage pr-search "is:open label:x"')
+    assert copilot.copilot_read_only(f"{_VETTED_READ} --caller pr-triage --save {'a' * 100} pr-view 12")
 
 
 def test_vetted_read_save_name_matches_the_dispatcher() -> None:
@@ -158,7 +159,7 @@ def test_vetted_read_save_name_matches_the_dispatcher() -> None:
     if not ops.is_file():
         pytest.skip("vetted-ops is not beside agent-guard in this tree")
     (line,) = [x for x in ops.read_text(encoding="utf-8").splitlines() if x.startswith("_SAVE_NAME = ")]
-    assert line == f'_SAVE_NAME = re.compile(r"{agent_guard._COPILOT_VETTED_SAVE.pattern}")'
+    assert line == f'_SAVE_NAME = re.compile(r"{copilot._COPILOT_VETTED_SAVE.pattern}")'
 
 
 @pytest.mark.parametrize(
@@ -200,7 +201,7 @@ def test_guard_hit_denies_and_beats_allow(monkeypatch, capsys) -> None:
 def test_script_entry_point_runs() -> None:
     event = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}})
     proc = subprocess.run(
-        [sys.executable, agent_guard.__file__, "--copilot"],
+        [sys.executable, "-m", "agent_guard", "--copilot"],
         input=event,
         capture_output=True,
         text=True,

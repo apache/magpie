@@ -59,8 +59,11 @@ and the `advisory-records v1` comment names it, so `done` waits for an `advisory
 `closed-announced` may first ask for that pull request's state, as two plain read-only commands (`<site repo>` is `pull_request.repo`, or the `owner/name` of a GitHub `repository` URL):
 
 - `check_pr` — the comment names `records_pr_url`: `gh pr view <records_pr_url> --json state,url`; pass its `state` as `records_pr_state`.
-- `find_pr` — no comment yet: `gh pr list --repo <site repo> --head <pull_request.branch with the CVE ID> --state all --json state,url`;
-  pass an `OPEN` or `MERGED` entry over a `CLOSED` one as `records_pr_state` and `records_pr_url`, or `records_pr_state: NONE` when the list is empty.
+- `find_pr` — no comment yet: `gh pr list --repo <site repo> --head <pull_request.branch with the CVE ID> --state all --json state,url`,
+  and, for a batch that recorded it with others, `gh pr list --repo <site repo> --search '<CVE-ID> in:body' --state all --json state,url,headRefName`,
+  keeping only entries whose `headRefName` starts with `advisory-records/`;
+  pass an `OPEN` or `MERGED` entry over a `CLOSED` one as `records_pr_state` and `records_pr_url`, or `records_pr_state: NONE` when both lists are empty.
+  Several trackers can name one batch pull request: each follows it on its own, and each gets its own merged comment.
 - A failed lookup passes `records_pr_lookup_failed: true` (`retry_pr_lookup`: try again next sync, propose nothing).
 
 The answer is `pr_open` (observed state *"advisory records: <URL> open"*, nothing to propose), `pr_merged` (propose the merged comment),
@@ -76,8 +79,11 @@ or the planner steps below, with `records_pr_closed_url` when only a closed pull
    the working copy is `user.md → environment.advisory_records_clone`, else `advisory_records.working_copy`,
    and the fork and its remote are `user.md → environment.advisory_records_fork` / `advisory_records_fork_remote`, else the `pull_request` keys:
    ```bash
-   uv run --project <framework>/tools/cve-tool-vulnogram/generate-cve-json advisory-records --layout <layout> --working-copy <path> --path '<path template>' --record <scratch>/<CVE-ID>.json --cve-org-state PUBLISHED --date-published <datePublished> [--reported-date <date>] [layout flags]
+   uv run --project <framework>/tools/cve-tool-vulnogram/generate-cve-json advisory-records --layout <layout> --working-copy <path> --path '<path template>' --record <scratch>/<CVE-ID>.json --cve-org-record <saved cve.org record> [--reported-date <date>] [layout flags]
    ```
+   `<saved cve.org record>` is the `cve-check-published` read above, run again with `--save cveorg-<CVE-ID>.json` (the path it prints):
+   a `cve-json-file` site gets that record as cve.org serves it, never the export in `<scratch>`, and the planner refuses until cve.org lists it `PUBLISHED` with a `datePublished`.
+   A `release-page` site may pass `--cve-org-state PUBLISHED --date-published <datePublished>` instead.
    In pull-request mode under the secure setup, add `--vetted-git --worktree-root <dir> --workspace <dir>` when the site policy is in place
    (`uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --policy-from <site checkout> policy` prints its `worktree_roots` and `workspace`);
    the commands are then `vetted-op-git` operations ([`docs/security/advisory-records.md`](../../../../docs/security/advisory-records.md#publishing-through-vetted-op-git)).

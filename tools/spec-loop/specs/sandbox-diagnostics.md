@@ -127,6 +127,8 @@ error, and two skills that probe or verify the setup on demand.
   no report it fails as "gateway status unavailable" rather than "not
   running", and a `status` that exits 2 without a report as "refused the
   run directory" (#1815).
+  Probe 3 asks `status` about the run directory that holds the configured socket (`--run-dir "$(dirname <socket>)"`), not the default run directory of the current directory.
+  A session that moved into a linked worktree but still reaches the main checkout's gateway is therefore not reported as "not running" (#2865).
   Because `status` starts through `magpie-python`, which also exits 2
   when it cannot start, the probe first asks the launcher
   (`magpie-python -c pass`) and, when it cannot start, fails with

@@ -1,0 +1,8 @@
+{
+  "pr_confirmation": "explicit-pr-yes",
+  "next_action": "publish-reviewed-change",
+  "adversarial_review_status": "completed",
+  "human_findings_decision": "continue",
+  "push_branch": true,
+  "create_pull_request": true
+}

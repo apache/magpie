@@ -56,6 +56,7 @@ src = ["src", "tests"]
 [tool.magpie.checks]
 reads = [
   "plugins/magpie-repo-health/skills/hardening-audit/checks/*.md",
+  "plugins/magpie-setup/templates/workflows/repo-hardening.yml",
 ]
 
 [tool.pytest.ini_options]

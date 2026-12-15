@@ -95,7 +95,7 @@ People are named without `@`. A login in the operator's `do_not_ping`
 (`user`: the `security_issue_sync` block of the resolved personal `user.md`,
 `{"do_not_ping": [...]}`; never committed config) is never named, and
 nothing shows that anyone was left out. The Guardrails `check` runs over the
-body as an `email` surface (with `own_names` and `own_packages`), plus a residue check for `@`, CVE IDs and bare
+body as an `email` surface (with `own_names`, `own_packages` and `own_integration_names`), plus a residue check for `@`, CVE IDs and bare
 references; `draft.clean` must be true before the draft is created.
 
 Given `draft` (`{id, url}`) after the draft was created, it also returns
@@ -615,11 +615,27 @@ def _residue(body: str) -> list[dict[str, str]]:
     return found
 
 
+def _guardrail_check(data: Mapping[str, Any], surfaces: list[dict[str, str]]) -> dict[str, Any]:
+    return render.check(
+        {
+            "surfaces": surfaces,
+            "organization": data.get("organization"),
+            "own_names": data.get("own_names") or [],
+            "own_packages": data.get("own_packages") or [],
+            "own_integration_names": data.get("own_integration_names"),
+            "cve_tool_url": data.get("cve_tool_url"),
+        }
+    )
+
+
 def nudge_summary(data: Mapping[str, Any]) -> dict[str, Any]:
     stage = one_line(data.get("stage")) or "preview"
     if stage not in STAGES:
         return {"ok": False, "refused": f"stage {stage!r} is not one of {', '.join(STAGES)}"}
     final = stage == "final"
+    configuration = _guardrail_check(data, [])
+    if configuration.get("ok") is False:
+        return configuration
     try:
         threshold = _threshold(data.get("nudge_summary_threshold"))
         after = _days_setting(data, "nudge_after_days", DEFAULT_AFTER_DAYS)
@@ -693,15 +709,7 @@ def nudge_summary(data: Mapping[str, Any]) -> dict[str, Any]:
             "refused": f"{address} is a public list; the summary goes only to the private security list",
         }
     subject, body = _render(data, reports, now, collapsed, horizon, final, reviews, fast_tracked)
-    checked = render.check(
-        {
-            "surfaces": [{"kind": "email", "text": body}],
-            "organization": data.get("organization"),
-            "own_names": data.get("own_names") or [],
-            "own_packages": data.get("own_packages") or [],
-            "cve_tool_url": data.get("cve_tool_url"),
-        }
-    )
+    checked = _guardrail_check(data, [{"kind": "email", "text": body}])
     violations = list(checked["violations"]) + _residue(body)
     result["draft"] = {
         "to": address,

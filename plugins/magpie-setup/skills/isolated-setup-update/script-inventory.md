@@ -96,16 +96,11 @@ post-checkout script. Diff whichever script is present against its own
 source, and read the hook-name symlinks as the installed shape rather
 than as drift.
 
-**`~/.claude/scripts/guards.d/`**, when the agent-guard plugin is not
-enabled, against the union of the engine's bundled
-`tools/agent-guard/src/agent_guard/guards.d/` **and** every skill-owned
-`skills/*/guards/*.py`. Locally added `*.py` are expected; flag only
-missing framework or skill guards, and stale copies. A new skill guard
-present in the framework but absent here is the most common drift on
-that wiring, and re-syncing `guards.d` activates it with **no
-`settings.json` change**. The engine itself is
-`~/.claude/scripts/agent-guard.py` against
-`tools/agent-guard/src/agent_guard/__init__.py`.
+**`~/.claude/scripts/agent-guard.py`** and **`~/.claude/scripts/guards.d/`**
+are not diffed. They are the pre-plugin wiring, which no longer runs: the
+engine is a package that imports its sibling modules, so a lone copy of
+`__init__.py` blocks every `Bash` call instead of guarding it — only when its hook runs it under `magpie-python`; an older entry that starts it with the system Python instead cannot even parse the engine (3.14 syntax), exits 1, and Claude Code then runs every command unguarded. Report them as a migration to the
+`magpie-agent-guard` plugin (see the update skill's step 3).
 On a pinned-snapshot install, also report
 [staged guard engine drift](staged-engine-drift.md).
 

@@ -116,6 +116,10 @@ CONTRACT_POLICY: dict[str, tuple[str, str]] = {
         VENDOR_BACKED,
         "Forge / tracker accounts: profile lookup, repository collaborators, team membership",
     ),
+    "contract:security-model": (
+        VENDOR_BACKED,
+        "Project threat model: prepare / backtest / verify / update / route / export (built-in, Alpha-Omega)",
+    ),
     "contract:security-tracker": (
         VENDOR_BACKED,
         "Security tracker for embargoed reports (GitHub / local files / private Jira)",

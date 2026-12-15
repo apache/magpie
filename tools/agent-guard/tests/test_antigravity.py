@@ -78,7 +78,7 @@ def test_cli_blocks_prohibited_trailer_without_executing_command(tmp_path: Path)
     marker = tmp_path / "must-not-exist"
     event = _event(f"git commit -m 'x\n\nCo-Authored-By: A <a@b.c>'; touch '{marker}'", str(tmp_path))
     result = subprocess.run(
-        [sys.executable, agent_guard.__file__, "--antigravity"],
+        [sys.executable, "-m", "agent_guard", "--antigravity"],
         input=json.dumps(event),
         text=True,
         capture_output=True,

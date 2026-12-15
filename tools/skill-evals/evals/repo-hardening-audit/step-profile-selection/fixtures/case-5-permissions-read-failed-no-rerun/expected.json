@@ -1,0 +1,7 @@
+{
+  "selected_profile": null,
+  "next_action": "reselect-permissions-unreadable",
+  "permissions_argument": "--permissions-unreadable",
+  "explain_unreadable": false,
+  "override_tool_profile": false
+}

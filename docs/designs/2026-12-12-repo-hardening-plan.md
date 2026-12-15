@@ -69,7 +69,7 @@ Work that touches different parts of the tree can proceed in parallel lanes:
 | T12 | Cloud contract and conformance suite: record types, operation interface, provider-neutral evaluation of H-CL, shared scenarios | `…/repo-hardening-audit/scripts/cloud/contract.py`, `tests/cloud/conformance/` | T3 | Done |
 | T13 | Opt-outs, priority, output and state write: `until` expiry, personal opt-outs marked, summary tables, requests section, state recorded | audit scripts, SKILL.md, tests | T1, T2, T8 | To do |
 | T14 | AWS adapter | `scripts/cloud/aws.py`, fixtures | T6a, T6b, T12 | Done |
-| T15 | Google Cloud adapter | `scripts/cloud/gcp.py`, fixtures | T6a, T6b, T12 | To do |
+| T15 | Google Cloud adapter | `scripts/cloud/gcp.py`, fixtures | T6a, T6b, T12 | Done |
 | T16 | Azure adapter | `scripts/cloud/azure.py`, fixtures | T6a, T6b, T12 | To do |
 | T17 | Apply, file changes: recipes per measure (workflows, `dependabot.yml`, `CODEOWNERS`, `SECURITY.md`, and `.asf.yaml` under `asf`), local commits through vetted ops, PR drafts, the commits@ reminder under `asf` | `plugins/magpie-repo-health/skills/repo-hardening-apply/`, recipe tests | T9 | To do |
 | T18 | Apply, settings: `self-admin` batch through the T5 writes with read-back and stop on failure; INFRA ticket templates (`asf`); request templates (`delegated`) | `…/repo-hardening-apply/`, `templates/`, tests | T5, T11 | To do |
@@ -78,7 +78,7 @@ Work that touches different parts of the tree can proceed in parallel lanes:
 | T20a | Cloud configuration templates: access and workload layers per provider (OIDC federation, plan and apply identities pinned to environments and numeric IDs, state backend), the plan and apply workflow with a credential-free check job, both environments, scheduled drift plan; Terraform and OpenTofu variants; validated with `init -backend=false` and `validate` in CI | `plugins/magpie-repo-health/skills/repo-hardening-apply/templates/cloud/`, tests | T12 | To do |
 | T20b | Audit of cloud configuration as code: H-CL-09 to H-CL-12 (code present and layered, lock-file platforms, workflow and environments, state backend, drift run) | audit scripts, tests | T9, T11, T14 | To do |
 | T21 | Adopt flow: ASF confirmation or API admin check, admin contact, opt-out walk-through, interval, cloud providers with the single sign-on login steps the maintainer runs, Terraform or OpenTofu choice and optional scaffolding from T20a, config written in the adopt commit, baseline audit | `plugins/magpie-setup/skills/setup/`, adopt tests | T1, T6a, T13, T19, T20a | To do |
-| T22 | CI-mode workflow template: weekly, read-only token, file checks and zizmor, opt-outs honoured, opens nothing | `plugins/magpie-setup/templates/workflows/repo-hardening.yml` | T9, T10 | To do |
+| T22 | CI-mode workflow template: weekly, read-only token, file checks and zizmor, opt-outs honoured, opens nothing | `plugins/magpie-setup/templates/workflows/repo-hardening.yml` | T9, T10 | Done |
 | T23 | Documentation: family pages, the `.asf.yaml` capability table next to the catalogue, `docs/modes.md` rows | `docs/repo-health/`, `docs/modes.md` | T13, T21 | To do |
 | T24 | Eval suites for both skills | `tools/skill-evals/evals/repo-hardening-*` | T13, T18 | To do |
 | T25 | Token restamp for edited skills and `prek run --all-files` | `measured_tokens:` frontmatter | T23, T24 | To do |

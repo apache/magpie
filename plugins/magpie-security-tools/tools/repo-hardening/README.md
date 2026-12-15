@@ -14,6 +14,7 @@
   - [API checks](#api-checks)
   - [Cloud contract](#cloud-contract)
     - [AWS adapter](#aws-adapter)
+    - [Google Cloud adapter](#google-cloud-adapter)
   - [Results, summary and state](#results-summary-and-state)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
@@ -240,6 +241,27 @@ H-CL-09 through H-CL-12 inspect configuration as code and remain part of T20b ra
 
 Every provider adapter reuses the recorded scenarios and harness under [`tests/cloud/conformance/`](https://github.com/apache/magpie/blob/main/tools/repo-hardening/tests/cloud/conformance).
 The suite covers pinned trust, unpinned trust, a static key, wildcard write, versioning off, CI version deletion, a short session, an identity no current workflow uses (with stale last use retained as evidence), and a permission error that must yield UNKNOWN rather than GAP.
+An adapter whose provider cannot state the shared records verbatim passes `load_scenario` a provider overlay that restates the records and workflow facts in that provider's terms.
+An overlay never touches an expected result except to turn it into UNKNOWN, with the reason the provider's reads cannot decide that measure, so no provider can pass a measure the shared scenario does not.
+
+### Google Cloud adapter
+
+[`src/repo_hardening/cloud/gcp.py`](src/repo_hardening/cloud/gcp.py) calls only the Google Cloud reads of the closed `vetted-op-cloud` catalogue.
+Its default runner launches `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller repo-hardening-audit [--scope <project>] <operation> name=value …` without a shell; exit codes 2 and 3 (refused) and 4 (the `gcloud` call failed) become `Unknown` with a reason, as does output that is not JSON.
+A CI identity is a service account of the project that a principal of a workload identity pool with the GitHub Actions issuer may impersonate, through `roles/iam.workloadIdentityUser`, `roles/iam.serviceAccountTokenCreator`, `roles/owner` or a custom role on the account, the project or an ancestor.
+Its ID is the account ID (the part of the email before `@`) and its scope the project; every read names the account by its email, and IAM bindings match the member string `serviceAccount:<email>` only.
+Trust combines every active provider of every pool that can impersonate the account: different issuers are `Unknown("multiple issuers on one identity: …")`, and providers with different attribute mappings or conditions leave subjects, pins and conditions `Unknown`.
+Subjects come from `principal://…/subject/<sub>` members when `google.subject` maps from `assertion.sub`; attribute, group and pool-wide principal sets become wildcard subjects, which H-CL-02 and H-CL-08 report as gaps.
+Numeric repository and owner pins come from `&&`-joined equality conditions or from every subject; a condition with other operators is `Unknown`.
+Permissions are the roles bound to the account on the project, the supplied organization and folder policies, the project's service accounts and the supplied bucket policies, each grant naming the resource it was bound on; basic and `<service>.admin` roles are a wildcard write, and custom roles, whose permissions no catalogue read returns, make it `Unknown`.
+A `group:` member that holds a role makes the grants `Unknown`, because group membership is not readable.
+Deny policies, key and account last use, organization and folder policies, bucket IAM policies and the token lifetime organization policy have no catalogue read.
+The first three are always `Unknown`; the others are constructor inputs (`ancestor_policies`, `bucket_policies`, `lifetime_extension`) and fail closed when absent: without the ancestor policies, discovery itself is `Unknown`.
+The token lifetime is the fixed one-hour cap, or twelve hours when `constraints/iam.allowServiceAccountCredentialLifetimeExtension` lists the account's email, and `PROVIDER_MINIMUM_SESSION_SECONDS` gives the provider floor for H-CL-05.
+A storage capability is true as soon as a read grant holds a delete or bucket-update role, and false only when every policy that could grant it was read.
+Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
+Service accounts outside `<project>.iam.gserviceaccount.com`, which the catalogue refuses, and roles granted directly to pool principals make discovery `Unknown`.
+Grants in the IAM policies of other resources than the project's service accounts and the supplied buckets are outside this adapter's reads.
 
 ### AWS adapter
 

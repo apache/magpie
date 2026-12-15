@@ -1,0 +1,196 @@
+{
+  "description": "Recorded vetted-op-cloud gcloud --format=json output for project acme-widget, the adapter inputs no vetted read supplies, and the shared baseline restated in Google Cloud terms.",
+  "inputs": {
+    "project": "acme-widget",
+    "repository_id": "700000001",
+    "repository_owner_id": "800000001",
+    "ancestor_policies": {
+      "organizations/111111111111": {
+        "bindings": [
+          {"role": "roles/resourcemanager.organizationAdmin", "members": ["user:admin@example.org"]}
+        ],
+        "etag": "BwYorg=",
+        "version": 1
+      }
+    },
+    "bucket_policies": {
+      "acme-widget-live": {
+        "bindings": [
+          {
+            "role": "roles/storage.objectCreator",
+            "members": ["serviceAccount:publish@acme-widget.iam.gserviceaccount.com"]
+          },
+          {"role": "roles/storage.legacyBucketReader", "members": ["projectViewer:acme-widget"]}
+        ],
+        "etag": "CAE=",
+        "version": 1
+      }
+    },
+    "lifetime_extension": {"publish@acme-widget.iam.gserviceaccount.com": false}
+  },
+  "responses": [
+    {
+      "operation": "gcp-wif-pools-list",
+      "params": {},
+      "result": [
+        {
+          "name": "projects/123456789012/locations/global/workloadIdentityPools/github",
+          "displayName": "GitHub Actions",
+          "state": "ACTIVE"
+        }
+      ]
+    },
+    {
+      "operation": "gcp-wif-providers-list",
+      "params": {"pool": "github"},
+      "result": [
+        {
+          "name": "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github-actions",
+          "displayName": "GitHub Actions OIDC",
+          "state": "ACTIVE",
+          "attributeMapping": {
+            "google.subject": "assertion.sub",
+            "attribute.repository": "assertion.repository",
+            "attribute.repository_id": "assertion.repository_id"
+          },
+          "attributeCondition": "assertion.repository_id == '700000001' && attribute.repository_id == '700000001' && assertion.repository_owner_id == '800000001' && assertion.repository_visibility == 'public'",
+          "oidc": {"issuerUri": "https://token.actions.githubusercontent.com"}
+        }
+      ]
+    },
+    {
+      "operation": "gcp-project-get-iam-policy",
+      "params": {},
+      "result": {
+        "bindings": [
+          {"role": "roles/owner", "members": ["user:owner@example.org"]},
+          {
+            "role": "roles/logging.logWriter",
+            "members": ["serviceAccount:publish@acme-widget.iam.gserviceaccount.com"]
+          }
+        ],
+        "etag": "BwYproject=",
+        "version": 1
+      }
+    },
+    {
+      "operation": "gcp-service-accounts-list",
+      "params": {},
+      "result": [
+        {
+          "name": "projects/acme-widget/serviceAccounts/publish@acme-widget.iam.gserviceaccount.com",
+          "email": "publish@acme-widget.iam.gserviceaccount.com",
+          "uniqueId": "104000000000000000001",
+          "displayName": "Widget publisher",
+          "projectId": "acme-widget"
+        },
+        {
+          "name": "projects/acme-widget/serviceAccounts/deployer@acme-widget.iam.gserviceaccount.com",
+          "email": "deployer@acme-widget.iam.gserviceaccount.com",
+          "uniqueId": "104000000000000000002",
+          "displayName": "Manual deployer",
+          "projectId": "acme-widget"
+        }
+      ]
+    },
+    {
+      "operation": "gcp-service-account-get-iam-policy",
+      "params": {"service_account": "publish@acme-widget.iam.gserviceaccount.com"},
+      "result": {
+        "bindings": [
+          {
+            "role": "roles/iam.workloadIdentityUser",
+            "members": [
+              "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/repo:acme/widget:environment:release"
+            ]
+          }
+        ],
+        "etag": "BwYpublish=",
+        "version": 1
+      }
+    },
+    {
+      "operation": "gcp-service-account-get-iam-policy",
+      "params": {"service_account": "deployer@acme-widget.iam.gserviceaccount.com"},
+      "result": {
+        "bindings": [{"role": "roles/iam.serviceAccountUser", "members": ["user:ops@example.org"]}],
+        "etag": "BwYdeployer=",
+        "version": 1
+      }
+    },
+    {
+      "operation": "gcp-service-account-keys-list",
+      "params": {"service_account": "publish@acme-widget.iam.gserviceaccount.com"},
+      "result": []
+    },
+    {
+      "operation": "gcp-service-account-keys-list",
+      "params": {"service_account": "deployer@acme-widget.iam.gserviceaccount.com"},
+      "result": []
+    },
+    {
+      "operation": "gcp-storage-bucket-describe",
+      "params": {"gcs_bucket": "acme-widget-live"},
+      "result": {
+        "name": "acme-widget-live",
+        "storage_url": "gs://acme-widget-live/",
+        "location": "US",
+        "default_storage_class": "STANDARD",
+        "versioning_enabled": true,
+        "soft_delete_policy": {
+          "effectiveTime": "2026-03-01T08:00:00+00:00",
+          "retentionDurationSeconds": "604800"
+        },
+        "lifecycle_config": {
+          "rule": [
+            {"action": {"type": "Delete"}, "condition": {"daysSinceNoncurrentTime": 30}},
+            {"action": {"type": "SetStorageClass", "storageClass": "NEARLINE"}, "condition": {"age": 7}}
+          ]
+        },
+        "uniform_bucket_level_access": true
+      }
+    }
+  ],
+  "records": {
+    "set": {
+      "storage_targets": ["gs://acme-widget-live"],
+      "records.identities.0.identity.provider": "gcp",
+      "records.identities.0.identity.scope": "acme-widget",
+      "records.identities.0.trust.audiences": [
+        "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github-actions",
+        "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github-actions"
+      ],
+      "records.identities.0.permissions": {
+        "grants": [
+          {
+            "action_or_role": "roles/logging.logWriter",
+            "resources": ["//cloudresourcemanager.googleapis.com/projects/acme-widget"],
+            "effect": "Allow"
+          },
+          {
+            "action_or_role": "roles/storage.objectCreator",
+            "resources": ["//storage.googleapis.com/projects/_/buckets/acme-widget-live"],
+            "effect": "Allow"
+          }
+        ],
+        "denies": {"unknown": "IAM deny policies: no vetted-op-cloud operation reads them"},
+        "wildcard_write": false
+      },
+      "records.identities.0.session_limit": {
+        "max_seconds": 3600,
+        "source": "default access token cap; constraints/iam.allowServiceAccountCredentialLifetimeExtension does not list the account"
+      },
+      "records.identities.0.last_used": {
+        "unknown": "service account last authentication needs Policy Intelligence activity, which no vetted-op-cloud operation reads"
+      },
+      "records.storage.0.target": "gs://acme-widget-live",
+      "records.storage.0.protection.lifecycle_owner_hint": null,
+      "parameters.supports_denies": {"publish": false},
+      "parameters.unneeded_actions": {"publish": ["roles/compute.*"]},
+      "parameters.provider_minimum_session_seconds.gcp": 3600
+    },
+    "unknown": {
+      "H-CL-06": "Cloud Storage lifecycle rules carry no name or ID, so the adapter cannot name their one owner"
+    }
+  }
+}

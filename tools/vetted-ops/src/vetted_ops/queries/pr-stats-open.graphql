@@ -31,6 +31,7 @@ query($searchQuery: String!, $endCursor: String) {
     nodes {
       ... on PullRequest {
         number title url isDraft createdAt updatedAt body
+        lastEditedAt editor { login __typename }
         author { login __typename } authorAssociation
         baseRefName reviewDecision
         labels(first: 30) { nodes { name } }

@@ -147,6 +147,11 @@ unchanged.
   picks in `.magpie-issue-stale-decisions.json` (bound to the candidates
   file by its SHA-256), and Step 5 reads them only as pre-selections:
   the confirmation stays mandatory.
+  It also answers a zero-token `/magpie-backlog-stats` (`hooks/backlog-stats-command.ts`, #2815):
+  the command reads `gh issue list --state open --limit 200 --json number,createdAt,updatedAt,labels` and prints a Markdown dashboard with the open count,
+  age buckets (<7d, 7–30d, 30–90d, >90d),
+  issues stale for 30 days or more,
+  and a `healthy` / `watch` / `needs-attention` verdict from the stale ratio and the >90d count.
 
 - Family README: `docs/issue-management/README.md` — family overview,
   mode boundary with `pr-management-*` and `security-issue-*`, and a link
@@ -220,6 +225,11 @@ unchanged.
   control and zero-width characters and markup,
   and a progress file it accepts must be named `.magpie-issue-sweep-<id>.json` and stay inside the working directory.
   Runtimes without mods run the sweep unchanged.
+- **The reassess progress band is additive.**
+  Under Claude Code, `hooks/reassess-progress-band.ts`, registered from `duplicate-picker.ts` (#2800), keeps in-memory `issue-reassess` campaign progress.
+  It updates on each Write of `<campaign>/<issue>/verdict.json` or a `summary.*` file and renders it above the prompt (`ui.render` on `AbovePrompt`) with no model turn.
+  Text is stripped of ANSI escapes, bidirectional overrides, zero-width characters and control characters.
+  Runtimes without mods run the campaign unchanged.
 
 ## Out of scope
 
@@ -299,3 +309,6 @@ weakened.
   The row was added in #701. The Privacy-LLM gate preflight that
   `reviewer-routing.md` was waiting on landed separately in #731. The
   `modes-doc-reviewer-routing-row` work item is resolved.
+- **`/magpie-backlog-stats` is not registered.**
+  It has only a `command.run` handler: `duplicate-picker.ts` never passes it to `$.command.register` at session start, and it calls `$.proc.run` where the other mods use `$.process.run` (#2815).
+  <!-- gap-closes-when: none (narrative) -->

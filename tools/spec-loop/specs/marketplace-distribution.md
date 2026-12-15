@@ -95,12 +95,13 @@ Claude-Code-only: Codex installs them by falling through to that same file.
 The exception is a plugin whose `hooks/hooks.json` carries Claude Code mods
 (`$schema`, `modules`), which Codex's strict hooks schema rejects whole:
 `magpie-setup`, `magpie-utilities`, `magpie-security`,
-`magpie-pr-management`, `magpie-release-management`, `magpie-issue` and
-`magpie-pairing` each carry a
+`magpie-pr-management`, `magpie-release-management`, `magpie-issue`,
+`magpie-pairing`, `magpie-contributor-growth`, `magpie-mentoring` and
+`magpie-repo-health` each carry a
 complete `.codex-plugin/plugin.json` (read instead of the Claude manifest)
 whose `hooks` names a clean `hooks/codex-hooks.json` — the `startup`
 upgrade check (`/bin/bash -p check-upgrade.sh`) for `magpie-setup`, an empty
-file for the other six (#1836, #1676, #1920, #2007, #2274).
+file for the other nine (#1836, #1676, #1920, #2007, #2274, #2399, #2793, #2813).
 `tools/dev/check-family-plugins.py --fix` generates them and fails a Codex
 catalogue plugin whose Codex-visible hook file has any other top-level key.
 `--fix` also writes the whole `plugins` list of `.claude-plugin/marketplace.json`
@@ -204,6 +205,8 @@ adopter-facing page.
   plugin owns its skills as real directories, so a client that drops symlinks
   still installs them intact — measured on Codex, which used to install such a
   plugin with zero skills and no error. Every catalogue lists all ten families.
+- **Documentation links resolve from an installed plugin.** A marketplace install copies only the plugin directory, so the setup and utilities skills link framework documentation at the public site (`https://magpie.apache.org/docs/…`), never by a repository-relative `docs/` path (#2782).
+  The shared `adopter-overrides` block links the agentic-overrides page the same way, so the link works from every skill that embeds it.
 
 - **Substrate plugins publish a tool, not a family.** Beside the ten
   families, the Claude Code catalogue carries four substrate plugins —

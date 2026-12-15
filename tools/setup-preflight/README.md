@@ -12,6 +12,7 @@
   - [Template scaffold](#template-scaffold)
   - [Derived wiring merge](#derived-wiring-merge)
   - [Per-user template](#per-user-template)
+  - [Floor lock write](#floor-lock-write)
   - [Output](#output)
     - [The scopes](#the-scopes)
   - [Two rules that are the reason this is code](#two-rules-that-are-the-reason-this-is-code)
@@ -246,6 +247,41 @@ It never overwrites an existing `user.md`, refuses a symlink on either side,
 creates the parent directory at `0700`, and writes the file at `0600`.
 Without `--write` it reports and leaves the destination alone. The skill fills
 the `TODO` fields after the copy; the command only places the template.
+
+## Floor lock write
+
+`setup adopt` Step 2 writes the marketplace floor in `.apache-magpie.lock`.
+That write is a named operation too:
+
+```bash
+uv run --project tools/setup-preflight setup-lock-write --write \
+  --lock <adopter-root>/.apache-magpie.lock \
+  --min-version 0.3.0 \
+  --plugin magpie-setup --plugin magpie-utilities \
+  --plugin magpie-agent-guard --plugin magpie-vetted-ops \
+  --plugin magpie-security-tools
+```
+
+The copied checker runs the same command as a module:
+
+```bash
+PYTHONPATH="<checker-dir>" magpie-python -P -m setup_preflight.lock_write --write \
+  --min-version 0.3.0 \
+  --plugin magpie-setup --plugin magpie-utilities \
+  --plugin magpie-agent-guard --plugin magpie-vetted-ops \
+  --plugin magpie-security-tools
+```
+
+It writes only the floor. It carries over the `reconciled:` block and the
+comment lines above plugin entries, refuses to lower `min_version`, refuses a
+plugin the `apache/magpie` marketplace does not ship, and refuses any other
+marketplace until `--accept-marketplace` confirms it.
+Without `--write` it reports the change and leaves the file alone.
+The report names the action, the plugins, whether the reconciliation block was
+preserved, which plugin comments were kept or dropped, and every other
+comment line the new lock does not carry (`comment_lines_dropped`).
+It also refuses a floor without `magpie-setup` and `magpie-vetted-ops`, or one
+that lists a family needing `magpie-security-tools` without it.
 
 ## Output
 
