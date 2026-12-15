@@ -429,7 +429,7 @@ class AwsAdapter:
                 continue
             if _documents_allow_action(self._policy_documents[name], bucket, actions):
                 return True
-        return unreadable or False
+        return unreadable or Unknown("bucket policy not read")
 
     def _read(self, operation: str, **params: str) -> Mapping[str, Any] | Unknown:
         try:

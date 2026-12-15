@@ -256,7 +256,8 @@ The adapter refuses to treat an AWS response marked `IsTruncated` as complete be
 It does not expand IAM variables or simulate every `Condition` operator: `StringEquals`, `StringLike`, and their set-operator forms are normalised, while an unsupported operator on a subject or audience makes that field `Unknown`.
 Conditional Deny statements and Deny statements with `NotResource` are omitted from normalized denies because they do not reliably deny the whole service scope; capability cancellation likewise requires an unconditional whole-target Deny.
 S3 `MFADelete` is recorded by the versioning read but is not modeled separately by the current provider-neutral `StorageProtection` contract; `delete_protection` remains based on Object Lock.
-Bucket policies and IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them, so `ci_can_delete_versions` and `ci_can_change_protection` reflect role identity policies only; changing that requires new catalogue operations and is out of scope for T14.
+Bucket policies and IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them.
+An effective role identity-policy grant makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it false, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass; proving false requires new catalogue operations and is out of scope for T14.
 
 ## Results, summary and state
 

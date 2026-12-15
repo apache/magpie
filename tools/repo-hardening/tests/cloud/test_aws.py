@@ -22,6 +22,7 @@ from __future__ import annotations
 import copy
 import json
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -36,11 +37,12 @@ from repo_hardening.cloud.contract import (
     EvaluationParameters,
     IdentityRecords,
     Unknown,
+    collect_snapshot,
+    evaluate_cloud,
     evaluate_measure,
 )
 
-from .conformance.harness import assert_adapter_conforms
-from .conformance.scenario import load_scenario, scenario_names
+from .conformance.scenario import Scenario, load_scenario, scenario_names
 
 FIXTURES = Path(__file__).with_name("fixtures") / "aws"
 ALLOWED_OPERATIONS = frozenset(
@@ -107,6 +109,37 @@ def _response(runner: RecordedRunner, operation: str, **params: str) -> dict[str
     return runner.responses[_key(operation, params)]["result"]
 
 
+def _assert_aws_adapter_conforms(adapter: aws_module.AwsAdapter, scenario: Scenario) -> None:
+    actual = collect_snapshot(adapter, scenario.repo, scenario.storage_targets)
+    # The shared baseline is decisive for adapters that can read resource policies.
+    # AWS cannot prove these capabilities false until bucket-policy reads join the catalogue.
+    storage = tuple(
+        replace(
+            state,
+            protection=replace(
+                state.protection,
+                ci_can_delete_versions=(
+                    Unknown("bucket policy not read")
+                    if state.protection.ci_can_delete_versions is False
+                    else state.protection.ci_can_delete_versions
+                ),
+                ci_can_change_protection=(
+                    Unknown("bucket policy not read")
+                    if state.protection.ci_can_change_protection is False
+                    else state.protection.ci_can_change_protection
+                ),
+            ),
+        )
+        for state in scenario.snapshot.storage
+    )
+    assert actual == replace(scenario.snapshot, storage=storage)
+    results = evaluate_cloud(actual, scenario.parameters)
+    expected_results = dict(scenario.expected_results)
+    if expected_results["H-CL-06"] == "PASS":
+        expected_results["H-CL-06"] = "UNKNOWN"
+    assert {result["id"]: result["status"] for result in results} == expected_results
+
+
 def test_fixture_directory_exists_and_each_conformance_fixture_is_read() -> None:
     assert FIXTURES.is_dir()
     read: set[Path] = set()
@@ -121,13 +154,14 @@ def test_fixture_directory_exists_and_each_conformance_fixture_is_read() -> None
 def test_aws_adapter_passes_every_shared_scenario() -> None:
     # This is deliberately a runtime loop: fixture paths are not read during collection.
     for name in scenario_names():
-        assert_adapter_conforms(lambda _: _adapter(RecordedRunner(name)), load_scenario(name))
+        scenario = load_scenario(name)
+        _assert_aws_adapter_conforms(_adapter(RecordedRunner(name)), scenario)
 
 
 def test_runner_uses_only_closed_catalogue_operations() -> None:
     runner = RecordedRunner()
     scenario = load_scenario("pinned_trust")
-    assert_adapter_conforms(lambda _: _adapter(runner), scenario)
+    _assert_aws_adapter_conforms(_adapter(runner), scenario)
     assert {operation for operation, _ in runner.calls} <= ALLOWED_OPERATIONS
     assert runner.calls
 
@@ -413,7 +447,7 @@ def test_unparsable_listed_role_trust_makes_discovery_unknown() -> None:
     )
 
 
-def test_explicit_deny_prevents_storage_delete_capability() -> None:
+def test_identity_deny_without_effective_allow_leaves_delete_capability_unknown() -> None:
     runner = RecordedRunner("ci_can_delete_versions")
     response = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")
     response["PolicyDocument"]["Statement"].append(
@@ -424,7 +458,7 @@ def test_explicit_deny_prevents_storage_delete_capability() -> None:
     adapter.get_permissions(_identity())
     protection = adapter.get_storage_protection("s3://acme-widget-live")
     assert not isinstance(protection, Unknown)
-    assert protection.ci_can_delete_versions is False
+    assert protection.ci_can_delete_versions == Unknown("bucket policy not read")
 
 
 def test_deny_trust_statement_creates_nothing_but_missing_sub_is_discovered() -> None:
@@ -1021,6 +1055,19 @@ def test_storage_capability_preserves_permission_unknown_reason() -> None:
     assert protection.ci_can_delete_versions == Unknown("AWS error servicefailure")
 
 
+def test_storage_capabilities_are_unknown_without_identity_grants() -> None:
+    scenario = load_scenario("pinned_trust")
+    snapshot = collect_snapshot(_adapter(RecordedRunner()), scenario.repo, scenario.storage_targets)
+    protection = snapshot.storage[0].protection
+    assert not isinstance(protection, Unknown)
+    expected = Unknown("bucket policy not read")
+    assert protection.ci_can_delete_versions == expected
+    assert protection.ci_can_change_protection == expected
+    result = evaluate_measure("H-CL-06", snapshot, scenario.parameters)
+    assert result["status"] == "UNKNOWN"
+    assert "bucket policy not read" in result["evidence"]
+
+
 def test_storage_capability_prefers_readable_allow_over_an_unreadable_role() -> None:
     runner = RecordedRunner()
     roles = _response(runner, "aws-iam-list-roles")["Roles"]
@@ -1064,6 +1111,7 @@ def test_storage_capability_is_false_for_successful_empty_discovery() -> None:
     protection = adapter.get_storage_protection("s3://acme-widget-live")
     assert not isinstance(protection, Unknown)
     assert protection.ci_can_delete_versions is False
+    assert protection.ci_can_change_protection is False
 
 
 def test_storage_before_discovery_is_unknown_not_none() -> None:
