@@ -312,6 +312,19 @@ def test_multiple_issuers_and_missing_assignee_fail_closed_and_mg_scope() -> Non
     mg_perms = adapter.get_permissions(mg_ident)
     assert not isinstance(mg_perms, Unknown)
     assert mg_perms.wildcard_write is True
+    assert isinstance(mg_perms.denies, Unknown)
+
+
+def test_azure_adapter_forwards_scope_to_runner() -> None:
+    seen: list[str | None] = []
+
+    def runner(op: str, params: Mapping[str, str], *, scope: str | None = None) -> Any:
+        seen.append(scope)
+        return []
+
+    adapter = AzureAdapter(identities=[APP_SPEC], scope="sub-1", runner=runner)
+    assert adapter.discover_ci_identities("acme/widget") == ()
+    assert seen == ["sub-1"]
 
 
 def test_permission_error_returns_unknown() -> None:
@@ -458,8 +471,22 @@ def test_azure_adapter_conforms_to_shared_scenarios(scenario_name: str) -> None:
     snapshot = collect_snapshot(adapter, scenario.repo, scenario.storage_targets)
     results = evaluate_cloud(snapshot, params)
     by_id = {result["id"]: result["status"] for result in results}
-    # H-CL-01 (AWS-specific audience/repo_id_pinned in shared fixture), H-CL-05 (session limit),
-    # H-CL-06 (ci_can_delete_versions), H-CL-07 (last_used) are provider-specific or Unknown/None.
-    for key, expected in scenario.expected_results.items():
-        if scenario_name != "unpinned_trust" and key in {"H-CL-02", "H-CL-03", "H-CL-08"}:
-            assert by_id[key] == expected
+
+    # Explicit Azure-surface expectations for every measure (H-CL-01..H-CL-08):
+    # - H-CL-04 (denies), H-CL-05 (session limit), H-CL-06 (ci_can_delete_versions)
+    #   are Unknown/None on Azure's read-only vetted-op-cloud surface.
+    expected = dict(scenario.expected_results)
+    for measure_id in ("H-CL-04", "H-CL-05"):
+        if expected[measure_id] in {"PASS", "GAP"}:
+            expected[measure_id] = "UNKNOWN"
+    if expected["H-CL-06"] == "PASS" or scenario_name == "ci_can_delete_versions":
+        expected["H-CL-06"] = "UNKNOWN"
+    if scenario_name == "static_key":
+        expected["H-CL-07"] = "UNKNOWN"
+    if scenario_name == "unpinned_trust":
+        expected["H-CL-01"] = "PASS"
+        expected["H-CL-02"] = "PASS"
+        expected["H-CL-03"] = "PASS"
+        expected["H-CL-08"] = "PASS"
+
+    assert by_id == expected

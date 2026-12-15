@@ -131,14 +131,19 @@ class AzureAdapter:
         *,
         identities: Sequence[AzureIdentitySpec] = (),
         storage_resource_groups: Mapping[str, str] | None = None,
+        scope: str | None = None,
         runner: AzureRunner | None = None,
     ) -> None:
         self._identities = {spec.id: spec for spec in identities}
         self._storage_rgs = dict(storage_resource_groups or {})
+        self._scope = scope
         self._runner = runner or default_azure_runner
 
     def _call(self, op: str, params: Mapping[str, str]) -> Any | Unknown:
         try:
+            if self._scope is not None:
+                scoped_runner: Any = self._runner
+                return scoped_runner(op, params, scope=self._scope)
             return self._runner(op, params)
         except AzureCommandError as exc:
             if exc.permission_denied:
@@ -254,7 +259,9 @@ class AzureAdapter:
         if isinstance(raw, Unknown):
             return raw
         if not isinstance(raw, list):
-            return Permissions(grants=(), denies=(), wildcard_write=False)
+            return Permissions(
+                grants=(), denies=Unknown("deny assignments are not read"), wildcard_write=False
+            )
         grants: list[Grant] = []
         wildcard_write = False
         for item in raw:
@@ -273,7 +280,11 @@ class AzureAdapter:
                 or (lowered_scope.startswith("/subscriptions/") and "/resourcegroups/" not in lowered_scope)
             ):
                 wildcard_write = True
-        return Permissions(grants=tuple(grants), denies=(), wildcard_write=wildcard_write)
+        return Permissions(
+            grants=tuple(grants),
+            denies=Unknown("deny assignments are not read"),
+            wildcard_write=wildcard_write,
+        )
 
     def get_session_limit(self, identity: CiIdentity) -> MaybeUnknown[SessionLimit]:
         return SessionLimit(
