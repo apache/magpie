@@ -74,6 +74,21 @@ async function loadGuard() {
   };
 }
 
+/**
+ * The command of a shell call, or null when there is none to check.
+ * A command that is present but not a string blocks the call: the guard
+ * never lets an input shape it cannot read run unchecked.
+ */
+function shellCommand(command) {
+  if (command === undefined || command === null || command === "") return null;
+  if (typeof command !== "string") {
+    throw new Error(
+      `agent-guard: blocked, the shell call's command is not a string (${typeof command})`,
+    );
+  }
+  return command;
+}
+
 /** V1 plugin entrypoint: returns OpenCode V1 `tool.execute.before` hooks. */
 export const AgentGuardPlugin = async ({ worktree } = {}) => {
   const guard = await loadGuard();
@@ -81,8 +96,8 @@ export const AgentGuardPlugin = async ({ worktree } = {}) => {
   return {
     "tool.execute.before": async (input, output) => {
       if (input?.tool !== "bash") return;
-      const command = output?.args?.command;
-      if (typeof command !== "string" || !command) return;
+      const command = shellCommand(output?.args?.command);
+      if (command === null) return;
       guard(command, worktree ?? process.cwd());
     },
   };
@@ -97,10 +112,11 @@ export default {
     await ctx.tool.hook("execute.before", async (event) => {
       if (event.tool !== "shell" && event.tool !== "bash") return;
       const input = event.input;
-      const command = input && typeof input === "object" ? input.command : undefined;
-      if (typeof command !== "string" || !command) return;
+      const command = shellCommand(input && typeof input === "object" ? input.command : undefined);
+      if (command === null) return;
+      // A session OpenCode cannot find falls back to the plugin's location.
       const session = await ctx.session.get({ sessionID: event.sessionID });
-      const base = session.location?.directory ?? ctx.location?.directory ?? process.cwd();
+      const base = session?.location?.directory ?? ctx.location?.directory ?? process.cwd();
       const workdir = input.workdir;
       const cwd = typeof workdir === "string" && workdir ? resolve(base, workdir) : base;
       guard(command, cwd);

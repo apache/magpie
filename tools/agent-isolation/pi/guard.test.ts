@@ -167,7 +167,7 @@ async function opencodePlugin(worktree?: string, url = pathToFileURL(OPENCODE_PL
 async function opencodeV2Plugin(
 	directory = "/work",
 	url = pathToFileURL(OPENCODE_PLUGIN).href,
-	sessionDirectory = directory,
+	sessionDirectory: string | null = directory,
 ) {
 	const { default: definition } = await opencodeModule(url);
 	const sessionID = "ses_test";
@@ -177,7 +177,8 @@ async function opencodeV2Plugin(
 		session: {
 			get: async ({ sessionID: requested }: { sessionID: string }) => {
 				assert.equal(requested, sessionID);
-				return { location: { directory: sessionDirectory } };
+				// null: OpenCode does not know the session.
+				return sessionDirectory === null ? undefined : { location: { directory: sessionDirectory } };
 			},
 		},
 		tool: {
@@ -348,6 +349,29 @@ test("the OpenCode V2 plugin sends the session directory or relative workdir as 
 		command: "git status",
 		cwd: "/session-location/subdir",
 	});
+});
+
+test("the OpenCode V2 plugin falls back to its location for a session OpenCode cannot find", async () => {
+	const log = withStub("exit 0");
+	const hook = await opencodeV2Plugin("/plugin-location", pathToFileURL(OPENCODE_PLUGIN).href, null);
+	await hook({ tool: "shell", input: { command: "git status", workdir: "subdir" } });
+	assert.deepEqual(JSON.parse(readFileSync(log, "utf8").split("\n")[2]), {
+		command: "git status",
+		cwd: "/plugin-location/subdir",
+	});
+});
+
+test("the OpenCode plugin blocks a command that is not a string without starting the launcher", async () => {
+	const log = withStub("exit 0");
+	const plugin = await opencodePlugin("/work");
+	const hook = await opencodeV2Plugin("/work");
+	const blocked = /agent-guard: blocked, the shell call's command is not a string \(object\)/;
+	await assert.rejects(
+		plugin["tool.execute.before"]({ tool: "bash" }, { args: { command: ["git", "status"] } }),
+		blocked,
+	);
+	await assert.rejects(hook({ tool: "shell", input: { command: ["git", "status"] } }), blocked);
+	assert.equal(existsSync(log), false);
 });
 
 test("a copied OpenCode V2 plugin fails closed for shell and allows non-shell tools", async () => {

@@ -355,6 +355,8 @@ throws with the deny reason when the shared core denies it — the OpenCode
 equivalent of a Claude `PreToolUse` deny. In V2, the guard resolves the
 session's directory from `event.sessionID` and resolves the call's `workdir`
 against it when present.
+A session OpenCode cannot find falls back to the plugin's location,
+and a command that is not a string blocks the call.
 
 Symlink the plugin from the framework checkout into OpenCode's plugin directory
 (`.opencode/plugin/` in the project, or `~/.config/opencode/plugin/` globally):

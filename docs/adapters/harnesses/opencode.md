@@ -52,6 +52,8 @@ V2. It forwards each `bash` (V1) or `shell` (V2) command to the shared
 `evaluate()` core and throws with the reason the core returns. In V2, the
 guard resolves the session's directory from `event.sessionID` and resolves
 the call's `workdir` against it when present.
+A session OpenCode cannot find falls back to the plugin's location,
+and a command that is not a string blocks the call.
 
 Register it by symlinking the plugin from the framework checkout into
 OpenCode's plugin directory. Do not copy it:
