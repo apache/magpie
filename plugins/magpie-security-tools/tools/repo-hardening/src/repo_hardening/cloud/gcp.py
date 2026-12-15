@@ -1,0 +1,837 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""Normalize ``vetted-op-cloud`` Google Cloud reads into the cloud contract.
+
+A CI identity is a service account of the project that a GitHub Actions
+workload identity pool principal may impersonate.
+Every read goes through the closed ``vetted-op-cloud`` catalogue; data the
+catalogue cannot read, and the adapter's inputs do not supply, is
+:class:`~repo_hardening.cloud.contract.Unknown` with a reason, never a value
+that could pass a measure.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from .contract import (
+    CiIdentity,
+    Grant,
+    MaybeUnknown,
+    Permissions,
+    ProviderOptional,
+    SessionLimit,
+    StaticCredential,
+    StorageProtection,
+    Trust,
+    Unknown,
+    _is_github_actions_issuer,
+    _subject_claims,
+)
+
+type OperationRunner = Callable[[str, Mapping[str, str]], object]
+type IamPolicy = Mapping[str, Any]
+
+PROVIDER = "gcp"
+#: The vetted-ops caller whose grant the repo-hardening audit's cloud reads use.
+CALLER = "repo-hardening-audit"
+#: Where the vetted-ops dispatchers are installed (``uvx --from <here> vetted-op-cloud``).
+VETTED_OPS = "~/.claude/magpie/vetted-ops"
+DISPATCHER = ("uvx", "--from", VETTED_OPS, "vetted-op-cloud")
+#: The ``vetted-op-cloud`` catalogue reads this adapter calls, and no others.
+CATALOGUE_OPERATIONS = frozenset(
+    {
+        "gcp-wif-pools-list",
+        "gcp-wif-providers-list",
+        "gcp-project-get-iam-policy",
+        "gcp-service-accounts-list",
+        "gcp-service-account-get-iam-policy",
+        "gcp-service-account-keys-list",
+        "gcp-storage-bucket-describe",
+    }
+)
+
+#: ``vetted-op-cloud`` exit codes (tools/vetted-ops/README.md, cloud reads).
+_EXIT_USAGE = 2
+_EXIT_POLICY = 3
+_EXIT_COMMAND = 4
+
+# Service-account OAuth access tokens last at most one hour unless the
+# constraints/iam.allowServiceAccountCredentialLifetimeExtension organization
+# policy lists the account, which raises the cap to twelve hours:
+# https://cloud.google.com/iam/docs/create-short-lived-credentials-direct#sa-credentials-oauth
+# Both caps are fixed by Google; only whether the extension applies is an
+# administrator's choice, which this adapter must be told (no vetted read).
+DEFAULT_TOKEN_LIFETIME_SECONDS = 3600
+EXTENDED_TOKEN_LIFETIME_SECONDS = 43200
+#: The lowest maximum the provider lets an administrator set, for ``provider_minimum_session_seconds``.
+PROVIDER_MINIMUM_SESSION_SECONDS = DEFAULT_TOKEN_LIFETIME_SECONDS
+_LIFETIME_CONSTRAINT = "constraints/iam.allowServiceAccountCredentialLifetimeExtension"
+
+#: Predefined roles that hold ``iam.serviceAccounts.getAccessToken`` on a service account.
+_IMPERSONATION_ROLES = frozenset(
+    {"roles/iam.workloadIdentityUser", "roles/iam.serviceAccountTokenCreator", "roles/owner"}
+)
+#: Basic roles, which grant writes across nearly every service.
+_BASIC_WRITE_ROLES = frozenset({"roles/owner", "roles/editor"})
+#: Predefined roles holding ``storage.objects.delete``, which removes noncurrent versions.
+_DELETE_VERSION_ROLES = frozenset(
+    {
+        "roles/owner",
+        "roles/editor",
+        "roles/storage.admin",
+        "roles/storage.objectAdmin",
+        "roles/storage.objectUser",
+        "roles/storage.legacyBucketOwner",
+        "roles/storage.legacyBucketWriter",
+    }
+)
+#: Predefined roles holding ``storage.buckets.update`` (versioning, soft delete, retention, lifecycle).
+_CHANGE_PROTECTION_ROLES = frozenset(
+    {"roles/owner", "roles/editor", "roles/storage.admin", "roles/storage.legacyBucketOwner"}
+)
+_ADMIN_ROLE = re.compile(r"roles/[a-z0-9]+\.admin")
+
+_POOL_MEMBER = re.compile(
+    r"(?P<kind>principal|principalSet)://iam\.googleapis\.com/projects/(?P<number>[^/]+)"
+    r"/locations/global/workloadIdentityPools/(?P<pool>[^/]+)/(?P<rest>.+)"
+)
+_POOL_NAME = re.compile(r"projects/(?P<number>[^/]+)/locations/global/workloadIdentityPools/(?P<pool>[^/]+)")
+_SIMPLE_EQUALITY = re.compile(
+    r"(?P<source>assertion|attribute)\.(?P<claim>[a-z_]+)\s*==\s*(?P<q>['\"])(?P<value>[^'\"]*)(?P=q)"
+)
+_ASSERTION = re.compile(r"assertion\.(?P<claim>[a-z_]+)")
+_NUMERIC_CLAIMS = {"repository_id": "repository_id_pinned", "repository_owner_id": "owner_id_pinned"}
+
+_UNREAD_ANCESTORS = (
+    "organization and folder IAM policies were not supplied, and no vetted-op-cloud operation reads them; "
+    "their inherited bindings could grant more"
+)
+_UNREAD_DENIES = "IAM deny policies: no vetted-op-cloud operation reads them"
+_UNREAD_KEY_USE = "service account key last use needs Policy Intelligence activity, which no vetted-op-cloud operation reads"
+_UNREAD_SA_USE = "service account last authentication needs Policy Intelligence activity, which no vetted-op-cloud operation reads"
+
+
+class GcpReadError(Exception):
+    """A read that did not return JSON: ``kind`` is permission, not_found, refused, failed or unparsable."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+def _classify_failure(stderr: str) -> str:
+    if re.search(
+        r"PERMISSION_DENIED|\b403\b|does not have [\w.]+ permission|permission denied", stderr, re.I
+    ):
+        return "permission"
+    if re.search(r"NOT_FOUND|\b404\b|not found", stderr, re.I):
+        return "not_found"
+    return "failed"
+
+
+@dataclass
+class VettedOpCloudRunner:
+    """The production runner: one ``vetted-op-cloud`` launch per read, never a shell.
+
+    ``project`` selects the policy scope with ``--scope``; leave it out when the
+    policy lists one Google Cloud project.
+    """
+
+    project: str | None = None
+    caller: str = CALLER
+    dispatcher: Sequence[str] = DISPATCHER
+    #: Replaces `subprocess.run` (tests); `None` looks `subprocess.run` up at call time.
+    run: Callable[..., subprocess.CompletedProcess[str]] | None = None
+
+    def argv(self, operation: str, params: Mapping[str, str]) -> list[str]:
+        argv = [os.path.expanduser(word) if word.startswith("~/") else word for word in self.dispatcher]
+        argv += ["--caller", self.caller]
+        if self.project is not None:
+            argv += ["--scope", self.project]
+        argv.append(operation)
+        argv += [f"{name}={value}" for name, value in params.items()]
+        return argv
+
+    def __call__(self, operation: str, params: Mapping[str, str]) -> object:
+        done = (self.run or subprocess.run)(
+            self.argv(operation, params),
+            shell=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        stderr = (done.stderr or "").strip()
+        if done.returncode in (_EXIT_USAGE, _EXIT_POLICY):
+            raise GcpReadError("refused", stderr or f"vetted-op-cloud exited {done.returncode}")
+        if done.returncode == _EXIT_COMMAND:
+            raise GcpReadError(_classify_failure(stderr), stderr or "the gcloud call failed")
+        if done.returncode != 0:
+            raise GcpReadError("failed", stderr or f"vetted-op-cloud exited {done.returncode}")
+        try:
+            return json.loads(done.stdout)
+        except TypeError, ValueError:
+            raise GcpReadError("unparsable", "vetted-op-cloud printed no JSON") from None
+
+
+@dataclass(frozen=True)
+class _PoolMember:
+    """A workload identity pool principal named in an IAM binding."""
+
+    member: str
+    number: str
+    pool: str
+    rest: str
+    binding_scope: str
+
+
+@dataclass
+class _Account:
+    email: str
+    unique_id: str
+    display_name: str
+    members: list[_PoolMember] = field(default_factory=list)
+
+
+class GcpAdapter:
+    """Google Cloud implementation of the provider-neutral read-only cloud contract.
+
+    ``runner`` receives a closed-catalogue operation name and its named
+    parameters; :class:`VettedOpCloudRunner` is the production runner, tests
+    supply recorded responses.
+    Inputs the catalogue cannot read are explicit and fail closed when absent:
+
+    - ``ancestor_policies``: the IAM policies of every organization and folder
+      above the project, keyed ``organizations/<id>`` or ``folders/<id>``
+      (``{}`` when the project has no parent);
+    - ``bucket_policies``: the IAM policies of the storage targets, keyed by
+      bucket name;
+    - ``lifetime_extension``: per service account email, whether
+      ``constraints/iam.allowServiceAccountCredentialLifetimeExtension`` lists it.
+    """
+
+    def __init__(
+        self,
+        project: str,
+        runner: OperationRunner | None = None,
+        *,
+        ancestor_policies: Mapping[str, IamPolicy] | None = None,
+        bucket_policies: Mapping[str, IamPolicy] | None = None,
+        lifetime_extension: Mapping[str, bool] | None = None,
+        repository_id: str | None = None,
+        repository_owner_id: str | None = None,
+    ) -> None:
+        self._runner = runner if runner is not None else VettedOpCloudRunner(project)
+        self._project = project
+        self._ancestors = ancestor_policies
+        self._buckets = bucket_policies
+        self._lifetime_extension = lifetime_extension
+        self._repository_id = repository_id
+        self._repository_owner_id = repository_owner_id
+        self._discovery: tuple[CiIdentity, ...] | Unknown | None = None
+        self._accounts: dict[str, _Account] = {}
+        self._providers: dict[tuple[str, str], tuple[Mapping[str, Any], ...]] = {}
+        self._project_policy: IamPolicy | Unknown = Unknown("identity discovery has not run")
+        self._account_policies: dict[str, IamPolicy] = {}
+
+    # ---- reads -----------------------------------------------------------
+
+    def _read(self, operation: str, **params: str) -> Any:
+        if operation not in CATALOGUE_OPERATIONS:
+            raise ValueError(f"{operation} is not a catalogue read this adapter uses")
+        try:
+            return self._runner(operation, params)
+        except GcpReadError as error:
+            if error.kind == "permission":
+                return Unknown("permission denied")
+            if error.kind == "not_found":
+                return Unknown("not found")
+            if error.kind == "refused":
+                return Unknown(f"vetted-op-cloud refused {operation}: {error}")
+            if error.kind == "unparsable":
+                return Unknown(f"{operation} output could not be parsed")
+            return Unknown(f"{operation} failed: {error}")
+
+    def _read_list(self, operation: str, **params: str) -> list[Mapping[str, Any]] | Unknown:
+        response = self._read(operation, **params)
+        if isinstance(response, Unknown):
+            return response
+        if not isinstance(response, list) or not all(isinstance(item, Mapping) for item in response):
+            return Unknown(f"{operation} output could not be parsed")
+        return response
+
+    def _read_policy(self, operation: str, **params: str) -> IamPolicy | Unknown:
+        response = self._read(operation, **params)
+        if isinstance(response, Unknown):
+            return response
+        if not _is_policy(response):
+            return Unknown(f"{operation} output could not be parsed")
+        return response
+
+    # ---- discovery -------------------------------------------------------
+
+    def discover_ci_identities(self, repo: str) -> MaybeUnknown[Sequence[CiIdentity]]:
+        self._discovery = self._discover(repo)
+        return self._discovery
+
+    def _discover(self, repo: str) -> tuple[CiIdentity, ...] | Unknown:
+        if self._ancestors is None:
+            return Unknown(f"CI identities: {_UNREAD_ANCESTORS}")
+        malformed = sorted(name for name, policy in self._ancestors.items() if not _is_policy(policy))
+        if malformed:
+            return Unknown(f"supplied IAM policies could not be parsed: {', '.join(malformed)}")
+        pools = self._read_list("gcp-wif-pools-list")
+        if isinstance(pools, Unknown):
+            return pools
+        for pool in pools:
+            match = _POOL_NAME.fullmatch(_text(pool.get("name")))
+            if not match:
+                return Unknown("gcp-wif-pools-list output could not be parsed")
+            if not _active(pool):
+                continue
+            providers = self._read_list("gcp-wif-providers-list", pool=match["pool"])
+            if isinstance(providers, Unknown):
+                return Unknown(f"providers of pool {match['pool']}: {providers.reason}")
+            self._providers[(match["number"], match["pool"])] = tuple(p for p in providers if _active(p))
+
+        project_policy = self._read_policy("gcp-project-get-iam-policy")
+        if isinstance(project_policy, Unknown):
+            return Unknown(f"project IAM policy: {project_policy.reason}")
+        self._project_policy = project_policy
+
+        accounts = self._read_list("gcp-service-accounts-list")
+        if isinstance(accounts, Unknown):
+            return accounts
+        domain = f"@{self._project}.iam.gserviceaccount.com"
+        inherited: list[_PoolMember] = []
+        for scope, policy in self._hierarchy_policies():
+            direct = _direct_pool_grants(policy)
+            if direct:
+                return Unknown(
+                    f"{scope} grants roles directly to workload identity principals: {', '.join(direct)}"
+                )
+            inherited.extend(_impersonators(policy, scope))
+        for item in accounts:
+            email = _text(item.get("email"))
+            if not email:
+                return Unknown("gcp-service-accounts-list output could not be parsed")
+            if item.get("disabled") is True:
+                continue
+            if not email.endswith(domain):
+                return Unknown(
+                    f"service account {email} is outside {domain[1:]}, "
+                    "and vetted-op-cloud reads only the project's own accounts"
+                )
+            policy = self._read_policy("gcp-service-account-get-iam-policy", service_account=email)
+            if isinstance(policy, Unknown):
+                return Unknown(f"IAM policy of {email}: {policy.reason}")
+            self._account_policies[email] = policy
+            account = _Account(email, _text(item.get("uniqueId")), _text(item.get("displayName")))
+            account.members = [*_impersonators(policy, f"service account {email}"), *inherited]
+            if any(self._member_may_be_ci(member, repo) for member in account.members):
+                self._accounts[email.partition("@")[0]] = account
+        return tuple(
+            CiIdentity(PROVIDER, account_id, account.display_name or account.email, self._project)
+            for account_id, account in sorted(self._accounts.items())
+        )
+
+    def _hierarchy_policies(self) -> list[tuple[str, IamPolicy]]:
+        assert self._ancestors is not None and not isinstance(self._project_policy, Unknown)
+        return [(f"project {self._project}", self._project_policy), *sorted(self._ancestors.items())]
+
+    def _member_may_be_ci(self, member: _PoolMember, repo: str) -> bool:
+        providers = self._providers.get((member.number, member.pool))
+        if providers is not None and not any(_is_github_actions_issuer(_issuer(p)) for p in providers):
+            return False
+        if providers is None and not member.rest.startswith("subject/"):
+            # A pool this project does not hold: only an exact subject can be tied to the repository.
+            return False
+        kind, _, value = member.rest.partition("/")
+        if kind == "subject" or kind == "attribute.sub":
+            claims = _subject_claims(value)
+            return claims is None or claims.get("repo", repo) == repo
+        if kind == "attribute.repository":
+            return value == repo
+        if kind == "attribute.repository_owner":
+            return value == repo.partition("/")[0]
+        # Pool-wide sets, groups and other attributes may cover this repository.
+        return True
+
+    def _account(self, identity: CiIdentity) -> _Account | Unknown:
+        if isinstance(self._discovery, Unknown):
+            return self._discovery
+        if self._discovery is None:
+            return Unknown("identity discovery has not run")
+        account = self._accounts.get(identity.id) if isinstance(identity.id, str) else None
+        return account if account is not None else Unknown("identity was not discovered")
+
+    # ---- trust -----------------------------------------------------------
+
+    def get_trust(self, identity: CiIdentity) -> MaybeUnknown[Trust]:
+        account = self._account(identity)
+        if isinstance(account, Unknown):
+            return account
+        pools = sorted({(member.number, member.pool) for member in account.members})
+        foreign = [
+            f"projects/{number}/pools/{pool}"
+            for number, pool in pools
+            if (number, pool) not in self._providers
+        ]
+        if foreign:
+            return Unknown(f"workload identity pools outside project {self._project}: {', '.join(foreign)}")
+        providers = [provider for pool in pools for provider in self._providers[pool]]
+        if not providers:
+            return Unknown("no active provider in the impersonating workload identity pools")
+
+        issuers = sorted({_issuer(provider) for provider in providers})
+        issuer: MaybeUnknown[str] = (
+            issuers[0]
+            if len(issuers) == 1
+            else Unknown(f"multiple issuers on one identity: {', '.join(issuers)}")
+        )
+        audiences = tuple(sorted({audience for provider in providers for audience in _audiences(provider)}))
+        shapes = {
+            (
+                json.dumps(provider.get("attributeMapping", {}), sort_keys=True),
+                _text(provider.get("attributeCondition")),
+            )
+            for provider in providers
+        }
+        if len(shapes) > 1:
+            names = ", ".join(
+                sorted(_text(provider.get("name")).rpartition("/")[2] for provider in providers)
+            )
+            differing = Unknown(
+                f"multiple providers with different attribute mappings or conditions: {names}"
+            )
+            return Trust(issuer, audiences, differing, differing, differing, differing, differing)
+        mapping = _mapping(providers[0].get("attributeMapping"))
+        condition = _text(providers[0].get("attributeCondition"))
+
+        subjects = _subjects(account.members, mapping)
+        conjuncts = _conjuncts(condition)
+        if isinstance(conjuncts, Unknown):
+            pins: dict[str, MaybeUnknown[bool]] = dict.fromkeys(_NUMERIC_CLAIMS.values(), conjuncts)
+            other: MaybeUnknown[tuple[str, ...]] = conjuncts
+        else:
+            pins, other = self._condition_pins(conjuncts, mapping, subjects)
+        environment_pinned: MaybeUnknown[bool]
+        if isinstance(subjects, Unknown):
+            environment_pinned = subjects
+        else:
+            environment_pinned = bool(subjects) and all(
+                (claims := _subject_claims(subject)) is not None and bool(claims.get("environment"))
+                for subject in subjects
+            )
+        return Trust(
+            issuer,
+            audiences,
+            subjects,
+            environment_pinned,
+            pins["repository_id_pinned"],
+            pins["owner_id_pinned"],
+            other,
+        )
+
+    def _condition_pins(
+        self, conjuncts: Sequence[str], mapping: Mapping[str, Any], subjects: MaybeUnknown[tuple[str, ...]]
+    ) -> tuple[dict[str, MaybeUnknown[bool]], tuple[str, ...]]:
+        expected = {"repository_id": self._repository_id, "repository_owner_id": self._repository_owner_id}
+        pins: dict[str, MaybeUnknown[bool]] = dict.fromkeys(_NUMERIC_CLAIMS.values(), False)
+        other: list[str] = []
+        for conjunct in conjuncts:
+            match = _SIMPLE_EQUALITY.fullmatch(conjunct)
+            claim = _claim_of(match, mapping) if match else None
+            if match and claim in _NUMERIC_CLAIMS:
+                value = match["value"]
+                wanted = expected[claim]
+                pins[_NUMERIC_CLAIMS[claim]] = value.isdigit() and (wanted is None or value == wanted)
+            elif match and claim:
+                other.append(f"{claim}:{match['value']}")
+            else:
+                other.append(conjunct)
+        if not isinstance(subjects, Unknown) and subjects:
+            for claim, pin in _NUMERIC_CLAIMS.items():
+                values = [(_subject_claims(subject) or {}).get(claim) for subject in subjects]
+                wanted = expected[claim]
+                if all(value and value.isdigit() and (wanted is None or value == wanted) for value in values):
+                    pins[pin] = True
+        return pins, tuple(other)
+
+    # ---- credentials -----------------------------------------------------
+
+    def get_static_credentials(self, identity: CiIdentity) -> MaybeUnknown[Sequence[StaticCredential]]:
+        account = self._account(identity)
+        if isinstance(account, Unknown):
+            return account
+        keys = self._read_list("gcp-service-account-keys-list", service_account=account.email)
+        if isinstance(keys, Unknown):
+            return keys
+        credentials: list[StaticCredential] = []
+        for key in keys:
+            key_id = _text(key.get("name")).rpartition("/")[2]
+            if not key_id:
+                return Unknown("gcp-service-account-keys-list output could not be parsed")
+            credentials.append(
+                StaticCredential(
+                    "service account key",
+                    key_id,
+                    _datetime(key.get("validAfterTime")),
+                    Unknown(_UNREAD_KEY_USE),
+                )
+            )
+        return tuple(credentials)
+
+    # ---- permissions -----------------------------------------------------
+
+    def _bindings_for(self, account: _Account) -> list[tuple[str, str, str]] | Unknown:
+        """``(role, resource, member)`` for every read binding that names ``account``."""
+        if self._ancestors is None:
+            return Unknown(_UNREAD_ANCESTORS)
+        if isinstance(self._project_policy, Unknown):
+            return self._project_policy
+        malformed = sorted(name for name, policy in (self._buckets or {}).items() if not _is_policy(policy))
+        if malformed:
+            return Unknown(f"supplied bucket IAM policies could not be parsed: {', '.join(malformed)}")
+        sources: list[tuple[str, IamPolicy]] = [
+            (f"//cloudresourcemanager.googleapis.com/projects/{self._project}", self._project_policy),
+            *(
+                (f"//cloudresourcemanager.googleapis.com/{name}", policy)
+                for name, policy in sorted(self._ancestors.items())
+            ),
+            *(
+                (f"//iam.googleapis.com/projects/{self._project}/serviceAccounts/{email}", policy)
+                for email, policy in sorted(self._account_policies.items())
+            ),
+            *(
+                (f"//storage.googleapis.com/projects/_/buckets/{bucket}", policy)
+                for bucket, policy in sorted((self._buckets or {}).items())
+            ),
+        ]
+        found: list[tuple[str, str, str]] = []
+        groups: list[str] = []
+        for resource, policy in sources:
+            for binding in _bindings(policy):
+                role = _text(binding.get("role"))
+                for member in _members(binding):
+                    if _member_is(member, account):
+                        found.append((role, resource, member))
+                    elif member.startswith("group:"):
+                        groups.append(member)
+        if groups:
+            return Unknown(
+                f"group membership is not readable, and {', '.join(sorted(set(groups)))} hold roles"
+            )
+        return found
+
+    def get_permissions(self, identity: CiIdentity) -> MaybeUnknown[Permissions]:
+        account = self._account(identity)
+        if isinstance(account, Unknown):
+            return account
+        bindings = self._bindings_for(account)
+        if isinstance(bindings, Unknown):
+            return Permissions(bindings, Unknown(_UNREAD_DENIES), bindings)
+        grants = tuple(dict.fromkeys(Grant(role, (resource,), "Allow") for role, resource, _ in bindings))
+        roles = {role for role, _, _ in bindings}
+        wildcard_write: MaybeUnknown[bool]
+        if any(role in _BASIC_WRITE_ROLES or _ADMIN_ROLE.fullmatch(role) for role in roles):
+            wildcard_write = True
+        elif custom := sorted(role for role in roles if not role.startswith("roles/")):
+            wildcard_write = Unknown(f"custom role permissions are not readable: {', '.join(custom)}")
+        else:
+            wildcard_write = False
+        return Permissions(grants, Unknown(_UNREAD_DENIES), wildcard_write)
+
+    # ---- session ---------------------------------------------------------
+
+    def get_session_limit(self, identity: CiIdentity) -> MaybeUnknown[SessionLimit]:
+        account = self._account(identity)
+        if isinstance(account, Unknown):
+            return account
+        extended = (self._lifetime_extension or {}).get(account.email)
+        if extended is None:
+            return Unknown(
+                f"whether {_LIFETIME_CONSTRAINT} lists {account.email} was not supplied, "
+                "and no vetted-op-cloud operation reads organization policies"
+            )
+        if extended:
+            return SessionLimit(EXTENDED_TOKEN_LIFETIME_SECONDS, f"{_LIFETIME_CONSTRAINT} lists the account")
+        return SessionLimit(
+            DEFAULT_TOKEN_LIFETIME_SECONDS,
+            f"default access token cap; {_LIFETIME_CONSTRAINT} does not list the account",
+        )
+
+    def last_used(self, identity: CiIdentity) -> ProviderOptional[datetime]:
+        account = self._account(identity)
+        if isinstance(account, Unknown):
+            return account
+        return Unknown(_UNREAD_SA_USE)
+
+    # ---- storage ---------------------------------------------------------
+
+    def get_storage_protection(self, target: str) -> MaybeUnknown[StorageProtection]:
+        if not target.startswith("gs://"):
+            return Unknown(f"{target} is not a Cloud Storage target")
+        bucket = target.removeprefix("gs://").split("/", 1)[0]
+        response = self._read("gcp-storage-bucket-describe", gcs_bucket=bucket)
+        if not isinstance(response, (Mapping, Unknown)):
+            response = Unknown("gcp-storage-bucket-describe output could not be parsed")
+        versioning: ProviderOptional[bool]
+        retention_days: ProviderOptional[int]
+        delete_protection: ProviderOptional[bool]
+        if isinstance(response, Unknown):
+            versioning = _field_unknown("storage.versioning", response)
+            retention_days = _field_unknown("storage.retention", response)
+            delete_protection = _field_unknown("storage.delete_protection", response)
+        else:
+            versioning = _versioning(response)
+            lock_days = _seconds_to_days(_retention_policy(response).get("retentionPeriod"))
+            soft_delete_days = _seconds_to_days(_soft_delete(response).get("retentionDurationSeconds"))
+            lifecycle_days = _lifecycle_delete_days(response)
+            delete_protection = bool(lock_days) or bool(soft_delete_days)
+            retention_days = lifecycle_days
+            if lock_days:
+                retention_days = max(retention_days or 0, lock_days)
+        can_delete = self._capability(bucket, _DELETE_VERSION_ROLES)
+        can_change = self._capability(bucket, _CHANGE_PROTECTION_ROLES)
+        # Cloud Storage lifecycle rules carry no name or ID that could name their owner.
+        return StorageProtection(versioning, retention_days, delete_protection, can_delete, can_change, None)
+
+    def _capability(self, bucket: str, roles: frozenset[str]) -> MaybeUnknown[bool]:
+        """True on any read grant; False only when every policy that could grant was read."""
+        if self._discovery is None:
+            return Unknown("identity discovery has not run")
+        if isinstance(self._discovery, Unknown):
+            return self._discovery
+        bucket_resource = f"//storage.googleapis.com/projects/_/buckets/{bucket}"
+        gaps: list[str] = []
+        for account in self._accounts.values():
+            bindings = self._bindings_for(account)
+            if isinstance(bindings, Unknown):
+                gaps.append(bindings.reason)
+                continue
+            for role, resource, _ in bindings:
+                # Project, folder and organization grants reach every bucket below them.
+                if resource == bucket_resource or resource.startswith(
+                    "//cloudresourcemanager.googleapis.com/"
+                ):
+                    if role in roles:
+                        return True
+                    if not role.startswith("roles/"):
+                        gaps.append(f"custom role {role} is not readable")
+        if self._buckets is None or bucket not in self._buckets:
+            gaps.append(
+                f"the IAM policy of bucket {bucket} was not supplied, and no vetted-op-cloud operation reads it"
+            )
+        if gaps:
+            return Unknown("; ".join(dict.fromkeys(gaps)))
+        return False
+
+
+# ---- helpers -------------------------------------------------------------
+
+
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _mapping(value: object) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _active(resource: Mapping[str, Any]) -> bool:
+    return resource.get("state", "ACTIVE") == "ACTIVE" and resource.get("disabled") is not True
+
+
+def _issuer(provider: Mapping[str, Any]) -> str:
+    if oidc := _mapping(provider.get("oidc")):
+        return _text(oidc.get("issuerUri")) or "an OIDC provider without an issuer"
+    if aws := _mapping(provider.get("aws")):
+        return f"aws:{_text(aws.get('accountId'))}"
+    if provider.get("saml"):
+        return "saml"
+    return "an unrecognized provider type"
+
+
+def _audiences(provider: Mapping[str, Any]) -> tuple[str, ...]:
+    """The allowed audiences; when empty, Google accepts the provider's full resource name."""
+    allowed = _mapping(provider.get("oidc")).get("allowedAudiences")
+    if isinstance(allowed, list) and allowed:
+        return tuple(_text(audience) for audience in allowed)
+    name = _text(provider.get("name"))
+    return (f"//iam.googleapis.com/{name}", f"https://iam.googleapis.com/{name}")
+
+
+def _is_policy(value: object) -> bool:
+    return isinstance(value, Mapping) and isinstance(value.get("bindings", []), list)
+
+
+def _bindings(policy: IamPolicy) -> Iterable[Mapping[str, Any]]:
+    return (binding for binding in policy.get("bindings", []) if isinstance(binding, Mapping))
+
+
+def _members(binding: Mapping[str, Any]) -> Iterable[str]:
+    members = binding.get("members")
+    return (member for member in members if isinstance(member, str)) if isinstance(members, list) else ()
+
+
+def _member_is(member: str, account: _Account) -> bool:
+    """Match a binding member to an account by email, or by unique ID for a ``deleted:`` entry."""
+    if member in ("allUsers", "allAuthenticatedUsers"):
+        return True
+    if member == f"serviceAccount:{account.email}":
+        return True
+    prefix = f"deleted:serviceAccount:{account.email}?uid="
+    return bool(account.unique_id) and member == f"{prefix}{account.unique_id}"
+
+
+def _pool_member(member: str, scope: str) -> _PoolMember | None:
+    match = _POOL_MEMBER.fullmatch(member)
+    if not match:
+        return None
+    rest = match["rest"]
+    if match["kind"] == "principal" and not rest.startswith("subject/"):
+        return None
+    return _PoolMember(member, match["number"], match["pool"], rest, scope)
+
+
+def _impersonators(policy: IamPolicy, scope: str) -> list[_PoolMember]:
+    """Pool principals bound to a role that can impersonate (custom roles conservatively included)."""
+    found: list[_PoolMember] = []
+    for binding in _bindings(policy):
+        role = _text(binding.get("role"))
+        if role not in _IMPERSONATION_ROLES and role.startswith("roles/"):
+            continue
+        found.extend(member for item in _members(binding) if (member := _pool_member(item, scope)))
+    return found
+
+
+def _direct_pool_grants(policy: IamPolicy) -> list[str]:
+    """Roles granted to pool principals other than impersonation (direct resource access)."""
+    found: list[str] = []
+    for binding in _bindings(policy):
+        role = _text(binding.get("role"))
+        if role in _IMPERSONATION_ROLES or not role.startswith("roles/"):
+            continue
+        found.extend(f"{role} to {item}" for item in _members(binding) if _pool_member(item, ""))
+    return found
+
+
+def _claim_of(match: re.Match[str], mapping: Mapping[str, Any]) -> str | None:
+    """The GitHub claim an ``assertion.x`` or mapped ``attribute.x`` comparison reads."""
+    if match["source"] == "assertion":
+        return match["claim"]
+    source = _ASSERTION.fullmatch(_text(mapping.get(f"attribute.{match['claim']}")).strip())
+    return source["claim"] if source else None
+
+
+def _subjects(members: Sequence[_PoolMember], mapping: Mapping[str, Any]) -> MaybeUnknown[tuple[str, ...]]:
+    """GitHub ``sub`` values the members accept; broader sets become wildcard subjects."""
+    subjects: list[str] = []
+    for member in members:
+        kind, _, value = member.rest.partition("/")
+        if kind == "subject":
+            source = _text(mapping.get("google.subject")).strip()
+            if source != "assertion.sub":
+                return Unknown(f"google.subject maps from {source or 'nothing'}, not assertion.sub")
+            subjects.append(value)
+        elif kind.startswith("attribute."):
+            source = _ASSERTION.fullmatch(_text(mapping.get(kind)).strip())
+            if not source:
+                return Unknown(f"{kind} is not mapped from a single GitHub claim")
+            claim = source["claim"]
+            subjects.append(value if claim == "sub" else f"{claim}:{value}:*")
+        elif kind == "group":
+            subjects.append(f"group:{value}:*")
+        else:
+            subjects.append("*")
+    return tuple(dict.fromkeys(subjects))
+
+
+def _conjuncts(condition: str) -> MaybeUnknown[tuple[str, ...]]:
+    """Split a CEL condition joined only by ``&&``; anything else is not evaluated."""
+    condition = condition.strip()
+    if not condition:
+        return ()
+    if re.search(r"\|\||![^=]|\?|\bin\b", condition):
+        return Unknown("attribute condition uses operators the adapter does not evaluate")
+    parts = [part.strip() for part in condition.split("&&")]
+    parts = [part[1:-1].strip() if part.startswith("(") and part.endswith(")") else part for part in parts]
+    if any(not part or "(" in part or ")" in part for part in parts):
+        return Unknown("attribute condition uses operators the adapter does not evaluate")
+    return tuple(parts)
+
+
+def _field_unknown(name: str, unknown: Unknown) -> Unknown:
+    return Unknown(f"{name} {unknown.reason}")
+
+
+def _versioning(bucket: Mapping[str, Any]) -> bool:
+    if "versioning_enabled" in bucket:
+        return bucket["versioning_enabled"] is True
+    return _mapping(bucket.get("versioning")).get("enabled") is True
+
+
+def _retention_policy(bucket: Mapping[str, Any]) -> Mapping[str, Any]:
+    return _mapping(bucket.get("retention_policy") or bucket.get("retentionPolicy"))
+
+
+def _soft_delete(bucket: Mapping[str, Any]) -> Mapping[str, Any]:
+    return _mapping(bucket.get("soft_delete_policy") or bucket.get("softDeletePolicy"))
+
+
+def _seconds_to_days(value: object) -> int:
+    try:
+        seconds = int(str(value))
+    except ValueError:
+        return 0
+    return seconds // 86400 if seconds > 0 else 0
+
+
+def _lifecycle_delete_days(bucket: Mapping[str, Any]) -> int | None:
+    lifecycle = _mapping(bucket.get("lifecycle_config") or bucket.get("lifecycle"))
+    days: list[int] = []
+    for rule in lifecycle.get("rule", []) if isinstance(lifecycle.get("rule"), list) else []:
+        rule = _mapping(rule)
+        if _mapping(rule.get("action")).get("type") != "Delete":
+            continue
+        condition = _mapping(rule.get("condition"))
+        days.extend(
+            value
+            for key in ("age", "daysSinceNoncurrentTime")
+            if isinstance(value := condition.get(key), int) and not isinstance(value, bool)
+        )
+    return min(days) if days else None
+
+
+def _datetime(value: object) -> datetime | Unknown:
+    if not isinstance(value, str):
+        return Unknown("creation time is missing")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return Unknown("creation time could not be parsed")
+    return parsed

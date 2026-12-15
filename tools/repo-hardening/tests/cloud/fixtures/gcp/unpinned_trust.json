@@ -1,0 +1,18 @@
+{
+  "responses": [
+    {
+      "operation": "gcp-wif-providers-list",
+      "params": {"pool": "github"},
+      "result": [
+        {
+          "name": "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github-actions",
+          "state": "ACTIVE",
+          "attributeMapping": {"google.subject": "assertion.sub", "attribute.repository": "assertion.repository"},
+          "attributeCondition": "assertion.repository_owner_id == '800000001' && assertion.repository_visibility == 'public'",
+          "oidc": {"issuerUri": "https://token.actions.githubusercontent.com"}
+        }
+      ]
+    }
+  ],
+  "records": {}
+}
