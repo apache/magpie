@@ -356,6 +356,7 @@ jobs:
 - **What the reviewer approves.**
   On a PR, the plan output is the review material for the code change.
   On `main`, the `apply` job applies the saved plan of the same run, after a reviewer who did not push the change approves `cloud-apply`; apply refuses a plan whose state has moved on.
+A saved plan holds values in clear text and an artifact is readable by anyone who can read the repository, so the plan job encrypts it to a public key (an environment variable) and only `cloud-apply` holds the private key as a secret.
 - **Separate identities.**
   The plan identity reads; the apply identity writes only the resource types of the workload layer.
   Each trusts one environment, pinned by subject and, where the provider allows, by the numeric repository and owner IDs, so a renamed or re-created repository cannot match.

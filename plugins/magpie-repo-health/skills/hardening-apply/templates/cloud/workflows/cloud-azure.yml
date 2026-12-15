@@ -1,0 +1,255 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# TEMPLATE — plan and apply of the cloud workload layer on Azure.
+# Copy to `.github/workflows/cloud.yml` next to the cloud/ code, and read
+# templates/cloud/README.md first: the access layer must be applied, and the
+# cloud-plan and cloud-apply environments created, before this runs.
+#
+# - check: fmt and validate of both layers, no credentials, no environment.
+# - plan: in cloud-plan, read-only identity; on a PR the plan is the review material.
+# - apply: on main only, in cloud-apply, decrypts and applies the saved plan of the same run.
+# - drift: weekly read-only plan in cloud-plan; a non-empty diff fails the run.
+#
+# Environment variables (Settings > Environments, not secrets):
+#   cloud-plan:  AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_PLAN_CLIENT_ID, CLOUD_PLAN_AGE_RECIPIENT
+#   cloud-apply: AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_APPLY_CLIENT_ID
+# Environment secret:
+#   cloud-apply: CLOUD_PLAN_AGE_KEY, the age identity whose recipient is
+#   CLOUD_PLAN_AGE_RECIPIENT; it decrypts the saved plan and nothing else.
+
+name: Cloud
+
+on:  # yamllint disable-line rule:truthy
+  pull_request:
+    paths: ["cloud/**", ".github/workflows/cloud.yml"]
+  push:
+    branches: [main]
+    paths: ["cloud/**", ".github/workflows/cloud.yml"]
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions: {}
+
+# Never cancel a running plan or apply: an interrupted apply leaves a lock.
+concurrency:
+  group: cloud-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IAC_BIN: tofu                 # tofu (OpenTofu) or terraform
+  TOFU_VERSION: "1.13.11"
+  TERRAFORM_VERSION: "1.17.3"
+  WORKLOAD_DIR: cloud/workload
+  ACCESS_DIR: cloud/access
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  check:
+    name: Format and validate (no credentials)
+    # Fork PRs get no OIDC token and must not reach the environments.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        if: env.IAC_BIN == 'tofu'
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e  # v4.0.1
+        if: env.IAC_BIN == 'terraform'
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: Format, init without backend, validate
+        run: |
+          set -euo pipefail
+          "$IAC_BIN" fmt -check -recursive cloud
+          for dir in "$ACCESS_DIR" "$WORKLOAD_DIR"; do
+            "$IAC_BIN" -chdir="$dir" init -backend=false -lockfile=readonly
+            "$IAC_BIN" -chdir="$dir" validate
+          done
+
+  plan:
+    name: Plan (read-only identity)
+    needs: check
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: cloud-plan
+    permissions:
+      contents: read
+      id-token: write  # OIDC login to the cloud; no stored key
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        if: env.IAC_BIN == 'tofu'
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e  # v4.0.1
+        if: env.IAC_BIN == 'terraform'
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: Plan
+        # -lock=false: the plan role reads the state and cannot write its lock.
+        run: |
+          set -euo pipefail
+          "$IAC_BIN" -chdir="$WORKLOAD_DIR" init -lockfile=readonly -backend-config=backend.hcl
+          "$IAC_BIN" -chdir="$WORKLOAD_DIR" plan -lock=false -out=cloud.tfplan
+      - name: Encrypt the saved plan for the apply job
+        # A saved plan holds values in clear text, and artifacts are readable by
+        # anyone who can read the repository: only cloud-apply holds the key.
+        if: github.event_name == 'push'
+        env:
+          AGE_RECIPIENT: ${{ vars.CLOUD_PLAN_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends age
+          age --encrypt --recipient "$AGE_RECIPIENT" \
+            --output "$WORKLOAD_DIR/cloud.tfplan.age" "$WORKLOAD_DIR/cloud.tfplan"
+          rm -f "$WORKLOAD_DIR/cloud.tfplan"
+      - name: Keep the encrypted plan for the apply job of this run
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: cloud-plan
+          path: ${{ env.WORKLOAD_DIR }}/cloud.tfplan.age
+          retention-days: 1
+          if-no-files-found: error
+
+  apply:
+    name: Apply the saved plan
+    needs: plan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: cloud-apply
+    permissions:
+      contents: read
+      id-token: write  # OIDC login to the cloud; no stored key
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_APPLY_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: cloud-plan
+          path: ${{ env.WORKLOAD_DIR }}
+      - name: Decrypt the saved plan
+        env:
+          AGE_KEY: ${{ secrets.CLOUD_PLAN_AGE_KEY }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends age
+          key="$RUNNER_TEMP/cloud-plan.agekey"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$AGE_KEY" > "$key")
+          age --decrypt --identity "$key" \
+            --output "$WORKLOAD_DIR/cloud.tfplan" "$WORKLOAD_DIR/cloud.tfplan.age"
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        if: env.IAC_BIN == 'tofu'
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e  # v4.0.1
+        if: env.IAC_BIN == 'terraform'
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: Apply
+        # Applies only the saved plan; a plan whose state has moved on is refused.
+        run: |
+          set -euo pipefail
+          "$IAC_BIN" -chdir="$WORKLOAD_DIR" init -lockfile=readonly -backend-config=backend.hcl
+          "$IAC_BIN" -chdir="$WORKLOAD_DIR" apply cloud.tfplan
+
+  drift:
+    name: Drift (scheduled read-only plan)
+    needs: check
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: cloud-plan
+    permissions:
+      contents: read
+      id-token: write  # OIDC login to the cloud; no stored key
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        if: env.IAC_BIN == 'tofu'
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e  # v4.0.1
+        if: env.IAC_BIN == 'terraform'
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: Plan with detailed exit code
+        id: drift
+        # Exit code 0: no changes; 2: drift; anything else: the plan failed.
+        run: |
+          set -uo pipefail
+          "$IAC_BIN" -chdir="$WORKLOAD_DIR" init -lockfile=readonly -backend-config=backend.hcl || exit 1
+          "$IAC_BIN" -chdir="$WORKLOAD_DIR" plan -lock=false -detailed-exitcode
+          code=$?
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then
+            echo "::error title=Cloud plan failed::The scheduled plan failed (exit code $code); this is not a drift result."
+            exit 1
+          fi
+      - name: Report drift
+        if: steps.drift.outputs.exitcode == '2'
+        run: |
+          {
+            echo "## Cloud drift"
+            echo
+            echo "The live resources differ from the code in \`$WORKLOAD_DIR\`."
+            echo "The plan in the previous step's log shows the changes; fix them through a reviewed PR."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Cloud drift::Resources changed outside the code; see the plan in the log."
+          exit 1
