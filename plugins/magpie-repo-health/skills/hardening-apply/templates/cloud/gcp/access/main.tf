@@ -25,7 +25,24 @@ provider "google" {
   region  = var.gcp_region
 }
 
+# The APIs federation, impersonation and the state bucket need; a fresh
+# project has STS and IAM Credentials off, and the token exchange fails
+# without them. Destroying this layer leaves them on.
+resource "google_project_service" "required" {
+  for_each = toset([
+    "cloudresourcemanager.googleapis.com",
+    "iam.googleapis.com",
+    "iamcredentials.googleapis.com",
+    "sts.googleapis.com",
+    "storage.googleapis.com",
+  ])
+  project            = var.gcp_project_id
+  service            = each.value
+  disable_on_destroy = false
+}
+
 resource "google_iam_workload_identity_pool" "github" {
+  depends_on                = [google_project_service.required]
   workload_identity_pool_id = var.workload_identity_pool_id
   display_name              = "GitHub Actions"
   description               = "GitHub Actions of ${var.github_repository}"
@@ -58,6 +75,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 }
 
 resource "google_service_account" "ci" {
+  depends_on   = [google_project_service.required]
   for_each     = local.github_environments
   account_id   = "${var.name_prefix}-${each.key}"
   display_name = "GitHub Actions ${each.key} for ${var.github_repository}, environment ${each.value}"

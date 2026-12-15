@@ -168,7 +168,7 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/repo-harde
 ## Known gaps
 
 - **Cloud implementation remains.**
-  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; so has the Google Cloud adapter; the AWS and Azure adapters and the apply skill's cloud drafts and templates remain proposed in the plan.
+  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; so have the Google Cloud adapter and the apply skill's cloud configuration templates; the AWS and Azure adapters and the apply skill's cloud drafts remain proposed in the plan.
   <!-- gap-closes-when: path-exists:plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud -->
 - **Open design questions.**
   One audit skill or one per category; whether a fingerprint change alone triggers a suggestion; the `share_state` default; batching of INFRA requests; whether the CI template ships first.

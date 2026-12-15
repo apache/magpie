@@ -20,6 +20,7 @@
 # a lock object next to it. The CI identities reach only the workload/ prefix.
 
 resource "google_storage_bucket" "state" {
+  depends_on                  = [google_project_service.required]
   name                        = var.state_bucket_name
   location                    = var.gcp_region
   uniform_bucket_level_access = true

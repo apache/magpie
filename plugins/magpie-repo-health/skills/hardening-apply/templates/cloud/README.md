@@ -31,11 +31,13 @@ Each provider gets a plan identity and an apply identity, each trusting exactly 
 |---|---|---|---|
 | AWS | IAM roles assumed with `AssumeRoleWithWebIdentity` | exact `sub` for the environment, `aud`, numeric `repository_id` and `repository_owner_id`, all `StringEquals` | S3 bucket with versioning, KMS encryption, public access blocked, TLS only, S3-native lock file |
 | Google Cloud | service accounts impersonated through Workload Identity Federation | the provider's attribute condition on numeric `repository_id`, `repository_owner_id` and the plan and apply environments; one exact subject per service account | Cloud Storage bucket with versioning, soft delete, public access prevention, optional Cloud KMS key, native lock object |
-| Azure | user-assigned managed identities with federated credentials | exact subject per environment; numeric IDs only through a customised subject (below) | storage account with blob versioning, blob and container soft delete, infrastructure encryption, no account keys, a delete lock, blob-lease locking |
+| Azure | user-assigned managed identities with federated credentials | exact subject per environment; numeric IDs only through a customised subject (below) | storage account with blob versioning, blob and container soft delete, point-in-time restore, infrastructure encryption, no account keys, a delete lock, blob-lease locking |
 
 No identity has a static key: AWS and Google Cloud roles are reached only through OIDC,
 Google Cloud also enforces `iam.disableServiceAccountKeyCreation` on the project,
 and Azure managed identities cannot hold a secret or certificate.
+Setting that constraint needs the Organization Policy Administrator role (`roles/orgpolicy.policyAdmin`), granted on the organization;
+an administrator without it sets `deny_service_account_key_creation = false` and asks the organization to enforce the constraint instead.
 Both AWS roles are denied the actions that mint static credentials.
 
 The access layer reads the GitHub side from `github_repository`, `github_repository_id` and `github_owner_id`:
@@ -79,9 +81,12 @@ CI runs `init -lockfile=readonly`, so a missing or stale lock file fails the che
    Both need required reviewers; `cloud-apply` also prevents self-review and allows only the default branch.
    That deployment-branch rule is what keeps the apply identity out of reach of a PR:
    a `pull_request` run uses the PR branch's copy of the workflow, which can name any environment, and the cloud trusts the environment in the token.
-2. Fill in the access layer's inputs and the `<…>` values in `backend.hcl` and `terraform.tfvars`.
+2. Fill in the access layer's inputs and the `<…>` values in `backend.hcl` and `terraform.tfvars` ([below](#values-to-fill-in)).
 3. Bootstrap the access layer as the administrator, through single sign-on:
    move `backend.tf` aside, then `init` and `apply` on local state.
+   On Google Cloud the access layer turns on the IAM, IAM Credentials, Security Token Service, Resource Manager and Cloud Storage APIs that federation and the state bucket need.
+   On Azure the state account accepts no account keys, so before the next step give yourself a data role on it, such as Storage Blob Data Contributor:
+   Owner and Contributor manage the account but cannot read or write its blobs.
 4. Put `backend.tf` back, then `init -migrate-state -backend-config=backend.hcl`, and delete the local state file.
 5. Set the access layer's outputs as environment variables (the workflow's header lists them); none is a secret.
    Generate an age key pair for the saved plan (`age-keygen -o cloud-plan.agekey`):
@@ -90,6 +95,17 @@ CI runs `init -lockfile=readonly`, so a missing or stale lock file fails the che
    From then on, a PR runs the plan in `cloud-plan`, and a merge to the default branch applies the plan of that run after approval in `cloud-apply`.
 
 A later change to the access layer is applied by the administrator before the workflow change that relies on it.
+
+### Values to fill in
+
+| Value | Where | What to put |
+|---|---|---|
+| `<region>` | AWS `backend.hcl`, AWS and Google Cloud `terraform.tfvars` | the region of the state bucket, or of the workload |
+| `<state bucket name>` | AWS and Google Cloud `backend.hcl` | the access layer's `state_bucket` output |
+| `<state KMS key ARN>` | AWS `backend.hcl`, and `versions.tofu` when state encryption is on | the access layer's `state_kms_key_arn` output |
+| `<state storage account name>` | Azure `backend.hcl` | the access layer's `state_storage_account` output |
+| `<project ID>` | Google Cloud workload `terraform.tfvars` | the project the access layer was applied to (`gcp_project_id`) |
+| `<projects/.../cryptoKeys/... key name>` | Google Cloud `versions.tofu`, when state encryption is on | the full Cloud KMS key name |
 
 ## The workflow
 

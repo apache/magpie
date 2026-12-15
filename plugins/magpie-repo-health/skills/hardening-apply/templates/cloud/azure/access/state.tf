@@ -16,7 +16,8 @@
 # under the License.
 
 # State backend: one storage account with a container per layer. Blob
-# versioning, blob and container soft delete, infrastructure encryption,
+# versioning, blob and container soft delete, point-in-time restore,
+# infrastructure encryption,
 # Entra ID authentication only (no account keys), TLS 1.2, a delete lock.
 # Blob leases lock the state. The CI identities reach only the workload
 # container: plan reads it, apply writes it.
@@ -36,12 +37,17 @@ resource "azurerm_storage_account" "state" {
 
   # The access layer is the one owner of the account's protection settings.
   blob_properties {
-    versioning_enabled = true
+    versioning_enabled  = true
+    change_feed_enabled = true
     delete_retention_policy {
       days = var.state_version_retention_days
     }
     container_delete_retention_policy {
       days = var.state_version_retention_days
+    }
+    # Point-in-time restore must end before soft delete does.
+    restore_policy {
+      days = var.state_version_retention_days - 1
     }
   }
 

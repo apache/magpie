@@ -43,9 +43,14 @@ variable "state_storage_account_name" {
 }
 
 variable "state_version_retention_days" {
-  description = "Days a deleted or superseded state blob, or a deleted container, stays recoverable."
+  description = "Days a deleted or superseded state blob, or a deleted container, stays recoverable; point-in-time restore reaches one day less."
   type        = number
   default     = 90
+
+  validation {
+    condition     = var.state_version_retention_days >= 2 && var.state_version_retention_days <= 365
+    error_message = "Use 2 to 365 days: soft delete allows up to 365, and point-in-time restore needs at least one day less."
+  }
 }
 
 variable "plan_role_assignments" {

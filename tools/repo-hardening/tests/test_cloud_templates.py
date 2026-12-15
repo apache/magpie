@@ -48,6 +48,13 @@ STATIC_CREDENTIALS = re.compile(
     r"aws_iam_access_key|aws_iam_user\b|google_service_account_key|azuread_application_password"
     r"|azuread_service_principal_password|client_secret|secret_key\s*=|access_key\s*=|\bcredentials\s*="
 )
+# Federation and the plan and apply identities' trust: the access layer's alone.
+ACCESS_TRUST = re.compile(
+    r'resource\s+"(aws_iam_openid_connect_provider|google_iam_workload_identity_pool\w*'
+    r'|azurerm_federated_identity_credential)"'
+)
+PLACEHOLDER = re.compile(r'"<([^">]+)>"')
+BRACKETS = {"}": "{", "]": "[", ")": "("}
 
 
 def hcl_files():
@@ -111,6 +118,38 @@ def test_hcl_has_licence_header_and_no_static_credentials(path):
     assert not STATIC_CREDENTIALS.search(code), "static credential in a template"
 
 
+@pytest.mark.parametrize("path", hcl_files(), ids=lambda p: str(p.relative_to(TEMPLATES)))
+def test_hcl_brackets_are_balanced(path):
+    # A cheap syntax check that always runs; `terraform validate` needs MAGPIE_CLOUD_TEMPLATES_VALIDATE.
+    stack = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        for char in line:
+            if char in "{[(":
+                stack.append((char, number))
+            elif char in BRACKETS:
+                assert stack and stack[-1][0] == BRACKETS[char], f"line {number}: unmatched {char!r}"
+                stack.pop()
+    assert not stack, f"unclosed {stack[-1][0]!r} from line {stack[-1][1]}"
+
+
+def test_every_placeholder_is_documented():
+    readme = (TEMPLATES / "README.md").read_text(encoding="utf-8")
+    found = {name for path in hcl_files() for name in PLACEHOLDER.findall(path.read_text(encoding="utf-8"))}
+    assert found, "no <...> placeholders found"
+    missing = sorted(name for name in found if f"`<{name}>`" not in readme)
+    assert not missing, f"the README does not explain {missing}"
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_workload_layer_holds_no_access_trust(provider):
+    # CI applies the workload layer: federation there would let the apply identity widen its own trust.
+    for path in sorted((TEMPLATES / provider / "workload").glob("*.tf")):
+        match = ACCESS_TRUST.search(path.read_text(encoding="utf-8"))
+        assert not match, f"{provider}/workload/{path.name} declares {match.group(1)}"
+
+
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_state_backend_locks_and_keeps_versions(provider):
     state = (TEMPLATES / provider / "access" / "state.tf").read_text()
@@ -123,7 +162,9 @@ def test_state_backend_locks_and_keeps_versions(provider):
         assert 'public_access_prevention    = "enforced"' in state
         assert 'backend "gcs"' in backend
     else:
-        assert "versioning_enabled = true" in state
+        assert re.search(r"versioning_enabled\s*=\s*true", state)
+        assert re.search(r"change_feed_enabled\s*=\s*true", state)
+        assert re.search(r"restore_policy\s*{\s*days\s*=\s*var\.state_version_retention_days - 1", state)
         assert "shared_access_key_enabled         = false" in state
         assert "use_oidc         = true" in backend
 
@@ -143,6 +184,18 @@ def test_gcp_provider_condition_pins_numeric_ids():
     # Each service account trusts one exact subject, never a principal set.
     assert re.search(r'^\s*member\s*=\s*"principal://iam\.googleapis\.com/\$\{[^}]+\}/subject/', main, re.M)
     assert "principalSet://" not in main
+
+
+def test_gcp_access_layer_enables_the_federation_apis():
+    main = (TEMPLATES / "gcp" / "access" / "main.tf").read_text()
+    state = (TEMPLATES / "gcp" / "access" / "state.tf").read_text()
+    for api in ("iam", "iamcredentials", "sts", "storage", "cloudresourcemanager"):
+        assert f'"{api}.googleapis.com"' in main
+    assert "disable_on_destroy = false" in main
+    for text in (main, state):
+        assert "depends_on                  = [google_project_service.required]" in text or (
+            "depends_on   = [google_project_service.required]" in text
+        )
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
@@ -197,6 +250,7 @@ def test_workflow_jobs_do_what_their_measure_needs(provider):
 
     # plan: read-only, no state lock; on push the saved plan leaves the job only encrypted.
     assert jobs["plan"]["needs"] == "check"
+    assert "head.repo.full_name == github.repository" in jobs["plan"]["if"], "plan must skip forks itself"
     assert "plan -lock=false -out=cloud.tfplan" in runs("plan")
     assert " apply" not in runs("plan")
     assert "age --encrypt --recipient" in runs("plan")
