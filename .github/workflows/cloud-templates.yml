@@ -1,0 +1,81 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Validates the repo-hardening cloud configuration templates with the real
+# tools: `init -backend=false` and `validate` on every layer of every provider,
+# once with Terraform and once with OpenTofu, at the minimum version each
+# template's `required_version` allows. No credentials: `init -backend=false`
+# only downloads the pinned providers.
+---
+name: cloud-templates
+
+on:  # yamllint disable-line rule:truthy
+  pull_request:
+    paths:
+      - "plugins/magpie-repo-health/skills/hardening-apply/templates/cloud/**"
+      - "tools/repo-hardening/tests/test_cloud_templates.py"
+      - ".github/workflows/cloud-templates.yml"
+  push:
+    branches: [main]
+    paths:
+      - "plugins/magpie-repo-health/skills/hardening-apply/templates/cloud/**"
+      - "tools/repo-hardening/tests/test_cloud_templates.py"
+      - ".github/workflows/cloud-templates.yml"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    name: validate (${{ matrix.tool }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [terraform, tofu]
+    env:
+      FORCE_COLOR: "1"
+      # Naming the tool makes a missing binary fail the test instead of skipping it.
+      MAGPIE_CLOUD_TEMPLATES_VALIDATE: ${{ matrix.tool }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          enable-cache: true
+          # A distinct cache slot per job: see sandbox-lint.yml.
+          cache-suffix: "cloud-templates-${{ matrix.tool }}"
+      # The floors of `required_version` in versions.tf and versions.tofu.
+      - if: matrix.tool == 'terraform'
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e  # v4.0.1
+        with:
+          terraform_version: "~1.11.0"
+          terraform_wrapper: false
+      - if: matrix.tool == 'tofu'
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        with:
+          tofu_version: "~1.10.0"
+          tofu_wrapper: false
+      - name: Validate every layer
+        run: uv run --directory tools/repo-hardening --project . python -m pytest tests/test_cloud_templates.py -k test_templates_validate -rs

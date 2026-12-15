@@ -165,6 +165,12 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/repo-harde
 uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/repo-hardening-apply/
 ```
 
+The `cloud-templates` workflow runs `init -backend=false` and `validate` on every cloud template layer with Terraform and with OpenTofu, at each tool's minimum version; locally:
+
+```bash
+MAGPIE_CLOUD_TEMPLATES_VALIDATE=1 uv run --directory tools/repo-hardening --project . python -m pytest tests/test_cloud_templates.py -k test_templates_validate
+```
+
 ## Known gaps
 
 - **Cloud implementation remains.**

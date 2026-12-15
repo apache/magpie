@@ -17,9 +17,12 @@
 """Structure of the cloud configuration templates the apply skill drafts from.
 
 The HCL is checked as text, the workflows with the YAML subset the file checks
-use.  ``terraform`` / ``tofu`` validation runs only when the binary is on
-PATH and ``MAGPIE_CLOUD_TEMPLATES_VALIDATE=1`` is set, because ``init``
-downloads providers; zizmor runs offline when it is installed.
+use.  ``terraform`` / ``tofu`` validation runs only when
+``MAGPIE_CLOUD_TEMPLATES_VALIDATE`` is set, because ``init`` downloads
+providers: ``1`` validates with each tool on PATH and skips a missing one,
+a tool name (``terraform`` or ``tofu``, as the ``cloud-templates`` workflow
+sets it) validates with that tool alone and fails when it is missing.
+zizmor runs offline when it is installed.
 """
 
 import os
@@ -298,7 +301,7 @@ def test_workflows_pass_zizmor_offline():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-VALIDATE = os.environ.get("MAGPIE_CLOUD_TEMPLATES_VALIDATE") == "1"
+VALIDATE = os.environ.get("MAGPIE_CLOUD_TEMPLATES_VALIDATE", "")
 
 
 @pytest.mark.skipif(
@@ -308,8 +311,12 @@ VALIDATE = os.environ.get("MAGPIE_CLOUD_TEMPLATES_VALIDATE") == "1"
 @pytest.mark.parametrize("provider", PROVIDERS)
 @pytest.mark.parametrize("layer", LAYERS)
 def test_templates_validate(tool, provider, layer, tmp_path):
+    if VALIDATE not in ("1", tool):
+        pytest.skip(f"MAGPIE_CLOUD_TEMPLATES_VALIDATE={VALIDATE} validates with that tool only")
     binary = shutil.which(tool)
     if binary is None:
+        if VALIDATE == tool:
+            pytest.fail(f"MAGPIE_CLOUD_TEMPLATES_VALIDATE={tool} but {tool} is not on PATH")
         pytest.skip(f"{tool} not installed")
     module = tmp_path / layer
     shutil.copytree(TEMPLATES / provider / layer, module)
