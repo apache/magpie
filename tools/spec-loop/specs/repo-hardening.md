@@ -116,7 +116,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   Before each operation `vetted-op-cloud` checks that the provider's session comes from single sign-on (an IAM Identity Center role, a non-service gcloud account with no credential-file or token-file override, an Azure `user` account with no service principal), and otherwise refuses with the login command (#2928).
 - **Cloud configuration as code.**
   Cloud changes are drafted as Terraform or OpenTofu (`cloud.iac.tool`), split into an access layer (federation, plan and apply identities, state backend) applied by an administrator through single sign-on, and a workload layer applied by CI.
-  The workflow template plans in an environment with a required reviewer and applies the saved plan from the default branch through a second environment with required reviewers; plan and apply use separate identities, each trusting one environment through GitHub OIDC, pinned by subject and numeric repository and owner IDs where the provider allows.
+  The workflow template plans in an environment with a required reviewer and applies the saved plan from the default branch through a second environment with required reviewers, passing the plan between the jobs only encrypted to a key that the apply environment alone holds; plan and apply use separate identities, each trusting one environment through GitHub OIDC, pinned by subject and numeric repository and owner IDs where the provider allows.
   Magpie never runs `plan` or `apply`.
 - **Secrets.**
   No part of the family reads, prints or sets a secret value.

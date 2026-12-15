@@ -1106,6 +1106,27 @@ _TF = re.compile(r"\.(tf|tofu)$")
 _APPLY = re.compile(r"\b(terraform|tofu)\b([^\n]*?)\bapply\b([^\n]*)")
 _PLAN = re.compile(r"\b(terraform|tofu)\b[^\n]*\bplan\b")
 _EVENT_CONDITION = re.compile(r"github\.event_name\b|github\.ref\b|github\.ref_name\b")
+_IAC_TOOLS = ("terraform", "tofu")
+
+
+def _iac_aliases(*envs: object) -> dict[str, str]:
+    """Environment variables whose value names the infrastructure tool, later scopes winning."""
+    aliases: dict[str, str] = {}
+    for env in envs:
+        if isinstance(env, dict):
+            for name, value in env.items():
+                if isinstance(value, str) and value.strip() in _IAC_TOOLS:
+                    aliases[str(name)] = value.strip()
+                else:
+                    aliases.pop(str(name), None)
+    return aliases
+
+
+def _resolve_iac(script: str, aliases: dict[str, str]) -> str:
+    """Spell ``"$TOOL"``, ``$TOOL`` and ``${TOOL}`` as the tool a variable names."""
+    for name, tool in aliases.items():
+        script = re.sub(rf'"?\$(?:\{{{re.escape(name)}\}}|{re.escape(name)}\b)"?', tool, script)
+    return script
 
 
 def tf_modules(ctx: Context) -> dict[str, list[str]]:
@@ -1180,7 +1201,12 @@ def check_plan_apply(ctx: Context) -> Outcome:
     plans: list[tuple[Workflow, str, Map]] = []
     for workflow in ctx.readable:
         for job_id, job in workflow.jobs():
-            script = "\n".join(run_of(step) for step in steps_of(job))
+            script = "\n".join(
+                _resolve_iac(
+                    run_of(step), _iac_aliases(workflow.data.get("env"), job.get("env"), step.get("env"))
+                )
+                for step in steps_of(job)
+            )
             for match in _APPLY.finditer(script):
                 applies.append((workflow, job_id, job, match.group(3)))
             if _PLAN.search(script):

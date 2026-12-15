@@ -195,23 +195,24 @@ def test_workflow_jobs_do_what_their_measure_needs(provider):
     for command in ("fmt -check", "init -backend=false -lockfile=readonly", "validate"):
         assert command in runs("check")
 
-    # plan: read-only, no state lock, nothing saved.
+    # plan: read-only, no state lock; on push the saved plan leaves the job only encrypted.
     assert jobs["plan"]["needs"] == "check"
-    assert "plan -lock=false" in runs("plan")
-    assert "-out=" not in runs("plan")
+    assert "plan -lock=false -out=cloud.tfplan" in runs("plan")
     assert " apply" not in runs("plan")
+    assert "age --encrypt --recipient" in runs("plan")
+    uploads = [s for s in jobs["plan"]["steps"] if s.get("uses", "").startswith("actions/upload-artifact@")]
+    assert len(uploads) == 1 and uploads[0]["with"]["path"].endswith("cloud.tfplan.age")
+    assert "secrets." not in str(jobs["plan"]), "the plan job must not hold the decryption key"
 
-    # apply: default branch only; plans under the lock and applies that plan.
+    # apply: default branch only, the saved plan of this run, never a fresh plan.
     assert jobs["apply"]["needs"] == "plan"
     assert "github.event_name == 'push'" in jobs["apply"]["if"]
     assert "refs/heads/main" in jobs["apply"]["if"]
-    assert "plan -lock-timeout=5m -out=cloud.tfplan" in runs("apply")
-    assert "apply -lock-timeout=5m cloud.tfplan" in runs("apply")
-    assert "-lock=false" not in runs("apply")
-
-    # No plan file ever leaves a job.
-    for name in jobs:
-        assert not {"actions/upload-artifact", "actions/download-artifact"} & set(actions(name)), name
+    assert "actions/download-artifact" in actions("apply")
+    assert "age --decrypt --identity" in runs("apply")
+    assert "secrets.CLOUD_PLAN_AGE_KEY" in str(jobs["apply"])
+    assert "apply cloud.tfplan" in runs("apply")
+    assert " plan" not in runs("apply")
 
     # drift: schedule only, read-only plan, drift reported apart from errors.
     assert jobs["drift"]["if"] == "github.event_name == 'schedule'"
@@ -222,8 +223,12 @@ def test_workflow_jobs_do_what_their_measure_needs(provider):
     # Each login job uses its own identity.
     text = workflow(provider)[1]
     for name in ("plan", "drift"):
-        assert "APPLY" not in str(jobs[name]), f"{name} uses the apply identity"
-    assert "PLAN" not in str(jobs["apply"]), "apply uses the plan identity"
+        assert not re.search(r"_APPLY_(ROLE_ARN|SERVICE_ACCOUNT|CLIENT_ID)", str(jobs[name])), (
+            f"{name} uses the apply identity"
+        )
+    assert not re.search(r"_PLAN_(ROLE_ARN|SERVICE_ACCOUNT|CLIENT_ID)", str(jobs["apply"])), (
+        "apply uses the plan identity"
+    )
     assert text.count("id-token: write") == len(LOGIN_JOBS)
 
 
@@ -288,3 +293,33 @@ def test_azure_apply_assignments_refuse_escalation_and_broad_scopes():
         "/resourcegroups/${lower(var.resource_group_name)}",
     ):
         assert pattern in block, pattern
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_template_passes_the_plan_apply_measure(provider, tmp_path):
+    """The template satisfies H-CL-10 as the audit's own file check reads it."""
+    from repo_hardening.checks_files import Context, check_plan_apply
+
+    (tmp_path / ".github/workflows").mkdir(parents=True)
+    shutil.copy(TEMPLATES / "workflows" / f"cloud-{provider}.yml", tmp_path / ".github/workflows/cloud.yml")
+    for layer in ("access", "workload"):
+        shutil.copytree(TEMPLATES / provider / layer, tmp_path / "cloud" / layer)
+    outcome = check_plan_apply(Context.load(tmp_path, "generic"))
+    assert outcome.gaps == [], outcome.gaps
+    assert outcome.passed.startswith("apply runs from a saved plan")
+
+
+def test_plan_apply_measure_sees_through_a_tool_variable(tmp_path):
+    """An apply spelled through an env variable without a saved plan is still a gap."""
+    from repo_hardening.checks_files import Context, check_plan_apply
+
+    (tmp_path / ".github/workflows").mkdir(parents=True)
+    (tmp_path / ".github/workflows/cloud.yml").write_text(
+        "on:\n  push:\n    branches: [main]\n"
+        "env:\n  TOOL: terraform\n"
+        "jobs:\n  apply:\n    environment: cloud-apply\n    runs-on: ubuntu-latest\n    steps:\n"
+        '      - run: |\n          "$TOOL" -chdir=cloud apply -auto-approve\n',
+        encoding="utf-8",
+    )
+    outcome = check_plan_apply(Context.load(tmp_path, "generic"))
+    assert any("does not use a saved plan file" in gap for gap in outcome.gaps), outcome.gaps

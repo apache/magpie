@@ -22,12 +22,15 @@
 #
 # - check: fmt and validate of both layers, no credentials, no environment.
 # - plan: in cloud-plan, read-only identity; on a PR the plan is the review material.
-# - apply: on main only, in cloud-apply, plans again under the state lock and applies that plan.
+# - apply: on main only, in cloud-apply, decrypts and applies the saved plan of the same run.
 # - drift: weekly read-only plan in cloud-plan; a non-empty diff fails the run.
 #
 # Environment variables (Settings > Environments, not secrets):
-#   cloud-plan:  AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_PLAN_CLIENT_ID
+#   cloud-plan:  AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_PLAN_CLIENT_ID, CLOUD_PLAN_AGE_RECIPIENT
 #   cloud-apply: AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_APPLY_CLIENT_ID
+# Environment secret:
+#   cloud-apply: CLOUD_PLAN_AGE_KEY, the age identity whose recipient is
+#   CLOUD_PLAN_AGE_RECIPIENT; it decrypts the saved plan and nothing else.
 
 name: Cloud
 
@@ -122,10 +125,31 @@ jobs:
         run: |
           set -euo pipefail
           "$IAC_BIN" -chdir="$WORKLOAD_DIR" init -lockfile=readonly -backend-config=backend.hcl
-          "$IAC_BIN" -chdir="$WORKLOAD_DIR" plan -lock=false
+          "$IAC_BIN" -chdir="$WORKLOAD_DIR" plan -lock=false -out=cloud.tfplan
+      - name: Encrypt the saved plan for the apply job
+        # A saved plan holds values in clear text, and artifacts are readable by
+        # anyone who can read the repository: only cloud-apply holds the key.
+        if: github.event_name == 'push'
+        env:
+          AGE_RECIPIENT: ${{ vars.CLOUD_PLAN_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends age
+          age --encrypt --recipient "$AGE_RECIPIENT" \
+            --output "$WORKLOAD_DIR/cloud.tfplan.age" "$WORKLOAD_DIR/cloud.tfplan"
+          rm -f "$WORKLOAD_DIR/cloud.tfplan"
+      - name: Keep the encrypted plan for the apply job of this run
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: cloud-plan
+          path: ${{ env.WORKLOAD_DIR }}/cloud.tfplan.age
+          retention-days: 1
+          if-no-files-found: error
 
   apply:
-    name: Plan and apply
+    name: Apply the saved plan
     needs: plan
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -143,6 +167,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: cloud-plan
+          path: ${{ env.WORKLOAD_DIR }}
+      - name: Decrypt the saved plan
+        env:
+          AGE_KEY: ${{ secrets.CLOUD_PLAN_AGE_KEY }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends age
+          key="$RUNNER_TEMP/cloud-plan.agekey"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$AGE_KEY" > "$key")
+          age --decrypt --identity "$key" \
+            --output "$WORKLOAD_DIR/cloud.tfplan" "$WORKLOAD_DIR/cloud.tfplan.age"
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
         if: env.IAC_BIN == 'tofu'
         with:
@@ -153,14 +193,12 @@ jobs:
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
-      - name: Plan and apply under the state lock
-        # Plans again here instead of carrying a saved plan between jobs, so no
-        # plan file leaves the job; the lock holds from this plan to its apply.
+      - name: Apply
+        # Applies only the saved plan; a plan whose state has moved on is refused.
         run: |
           set -euo pipefail
           "$IAC_BIN" -chdir="$WORKLOAD_DIR" init -lockfile=readonly -backend-config=backend.hcl
-          "$IAC_BIN" -chdir="$WORKLOAD_DIR" plan -lock-timeout=5m -out=cloud.tfplan
-          "$IAC_BIN" -chdir="$WORKLOAD_DIR" apply -lock-timeout=5m cloud.tfplan
+          "$IAC_BIN" -chdir="$WORKLOAD_DIR" apply cloud.tfplan
 
   drift:
     name: Drift (scheduled read-only plan)
