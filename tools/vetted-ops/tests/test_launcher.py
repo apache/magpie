@@ -18,11 +18,13 @@
 
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
 
 LAUNCHER = Path(__file__).resolve().parents[1] / "launcher" / "vetted-op"
+PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 CACHE_REL = Path(".local/share/apache-magpie/vetted-ops/uv-cache")
 
 
@@ -221,3 +223,24 @@ def test_every_write_entry_point_uses_the_project_environment(tmp_path: Path, en
     assert done.returncode == 0
     assert "ARGV=run --project " in done.stdout
     assert f" {entry} --caller x op" in done.stdout
+
+
+@pytest.mark.parametrize("entry", ["vetted-op-read", "vetted-op-cloud"])
+def test_every_read_entry_point_runs_from_the_wheel(tmp_path: Path, entry: str) -> None:
+    home = _home(tmp_path)
+    done = _run(tmp_path, [entry, "--caller", "x", "list-ops"], home=home)
+    assert done.returncode == 0
+    stable = LAUNCHER.parents[1].resolve()
+    assert f"ARGV=tool run --from {stable} {entry} --caller x list-ops" in done.stdout
+
+
+def test_the_launcher_accepts_every_console_script(tmp_path: Path) -> None:
+    scripts = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["scripts"]
+    home = _home(tmp_path)
+    stable = LAUNCHER.parents[1].resolve()
+    for entry in scripts:
+        done = _run(tmp_path, [entry, "--caller", "x", "list-ops"], home=home)
+        assert done.returncode == 0, entry
+        # An entry point the launcher does not know falls through to the write
+        # dispatcher, which would receive the entry point as an operation name.
+        assert f"{stable} {entry} --caller x list-ops" in done.stdout, entry
