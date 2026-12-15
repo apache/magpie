@@ -743,6 +743,329 @@ def test_own_packages_are_not_other_asf_projects(capsys, tmp_path, text, flagged
     assert (out["violations"] != []) is flagged
 
 
+def test_a_client_wrapper_uses_the_own_packages_derived_rule(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-apache-kafka-client"],
+         "surfaces": [{"kind": "email", "text": "Kafka client deserialization passes extras."}]},
+    )  # fmt: skip
+    assert out["clean"] is True
+
+
+@pytest.mark.parametrize(
+    "text", ["Kafka provider: connection failed.", "Kafka hook passes extras.", "Hive operator retries."]
+)
+def test_configured_own_integration_names_are_not_other_asf_projects(capsys, tmp_path, text):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF",
+         "own_packages": ["example-providers-apache-kafka", "example-providers-apache-hive"],
+         "own_integration_names": ["Kafka provider:", "Kafka hook", "Hive operator"],
+         "surfaces": [{"kind": "email", "text": text}]},
+    )  # fmt: skip
+    assert out["violations"] == []
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "Kafka broker",
+        "Kafka server",
+        "Kafka RCE",
+        "Kafka release 4.1",
+        "Kafka issue 1234",
+        "Kafka 1",
+        "Kafka _",
+        "Kafka 123:",
+        "Kafka:",
+        "Kafka's",
+        "Apache Kafka's hook-plugin:",
+        "Apache Kafka\u2019s hook-plugin:",
+        "Apache Kafka -",
+    ],
+)
+def test_aliases_without_only_allowed_integration_words_are_refused(capsys, tmp_path, alias):
+    code, out = run(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": [alias],
+         "surfaces": [{"kind": "email", "text": "Apache Kafka: remote code execution in the broker."}]},
+    )  # fmt: skip
+    assert code == 2
+    assert "must contain only integration words" in out["refused"]
+    assert "allowed words: adapter, adapters, backend, backends" in out["refused"]
+    assert out["refused"].endswith("transfer, transfers, trigger, triggers")
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "Kafka client",
+        "Kafka clients",
+        "Kafka connector",
+        "Kafka connectors",
+    ],
+)
+def test_other_project_client_and_connector_aliases_are_refused(capsys, tmp_path, alias):
+    code, out = run(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": [alias],
+         "surfaces": [{"kind": "email", "text": f"{alias} deserialization runs code."}]},
+    )  # fmt: skip
+    assert code == 2
+    assert "must contain only integration words" in out["refused"]
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "Kafka provider",
+        "Kafka providers",
+        "Kafka hook",
+        "Kafka hooks",
+        "Kafka operator",
+        "Kafka operators",
+        "Kafka sensor",
+        "Kafka sensors",
+        "Kafka plugin",
+        "Kafka plugins",
+        "Kafka integration",
+        "Kafka integrations",
+        "Kafka adapter",
+        "Kafka adapters",
+        "Kafka extension",
+        "Kafka extensions",
+        "Kafka trigger",
+        "Kafka triggers",
+        "Kafka transfer",
+        "Kafka transfers",
+        "Kafka backend",
+        "Kafka backends",
+        "Kafka executor",
+        "Kafka executors",
+        "Kafka HoOk",
+        "Apache Kafka hook-plugin:",
+    ],
+)
+def test_aliases_use_the_closed_integration_vocabulary(capsys, tmp_path, alias):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": [alias],
+         "surfaces": [{"kind": "email", "text": f"{alias} passes extras."}]},
+    )  # fmt: skip
+    assert out["clean"] is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Kafka hook allows remote code execution in its broker.",
+        "Kafka hook vulnerability affects the broker and server.",
+    ],
+)
+def test_a_valid_alias_masks_only_the_integration_phrase(capsys, tmp_path, text):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": ["Kafka hook"],
+         "surfaces": [{"kind": "email", "text": text}]},
+    )  # fmt: skip
+    assert out["clean"] is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Kafka provider allows remote code execution in its broker.",
+        "Kafka provider vulnerability affects the broker and server.",
+    ],
+)
+def test_a_derived_package_phrase_has_the_same_sentence_limit(capsys, tmp_path, text):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "surfaces": [{"kind": "email", "text": text}]},
+    )  # fmt: skip
+    assert out["clean"] is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Kafka hook integrates with Apache Kafka.",
+        "Kafka hook reads Kafka's metadata.",
+    ],
+)
+def test_a_valid_alias_does_not_mask_a_second_project_mention(capsys, tmp_path, text):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": ["Kafka hook"],
+         "surfaces": [{"kind": "email", "text": text}]},
+    )  # fmt: skip
+    assert [violation["guardrail"] for violation in out["violations"]] == [
+        "Never name or describe other ASF projects' vulnerabilities"
+    ]
+
+
+def test_an_integration_alias_does_not_allow_the_other_project_itself(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": ["Kafka hook"],
+         "surfaces": [{"kind": "email", "text": "Kafka broker CVE affects its server."}]},
+    )  # fmt: skip
+    assert [v["guardrail"] for v in out["violations"]] == [
+        "Never name or describe other ASF projects' vulnerabilities"
+    ]
+
+
+def test_an_integration_alias_does_not_allow_a_cross_project_phrase(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": ["Kafka hook"],
+         "surfaces": [{"kind": "email", "text": "Kafka hook was also reported against another project."}]},
+    )  # fmt: skip
+    assert [v["guardrail"] for v in out["violations"]] == [
+        "Never name or describe other ASF projects' vulnerabilities"
+    ]
+    assert "hint" not in out["violations"][0]
+
+
+def test_hint_uses_only_unmasked_project_matches(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": ["Kafka hook"],
+         "surfaces": [{"kind": "email", "text": "Kafka hook resembles the Hive server."}]},
+    )  # fmt: skip
+    assert out["clean"] is False
+    assert "hint" not in out["violations"][0]
+
+
+def test_no_integration_aliases_keeps_the_old_behavior(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "surfaces": [{"kind": "email", "text": "Kafka hook passes extras."}]},
+    )  # fmt: skip
+    assert out["clean"] is False
+    assert "configured aliases: none" in out["violations"][0]["hint"]
+
+
+def test_an_unowned_other_project_hit_has_no_configuration_hint(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "surfaces": [{"kind": "email", "text": "Hive server CVE."}]},
+    )  # fmt: skip
+    assert "hint" not in out["violations"][0]
+
+
+def test_other_project_hit_names_the_own_integration_configuration(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": ["Kafka hook"],
+         "surfaces": [{"kind": "email", "text": "Kafka operator passes extras."}]},
+    )  # fmt: skip
+    assert out["violations"][0]["hint"] == (
+        "Reword or remove the project name. Only if Kafka names this project's own provider, hook "
+        "or operator, add that exact integration phrase to own_integration_names; never add the "
+        "other project's server, broker, client library, connector, releases or issues. "
+        "Matching own_packages: "
+        "'example-providers-apache-kafka'; configured aliases: 'Kafka hook'."
+    )
+
+
+@pytest.mark.parametrize(
+    "aliases",
+    [
+        "Kafka hook",
+        [""],
+        [1],
+        ["provider"],
+        ["Kafka"],
+        ["Apache Kafka"],
+        ["Hive operator"],
+        ["Kafka and Hive hook"],
+    ],
+)
+def test_malformed_or_unsafe_integration_aliases_are_refused(capsys, tmp_path, aliases):
+    code, out = run(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": aliases,
+         "surfaces": [{"kind": "email", "text": "Kafka hook passes extras."}]},
+    )  # fmt: skip
+    assert code == 2
+    assert out["refused"].startswith("own_integration_names ")
+
+
+def test_an_empty_integration_alias_list_keeps_the_old_behavior(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": [],
+         "surfaces": [{"kind": "email", "text": "Kafka hook passes extras."}]},
+    )  # fmt: skip
+    assert out["clean"] is False
+
+
+@pytest.mark.parametrize("text", ["Kafka hooks pass extras.", "Kafka hook-plugin passes extras."])
+def test_an_integration_alias_is_not_a_substring_allow(capsys, tmp_path, text):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": ["Kafka hook"],
+         "surfaces": [{"kind": "email", "text": text}]},
+    )  # fmt: skip
+    assert out["clean"] is False
+
+
+def test_a_configured_integration_alias_matches_content_case_insensitively(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": ["Kafka hook"],
+         "surfaces": [{"kind": "email", "text": "KAFKA HOOK passes extras."}]},
+    )  # fmt: skip
+    assert out["clean"] is True
+
+
+def test_alias_project_counting_uses_detector_case_rules(capsys, tmp_path):
+    code, out = run(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_packages": ["example-providers-apache-kafka"],
+         "own_integration_names": ["kafka hook"],
+         "surfaces": [{"kind": "email", "text": "Kafka hook passes extras."}]},
+    )  # fmt: skip
+    assert code == 2
+    assert "must name exactly one ASF project" in out["refused"]
+
+
+def test_alias_for_an_own_name_is_accepted_and_ignored(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "ASF", "own_names": ["Kafka"], "own_packages": [],
+         "own_integration_names": ["Kafka hook"],
+         "surfaces": [{"kind": "email", "text": "Kafka broker release."}]},
+    )  # fmt: skip
+    assert out["clean"] is True
+
+
+def test_non_asf_projects_ignore_asf_integration_aliases(capsys, tmp_path):
+    out = ok(
+        capsys, tmp_path, "check",
+        {"organization": "independent", "own_integration_names": ["Kafka"],
+         "surfaces": [{"kind": "email", "text": "Kafka broker CVE."}]},
+    )  # fmt: skip
+    assert out["clean"] is True
+
+
 def test_bucket_an_open_defense_in_depth_tracker_is_never_cve_affecting(capsys, tmp_path):
     update = ["PR with the fix — populate with apache/airflow#68102"]
     reports = [

@@ -500,6 +500,44 @@ def test_own_package_names_are_not_other_projects(capsys, tmp_path):
     assert owned["clean"] is True, owned["violations"]
 
 
+def test_own_integration_names_reach_the_summary_guard(capsys, tmp_path):
+    reports = [
+        *stale(4),
+        {**asked(120, "2026-11-01", ["alice"], "Does the Hive operator need a separate record?"),
+         "title": "Apache Hive operator: connection extras inject properties"},
+    ]  # fmt: skip
+    data = base(
+        reports,
+        organization="ASF",
+        own_packages=["example-providers-apache-hive"],
+        own_integration_names=["Hive operator", "Apache Hive operator"],
+    )
+    draft = ok(capsys, tmp_path, data)["draft"]
+    assert draft["clean"] is True, draft["violations"]
+
+
+def test_malformed_own_integration_names_refuse_a_summary(capsys, tmp_path):
+    code, out = run(
+        capsys,
+        tmp_path,
+        "nudge-summary",
+        base(stale(5), own_integration_names=["Kafka hook"]),
+    )
+    assert code == 2
+    assert "no matching own_packages entry" in out["refused"]
+
+
+def test_malformed_own_integration_names_refuse_before_summary_collapse(capsys, tmp_path):
+    code, out = run(
+        capsys,
+        tmp_path,
+        "nudge-summary",
+        base(stale(4), own_integration_names=["Kafka hook"]),
+    )
+    assert code == 2
+    assert "no matching own_packages entry" in out["refused"]
+
+
 # --- reviewed fix PRs (bulk chain) ---------------------------------------------
 
 UPSTREAM_PR = "https://github.com/example/example/pull/"
