@@ -193,18 +193,23 @@ def test_workflow_jobs_do_what_their_measure_needs(provider):
     for command in ("fmt -check", "init -backend=false -lockfile=readonly", "validate"):
         assert command in runs("check")
 
-    # plan: read-only, no state lock, saved for apply only on push.
+    # plan: read-only, no state lock, nothing saved.
     assert jobs["plan"]["needs"] == "check"
-    assert "plan -lock=false -out=cloud.tfplan" in runs("plan")
+    assert "plan -lock=false" in runs("plan")
+    assert "-out=" not in runs("plan")
     assert " apply" not in runs("plan")
 
-    # apply: default branch only, the saved plan of this run, never a fresh plan.
+    # apply: default branch only; plans under the lock and applies that plan.
     assert jobs["apply"]["needs"] == "plan"
     assert "github.event_name == 'push'" in jobs["apply"]["if"]
     assert "refs/heads/main" in jobs["apply"]["if"]
-    assert "actions/download-artifact" in actions("apply")
-    assert "apply cloud.tfplan" in runs("apply")
-    assert " plan" not in runs("apply")
+    assert "plan -lock-timeout=5m -out=cloud.tfplan" in runs("apply")
+    assert "apply -lock-timeout=5m cloud.tfplan" in runs("apply")
+    assert "-lock=false" not in runs("apply")
+
+    # No plan file ever leaves a job.
+    for name in jobs:
+        assert not {"actions/upload-artifact", "actions/download-artifact"} & set(actions(name)), name
 
     # drift: schedule only, read-only plan, drift reported apart from errors.
     assert jobs["drift"]["if"] == "github.event_name == 'schedule'"
@@ -252,3 +257,32 @@ def test_templates_validate(tool, provider, layer, tmp_path):
             [binary, f"-chdir={module}", *args], capture_output=True, text=True, check=False
         )
         assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_gcp_apply_roles_refuse_self_escalation():
+    text = (TEMPLATES / "gcp/access/variables.tf").read_text(encoding="utf-8")
+    block = text[text.index('variable "apply_project_roles"') :].split("\n}\n", 1)[0]
+    for role in (
+        "roles/owner",
+        "roles/editor",
+        "roles/iam.serviceAccountTokenCreator",
+        "roles/iam.serviceAccountUser",
+        "roles/iam.workloadIdentityPoolAdmin",
+        "roles/orgpolicy.policyAdmin",
+    ):
+        assert f'"{role}"' in block, role
+    assert "roles/(iam|resourcemanager)" in block
+
+
+def test_azure_apply_assignments_refuse_escalation_and_broad_scopes():
+    text = (TEMPLATES / "azure/access/variables.tf").read_text(encoding="utf-8")
+    block = text[text.index('variable "apply_role_assignments"') :].split("\n}\n", 1)[0]
+    assert "lower(trimspace(assignment.role))" in block
+    for role in ("owner", "contributor", "user access administrator", "managed identity contributor"):
+        assert f'"{role}"' in block, role
+    for pattern in (
+        "^/subscriptions/[^/]+$",
+        "/providers/microsoft.management/",
+        "/resourcegroups/${lower(var.resource_group_name)}",
+    ):
+        assert pattern in block, pattern

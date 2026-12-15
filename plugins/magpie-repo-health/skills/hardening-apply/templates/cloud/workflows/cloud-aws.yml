@@ -22,7 +22,7 @@
 #
 # - check: fmt and validate of both layers, no credentials, no environment.
 # - plan: in cloud-plan, read-only role; on a PR the plan is the review material.
-# - apply: on main only, in cloud-apply, applies the saved plan of the same run.
+# - apply: on main only, in cloud-apply, plans again under the state lock and applies that plan.
 # - drift: weekly read-only plan in cloud-plan; a non-empty diff fails the run.
 #
 # Environment variables (Settings > Environments, not secrets):
@@ -122,18 +122,10 @@ jobs:
         run: |
           set -euo pipefail
           "$IAC_BIN" -chdir="$WORKLOAD_DIR" init -lockfile=readonly -backend-config=backend.hcl
-          "$IAC_BIN" -chdir="$WORKLOAD_DIR" plan -lock=false -out=cloud.tfplan
-      - name: Keep the saved plan for the apply job of this run
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: cloud-plan
-          path: ${{ env.WORKLOAD_DIR }}/cloud.tfplan
-          retention-days: 1
-          if-no-files-found: error
+          "$IAC_BIN" -chdir="$WORKLOAD_DIR" plan -lock=false
 
   apply:
-    name: Apply the saved plan
+    name: Plan and apply
     needs: plan
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -146,10 +138,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: cloud-plan
-          path: ${{ env.WORKLOAD_DIR }}
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
         if: env.IAC_BIN == 'tofu'
         with:
@@ -165,12 +153,14 @@ jobs:
           role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           role-duration-seconds: 3600
-      - name: Apply
-        # Applies only the saved plan; a plan whose state has moved on is refused.
+      - name: Plan and apply under the state lock
+        # Plans again here instead of carrying a saved plan between jobs, so no
+        # plan file leaves the job; the lock holds from this plan to its apply.
         run: |
           set -euo pipefail
           "$IAC_BIN" -chdir="$WORKLOAD_DIR" init -lockfile=readonly -backend-config=backend.hcl
-          "$IAC_BIN" -chdir="$WORKLOAD_DIR" apply cloud.tfplan
+          "$IAC_BIN" -chdir="$WORKLOAD_DIR" plan -lock-timeout=5m -out=cloud.tfplan
+          "$IAC_BIN" -chdir="$WORKLOAD_DIR" apply -lock-timeout=5m cloud.tfplan
 
   drift:
     name: Drift (scheduled read-only plan)

@@ -63,8 +63,29 @@ variable "apply_project_roles" {
   description = "Roles, ideally custom ones, with the write permissions the workload layer needs; no owner, editor or admin roles."
   type        = list(string)
   validation {
-    condition     = length(setintersection(var.apply_project_roles, ["roles/owner", "roles/editor"])) == 0
-    error_message = "The apply identity gets roles for the workload's resources, never owner or editor."
+    # Roles that can widen the identity's own access: basic roles, IAM and
+    # resource-manager administration, service-account impersonation or keys,
+    # workload identity pools and organization policies.
+    condition = alltrue([
+      for role in var.apply_project_roles : !(
+        contains([
+          "roles/owner",
+          "roles/editor",
+          "roles/iam.securityAdmin",
+          "roles/iam.roleAdmin",
+          "roles/iam.organizationRoleAdmin",
+          "roles/iam.serviceAccountAdmin",
+          "roles/iam.serviceAccountKeyAdmin",
+          "roles/iam.serviceAccountTokenCreator",
+          "roles/iam.serviceAccountUser",
+          "roles/iam.workloadIdentityUser",
+          "roles/iam.workloadIdentityPoolAdmin",
+          "roles/orgpolicy.policyAdmin",
+        ], role)
+        || can(regex("^roles/(iam|resourcemanager)\\.[A-Za-z]*[Aa]dmin$", role))
+      )
+    ])
+    error_message = "The apply identity gets roles for the workload's resources, never a basic role or one that administers IAM, service accounts, workload identity pools, projects or organization policies."
   }
 }
 

@@ -85,7 +85,7 @@ CI runs `init -lockfile=readonly`, so a missing or stale lock file fails the che
 4. Put `backend.tf` back, then `init -migrate-state -backend-config=backend.hcl`, and delete the local state file.
 5. Set the access layer's outputs as environment variables (the workflow's header lists them); none is a secret.
 6. Merge the workload layer and the workflow.
-   From then on, a PR runs the plan in `cloud-plan`, and a merge to the default branch applies the saved plan after approval in `cloud-apply`.
+   From then on, a PR runs the plan in `cloud-plan`, and a merge to the default branch plans again and applies after approval in `cloud-apply`.
 
 A later change to the access layer is applied by the administrator before the workflow change that relies on it.
 
@@ -93,12 +93,13 @@ A later change to the access layer is applied by the administrator before the wo
 
 - `check` runs `fmt`, `init -backend=false` and `validate` on both layers, with no credentials and no environment.
 - `plan` runs in `cloud-plan` with the plan identity and `-lock=false`.
-  On a PR its output is the review material; on the default branch it saves the plan for `apply`.
-- `apply` runs only on the default branch, in `cloud-apply`, with the apply identity, and applies the saved plan of the same run and commit.
+  Its output is the review material; it saves nothing.
+- `apply` runs only on the default branch, in `cloud-apply`, with the apply identity.
+  It plans again under the state lock and applies exactly that plan, so no plan file is passed between jobs or kept as an artifact.
 - `drift` runs weekly in `cloud-plan` with `plan -detailed-exitcode`.
   A drift fails the run with its own message, separate from a failed plan, and applies nothing.
 
 The workflow runs on `pull_request`, never `pull_request_target`, and jobs from forks do not run.
 Only the jobs that log in to the cloud get `id-token: write`.
-In a public repository the plan log and the saved plan artifact are readable by anyone with read access,
-so mark sensitive values `sensitive` and consider OpenTofu's plan encryption.
+In a public repository the plan log is readable by anyone with read access,
+so mark sensitive values `sensitive`; no plan file is uploaded, since a saved plan holds values in clear text.

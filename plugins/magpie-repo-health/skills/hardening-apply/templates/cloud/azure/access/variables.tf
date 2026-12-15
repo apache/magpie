@@ -65,8 +65,27 @@ variable "apply_role_assignments" {
   validation {
     condition = length([
       for assignment in var.apply_role_assignments : assignment
-      if contains(["Owner", "Contributor", "User Access Administrator", "Role Based Access Control Administrator"], assignment.role)
+      if contains([
+        "owner",
+        "contributor",
+        "user access administrator",
+        "role based access control administrator",
+        "managed identity contributor",
+        "managed identity operator",
+      ], lower(trimspace(assignment.role)))
     ]) == 0
-    error_message = "The apply identity gets roles for the workload's resources, never Owner, Contributor or an access-administration role."
+    error_message = "The apply identity gets roles for the workload's resources, never Owner, Contributor, an access-administration role or a managed-identity role."
+  }
+  validation {
+    # The scope must be narrower than a subscription and must not hold the CI
+    # identities or the state account, whose resource group is resource_group_name.
+    condition = length([
+      for assignment in var.apply_role_assignments : assignment
+      if trimsuffix(lower(trimspace(assignment.scope)), "/") == ""
+      || can(regex("^/subscriptions/[^/]+$", trimsuffix(lower(trimspace(assignment.scope)), "/")))
+      || strcontains(lower(assignment.scope), "/providers/microsoft.management/")
+      || can(regex("/resourcegroups/${lower(var.resource_group_name)}(/|$)", lower(assignment.scope)))
+    ]) == 0
+    error_message = "Each apply scope is a resource group or resource of the workload, never the tenant root, a management group, a whole subscription or the CI resource group that holds the identities and the state account."
   }
 }
