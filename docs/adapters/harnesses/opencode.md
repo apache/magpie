@@ -35,17 +35,25 @@ through a different registration mechanism.
 | Magpie requirement | OpenCode implementation |
 |---|---|
 | Skill discovery | OpenCode is part of the cluster that converged on `.agents/skills/`, which is the canonical target the `universal` row in [`agents.md`](../../../plugins/magpie-setup/skills/setup/agents.md) already writes. It also reads `.opencode/skills/` and `.claude/skills/` in the project, and `~/.config/opencode/skills/`, `~/.claude/skills/` and `~/.agents/skills/` for the user. OpenCode has no plugin marketplace (`opencode plugin <module>` installs npm modules only, and Magpie is not on npm), so a personal install links skill directories from a framework checkout into `~/.agents/skills/`. |
-| Deterministic guard | A [plugin](https://opencode.ai/docs/plugins/) on `tool.execute.before` forwards each `bash` command to `PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --opencode` and throws the deny reason, which aborts the tool call. |
+| Deterministic guard | A [plugin](https://opencode.ai/docs/build/plugins/) supporting OpenCode V1 (`tool.execute.before`) and V2 (`ctx.tool.hook("execute.before", ...)`) forwards each `bash`/`shell` command to `PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --opencode` and throws the deny reason, which aborts the tool call. |
 | Spec-loop | The `opencode` profile passes the prompt positionally to `opencode run`, with `--auto`, `--model`, and `--format json`. |
 | Credential isolation | `opencode-iso` launches the CLI through the clean-environment wrapper. |
 
 ## Deterministic guard rules
 
-OpenCode aborts a tool call whose `tool.execute.before` handler throws, which
+OpenCode aborts a tool call whose before-execute hook throws, which
 is the OpenCode equivalent of a Claude Code `PreToolUse` deny. The plugin in
 [`tools/agent-guard/opencode/plugin.js`](../../../tools/agent-guard/opencode/plugin.js)
-forwards each `bash` command to the shared `evaluate()` core and throws with
-the reason the core returns.
+exports a V2 default definition (`setup(ctx)` registering
+`ctx.tool.hook("execute.before", ...)`) and a V1 `server()` compatibility
+entrypoint (`tool.execute.before`), plus the named `AgentGuardPlugin` export
+for older V1 loaders, so one symlinked file works with OpenCode 1.18.29+ and
+V2. It forwards each `bash` (V1) or `shell` (V2) command to the shared
+`evaluate()` core and throws with the reason the core returns. In V2, the
+guard resolves the session's directory from `event.sessionID` and resolves
+the call's `workdir` against it when present.
+A session OpenCode cannot find falls back to the plugin's location,
+and a command that is not a string blocks the call.
 
 Register it by symlinking the plugin from the framework checkout into
 OpenCode's plugin directory. Do not copy it:
@@ -63,8 +71,8 @@ Install `magpie-python` first, as described in [Prerequisites](../../../tools/ag
 Without it, every guarded call is blocked and the error gives the two install commands.
 The symlink must point to the file in the framework checkout: the plugin resolves
 its shared launcher helper and `tools/agent-guard/src` relative to that real path.
-A copied plugin blocks every non-empty `bash` call and explains that it must be
-symlinked.
+A copied plugin blocks every non-empty `bash` or `shell` call and explains that
+it must be symlinked.
 
 The plugin runs
 `PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --opencode`.
@@ -143,9 +151,9 @@ bash tools/spec-loop/tests/test_runner_fixtures.sh
 
 The Python guard tests cover the `--opencode` transport. The Node suite, also
 wrapped by `tools/agent-isolation/tests/test_pi_policy.py`, exercises the
-plugin's command routing, symlink-only loading, throw-on-deny contract, and
-preservation of the shared core's decision. The runner fixtures verify the
-positional prompt, the `--auto` flag, and the effort-band translation,
+plugin's V1 and V2 entrypoints, command routing, symlink-only loading,
+throw-on-deny contract, and preservation of the shared core's decision. The
+runner fixtures verify the positional prompt, the `--auto` flag, and the effort-band translation,
 including the `low` → `minimal` mapping that is unique to this harness.
 
 To verify in a live session, start OpenCode from the checkout root and ask it

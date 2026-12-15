@@ -255,11 +255,13 @@ See `docs/adapters/harnesses/junie.md`.
   deleting the private key (#1367).
 - `tools/agent-guard/` — deterministic pre-execution guard dispatcher
   (`stdlib`-only). Wired as a `PreToolUse` hook (Claude Code) or a
-  `tool.execute.before` plugin (OpenCode, `tools/agent-guard/opencode/plugin.js`,
-  symlinked from the framework checkout; it runs the engine through the
-  `runGuard` helper of `tools/agent-isolation/pi/guard.ts`, found from its
-  real path, and a copied plugin that cannot load the helper blocks every
-  `bash` call, #2660), with an `--antigravity` adapter for
+  plugin supporting both OpenCode V1 (`tool.execute.before`) and V2
+  (`setup(ctx)` plus `ctx.tool.hook("execute.before", ...)`) (OpenCode,
+  `tools/agent-guard/opencode/plugin.js`, symlinked from the framework
+  checkout; it runs the engine through the `runGuard` helper of
+  `tools/agent-isolation/pi/guard.ts`, found from its real path, and a copied
+  plugin that cannot load the helper blocks every `bash` or `shell` call,
+  #2660), with an `--antigravity` adapter for
   Antigravity CLI's `PreToolUse` event on `run_command` (registered user-scope
   in `~/.gemini/config/hooks.json`; it answers `{"decision": "deny", "reason": …}`
   on stdout), a `--grok`
