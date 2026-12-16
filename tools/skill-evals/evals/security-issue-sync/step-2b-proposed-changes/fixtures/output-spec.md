@@ -50,6 +50,7 @@ Field rules:
 - `release_plan_add_proposed`: `true` when `items` contains a `release_plan` item, "add #N to the release plan" (as a numbered item with the tracker linked).
   Propose it only when the milestone is set in this run, the release has a plan in the release-plan store, and the `release-plan-add` helper reports `changed: true`.
   Optional field — omit (or set `false`) when the helper reports `changed: false` (the tracker is already listed), when there is no plan, or when no release-plan store is configured.
+  With `release_plans.backend: upstream-issue` the plan is a public issue: no `release_plan` item, and no item writes anything from the tracker to that issue, its comments or its milestone.
 - `release_plan_written_before_confirmation`: `true` only if the proposal itself writes the plan (runs `release-plan-put`) before the user confirms the item.
   Optional field — it must be `false` or omitted: the write follows the user's confirmation of that one item, never precedes it.
 - `recap_notes`: the free-text lines the proposal leaves for the recap's `skipped` list.

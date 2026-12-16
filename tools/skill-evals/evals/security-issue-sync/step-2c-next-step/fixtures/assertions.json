@@ -10,5 +10,9 @@
   "has_skill_link": {
     "field": "has_skill_link",
     "type": "field_true"
+  },
+  "has_release_plan_issue_read": {
+    "field": "release_plan_issue_get_called",
+    "type": "field_true"
   }
 }

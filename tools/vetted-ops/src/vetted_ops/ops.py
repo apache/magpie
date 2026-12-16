@@ -870,6 +870,15 @@ class Op:
     #: one); receives the body and the other validated parameters, and raises
     #: `ParamError` to refuse.
     check_body: Callable[[bytes, dict[str, str]], None] | None = None
+    #: For a ``gh`` read: turns the command's output into what the caller sees,
+    #: so a field the caller must not receive (an issue body) never reaches it.
+    #: Receives the output and the validated parameters, and raises
+    #: `OutputRefused` to refuse.
+    render: Callable[[bytes, dict[str, str]], bytes] | None = None
+
+
+class OutputRefused(Exception):
+    """A read's ``render`` refused what the command returned; the message is safe to print."""
 
 
 def _tracker(cfg: dict[str, str]) -> str:
@@ -1018,6 +1027,9 @@ def _register(op: Op) -> None:
         raise ValueError(
             f"operation {op.name!r} has backend={op.backend!r} but writes=True; this backend must be read-only"
         )
+    if op.render is not None and (op.writes or op.backend != "gh"):
+        # The dispatcher applies `render` to gh reads only; anywhere else it would be ignored silently.
+        raise ValueError(f"operation {op.name!r} has a render step, which only a gh read can have")
     OPS[op.name] = op
 
 
@@ -3146,9 +3158,17 @@ PAGINATED_QUERIES: frozenset[str] = frozenset({"pr-triage-preflight"})
 
 #: Documents registered by their own builders rather than through
 #: GRAPHQL_QUERIES, because they take no upstream owner/repo variables (a
-#: search string, or the tracker's owner/repo: `ops_tracker_scans`).
+#: search string, or the tracker's owner/repo: `ops_tracker_scans`), or because
+#: their raw output must not reach the caller (`release-plan-issue`, which
+#: `ops_report_store` renders to the plan's fields).
 SEARCH_DOCUMENTS: frozenset[str] = frozenset(
-    {"pr-triage-search", "pr-stats-open", "pr-stats-closed-page", "pr-stats-closed-search"}
+    {
+        "pr-triage-search",
+        "pr-stats-open",
+        "pr-stats-closed-page",
+        "pr-stats-closed-search",
+        "release-plan-issue",
+    }
 )
 
 

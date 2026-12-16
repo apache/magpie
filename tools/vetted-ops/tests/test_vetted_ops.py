@@ -972,6 +972,7 @@ def test_no_read_operation_sends_fields_without_an_explicit_get(policy: config.C
         "query": "pr-liveness",
         "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
         "body": "unused",
+        "plan": "3.0.0",
     }
     body = policy.workspace / "shape.md"
     body.write_text("x")
@@ -1615,6 +1616,7 @@ def test_tracker_and_upstream_operations_never_cross(policy: config.Config) -> N
         "product": "Apache Foo",
         "board_field": "area",
         "body": "unused",
+        "plan": "3.0.0",
     }
     body = policy.workspace / "split.md"
     body.write_text("x")
@@ -1727,6 +1729,7 @@ def test_no_operation_interpolates_a_traversing_ref(policy: config.Config) -> No
         "attachment": "cve.json",
         "body": "unused",
         "board_field": "area",
+        "plan": "3.0.0",
     }
     body = policy.workspace / "ref.md"
     body.write_text("x")
@@ -2186,6 +2189,7 @@ def test_every_tracker_operation_refuses_rather_than_retargeting(
             "ids": "GHSA-aaaa-bbbb-cccc,19d2f402867e957e",
             "attachment": "cve.json",
             "board_field": "area",
+            "plan": "3.0.0",
         }
         out = {}
         for name in op.params:

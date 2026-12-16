@@ -36,6 +36,11 @@ PLANNING_LABEL = {"prep": "release-planning", "post": "announced"}
 EMPTY_HANDOFF = "No PRs merged since {tag}. RM must decide whether to skip or proceed."
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?[0-5]\d)?)?$")
 NO_LABEL = "(no label)"
+#: The release-plan block's fields (`tools/report-store/README.md`, the `upstream-issue` backend).
+PLAN_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+PLAN_LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+#: Where a planning-issue template puts the release-plan block; absent, the block goes at the end.
+PLAN_BLOCK_PLACEHOLDER = "<release-plan-block>"
 
 STEPS = """\
 ## Steps
@@ -255,7 +260,31 @@ def pr_list(prs: list[dict[str, Any]]) -> str:
     return "\n".join(out)
 
 
-def _default_body(fields: dict[str, str], prs: list[dict[str, Any]], version: str, opened: str) -> str:
+def plan_block(cut_date: str | None, rm_login: str | None) -> str | None:
+    """
+    The `release-plan` block of a public planning issue, or ``None`` when neither field is given.
+
+    Both come from the RM, never guessed: the cut date as `YYYY-MM-DD` and the RM's GitHub login,
+    not a display name. The block never carries `trackers` (a public plan never lists them).
+    """
+    if cut_date is None and rm_login is None:
+        return None
+    if cut_date is None or rm_login is None:
+        raise RenderError("--cut-date and --rm-login go together: the release-plan block needs both")
+    try:
+        if not PLAN_DATE.fullmatch(cut_date):
+            raise ValueError
+        datetime.strptime(cut_date, "%Y-%m-%d")
+    except ValueError:
+        raise RenderError("--cut-date must be a calendar date as YYYY-MM-DD") from None
+    if not PLAN_LOGIN.fullmatch(rm_login):
+        raise RenderError("--rm-login must be a GitHub login, not a display name")
+    return f"```release-plan\ncut_date: {cut_date}\nrelease_manager: {rm_login}\n```"
+
+
+def _default_body(
+    fields: dict[str, str], prs: list[dict[str, Any]], version: str, opened: str, block: str | None = None
+) -> str:
     return "\n".join(
         [
             f"## Release: {fields['product']} {version}",
@@ -265,6 +294,7 @@ def _default_body(fields: dict[str, str], prs: list[dict[str, Any]], version: st
             f"**Base branch:** {fields['base']}",
             f"**Previous release:** {fields['previous']}",
             "",
+            *([block, ""] if block else []),
             "## In scope",
             "",
             pr_list(prs) if prs else "(no PRs merged since the previous release)",
@@ -308,6 +338,8 @@ def render(
     skip_empty_check: str | None = None,
     opened_at: str | None = None,
     body_file: str | None = None,
+    cut_date: str | None = None,
+    rm_login: str | None = None,
 ) -> dict[str, Any]:
     """1a hand-off or 1b draft: the empty-set hand-off, else the issue title, body and `gh issue create` line."""
     tag = previous_tag or "<previous-tag>"
@@ -316,6 +348,7 @@ def render(
         opened = opened_at.strip()
     else:
         opened = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    block = plan_block(cut_date, rm_login)
     if not prs and skip_empty_check is None:
         return {
             "empty_pr_set": True,
@@ -330,24 +363,30 @@ def render(
         "base": base,
         "previous": previous_tag or "(none — first release)",
     }
-    body = (
-        _fill_template(template, fields, prs, version, opened)
-        if template
-        else _default_body(fields, prs, version, opened)
-    )
+    if template:
+        body = _fill_template(template, fields, prs, version, opened)
+        if PLAN_BLOCK_PLACEHOLDER in body:
+            body = body.replace(PLAN_BLOCK_PLACEHOLDER, block or "")
+        elif block:
+            body = f"{body.rstrip()}\n\n{block}\n"
+    else:
+        body = _default_body(fields, prs, version, opened, block)
     if skip_empty_check is not None:
         body += f"\n\n> `--skip-empty-check`: {skip_empty_check or 'no reason given'}"
     title = f"Release {product_name} {version}"
     path = body_file or f"<scratch>/planning-issue-body-{version}.md"
-    command = "\n".join(
-        [
-            "gh issue create \\",
-            f"  --repo {w(upstream)} \\",
-            f"  --title {dq(title)} \\",
-            f"  --body-file {path if SCRATCH_PATH.match(path) else w(path)} \\",
-            '  --label "release-planning"',
-        ]
-    )
+    lines = [
+        "gh issue create \\",
+        f"  --repo {w(upstream)} \\",
+        f"  --title {dq(title)} \\",
+        f"  --body-file {path if SCRATCH_PATH.match(path) else w(path)} \\",
+        '  --label "release-planning"',
+    ]
+    if block:
+        # The `upstream-issue` plan store finds the plan by its milestone, titled as the version.
+        lines[-1] += " \\"
+        lines.append(f"  --milestone {dq(version)}")
+    command = "\n".join(lines)
     unfilled = sorted(set(re.findall(r"<[A-Za-z][A-Za-z0-9 ._-]*>", body)))
     return {
         "issue_title": title,
