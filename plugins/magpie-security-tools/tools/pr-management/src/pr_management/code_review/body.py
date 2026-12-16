@@ -54,24 +54,37 @@ def _without_contributing_link(text: str) -> str:
     return "\n".join(text.rstrip("\n").splitlines()[:-3]).rstrip("\n")
 
 
+def _article(project: str) -> str:
+    """The indefinite article the templates' `an <PROJECT>` takes for this name."""
+    return "an" if project[:1].lower() in "aeiou" else "a"
+
+
 def footer(variant: str, project: str, contributing_url: str | None) -> str:
-    text = template(f"footer-{variant}").replace("<PROJECT>", project)
+    text = template(f"footer-{variant}").replace("an <PROJECT>", f"{_article(project)} <PROJECT>")
+    text = text.replace("<PROJECT>", project)
     if contributing_url:
         return text.replace("<upstream_contributing_docs_url>", contributing_url).rstrip("\n")
     return _without_contributing_link(text)
 
 
-def _footer_regex(variant: str, with_contributing_link: bool = True) -> re.Pattern[str]:
+def _footer_regex(
+    variant: str, with_contributing_link: bool = True, project: str | None = None
+) -> re.Pattern[str]:
     raw = template(f"footer-{variant}")
     if not with_contributing_link:
         raw = _without_contributing_link(raw)
+    raw = raw.replace("an <PROJECT>", " ARTICLESLOT <PROJECT>")
     raw = raw.replace("<PROJECT>", " PROJECTSLOT ")
     raw = raw.replace("<upstream_contributing_docs_url>", " URLSLOT ")
     words = re.sub(r"[>*\[\]()]", " ", raw).split()
     parts = []
     for word in words:
-        if word == "PROJECTSLOT":
-            parts.append(r"\S+(?:\s+\S+){0,3}?")
+        if word == "ARTICLESLOT":
+            parts.append(re.escape(_article(project)) if project else r"an?")
+        elif word == "PROJECTSLOT":
+            parts.append(
+                r"\s+".join(re.escape(w) for w in project.split()) if project else r"\S+(?:\s+\S+){0,3}?"
+            )
         elif word == "URLSLOT":
             parts.append(r"\S+")
         else:
@@ -79,14 +92,17 @@ def _footer_regex(variant: str, with_contributing_link: bool = True) -> re.Patte
     return re.compile(r"\s+".join(parts) + r"\s*$", re.DOTALL)
 
 
-def verify_footer(body: str, variant: str | None = None) -> dict[str, Any]:
-    """Golden rule 5: does the body end with a verbatim footer (any variant, or the one named)?"""
+def verify_footer(body: str, variant: str | None = None, project: str | None = None) -> dict[str, Any]:
+    """Golden rule 5: does the body end with a verbatim footer (any variant, or the one named)?
+
+    With `project`, the footer must name exactly that project, with its article.
+    """
     flat = re.sub(r"[>*\[\]()]", " ", body)
     variants = (
         [variant] if variant else ["approve", "request-changes", "comment-maintainer", "comment-role-neutral"]
     )
     for name in variants:
-        if any(_footer_regex(name, link).search(flat) for link in (True, False)):
+        if any(_footer_regex(name, link, project).search(flat) for link in (True, False)):
             return {"footer_present": True, "variant": name, "action": "post"}
     return {"footer_present": False, "variant": None, "action": "block"}
 

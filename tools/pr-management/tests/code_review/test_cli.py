@@ -651,6 +651,30 @@ def _render_args(project: Path, saved: Path, tmp_path: Path, findings: Path, *ex
     ]  # fmt: skip
 
 
+def test_render_names_the_project_from_project_md(
+    capsys: pytest.CaptureFixture[str], project: Path, saved: Path, tmp_path: Path
+) -> None:
+    findings = tmp_path / "findings.json"
+    findings.write_text("[]", encoding="utf-8")
+    out = _run(capsys, *_render_args(project, saved, tmp_path, findings))
+    assert "by an Apache Product maintainer" in Path(out["body_file"]).read_text(encoding="utf-8")
+    assert (out["footer_verified"], out["warnings"]) == (True, [])
+
+
+def test_render_without_project_md_names_the_repo_and_warns(
+    capsys: pytest.CaptureFixture[str], saved: Path, tmp_path: Path
+) -> None:
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    findings = tmp_path / "findings.json"
+    findings.write_text("[]", encoding="utf-8")
+    out = _run(capsys, *_render_args(bare, saved, tmp_path, findings, "--repo", "acme/product"))
+    text = Path(out["body_file"]).read_text(encoding="utf-8")
+    assert "by a Product maintainer" in text and "The project" not in text
+    assert out["footer_verified"]
+    assert len(out["warnings"]) == 1 and "project.md was not found" in out["warnings"][0]
+
+
 def test_render_refuses_a_missing_findings_file(
     capsys: pytest.CaptureFixture[str], project: Path, saved: Path, tmp_path: Path
 ) -> None:

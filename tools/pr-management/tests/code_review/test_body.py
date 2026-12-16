@@ -101,6 +101,19 @@ def test_footer_without_contributing_url_still_verifies(variant: str) -> None:
     assert result == {"footer_present": True, "variant": variant, "action": "post"}
 
 
+@pytest.mark.parametrize(("project", "phrase"), [("Apache Foo", "an Apache Foo"), ("Magpie", "a Magpie")])
+def test_footer_article_follows_the_project_name(project: str, phrase: str) -> None:
+    text = body.footer("comment-maintainer", project, URL)
+    assert f"by {phrase} maintainer" in text
+    assert body.verify_footer(_with(text), "comment-maintainer", project)["footer_present"]
+
+
+def test_footer_pinned_to_a_project_rejects_another_name() -> None:
+    text = _with(body.footer("comment-maintainer", "The project", URL))
+    assert body.verify_footer(text, "comment-maintainer")["footer_present"]
+    assert body.verify_footer(text, "comment-maintainer", "Apache Magpie")["action"] == "block"
+
+
 def test_footer_without_contributing_url_truncated_is_blocked() -> None:
     text = body.footer("approve", "Foo", None).rsplit("\n", 1)[0]
     assert body.verify_footer(_with(text), "approve")["action"] == "block"
