@@ -112,3 +112,18 @@ def test_pytest_hook_passes_external_markdown_inputs_to_the_selector():
         ".github/workflows/tests.yml",
     ):
         assert not included(path), path
+
+
+def test_doc_sync_hook_checks_documentation_inputs():
+    pattern = files_pattern("check-doc-sync")
+    for path in (
+        "docs/modes.md",
+        "docs/setup/marketplace.md",
+        "docs/quick-start.md",
+        "docs/quick-start/families.md",
+        "docs/issue-management/README.md",
+        "docs/utilities/install.md",
+    ):
+        assert re.match(pattern, path), path
+    for path in ("docs/security/process.md", "docs/setup/examples/README.md"):
+        assert not re.match(pattern, path), path

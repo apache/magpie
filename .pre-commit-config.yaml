@@ -680,7 +680,7 @@ repos:
         name: check-doc-sync (spec indexes + declared skill counts)
         language: system
         entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-doc-sync.py
-        files: ^(skills/[^/]+/SKILL\.md|plugins/magpie-[^/]+/skills/[^/]+/SKILL\.md|tools/spec-loop/specs/.*\.md|tools/skill-evals/.*|README\.md|docs/modes\.md|docs/setup/marketplace\.md|tools/dev/.*)$
+        files: ^(skills/[^/]+/SKILL\.md|plugins/magpie-[^/]+/skills/[^/]+/SKILL\.md|tools/spec-loop/specs/.*\.md|tools/skill-evals/.*|README\.md|docs/(modes|setup/marketplace|quick-start|quick-start/families|[^/]+/(README|install))\.md|tools/dev/.*)$
         pass_filenames: false
       - id: check-script-inventory
         name: check-script-inventory (install user-scope copies vs script-inventory.md)
