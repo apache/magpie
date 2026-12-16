@@ -16,6 +16,7 @@
     - [Where do the dispatchers start from?](#where-do-the-dispatchers-start-from)
     - [The protected uv cache](#the-protected-uv-cache)
     - [Is the policy approved?](#is-the-policy-approved)
+    - [Adding the framework's grants in one step](#adding-the-frameworks-grants-in-one-step)
     - [One resolution, also used by the guard](#one-resolution-also-used-by-the-guard)
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
     - [Searching the upstream repository](#searching-the-upstream-repository)
@@ -842,6 +843,32 @@ It prints one JSON object and nothing else: `policy` (the discovered path, or `n
 - It exists on `vetted-op-read` only, which is allowlisted and excluded from the sandbox, so the check never prompts.
 
 When `approved` is `false`, the user reviews the policy and approves it again in their own terminal, with the command under [Configuration](#configuration).
+
+### Adding the framework's grants in one step
+
+A new framework version often grants a skill one more operation in the [`[callers]` example](#configuration) (a new `git-*` step, say).
+`vetted-op-grant` adds such grants to the policy and approves the result, behind one confirmation:
+
+```bash
+# In the sandbox: what the example grants the policy's callers and the policy lacks, and why.
+uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan [--json]
+# Outside the sandbox, behind its prompt: add exactly these pairs and approve.
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add <caller>:<operation> [<caller>:<operation> …]
+```
+
+`plan` prints each missing grant with the comment the example gives for it, the callers the example grants only in some policies (not compared), and the `add` command that grants the rest.
+`add` writes the policy in place and the same bytes to its approved copy, and prints the diff and the reasons.
+It refuses, and writes nothing, unless all of these hold:
+
+- the policy on disk is byte for byte its approved copy, so it never approves a change you have not reviewed (a teammate's merged policy edit, say: approve that with `vetted-op-approve` first);
+- every pair is in the example of the installed package `add` runs from, for that caller, and not already granted;
+- the caller is one the policy declares, and one the example grants without a condition (a caller under `# Only in a policy whose …` is granted by hand, as is a new caller);
+- the edit only inserts lines (or one comma after an array's last element), and the result parses to the old policy plus exactly those operations.
+
+The example is shipped inside the package as `caller_grants.toml`, a copy of the README's first `[callers]` block that a test keeps equal, so neither the repository nor an argument decides what may be added.
+`add` belongs in `sandbox.excludedCommands` and `permissions.ask`, never `allow`: its prompt is your approval, and the agent-guard and `sandbox-lint` checks hold it there.
+Under an auto-approving permission mode that prompt is answered by the mode, not by you; the byte-for-byte rule still limits what it can approve to the framework's own example.
+A committed policy is left as a working-tree change: commit it so every checkout gets the grants.
 
 ### One resolution, also used by the guard
 
