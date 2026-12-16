@@ -1780,7 +1780,11 @@ What makes running git unsandboxed acceptable here:
   `url.*.insteadOf`, `filter.*`, `core.fsmonitor`, `core.hooksPath` or
   `include.path` can be planted in a repository's own config; the operation
   refuses to run while the local or worktree config holds any key outside a
-  short list of inert ones (remotes, branch tracking, `user.name`, …). Global
+  short list of inert ones (remotes, branch tracking, `user.name`, …,
+  and `lfs.repositoryformatversion` with, for an `http(s)` endpoint,
+  `lfs.<url>/info/lfs.access` and `lfs.<url>/info/lfs.locksverify`: Git LFS
+  writes them into any repository its commands or hooks run in, and only Git
+  LFS, which nothing here runs, reads them). Global
   and system configuration are the user's own and stay in effect, so an SSH
   wrapper or touch overlay configured there keeps working. The check covers
   every working tree the operation runs git in, and runs again right before
@@ -1805,8 +1809,10 @@ What makes running git unsandboxed acceptable here:
   `required=false`; the list is read again for every git call, so no filter
   runs from the user's own attributes file, or from a driver and a
   `.git/info/attributes` that appear after the check. A repository that uses
-  Git LFS is refused: an `lfs` store in its git directory, or `filter=lfs` in a
-  `.gitattributes` in the index, `HEAD` or a commit the operation checks out,
+  Git LFS is refused: a non-empty `lfs/objects` store in its git directory
+  (an empty `lfs/objects`, and the `lfs/tmp` and `lfs/cache`, which Git LFS
+  leaves in any repository its commands or hooks run in, do not count), or `filter=lfs`
+  in a `.gitattributes` in the index, `HEAD` or a commit the operation checks out,
   since a file would be staged whole and a push would not upload its objects.
   Submodules are not entered (`submodule.recurse=false`, and the clean-tree
   check passes `--ignore-submodules=dirty`), and a partial clone fetches no

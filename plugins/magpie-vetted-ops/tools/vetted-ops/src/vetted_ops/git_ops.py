@@ -199,6 +199,15 @@ SAFE_LOCAL_KEY = re.compile(
     # Read by the `gh stack` extension (AGENTS.md recommends it for stacked pull
     # requests), which writes it to the repository; git itself never reads it.
     | gh-stack\.remote
+    # Written by Git LFS into a repository that does not use it, when one of its
+    # commands (`git lfs status`, `fetch`, ...) or its hooks (installed in the
+    # repository, or for every repository through a `core.hooksPath`) run there:
+    # its storage format, and the authentication mode and lock-check setting the
+    # pre-push hook records for an http(s) endpoint (the subsection keeps its
+    # case; the key is compared lowercased). Only Git LFS reads them, and no
+    # filter or hook runs it here.
+    | lfs\.repositoryformatversion
+    | lfs\.https?://\S+/info/lfs\.(?:access|locksverify)
     )$""",
     re.VERBOSE,
 )
@@ -1298,18 +1307,37 @@ def _assigns_lfs(text: str) -> bool:
     return any(_LFS_ATTRIBUTE.search(line) for line in text.splitlines() if not line.lstrip().startswith("#"))
 
 
+def _has_entries(directory: Path) -> bool:
+    """Whether ``directory`` is a directory holding at least one entry.
+
+    One that exists but cannot be listed counts as holding one: not knowing is
+    not the same as not having.
+    """
+    try:
+        with os.scandir(directory) as entries:
+            return next(entries, None) is not None
+    except FileNotFoundError, NotADirectoryError:
+        return False
+    except OSError:
+        return True
+
+
 def _check_not_lfs(git: Git, worktree: Worktree, targets: Sequence[str] = ()) -> None:
     """Refuse a repository that uses Git LFS.
 
     Every filter driver is switched off here (see `Git._env`) and hooks do not
     run, so a file would be staged whole where Git LFS stores a pointer, and a
     push would not upload the objects. It counts as one when the common git
-    directory holds an ``lfs`` store, or a ``.gitattributes`` in the index,
-    ``HEAD`` or a commit the operation checks out (``targets``) assigns
-    ``filter=lfs``. The files are read as objects, never through a filter.
+    directory holds a non-empty ``lfs/objects`` store, or a ``.gitattributes`` in
+    the index, ``HEAD`` or a commit the operation checks out (``targets``)
+    assigns ``filter=lfs``. The files are read as objects, never through a
+    filter. An empty ``lfs/objects`` and the rest of ``lfs`` (``tmp``,
+    ``cache``) are not a sign: Git LFS creates them in any repository its hooks
+    or commands run in (``git lfs env`` and ``git lfs prune`` create an empty
+    ``lfs/objects``).
     """
-    store = worktree.checkout / ".git" / "lfs"
-    where = f"{str(store)!r}" if os.path.isdir(store) else None
+    store = worktree.checkout / ".git" / "lfs" / "objects"
+    where = f"{str(store)!r}" if _has_entries(store) else None
     if where is None:
         listed = git.run(worktree.path, "ls-files", "-z", "--", _ATTRIBUTES_FILES)
         sources = [(f":{name}", f"{name} in the index") for name in listed.split("\0") if name]
