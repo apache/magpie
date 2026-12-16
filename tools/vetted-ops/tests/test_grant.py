@@ -110,13 +110,17 @@ def _approve(project: Path, approved: Path) -> Path:
 
 
 def test_the_packaged_catalogue_is_the_readmes_example() -> None:
-    expected = grant.readme_example(README.read_text(encoding="utf-8"))
+    expected = grant.catalogue_text(README.read_text(encoding="utf-8"))
     assert PACKAGED.read_text(encoding="utf-8") == expected, (
         "regenerate it: uv run --directory tools/vetted-ops --project . python -c "
-        '"import pathlib; from vetted_ops.grant import readme_example; '
+        '"import pathlib; from vetted_ops.grant import catalogue_text; '
         "pathlib.Path('src/vetted_ops/caller_grants.toml').write_text("
-        "readme_example(pathlib.Path('README.md').read_text()))\""
+        "catalogue_text(pathlib.Path('README.md').read_text()))\""
     )
+
+
+def test_the_packaged_catalogue_has_a_licence_header() -> None:
+    assert PACKAGED.read_text(encoding="utf-8").startswith("# SPDX-License-Identifier: Apache-2.0\n")
 
 
 def test_the_installed_catalogue_reads_every_caller_of_the_example() -> None:
