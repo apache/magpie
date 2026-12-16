@@ -113,7 +113,7 @@ the framework's verify check 8d surfaces:
 The audit phase is a pure classification — given the allow list +
 the adopter's opt-in families, return `forbidden[]` (✗) and
 `missing_recommended[]` (⚠). The apply phase is the only writer:
-flock-guarded read → mutate → atomic rename.
+flock-guarded read → mutate → atomic rename (POSIX only; refused on Windows).
 
 ## Install
 
@@ -219,7 +219,8 @@ $ permission-audit audit .claude/settings.local.json --families security
 
 Atomic add/remove. Concurrent writers (notably the sandbox-
 allowlist helper writing `sandbox.filesystem.*`) serialize via
-POSIX `fcntl.flock` on the target file. Unrelated keys
+POSIX `fcntl.flock` on the target file; on Windows, `apply` refuses
+to edit because `fcntl.flock` is unavailable. Unrelated keys
 (`extraKnownMarketplaces`, `hooks`, `permissions.deny`, etc.) are
 preserved verbatim.
 

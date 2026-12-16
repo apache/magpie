@@ -33,6 +33,8 @@ silently clobber each other. The edit path is:
 5. `os.replace(tmp, target)` — atomic on the same filesystem.
 6. Release the lock.
 
+On Windows, apply refuses to edit with ValueError before any filesystem access.
+
 A settings file that is a symbolic link is refused: the edit would
 replace the link with a copy of what it points at.
 
@@ -48,15 +50,21 @@ The function preserves every other key in the file verbatim
 is touched. Top-level keys are written in their original order.
 """
 
-import fcntl
 import json
 import os
 import stat
+import sys
 import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
+
+# Importing the tool works on Windows, but apply_changes refuses without fcntl.
+if sys.platform != "win32":
+    import fcntl
+else:
+    fcntl = None  # type: ignore[assignment]
 
 # Each retry means another writer finished an edit while we waited for the
 # lock; give up rather than spin if the file never stops being replaced.
@@ -87,6 +95,7 @@ def _lock_current(settings_path: Path) -> TextIO | None:
     names the locked file: another writer's `os.replace` (or a removal)
     landed while we waited, so the lock and the content behind it are stale.
     """
+    assert fcntl is not None
     try:
         fd = os.open(settings_path, os.O_RDWR | os.O_NOFOLLOW)
     except OSError as e:
@@ -135,10 +144,15 @@ def apply_changes(
         FileNotFoundError: if the file does not exist and
             `create_if_missing` is False.
         ValueError: if the file is a symbolic link or not valid JSON, or
-            if `permissions.allow` is present but not a list.
+            if `permissions.allow` is present but not a list, or fcntl is unavailable.
         RuntimeError: if another writer replaced the file every time
             the lock was granted, `_LOCK_ATTEMPTS` times in a row.
     """
+    if fcntl is None:
+        raise ValueError(
+            "permission-audit edit requires POSIX fcntl.flock; editing is not supported on Windows"
+        )
+
     additions_list = list(additions)
     removals_set = set(removals)
     file_was_created = False
@@ -228,4 +242,5 @@ def apply_changes(
 
             return EditOutcome(added=added, removed=removed, file_was_created=file_was_created)
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
