@@ -41,9 +41,13 @@ HOOKS = ("workspace-ruff-check", "workspace-ruff-format", "workspace-ty")
 MARKDOWN_ONLY_PATH = "plugins/magpie-setup/skills/setup/SKILL.md"
 
 
-def files_pattern(hook_id: str) -> str:
+def hook_block(hook_id: str) -> str:
     text = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
-    block = text.split(f"- id: {hook_id}\n", 1)[1].split("pass_filenames:", 1)[0]
+    return text.split(f"- id: {hook_id}\n", 1)[1].split("- id:", 1)[0]
+
+
+def files_pattern(hook_id: str) -> str:
+    block = hook_block(hook_id)
     match = re.search(r"files: (.+)", block)
     assert match is not None
     return match.group(1)
@@ -86,8 +90,7 @@ def test_markdown_only_changes_skip_the_static_checks():
 
 
 def test_pytest_hook_passes_external_markdown_inputs_to_the_selector():
-    text = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
-    block = text.split("- id: workspace-pytest\n", 1)[1].split("- id:", 1)[0]
+    block = hook_block("workspace-pytest")
     files = re.search(r"^        files: (.+)$", block, re.M)
     exclude = re.search(r"^        exclude: (.+)$", block, re.M)
 
@@ -114,16 +117,9 @@ def test_pytest_hook_passes_external_markdown_inputs_to_the_selector():
         assert not included(path), path
 
 
-def test_doc_sync_hook_checks_documentation_inputs():
-    pattern = files_pattern("check-doc-sync")
-    for path in (
-        "docs/modes.md",
-        "docs/setup/marketplace.md",
-        "docs/quick-start.md",
-        "docs/quick-start/families.md",
-        "docs/issue-management/README.md",
-        "docs/utilities/install.md",
-    ):
-        assert re.match(pattern, path), path
-    for path in ("docs/security/process.md", "docs/setup/examples/README.md"):
-        assert not re.match(pattern, path), path
+def test_doc_sync_runs_even_when_no_changed_path_remains():
+    """A deleted family install page still needs to fail the whole-tree check."""
+    block = hook_block("check-doc-sync")
+    assert re.search(r"^        always_run: true$", block, re.M)
+    assert re.search(r"^        pass_filenames: false$", block, re.M)
+    assert not re.search(r"^        files:", block, re.M)
