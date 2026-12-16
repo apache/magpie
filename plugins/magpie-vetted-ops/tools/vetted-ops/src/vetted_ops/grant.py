@@ -37,9 +37,9 @@ point narrows that path to one shape:
   equal the old policy plus exactly those operations.
 
 The example is `CATALOGUE`, a verbatim copy of the first ``[callers]`` example
-of the vetted-ops README shipped inside the package (a test keeps the two
-equal), read from the installed package `add` runs from, never from the
-repository or a parameter.
+of the vetted-ops README under a licence header, shipped inside the package (a
+test keeps the two equal), read from the installed package `add` runs from,
+never from the repository or a parameter.
 """
 
 import argparse
@@ -63,6 +63,13 @@ EXIT_OK = 0
 EXIT_REFUSED = 2
 #: The packaged copy of the README's main ``[callers]`` example.
 CATALOGUE = "caller_grants.toml"
+#: The lines `CATALOGUE` starts with, ahead of the example: a shipped file needs a licence header.
+CATALOGUE_HEADER = (
+    "# SPDX-License-Identifier: Apache-2.0\n"
+    "# https://www.apache.org/licenses/LICENSE-2.0\n"
+    "# Generated from the first [callers] example of tools/vetted-ops/README.md: do not edit.\n"
+    "\n"
+)
 #: A comment directly above a caller that limits it to some policies: such a
 #: caller is never granted here, only by hand.
 _CONDITION = re.compile(r"^\s*#\s*Only in a policy\b")
@@ -83,6 +90,11 @@ def readme_example(readme: str) -> str:
         if re.search(r"^\[callers\]", block, re.M):
             return block
     raise ValueError("the README has no [callers] example")
+
+
+def catalogue_text(readme: str) -> str:
+    """What `CATALOGUE` holds: the licence header, then the README's example."""
+    return CATALOGUE_HEADER + readme_example(readme)
 
 
 @dataclass(frozen=True)
