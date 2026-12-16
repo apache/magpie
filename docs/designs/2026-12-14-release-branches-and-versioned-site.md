@@ -161,9 +161,9 @@ Measures the audit finds missing that this proposal does not cover (signed commi
 
 | URL | Content | Built from |
 |---|---|---|
-| <https://magpie.apache.org/> | The latest **release**'s documentation and install instructions | the latest release tag (`0.9.0`) |
-| <https://magpie.apache.org/0.9.0/> | That release's documentation, frozen | tag `0.9.0` |
-| <https://dev.magpie.apache.org/> | Development documentation | `main` |
+| `https://magpie.apache.org/` | The latest **release**'s documentation and install instructions | the latest release tag (`0.9.0`) |
+| `https://magpie.apache.org/0.9.0/` | That release's documentation, frozen | tag `0.9.0` |
+| `https://dev.magpie.apache.org/` | Development documentation | `main` |
 
 For `0.9.0`, `/` and `/0.9.0/` hold the same content.
 When `1.0.0` is released, `/` moves to `1.0.0`, `/0.9.0/` stays as it is, and every versioned page gets a **version selector** that links to the same page under the other versions (falling back to that version's home page when the page does not exist there).
