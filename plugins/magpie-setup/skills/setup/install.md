@@ -2084,6 +2084,14 @@ whole doc set; do not ask separately per file.
 
 ## Step 12 — Post-install sync + worktree propagation + sandbox-allowlist + sanity check
 
+Before syncing or staging a Codex guard, check for `.codex/rules/magpie.rules`
+or a Magpie project hook in `.codex/config.toml`. With neither present,
+offer the profile separately on fresh adoption. Show the diff and explain
+that the sandbox, network and approval settings apply to every Codex session
+that loads the trusted project, including work outside Magpie. Require an
+explicit yes. Otherwise skip Codex files, guard staging, lint and recap
+entries. On later syncs leave an absent profile alone unless requested.
+
 Four passes, in this order:
 
 1. **Sync hooks and config from the snapshot.** Walk every
@@ -2159,8 +2167,7 @@ Four passes, in this order:
      version's bundled `guards.d/*.py` and every skill-owned
      `skills/*/guards/*.py`.
 
-   **Codex project policy is the reviewed Codex half of the runtime
-   support.** Merge the snapshot's `.codex/config.toml` and
+   **For opted-in Codex projects only**, merge the snapshot's `.codex/config.toml` and
    `.codex/rules/magpie.rules` into the adopter root:
 
    - On a fresh adopter with no matching file, copy and stage it.

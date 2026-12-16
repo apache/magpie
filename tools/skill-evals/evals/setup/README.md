@@ -5,10 +5,11 @@
 
 Behavioral evals for the `setup` skill.
 
-## Suites (187 cases total)
+## Suites (191 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
+| codex-profile-opt-in | install.md § Step 12 | 4 | Ask before adopting the Codex profile, respect a refusal, leave unrelated settings alone on sync, and merge after consent. |
 | step-verify-drift | verify.md § Check 3 (drift) | 5 | clean, method/URL mismatch, ref mismatch, svn-zip SHA-512 mismatch, local lock missing |
 | verify-default-set | verify.md § Committed default set | 4 | no committed `enabledPlugins` block (absent, not a fault), every floor member present (current), some but not all present (stale — the only fault this check reports), a lock whose floor was enlarged to four (stale, naming the fourth) |
 | uninstall-default-set | uninstall.md § Committed default set | 3 | committed block is exactly the floor (all three removed, nothing kept), a mixed block with other Magpie and other-vendor plugins (only the floor removed, everything else kept), a lock whose floor was enlarged to four (all four removed — no entry orphaned behind a deleted marketplace) |

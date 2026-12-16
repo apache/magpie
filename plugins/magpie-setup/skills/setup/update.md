@@ -919,8 +919,10 @@ rather than pulls in via symlink. Examples:
   reported as removable. Staged copies of earlier versions are
   reported as removable, with the command from
   [After an update](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#after-an-update).
-- The committed `.codex/config.toml` and `.codex/rules/magpie.rules`:
-  compare them with the current snapshot policy, whose guard hook is
+- Codex project policy: skip this item unless the project has
+  `.codex/rules/magpie.rules` or a Magpie project hook in `.codex/config.toml`.
+  Report a partial profile and ask before restoring missing files.
+  Compare the config and rules with the current snapshot policy, whose guard hook is
   the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
   (an older entry loading `.apache-magpie/tools/agent-guard/src` is
   replaced with it). Preserve unrelated
