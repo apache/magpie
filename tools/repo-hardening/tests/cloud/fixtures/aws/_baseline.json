@@ -1,0 +1,183 @@
+{
+  "responses": [
+    {
+      "operation": "aws-iam-list-oidc-providers",
+      "params": {},
+      "result": {
+        "OpenIDConnectProviderList": [
+          {"Arn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"}
+        ]
+      }
+    },
+    {
+      "operation": "aws-iam-get-oidc-provider",
+      "params": {"oidc_provider_arn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},
+      "result": {
+        "Url": "token.actions.githubusercontent.com",
+        "ClientIDList": ["sts.amazonaws.com"],
+        "ThumbprintList": ["6938fd4d98bab03faadb97b34396831e3780aea1"],
+        "CreateDate": "2025-01-01T00:00:00+00:00"
+      }
+    },
+    {
+      "operation": "aws-iam-list-roles",
+      "params": {},
+      "result": {
+        "Roles": [
+          {
+            "Path": "/github/",
+            "RoleName": "publish",
+            "RoleId": "AROAXAMPLEPUBLISH",
+            "Arn": "arn:aws:iam::123456789012:role/github/publish",
+            "Description": "Widget publisher",
+            "AssumeRolePolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {"Federated": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},
+                  "Action": "sts:AssumeRoleWithWebIdentity",
+                  "Condition": {
+                    "StringEquals": {
+                      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                      "token.actions.githubusercontent.com:sub": "repo:acme/widget:environment:release",
+                      "token.actions.githubusercontent.com:repository_id": "123456789",
+                      "token.actions.githubusercontent.com:repository_owner_id": "987654",
+                      "token.actions.githubusercontent.com:repository_visibility": "public"
+                    }
+                  }
+                }
+              ]
+            },
+            "MaxSessionDuration": 3600
+          }
+        ],
+        "IsTruncated": false
+      }
+    },
+    {
+      "operation": "aws-iam-get-role",
+      "params": {"role": "publish"},
+      "result": {
+        "Role": {
+          "Path": "/github/",
+          "RoleName": "publish",
+          "RoleId": "AROAXAMPLEPUBLISH",
+          "Arn": "arn:aws:iam::123456789012:role/github/publish",
+          "Description": "Widget publisher",
+          "MaxSessionDuration": 3600,
+          "RoleLastUsed": {"LastUsedDate": "2026-12-10T12:00:00+00:00", "Region": "us-west-2"},
+          "AssumeRolePolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {"Federated": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Condition": {
+                  "StringEquals": {
+                    "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                    "token.actions.githubusercontent.com:sub": "repo:acme/widget:environment:release",
+                    "token.actions.githubusercontent.com:repository_id": "123456789",
+                    "token.actions.githubusercontent.com:repository_owner_id": "987654",
+                    "token.actions.githubusercontent.com:repository_visibility": "public"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "operation": "aws-iam-list-access-keys",
+      "params": {"user": "publish"},
+      "result": {"AccessKeyMetadata": [], "IsTruncated": false}
+    },
+    {
+      "operation": "aws-iam-list-attached-role-policies",
+      "params": {"role": "publish"},
+      "result": {
+        "AttachedPolicies": [
+          {"PolicyName": "widget-publish", "PolicyArn": "arn:aws:iam::123456789012:policy/widget-publish"}
+        ],
+        "IsTruncated": false
+      }
+    },
+    {
+      "operation": "aws-iam-get-policy",
+      "params": {"policy_arn": "arn:aws:iam::123456789012:policy/widget-publish"},
+      "result": {
+        "Policy": {
+          "PolicyName": "widget-publish",
+          "Arn": "arn:aws:iam::123456789012:policy/widget-publish",
+          "DefaultVersionId": "v3",
+          "AttachmentCount": 1,
+          "IsAttachable": true
+        }
+      }
+    },
+    {
+      "operation": "aws-iam-get-policy-version",
+      "params": {"policy_arn": "arn:aws:iam::123456789012:policy/widget-publish", "version": "v3"},
+      "result": {
+        "PolicyVersion": {
+          "Document": {
+            "Version": "2012-10-17",
+            "Statement": [
+              {"Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::acme-widget-live/*"}
+            ]
+          },
+          "VersionId": "v3",
+          "IsDefaultVersion": true
+        }
+      }
+    },
+    {
+      "operation": "aws-iam-list-role-policies",
+      "params": {"role": "publish"},
+      "result": {"PolicyNames": ["deny-unused-services"], "IsTruncated": false}
+    },
+    {
+      "operation": "aws-iam-get-role-policy",
+      "params": {"role": "publish", "policy": "deny-unused-services"},
+      "result": {
+        "RoleName": "publish",
+        "PolicyName": "deny-unused-services",
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [{"Effect": "Deny", "Action": "ec2:*", "Resource": "*"}]
+        }
+      }
+    },
+    {
+      "operation": "aws-s3api-get-bucket-versioning",
+      "params": {"bucket": "acme-widget-live"},
+      "result": {"Status": "Enabled", "MFADelete": "Disabled"}
+    },
+    {
+      "operation": "aws-s3api-get-bucket-lifecycle-configuration",
+      "params": {"bucket": "acme-widget-live"},
+      "result": {
+        "Rules": [
+          {
+            "ID": "cloud/workload/storage.tf",
+            "Status": "Enabled",
+            "Filter": {"Prefix": ""},
+            "NoncurrentVersionExpiration": {"NoncurrentDays": 30}
+          }
+        ]
+      }
+    },
+    {
+      "operation": "aws-s3api-get-object-lock-configuration",
+      "params": {"bucket": "acme-widget-live"},
+      "result": {
+        "ObjectLockConfiguration": {
+          "ObjectLockEnabled": "Enabled",
+          "Rule": {"DefaultRetention": {"Mode": "GOVERNANCE", "Days": 30}}
+        }
+      }
+    }
+  ]
+}
