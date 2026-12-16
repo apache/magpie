@@ -127,8 +127,17 @@ def test_footer_article_follows_the_project_name(project: str, phrase: str) -> N
     assert body.verify_footer(_with(text), "comment-maintainer")["footer_present"]
 
 
-def test_footer_with_the_wrong_article_is_blocked() -> None:
-    text = _with(body.footer("comment-maintainer", "Apache Foo", URL).replace("an Apache", "a Apache"))
+@pytest.mark.parametrize("pinned", [None, "Unomi"])
+def test_footer_with_the_article_corrected_by_hand_still_verifies(pinned: str | None) -> None:
+    """The article is a guess (`an Unomi`); a reviewer who corrects it must not be blocked."""
+    text = body.footer("comment-maintainer", "Unomi", URL)
+    assert "by an Unomi maintainer" in text
+    fixed = _with(text.replace("an Unomi", "a Unomi"))
+    assert body.verify_footer(fixed, "comment-maintainer", pinned)["action"] == "post"
+
+
+def test_footer_with_another_word_for_the_article_is_blocked() -> None:
+    text = _with(body.footer("comment-maintainer", "Apache Foo", URL).replace("an Apache", "the Apache"))
     assert body.verify_footer(text, "comment-maintainer")["action"] == "block"
 
 

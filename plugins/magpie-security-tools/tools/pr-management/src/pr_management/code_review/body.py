@@ -85,11 +85,12 @@ def footer(variant: str, project: str, contributing_url: str | None) -> str:
 
 def _footer_regex(
     variant: str, with_contributing_link: bool = True, project: str | None = None
-) -> tuple[re.Pattern[str], list[str]]:
-    """The footer as a pattern over the flattened body, and the role of each capture group.
+) -> re.Pattern[str]:
+    """The footer as a pattern over the flattened body.
 
-    Without `project`, the article and name slots are captured (`article`, `project`) so
-    `verify_footer` can check that every slot names one project with its article.
+    Either article passes before the name: `_article` is a heuristic, and a reviewer who
+    corrects its guess must not have the footer blocked. Without `project`, each name slot
+    is captured so `verify_footer` can check that the footer names one project throughout.
     """
     raw = template(f"footer-{variant}")
     if not with_contributing_link:
@@ -98,44 +99,31 @@ def _footer_regex(
     raw = raw.replace("<PROJECT>", " PROJECTSLOT ")
     raw = raw.replace("<upstream_contributing_docs_url>", " URLSLOT ")
     parts = []
-    groups = []
     for word in _MARKUP.sub(" ", raw).split():
         if word == "ARTICLESLOT":
-            if project:
-                parts.append(re.escape(_article(project)))
-            else:
-                parts.append(r"(an?)")
-                groups.append("article")
+            parts.append(r"an?")
         elif word == "PROJECTSLOT":
             if project:
                 parts.append(r"\s+".join(re.escape(w) for w in _MARKUP.sub(" ", project).split()))
             else:
                 parts.append(r"(\S+(?:\s+\S+){0,3}?)")
-                groups.append("project")
         elif word == "URLSLOT":
             parts.append(r"\S+")
         else:
             parts.append(re.escape(word))
-    return re.compile(r"\s+".join(parts) + r"\s*$", re.DOTALL), groups
+    return re.compile(r"\s+".join(parts) + r"\s*$", re.DOTALL)
 
 
-def _slots_agree(match: re.Match[str], groups: list[str]) -> bool:
-    """Every name slot holds the same name, and every article fits the name after it."""
-    names = {" ".join(match.group(i + 1).split()) for i, role in enumerate(groups) if role == "project"}
-    if len(names) > 1:
-        return False
-    return all(
-        match.group(i + 1) == _article(match.group(i + 2))
-        for i, role in enumerate(groups)
-        if role == "article"
-    )
+def _one_name(match: re.Match[str]) -> bool:
+    """Every captured name slot holds the same name."""
+    return len({" ".join(name.split()) for name in match.groups()}) <= 1
 
 
 def verify_footer(body: str, variant: str | None = None, project: str | None = None) -> dict[str, Any]:
     """Golden rule 5: does the body end with a verbatim footer (any variant, or the one named)?
 
-    With `project`, the footer must name exactly that project, with its article; without it,
-    any name passes as long as the footer names one project throughout, with its article.
+    With `project`, the footer must name exactly that project; without it, any name passes as
+    long as the footer names one project throughout. Either article (`a` / `an`) passes.
     """
     flat = _MARKUP.sub(" ", body)
     variants = (
@@ -143,9 +131,8 @@ def verify_footer(body: str, variant: str | None = None, project: str | None = N
     )
     for name in variants:
         for link in (True, False):
-            pattern, groups = _footer_regex(name, link, project)
-            match = pattern.search(flat)
-            if match and _slots_agree(match, groups):
+            match = _footer_regex(name, link, project).search(flat)
+            if match and _one_name(match):
                 return {"footer_present": True, "variant": name, "action": "post"}
     return {"footer_present": False, "variant": None, "action": "block"}
 

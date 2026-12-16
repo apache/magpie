@@ -266,7 +266,7 @@ uv run --project <framework>/tools/pr-management pr-management code-review <subc
 | `reviewers` | ranked reviewer suggestions |
 | `render` | the review body file, the payload file, inline anchors (line, side, position), the post and verification commands, and the optional auto-merge command |
 | `pick` | the parsed picker choice |
-| `mention-scan`, `verify-footer` | live `@`-mentions in a draft; whether the footer matches the template and names the project (`--project`, else `project.md` → `project_name`) with its article |
+| `mention-scan`, `verify-footer` | live `@`-mentions in a draft; whether the footer matches the template and names the project (`--project`, else `project.md` → `project_name`), with either article |
 | `guard` | the head-SHA recheck before posting |
 | `slop-comment` | the slop-warning body, the comment, close and lock commands, and the report link |
 | `session record`, `session summary` | the session counts and summary text |
