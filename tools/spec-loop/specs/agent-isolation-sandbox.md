@@ -660,6 +660,8 @@ See `docs/adapters/harnesses/junie.md`.
   `sandbox-lint --antigravity` accepts only that shipped command, with the engine path free (the same in the check and in `PYTHONPATH`)
   and deny reasons free of quotes, backslashes and control characters,
   and names another `agent_guard` entry (the retired `agent_guard/__init__.py`, a guard without the fallbacks) in its error.
+  Run directly, `agent_guard/__init__.py --antigravity` prints a deny decision pointing at `~/.gemini/config/hooks.json` and exits 0;
+  under a `python3` older than 3.14 it cannot compile and exits 1, so it fails open.
   `sandbox-lint --antigravity tools/agent-isolation/antigravity` checks the static templates;
   static checks do not establish what a live `agy` session enforces.
 - `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (permission rules, sandboxed bash tool),
