@@ -107,6 +107,8 @@ It writes only the user's `~/.gemini/` files; it never asks for, or writes, any 
    Set `agentMode` to `""` (the Default mode) or `plan`.
    Since CLI 1.5.7 an unset `agentMode` starts in Auto, headless `-p` runs included; `accept-edits` and `auto` approve edits or commands without review.
 4. **Register the guard.** Merge the `magpie-agent-guard` entry from the shipped `hooks.json`, with the path resolved in step 1.
+   The engine path appears twice, in the existence check and in `PYTHONPATH`; change both and nothing else, since `sandbox-lint` accepts only that command.
+   A stale entry without the deny fallbacks fails open, so replace it rather than keep it.
    Keep exactly one effective guard registration; propose correcting a stale or duplicate entry instead of appending another.
    Hooks in `~/.gemini/antigravity-cli/settings.json` are not loaded, so the registration must go in `~/.gemini/config/hooks.json`.
 5. **Validate and launch.** Lint the merged files, then start a new session through the wrapper and complete [Verify](#verify).
@@ -235,6 +237,9 @@ A launch with no terminal and no recorded answer starts without the hosts and sa
 The user-scope `PreToolUse` hook passes every `run_command` call to Magpie's shared [action guard](../../../tools/agent-guard/README.md#antigravity).
 A deny returns `{"decision": "deny", "reason": …}`, which blocks the call and shows the reason to the model; anything else returns `allow`, which defers to the permission rules instead of approving the call.
 The guard retains the shared engine's fail-open behavior for malformed events, and covers shell calls only.
+Antigravity ignores a hook's non-zero exit, so the shipped command never relies on one: a missing launcher, a missing engine, a launcher refusal or a guard failure prints a deny decision and exits 0.
+`sandbox-lint --antigravity` accepts only that command, with its engine path changed, so a registration that can exit non-zero or skip the guard is reported.
+A hook that times out still lets the call through.
 
 ## Reuse framework MCP servers
 
@@ -340,7 +345,7 @@ Remove the Magpie `permissions` rules only on the operator's approval; preserve 
 - **Rule matching:** command rules are prefix matches, and path rules do not resolve symlinks. `~` in `read_file` rules is still not expanded, so write home paths as absolute paths.
 - **Workspace hooks:** Antigravity write-protects `.agents/` for sandboxed commands, so a sandboxed command cannot create `.agents/hooks.json` or `.agents/mcp_config.json`; native edits remain covered by the shipped deny.
   A hook already present in a repository still runs outside the sandbox in the next session, so treat an unexpected `.agents/hooks.json` or `.agents/mcp_config.json` as untrusted and remove it before starting `agy`.
-- **Plugin location:** the CLI stages a plugin as a full copy of the repository, `tools/` included, at `~/.gemini/config/plugins/<name>/`, not the `~/.gemini/antigravity-cli/plugins/` the upstream docs name. If a later version moves it, the guard path in `hooks.json` stops resolving and the guard silently stops running; [Verify](#verify) catches that.
+- **Plugin location:** the CLI stages a plugin as a full copy of the repository, `tools/` included, at `~/.gemini/config/plugins/<name>/`, not the `~/.gemini/antigravity-cli/plugins/` the upstream docs name. If a later version moves it, the guard path in `hooks.json` stops resolving and the hook denies every shell call, naming `agy plugin list --json`; repoint the hook at the new path.
 - **Validation scope:** a local `agy plugin install` with a guard denial, the guard event and decisions, headless soft-deny, the macOS sandbox probe, the six [Verify](#verify) requests and a few skills end to end were exercised with CLI 1.5.23 on macOS. Linux, Windows, the App, the IDE, and authenticated MCP workflows remain unverified.
 
 ## Developer checks
