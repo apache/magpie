@@ -48,8 +48,17 @@ Render the title, the body and the `gh issue create` line from the saved list:
 prepare plan --prs <scratch>/prs.json --version <version> --product-name "<product-name>" \
   --previous-tag <tag> --base <release-branch-base> --upstream <upstream> \
   --train "<train name>" --rm "<release manager>" [--template <project-config>/<release_planning_issue_template>] \
-  [--skip-empty-check "<reason>"]
+  [--skip-empty-check "<reason>"] [--cut-date <YYYY-MM-DD> --rm-login <github-login>]
 ```
+
+When `<project-config>/project.md` sets `release_plans.backend: upstream-issue`, this issue is the release plan the security skills read
+([`tools/report-store` § `upstream-issue` backend](../../../../tools/report-store/README.md#upstream-issue-backend)).
+Pass `--cut-date` and `--rm-login`: the body then carries the `release-plan` block and the create line sets `--milestone "<version>"`.
+Ask the RM for the cut date; never guess or derive it.
+`--rm-login` is the RM's GitHub login, never a display name.
+The block lists no trackers, and nothing from the security tracker goes into this public issue.
+The milestone titled `<version>` must exist on `<upstream>` before the create line runs: when it does not, tell the RM to create it.
+With any other backend, leave both flags out.
 
 The body is `release_planning_issue_template` (path under `<project-config>/`) when set, with its placeholders filled, otherwise the default template:
 version, train, base branch, previous tag, the merged PRs numbered and grouped by their first label, the lifecycle checklist, the artefact and timestamp sections.
@@ -68,6 +77,9 @@ gh issue create \
   --title "Release <product-name> <version>" \
   --body-file <scratch>/planning-issue-body-<version>.md \
   --label "release-planning"
+  # with release_plans.backend upstream-issue, the rendered line ends instead with:
+  #   --label "release-planning" \
+  #   --milestone "<version>"
 ```
 
 Return ONLY valid JSON with this structure (the `plan` command's fields, without `body_file`, `create_command` and `unfilled_placeholders`):

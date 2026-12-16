@@ -72,7 +72,7 @@ says which file is missing.
 |---|---|---|
 | [`canned-responses.md`](../../plugins/magpie-setup/templates/canned-responses.md) | Reusable reporter-facing reply templates. | `announce-draft`, `vote-draft` |
 | [`ipmc-roster.md`](../../plugins/magpie-setup/templates/ipmc-roster.md) | Incubator PMC roster for ASF podling votes | `promote`, `vote-tally` |
-| [`project.md`](../../plugins/magpie-setup/templates/project.md) | Project manifest. Identity, repositories, mailing lists, tools enabled, CVE tooling, GitHub project-board + issue-template field declarations. The single file every skill reads to resolve project-scoped references. | `audit-report` |
+| [`project.md`](../../plugins/magpie-setup/templates/project.md) | Project manifest. Identity, repositories, mailing lists, tools enabled, CVE tooling, GitHub project-board + issue-template field declarations. The single file every skill reads to resolve project-scoped references. | `audit-report`, `prepare` |
 
 <!-- END generated: skill-config -->
 

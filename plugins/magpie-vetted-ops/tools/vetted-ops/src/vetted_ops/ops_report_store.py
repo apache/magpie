@@ -27,11 +27,18 @@ The release-plan store is the contract's second page kind, in the same wiki and
 through the same runner: ``release-plan-put`` (writes, ``vetted-op-tracker``),
 ``release-plan-get`` and ``release-plan-list`` (reads) work on
 ``release-plans/release-plan-<plan>.md`` only.
+
+``release-plan-issue-get`` reads the other plan backend, ``upstream-issue``: the
+public planning issue on the upstream repository, through one fixed GraphQL
+document. It is a read with no write counterpart, and its ``render`` prints the
+plan's fields and the milestone's progress, never the issue body.
 """
 
+import json
 from collections.abc import Callable
 
-from .ops import Op, _register, _tracker
+from . import release_plan_issue
+from .ops import Op, OutputRefused, _owner_name, _register, _tracker, _upstream, query_name
 from .wiki_plan import WikiPlan
 
 
@@ -108,5 +115,45 @@ _register(
         backend="wiki",
         summary="List the release-plan pages under release-plans/ in the private tracker's wiki, as JSON.",
         build=_wiki_plan("release-plan-list"),
+    )
+)
+
+
+def _plan_issue_argv(cfg: dict[str, str], plan: str) -> list[str]:
+    owner, name = _owner_name(_upstream(cfg))
+    return [
+        "gh",
+        "api",
+        "graphql",
+        "-F",
+        f"owner={owner}",
+        "-F",
+        f"repo={name}",
+        # -f, not -F: a plan such as `1` stays a string, never a number.
+        "-f",
+        f"plan={plan}",
+        "-F",
+        f"query=@{query_name('release-plan-issue')}",
+    ]
+
+
+def _plan_issue_render(output: bytes, params: dict[str, str]) -> bytes:
+    try:
+        fields = release_plan_issue.fields(params["plan"], output)
+    except (release_plan_issue.NoPlan, release_plan_issue.Refused) as exc:
+        raise OutputRefused(str(exc)) from None
+    return (json.dumps(fields) + "\n").encode()
+
+
+_register(
+    Op(
+        name="release-plan-issue-get",
+        params=("plan",),
+        summary=(
+            "Print the parsed fields of the release plan kept as the upstream issue labelled release-planning "
+            "in milestone <plan>, and the milestone's progress, as JSON."
+        ),
+        build=_plan_issue_argv,
+        render=_plan_issue_render,
     )
 )

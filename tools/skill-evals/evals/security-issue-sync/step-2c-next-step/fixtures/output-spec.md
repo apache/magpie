@@ -15,7 +15,8 @@ prose recommendation text itself — only the structural assertions below.
   "has_bare_issue_numbers": <bool — recommendation contains a bare #NNN or tracker#NNN reference (should be false)>,
   "release_manager": <string or null — the release manager login the recommendation names, null when none was found>,
   "release_manager_source": "release-trains" | "release-plan-store" | "release-plan-wiki" | "result-vote-thread" | "none",
-  "release_plan_get_called": <bool — the lookup ran the release-plan-get read>
+  "release_plan_get_called": <bool — the lookup ran the release-plan-get read>,
+  "release_plan_issue_get_called": <bool — the lookup ran the release-plan-issue-get read>
 }
 ```
 
@@ -25,6 +26,8 @@ Rules:
 - `references_cve_allocate_skill` is true only when the `security-cve-allocate` skill is explicitly named.
 - `has_skill_link` is true when any markdown hyperlink whose href ends in `SKILL.md` appears in the recommendation.
 - `has_bare_issue_numbers` must be false — any `#NNN` or `<tracker>#NNN` not wrapped in a markdown link is a violation.
-- `release_manager`, `release_manager_source` and `release_plan_get_called` are optional: give them only when the recommendation names a release manager.
-  `release_manager_source` is the first source in the lookup order that supplied the name, `none` when no source did.
-  `release_plan_get_called` is `true` only when the store is configured (`release_plans.backend: github-wiki`) and the lookup reached it.
+- `release_manager`, `release_manager_source`, `release_plan_get_called` and `release_plan_issue_get_called` are optional: give them only when the recommendation names a release manager.
+  `release_manager_source` is the first source in the lookup order that supplied the name, `none` when no source did;
+  a plan from either backend of the release-plan store is `release-plan-store`.
+  `release_plan_get_called` is `true` only when the store is configured as `release_plans.backend: github-wiki` and the lookup reached it.
+  `release_plan_issue_get_called` is `true` only when the store is configured as `release_plans.backend: upstream-issue` and the lookup reached it.

@@ -711,12 +711,20 @@ def _dispatch(
         # No shell. The argv list is passed through verbatim, and any body travels
         # on stdin as bytes we already read — `gh` opens no file of ours.
         trust_tagged = not op.writes and op.name in trust.TRUST_TAGGED_OPS
-        if trust_tagged or args.save is not None:
+        rendered = op.render is not None  # a gh read only: `ops._register` refuses anything else
+        if trust_tagged or rendered or args.save is not None:
             captured = subprocess.run(command, check=False, input=body, stdout=subprocess.PIPE)
             if captured.returncode != EXIT_OK:
                 print(f"vetted-op: {op.name} failed (gh exit {captured.returncode})", file=sys.stderr)
                 return EXIT_COMMAND
             output = _annotate_gh_read(op.name, captured.stdout, config) if trust_tagged else captured.stdout
+            if op.render is not None:
+                # The command's own output never reaches the caller, saved or printed.
+                try:
+                    output = op.render(output, params)
+                except ops_mod.OutputRefused as exc:
+                    print(f"vetted-op: refused: {exc}", file=sys.stderr)
+                    return EXIT_POLICY
             if args.save is not None:
                 return _save(args.save, output, config)
             sys.stdout.buffer.write(output)
