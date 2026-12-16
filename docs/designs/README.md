@@ -32,6 +32,7 @@ what was designed and deliberately not built.
 | [A protected uv cache for vetted operations](2026-12-08-vetted-ops-uv-cache.md) | Partially built: launcher and cache ship; call-site migration outstanding (#2176) |
 | [Repository hardening in the repo-health family](2026-12-12-repo-hardening.md) ([plan](2026-12-12-repo-hardening-plan.md)) | Proposed |
 | [OpenSandbox as the whole-agent boundary for 1.0](2026-12-08-opensandbox-integration.md) | Proposed; tracks #2551 |
+| [Release branches, review rules and a versioned site](2026-12-14-release-branches-and-versioned-site.md) | Proposed, for discussion on `dev@` |
 
 One document per subject, describing the result rather than the phases it was
 built in. While a design is being implemented it may be split into plans; when
