@@ -753,6 +753,9 @@ framework checkout has no tracker (#2320).
 installed skill the README `[callers]` example names, with that example and
 reports missing operations as a minimal TOML diff for the user to save; it never
 proposes removing a grant.
+For callers an approved policy declares it takes the missing list from
+`vetted-op-grant plan --json` and proposes the one `vetted-op-grant add` command
+instead, which `setup-upgrade` runs as a plan item behind its prompt.
 For a caller that opens and labels pull requests it also lists the upstream's
 `<dimension>:<value>` labels and proposes them by name in `[values]
 upstream_labels`, grouped by prefix.

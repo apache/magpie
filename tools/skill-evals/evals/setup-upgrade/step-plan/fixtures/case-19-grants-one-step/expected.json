@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "group": "add",
+      "bypass": false,
+      "id": "declared-callers-missing-grants"
+    }
+  ],
+  "run_yourself": [
+    "undeclared-caller-release-prepare"
+  ],
+  "still_open": [],
+  "isolated_offer": false,
+  "nothing_to_do": false
+}

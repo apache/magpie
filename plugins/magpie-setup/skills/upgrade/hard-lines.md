@@ -14,12 +14,29 @@ A hard-line item is never under *Still open*.
 Covers `.apache-magpie-overrides/tools/vetted-ops/**` and the personal-layer copies.
 It is a security control, and the sandbox profile denies the agent's writes to it.
 
-Two vetted-ops findings always land under *Run these yourself*, rendered as this section describes (the minimal grant diff, then the re-approval command):
-a caller lacking grants the README example lists (reconcile check 3a), and a policy `approval-status` reports as not approved (verify check 11a).
-This skill never marks either done on the user's word alone: the next run's Gather reports it again until a re-check finds it applied.
+**The one exception: the framework's own grants, added by `vetted-op-grant add`.**
+Missing grants for callers the policy already declares (reconcile check 3a) are an **Add** plan item, not *Run these yourself*, when all of these hold:
+`approval-status` reports the policy approved; `vetted-op-grant plan --json` runs (the installed vetted-ops has it) and lists them; and the harness runs `vetted-op-grant add` behind its own permission prompt (Claude Code with the `excludedCommands` and `ask` entries `sandbox-lint` expects, or Codex with its prompt rule).
+The item runs that one command, never `[bypass]`: `add` is an excluded vetted operation, and its permission prompt, which the user answers, is the approval of the policy change; it refuses anything outside the installed framework example and writes the policy and its approved copy together.
+
+```text
+Add
+  6. 2 grants the framework now gives declared callers → vetted-op-grant add (asks; adds and approves)
+       pr-management-shepherd: + git-worktree-remove-batch  (vetted-op-git: from a change to an open pull request)
+       pr-management-code-review: + pr-diff  (reads the change under review)
+```
+
+List each pair with the reason `plan` printed, under the item line.
+Build the command from `plan`'s `missing` list after applying check 3a's conditions to each reason (a grant for another tracker backend is left out), as `uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add <caller>:<op> …`, one Bash call of its own.
+Its re-check is `vetted-op-grant plan --json` again: the item is done when no applied pair is still missing and `approval-status` still reports `approved`.
+
+Everything else stays under *Run these yourself*, rendered as this section describes:
+a caller the policy does not declare at all, a caller the example grants only in some policies (`conditional_callers`), any missing grant when the policy is not approved (verify check 11a; approve first, then the next run offers the item), and every missing grant when the installed vetted-ops has no `vetted-op-grant` or the harness cannot prompt for it.
+Where `vetted-op-grant` is installed but the harness cannot run it, show the `add` command for the user's own terminal in place of the drafted policy.
+This skill never marks a finding done on the user's word alone: the next run's Gather reports it again until a re-check finds it applied.
 
 Render: the drafted policy written to the scratch directory, and the target path to save it to.
-A caller grant finding (reconcile check 3a) adds only what the README example lists, as the minimal diff, also written to the scratch directory.
+A caller grant finding (reconcile check 3a) left here adds only what the README example lists, as the minimal diff, also written to the scratch directory.
 
 ```text
 • save <scratch>/vetted-ops-policy.toml as <target path>   (vetted-ops policy: the agent never writes it)

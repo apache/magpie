@@ -97,7 +97,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
 ## Golden rules
 
 - **The four hard lines hold even with the user's approval.**
-  Never write the vetted-ops policy.
+  Never write the vetted-ops policy, except via `vetted-op-grant add`.
   Never edit a committed file (`.claude/settings.json`, `.gitignore`, `.apache-magpie.lock`, `.apache-magpie-overrides/**`).
   Never weaken a deny rule or remove a sandbox restriction.
   Never read credential files.
@@ -211,7 +211,7 @@ A `[bypass]` item executes only code the sandbox cannot write (see [Golden rules
 **Settings items** (a write to a worktree's `.claude/settings.local.json` or to `~/.claude/settings.json`): what they may add or remove, including a family's keep-or-hide entry, is in [`settings-items.md`](settings-items.md); read it whenever the plan has one.
 
 An item a hard line blocks goes under *Run these yourself*, never under *Still open*: the vetted-ops policy, any committed file (a needed change to the committed `.claude/settings.json` is shown there as a diff), or a credential read.
-So do the two vetted-ops findings (a missing caller grant, an unapproved policy): [`hard-lines.md` → 1](hard-lines.md#1-never-write-the-vetted-ops-policy).
+So do the vetted-ops findings, all but one: [`hard-lines.md` → 1](hard-lines.md#1-never-write-the-vetted-ops-policy).
 A deny weakening or a removed sandbox restriction is never offered: it goes on a separate *Not offered* line with its reason and no command.
 *Still open* holds the items Gather found but will not offer (such as a user-scope copy with local edits) plus, after Apply, the items skipped there (dropped, changed since gathering, failed); a hard-line item is never there.
 
