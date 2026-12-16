@@ -26,3 +26,14 @@ calling contexts, and injection handling.
   through the fixtures' `not_searched` input, not as a separate step.
 - The per-source commands in `sources.md` (GitHub API, Mastodon
   lookup) hit live services and are not replayed here.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-16 | `7abae3ae` (fixup/pr-3000) | `opus[1m]` | 1 | pass |  |

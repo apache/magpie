@@ -21,7 +21,7 @@ when_to_use: |
   contributor, from a first-time PR author to a PMC member.
 argument-hint: "<github-handle>[,<github-handle>...] [context:standalone|onboarding|nomination]"
 capability: capability:intake
-surface_hash: sha256:78eccfcead182fca
+surface_hash: sha256:93424eb4b7ef4f94
 license: Apache-2.0
 ---
 
@@ -312,8 +312,10 @@ option; an `unknown` row defaults to *ask contributor*, or to
 
 When running in Claude Code with the `magpie-contributor-growth` mod
 enabled, the maintainer can also curate these rows interactively via
-`/magpie-identity-map`; the text table above remains the universal
-fallback.
+`/magpie-identity-map`: write the queue file, load a valid action file as
+pre-selections only, and delete both files afterwards, as
+[`pane-handoff.md`](pane-handoff.md) describes.
+The text table above remains the universal fallback.
 
 ### 2c. Record
 
