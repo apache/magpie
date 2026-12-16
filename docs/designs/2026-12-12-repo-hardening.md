@@ -451,122 +451,116 @@ Azure matches the subject exactly; the numeric IDs can be pinned only through a 
 
 ## Catalogue
 
-Check: R reads repository files, A calls the GitHub API (some settings need admin; without it the result is UNKNOWN), E is an external system (cloud provider, package registry).
-Route: "ASF:" applies only under the `asf` profile; "API" means the skill applies the change itself under `self-admin` and drafts a request under `delegated`.
-Origin: "Airflow" marks measures applied in the Apache Airflow repositories, "new" those taken from the best-practice sources.
+The measures, grouped by what they protect.
+Each ID links to its check page: what the audit reads, and how the change is made under each management model.
+[`catalogue.toml`](../../tools/repo-hardening/src/repo_hardening/catalogue.toml) holds the full entries, including priority and origin.
 
-### H-BR: branches, review and merge
+### Code and review
 
-| ID | Measure | Check | Route | Origin |
-|---|---|---|---|---|
-| H-BR-01 | The default branch accepts changes only through a PR with at least one approval; stale approvals are dismissed on push; the last push needs approval; no direct pushes | A | ASF: `.asf.yaml` raw ruleset, bypass only through the Write role or none; API: ruleset | Airflow |
-| H-BR-02 | Branches that can publish have review rules at least as strict as the default branch; branches that accept self-merged PRs cannot use publishing environments | A + R | rulesets per branch pattern, aligned with H-SC-02 | Airflow |
-| H-BR-03 | Force-push and deletion are blocked on the default and release branches | A | ruleset | Airflow, Scorecard |
-| H-BR-04 | Required status checks on the default branch; auto-merge is enabled only together with a required check, set with `gh pr merge --auto --match-head-commit <sha>`, and switched off before a later push from the same account, which keeps it on | A + R | ruleset and `allow_auto_merge` | Airflow, apache/magpie#2859 |
-| H-BR-05 | The required "CI passed" gate fails on results of an older run instead of staying pending; jobs that depend on state outside the PR are left out of the gate | R | workflow change | Airflow |
-| H-BR-06 | `CODEOWNERS` covers `.github/`, settings-as-code files and release scripts, and code-owner review is required for them | R + A | `CODEOWNERS` and `require_code_owner_reviews` | new (GitHub hardening guide) |
-| H-BR-07 | Release tags are covered by a tag ruleset (no update or deletion) | A | ruleset `type: tag` | new (Scorecard) |
-| H-BR-08 | Signed commits are required on the default branch | A | `required_signatures` | new (OpenSSF SCM) |
-| H-BR-09 | Branches whose push publishes can be updated only by the publish job | A | ASF: ruleset with a `DeployKey` bypass, key added by Infra and held only in a main-only environment (H-SC-06); API: ruleset with the Actions app as bypass | Airflow |
-| H-BR-10 | The admin and maintainer lists are short and current | A (admin) | ASF: PMC and Infra; API: organisation admins | new (OpenSSF SCM) |
+**H-BR: branches, review and merge**
 
-### H-WF: workflows and Actions
+- [H-BR-01](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-BR-01.md) PR-only default branch with approval
+- [H-BR-02](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-BR-02.md) Publishing branches reviewed as strictly as default
+- [H-BR-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-BR-03.md) No force-push or deletion on protected branches
+- [H-BR-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-BR-04.md) Required checks; safe auto-merge
+- [H-BR-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-BR-05.md) CI gate fails on stale results
+- [H-BR-06](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-BR-06.md) CODEOWNERS on sensitive paths
+- [H-BR-07](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-BR-07.md) Tag ruleset for release tags
+- [H-BR-08](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-BR-08.md) Signed commits on default branch
+- [H-BR-09](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-BR-09.md) Publish branches updated only by publish job
+- [H-BR-10](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-BR-10.md) Short, current admin list
 
-| ID | Measure | Check | Route | Origin |
-|---|---|---|---|---|
-| H-WF-01 | Top-level `permissions: contents: read` (or `{}`), write permissions per job; the default `GITHUB_TOKEN` permission is read-only | R (+A) | workflow PR; setting through INFRA or API | Airflow, Scorecard, zizmor `excessive-permissions` |
-| H-WF-02 | Actions pinned to full commit SHAs with a version comment; images pinned by digest; downloaded tools pinned with a checksum | R | workflow PR | Airflow, zizmor `unpinned-uses`, `unpinned-images`, `impostor-commit` |
-| H-WF-03 | `actions/checkout` sets `persist-credentials: false` unless the job pushes | R | workflow PR | Airflow, zizmor `artipacked` |
-| H-WF-04 | No `pull_request_target`; no `workflow_run` that checks out or runs PR content; event values reach scripts only through environment variables | R | workflow PR | Airflow, zizmor `dangerous-triggers`, `template-injection` |
-| H-WF-05 | Repositories that run only their own branches: a job-level `if:` on repository and head repository, a scheduled job that cancels runs from forks, and approval required for all outside contributors | R + A | workflow PR; setting through INFRA or API; PRs are never closed automatically | Airflow |
-| H-WF-06 | Jobs that run PR code before review use GitHub-hosted runners; self-hosted or cloud runners only after review or environment approval | R | runner choice per job, reason commented | Airflow |
-| H-WF-07 | Build and publish are separate jobs: build has a read-only token and no secrets; publish runs no project code and moves the built artefact by digest | R | workflow PR | Airflow |
-| H-WF-08 | Secrets are passed to the steps that use them, not the job; credentials are obtained just before use and unset afterwards | R | workflow PR | Airflow |
-| H-WF-09 | Workflows fetch no code from other repositories or URLs at run time; such code is vendored and pinned | R | workflow PR | Airflow |
-| H-WF-10 | Jobs with credentials that process content from another branch check it out content-only, run tooling from a separate checkout of the trusted ref, and turn off working-directory tool configuration | R | workflow PR | Airflow |
-| H-WF-11 | zizmor runs on every PR as a required check and as a prek or pre-commit hook | R + A | workflow and ruleset | Airflow |
-| H-WF-12 | Every third-party service or action that receives a token is listed with its purpose; unused ones are removed with their secrets | R | workflow PR, secret removal | Airflow |
-| H-WF-13 | Release workflows use no Actions cache | R | workflow PR | new (zizmor `cache-poisoning`) |
-| H-WF-14 | "Allow GitHub Actions to create and approve pull requests" is off | A | INFRA or API | new (OpenSSF SCM) |
-| H-WF-15 | Dependabot has no `insecure-external-code-execution`; `run:` steps install from lock files or pinned versions | R | PR | new (zizmor `dependabot-execution`, `adhoc-packages`) |
+### CI pipeline
 
-### H-SC: secrets and credentials
+**H-WF: workflows and Actions**
 
-| ID | Measure | Check | Route | Origin |
-|---|---|---|---|---|
-| H-SC-01 | Every secret a workflow uses is an environment secret; publishing uses no repository-level secret; the repository is removed from organisation secrets it no longer uses (the environment copy is set before the repository copy is deleted) | A | ASF: INFRA ticket; API | Airflow |
-| H-SC-02 | Each environment with secrets allows only reviewed branches (H-BR-02), sets `wait_timer: 0` and `prevent_self_review` explicitly, and has required reviewers for release publishing | A + R | ASF: `.asf.yaml` environments with `User` reviewers; API | Airflow |
-| H-SC-03 | Workflows reach cloud accounts through federated identity: `id-token: write` only on the job that logs in, a SHA-pinned login action, no cloud credentials in secrets; the cloud side is H-CL | R | workflow PR | Airflow |
-| H-SC-04 | Unused secrets are deleted; the identities behind them are H-CL-07 | A | ASF: INFRA ticket; API | Airflow |
-| H-SC-05 | Jobs that only read use read-only credentials, such as a pull-only registry token | A + R | ASF: INFRA ticket; API | Airflow |
-| H-SC-06 | Write deploy keys are held only in environments that branches with direct pushes cannot use | A | environment policy | Airflow |
-| H-SC-07 | A documented credential-rotation runbook: rotate, delete logs that contain the credential, review the audit log, confirm the old credential no longer works | E + A | runbook | Airflow |
-| H-SC-08 | Environment rules also apply to admins (`can_admins_bypass: false`) | A (admin) | ASF: not available yet; API | Airflow |
+- [H-WF-01](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-01.md) Least-privilege token permissions
+- [H-WF-02](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-02.md) Actions, images and tools pinned
+- [H-WF-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-03.md) No persisted checkout credentials
+- [H-WF-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-04.md) No dangerous triggers or template injection
+- [H-WF-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-05.md) Own-branch-only repositories locked to their repo
+- [H-WF-06](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-06.md) GitHub-hosted runners for unreviewed code
+- [H-WF-07](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-07.md) Separate build and publish jobs
+- [H-WF-08](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-08.md) Step-scoped, short-lived secrets
+- [H-WF-09](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-09.md) No remote code fetched at run time
+- [H-WF-10](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-10.md) Trusted tooling for untrusted content
+- [H-WF-11](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-11.md) zizmor as required check and hook
+- [H-WF-12](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-12.md) Inventory of token-receiving services
+- [H-WF-13](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-13.md) No Actions cache in release workflows
+- [H-WF-14](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-14.md) Actions cannot create or approve PRs
+- [H-WF-15](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-WF-15.md) No ad-hoc package installs
 
-### H-CL: cloud providers
+### Secrets and cloud
 
-| ID | Measure | Check | Route | Origin |
-|---|---|---|---|---|
-| H-CL-01 | CI identities authenticate only through federation with the GitHub Actions OIDC issuer and have no static credentials | E | infrastructure code | Airflow |
-| H-CL-02 | Each federated trust pins issuer, audience, a subject that includes the environment (`repo:<owner>/<repo>:environment:<name>`), and the numeric repository and owner IDs where the provider can match them | E | infrastructure code | Airflow |
-| H-CL-03 | One identity per purpose, each limited to the resources it writes; no wildcard actions on write permissions | E | infrastructure code | Airflow |
-| H-CL-04 | Services the CI identities never need are denied explicitly where the provider supports deny rules, and otherwise granted at no scope | E | infrastructure code | Airflow |
-| H-CL-05 | The session or token lifetime of each identity covers its longest job and no more; the cloud change is applied before the workflow that relies on it | E | infrastructure code | Airflow |
-| H-CL-06 | Storage that receives published content keeps earlier versions for a retention period; CI identities cannot delete versions, turn versioning off or change retention; one place owns the lifecycle configuration | E | infrastructure code | Airflow |
-| H-CL-07 | CI identities and credentials that no workflow uses any more are removed | E + R | infrastructure code | Airflow |
-| H-CL-08 | The trust conditions match the OIDC subject format the repository uses (default or immutable) | A + E | infrastructure code | Airflow |
-| H-CL-09 | The cloud resources CI depends on are declared as Terraform or OpenTofu code, split into an access layer applied by an administrator and a workload layer applied by CI; providers are pinned and lock files cover the CI and maintainer platforms | R + E | infrastructure code | Airflow |
-| H-CL-10 | Cloud changes are planned in an environment with a required reviewer and applied from the default branch through a second environment with required reviewers and self-review prevented; plan and apply use separate identities, each trusting one environment; apply uses the saved plan of the same run | R + A + E | workflow, environments, infrastructure code | Airflow |
-| H-CL-11 | Infrastructure state is in a remote backend with locking, versioning and encryption; the apply identity writes it, the plan identity only reads it | E | infrastructure code | new (OpenTofu and Terraform documentation) |
-| H-CL-12 | A scheduled read-only plan shows changes made outside the code | R | workflow | new |
+**H-SC: secrets and credentials**
 
-### H-DP: dependencies
+- [H-SC-01](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-SC-01.md) Environment secrets only
+- [H-SC-02](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-SC-02.md) Locked-down environments
+- [H-SC-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-SC-03.md) Federated identity for cloud access
+- [H-SC-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-SC-04.md) Unused secrets deleted
+- [H-SC-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-SC-05.md) Read-only credentials for read-only jobs
+- [H-SC-06](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-SC-06.md) Write deploy keys isolated
+- [H-SC-07](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-SC-07.md) Credential-rotation runbook
+- [H-SC-08](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-SC-08.md) No admin bypass of environment rules
 
-| ID | Measure | Check | Route | Origin |
-|---|---|---|---|---|
-| H-DP-01 | Version updates for Actions and every package ecosystem, grouped per ecosystem, with a cooldown of four to seven days, and grouped security updates | R | `dependabot.yml` or Renovate PR | Airflow, zizmor `dependabot-cooldown` |
-| H-DP-02 | Lock files are committed; CI tools are pinned | R | PR | Airflow |
-| H-DP-03 | `actions/dependency-review-action` runs on PRs | R | workflow PR | new (GitHub hardening guide) |
-| H-DP-04 | Dependabot alerts are enabled | A | ASF: `github.dependabot_alerts`; API | new (Scorecard, OpenSSF SCM) |
+**H-CL: cloud providers**
 
-### H-RL: release and publishing
+- [H-CL-01](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-01.md) OIDC-only CI identities
+- [H-CL-02](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-02.md) Tightly pinned federated trust
+- [H-CL-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-03.md) One least-privilege identity per purpose
+- [H-CL-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-04.md) Explicit deny of unneeded services
+- [H-CL-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-05.md) Minimal session lifetime
+- [H-CL-06](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-06.md) Versioned, retention-protected storage
+- [H-CL-07](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-07.md) Unused identities removed
+- [H-CL-08](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-08.md) Trust matches the OIDC subject format
+- [H-CL-09](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-09.md) Cloud resources as code
+- [H-CL-10](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-10.md) Reviewed plan and apply environments
+- [H-CL-11](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-11.md) Secure remote state backend
+- [H-CL-12](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-12.md) Scheduled drift detection
 
-| ID | Measure | Check | Route | Origin |
-|---|---|---|---|---|
-| H-RL-01 | Packages are published through trusted publishing without long-lived registry tokens, and recent uploads carry provenance | E | registry settings | Airflow (planned), OpenSSF |
-| H-RL-02 | Release workflows run only from allowed refs, matching H-BR-02 | R | workflow PR | Airflow |
-| H-RL-03 | Release artefacts and images get build-provenance and SBOM attestations, verifiable with `gh attestation verify` | R | workflow PR | Airflow, new (GitHub attestations) |
-| H-RL-04 | Staging tags and artefact names are unique per run; publishing copies by digest | R | workflow PR | Airflow |
-| H-RL-05 | Immutable releases are enabled | A | ASF: INFRA ticket; API | new (GitHub immutable releases) |
-| H-RL-06 | Automated content syncs land through a bot PR with auto-merge after a human approval, not a direct push | R + A | workflow and `allow_auto_merge` | Airflow |
-| H-RL-07 | Release artefacts are signed and published with checksums | E | release process | new (Scorecard) |
+### Supply chain
 
-### H-CC: contact channel
+**H-DP: dependencies**
 
-| ID | Measure | Check | Route | Origin |
-|---|---|---|---|---|
-| H-CC-01 | `SECURITY.md` names the private contact address and the expected response times | R | PR | new (Scorecard) |
-| H-CC-02 | GitHub's private advisory intake is enabled, with access for the project's own team | A | ASF: INFRA ticket; API | Airflow |
+- [H-DP-01](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-DP-01.md) Grouped dependency updates with cooldown
+- [H-DP-02](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-DP-02.md) Committed lock files, pinned CI tools
+- [H-DP-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-DP-03.md) Dependency review on PRs
+- [H-DP-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-DP-04.md) Dependabot alerts enabled
 
-### H-MN: monitoring
+**H-RL: release and publishing**
 
-| ID | Measure | Check | Route | Origin |
-|---|---|---|---|---|
-| H-MN-01 | Secret scanning and push protection are enabled | A | ASF: INFRA ticket; API | new (OpenSSF SCM) |
-| H-MN-02 | Code scanning (CodeQL or another static analyser) runs on PRs and the default branch | A + R | workflow or default setup | new (Scorecard) |
-| H-MN-03 | Publish and sync jobs post success and failure to a channel the maintainers watch; Actions failure mails are configured | R | workflow, notification settings | Airflow |
-| H-MN-04 | Every settings change is confirmed live: the next audit reads the setting back from the API | A | summary step | Airflow |
-| H-MN-05 | OpenSSF Scorecard (or an equivalent) runs periodically | R | workflow | new |
+- [H-RL-01](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-01.md) Trusted publishing with provenance
+- [H-RL-02](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-02.md) Releases only from allowed refs
+- [H-RL-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-03.md) Build provenance and SBOM attestations
+- [H-RL-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-04.md) Unique staging names, copy by digest
+- [H-RL-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-05.md) Immutable releases
+- [H-RL-06](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-06.md) Automated syncs through approved bot PRs
+- [H-RL-07](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-07.md) Signed artefacts with checksums
 
-### H-ASF: ASF repositories only
+### Disclosure and monitoring
 
-| ID | Measure | Check | Route | Origin |
-|---|---|---|---|---|
-| H-ASF-01 | `.asf.yaml` names no teams (no `bypass_teams`, no `Team` bypass actors or environment reviewers), enforced by a hook | R | `.asf.yaml` PR and the `check-asf-yaml-no-teams` prek hook | Airflow |
-| H-ASF-02 | `.asf.yaml` leaves `github.oidc_subject` unset | R | `.asf.yaml` PR; INFRA if the error mail continues | Airflow |
-| H-ASF-03 | After each `.asf.yaml` merge, the commits@ list is checked for "Error while running github feature", and the declared state matches the live state from the API | R + A | summary step | Airflow |
-| H-ASF-04 | Releases follow the ASF release policy: signed with a key in the project `KEYS` file, checksums published, artefacts on dist.apache.org; trusted publishing registered in ATR where used | E | release process, ATR | ASF release policy |
-| H-ASF-05 | Required status checks named in `.asf.yaml` match job names in the workflows | R | `.asf.yaml` PR | Airflow, asfyaml README |
+**H-CC: contact channel**
+
+- [H-CC-01](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CC-01.md) SECURITY.md with contact and response times
+- [H-CC-02](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CC-02.md) Private advisory intake enabled
+
+**H-MN: monitoring**
+
+- [H-MN-01](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-01.md) Secret scanning and push protection
+- [H-MN-02](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-02.md) Code scanning on PRs and default branch
+- [H-MN-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-03.md) Publish and sync failure notifications
+- [H-MN-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-04.md) Settings changes verified live
+- [H-MN-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-05.md) Periodic OpenSSF Scorecard
+
+### ASF repositories only
+
+**H-ASF**
+
+- [H-ASF-01](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-01.md) No teams in .asf.yaml
+- [H-ASF-02](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-02.md) oidc_subject left unset
+- [H-ASF-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-03.md) .asf.yaml changes verified after merge
+- [H-ASF-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-04.md) ASF release policy followed
+- [H-ASF-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-05.md) .asf.yaml check names match workflow jobs
 
 ## Output
 
