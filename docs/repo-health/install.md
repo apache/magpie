@@ -106,13 +106,21 @@ Install commands per agent are in
 *Illustrative shapes, not real transcripts — your output will differ. Nothing
 below sends, merges, or posts anything without you confirming it.*
 
-**Audit dependencies for CVEs.**
+**Check how the repository is hardened.**
 
 ```text
-/magpie-repo-health:dependency-vulnerability-audit
+/magpie-repo-health:hardening-audit
 ```
 
-![A dependency vulnerability audit run grouping pip-audit findings by severity, listing one with no fix separately, and proposing upgrades without applying any](../../assets/quickstart/families/repo-health/dependency-vulnerability-audit.svg)
+![A hardening-audit run that picked the self-admin profile, listed four measures with gaps, one it could not confirm and one opted out, and changed no setting or file](../../assets/quickstart/families/repo-health/hardening-audit.svg)
+
+**Close the hardening gaps you picked.**
+
+```text
+/magpie-repo-health:hardening-apply
+```
+
+![A hardening-apply run that showed the diff for three workflow and Dependabot measures, committed it locally on a yes, drafted the PR text, and planned one tag-ruleset change that waits for its own confirmation](../../assets/quickstart/families/repo-health/hardening-apply.svg)
 
 **Audit the Actions workflows.**
 
@@ -122,6 +130,22 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![A workflow-security-audit run: one high-severity zizmor finding where a fork-triggered workflow can reach secrets, and two medium findings about pinning and permissions, with nothing edited](../../assets/quickstart/families/repo-health/workflow-security-audit.svg)
 
+**Find retired CI runners.**
+
+```text
+/magpie-repo-health:ci-runner-audit
+```
+
+![A ci-runner-audit run listing two jobs on retired runner labels, one macOS job whose setup action asks for the wrong architecture, and one broad candidate marked as triage input, with no workflow edited](../../assets/quickstart/families/repo-health/ci-runner-audit.svg)
+
+**Cut your CI time.**
+
+```text
+/magpie-repo-health:workflow-optimization
+```
+
+![A workflow-optimization run that read a week of run history and proposed numbered findings from a broken setup step to smaller runners, grouped into pull requests to land in order, without editing anything](../../assets/quickstart/families/repo-health/workflow-optimization.svg)
+
 **Find the flaky tests.**
 
 ```text
@@ -129,3 +153,35 @@ below sends, merges, or posts anything without you confirming it.*
 ```
 
 ![A flaky-test-triage run separating two intermittently failing CI jobs from one that fails every run, reporting job-level evidence rather than a diagnosis](../../assets/quickstart/families/repo-health/flaky-test-triage.svg)
+
+**Audit dependencies for CVEs.**
+
+```text
+/magpie-repo-health:dependency-vulnerability-audit
+```
+
+![A dependency vulnerability audit run grouping pip-audit findings by severity, listing one with no fix separately, and proposing upgrades without applying any](../../assets/quickstart/families/repo-health/dependency-vulnerability-audit.svg)
+
+**Check your dependencies' licenses.**
+
+```text
+/magpie-repo-health:dependency-license-audit
+```
+
+![A dependency-license-audit run under the ASF policy that flagged one forbidden dependency, one allowed only in convenience binaries and one with no license metadata, and proposed remedies without touching a manifest](../../assets/quickstart/families/repo-health/dependency-license-audit.svg)
+
+**Check LICENSE, NOTICE and SPDX headers.**
+
+```text
+/magpie-repo-health:license-compliance-audit
+```
+
+![A license-compliance-audit run that found the LICENSE file, a NOTICE without a copyright line and a few source files with missing or mismatched SPDX headers, and proposed a remedy per class without modifying any file](../../assets/quickstart/families/repo-health/license-compliance-audit.svg)
+
+**Fix the lint findings.**
+
+```text
+/magpie-repo-health:audit-finding-fix
+```
+
+![An audit-finding-fix run that grouped five ruff findings by fix strategy, fixed them on a confirmation, re-ran ruff to show each one cleared, and committed locally without opening a pull request](../../assets/quickstart/families/repo-health/audit-finding-fix.svg)
