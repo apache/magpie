@@ -10,6 +10,11 @@ Each workflow secret belongs to the environment that gates its use, and unused o
 
 **Pitfall** Identical names in two scopes can hide a repository copy still available to jobs outside the environment.
 
+**Pitfall** A job of a reusable workflow (`on: workflow_call`) sees only the secrets the workflow declares under `on.workflow_call.secrets` and its caller passes, even when the job runs in the environment that holds them.
+Keep each declaration, with `required: false` because the caller's repository copy is gone, and pass each name explicitly from the caller; the environment then supplies the value.
+Avoid `secrets: inherit`, which hands every secret to the called workflow (zizmor `secrets-inherit`).
+Before removing a repository copy, verify a run of each workflow that uses it, reusable ones included.
+
 ## Change routes
 
 - `self-admin` Have an admin provision and verify the environment copy before removing the repository copy via the Secrets API, then detach unused grants.
