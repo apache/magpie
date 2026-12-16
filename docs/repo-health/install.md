@@ -14,7 +14,7 @@
 
 # Install & first runs
 
-Install just this family — one plugin, 10 skills. Audits and fixes for repository maintenance findings.
+Install just this family — one plugin, 10 skills. Audits and fixes for repository health findings.
 
 Once you have [added the marketplace](../setup/marketplace-install.md):
 

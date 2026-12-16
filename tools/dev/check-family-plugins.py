@@ -319,7 +319,7 @@ DESC = {
     "setup": "Framework setup: installation, updates, verification, project rules, agent isolation and shared configuration.",
     "pr-management": "Pull requests: triage, statistics, code review, stack review, merge candidates, thread mentoring and reviewer routing.",
     "issue": "Issue management: triage, reproduction, fix drafting, reassessment, stale sweeps, deduplication and backlog statistics.",
-    "repo-health": "Repository maintenance: CI, workflow security, dependency vulnerabilities, licenses and flaky-test audits, plus fixes for audit findings.",
+    "repo-health": "Repository health: CI, workflow security, dependency vulnerabilities, licenses and flaky-test audits, plus fixes for audit findings.",
     "contributor-growth": "Committer readiness and onboarding: activity, calibration, nominations, sentiment and post-vote onboarding.",
     "utilities": "Skill tools: skill discovery, authoring, optimization, maintenance and framework bug reporting.",
     "mentoring": "Mentoring: newcomer welcomes, issue explanations, good-first-issue authoring and discovery.",
