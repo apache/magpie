@@ -1,0 +1,40 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+> /magpie-security:issue-import-via-forwarder
+
+  Which message?  the "Fwd: report for widget" thread
+  Which mode?  import
+
+  RELAY DETECTED
+    adapter    asf-security   sender and preamble both match
+    preamble   "This report was received by the security team and..."
+
+  PROPOSED CREDIT  for your confirmation, never written here
+    Reporter credited as   Example Researcher
+    lifted from            "Credit: Example Researcher (independent)"
+    kind                   human
+
+  ROUTING
+    receipt goes to the forwarder, not to the reporter, wrapped in
+    the adapter's paste-back addressing block
+
+  Hand-back only: no tracker write, no draft, nothing sent. The parent
+  skill shows this in its proposal and asks before using any of it.
