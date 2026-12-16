@@ -114,16 +114,13 @@ Install commands per agent are in
 *Illustrative shapes, not real transcripts — your output will differ. Nothing
 below sends, merges, or posts anything without you confirming it.*
 
-**Review a PR in depth.**
+**Check your branch before the first PR.**
 
 ```text
-> review PR #5193
-
-  PR #5193  'Add retry to the S3 client'  +212 -18, 6 files
-  2 blocking:   retry loop swallows KeyboardInterrupt (client.py:88)
-                no test for the exhausted-retries path
-  3 non-blocking nits. Review comment drafted, not posted.
+/magpie-pr-management:pre-first-pr-check
 ```
+
+![A pre-first-pr-check run on a local branch: a checklist of five categories with one missing licence header blocking and one added binary file as a recommendation, and nothing opened, pushed or changed](../../assets/quickstart/families/pr-management/pre-first-pr-check.svg)
 
 **Triage the whole queue.**
 
@@ -132,6 +129,62 @@ below sends, merges, or posts anything without you confirming it.*
 ```
 
 ![A triage run presenting its first group of PRs that share one action, mark ready, with keys to apply, walk, pull out or skip the group, and the groups still to come](../../assets/quickstart/families/pr-management/pr-triage.svg)
+
+**Find the right reviewer.**
+
+```text
+/magpie-pr-management:reviewer-routing pr:1452
+```
+
+![A reviewer-routing run proposing a primary and a backup reviewer from the roster, each with the matched area, file history, CODEOWNERS paths and open-review load behind the score, and the gh command it leaves for you to run](../../assets/quickstart/families/pr-management/reviewer-routing.svg)
+
+**Review a PR in depth.**
+
+```text
+/magpie-pr-management:code-review pr:1438
+```
+
+![A code-review run showing one PR's headline, two major findings and a minor one, a suggested request-changes disposition with keys to override it, and a draft review that waits for confirmation before posting](../../assets/quickstart/families/pr-management/code-review.svg)
+
+**Review a stack of PRs as one change.**
+
+```text
+/magpie-pr-management:stack-review pr:1461
+```
+
+![A stack-review run on a three-layer stack: the verdict, an ordering finding and a wrong-layer finding, how much of each layer was read, the layers to hand to code-review, and one drafted comment that never approves](../../assets/quickstart/families/pr-management/stack-review.svg)
+
+**Walk your own PRs to mergeable.**
+
+```text
+/magpie-pr-management:shepherd
+```
+
+![A shepherd run that checks main is green, picks one action for each of your three PRs, fixes a lint failure locally and asks before pushing, and hands other people's PRs to code-review without merging anything](../../assets/quickstart/families/pr-management/shepherd.svg)
+
+**Clear the easy wins.**
+
+```text
+/magpie-pr-management:merge-candidates
+```
+
+![A merge-candidates run listing one docs PR ready to merge and one tests PR waiting for an approval, each with its gates and the merge command to run yourself, and keys to view the diff or approve one PR](../../assets/quickstart/families/pr-management/merge-candidates.svg)
+
+**Sweep the stale PRs.**
+
+```text
+/magpie-pr-management:pr-stale-sweep
+```
+
+![A pr-stale-sweep run with its thresholds, a numbered table of two update requests and one close proposal with draft previews, two PRs left alone, and a prompt that posts nothing until you pick](../../assets/quickstart/families/pr-management/pr-stale-sweep.svg)
+
+**Help a contributor who is missing context.**
+
+```text
+/magpie-pr-management:thread-mentor 1490
+```
+
+![A thread-mentor run on an issue with no maintainer reply: it picks the missing-repro intervention, shows the drafted teaching comment with its footer and a passed tone check, and asks before posting](../../assets/quickstart/families/pr-management/thread-mentor.svg)
 
 **See where the queue is stuck.**
 
