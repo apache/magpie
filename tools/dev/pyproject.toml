@@ -81,6 +81,7 @@ testpaths = ["tests"]
 [tool.magpie.checks]
 # Repository files consumed by this member's tests (paths are repo-relative).
 reads = [
+  ".pre-commit-config.yaml",
   "docs/**/*.md",
   "plugins/*/skills/**/*.md",
   "plugins/magpie-setup/templates/*.md",

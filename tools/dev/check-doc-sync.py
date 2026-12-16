@@ -126,7 +126,9 @@ Run from the repo root:
 
 import argparse
 import importlib.util
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -254,11 +256,23 @@ def _key_counts(key: str) -> dict[str, int]:
     return counts
 
 
+def _documents(pattern: str) -> list[Path]:
+    """Scan tracked and new documents, leaving ignored local drafts alone."""
+    if not Path(".git").exists():
+        return sorted(Path(".").glob(pattern))
+    names = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", f":(glob){pattern}"]
+    )
+    # A tracked page deleted from the working tree can still be in the index.
+    paths = {Path(os.fsdecode(name)) for name in names.split(b"\0") if name}
+    return sorted(path for path in paths if path.is_file())
+
+
 def check_spec_index(errors: list[str]) -> None:
     if not SPECS_DIR.is_dir():
         return
     index_text = {p: p.read_text(encoding="utf-8") for p in SPEC_INDEXES if p.is_file()}
-    for spec in sorted(SPECS_DIR.glob("*.md")):
+    for spec in _documents(f"{SPECS_DIR}/*.md"):
         if spec.name in SPEC_INDEX_NAMES:
             continue
         for index, text in index_text.items():
@@ -367,7 +381,7 @@ def check_marketplace_add_is_not_repeated(errors: list[str]) -> None:
     Twelve copies is what the previous state looked like, and nothing would
     have noticed a thirteenth.
     """
-    for md in sorted(Path("docs").rglob("*.md")):
+    for md in _documents("docs/**/*.md"):
         if md in MARKETPLACE_ADD_ALLOWED:
             continue
         if any(d in md.parents for d in MARKETPLACE_ADD_EXEMPT_DIRS):
@@ -389,7 +403,7 @@ def check_family_readme_counts(errors: list[str]) -> None:
     ``docs/issue-management/``).
     """
     live = _key_counts("family")
-    for path in sorted(Path(".").glob(FAMILY_README_GLOB)):
+    for path in _documents(FAMILY_README_GLOB):
         text = path.read_text(encoding="utf-8")
         plugin = _README_INSTALL_PLUGIN.search(text)
         count = _README_INSTALL_COUNT.search(text)
@@ -461,12 +475,12 @@ def check_no_plugin_name_stutter(errors: list[str]) -> None:
     }
     seen: set[Path] = set()
     for pattern in DOC_GLOBS:
-        for path in sorted(Path(".").glob(pattern)):
+        for path in _documents(pattern):
             if path in seen or any(part in DOC_EXCLUDE_PARTS for part in path.parts):
                 continue
             seen.add(path)
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                if STUTTER_ALLOW in line:
+                if "/magpie-" not in line or STUTTER_ALLOW in line:
                     continue
                 for family in families:
                     for repeated in {family, family.split("-")[0]}:
@@ -494,7 +508,7 @@ def check_portable_form_is_flagged(errors: list[str]) -> None:
     skills = {p.parent.name for p in SKILLS_DIR.glob("*/SKILL.md")} - {"setup"}
     seen: set[Path] = set()
     for pattern in DOC_GLOBS:
-        for path in sorted(Path(".").glob(pattern)):
+        for path in _documents(pattern):
             if path in seen or any(part in DOC_EXCLUDE_PARTS for part in path.parts):
                 continue
             seen.add(path)
@@ -504,6 +518,8 @@ def check_portable_form_is_flagged(errors: list[str]) -> None:
             if any(note in text for note in PORTABLE_FORM_NOTES):
                 continue
             for lineno, line in enumerate(text.splitlines(), 1):
+                if "/magpie-" not in line:
+                    continue
                 for skill in skills:
                     # Only an invocation, never a filesystem path: the lookbehind
                     # rejects `.agents/skills/magpie-<skill>/` (several of which
