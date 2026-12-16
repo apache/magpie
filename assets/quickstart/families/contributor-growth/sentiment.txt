@@ -1,0 +1,39 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+
+> /magpie-contributor-growth:sentiment window:6m
+
+  Upstream:  example/widgets
+  Window:    the last 6 months    Baseline: the 6 months before
+  Proceed? [Y/n]  y
+
+  SIGNAL RESULTS                  Active   Baseline   Delta      Gate
+    thread tone (dismissive %)      4.2%      3.1%    +1.1 pp    PASS
+    time to first reply (median)   19.5 h    14.0 h   +39.3%     PASS
+    first-PR retention             31.0%     44.0%   -13.0 pp    FAIL
+    reviewer load (Gini)            0.41      0.38    +0.03      PASS
+
+  ✗ first-PR retention declined 13.0 pp (threshold 10 pp)
+
+  Project-wide signals only: no contributor is named or scored.
+  Whether the family moves to stable is your decision, not the gate's.
+
+  Save the gate report as JSON? [Y/n]
