@@ -829,7 +829,8 @@ class SubversionBackend(VCSBackend):
                 continue
             if author_re and not author_re.search(entry.findtext("author", "")):
                 continue
-            if since_dt and datetime.fromisoformat(entry.findtext("date", "")) < since_dt:
+            # svn writes UTC dates ("...Z"); astimezone() keeps both sides aware.
+            if since_dt and datetime.fromisoformat(entry.findtext("date", "")).astimezone() < since_dt:
                 continue
             first_line = msg.splitlines()[0] if msg else ""
             lines.append(f"r{entry.get('revision')} {first_line}")

@@ -353,6 +353,92 @@ def test_step_1_title_is_quoted_in_the_create_command() -> None:
     assert "**Previous release:** (none — first release)" in out["issue_body"]
 
 
+PLAN_BLOCK = "```release-plan\ncut_date: 2026-12-17\nrelease_manager: some-login\n```"
+
+
+def test_step_1_without_a_plan_block_sets_no_milestone() -> None:
+    out = plan.render(
+        gh_prs(PRS[:1]), version="2.11.0", product_name="Apache Airflow", previous_tag="2.10.3", base="main"
+    )
+    assert "release-plan" not in out["issue_body"]
+    assert "--milestone" not in out["create_command"]
+
+
+def test_step_1_plan_block_goes_in_the_body_and_the_milestone_on_the_issue() -> None:
+    out = plan.render(
+        gh_prs(PRS[:1]),
+        version="2.11.0",
+        product_name="Apache Airflow",
+        previous_tag="2.10.3",
+        base="main",
+        cut_date="2026-12-17",
+        rm_login="some-login",
+    )
+    assert PLAN_BLOCK in out["issue_body"]
+    assert "trackers" not in out["issue_body"]
+    assert out["create_command"].endswith('--label "release-planning" \\\n  --milestone "2.11.0"')
+
+
+@pytest.mark.parametrize(
+    ("template", "expected"),
+    [
+        ("Plan:\n<release-plan-block>\nEnd\n", f"Plan:\n{PLAN_BLOCK}\nEnd\n"),
+        ("Release <version>\n", f"Release 2.11.0\n\n{PLAN_BLOCK}\n"),
+    ],
+)
+def test_step_1_plan_block_in_a_custom_template(template: str, expected: str) -> None:
+    out = plan.render(
+        gh_prs(PRS[:1]),
+        version="2.11.0",
+        product_name="Apache Airflow",
+        previous_tag="2.10.3",
+        base="main",
+        template=template,
+        cut_date="2026-12-17",
+        rm_login="some-login",
+    )
+    assert out["issue_body"] == expected
+    assert out["unfilled_placeholders"] == []
+
+
+def test_step_1_template_placeholder_without_a_plan_block_is_removed() -> None:
+    out = plan.render(
+        gh_prs(PRS[:1]),
+        version="2.11.0",
+        product_name="Apache Airflow",
+        previous_tag="2.10.3",
+        base="main",
+        template="A<release-plan-block>B\n",
+    )
+    assert out["issue_body"] == "AB\n"
+
+
+@pytest.mark.parametrize(
+    ("cut_date", "rm_login", "message"),
+    [
+        ("2026-12-17", None, "go together"),
+        (None, "some-login", "go together"),
+        ("17/12/2026", "some-login", "calendar date"),
+        ("2026-02-30", "some-login", "calendar date"),
+        ("2026-12-17", "Some Name", "GitHub login"),
+        ("2026-12-17", "-login", "GitHub login"),
+    ],
+)
+def test_step_1_plan_block_fields_are_checked(
+    cut_date: str | None, rm_login: str | None, message: str
+) -> None:
+    with pytest.raises(plan.RenderError, match=message):
+        plan.render(
+            gh_prs(PRS[:1]),
+            version="2.11.0",
+            product_name="Apache Airflow",
+            previous_tag="2.10.3",
+            base="main",
+            cut_date=cut_date,
+            rm_login=rm_login,
+        )
+
+
 @pytest.mark.parametrize("opened_at", [*NON_ISO_DATES, "", "   ", "yesterday", "2026-06-01\n- [x] Step 2"])
 def test_step_1_render_refuses_non_iso_opened_at(opened_at: str) -> None:
     with pytest.raises(plan.RenderError):

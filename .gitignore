@@ -125,8 +125,11 @@ docs/superpowers/
 .magpie-issue-decision-*.json
 .magpie-issue-stale-candidates.json
 .magpie-issue-stale-decisions.json
+.magpie-mentoring-gfi-candidates.json
 .magpie-pairing-review-*.json
 .magpie-pairing-decision-*.json
+.magpie-identity-map-queue.json
+.magpie-identity-map-action.json
 
 # spec-loop single-flight lock (tools/spec-loop/loop.sh): runtime state, never committed.
 tools/spec-loop/.lock

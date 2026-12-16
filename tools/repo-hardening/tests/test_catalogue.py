@@ -112,8 +112,13 @@ def test_measure_page(measure: dict[str, Any]) -> None:
 def test_catalogue_matches_design_ids() -> None:
     if not DESIGN.is_file():
         pytest.skip("design document not in this checkout")
-    design_ids = set(re.findall(r"^\| (H-[A-Z]+-\d{2}) \|", DESIGN.read_text(encoding="utf-8"), re.MULTILINE))
-    assert {m["id"] for m in measures()} == design_ids
+    # The catalogue lists each measure as "- [ID](link to its check page) title".
+    entries = re.findall(
+        r"^- \[(H-[A-Z]+-\d{2})\]\(([^)]+)\) \S", DESIGN.read_text(encoding="utf-8"), re.MULTILINE
+    )
+    assert {m["id"] for m in measures()} == {measure_id for measure_id, _ in entries}
+    for measure_id, link in entries:
+        assert (DESIGN.parent / link).resolve() == (PAGES / f"{measure_id}.md").resolve(), measure_id
 
 
 def test_first_priority_set_is_high() -> None:

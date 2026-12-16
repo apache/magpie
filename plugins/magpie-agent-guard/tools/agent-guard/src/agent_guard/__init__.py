@@ -4704,6 +4704,7 @@ from .harnesses.antigravity import antigravity_main  # noqa: E402
 from .harnesses.claude import _claude_event, main  # noqa: E402
 from .harnesses.codex import codex_main  # noqa: E402
 from .harnesses.copilot import copilot_main  # noqa: E402
+from .harnesses.freehand import freehand_main  # noqa: E402
 from .harnesses.grok import _grok_event, grok_main  # noqa: E402
 from .harnesses.junie import junie_main  # noqa: E402
 from .harnesses.kiro import kiro_main  # noqa: E402
@@ -4738,6 +4739,8 @@ def cli(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args and args[0] == "--codex":
         return codex_main()
+    if args and args[0] == "--freehand":
+        return freehand_main()
     if args and args[0] in ("--opencode", "--pi", "--goose"):
         return opencode_main()
     if args and args[0] == "--kiro":

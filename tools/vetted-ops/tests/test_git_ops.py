@@ -3264,7 +3264,9 @@ _LFS_RULE = "*.bin filter=lfs diff=lfs merge=lfs -text\n"
 @pytest.mark.parametrize("where", ["lfs store", "index", "HEAD", "nested directory"])
 def test_a_git_lfs_repository_is_refused(git: Git, policy: LocalPolicy, repo: Path, where: str) -> None:
     if where == "lfs store":
-        (repo / ".git" / "lfs" / "objects").mkdir(parents=True)
+        objects = repo / ".git" / "lfs" / "objects" / "ab" / "cd"
+        objects.mkdir(parents=True)
+        (objects / ("abcd" + "0" * 60)).write_bytes(b"object")
     else:
         name = "assets/.gitattributes" if where == "nested directory" else ".gitattributes"
         (repo / name).parent.mkdir(exist_ok=True)
@@ -3274,6 +3276,85 @@ def test_a_git_lfs_repository_is_refused(git: Git, policy: LocalPolicy, repo: Pa
             _git(repo, "commit", "-q", "-m", "lfs")
     _git(repo, "branch", "topic")
     with pytest.raises(GitRefused, match="uses Git LFS"):
+        _push(git, policy, repo, "topic", "fork", "topic", "new")
+
+
+_LFS_ENDPOINT = "lfs.https://github.com/me/project.git/info/lfs"
+
+
+@pytest.mark.parametrize(
+    "directories",
+    [
+        # Git LFS hooks, on a checkout or a push.
+        ("tmp", "cache/locks/refs/heads"),
+        # `git lfs env` and `git lfs prune`.
+        ("tmp", "objects"),
+    ],
+)
+def test_the_directories_a_global_git_lfs_install_leaves_are_not_git_lfs(
+    git: Git, policy: LocalPolicy, repo: Path, directories: tuple[str, ...]
+) -> None:
+    for directory in directories:
+        (repo / ".git" / "lfs" / directory).mkdir(parents=True)
+    _git(repo, "branch", "topic")
+    _push(git, policy, repo, "topic", "fork", "topic", "new")
+    assert _remote_head(policy, "me/project", "topic") == _git(repo, "rev-parse", "topic")
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="needs a POSIX mode that keeps the directory from being listed",
+)
+def test_a_git_lfs_store_that_cannot_be_listed_is_refused(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    objects = repo / ".git" / "lfs" / "objects"
+    objects.mkdir(parents=True)
+    objects.chmod(0)
+    _git(repo, "branch", "topic")
+    try:
+        with pytest.raises(GitRefused, match="uses Git LFS"):
+            _push(git, policy, repo, "topic", "fork", "topic", "new")
+    finally:
+        objects.chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        (f"{_LFS_ENDPOINT}.access", "basic"),
+        (f"{_LFS_ENDPOINT}.locksverify", "false"),
+        # git keeps the subsection's case; the check compares it lowercased.
+        ("lfs.HTTPS://GitHub.com/Me/Project.git/info/lfs.access", "basic"),
+        ("lfs.http://lfs.example.org/me/project/info/lfs.access", "basic"),
+        ("lfs.repositoryformatversion", "0"),
+    ],
+)
+def test_the_settings_a_global_git_lfs_install_leaves_are_accepted(
+    git: Git, policy: LocalPolicy, repo: Path, key: str, value: str
+) -> None:
+    """Git LFS writes these into a repository that does not use it."""
+    _git(repo, "config", key, value)
+    _git(repo, "branch", "topic")
+    _push(git, policy, repo, "topic", "fork", "topic", "new")
+    assert _remote_head(policy, "me/project", "topic") == _git(repo, "rev-parse", "topic")
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "lfs.url",
+        "lfs.https://github.com/me/project.git/info/lfs.url",
+        "lfs.https://github.com/me/project.git.access",
+        "lfs.access",
+        "lfs.ssh://git@github.com/me/project.git/info/lfs.access",
+        "lfs.file:///srv/project.git/info/lfs.access",
+    ],
+)
+def test_other_git_lfs_settings_in_the_repository_are_refused(
+    git: Git, policy: LocalPolicy, repo: Path, key: str
+) -> None:
+    _git(repo, "config", key, "basic")
+    _git(repo, "branch", "topic")
+    with pytest.raises(GitRefused, match="only inert repository settings"):
         _push(git, policy, repo, "topic", "fork", "topic", "new")
 
 

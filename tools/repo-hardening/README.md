@@ -14,6 +14,7 @@
   - [API checks](#api-checks)
   - [Cloud contract](#cloud-contract)
     - [Google Cloud adapter](#google-cloud-adapter)
+    - [AWS adapter](#aws-adapter)
   - [Results, summary and state](#results-summary-and-state)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
@@ -261,6 +262,24 @@ A storage capability is true as soon as a read grant holds a delete or bucket-up
 Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
 Service accounts outside `<project>.iam.gserviceaccount.com`, which the catalogue refuses, and roles granted directly to pool principals make discovery `Unknown`.
 Grants in the IAM policies of other resources than the project's service accounts and the supplied buckets are outside this adapter's reads.
+
+### AWS adapter
+
+[`src/repo_hardening/cloud/aws.py`](src/repo_hardening/cloud/aws.py) accepts an injected operation runner and calls only the AWS reads in the closed `vetted-op-cloud` catalogue.
+It discovers GitHub Actions OIDC roles, normalises trust conditions, managed and inline policy versions, access-key metadata, role session and last-use facts, and S3 versioning, lifecycle and Object Lock configuration.
+IAM users whose static access keys are used by CI must be supplied explicitly through the optional `iam_users_by_identity` constructor mapping from discovered role name to IAM user names.
+Without a mapping, that identity's credential result is `Unknown` rather than a false empty result.
+Wiring this input from adopter configuration is a later task.
+Numeric repository and owner pins are read from exact `repository_id` and `repository_owner_id` trust conditions, or from exact numeric claims in every subject value, and are compared with the optional numeric IDs supplied to the adapter constructor.
+Denied reads remain field-specific `Unknown` values; `NoSuchLifecycleConfiguration` and `ObjectLockConfigurationNotFoundError` mean readable absence, and an AWS `AccessKeyLastUsed` response with no date and service `N/A` is `NeverUsed`.
+Only enabled lifecycle rules contribute retention and owner hints.
+Object Lock retention years are normalized as 365 days per year.
+The adapter refuses to treat an AWS response marked `IsTruncated` as complete because the closed catalogue exposes no pagination token parameters (the AWS CLI normally auto-paginates these operations).
+It does not expand IAM variables or simulate every `Condition` operator: `StringEquals`, `StringLike`, and their set-operator forms are normalised, while an unsupported operator on a subject or audience makes that field `Unknown`.
+Conditional Deny statements and Deny statements with `NotResource` are omitted from normalized denies because they do not reliably deny the whole service scope; capability cancellation likewise requires an unconditional whole-target Deny.
+S3 `MFADelete` is recorded by the versioning read but is not modeled separately by the current provider-neutral `StorageProtection` contract; `delete_protection` remains based on Object Lock.
+Bucket policies and IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them.
+An effective role identity-policy grant makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it false, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass; proving false requires new catalogue operations and is out of scope for T14.
 
 ## Results, summary and state
 

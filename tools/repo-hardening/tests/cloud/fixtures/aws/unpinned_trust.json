@@ -1,0 +1,19 @@
+{
+  "responses": [
+    {
+      "operation": "aws-iam-list-roles",
+      "params": {},
+      "result": {
+        "Roles": [{"Path": "/github/", "RoleName": "publish", "Arn": "arn:aws:iam::123456789012:role/github/publish", "Description": "Widget publisher", "AssumeRolePolicyDocument": {"Statement": [{"Effect": "Allow", "Principal": {"Federated": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"}, "Condition": {"StringEquals": {"token.actions.githubusercontent.com:aud": "sts.amazonaws.com", "token.actions.githubusercontent.com:sub": "repo:acme/widget:environment:release", "token.actions.githubusercontent.com:repository_owner_id": "987654", "token.actions.githubusercontent.com:repository_visibility": "public"}}}]}}],
+        "IsTruncated": false
+      }
+    },
+    {
+      "operation": "aws-iam-get-role",
+      "params": {"role": "publish"},
+      "result": {
+        "Role": {"RoleName": "publish", "Arn": "arn:aws:iam::123456789012:role/github/publish", "Description": "Widget publisher", "MaxSessionDuration": 3600, "RoleLastUsed": {"LastUsedDate": "2026-12-10T12:00:00+00:00"}, "AssumeRolePolicyDocument": {"Statement": [{"Effect": "Allow", "Principal": {"Federated": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"}, "Condition": {"StringEquals": {"token.actions.githubusercontent.com:aud": "sts.amazonaws.com", "token.actions.githubusercontent.com:sub": "repo:acme/widget:environment:release", "token.actions.githubusercontent.com:repository_owner_id": "987654", "token.actions.githubusercontent.com:repository_visibility": "public"}}}]}}
+      }
+    }
+  ]
+}

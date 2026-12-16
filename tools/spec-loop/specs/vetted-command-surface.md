@@ -59,6 +59,15 @@ Only a block that renders as the plan counts (not one inside another fenced bloc
 `--expected-block-hash` to refuse a changed block, and may pass `--update-only` to refuse a missing page;
 both guards are optional so the unguarded command remains create-or-update for existing callers.
 
+**Public planning-issue plans.**
+The release-plan store's second backend, `upstream-issue`, is the issue on `<upstream>` labelled `release-planning` whose milestone title is exactly the plan name.
+`release-plan-issue-get <plan>` reads it through one fixed GraphQL document that is not registered as a `gql-*` operation,
+and an operation's `render` step (allowed on `gh` reads only, applied to printed and `--save`d output alike) prints the parsed `cut_date` and `release_manager`, the issue URL and the milestone's progress, never the body.
+The block is parsed with the wiki plan's parser, and a `trackers` line is refused: a public plan never lists tracker issues.
+An issue whose `authorAssociation` is not `OWNER`, `MEMBER` or `COLLABORATOR` is refused with its URL, since its author could change the fields after it was filed.
+No issue is the same "no release plan" refusal as the wiki read; two labelled issues are refused with both URLs.
+The backend has no write operation.
+
 **Public Discussions archive reads.**
 Five `discussions-*` operations implement the mail-archive verbs through the
 `discussions` backend, which cannot register a write.
@@ -682,7 +691,10 @@ Safety rests on: destinations built from policy, never from a configured
 remote; refusal while repository config holds any key outside an inert list,
 checked in every working tree and again before the acting command (the list
 admits `gh-stack.remote`, which `gh stack link` writes and git never reads,
-#2263); the signing and verification settings (`gpg.format`, the gpg programs,
+#2263, and `lfs.repositoryformatversion` and, for an `http(s)` endpoint,
+`lfs.<url>/info/lfs.access` and `lfs.<url>/info/lfs.locksverify`, which Git
+LFS writes into any repository its commands or hooks run in and only Git LFS,
+never run here, reads); the signing and verification settings (`gpg.format`, the gpg programs,
 the allowed-signers and revocation files, the default-key command, the minimum
 trust level, `user.signingKey`) pinned to the user's own values on every call
 (#2282), read for the validated repository from system and global scope only,
@@ -700,8 +712,9 @@ the configuration) (#2716); pinned
 config (no fsmonitor/gc, `https`/`ssh` only, attributes read from the empty
 tree, hooks never run, `--no-verify`, every configured filter driver switched
 off on each call, no submodule recursion, no lazy fetch); refusal of a Git LFS
-repository (an `lfs` store, or `filter=lfs` in a `.gitattributes` of the index,
-`HEAD` or a commit checked out); validated directories held by
+repository (a non-empty `lfs/objects` store, not an empty one or the
+`lfs/tmp` and `lfs/cache` Git LFS leaves wherever its commands or hooks run, or `filter=lfs` in a
+`.gitattributes` of the index, `HEAD` or a commit checked out); validated directories held by
 descriptor and git given the validated git directory; and every `GIT_*`
 variable dropped with `HOME` taken from the password database
 (`Path.home()` on Windows, where the workspace's POSIX owner and mode checks
