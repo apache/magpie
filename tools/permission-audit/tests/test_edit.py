@@ -15,9 +15,9 @@
 # specific language governing permissions and limitations
 # under the License.
 import errno
-import fcntl
 import json
 import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -25,6 +25,13 @@ import pytest
 
 from permission_audit import edit
 from permission_audit.edit import apply_changes
+
+if sys.platform != "win32":
+    import fcntl
+else:  # Windows has no fcntl; the advisory-lock tests are POSIX-only
+    fcntl = None  # type: ignore[assignment]
+
+_POSIX_FLOCK_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="fcntl.flock is POSIX-only")
 
 
 def _write_settings(path: Path, data: dict) -> None:
@@ -158,6 +165,7 @@ def _before_first_lock(monkeypatch, competing_writer: Callable[[], object]) -> l
     return attempts
 
 
+@_POSIX_FLOCK_ONLY
 def test_writer_that_replaced_the_file_while_we_waited_is_not_lost(tmp_path, monkeypatch):
     p = tmp_path / "settings.local.json"
     _write_settings(p, {"permissions": {"allow": []}})
@@ -169,6 +177,7 @@ def test_writer_that_replaced_the_file_while_we_waited_is_not_lost(tmp_path, mon
     assert list(tmp_path.glob("*.tmp.*")) == []
 
 
+@_POSIX_FLOCK_ONLY
 def test_file_removed_while_we_waited_raises(tmp_path, monkeypatch):
     p = tmp_path / "settings.local.json"
     _write_settings(p, {"permissions": {"allow": []}})
@@ -178,6 +187,7 @@ def test_file_removed_while_we_waited_raises(tmp_path, monkeypatch):
     assert not p.exists()
 
 
+@_POSIX_FLOCK_ONLY
 def test_file_removed_while_we_waited_is_recreated_when_allowed(tmp_path, monkeypatch):
     p = tmp_path / "settings.local.json"
     _write_settings(p, {"permissions": {"allow": []}})
@@ -208,6 +218,7 @@ def test_a_file_created_by_another_writer_after_the_check_is_kept(tmp_path, monk
     assert json.loads(p.read_text()) == {"permissions": {"allow": ["theirs", "ours"], "deny": ["keep-me"]}}
 
 
+@_POSIX_FLOCK_ONLY
 def test_gives_up_when_every_lock_lands_on_a_replaced_file(tmp_path, monkeypatch):
     p = tmp_path / "settings.local.json"
     _write_settings(p, {"permissions": {"allow": []}})
@@ -230,6 +241,7 @@ def test_gives_up_when_every_lock_lands_on_a_replaced_file(tmp_path, monkeypatch
     assert json.loads(p.read_text())["permissions"]["allow"] == [f"X{attempts}"]
 
 
+@_POSIX_FLOCK_ONLY
 def test_failure_after_lock_closes_the_file(tmp_path, monkeypatch):
     p = tmp_path / "settings.local.json"
     _write_settings(p, {"permissions": {"allow": []}})
