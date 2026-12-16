@@ -123,6 +123,14 @@ def add_parsers(sub: Any) -> None:
     p.add_argument("--upstream", default="<upstream>")
     p.add_argument("--train", help="the release train name from release-trains.md")
     p.add_argument("--rm", help="the Release Manager from release-trains.md or user.md")
+    p.add_argument(
+        "--cut-date",
+        help="release_plans.backend upstream-issue: the cut date the RM gave, YYYY-MM-DD (with --rm-login)",
+    )
+    p.add_argument(
+        "--rm-login",
+        help="release_plans.backend upstream-issue: the RM's GitHub login, not a display name (with --cut-date)",
+    )
     p.add_argument("--template", help="file at release_planning_issue_template, when set")
     p.add_argument("--skip-empty-check", metavar="REASON", nargs="?", const="")
     p.add_argument("--opened-at", help="ISO-8601 time for the Timestamps section (default: now, UTC)")
@@ -301,6 +309,8 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
             skip_empty_check=args.skip_empty_check,
             opened_at=args.opened_at,
             body_file=args.body_file,
+            cut_date=args.cut_date,
+            rm_login=args.rm_login,
         )
     if cmd == "versions":
         return prep.versions(args.target, _files(args.files))

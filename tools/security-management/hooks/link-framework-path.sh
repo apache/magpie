@@ -91,7 +91,7 @@ trusted_link() {
   local -a entries
   no_opt_out "$1" && return 1
   IFS=: read -r -a entries <<<"${MAGPIE_TRUSTED_SYMLINK_DIRS:-}"
-  for entry in "${entries[@]}"; do
+  for entry in ${entries[@]+"${entries[@]}"}; do
     case "$entry" in "~/"*) entry="$HOME/${entry#"~/"}" ;; esac
     entry="${entry%/}"
     [ -n "$entry" ] && [ "$entry" = "$1" ] && return 0
@@ -112,7 +112,7 @@ safe_dirs() {
   case "$dir" in "$HOME"/*) rest="${dir#"$HOME"/}" ;; *) return 1 ;; esac
   # Split on "/" without glob expansion of the parts.
   IFS=/ read -r -a parts <<<"$rest"
-  for part in "${parts[@]}"; do
+  for part in ${parts[@]+"${parts[@]}"}; do
     [ -n "$part" ] || continue
     path="$path/$part"
     bad_path="$path"

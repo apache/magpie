@@ -30,6 +30,7 @@
   - [Tracker procedures: rollup and body-field writes](#tracker-procedures-rollup-and-body-field-writes)
   - [Report pages on the tracker's wiki](#report-pages-on-the-trackers-wiki)
   - [Release-plan pages on the tracker's wiki](#release-plan-pages-on-the-trackers-wiki)
+  - [Release plans in a public planning issue](#release-plans-in-a-public-planning-issue)
   - [Batches of private-tracker writes](#batches-of-private-tracker-writes)
   - [Tracker backends](#tracker-backends)
   - [Git operations the sandbox blocks](#git-operations-the-sandbox-blocks)
@@ -286,8 +287,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # fixing PR's state and milestone.
                            "repo-pr-search", "pr-view",
                            # The release-plan store: the plan's release manager and
-                           # cut date, and the tracker added to it (a confirmed write).
-                           "release-plan-get", "release-plan-put"]
+                           # cut date, and the tracker added to it (a confirmed write);
+                           # with the upstream-issue backend, the public planning
+                           # issue's fields (a read only).
+                           "release-plan-get", "release-plan-put", "release-plan-issue-get"]
 "security-cve-allocate" = ["issue-view", "issue-add-label", "comment-update",
                            "collaborators", "issue-edit-body", "issue-edit-title",
                            "rollup-append", "rollup-amend-latest", "rollup-fold",
@@ -1384,8 +1387,39 @@ What differs from the report pages:
 - **Guarded writes are opt-in and composable.** `--expected-block-hash` refuses when the current block differs from
   the block the caller read; changes to notes alone do not conflict. `--update-only` refuses when the page is missing.
   With neither option, `release-plan-put` keeps its original create-or-update behaviour.
-- On a non-GitHub tracker all three refuse by name (leave `release_plans` unset there).
+- On a non-GitHub tracker all three refuse by name (use the `upstream-issue` backend there, or leave `release_plans` unset).
   `release-plan-put` runs on **`vetted-op-tracker`** and stays in `ask`, like `wiki-page-put`.
+
+## Release plans in a public planning issue
+
+The `upstream-issue` backend of the [report-store contract](../report-store/README.md#upstream-issue-backend):
+the plan for `<plan>` is the one issue on `<upstream>` labelled `release-planning` whose milestone title is exactly `<plan>`,
+and its body carries a `release-plan` block of `cut_date` and `release_manager`.
+
+| Operation | Kind | Parameters | Prints |
+|---|---|---|---|
+| `release-plan-issue-get` | read | `plan` | `{"plan", "url", "cut_date", "release_manager", "milestone": {"title", "url", "due_on", "open_issues", "closed_issues"}}`: the plan's fields, the issue URL and the milestone's progress. |
+
+```bash
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> release-plan-issue-get 3.0.0
+```
+
+- **One fixed GraphQL document, never a raw query operation.**
+  `queries/release-plan-issue.graphql` reads the milestones matching `<plan>`, their open and closed issue counts,
+  and up to two issues labelled `release-planning` in each; owner and repository come from the policy's `upstream`.
+  The document is not registered as a `gql-*` operation, so its raw result, issue bodies included, never reaches a caller.
+- **The output is rendered, never passed through.**
+  The operation's `render` step keeps the milestone whose title is exactly `<plan>` (the query matches substrings),
+  parses the block with the wiki plan's parser, and prints the fields above. `--save` saves the same rendered JSON.
+  No such milestone, or no labelled issue in it, is the refusal `no release plan '<plan>'`, as for `release-plan-get`;
+  two labelled issues are refused with both URLs; a malformed block, or one with a `trackers` line, is refused with the field at fault.
+  An issue opened by someone without write access (`authorAssociation` other than `OWNER`, `MEMBER` or `COLLABORATOR`) is refused with its URL: apart from its author, only people with write access can edit an issue's body.
+  Refusals exit `3` and never carry the body's text.
+- **Read-only, with no write counterpart.** A public plan is edited by the release manager on GitHub, not by an agent,
+  and no skill writes tracker content to it.
+- It reads only `<upstream>`, so it works with every security tracker backend.
+
+`render` is a field any `gh` read can declare; the registry refuses it on a write or another backend, where the dispatcher would ignore it.
 
 ## Batches of private-tracker writes
 
@@ -1776,7 +1810,11 @@ What makes running git unsandboxed acceptable here:
   `url.*.insteadOf`, `filter.*`, `core.fsmonitor`, `core.hooksPath` or
   `include.path` can be planted in a repository's own config; the operation
   refuses to run while the local or worktree config holds any key outside a
-  short list of inert ones (remotes, branch tracking, `user.name`, …). Global
+  short list of inert ones (remotes, branch tracking, `user.name`, …,
+  and `lfs.repositoryformatversion` with, for an `http(s)` endpoint,
+  `lfs.<url>/info/lfs.access` and `lfs.<url>/info/lfs.locksverify`: Git LFS
+  writes them into any repository its commands or hooks run in, and only Git
+  LFS, which nothing here runs, reads them). Global
   and system configuration are the user's own and stay in effect, so an SSH
   wrapper or touch overlay configured there keeps working. The check covers
   every working tree the operation runs git in, and runs again right before
@@ -1801,8 +1839,10 @@ What makes running git unsandboxed acceptable here:
   `required=false`; the list is read again for every git call, so no filter
   runs from the user's own attributes file, or from a driver and a
   `.git/info/attributes` that appear after the check. A repository that uses
-  Git LFS is refused: an `lfs` store in its git directory, or `filter=lfs` in a
-  `.gitattributes` in the index, `HEAD` or a commit the operation checks out,
+  Git LFS is refused: a non-empty `lfs/objects` store in its git directory
+  (an empty `lfs/objects`, and the `lfs/tmp` and `lfs/cache`, which Git LFS
+  leaves in any repository its commands or hooks run in, do not count), or `filter=lfs`
+  in a `.gitattributes` in the index, `HEAD` or a commit the operation checks out,
   since a file would be staged whole and a push would not upload its objects.
   Submodules are not entered (`submodule.recurse=false`, and the clean-tree
   check passes `--ignore-submodules=dirty`), and a partial clone fetches no

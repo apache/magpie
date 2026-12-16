@@ -164,7 +164,7 @@ class MainReadTrustTests(unittest.TestCase):
         extra_args: list[str] | None = None,
     ) -> tuple[int, bytes, list[list[str]], Path]:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             cfg = _write_policy(root)
             calls: list[list[str]] = []
 
