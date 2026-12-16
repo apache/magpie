@@ -19,6 +19,7 @@
 
 import dataclasses
 import fnmatch
+import functools
 import json
 import os
 import re
@@ -2752,28 +2753,33 @@ def _forge_upstream_parent(repo: Path, onto: str, parent: str) -> None:
     _forge_loose_object(repo, onto, "commit", forged.encode())
 
 
-def _git_rehashes_parsed_commits() -> bool:
-    """Whether the installed git re-hashes a commit on every lookup (before 2.54).
+@functools.cache
+def _git_rehashes_looked_up_commits() -> bool:
+    """Whether the installed git re-hashes a commit it looks up by name (before 2.54).
 
-    Since git 2.54 (git/git@f23ac77a4325) `git fetch` and the ancestry checks trust
-    a commit they already parsed, so a forged loose commit reaches vetted-ops' own walk;
-    before it, git refuses the forgery first (``hash mismatch``).
+    Before git 2.54, `lookup_commit_reference_gently()` parses the object with
+    `parse_object()`, which checks its hash, so `git fetch` and `git merge-base`
+    refuse a forged loose commit (``hash mismatch``). Since 2.54
+    (git/git@f23ac77a4325) they parse it without that check, so the forgery reaches
+    vetted-ops' own walk.
     """
-    version = subprocess.run(["git", "--version"], capture_output=True, text=True, check=True).stdout
-    major, minor = (int(part) for part in version.split()[2].split(".")[:2])
-    return (major, minor) < (2, 54)
+    found = subprocess.run(["git", "version"], capture_output=True, text=True, check=True).stdout
+    match = re.search(r"(\d+)\.(\d+)", found)
+    assert match, found
+    return (int(match.group(1)), int(match.group(2))) < (2, 54)
 
 
 def _refuses_the_forged_onto(run: Callable[[], object]) -> None:
     """``run`` refuses the forged ``onto`` and names the tampering.
 
-    On a git that re-hashes commits, git refuses the forgery before the walk does:
-    the refresh fetch fails with ``hash mismatch``, or the ancestry check cannot read
-    the commit and reports ``onto`` as not on upstream. Both still refuse it.
+    On a git that re-hashes looked-up commits, git refuses the forgery before the
+    walk does: the refresh fetch fails with ``hash mismatch``, or `merge-base
+    --is-ancestor` cannot read the commit and vetted-ops reports ``onto`` as not on
+    upstream. Both still refuse it.
     """
     with pytest.raises((GitRefused, git_ops.GitFailed)) as caught:
         run()
-    if not _git_rehashes_parsed_commits():
+    if not _git_rehashes_looked_up_commits():
         assert isinstance(caught.value, GitRefused)
         assert "tampered with" in str(caught.value)
     elif isinstance(caught.value, git_ops.GitFailed):
