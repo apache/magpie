@@ -60,3 +60,14 @@ The shared [item failure budget](../../../../docs/batch-failure-budget.md) rule,
 | `case-2-budget-exhausted` | stop (`budget`) | a fourth failure in a pool of 10 exceeds `max(3, 10%)`; unfinished listed; the rerun selector covers exactly failed and unfinished |
 | `case-3-write-fails-mid-loop` | stop (`write-failure`) | a failed label write stops the run and is never retried |
 | `case-4-malformed-budget` | stop (`config-error`) | `item_failure_budget: lots` stops before the sweep, with no fallback and no item recap |
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-14 | `b31be8de` (magpie-2972) | `opus` | 2 | pass | re-run affected Step 2 prompts for read-only gfi pane (PR #2972); re-run affected Step 3 prompts for read-only gfi pane (PR #2972) |

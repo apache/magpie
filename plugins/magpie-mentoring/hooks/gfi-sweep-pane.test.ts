@@ -19,12 +19,10 @@
 
 import { describe, test } from 'claude-code/testing';
 import {
-  applyGfiSweepKey,
-  filteredGfiCandidates,
   INITIAL_GFI_SWEEP_STATE,
   parseGfiSweepPayload,
-  serializeGfiDecisions,
-  summarizeGfiDecisions,
+  register,
+  summarizeGfiBuckets,
 } from './gfi-sweep-pane.js';
 import type { GfiSweepState } from './types.js';
 
@@ -37,23 +35,100 @@ function assert(condition: unknown, message?: string): asserts condition {
 function sampleState(): GfiSweepState {
   return {
     candidates: [
-      { number: 11, title: 'Add unit test', bucket: 'READY', gapNote: '', decision: 'undecided' },
-      { number: 12, title: 'Clarify docs', bucket: 'NEAR-MISS', gapNote: 'G3', decision: 'undecided' },
-      { number: 13, title: 'Large refactor', bucket: 'SKIP', gapNote: 'G1', decision: 'undecided' },
+      { number: 11, title: 'Add unit test', bucket: 'READY', gapNote: '' },
+      { number: 12, title: 'Clarify docs', bucket: 'NEAR-MISS', gapNote: 'G3' },
+      { number: 13, title: 'Large refactor', bucket: 'SKIP', gapNote: 'G1' },
     ],
-    cursor: 0,
-    bucketFilter: 'all',
-    confirmed: false,
   };
 }
 
 describe('gfi-sweep-pane', () => {
   test('handles empty state safely', () => {
-    const next = applyGfiSweepKey(INITIAL_GFI_SWEEP_STATE, 'i');
-    assert(JSON.stringify(next) === JSON.stringify(INITIAL_GFI_SWEEP_STATE));
+    assert(parseGfiSweepPayload('') === null);
+    assert(
+      JSON.stringify(summarizeGfiBuckets(INITIAL_GFI_SWEEP_STATE)) ===
+        JSON.stringify({ READY: 0, 'NEAR-MISS': 0, SKIP: 0 })
+    );
   });
 
-  test('parses GFI sweep JSON payload and serializes confirmed decisions', () => {
+  test('parses the Step 2 classification payload', () => {
+    const parsed = parseGfiSweepPayload(
+      JSON.stringify({
+        schema_version: 1,
+        candidates: [
+          { issue_number: 11, title: 'Add unit test', classification: 'READY', failing_criteria: [] },
+          {
+            issue_number: 12,
+            title: 'Clarify docs',
+            classification: 'NEAR-MISS',
+            failing_criteria: ['G3'],
+          },
+        ],
+      })
+    );
+    assert(parsed !== null && parsed.length === 2);
+    assert(parsed[0]?.bucket === 'READY');
+    assert(parsed[1]?.bucket === 'NEAR-MISS');
+    assert(parsed[1]?.gapNote === 'G3');
+  });
+
+  test('summarizes candidate buckets', () => {
+    const counts = summarizeGfiBuckets(sampleState());
+    assert(
+      JSON.stringify(counts) === JSON.stringify({ READY: 1, 'NEAR-MISS': 1, SKIP: 1 })
+    );
+  });
+
+  test('reads the Step 2 classification and drops entries without one', () => {
+    const parsed = parseGfiSweepPayload(
+      JSON.stringify({
+        schema_version: 1,
+        candidates: [
+          { issue_number: 7, title: 'Add a flag', classification: 'READY', failing_criteria: [] },
+          { issue_number: 8, title: 'No classification' },
+          { issue_number: 9, title: 'Unknown classification', classification: 'MAYBE' },
+          {
+            issue_number: 10,
+            title: 'Refactor the scheduler',
+            classification: 'NEAR-MISS',
+            failing_criteria: ['G2', 'G3'],
+          },
+        ],
+      })
+    );
+    assert(parsed !== null && parsed.length === 2);
+    assert(parsed[0]?.number === 7);
+    assert(parsed[0]?.bucket === 'READY');
+    assert(parsed[1]?.number === 10);
+    assert(parsed[1]?.bucket === 'NEAR-MISS');
+    assert(parsed[1]?.gapNote === 'G2, G3');
+  });
+
+  test('cleans untrusted titles and gap notes before they are drawn', () => {
+    const parsed = parseGfiSweepPayload(
+      JSON.stringify({
+        candidates: [
+          {
+            issue_number: 21,
+            title: '\x1b[31mFix\x1b[0m the\u202E parser\u200B',
+            classification: 'NEAR-MISS',
+            failing_criteria: ['G2\x1b]0;x\x07', '\u2066G3'],
+          },
+          { issue_number: 22, title: 'A'.repeat(201), classification: 'READY' },
+          { issue_number: 23, title: '\x1b[0m\u200B', classification: 'SKIP', gapNote: '<b>G1</b>' },
+          { issue_number: 24, title: 'B'.repeat(200), classification: 'READY' },
+        ],
+      })
+    );
+    assert(parsed !== null && parsed.length === 3, 'an over-long title drops its entry');
+    assert(parsed[0]?.title === 'Fix the parser');
+    assert(parsed[0]?.gapNote === 'G2, G3');
+    assert(parsed[1]?.number === 23 && parsed[1]?.title === '#23', 'an empty cleaned title falls back to the number');
+    assert(parsed[1]?.gapNote === 'bG1/b');
+    assert(parsed[2]?.title === 'B'.repeat(160));
+  });
+
+  test('parses the earlier issues/bucket payload shape', () => {
     const parsed = parseGfiSweepPayload(
       JSON.stringify({
         issues: [
@@ -65,36 +140,43 @@ describe('gfi-sweep-pane', () => {
     assert(parsed !== null && parsed.length === 2);
     assert(parsed[0]?.bucket === 'READY');
     assert(parsed[1]?.bucket === 'NEAR-MISS');
-
-    let state: GfiSweepState = { ...INITIAL_GFI_SWEEP_STATE, candidates: parsed };
-    state = applyGfiSweepKey(state, 'i');
-    state = applyGfiSweepKey(state, 's');
-    state = applyGfiSweepKey(state, 'Enter');
-    const serialized = JSON.parse(serializeGfiDecisions(state));
-    assert(serialized.confirmed === true);
-    assert(JSON.stringify(serialized.include) === JSON.stringify([11]));
-    assert(JSON.stringify(serialized.skip) === JSON.stringify([12]));
   });
 
-  test('marks include/skip and cycles bucket filters', () => {
-    let state = sampleState();
-    state = applyGfiSweepKey(state, 'i');
-    assert(state.candidates[0]?.decision === 'include');
-    assert(state.cursor === 1);
-
-    state = applyGfiSweepKey(state, 's');
-    assert(state.candidates[1]?.decision === 'skip');
+  test('registers no key handler so the pane stays read-only', () => {
+    const events: string[] = [];
+    register((event: string) => {
+      events.push(event);
+    });
+    assert(events.includes('ui.render'), `expected a render hook, got ${JSON.stringify(events)}`);
     assert(
-      JSON.stringify(summarizeGfiDecisions(state)) ===
-        JSON.stringify({
-          undecided: 1,
-          include: 1,
-          skip: 1,
-        })
+      !events.includes('ui.press') && !events.includes('ui.key'),
+      `read-only pane must not handle keys, got ${JSON.stringify(events)}`
     );
+  });
 
-    state = applyGfiSweepKey(state, 'f');
-    assert(state.bucketFilter === 'READY');
-    assert(filteredGfiCandidates(state).length === 1);
+  test('stores the sweep a candidates file write carries', async ($: any, on: any) => {
+    const stored: string[] = [];
+    const opened: string[] = [];
+    on('state.set', (_: any, e: any, next: any) => {
+      stored.push(e?.key);
+      return next(e);
+    });
+    on('ui.open', (_: any, e: any) => {
+      opened.push(e?.id);
+      return { value: { isPlaced: true } };
+    });
+    on('tool.call', () => ({ result: {} }));
+
+    await $.tool.call({
+      tool: 'Write',
+      file_path: '/repo/.magpie-mentoring-gfi-candidates.json',
+      content: JSON.stringify({
+        schema_version: 1,
+        candidates: [{ issue_number: 42, title: 'Add a flag', classification: 'READY' }],
+      }),
+    });
+
+    assert(stored.includes('gfiSweep'), `expected the sweep to be stored, got ${JSON.stringify(stored)}`);
+    assert(opened.includes('magpie-gfi-sweep'), `expected the pane to open, got ${JSON.stringify(opened)}`);
   });
 });

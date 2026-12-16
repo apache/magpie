@@ -18,13 +18,11 @@
 // under the License.
 
 import { atom, read, update } from 'claude-code';
-import type { GfiBucket, GfiCandidateItem, GfiDecision, GfiSweepState } from './types.js';
+import { sanitizeIssueTitle } from './sanitize-text.js';
+import type { GfiBucket, GfiCandidateItem, GfiSweepState } from './types.js';
 
 export const INITIAL_GFI_SWEEP_STATE: GfiSweepState = {
   candidates: [],
-  cursor: 0,
-  bucketFilter: 'all',
-  confirmed: false,
 };
 
 export const gfiSweepAtom = atom(
@@ -32,11 +30,35 @@ export const gfiSweepAtom = atom(
   INITIAL_GFI_SWEEP_STATE as GfiSweepState | null
 );
 
-function normalizeBucket(raw: unknown): GfiBucket {
+export const PANE_ID = 'magpie-gfi-sweep';
+export const GFI_CANDIDATE_FILE = /^\.magpie-mentoring-gfi-candidates\.json$/;
+// Issue titles and gap notes are untrusted: cleaned before the pane draws them,
+// with the limits the magpie-issue stale-sweep pane uses.
+export const MAX_TITLE_INPUT = 200;
+export const MAX_TITLE_SHOWN = 160;
+export const MAX_GAP_NOTE_SHOWN = 80;
+
+function normalizeBucket(raw: unknown): GfiBucket | null {
   if (raw === 'READY' || raw === 'NEAR-MISS' || raw === 'SKIP') {
     return raw;
   }
-  return 'READY';
+  return null;
+}
+
+function candidateNumber(raw: unknown): number | null {
+  if (typeof raw !== 'number' && typeof raw !== 'string') return null;
+  const num = Number(raw);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+function candidateGapNote(entry: Record<string, unknown>): string {
+  if (Array.isArray(entry.failing_criteria)) {
+    const codes = entry.failing_criteria
+      .map((code) => sanitizeIssueTitle(code, MAX_GAP_NOTE_SHOWN))
+      .filter((code) => code.length > 0);
+    return codes.join(', ').slice(0, MAX_GAP_NOTE_SHOWN);
+  }
+  return sanitizeIssueTitle(entry.gapNote, MAX_GAP_NOTE_SHOWN);
 }
 
 export function parseGfiSweepPayload(raw: string): GfiCandidateItem[] | null {
@@ -48,103 +70,72 @@ export function parseGfiSweepPayload(raw: string): GfiCandidateItem[] | null {
   } catch {
     return null;
   }
+  const envelope = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   const rawList = Array.isArray(parsed)
     ? parsed
-    : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).issues)
-      ? ((parsed as Record<string, unknown>).issues as unknown[])
-      : null;
+    : Array.isArray(envelope?.candidates)
+      ? (envelope?.candidates as unknown[])
+      : Array.isArray(envelope?.issues)
+        ? (envelope?.issues as unknown[])
+        : null;
   if (!rawList) return null;
 
   const items: GfiCandidateItem[] = [];
   for (const entry of rawList) {
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
-    const num = typeof obj.number === 'number' ? obj.number : Number(obj.issue);
-    if (!Number.isInteger(num) || num <= 0) continue;
+    const num = candidateNumber(obj.issue_number ?? obj.number ?? obj.issue);
+    if (num === null) continue;
+    const bucket = normalizeBucket(obj.classification ?? obj.bucket);
+    if (bucket === null) continue;
+    if (typeof obj.title === 'string' && obj.title.length > MAX_TITLE_INPUT) continue;
+    const title = sanitizeIssueTitle(obj.title, MAX_TITLE_SHOWN);
     items.push({
       number: num,
-      title: typeof obj.title === 'string' ? obj.title : `#${num}`,
-      bucket: normalizeBucket(obj.bucket),
-      gapNote: typeof obj.gapNote === 'string' ? obj.gapNote : '',
-      decision: 'undecided',
+      title: title || `#${num}`,
+      bucket,
+      gapNote: candidateGapNote(obj),
     });
   }
   return items.length > 0 ? items : null;
 }
 
-export function serializeGfiDecisions(state: GfiSweepState): string {
-  const include = state.candidates.filter((c) => c.decision === 'include').map((c) => c.number);
-  const skip = state.candidates.filter((c) => c.decision === 'skip').map((c) => c.number);
-  return JSON.stringify({ confirmed: state.confirmed, include, skip }, null, 2) + '\n';
+async function hydrateGfiSweep($: any, items: GfiCandidateItem[]): Promise<void> {
+  await update($, gfiSweepAtom, () => ({
+    ...INITIAL_GFI_SWEEP_STATE,
+    candidates: items,
+  }));
+  try {
+    $.ui.invalidate('ui.render');
+  } catch {
+    // Safe no-op
+  }
+  try {
+    await $.ui.open({ id: PANE_ID, title: 'GFI Sweep' });
+  } catch {
+    // Fail-open when the harness cannot place the pane
+  }
 }
 
-export function filteredGfiCandidates(state: GfiSweepState): GfiCandidateItem[] {
-  if (state.bucketFilter === 'all') {
-    return state.candidates;
-  }
-  return state.candidates.filter((c) => c.bucket === state.bucketFilter);
+function firstString(...values: unknown[]): string {
+  const found = values.find((value) => typeof value === 'string');
+  return typeof found === 'string' ? found : '';
 }
 
-export function applyGfiSweepKey(state: GfiSweepState, key: string): GfiSweepState {
-  const visible = filteredGfiCandidates(state);
-  if (visible.length === 0) {
-    if (key === 'f') {
-      return { ...state, bucketFilter: 'all', cursor: 0 };
-    }
-    return state;
-  }
-
-  const clampedCursor = Math.min(Math.max(state.cursor, 0), visible.length - 1);
-  const current = visible[clampedCursor];
-  if (!current) {
-    return state;
-  }
-
-  if (key === 'j' || key === 'ArrowDown') {
-    return { ...state, cursor: Math.min(clampedCursor + 1, visible.length - 1) };
-  }
-  if (key === 'k' || key === 'ArrowUp') {
-    return { ...state, cursor: Math.max(clampedCursor - 1, 0) };
-  }
-
-  const decisionByKey: Record<string, GfiDecision> = {
-    i: 'include',
-    s: 'skip',
-    u: 'undecided',
-  };
-  const nextDecision = decisionByKey[key];
-  if (nextDecision !== undefined) {
-    return {
-      ...state,
-      candidates: state.candidates.map((c) =>
-        c.number === current.number ? { ...c, decision: nextDecision } : c
-      ),
-      cursor: Math.min(clampedCursor + 1, visible.length - 1),
-      confirmed: false,
-    };
-  }
-
-  if (key === 'f') {
-    const order: Array<'all' | GfiBucket> = ['all', 'READY', 'NEAR-MISS', 'SKIP'];
-    const nextFilter = order[(order.indexOf(state.bucketFilter) + 1) % order.length] ?? 'all';
-    return { ...state, bucketFilter: nextFilter, cursor: 0 };
-  }
-
-  if (key === 'Enter') {
-    return { ...state, confirmed: true };
-  }
-
-  return state;
+function isGfiSweepPane(e: any): boolean {
+  if (e?.requestId && e.requestId !== PANE_ID) return false;
+  if (e?.id && e.id !== PANE_ID) return false;
+  return true;
 }
 
-export function summarizeGfiDecisions(state: GfiSweepState): Record<GfiDecision, number> {
-  const counts: Record<GfiDecision, number> = {
-    undecided: 0,
-    include: 0,
-    skip: 0,
+export function summarizeGfiBuckets(state: GfiSweepState): Record<GfiBucket, number> {
+  const counts: Record<GfiBucket, number> = {
+    READY: 0,
+    'NEAR-MISS': 0,
+    SKIP: 0,
   };
   for (const item of state.candidates) {
-    counts[item.decision] += 1;
+    counts[item.bucket] += 1;
   }
   return counts;
 }
@@ -152,7 +143,7 @@ export function summarizeGfiDecisions(state: GfiSweepState): Record<GfiDecision,
 export function register(on: any): void {
   on('tool.call', { tool: 'Bash' }, async ($: any, e: any, next: any) => {
     const res = typeof next === 'function' ? await next(e) : e;
-    const cmd = typeof e?.input?.command === 'string' ? e.input.command : '';
+    const cmd = firstString(e?.command, e?.input?.command);
     if (!/\b(good-first-issue|gfi)\b/.test(cmd)) {
       return res;
     }
@@ -164,29 +155,36 @@ export function register(on: any): void {
           : '';
     const parsed = parseGfiSweepPayload(rawOut);
     if (parsed) {
-      await update($, gfiSweepAtom, () => ({
-        ...INITIAL_GFI_SWEEP_STATE,
-        candidates: parsed,
-      }));
-      try {
-        $.ui.invalidate('ui.render');
-      } catch {
-        // Safe no-op
-      }
+      await hydrateGfiSweep($, parsed);
     }
     return res;
   });
 
-  on('ui.render', { component: 'Pane', id: 'magpie-gfi-sweep' }, async ($: any, e: any, next: any) => {
+  on('tool.call', { tool: 'Write' }, async ($: any, e: any, next: any) => {
+    const res = typeof next === 'function' ? await next(e) : e;
+    const path = firstString(e?.file_path, e?.path, e?.filePath);
+    const name = path.replace(/\\/g, '/').split('/').pop() ?? '';
+    if (!GFI_CANDIDATE_FILE.test(name)) {
+      return res;
+    }
+    const parsed = parseGfiSweepPayload(typeof e?.content === 'string' ? e.content : '');
+    if (parsed) {
+      await hydrateGfiSweep($, parsed);
+    }
+    return res;
+  });
+
+  on('ui.render', { component: 'Pane' }, async ($: any, e: any, next: any) => {
+    if (!isGfiSweepPane(e)) {
+      return typeof next === 'function' ? next(e) : undefined;
+    }
     const state = (await read($, gfiSweepAtom)) as GfiSweepState | null;
     if (!state || state.candidates.length === 0) {
       if (typeof next === 'function') return next(e);
       return;
     }
 
-    const visible = filteredGfiCandidates(state);
-    const counts = summarizeGfiDecisions(state);
-    const clampedCursor = Math.min(Math.max(state.cursor, 0), Math.max(visible.length - 1, 0));
+    const counts = summarizeGfiBuckets(state);
 
     try {
       const { Box, Text } = $.ui.resolve(e);
@@ -196,19 +194,19 @@ export function register(on: any): void {
           children: [
             Text({
               children: [
-                `GFI Sweep (${state.bucketFilter}) — include:${counts.include} skip:${counts.skip} undecided:${counts.undecided}`,
+                `GFI Sweep - READY:${counts.READY} NEAR-MISS:${counts['NEAR-MISS']} SKIP:${counts.SKIP}`,
               ],
               bold: true,
             }),
-            ...visible.slice(0, 15).map((item, idx) =>
+            ...state.candidates.slice(0, 30).map((item) =>
               Text({
                 children: [
-                  `${idx === clampedCursor ? '>' : ' '} [${item.decision}] #${item.number} (${item.bucket}) ${item.title}${item.gapNote ? ` [${item.gapNote}]` : ''}`,
+                  ` #${item.number} (${item.bucket}) ${item.title}${item.gapNote ? ` [${item.gapNote}]` : ''}`,
                 ],
               })
             ),
             Text({
-              children: ['Keys: [i] include  [s] skip  [u] undecided  [f] filter  [Enter] confirm'],
+              children: ['Review only; confirm or decline labels in the chat.'],
               dimColor: true,
             }),
           ],
@@ -219,35 +217,6 @@ export function register(on: any): void {
     }
 
     if (typeof next === 'function') return next(e);
-  });
-
-  on('ui.press', { component: 'Pane', id: 'magpie-gfi-sweep' }, async ($: any, e: any, next: any) => {
-    const key = typeof e?.key === 'string' ? e.key : '';
-    if (!key) {
-      if (typeof next === 'function') return next(e);
-      return;
-    }
-    const nextState = (await update($, gfiSweepAtom, (prev) =>
-      applyGfiSweepKey((prev as GfiSweepState | null) ?? INITIAL_GFI_SWEEP_STATE, key)
-    )) as GfiSweepState;
-    if (key === 'Enter' && nextState.confirmed) {
-      try {
-        const cwd = await $.session.cwd();
-        if (typeof cwd === 'string' && cwd.length > 0) {
-          await $.fs.write(
-            `${cwd.replace(/[\\/]+$/, '')}/gfi-sweep-decisions.json`,
-            serializeGfiDecisions(nextState)
-          );
-        }
-      } catch {
-        // Best-effort local decision staging
-      }
-    }
-    try {
-      $.ui.invalidate('ui.render');
-    } catch {
-      // Safe no-op
-    }
   });
 }
 
