@@ -104,6 +104,30 @@ describe('gfi-sweep-pane', () => {
     assert(parsed[1]?.gapNote === 'G2, G3');
   });
 
+  test('cleans untrusted titles and gap notes before they are drawn', () => {
+    const parsed = parseGfiSweepPayload(
+      JSON.stringify({
+        candidates: [
+          {
+            issue_number: 21,
+            title: '\x1b[31mFix\x1b[0m the\u202E parser\u200B',
+            classification: 'NEAR-MISS',
+            failing_criteria: ['G2\x1b]0;x\x07', '\u2066G3'],
+          },
+          { issue_number: 22, title: 'A'.repeat(201), classification: 'READY' },
+          { issue_number: 23, title: '\x1b[0m\u200B', classification: 'SKIP', gapNote: '<b>G1</b>' },
+          { issue_number: 24, title: 'B'.repeat(200), classification: 'READY' },
+        ],
+      })
+    );
+    assert(parsed !== null && parsed.length === 3, 'an over-long title drops its entry');
+    assert(parsed[0]?.title === 'Fix the parser');
+    assert(parsed[0]?.gapNote === 'G2, G3');
+    assert(parsed[1]?.number === 23 && parsed[1]?.title === '#23', 'an empty cleaned title falls back to the number');
+    assert(parsed[1]?.gapNote === 'bG1/b');
+    assert(parsed[2]?.title === 'B'.repeat(160));
+  });
+
   test('parses the earlier issues/bucket payload shape', () => {
     const parsed = parseGfiSweepPayload(
       JSON.stringify({

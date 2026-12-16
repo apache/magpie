@@ -18,6 +18,7 @@
 // under the License.
 
 import { atom, read, update } from 'claude-code';
+import { sanitizeIssueTitle } from './sanitize-text.js';
 import type { GfiBucket, GfiCandidateItem, GfiSweepState } from './types.js';
 
 export const INITIAL_GFI_SWEEP_STATE: GfiSweepState = {
@@ -31,6 +32,11 @@ export const gfiSweepAtom = atom(
 
 export const PANE_ID = 'magpie-gfi-sweep';
 export const GFI_CANDIDATE_FILE = /^\.magpie-mentoring-gfi-candidates\.json$/;
+// Issue titles and gap notes are untrusted: cleaned before the pane draws them,
+// with the limits the magpie-issue stale-sweep pane uses.
+export const MAX_TITLE_INPUT = 200;
+export const MAX_TITLE_SHOWN = 160;
+export const MAX_GAP_NOTE_SHOWN = 80;
 
 function normalizeBucket(raw: unknown): GfiBucket | null {
   if (raw === 'READY' || raw === 'NEAR-MISS' || raw === 'SKIP') {
@@ -47,9 +53,12 @@ function candidateNumber(raw: unknown): number | null {
 
 function candidateGapNote(entry: Record<string, unknown>): string {
   if (Array.isArray(entry.failing_criteria)) {
-    return entry.failing_criteria.filter((code): code is string => typeof code === 'string').join(', ');
+    const codes = entry.failing_criteria
+      .map((code) => sanitizeIssueTitle(code, MAX_GAP_NOTE_SHOWN))
+      .filter((code) => code.length > 0);
+    return codes.join(', ').slice(0, MAX_GAP_NOTE_SHOWN);
   }
-  return typeof entry.gapNote === 'string' ? entry.gapNote : '';
+  return sanitizeIssueTitle(entry.gapNote, MAX_GAP_NOTE_SHOWN);
 }
 
 export function parseGfiSweepPayload(raw: string): GfiCandidateItem[] | null {
@@ -79,9 +88,11 @@ export function parseGfiSweepPayload(raw: string): GfiCandidateItem[] | null {
     if (num === null) continue;
     const bucket = normalizeBucket(obj.classification ?? obj.bucket);
     if (bucket === null) continue;
+    if (typeof obj.title === 'string' && obj.title.length > MAX_TITLE_INPUT) continue;
+    const title = sanitizeIssueTitle(obj.title, MAX_TITLE_SHOWN);
     items.push({
       number: num,
-      title: typeof obj.title === 'string' ? obj.title : `#${num}`,
+      title: title || `#${num}`,
       bucket,
       gapNote: candidateGapNote(obj),
     });
