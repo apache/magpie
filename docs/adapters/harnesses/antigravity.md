@@ -235,6 +235,8 @@ A launch with no terminal and no recorded answer starts without the hosts and sa
 The user-scope `PreToolUse` hook passes every `run_command` call to Magpie's shared [action guard](../../../tools/agent-guard/README.md#antigravity).
 A deny returns `{"decision": "deny", "reason": …}`, which blocks the call and shows the reason to the model; anything else returns `allow`, which defers to the permission rules instead of approving the call.
 The guard retains the shared engine's fail-open behavior for malformed events, and covers shell calls only.
+Antigravity ignores a hook's non-zero exit, so the shipped command never relies on one: a missing launcher, a launcher refusal or a guard failure prints a deny decision and exits 0.
+A hook that times out still lets the call through.
 
 ## Reuse framework MCP servers
 

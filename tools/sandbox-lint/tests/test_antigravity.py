@@ -187,12 +187,18 @@ LAUNCHED_GUARD = (
     'PYTHONPATH="/opt/magpie/tools/agent-guard/src" exec magpie-python -m agent_guard --antigravity'
 )
 
+# The shipped fallback: a guard that cannot start still denies, since Antigravity
+# ignores a non-zero exit.
+FAIL_CLOSED = ' || printf \'%s\\n\' \'{{"decision": "{decision}", "reason": "guard did not start"}}\''
+
 
 @pytest.mark.parametrize(
     "hooks, ok",
     [
         (_guard(GUARD), True),
         (_guard(LAUNCHED_GUARD), True),
+        (_guard(LAUNCHED_GUARD + FAIL_CLOSED.format(decision="deny")), True),
+        (_guard(LAUNCHED_GUARD + FAIL_CLOSED.format(decision="allow")), False),
         (_guard(LAUNCHED_GUARD.replace("--antigravity", "--grok")), False),
         (_guard(GUARD, matcher="*"), True),
         (_guard(GUARD, matcher="run_command|view_file"), True),

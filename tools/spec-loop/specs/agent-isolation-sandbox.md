@@ -654,6 +654,9 @@ See `docs/adapters/harnesses/junie.md`.
   sandbox-lint requires that ask rule and reports an allow whose prefix
   matches `gh auth status` unless an ask or deny rule covers it (#2755).
   The hooks file registers one `PreToolUse` hook on `run_command` that runs `agent_guard --antigravity`.
+  Antigravity blocks only on exit 0 with a deny decision on stdout and ignores a non-zero exit,
+  so the hook prints a deny and exits 0 when `magpie-python` is missing and when the launcher or guard exits non-zero;
+  `sandbox-lint` accepts that fallback after the guard.
   `sandbox-lint --antigravity tools/agent-isolation/antigravity` checks the static templates;
   static checks do not establish what a live `agy` session enforces.
 - `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (permission rules, sandboxed bash tool),
