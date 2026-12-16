@@ -16,6 +16,7 @@
 # under the License.
 
 import json
+import mailbox
 from typing import Any
 
 from maildir_draft.create_draft import build_message, write_draft
@@ -74,6 +75,25 @@ def test_no_criterion_lists_everything(tmp_path):
     _draft(drafts, subject="one")
     _draft(drafts, subject="two")
     assert sorted(d["subject"] for d in find_drafts(drafts)) == ["one", "two"]
+
+
+def test_ignores_messages_without_draft_flag(tmp_path):
+    drafts = tmp_path / "Drafts"
+    box = mailbox.Maildir(str(drafts), create=True)
+    message = mailbox.MaildirMessage(
+        build_message(
+            sender="me@example.org",
+            to="reporter@example.org",
+            subject="Re: report",
+            body="already sent\n",
+            in_reply_to="<parent@example.org>",
+        )
+    )
+    message.set_subdir("cur")
+    box.add(message)
+    box.flush()
+
+    assert find_drafts(drafts, message_ids=["<parent@example.org>"]) == []
 
 
 def test_read_only(tmp_path):

@@ -83,6 +83,8 @@ def find_drafts(
     box = mailbox.Maildir(str(path), create=False)
     found: list[dict[str, Any]] = []
     for key, msg in box.iteritems():
+        if "D" not in msg.get_flags():
+            continue
         threading = _ids(msg.get("In-Reply-To")) | _ids(msg.get("References"))
         recipients = f"{msg.get('To', '')} {msg.get('Cc', '')}".lower()
         msg_subject = str(msg.get("Subject", ""))
