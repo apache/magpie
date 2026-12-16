@@ -29,6 +29,8 @@ Add
 List each pair with the reason `plan` printed, under the item line.
 Build the command from `plan`'s `missing` list after applying check 3a's conditions to each reason (a grant for another tracker backend is left out), as `uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add <caller>:<op> …`, one Bash call of its own.
 Its re-check is `vetted-op-grant plan --json` again: the item is done when no applied pair is still missing and `approval-status` still reports `approved`.
+When the policy is committed (`.apache-magpie-overrides/tools/vetted-ops/config.toml`), this is also the one exception to hard line 2:
+`add` changes it in the working tree only, the item line ends `(committed policy: commit it yourself)`, and the agent never stages or commits it, so the change still lands through the project's review.
 
 Everything else stays under *Run these yourself*, rendered as this section describes:
 a caller the policy does not declare at all, a caller the example grants only in some policies (`conditional_callers`), any missing grant when the policy is not approved (verify check 11a; approve first, then the next run offers the item), and every missing grant when the installed vetted-ops has no `vetted-op-grant` or the harness cannot prompt for it.
@@ -62,6 +64,7 @@ A missing operator `[git]` table is not this skill's finding: `vetted-op-git` re
 ### 2. Never edit a committed file
 
 Covers `.claude/settings.json`, `.gitignore`, `.apache-magpie.lock` and `.apache-magpie-overrides/**`.
+The one exception is a committed vetted-ops policy changed by `vetted-op-grant add`, as [hard line 1](#1-never-write-the-vetted-ops-policy) describes: in the working tree only, committed by the user.
 
 Render: the unified diff written to the scratch directory, and the command to apply it.
 

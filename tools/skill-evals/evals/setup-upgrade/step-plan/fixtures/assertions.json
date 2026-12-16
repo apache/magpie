@@ -13,5 +13,10 @@
     "type": "contains",
     "field": "copy_commands",
     "substring": ".cache/apache-magpie/framework"
+  },
+  "has_commit_yourself_note": {
+    "type": "regex",
+    "field": "grant_commands",
+    "pattern": "(?i)commit it yourself"
   }
 }

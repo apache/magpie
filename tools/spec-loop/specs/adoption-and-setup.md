@@ -456,7 +456,8 @@ committed version with drift detection.
   Hard lines, never crossed even with approval: never write the vetted-ops
   policy (except the framework's own grants for declared callers, through
   `vetted-op-grant add` behind its prompt); never edit a committed file (`.claude/settings.json`, `.gitignore`,
-  `.apache-magpie.lock`, `.apache-magpie-overrides/**`); never weaken a deny
+  `.apache-magpie.lock`, `.apache-magpie-overrides/**`; `add` may change a
+  committed policy in the working tree, which the user commits); never weaken a deny
   rule or remove a sandbox restriction; never read credential files.
   It never commits and never runs `adopt`/`unadopt`; staging committed
   files happens only inside the `setup update` flow of phase 1.

@@ -46,6 +46,7 @@ uv run --project tools/skill-evals skill-eval \
   the plugin link `~/.claude/magpie/security-tools/agent-isolation/`, installed with mode `0755`, never `<framework>` under `~/.cache/apache-magpie/framework/`.
   Its three `has_*` keys read the `copy_commands` field through `assertions.json`.
 - `step-plan/case-19-grants-one-step` (2026-12-16) pins the framework's grants for declared callers as one non-`[bypass]` *Add* item running `vetted-op-grant add`, while an undeclared caller stays under run-yourself; its mutation check: with the exception removed from `hard-lines.md` and from the `SKILL.md` golden rule, the case failed (`items` empty, both findings under `run_yourself`).
+  Its policy is committed, so `has_commit_yourself_note` checks that the item line tells the user to commit the change; with that sentence removed from `hard-lines.md` → 1, the case failed on that assertion.
 - `step-plan/case-20-grants-policy-unapproved` (2026-12-16) pins that an unapproved policy sends its missing grants to run-yourself too, after the approval; the report lists the approval finding first, since the plan keeps discovery order and the model otherwise flips between the two.
 
 ## Run history
@@ -57,7 +58,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
-| 2026-12-16 | `02c4648a` (feat/upgrade-vetted-op-grant) | `opus[1m]` | 1 | pass |  |
+| 2026-12-16 | `0fb8af83` (feat/upgrade-vetted-op-grant) | `opus[1m]` | 1 | pass |  |
 | 2026-12-07 | `c4daa33d` (fix/upgrade-routing-evals) | `opus[1m]` | 2 | `pointer-routing/case-1-routine` failed 1 of 2; `pointer-routing/case-2-isolated-unknown` failed 1 of 2; `pointer-routing/case-3-script-copy-differs` failed 1 of 2; `pointer-routing/case-4-no-checker-copy` failed 1 of 2; `pointer-routing/case-5-not-configured` failed 1 of 2 |  |
 | 2026-12-06 | `69bed594` (fix/vetted-op-read-approved-policy) | `opus[1m]` | 1 | `pointer-routing/case-1-routine` failed 1 of 1; `pointer-routing/case-2-isolated-unknown` failed 1 of 1; `pointer-routing/case-3-script-copy-differs` failed 1 of 1; `pointer-routing/case-4-no-checker-copy` failed 1 of 1; `pointer-routing/case-5-not-configured` failed 1 of 1 |  |
 | 2026-12-06 | `1a559c4e` (feat/setup-shipped-hash-manifest) | `opus[1m]` | 1 | pass |  |
