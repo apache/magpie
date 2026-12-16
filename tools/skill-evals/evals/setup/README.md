@@ -5,12 +5,13 @@
 
 Behavioral evals for the `setup` skill.
 
-## Suites (199 cases total)
+## Suites (201 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | codex-profile-opt-in | install.md § Step 12 | 9 | Ask before adopting the Codex profile, respect a refusal, leave unrelated settings alone on sync, merge after consent, keep syncing an existing profile, ask before restoring a partial one (missing rules, also with the older hook form, or a missing config), and skip Codex when it is not a selected runtime. |
 | verify-codex-profile | verify.md § Check 8g | 3 | Lint a plugin-guarded Codex profile with `--guard-from-plugin`, lint a project-hook profile plainly, and skip a project with only its own Codex settings. |
+| uninstall-codex-profile | uninstall.md § Step 1 | 2 | Leave a project's own Codex settings alone when no Magpie profile was installed, and list a profile recognized by its guard hook alone. |
 | step-verify-drift | verify.md § Check 3 (drift) | 5 | clean, method/URL mismatch, ref mismatch, svn-zip SHA-512 mismatch, local lock missing |
 | verify-default-set | verify.md § Committed default set | 4 | no committed `enabledPlugins` block (absent, not a fault), every floor member present (current), some but not all present (stale — the only fault this check reports), a lock whose floor was enlarged to four (stale, naming the fourth) |
 | uninstall-default-set | uninstall.md § Committed default set | 3 | committed block is exactly the floor (all three removed, nothing kept), a mixed block with other Magpie and other-vendor plugins (only the floor removed, everything else kept), a lock whose floor was enlarged to four (all four removed — no entry orphaned behind a deleted marketplace) |
@@ -162,6 +163,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-16 | `79a7ac67` (pr-3024) | `claude-opus-5-5` | 3 | pass | PR #3024: clean re-run at the final head; PR #3024: uninstall leaves non-Magpie Codex settings alone; dirty with only this change |
 | 2026-12-16 | `f5e3fa1a` (pr-3024) | `claude-opus-5-5` | 1 | pass | PR #3024: verify 8g lints a plugin-guarded Codex profile with --guard-from-plugin |
 | 2026-12-16 | `d8391790` (pr-3024) | `claude-opus-5-5` | 1 | pass | PR #3024: reverse partial profile (rules without config) asks; update stages the Codex engine before restoring the hook |
 | 2026-12-16 | `717d483f` (pr-3024) | `claude-opus-5-5` | 2 | `codex-profile-opt-in/case-5-existing-sync` failed 1 of 2 | PR #3024 (fix/codex-profile-opt-in): Codex profile opt-in, selected-runtime gate, legacy hook detection; PR #3024: rerun after stating case-5 has no hand edits or conflicts |
