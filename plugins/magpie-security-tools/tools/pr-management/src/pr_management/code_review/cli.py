@@ -802,18 +802,16 @@ def _project_label(args: argparse.Namespace, cfg: config.Config, repo: str) -> t
     """The name the footer gives the project, and a warning when `project.md` did not supply it."""
     if cfg.project_name:
         return cfg.project_name, []
-    label = repo.split("/")[-1].capitalize()
-    where = (
-        "project.md was not found"
-        if cfg.sources.get("project.md") is None
-        else "project.md sets no project_name"
-    )
-    root = args.config_dir or getattr(args, "project_root", None)
-    warning = (
-        f"{where} (looked in {root}); the footer names the project {label!r} from {repo}. "
-        "Run from the adopter's repository root, or pass --project-root."
-    )
-    return label, [warning]
+    name = repo.split("/")[-1]
+    label = name[:1].upper() + name[1:]
+    found = cfg.sources.get("project.md")
+    if found is None:
+        where = f"project.md was not found under {(args.config_dir or args.project_root).resolve()}"
+        fix = "Run from the adopter's repository root, or pass --project-root or --config-dir."
+    else:
+        where = f"{found} sets no project_name"
+        fix = "Set project_name there."
+    return label, [f"{where}; the footer names the project {label!r} after {repo}. {fix}"]
 
 
 def _load_target_pr(path: Path, repo: str, number: int) -> data.PR:
@@ -1140,6 +1138,11 @@ def add_parsers(sub: Any) -> None:
     ver = commands.add_parser("verify-footer", help="Golden rule 5: the verbatim footer is present")
     ver.add_argument("--body", type=Path, required=True)
     ver.add_argument("--variant", default=None)
+    ver.add_argument(
+        "--project",
+        default=None,
+        help="the project name the footer must carry (default: project.md project_name; unset: any one name)",
+    )
 
     rel = commands.add_parser(
         "release-runs", help="workflow runs held in action_required at the PR head, and how to release them"
@@ -1240,7 +1243,9 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
         hits = review_body.mention_scan(args.body.read_text(encoding="utf-8"), mentions.allowed(cfg))
         return {"live_handles": [h["handle"] for h in hits], "prompt_shown": bool(hits), "hits": hits}
     if command == "verify-footer":
-        return review_body.verify_footer(args.body.read_text(encoding="utf-8"), args.variant)
+        return review_body.verify_footer(
+            args.body.read_text(encoding="utf-8"), args.variant, args.project or cfg.project_name
+        )
     if command == "release-runs":
         return _release_runs(args)
     if command == "release-result":

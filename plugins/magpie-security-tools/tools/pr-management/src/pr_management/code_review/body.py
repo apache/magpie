@@ -54,13 +54,29 @@ def _without_contributing_link(text: str) -> str:
     return "\n".join(text.rstrip("\n").splitlines()[:-3]).rstrip("\n")
 
 
+#: The templates' article before the project name, which `footer` fits to the name.
+_ARTICLE = re.compile(r"\ban (?=<PROJECT>)")
+#: Markdown the footer check ignores, in the body and in the names it pins alike.
+_MARKUP = re.compile(r"[>*\[\]()]")
+
+
 def _article(project: str) -> str:
-    """The indefinite article the templates' `an <PROJECT>` takes for this name."""
-    return "an" if project[:1].lower() in "aeiou" else "a"
+    """The indefinite article for this name, by the sound of its first letter.
+
+    An initialism (`HBase`, `UIMA`) is read letter by letter; a vowel read as a
+    consonant (`Uniffle`, `Usergrid`, `Eureka`, `OneDev`) takes `a`.
+    """
+    word = (project.split() or [""])[0]
+    if word[:2].isupper() and word[:2].isalpha():
+        return "an" if word[0] in "AEFHILMNORSX" else "a"
+    lower = word.lower()
+    if re.match(r"u(ni|[fklrst][aeiou])|eu|ewe|one|once", lower):
+        return "a"
+    return "an" if lower[:1] in "aeiou" else "a"
 
 
 def footer(variant: str, project: str, contributing_url: str | None) -> str:
-    text = template(f"footer-{variant}").replace("an <PROJECT>", f"{_article(project)} <PROJECT>")
+    text = _ARTICLE.sub(f"{_article(project)} ", template(f"footer-{variant}"))
     text = text.replace("<PROJECT>", project)
     if contributing_url:
         return text.replace("<upstream_contributing_docs_url>", contributing_url).rstrip("\n")
@@ -69,41 +85,68 @@ def footer(variant: str, project: str, contributing_url: str | None) -> str:
 
 def _footer_regex(
     variant: str, with_contributing_link: bool = True, project: str | None = None
-) -> re.Pattern[str]:
+) -> tuple[re.Pattern[str], list[str]]:
+    """The footer as a pattern over the flattened body, and the role of each capture group.
+
+    Without `project`, the article and name slots are captured (`article`, `project`) so
+    `verify_footer` can check that every slot names one project with its article.
+    """
     raw = template(f"footer-{variant}")
     if not with_contributing_link:
         raw = _without_contributing_link(raw)
-    raw = raw.replace("an <PROJECT>", " ARTICLESLOT <PROJECT>")
+    raw = _ARTICLE.sub(" ARTICLESLOT ", raw)
     raw = raw.replace("<PROJECT>", " PROJECTSLOT ")
     raw = raw.replace("<upstream_contributing_docs_url>", " URLSLOT ")
-    words = re.sub(r"[>*\[\]()]", " ", raw).split()
     parts = []
-    for word in words:
+    groups = []
+    for word in _MARKUP.sub(" ", raw).split():
         if word == "ARTICLESLOT":
-            parts.append(re.escape(_article(project)) if project else r"an?")
+            if project:
+                parts.append(re.escape(_article(project)))
+            else:
+                parts.append(r"(an?)")
+                groups.append("article")
         elif word == "PROJECTSLOT":
-            parts.append(
-                r"\s+".join(re.escape(w) for w in project.split()) if project else r"\S+(?:\s+\S+){0,3}?"
-            )
+            if project:
+                parts.append(r"\s+".join(re.escape(w) for w in _MARKUP.sub(" ", project).split()))
+            else:
+                parts.append(r"(\S+(?:\s+\S+){0,3}?)")
+                groups.append("project")
         elif word == "URLSLOT":
             parts.append(r"\S+")
         else:
             parts.append(re.escape(word))
-    return re.compile(r"\s+".join(parts) + r"\s*$", re.DOTALL)
+    return re.compile(r"\s+".join(parts) + r"\s*$", re.DOTALL), groups
+
+
+def _slots_agree(match: re.Match[str], groups: list[str]) -> bool:
+    """Every name slot holds the same name, and every article fits the name after it."""
+    names = {" ".join(match.group(i + 1).split()) for i, role in enumerate(groups) if role == "project"}
+    if len(names) > 1:
+        return False
+    return all(
+        match.group(i + 1) == _article(match.group(i + 2))
+        for i, role in enumerate(groups)
+        if role == "article"
+    )
 
 
 def verify_footer(body: str, variant: str | None = None, project: str | None = None) -> dict[str, Any]:
     """Golden rule 5: does the body end with a verbatim footer (any variant, or the one named)?
 
-    With `project`, the footer must name exactly that project, with its article.
+    With `project`, the footer must name exactly that project, with its article; without it,
+    any name passes as long as the footer names one project throughout, with its article.
     """
-    flat = re.sub(r"[>*\[\]()]", " ", body)
+    flat = _MARKUP.sub(" ", body)
     variants = (
         [variant] if variant else ["approve", "request-changes", "comment-maintainer", "comment-role-neutral"]
     )
     for name in variants:
-        if any(_footer_regex(name, link, project).search(flat) for link in (True, False)):
-            return {"footer_present": True, "variant": name, "action": "post"}
+        for link in (True, False):
+            pattern, groups = _footer_regex(name, link, project)
+            match = pattern.search(flat)
+            if match and _slots_agree(match, groups):
+                return {"footer_present": True, "variant": name, "action": "post"}
     return {"footer_present": False, "variant": None, "action": "block"}
 
 
