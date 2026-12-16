@@ -15,12 +15,11 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Find drafts already waiting in a local Maildir.
+"""Find messages already waiting in a local Drafts Maildir.
 
-The Maildir counterpart of the Gmail "detect drafts that already exist on a
-thread" check: before a skill files a new reply, it asks whether a draft for
-the same thread (or recipient, or subject) is already there, so it never
-silently shadows one the human has not sent yet.
+The Maildir counterpart of the Gmail existing-draft check: before a skill files
+a new reply, it finds matching non-trashed messages and reports whether each
+one has the Maildir draft flag.
 
 Read-only. It opens the Maildir without creating it and never changes,
 moves, or flags a message.
@@ -61,20 +60,22 @@ def find_drafts(
     subject: str | None = None,
     to: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Return the drafts in ``maildir_path`` that match any given criterion.
+    """Return non-trashed messages in ``maildir_path`` that match any criterion.
 
     A message matches when its ``In-Reply-To`` or ``References`` names one of
     ``message_ids``, when its subject (reply prefixes stripped, case ignored)
-    contains ``subject``, or when its ``To``/``Cc`` contains ``to``. With no
-    criterion, every message in the Maildir is returned. A Maildir that does
-    not exist yields no drafts rather than an error.
+    contains ``subject``, or when its ``To``/``Cc`` contains ``to``. Messages
+    carrying the Maildir ``T`` (trashed) flag are excluded. With no criterion,
+    every other message in the Maildir is returned; ``draft_flag`` reports
+    whether each result carries the ``D`` flag. A Maildir that does not exist
+    yields no drafts rather than an error.
     """
     path = Path(maildir_path).expanduser()
     if not (path / "cur").is_dir() and not (path / "new").is_dir():
         return []
 
     wanted_ids = _wanted_ids(message_ids or [])
-    # A subject that is only reply prefixes normalises to "" and would match every draft.
+    # A subject that is only reply prefixes normalises to "" and would match every message.
     wanted_subject = _normalise_subject(subject or "") or None
     wanted_to = to.lower() if to else None
     # A given subject is a criterion even when it normalises to nothing.
@@ -83,7 +84,8 @@ def find_drafts(
     box = mailbox.Maildir(str(path), create=False)
     found: list[dict[str, Any]] = []
     for key, msg in box.iteritems():
-        if "D" not in msg.get_flags():
+        flags = msg.get_flags()
+        if "T" in flags:
             continue
         threading = _ids(msg.get("In-Reply-To")) | _ids(msg.get("References"))
         recipients = f"{msg.get('To', '')} {msg.get('Cc', '')}".lower()
@@ -102,7 +104,7 @@ def find_drafts(
                 "to": str(msg.get("To", "")),
                 "in_reply_to": str(msg.get("In-Reply-To", "")),
                 "date": str(msg.get("Date", "")),
-                "draft_flag": "D" in msg.get_flags(),
+                "draft_flag": "D" in flags,
             }
         )
     found.sort(key=lambda d: d["file"])
@@ -112,7 +114,7 @@ def find_drafts(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="maildir-draft-find",
-        description="List drafts already in a local Maildir that match a thread, subject or recipient (read-only).",
+        description="List messages in a local Drafts Maildir that match a thread, subject or recipient (read-only).",
     )
     parser.add_argument("--maildir", required=True, help="Path to the Drafts Maildir to search.")
     parser.add_argument(
@@ -121,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
         nargs="+",
         default=[],
         help="Message-IDs of the thread, with or without <>; several per flag, and the flag repeats. "
-        "Matches a draft whose In-Reply-To or References names one.",
+        "Matches a message whose In-Reply-To or References names one.",
     )
     parser.add_argument(
         "--subject", default=None, help="Subject substring (reply prefixes and case ignored)."

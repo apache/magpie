@@ -17,7 +17,7 @@
 
 import json
 import mailbox
-from typing import Any
+from typing import Any, Literal
 
 from maildir_draft.create_draft import build_message, write_draft
 from maildir_draft.find_drafts import find_drafts, main
@@ -31,6 +31,25 @@ def _draft(drafts, **kwargs: Any):
         "body": "b\n",
     }
     write_draft(build_message(**{**defaults, **kwargs}), drafts)
+
+
+def _maildir_message(drafts, *, subject: str, subdir: Literal["new", "cur"], flags: str | None = None):
+    box = mailbox.Maildir(str(drafts), create=True)
+    message = mailbox.MaildirMessage(
+        build_message(
+            sender="me@example.org",
+            to="reporter@example.org",
+            subject=subject,
+            body="body\n",
+            in_reply_to="<parent@example.org>",
+        )
+    )
+    message.set_subdir(subdir)
+    if flags is not None:
+        message.set_flags(flags)
+    key = box.add(message)
+    box.flush()
+    return key
 
 
 def test_missing_maildir_yields_nothing_and_creates_nothing(tmp_path):
@@ -77,22 +96,48 @@ def test_no_criterion_lists_everything(tmp_path):
     assert sorted(d["subject"] for d in find_drafts(drafts)) == ["one", "two"]
 
 
-def test_ignores_messages_without_draft_flag(tmp_path):
+def test_lists_unflagged_message_in_new_without_info_suffix(tmp_path):
     drafts = tmp_path / "Drafts"
-    box = mailbox.Maildir(str(drafts), create=True)
-    message = mailbox.MaildirMessage(
-        build_message(
-            sender="me@example.org",
-            to="reporter@example.org",
-            subject="Re: report",
-            body="already sent\n",
-            in_reply_to="<parent@example.org>",
-        )
-    )
-    message.set_subdir("cur")
-    box.add(message)
-    box.flush()
+    key = _maildir_message(drafts, subject="mutt postponed", subdir="new")
 
+    assert [p.name for p in (drafts / "new").iterdir()] == [key]
+    found = find_drafts(drafts)
+    assert len(found) == 1
+    assert found[0]["file"] == key
+    assert found[0]["subject"] == "mutt postponed"
+    assert found[0]["draft_flag"] is False
+
+
+def test_lists_unflagged_message_in_cur_without_info_suffix(tmp_path):
+    drafts = tmp_path / "Drafts"
+    key = _maildir_message(drafts, subject="Thunderbird draft", subdir="cur")
+
+    assert [p.name for p in (drafts / "cur").iterdir()] == [key]
+    assert find_drafts(drafts)[0]["draft_flag"] is False
+
+
+def test_lists_read_message_without_draft_flag(tmp_path):
+    drafts = tmp_path / "Drafts"
+    key = _maildir_message(drafts, subject="mutt postponed and read", subdir="cur", flags="S")
+
+    assert [p.name for p in (drafts / "cur").iterdir()] == [f"{key}:2,S"]
+    assert find_drafts(drafts)[0]["draft_flag"] is False
+
+
+def test_lists_message_with_draft_flag(tmp_path):
+    drafts = tmp_path / "Drafts"
+    key = _maildir_message(drafts, subject="flagged draft", subdir="cur", flags="D")
+
+    assert [p.name for p in (drafts / "cur").iterdir()] == [f"{key}:2,D"]
+    assert find_drafts(drafts)[0]["draft_flag"] is True
+
+
+def test_skips_trashed_message(tmp_path):
+    drafts = tmp_path / "Drafts"
+    key = _maildir_message(drafts, subject="trashed draft", subdir="cur", flags="DST")
+
+    assert [p.name for p in (drafts / "cur").iterdir()] == [f"{key}:2,DST"]
+    assert find_drafts(drafts) == []
     assert find_drafts(drafts, message_ids=["<parent@example.org>"]) == []
 
 
