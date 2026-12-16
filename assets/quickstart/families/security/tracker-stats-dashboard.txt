@@ -34,5 +34,5 @@
   CURRENT QUARTER  40% elapsed, projected rather than observed
     opened ~7, untriaged backlog 2 to 4
 
-  file:///.../tracker-dashboard.html
+  Open tracker-dashboard.html in your browser.
   Read-only: no label, comment or close on any tracker or PR.

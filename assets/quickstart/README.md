@@ -29,8 +29,8 @@
 | `families/<family>/<skill>.svg` | that family's install page, *Try these first* | The transcript rendered. Generated; never hand-edited. |
 
 The setup family has no screenshot of `/magpie-setup:setup` itself: its first run
-*is* `magpie-setup.svg`, so `docs/setup/install.md` embeds that, as its *Try these first* entry too, rather than a
-copy.
+*is* `magpie-setup.svg`, so `docs/setup/install.md` embeds that under *The first run*,
+and its *Try these first* entry points back there rather than repeating it.
 
 ## Why one is recorded and the rest are written
 

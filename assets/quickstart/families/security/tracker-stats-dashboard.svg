@@ -47,7 +47,7 @@
     <text x="28" y="396" fill="#c5c8c6">    medians         triage 3 days, fix PR to merge 11 days</text>
     <text x="28" y="422" fill="#c5c8c6">  CURRENT QUARTER  40% elapsed, projected rather than observed</text>
     <text x="28" y="448" fill="#c5c8c6">    opened ~7, untriaged backlog 2 to 4</text>
-    <text x="28" y="500" fill="#c5c8c6">  file:///.../tracker-dashboard.html</text>
+    <text x="28" y="500" fill="#c5c8c6">  Open tracker-dashboard.html in your browser.</text>
     <text x="28" y="526" fill="#c5c8c6">  Read-only: no label, comment or close on any tracker or PR.</text>
   </g>
 </svg>

@@ -76,7 +76,7 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-setup:setup
 ```
 
-![A `/magpie-setup:setup` run, the same run as The first run above: the family picker, the plugins installed for the user, then the secure-agent setup proposing its changes and waiting for approval before writing anything](../../assets/quickstart/magpie-setup.svg)
+Its run is the recording under [The first run](#the-first-run) above.
 
 **Bring back the setup tour.**
 
