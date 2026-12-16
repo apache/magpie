@@ -77,8 +77,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # fixing PR's state and milestone.
                            "repo-pr-search", "pr-view",
                            # The release-plan store: the plan's release manager and
-                           # cut date, and the tracker added to it (a confirmed write).
-                           "release-plan-get", "release-plan-put"]
+                           # cut date, and the tracker added to it (a confirmed write);
+                           # with the upstream-issue backend, the public planning
+                           # issue's fields (a read only).
+                           "release-plan-get", "release-plan-put", "release-plan-issue-get"]
 "security-cve-allocate" = ["issue-view", "issue-add-label", "comment-update",
                            "collaborators", "issue-edit-body", "issue-edit-title",
                            "rollup-append", "rollup-amend-latest", "rollup-fold",
