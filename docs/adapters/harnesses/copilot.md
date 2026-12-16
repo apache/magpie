@@ -256,7 +256,7 @@ What the hook decides, per shell call:
 | Command | Decision |
 |---|---|
 | Matches an agent-guard rule (push gates, trailers, ...) | `deny` with the reason |
-| One simple read-only call (`gh pr view`, `gh issue list`, `gh search`, `git status/diff/log`, GET-only `gh api`, `vetted-op-read`) | `allow` — no prompt |
+| One simple read-only call (`gh pr view`, `gh issue list`, `gh search`, `git status/diff/log` with only the options listed for that subcommand, GET-only `gh api`, `vetted-op-read`) | `allow` — no prompt |
 | Anything else, including every write and any compound command | no opinion — Copilot's normal prompt |
 
 Writes keep exactly one confirmation: the sync **apply gate**. Never pass

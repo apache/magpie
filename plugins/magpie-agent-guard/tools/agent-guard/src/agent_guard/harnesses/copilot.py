@@ -40,11 +40,57 @@ _COPILOT_GH_READ = {
     ("label", "list"), ("cache", "list"),
 }  # fmt: skip
 _COPILOT_GH_API_WRITE = re.compile(r"^(-X|--method|-f|-F|--field|--raw-field|--input)(=.*)?$|^-[XfF].+")
-_COPILOT_GIT_READ = {
-    "status", "diff", "log", "show", "rev-parse", "ls-files", "blame", "describe",
-    "merge-base", "cat-file", "rev-list", "shortlog", "ls-remote",
+# The git reads that skip the prompt, each with the only options it may carry.
+# An option is compared by its exact name (the part before any `=`), so an
+# abbreviation git would expand (`--ext` for `--ext-diff`) is not on the list and
+# gets the prompt. No option here takes a value that names a program or a file.
+_COPILOT_GIT_DIFF_OUTPUT = {
+    "-p", "--patch", "-s", "--no-patch", "--stat", "--numstat", "--shortstat", "--summary",
+    "--name-only", "--name-status", "--raw", "-z", "-U", "--unified", "-w", "--ignore-all-space",
+    "-b", "--ignore-space-change", "--color", "--no-color", "--word-diff", "--color-moved",
+    "-M", "--find-renames", "--diff-filter", "--relative", "--minimal",
+    "--no-ext-diff", "--no-textconv", "--abbrev",
 }  # fmt: skip
-_COPILOT_GIT_FLAG_DENY = {"--output", "--ext-diff", "--textconv", "--exec-path"}
+_COPILOT_GIT_REVISIONS = {
+    "-n", "--max-count", "--skip", "--all", "--branches", "--tags", "--remotes",
+    "--since", "--until", "--after", "--before", "--author", "--committer", "--grep", "-i",
+    "--first-parent", "--merges", "--no-merges", "--reverse", "--left-right", "--cherry-pick",
+    "--ancestry-path", "--no-walk",
+}  # fmt: skip
+_COPILOT_GIT_FORMAT = {
+    "--oneline", "--format", "--pretty", "--graph", "--decorate", "--no-decorate",
+    "--abbrev-commit", "--date", "--follow",
+}  # fmt: skip
+_COPILOT_GIT_READ: dict[str, frozenset[str]] = {
+    "status": frozenset({
+        "-s", "--short", "-b", "--branch", "--porcelain", "--long", "-z", "--untracked-files",
+        "--ignored", "--show-stash", "--ahead-behind", "--no-ahead-behind",
+    }),
+    "diff": frozenset(_COPILOT_GIT_DIFF_OUTPUT | {"--cached", "--staged", "--merge-base", "--check"}),
+    "log": frozenset(_COPILOT_GIT_DIFF_OUTPUT | _COPILOT_GIT_REVISIONS | _COPILOT_GIT_FORMAT),
+    "show": frozenset(_COPILOT_GIT_DIFF_OUTPUT | _COPILOT_GIT_FORMAT | {"--quiet"}),
+    "rev-parse": frozenset({
+        "--abbrev-ref", "--short", "--verify", "-q", "--quiet", "--symbolic-full-name",
+        "--show-toplevel", "--show-prefix", "--git-dir", "--git-common-dir", "--absolute-git-dir",
+        "--is-inside-work-tree", "--is-shallow-repository",
+    }),
+    "ls-files": frozenset({
+        "-c", "--cached", "-m", "--modified", "-o", "--others", "-d", "--deleted",
+        "--exclude-standard", "-s", "--stage", "-z", "--full-name", "--directory", "--error-unmatch",
+    }),
+    "blame": frozenset({"-L", "-w", "-e", "--show-email", "-s", "--porcelain", "--line-porcelain", "-M", "--date"}),
+    "describe": frozenset({
+        "--tags", "--all", "--always", "--abbrev", "--long", "--exact-match", "--dirty",
+        "--contains", "--match", "--exclude",
+    }),
+    "merge-base": frozenset({"--is-ancestor", "--all", "--fork-point", "--octopus", "--independent"}),
+    "cat-file": frozenset({"-p", "-t", "-s", "-e"}),
+    "rev-list": frozenset(_COPILOT_GIT_REVISIONS | {"--count", "--objects", "--abbrev-commit", "--oneline"}),
+    "shortlog": frozenset(_COPILOT_GIT_REVISIONS | {"-s", "--summary", "--numbered", "-e", "--email", "-sn", "-sne", "--group"}),
+}  # fmt: skip
+# Short options whose value may be written onto the flag (`-n5`, `-U3`, `-L10,20`),
+# accepted that way only where the subcommand allows the option itself.
+_COPILOT_GIT_SHORT_VALUE = ("-n", "-U", "-L")
 # The two launch shapes of the read-only dispatcher the allowlist accepts, word
 # for word, before ``--caller <name>``.
 _COPILOT_VETTED_READ_PREFIXES = (
@@ -121,10 +167,32 @@ def copilot_read_only(command: str) -> bool:
             return not any(_COPILOT_GH_API_WRITE.match(a) for a in argv[2:])
         return False
     if head == "git":
-        if any(a.split("=")[0] in _COPILOT_GIT_FLAG_DENY for a in argv):
-            return False
-        return argv[1] in _COPILOT_GIT_READ
+        return _copilot_git_read(argv[1], argv[2:])
     return _copilot_vetted_read(command, argv)
+
+
+def _copilot_git_read(subcommand: str, args: list[str]) -> bool:
+    """True when every option of ``git <subcommand>`` is on that subcommand's list."""
+    allowed = _COPILOT_GIT_READ.get(subcommand)
+    if allowed is None:
+        return False
+    for arg in args:
+        if arg == "--":
+            return True
+        if not arg.startswith("-"):
+            continue
+        if re.fullmatch(r"-[0-9]+", arg):
+            if "-n" not in allowed:
+                return False
+            continue
+        if arg.startswith("--") and arg.split("=", 1)[0] in allowed:
+            continue
+        if arg in allowed:
+            continue
+        if any(arg.startswith(short) and short in allowed for short in _COPILOT_GIT_SHORT_VALUE):
+            continue
+        return False
+    return True
 
 
 def _copilot_command(event: dict[str, object]) -> tuple[str, str | None] | None:
