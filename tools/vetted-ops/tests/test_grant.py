@@ -20,6 +20,7 @@
 import json
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -279,6 +280,52 @@ def test_add_refuses_without_an_approved_copy(
     assert "is not the approved copy" in capsys.readouterr().err
     assert _policy(project).read_bytes() == before
     assert not list(approved.iterdir())
+
+
+def test_add_refuses_a_policy_edited_while_it_runs_and_keeps_the_edit(
+    project: Path,
+    approved: Path,
+    catalogue: grant.Catalogue,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    copy = _approve(project, approved)
+    before = copy.read_bytes()
+    load = grant.config.load
+
+    def edit_then_load(**kwargs: Any) -> Any:
+        # Someone saves the policy after add read it and before add writes it.
+        _policy(project).write_text(
+            _policy(project).read_text().replace('"needs triage"', '"needs triage", "x"')
+        )
+        return load(**kwargs)
+
+    monkeypatch.setattr(grant.config, "load", edit_then_load)
+    assert grant.main(["add", "pr-management-shepherd:git-worktree-remove-batch"]) == grant.EXIT_REFUSED
+    assert "changed while the grants were being added" in capsys.readouterr().err
+    assert '"needs triage", "x"' in _policy(project).read_text()
+    assert "git-worktree-remove-batch" not in _policy(project).read_text()
+    assert copy.read_bytes() == before
+
+
+def test_a_failed_approved_copy_write_restores_the_policy(
+    project: Path,
+    approved: Path,
+    catalogue: grant.Catalogue,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    copy = _approve(project, approved)
+    before = copy.read_bytes()
+
+    def full_disk(_target: Path, _data: bytes) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(grant, "write_approved", full_disk)
+    assert grant.main(["add", "pr-management-shepherd:git-worktree-remove-batch"]) == grant.EXIT_REFUSED
+    assert "No space left on device" in capsys.readouterr().err
+    # Both files are as they were, so the policy is still approved and every entry point still acts.
+    assert _policy(project).read_bytes() == before == copy.read_bytes()
 
 
 def test_add_refuses_an_ungranted_pair_and_writes_nothing(

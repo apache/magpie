@@ -863,7 +863,10 @@ It refuses, and writes nothing, unless all of these hold:
 - the policy on disk is byte for byte its approved copy, so it never approves a change you have not reviewed (a teammate's merged policy edit, say: approve that with `vetted-op-approve` first);
 - every pair is in the example of the installed package `add` runs from, for that caller, and not already granted;
 - the caller is one the policy declares, and one the example grants without a condition (a caller under `# Only in a policy whose …` is granted by hand, as is a new caller);
-- the edit only inserts lines (or one comma after an array's last element), and the result parses to the old policy plus exactly those operations.
+- the edit only inserts lines (or one comma after an array's last element), and the result parses to the old policy plus exactly those operations;
+- the policy has not changed since `add` read it, so an edit saved meanwhile is never overwritten.
+
+If writing the approved copy fails, the policy is put back as it was, so a failed `add` leaves both files untouched.
 
 The example is shipped inside the package as `caller_grants.toml`, a copy of the README's first `[callers]` block that a test keeps equal, so neither the repository nor an argument decides what may be added.
 `add` belongs in `sandbox.excludedCommands` and `permissions.ask`, never `allow`: its prompt is your approval, and the agent-guard and `sandbox-lint` checks hold it there.

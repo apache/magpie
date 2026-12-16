@@ -389,8 +389,18 @@ def add(cwd: Path, raw: list[str]) -> int:
     check(catalogue, data, pairs)
     new = insert(data, pairs)
     config.load(source=Source(base=base, policy=policy, data=new))
+    # The policy may have been edited since it was read: never overwrite an edit nobody approved.
+    if read_regular_file(policy) != data:
+        raise Refused(
+            f"{policy} changed while the grants were being added; nothing was written. Run the command again."
+        )
     _write_policy(policy, new)
-    write_approved(target, new)
+    try:
+        write_approved(target, new)
+    except BaseException:
+        # Leave no trace: the policy goes back to the approved bytes, so every entry point still acts.
+        _write_policy(policy, data)
+        raise
     sys.stdout.writelines(
         difflib.unified_diff(
             data.decode("utf-8").splitlines(keepends=True),
