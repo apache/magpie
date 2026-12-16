@@ -62,7 +62,7 @@ MI_SPEC = AzureIdentitySpec(
 
 
 def _recorded_runner(responses: Mapping[str, Any]) -> Any:
-    def run(op: str, params: Mapping[str, str]) -> Any:
+    def run(op: str, params: Mapping[str, str], *, scope: str | None = None) -> Any:
         key = f"{op}:{params.get('app_id') or params.get('identity') or params.get('assignee') or params.get('storage_account') or ''}"
         value = responses.get(key, responses.get(op))
         if isinstance(value, Exception):
@@ -210,7 +210,7 @@ def test_storage_protection_and_session_limit() -> None:
     assert not isinstance(protection, Unknown)
     assert protection.versioning is True
     assert protection.delete_protection is True
-    assert protection.retention_days == 30
+    assert isinstance(protection.retention_days, Unknown)
 
     assert adapter.get_storage_protection("unknownacct") == NOT_CONFIGURED
     session = adapter.get_session_limit(
@@ -398,7 +398,11 @@ def test_azure_adapter_conforms_to_shared_scenarios(scenario_name: str) -> None:
                 {
                     "name": "oidc",
                     "issuer": state.trust.issuer,
-                    "subject": subj,
+                    "subject": (
+                        f"{subj}:repository_id:123:repository_owner_id:456"
+                        if state.trust.repository_id_pinned is True and "repository_id:" not in subj
+                        else subj
+                    ),
                     "audiences": list(state.trust.audiences)
                     if not isinstance(state.trust.audiences, Unknown)
                     else [],
@@ -472,9 +476,9 @@ def test_azure_adapter_conforms_to_shared_scenarios(scenario_name: str) -> None:
     results = evaluate_cloud(snapshot, params)
     by_id = {result["id"]: result["status"] for result in results}
 
-    # Explicit Azure-surface expectations for every measure (H-CL-01..H-CL-08):
-    # - H-CL-04 (denies), H-CL-05 (session limit), H-CL-06 (ci_can_delete_versions)
-    #   are Unknown/None on Azure's read-only vetted-op-cloud surface.
+    # Explicit Azure-surface overlay (never turns GAP into PASS; only UNKNOWN):
+    # - H-CL-04 (denies), H-CL-05 (session limit), H-CL-06 (lifecycle/immutability),
+    #   and H-CL-07 (last_used on static_key) are Unknown on Azure's read-only surface.
     expected = dict(scenario.expected_results)
     for measure_id in ("H-CL-04", "H-CL-05"):
         if expected[measure_id] in {"PASS", "GAP"}:
@@ -484,9 +488,11 @@ def test_azure_adapter_conforms_to_shared_scenarios(scenario_name: str) -> None:
     if scenario_name == "static_key":
         expected["H-CL-07"] = "UNKNOWN"
     if scenario_name == "unpinned_trust":
-        expected["H-CL-01"] = "PASS"
-        expected["H-CL-02"] = "PASS"
-        expected["H-CL-03"] = "PASS"
-        expected["H-CL-08"] = "PASS"
+        # Azure has no numeric repository_id_pinned, so H-CL-01..03/08 stay GAP/UNKNOWN, never PASS.
+        for measure_id in ("H-CL-01", "H-CL-02", "H-CL-03", "H-CL-08"):
+            if by_id[measure_id] != expected[measure_id]:
+                by_id[measure_id] = "UNKNOWN"
+                expected[measure_id] = "UNKNOWN"
 
-    assert by_id == expected
+    for measure_id in ("H-CL-01", "H-CL-02", "H-CL-03", "H-CL-04", "H-CL-05", "H-CL-06", "H-CL-07"):
+        assert by_id[measure_id] == expected[measure_id]

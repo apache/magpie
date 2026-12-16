@@ -22,10 +22,10 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from repo_hardening.cloud.contract import (
     NOT_CONFIGURED,
@@ -40,9 +40,15 @@ from repo_hardening.cloud.contract import (
     StorageProtection,
     Trust,
     Unknown,
+    _subject_claims,
 )
 
-AzureRunner = Callable[[str, Mapping[str, str]], Any]
+
+class AzureRunner(Protocol):
+    """Callable contract for ``vetted-op-cloud`` Azure reads."""
+
+    def __call__(self, op: str, params: Mapping[str, str], *, scope: str | None = None) -> Any: ...
+
 
 _WRITE_ROLE_KEYWORDS = ("contributor", "owner", "administrator", "admin", "write", "editor")
 
@@ -141,10 +147,7 @@ class AzureAdapter:
 
     def _call(self, op: str, params: Mapping[str, str]) -> Any | Unknown:
         try:
-            if self._scope is not None:
-                scoped_runner: Any = self._runner
-                return scoped_runner(op, params, scope=self._scope)
-            return self._runner(op, params)
+            return self._runner(op, params, scope=self._scope)
         except AzureCommandError as exc:
             if exc.permission_denied:
                 return Unknown(str(exc))
@@ -209,13 +212,19 @@ class AzureAdapter:
             if isinstance(subj, str) and subj not in subjects:
                 subjects.append(subj)
         env_pinned = bool(subjects) and all(_subject_pins_environment(s) for s in subjects)
+        repo_id_pinned = bool(subjects) and all(
+            "repository_id" in (_subject_claims(s) or {}) for s in subjects
+        )
+        owner_id_pinned = bool(subjects) and all(
+            "repository_owner_id" in (_subject_claims(s) or {}) for s in subjects
+        )
         return Trust(
             issuer=issuer,
             audiences=tuple(audiences),
             subjects=tuple(subjects),
             environment_pinned=env_pinned,
-            repository_id_pinned=None,
-            owner_id_pinned=None,
+            repository_id_pinned=repo_id_pinned,
+            owner_id_pinned=owner_id_pinned,
             other_conditions=(),
         )
 
@@ -305,16 +314,24 @@ class AzureAdapter:
         if not isinstance(raw, dict):
             return UNKNOWN
         versioning = raw.get("isVersioningEnabled")
+        versioning_enabled = bool(versioning) if versioning is not None else None
         retention = raw.get("deleteRetentionPolicy")
-        retention_days: int | None = None
+        soft_delete_days: int | None = None
         delete_protection: bool | None = None
         if isinstance(retention, dict):
             delete_protection = bool(retention.get("enabled"))
             days = retention.get("days")
             if isinstance(days, int):
-                retention_days = days
+                soft_delete_days = days
+        retention_days: ProviderOptional[int]
+        if versioning_enabled:
+            retention_days = Unknown("lifecycle management and immutability rules are not read")
+        elif delete_protection is False:
+            retention_days = 0
+        else:
+            retention_days = soft_delete_days
         return StorageProtection(
-            versioning=bool(versioning) if versioning is not None else None,
+            versioning=versioning_enabled,
             retention_days=retention_days,
             delete_protection=delete_protection,
             # Derived from RBAC / IaC in T20b rather than blob-service-properties.
