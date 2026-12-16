@@ -922,6 +922,7 @@ rather than pulls in via symlink. Examples:
 - Codex project policy: skip this item unless the project has
   `.codex/rules/magpie.rules` or a `hooks.PreToolUse` command in `.codex/config.toml` that starts agent-guard (`-m agent_guard`, or the older `agent_guard/__init__.py`).
   Report a partial profile and ask before restoring missing files.
+  Restore or add the project hook only after Step 4's copy for `codex` exists: when Step 4 did not list `codex`, print its staging command and ask the operator to run it first.
   Compare the config and rules with the current snapshot policy, whose guard hook is
   the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
   (an older entry loading `.apache-magpie/tools/agent-guard/src` is

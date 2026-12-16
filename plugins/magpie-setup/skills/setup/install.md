@@ -2091,7 +2091,8 @@ Show the diff and explain that the sandbox, network and approval settings apply 
 Require an explicit yes.
 Otherwise skip Codex files, guard staging, lint and recap entries.
 On later syncs leave an absent profile alone unless requested.
-When the hook is present but `magpie.rules` is missing, report the partial profile and ask before restoring the rules.
+When one of `.codex/config.toml` and `.codex/rules/magpie.rules` is missing, report the partial profile and ask before restoring it.
+Rules and a config without a project hook are not partial when the guard comes from the `magpie-agent-guard` plugin.
 
 Four passes, in this order:
 
