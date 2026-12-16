@@ -150,6 +150,8 @@
       "Read(~/.config/uv/uv.toml)",
       "Read(~/.azure/**)",
       "Edit(~/.azure/**)",
+      "Read(~/.freehand/**)",
+      "Edit(~/.freehand/**)",
       "Read(//**/.env)",
       "Read(//**/.env.local)",
       "Read(//**/.env.*.local)",
