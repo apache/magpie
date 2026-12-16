@@ -44,6 +44,18 @@ def isolated_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.
     return home
 
 
+@pytest.fixture(autouse=True)
+def no_installed_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The machine's own `magpie-python` never decides a test either.
+
+    The launcher check finds it on PATH, which a home of its own does not
+    change, so a launcher older than the one this tree ships would add a
+    `launcher-outdated` finding to every answer. `test_python_runtime.py`
+    tests the check itself, with a `which` and a `run` of its own.
+    """
+    monkeypatch.setattr("setup_preflight.cli.python_runtime_findings", lambda: [])
+
+
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     """A git repository (a bare `.git/` directory is all the layers read)."""

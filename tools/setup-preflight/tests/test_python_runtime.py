@@ -466,6 +466,38 @@ def test_a_launch_directory_the_sandbox_cannot_resolve_is_refused(shell: str) ->
     assert done.stdout == ""
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX shells only")
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash", "zsh"])
+def test_a_launch_directory_that_was_removed_is_refused(tmp_path: Path, shell: str) -> None:
+    # The same refusal without a sandbox, so CI runs it too: a launch directory
+    # removed after `cd` leaves `pwd -P` failing or printing something that is
+    # not an absolute path, which must not reach the walk up to /.
+    command = _shell(shell)
+    start = tmp_path / "removed"
+    start.mkdir()
+    done = subprocess.run(
+        [
+            "sh",
+            "-c",
+            'cd "$1" && rmdir "$1" && shift && exec "$@"',
+            "_",
+            str(start),
+            *command,
+            str(LAUNCHER),
+            "-c",
+            "pass",
+        ],
+        env={**os.environ, "HOME": REAL_HOME},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert done.returncode == 2, done.stderr
+    assert "cannot be resolved" in done.stderr
+    assert done.stdout == ""
+
+
 @_needs_seatbelt
 @pytest.mark.parametrize("shell", ["sh", "bash", "dash", "zsh"])
 def test_a_home_the_sandbox_cannot_resolve_is_kept_as_given(shell: str) -> None:
