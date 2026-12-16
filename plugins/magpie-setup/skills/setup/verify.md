@@ -897,10 +897,9 @@ lists at least one source — otherwise skip this check silently
 
 ### 8g. Codex project profile (if present)
 
-Check for `.codex/rules/magpie.rules` or a Magpie project hook in
-`.codex/config.toml`. If neither exists, skip this check even when the
-project has its own Codex settings. Otherwise validate the profile
-so missing files still surface as drift:
+Check for `.codex/rules/magpie.rules` or a `hooks.PreToolUse` command in `.codex/config.toml` that starts agent-guard (`-m agent_guard`, or the older `agent_guard/__init__.py`).
+If neither exists, skip this check even when the project has its own Codex settings.
+Otherwise validate the profile so missing files still surface as drift:
 
 ```bash
 uv run --project <framework>/tools/sandbox-lint sandbox-lint --codex <repo-root>/.codex

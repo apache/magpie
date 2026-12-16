@@ -99,13 +99,15 @@ a read-only copy you stage per version under `~/.local/share/apache-magpie/codex
 The framework checkout's own registration loads the checkout's engine, which the agent can write; trusting the hook definition does not cover that file's contents.
 Report that limitation explicitly when verifying a framework checkout.
 
-The project profile is optional. Its sandbox, network and approval settings
-apply whenever Codex loads this trusted project, even outside Magpie workflows.
+The project profile is optional.
+Its sandbox, network and approval settings apply whenever Codex loads this trusted project, even outside Magpie workflows.
+Setup offers it only when Codex is a selected runtime.
 Before installing the profile, show the diff and ask the maintainer to opt in.
-Leave existing Codex settings alone if they decline. Updates only maintain
-profiles with Magpie rules or a Magpie project hook.
+Leave existing Codex settings alone if they decline.
+Updates only maintain profiles that have `.codex/rules/magpie.rules` or a `hooks.PreToolUse` command that starts agent-guard (`-m agent_guard`, or the older `agent_guard/__init__.py`).
 
-For projects that opt in, the setup lifecycle is:
+Run `$magpie-setup` from Codex and select adopt or update.
+Step 1 of the setup lifecycle runs for every project; the remaining steps run only for projects that opt in:
 
 1. Creates the canonical `.agents/skills` links and harness relay links.
 2. Merges the reviewed Codex posture into `.codex/` without deleting unrelated

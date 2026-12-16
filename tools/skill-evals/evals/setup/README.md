@@ -5,11 +5,11 @@
 
 Behavioral evals for the `setup` skill.
 
-## Suites (191 cases total)
+## Suites (195 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| codex-profile-opt-in | install.md § Step 12 | 4 | Ask before adopting the Codex profile, respect a refusal, leave unrelated settings alone on sync, and merge after consent. |
+| codex-profile-opt-in | install.md § Step 12 | 8 | Ask before adopting the Codex profile, respect a refusal, leave unrelated settings alone on sync, merge after consent, keep syncing an existing profile, ask before restoring a partial one (also with the older hook form), and skip Codex when it is not a selected runtime. |
 | step-verify-drift | verify.md § Check 3 (drift) | 5 | clean, method/URL mismatch, ref mismatch, svn-zip SHA-512 mismatch, local lock missing |
 | verify-default-set | verify.md § Committed default set | 4 | no committed `enabledPlugins` block (absent, not a fault), every floor member present (current), some but not all present (stale — the only fault this check reports), a lock whose floor was enlarged to four (stale, naming the fourth) |
 | uninstall-default-set | uninstall.md § Committed default set | 3 | committed block is exactly the floor (all three removed, nothing kept), a mixed block with other Magpie and other-vendor plugins (only the floor removed, everything else kept), a lock whose floor was enlarged to four (all four removed — no entry orphaned behind a deleted marketplace) |
@@ -161,6 +161,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-16 | `717d483f` (pr-3024) | `claude-opus-5-5` | 2 | `codex-profile-opt-in/case-5-existing-sync` failed 1 of 2 | PR #3024 (fix/codex-profile-opt-in): Codex profile opt-in, selected-runtime gate, legacy hook detection; PR #3024: rerun after stating case-5 has no hand edits or conflicts |
 | 2026-12-14 | `be35158f` (feat/security-model-neutral-companion) | `opus[1m]` | 1 | pass |  |
 | 2026-12-12 | `4d88666a` (fix/threat-model-missing-record) | `opus[1m]` | 1 | pass |  |
 | 2026-12-01 | `878f104d` (feat/1637-settings-merge) | `opencode-go/claude-haiku-5-5` | 1 | pass | final head 878f104d9 |
