@@ -1359,6 +1359,7 @@ uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> rele
   parses the block with the wiki plan's parser, and prints the fields above. `--save` saves the same rendered JSON.
   No such milestone, or no labelled issue in it, is the refusal `no release plan '<plan>'`, as for `release-plan-get`;
   two labelled issues are refused with both URLs; a malformed block, or one with a `trackers` line, is refused with the field at fault.
+  An issue opened by someone without write access (`authorAssociation` other than `OWNER`, `MEMBER` or `COLLABORATOR`) is refused with its URL: apart from its author, only people with write access can edit an issue's body.
   Refusals exit `3` and never carry the body's text.
 - **Read-only, with no write counterpart.** A public plan is edited by the release manager on GitHub, not by an agent,
   and no skill writes tracker content to it.

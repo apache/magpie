@@ -23,6 +23,8 @@
 # title is exactly <plan>. Two planning issues are fetched so that a second one
 # is refused rather than ignored. The bodies never reach the caller: the
 # dispatcher parses the release-plan block and prints its fields only.
+# `authorAssociation` lets the dispatcher refuse a plan opened by someone without
+# write access, who could otherwise edit the plan's fields after it was filed.
 #
 # $owner / $repo are supplied by the dispatcher from policy, never by the
 # caller, so this query cannot be pointed at another repository.
@@ -36,7 +38,7 @@ query($owner: String!, $repo: String!, $plan: String!) {
         open: issues(states: OPEN) { totalCount }
         closed: issues(states: CLOSED) { totalCount }
         plans: issues(labels: ["release-planning"], states: [OPEN, CLOSED], first: 2) {
-          nodes { url body }
+          nodes { url body authorAssociation }
         }
       }
     }

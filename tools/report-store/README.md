@@ -180,6 +180,7 @@ release_manager: <github-login>
   The release manager edits the issue as usual.
 - `get` prints `cut_date`, `release_manager`, the issue URL and the milestone's progress (due date, open and closed issues), never the body.
   No issue is "no release plan", as for the wiki; two labelled issues in the milestone are refused with both URLs.
+  A planning issue whose author lacks write access to `<upstream>` (GitHub's `authorAssociation` is not `OWNER`, `MEMBER` or `COLLABORATOR`) is refused, since its author could change the fields later.
 - The milestone title must be a valid plan name (lowercase letters, digits, `.` and `-`), which version milestones such as `3.0.0` are.
 - It works with any security tracker, GitHub or not, since it reads only `<upstream>`.
 

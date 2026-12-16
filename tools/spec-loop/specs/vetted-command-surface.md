@@ -64,6 +64,7 @@ The release-plan store's second backend, `upstream-issue`, is the issue on `<ups
 `release-plan-issue-get <plan>` reads it through one fixed GraphQL document that is not registered as a `gql-*` operation,
 and an operation's `render` step (allowed on `gh` reads only, applied to printed and `--save`d output alike) prints the parsed `cut_date` and `release_manager`, the issue URL and the milestone's progress, never the body.
 The block is parsed with the wiki plan's parser, and a `trackers` line is refused: a public plan never lists tracker issues.
+An issue whose `authorAssociation` is not `OWNER`, `MEMBER` or `COLLABORATOR` is refused with its URL, since its author could change the fields after it was filed.
 No issue is the same "no release plan" refusal as the wiki read; two labelled issues are refused with both URLs.
 The backend has no write operation.
 

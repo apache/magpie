@@ -55,7 +55,11 @@ GOOD = _body("cut_date: 2026-12-17", "release_manager: some-login")
 
 
 def _result(
-    *issues: tuple[str, str], title: str = "3.0.0", extra: tuple[str, ...] = (), due: str | None = None
+    *issues: tuple[str, str],
+    title: str = "3.0.0",
+    extra: tuple[str, ...] = (),
+    due: str | None = None,
+    author: str | None = "MEMBER",
 ) -> bytes:
     nodes = [
         {
@@ -64,11 +68,30 @@ def _result(
             "dueOn": due,
             "open": {"totalCount": 4},
             "closed": {"totalCount": 7},
-            "plans": {"nodes": [{"url": url, "body": body} for url, body in issues] if t == title else []},
+            "plans": {
+                "nodes": [{"url": url, "body": body, "authorAssociation": author} for url, body in issues]
+                if t == title
+                else []
+            },
         }
         for n, t in enumerate((*extra, title), start=1)
     ]
     return json.dumps({"data": {"repository": {"milestones": {"nodes": nodes}}}}).encode()
+
+
+@pytest.mark.parametrize("author", ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE", None])
+def test_a_plan_opened_without_write_access_is_refused(author: str | None) -> None:
+    # Its author could edit `release_manager:` after a triager filed it as the plan.
+    with pytest.raises(release_plan_issue.Refused, match="without write access") as refused:
+        release_plan_issue.fields("3.0.0", _result((ISSUE_URL, GOOD), author=author))
+    assert ISSUE_URL in str(refused.value)
+    assert "some-login" not in str(refused.value)
+
+
+@pytest.mark.parametrize("author", ["OWNER", "MEMBER", "COLLABORATOR"])
+def test_a_plan_opened_with_write_access_is_read(author: str) -> None:
+    got = release_plan_issue.fields("3.0.0", _result((ISSUE_URL, GOOD), author=author))
+    assert got["release_manager"] == "some-login"
 
 
 # --- the shared block parser, public variant ----------------------------------

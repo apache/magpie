@@ -34,6 +34,10 @@ from typing import Any
 from . import release_plan
 
 LABEL = "release-planning"
+#: The ``authorAssociation`` values of an issue author with write access to the repository.
+#: Apart from its author, only people with write access can edit an issue's body, so a plan
+#: opened by anyone else could have its fields changed later by someone the project never trusted.
+TRUSTED_AUTHORS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 
 
 class NoPlan(Exception):
@@ -51,8 +55,11 @@ def _count(node: dict[str, Any], key: str) -> int:
     return value
 
 
-def _read(plan: str, raw: bytes) -> tuple[list[str], list[object], dict[str, object]] | None:
-    """The labelled issues' URLs and bodies and the milestone's progress; ``None`` with no such milestone."""
+def _read(plan: str, raw: bytes) -> tuple[list[str], list[object], list[object], dict[str, object]] | None:
+    """The labelled issues' URLs, bodies and author associations, and the milestone's progress.
+
+    ``None`` when no milestone has the plan's title.
+    """
     milestones = json.loads(raw)["data"]["repository"]["milestones"]["nodes"]
     exact = [m for m in milestones if isinstance(m, dict) and m.get("title") == plan]
     if not exact:
@@ -73,7 +80,12 @@ def _read(plan: str, raw: bytes) -> tuple[list[str], list[object], dict[str, obj
         "open_issues": _count(milestone, "open"),
         "closed_issues": _count(milestone, "closed"),
     }
-    return [str(issue["url"]) for issue in issues], [issue["body"] for issue in issues], progress
+    return (
+        [str(issue["url"]) for issue in issues],
+        [issue["body"] for issue in issues],
+        [issue["authorAssociation"] for issue in issues],
+        progress,
+    )
 
 
 def fields(plan: str, raw: bytes) -> dict[str, object]:
@@ -84,7 +96,7 @@ def fields(plan: str, raw: bytes) -> dict[str, object]:
         raise Refused("unexpected release-plan query result") from None
     if found is None:
         raise NoPlan(f"no release plan {plan!r}: the upstream repository has no milestone titled {plan!r}")
-    urls, bodies, progress = found
+    urls, bodies, authors, progress = found
     if not urls:
         raise NoPlan(f"no release plan {plan!r}: no issue in milestone {plan!r} is labelled {LABEL}")
     if len(urls) > 1:
@@ -94,6 +106,12 @@ def fields(plan: str, raw: bytes) -> dict[str, object]:
         )
     if not isinstance(bodies[0], str):
         raise Refused("unexpected release-plan query result")
+    if authors[0] not in TRUSTED_AUTHORS:
+        raise Refused(
+            f"release plan {plan!r} in {urls[0]} was opened by someone without write access to the "
+            "repository, who could change its fields at any time; file the plan as a maintainer and "
+            f"move the {LABEL} label to that issue"
+        )
     try:
         plan_fields = release_plan.parse_public(bodies[0])
     except ValueError as exc:
