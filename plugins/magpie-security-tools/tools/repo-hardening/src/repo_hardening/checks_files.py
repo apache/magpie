@@ -1300,7 +1300,7 @@ def _child_module_dirs(ctx: Context, modules: dict[str, list[Any]]) -> set[str]:
 
 @check("H-CL-11")
 def check_state_backend(ctx: Context) -> Outcome:
-    outcome = Outcome(unreadable=ctx.unreadable(include_actions=False))
+    outcome = Outcome()
     modules = tf_modules(ctx)
     if not modules:
         outcome.passed = "no infrastructure code"

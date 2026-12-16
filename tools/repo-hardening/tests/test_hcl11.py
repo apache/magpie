@@ -45,6 +45,27 @@ def test_hcl11_remote_backend_passes_with_confirm(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("files", "passed"),
+    [
+        ({}, "no infrastructure code"),
+        ({"infra/main.tf": 'terraform {\n  backend "s3" {}\n}\n'}, "remote state backend (s3) configured"),
+    ],
+)
+def test_hcl11_ignores_a_workflow_it_does_not_read(
+    tmp_path: Path, files: dict[str, str], passed: str
+) -> None:
+    # H-CL-11 reads only the infrastructure code, so a workflow that does not parse
+    # must not turn its answer into "could not read".
+    _write(tmp_path, {".github/workflows/broken.yml": "on: [push\n", **files})
+    ctx = Context.load(tmp_path, "self-admin")
+    assert ctx.unreadable(include_actions=False)
+    outcome = check_state_backend(ctx)
+    assert not outcome.unreadable
+    assert not outcome.gaps
+    assert outcome.passed == passed
+
+
+@pytest.mark.parametrize(
     "commented",
     [
         'terraform {\n  # backend "s3" {}\n}\n',
