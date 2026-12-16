@@ -905,6 +905,8 @@ Otherwise validate the profile so missing files still surface as drift:
 uv run --project <framework>/tools/sandbox-lint sandbox-lint --codex <repo-root>/.codex
 ```
 
+When `.codex/config.toml` registers no project guard hook and the `magpie-agent-guard` plugin is enabled, add `--guard-from-plugin`, and check the plugin's registration and trust separately in `/hooks`.
+
 `tools/sandbox-lint` needs a framework checkout or pinned snapshot: no marketplace plugin ships it.
 With neither, report 8g as **unchecked — no framework checkout**, not ✗.
 
