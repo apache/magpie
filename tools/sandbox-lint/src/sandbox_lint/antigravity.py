@@ -20,13 +20,19 @@ TOOL_PERMISSIONS = ("proceed-in-sandbox", "request-review", "strict")
 # Since agy 1.5.7 an unset agentMode starts in Auto; "" is the Default mode.
 AGENT_MODES = ("", "plan")
 GH_API_MUTATION = "command(regex:^gh api( .*)? (-X|-f|-F|--method|--field|--raw-field|--input))"
-# The launcher form (`magpie-python -m agent_guard`), or the older engine-path form
-# installed hooks keep until the secure setup is updated, optionally followed by
-# the shipped fail-closed fallback: Antigravity ignores a non-zero exit, so a guard
-# that cannot start must still print a deny decision and exit 0.
-GUARD_SUFFIX = re.compile(
-    r"""(?:agent_guard/__init__\.py"?|\s-m\s+agent_guard)\s+--antigravity"""
-    r"""(?:\s*\|\|\s*printf\s+'%s\\n'\s+'\{"decision":\s*"deny",[^']*\}')?\s*$"""
+# The shipped guard command (tools/agent-isolation/antigravity/hooks.json), with
+# only the engine path (the same in the check and in PYTHONPATH) and the deny
+# reasons free. Antigravity blocks a call only on exit 0 with a deny decision on
+# stdout and ignores any other exit, so every other shape is refused rather than
+# reasoned about: a command that exits non-zero, skips the guard, switches it off
+# or cannot import it fails open. A reason holds no quote, backslash or control
+# character, so each fallback prints one valid JSON deny.
+_DENY = r"""printf '%s\\n' '\{"decision": "deny", "reason": "[^'"\\\x00-\x1f]+"\}'"""
+_ENGINE = r"""(?:\$\{HOME\}|[^"$`\\\x00-\x1f])+"""
+GUARD_COMMAND = re.compile(
+    r"command -v magpie-python >/dev/null 2>&1 \|\| \{ " + _DENY + r"; exit 0; \}; "
+    r'\[ -f "(?P<engine>' + _ENGINE + r')/agent_guard/__init__\.py" \] \|\| \{ ' + _DENY + r"; exit 0; \}; "
+    r'PYTHONPATH="(?P=engine)" magpie-python -m agent_guard --antigravity \|\| ' + _DENY
 )
 # Agent-writable files that would let the agent change its own permissions,
 # hooks, MCP servers, global skills and rules, or the vetted-ops grants.
@@ -180,6 +186,7 @@ def check_antigravity_settings(
 def check_antigravity_hooks(hooks: dict[str, Any]) -> list[str]:
     """Check for exactly one enabled guard registration on ``run_command``."""
     guards = 0
+    other = False
     for config in hooks.values():
         if not isinstance(config, dict) or config.get("enabled") is False:
             continue
@@ -193,13 +200,23 @@ def check_antigravity_hooks(hooks: dict[str, Any]) -> list[str]:
                 continue
             for hook in group.get("hooks", []) or []:
                 command = hook.get("command") if isinstance(hook, dict) else None
-                if isinstance(command, str) and GUARD_SUFFIX.search(command):
+                if not isinstance(command, str):
+                    continue
+                if GUARD_COMMAND.fullmatch(command.strip()):
                     guards += 1
+                elif "agent_guard" in command:
+                    other = True
     if guards == 1:
         return []
+    hint = (
+        "; an entry runs agent_guard in another form (such as the retired agent_guard/__init__.py, "
+        "a guard without the fail-closed fallbacks, or one that can exit non-zero), which can let commands run unguarded"
+        if other
+        else ""
+    )
     return [
         (
-            f"hooks.json: expected exactly one enabled PreToolUse guard on run_command "
-            f"running agent_guard/__init__.py --antigravity, found {guards}"
+            f"hooks.json: expected exactly one enabled PreToolUse guard on run_command running the command "
+            f"in tools/agent-isolation/antigravity/hooks.json, with only its engine path changed, found {guards}{hint}"
         )
     ]

@@ -655,8 +655,11 @@ See `docs/adapters/harnesses/junie.md`.
   matches `gh auth status` unless an ask or deny rule covers it (#2755).
   The hooks file registers one `PreToolUse` hook on `run_command` that runs `agent_guard --antigravity`.
   Antigravity blocks only on exit 0 with a deny decision on stdout and ignores a non-zero exit,
-  so the hook prints a deny and exits 0 when `magpie-python` is missing and when the launcher or guard exits non-zero;
-  `sandbox-lint` accepts that fallback after the guard.
+  so the hook prints a deny and exits 0 when `magpie-python` is missing, when the engine is not at its `PYTHONPATH`
+  (naming `agy plugin list --json`), and when the launcher or guard exits non-zero.
+  `sandbox-lint --antigravity` accepts only that shipped command, with the engine path free (the same in the check and in `PYTHONPATH`)
+  and deny reasons free of quotes, backslashes and control characters,
+  and names another `agent_guard` entry (the retired `agent_guard/__init__.py`, a guard without the fallbacks) in its error.
   `sandbox-lint --antigravity tools/agent-isolation/antigravity` checks the static templates;
   static checks do not establish what a live `agy` session enforces.
 - `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (permission rules, sandboxed bash tool),

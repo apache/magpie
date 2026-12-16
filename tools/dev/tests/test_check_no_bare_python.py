@@ -128,7 +128,7 @@ def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
     # message carries the install commands; pointing at a skill would need the
     # very agent it just blocked. A skill's diagnostic script (the doctor's
     # probes) checks for the launcher to report it, not to block, so it is
-    # not a hook.
+    # not a hook. Neither is sandbox-lint, which matches hook commands.
     listed = subprocess.run(
         [
             "git",
@@ -139,6 +139,7 @@ def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
             ".",
             ":!plugins/magpie-*/tools/**",
             ":!plugins/magpie-*/skills/*/scripts/**",
+            ":!tools/sandbox-lint/src/**",
         ],
         cwd=REPO_ROOT,
         capture_output=True,

@@ -182,35 +182,99 @@ def _guard(command: str, matcher: str = "run_command", **extra: object) -> dict:
     }
 
 
-GUARD = 'python3 "/opt/magpie/tools/agent-guard/src/agent_guard/__init__.py" --antigravity'
-LAUNCHED_GUARD = (
-    'PYTHONPATH="/opt/magpie/tools/agent-guard/src" exec magpie-python -m agent_guard --antigravity'
-)
+#: The shipped guard command, and one pointed at a framework checkout instead.
+SHIPPED = HOOKS["magpie-agent-guard"]["PreToolUse"][0]["hooks"][0]["command"]
+ENGINE = "${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src"
+CHECKOUT = SHIPPED.replace(ENGINE, "/opt/magpie/tools/agent-guard/src")
+GUARD = 'PYTHONPATH="' + ENGINE + '" magpie-python -m agent_guard --antigravity'
+ENGINE_CHECK = '[ -f "' + ENGINE + '/agent_guard/__init__.py" ]'
+DENY = '"decision": "deny"'
 
-# The shipped fallback: a guard that cannot start still denies, since Antigravity
-# ignores a non-zero exit.
-FAIL_CLOSED = ' || printf \'%s\\n\' \'{{"decision": "{decision}", "reason": "guard did not start"}}\''
+
+def _nth_deny_as(command: str, n: int, decision: str) -> str:
+    """Rewrite the ``n``-th fallback's decision."""
+    at = -1
+    for _ in range(n + 1):
+        at = command.index(DENY, at + 1)
+    return command[:at] + DENY.replace("deny", decision) + command[at + len(DENY) :]
+
+
+def test_the_shipped_command_has_the_engine_path_the_tests_replace() -> None:
+    assert SHIPPED.count(ENGINE) == 2
+    assert ENGINE_CHECK in SHIPPED
+    assert GUARD in SHIPPED
+    assert SHIPPED.count(DENY) == 3
 
 
 @pytest.mark.parametrize(
     "hooks, ok",
     [
-        (_guard(GUARD), True),
-        (_guard(LAUNCHED_GUARD), True),
-        (_guard(LAUNCHED_GUARD + FAIL_CLOSED.format(decision="deny")), True),
-        (_guard(LAUNCHED_GUARD + FAIL_CLOSED.format(decision="allow")), False),
-        (_guard(LAUNCHED_GUARD.replace("--antigravity", "--grok")), False),
-        (_guard(GUARD, matcher="*"), True),
-        (_guard(GUARD, matcher="run_command|view_file"), True),
-        (_guard(GUARD, matcher="view_file"), False),
-        (_guard(GUARD, enabled=False), False),
-        (_guard(GUARD.replace("--antigravity", "--gemini")), False),
-        ({**_guard(GUARD), "second": _guard(GUARD)["magpie-agent-guard"]}, False),
+        (_guard(SHIPPED), True),
+        (_guard(CHECKOUT), True),
+        (_guard(SHIPPED, matcher="*"), True),
+        (_guard(SHIPPED, matcher="run_command|view_file"), True),
+        (_guard(SHIPPED, matcher="view_file"), False),
+        (_guard(SHIPPED, enabled=False), False),
+        ({**_guard(SHIPPED), "second": _guard(SHIPPED)["magpie-agent-guard"]}, False),
         ({}, False),
     ],
 )
 def test_guard_registration(hooks: dict, ok: bool) -> None:
     assert (check_antigravity_hooks(hooks) == []) is ok
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Retired forms: on a python3 older than 3.14 they exit 1, a non-blocking hook error.
+        'python3 "/opt/magpie/tools/agent-guard/src/agent_guard/__init__.py" --antigravity',
+        'magpie-python "/opt/magpie/tools/agent-guard/src/agent_guard/__init__.py" --antigravity',
+        SHIPPED.replace(" magpie-python -m", " python3 -m"),
+        # The guard without its fallbacks: a missing launcher or engine, or a failing
+        # guard, exits non-zero, which Antigravity ignores.
+        GUARD,
+        'PYTHONPATH="/opt/src" exec magpie-python -m agent_guard --antigravity',
+        SHIPPED.rsplit(" || printf", 1)[0],
+        SHIPPED.replace(ENGINE_CHECK + " || ", "true || ", 1),
+        # A preflight or fallback that exits non-zero or allows.
+        SHIPPED.replace("exit 0;", "exit 2;", 1),
+        SHIPPED.replace("exit 0;", "exit 2;").replace("exit 2;", "exit 0;", 1),
+        _nth_deny_as(SHIPPED, 0, "allow"),
+        _nth_deny_as(SHIPPED, 1, "allow"),
+        _nth_deny_as(SHIPPED, 2, "allow"),
+        # A fallback whose reason breaks the JSON or the shell quoting.
+        SHIPPED.replace("blocked, the guard did not start", 'blocked, the "guard" did not start'),
+        SHIPPED.replace("blocked, the guard did not start", "blocked, the guard didn't start"),
+        SHIPPED.replace("blocked, the guard did not start", "blocked, the guard\\ did not start"),
+        SHIPPED.replace("blocked, the guard did not start", "blocked, the guard\ndid not start"),
+        # The engine checked is not the engine run.
+        SHIPPED.replace('PYTHONPATH="' + ENGINE, 'PYTHONPATH="/tmp/other/src'),
+        # Never reached, switched off, or its decision discarded.
+        "exit 0; " + SHIPPED,
+        "printf '%s\\n' '{\"decision\": \"allow\"}'; exit 0; " + SHIPPED,
+        "false && " + SHIPPED,
+        "export MAGPIE_GUARD_OFF=1; " + SHIPPED,
+        "MAGPIE_GUARD_OFF=1 " + SHIPPED,
+        "exec >/dev/null; " + SHIPPED,
+        SHIPPED + " >/dev/null",
+        SHIPPED.replace(" magpie-python -m", " magpie-python -I -m"),
+        SHIPPED.replace(" magpie-python -m", " /tmp/x/magpie-python -m"),
+        SHIPPED.replace("--antigravity", "--gemini"),
+        SHIPPED.replace(ENGINE, ""),
+        SHIPPED.replace(ENGINE, "$(evil)"),
+    ],
+)
+def test_any_other_guard_command_is_refused(command: str) -> None:
+    assert command != SHIPPED
+    assert check_antigravity_hooks(_guard(command)) != []
+
+
+def test_the_error_names_another_agent_guard_entry() -> None:
+    (error,) = check_antigravity_hooks(_guard('python3 "/opt/agent_guard/__init__.py" --antigravity'))
+    assert "tools/agent-isolation/antigravity/hooks.json" in error
+    assert "another form" in error
+    (error,) = check_antigravity_hooks({})
+    assert "another form" not in error
 
 
 def test_default_antigravity_profile_has_no_asf_network_grants() -> None:
