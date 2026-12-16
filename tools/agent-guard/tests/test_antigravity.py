@@ -236,6 +236,7 @@ def test_direct_file_invocation_with_antigravity_denies_and_points_to_gemini_hoo
     assert result.returncode == 0, result.stderr
     decision = json.loads(result.stdout)
     assert decision["decision"] == "deny"
+    assert "In your own terminal or editor, update the" in decision["reason"]
     assert "~/.gemini/config/hooks.json" in decision["reason"]
     assert "magpie-python -m agent_guard --antigravity" in decision["reason"]
     assert "antigravity/#install" in decision["reason"]
