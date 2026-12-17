@@ -5,6 +5,7 @@
 
 The remote backend needs encryption, version history and locking, with state writes reserved for apply.
 
+- **Files** Inspect infrastructure code for a remote backend configuration.
 - **External** Inspect backend settings and effective permissions for both identities, including access to lock objects, without retrieving state contents.
 
 **Pitfall** A plan role with write access to the state prefix may also control the lock.
