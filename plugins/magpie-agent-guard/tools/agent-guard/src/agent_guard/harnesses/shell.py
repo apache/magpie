@@ -21,7 +21,13 @@ import shlex
 import subprocess
 import sys
 
-from .. import _EXEC_DEPTH_MAX, _EXEC_DEPTH_VAR, ALLOW_EXIT, DENY_EXIT, USAGE_EXIT, evaluate
+from .. import ALLOW_EXIT, DENY_EXIT, USAGE_EXIT, evaluate
+
+# Cap on ``--exec`` self-re-entry. A wrapper named e.g. ``git`` placed earlier on
+# ``$PATH`` that calls ``--exec git`` will have ``os.execvp`` re-resolve the bare
+# name back to itself and loop; this bound turns that runaway into a clear error.
+_EXEC_DEPTH_VAR = "_AGENT_GUARD_EXEC_DEPTH"
+_EXEC_DEPTH_MAX = 20
 
 
 def check_main(argv: list[str]) -> int:
