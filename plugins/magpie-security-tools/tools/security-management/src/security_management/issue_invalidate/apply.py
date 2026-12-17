@@ -37,6 +37,12 @@ the archive is the vetted `board-archive-item` operation (never
 rollup first (its URL feeds the closing comment), then the vetted comment,
 label, close and archive operations, and the draft-id amend; a `fix` outcome
 skips the close and the archive.
+
+The bulk batch plan groups two or more confirmed trackers into two checked
+manifests when the approved policy batches private-tracker writes: every
+tracker's rollup entry first, so the closing comments can link the permalinks
+the first batch prints, then every tracker's closing comment, label change,
+close and board archive in the confirmed order.
 """
 
 import posixpath
@@ -52,6 +58,11 @@ PR_LABELS = ("pr created", "pr merged")
 # gh-backed operation, so the comment, label, close and board writes go through `vetted-op`.
 VETTED = "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate"
 VETTED_OP = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate"
+CALLER = "security-issue-invalidate"
+APPROVALS = ("each", "batch", "none")
+MAX_ENTRIES = 200
+BATCH = "uv run --project ~/.claude/magpie/vetted-ops"
+READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
 
 BOARD_READ = """query($n: Int!) {
   repository(owner: "{owner}", name: "{name}") {
@@ -267,4 +278,163 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
         "steps": steps,
         "skipped": skipped,
         "labels": label_plan,
+    }
+
+
+def _tracker_number(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int | str):
+        raise ValueError(f"{value!r} is not an issue number")
+    text = str(value).strip().lstrip("#")
+    if not text.isdigit() or int(text) < 1:
+        raise ValueError(f"{value!r} is not an issue number")
+    return int(text)
+
+
+def _batch(
+    phase: str,
+    manifest_name: str,
+    ops: list[dict[str, Any]],
+    workspace: str,
+    approval: str,
+) -> dict[str, Any]:
+    if len(ops) > MAX_ENTRIES:
+        return {
+            "ok": False,
+            "refused": f"{len(ops)} entries in the {phase} batch exceed one batch of {MAX_ENTRIES}: split them",
+        }
+    manifest_path = f"{workspace}/{manifest_name}"
+    entry = "vetted-op-tracker-batch-unprompted" if approval == "none" else "vetted-op-tracker-batch"
+    return {
+        "manifest_path": manifest_path,
+        "manifest": {"version": 1, "ops": ops},
+        "check": f"{READ} --caller {CALLER} batch-check {w(manifest_path)}",
+        "run": f"{BATCH} {entry} --caller {CALLER} --expect <digest> {w(manifest_path)}",
+    }
+
+
+def batch_plan(data: Mapping[str, Any]) -> dict[str, Any]:
+    approval = str(data.get("approval") or "each").strip().lower()
+    if approval not in APPROVALS:
+        return {"ok": False, "refused": f"approval {approval!r} is not one of {', '.join(APPROVALS)}"}
+    tracker = str(data["tracker"])
+    workspace = str(data.get("workspace") or "").strip()
+    if not workspace.startswith("/"):
+        return {
+            "ok": False,
+            "refused": "workspace is empty or relative: pass the policy's vetted-ops workspace",
+        }
+    workspace = posixpath.normpath(workspace)
+    raw = data.get("trackers")
+    if raw is not None and not isinstance(raw, list):
+        return {"ok": False, "refused": "trackers must be a list of confirmed trackers"}
+    items: list[tuple[int, dict[str, Any]]] = []
+    seen: set[int] = set()
+    for value in raw or []:
+        if not isinstance(value, Mapping):
+            return {"ok": False, "refused": "each tracker is an object of apply-plan fields"}
+        try:
+            number = _tracker_number(value.get("number"))
+        except ValueError as exc:
+            return {"ok": False, "refused": str(exc)}
+        if number in seen:
+            return {"ok": False, "refused": f"tracker {number} is listed twice: one apply plan per tracker"}
+        seen.add(number)
+        items.append((number, dict(value)))
+    if not items:
+        return {"ok": False, "refused": "trackers is empty: nothing was confirmed"}
+    scratch = str(data.get("scratch") or "").rstrip("/")
+    if approval == "each" or len(items) == 1:
+        plans = []
+        for number, item in items:
+            result = plan(
+                {
+                    **item,
+                    "tracker": tracker,
+                    "number": number,
+                    "workspace": workspace,
+                    "scratch": item.get("scratch") or scratch,
+                }
+            )
+            if result.get("ok") is False:
+                return result
+            plans.append(result)
+        return {"ok": True, "mode": "single", "plans": plans}
+    rollup_ops: list[dict[str, Any]] = []
+    write_ops: list[dict[str, Any]] = []
+    trackers_out: list[dict[str, Any]] = []
+    for number, item in items:
+        merged = {
+            **item,
+            "tracker": tracker,
+            "number": number,
+            "workspace": workspace,
+            "scratch": item.get("scratch") or scratch,
+        }
+        label_plan = labels(merged)
+        outcome = label_plan["outcome"]
+        reason = label_plan["reason"]
+        action = reasons.action_label(reason, outcome)
+        rollup_file = f"{workspace}/invalidate-{number}-rollup.md"
+        close_file = f"{workspace}/invalidate-{number}-close.md"
+        rollup_ops.append({"op": "rollup-append", "params": [str(number), action, rollup_file]})
+        write_ops.append({"op": "issue-comment", "params": [str(number), close_file]})
+        for label in label_plan["labels_to_add"]:
+            write_ops.append({"op": "issue-add-label", "params": [str(number), label]})
+        for label in label_plan["labels_to_remove"]:
+            write_ops.append({"op": "issue-remove-label", "params": [str(number), label]})
+        record: dict[str, Any] = {
+            "number": number,
+            "reason": reason,
+            "outcome": outcome,
+            "action_label": action,
+            "rollup_file": rollup_file,
+            "close_file": close_file,
+            "labels_to_add": list(label_plan["labels_to_add"]),
+            "labels_to_remove": list(label_plan["labels_to_remove"]),
+        }
+        if "labels_kept" in label_plan:
+            record["labels_kept"] = label_plan["labels_kept"]
+        if "warnings" in label_plan:
+            record["warnings"] = label_plan["warnings"]
+        if outcome != reasons.FIX:
+            archive_item = None
+            if "project_number" in item:
+                if "items" not in item:
+                    return {
+                        "ok": False,
+                        "refused": (
+                            f"tracker {number} has no board items: run board and pass items, even [] when it is not "
+                            "on the board"
+                        ),
+                    }
+                board_out = board(merged)
+                if board_out.get("archive"):
+                    archive_item = str(board_out.get("item_id") or "")
+                    if not archive_item:
+                        return {
+                            "ok": False,
+                            "refused": f"tracker {number} board archive has no item_id: rerun board",
+                        }
+                else:
+                    record["board_note"] = board_out.get("note") or "not on the board: nothing archived"
+            else:
+                record["board_note"] = "no project board configured: nothing archived"
+            write_ops.append({"op": "issue-close", "params": [str(number), str(label_plan["close_reason"])]})
+            if archive_item:
+                write_ops.append({"op": "board-archive-item", "params": [archive_item]})
+                record["archive_item_id"] = archive_item
+        trackers_out.append(record)
+    rollups = _batch("rollups", "batch-invalidate-rollups.json", rollup_ops, workspace, approval)
+    if rollups.get("ok") is False:
+        return rollups
+    writes = _batch("writes", "batch-invalidate-writes.json", write_ops, workspace, approval)
+    if writes.get("ok") is False:
+        return writes
+    return {
+        "ok": True,
+        "mode": "batch",
+        "approval": approval,
+        "trackers": trackers_out,
+        "rollups": rollups,
+        "writes": writes,
     }

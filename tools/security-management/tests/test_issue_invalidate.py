@@ -754,6 +754,249 @@ def test_apply_plan_normalises_the_workspace(capsys, tmp_path):
     assert out["steps"][0]["write"] == "/w/invalidate-9-rollup.md"
 
 
+BATCH_WS = "/home/u/.cache/apache-magpie/vetted-ops-workspace"
+
+
+def batch_item(number: int, **extra: Any) -> dict[str, Any]:
+    return {
+        "number": number,
+        "scratch": "/s",
+        "labels": ["security issue", "airflow", "needs triage"],
+        "scope_labels": SCOPES,
+        "project_number": 2,
+        "items": [{"id": f"PVTI_{number}", "isArchived": False, "project": {"number": 2}}],
+        **extra,
+    }
+
+
+def batch_data(approval: str | None, trackers: Any, **extra: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "tracker": TRACKER,
+        "workspace": BATCH_WS,
+        "scratch": "/s",
+        "trackers": trackers,
+        **extra,
+    }
+    if approval is not None:
+        data["approval"] = approval
+    return data
+
+
+@pytest.mark.parametrize(
+    ("approval", "trackers"),
+    [
+        ("each", [batch_item(212), batch_item(214)]),
+        (None, [batch_item(212), batch_item(214)]),
+        ("batch", [batch_item(212)]),
+        ("none", [batch_item(212)]),
+    ],
+)
+def test_batch_plan_keeps_single_plans_without_batching_or_for_one(capsys, tmp_path, approval, trackers):
+    code, out = run(capsys, tmp_path, "batch-plan", batch_data(approval, trackers))
+    assert code == 0, out
+    assert out["mode"] == "single"
+    assert [p["number"] for p in out["plans"]] == [t["number"] for t in trackers]
+    assert [s["step"] for s in out["plans"][0]["steps"]] == [
+        "6a",
+        "6b",
+        "6c",
+        "6d",
+        "6e",
+        "6f",
+        "6f-amend",
+        "6g",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("approval", "entry"),
+    [("batch", "vetted-op-tracker-batch "), ("none", "vetted-op-tracker-batch-unprompted ")],
+)
+def test_batch_plan_batches_rollups_then_writes(capsys, tmp_path, approval, entry):
+    fix = {
+        "number": 214,
+        "scratch": "/s",
+        "labels": ["needs triage"],
+        "scope_labels": SCOPES,
+        "reason": "defense-in-depth",
+        "defense_in_depth_default": "fix",
+    }
+    code, out = run(capsys, tmp_path, "batch-plan", batch_data(approval, [batch_item(212), fix]))
+    assert code == 0, out
+    assert out["mode"] == "batch"
+    rollups, writes = out["rollups"], out["writes"]
+    assert rollups["manifest_path"] == f"{BATCH_WS}/batch-invalidate-rollups.json"
+    assert rollups["manifest"] == {
+        "version": 1,
+        "ops": [
+            {
+                "op": "rollup-append",
+                "params": [
+                    "212",
+                    "Closed as invalid",
+                    f"{BATCH_WS}/invalidate-212-rollup.md",
+                ],
+            },
+            {
+                "op": "rollup-append",
+                "params": [
+                    "214",
+                    "Defense-in-depth: hardening in progress (no CVE)",
+                    f"{BATCH_WS}/invalidate-214-rollup.md",
+                ],
+            },
+        ],
+    }
+    assert writes["manifest_path"] == f"{BATCH_WS}/batch-invalidate-writes.json"
+    assert writes["manifest"] == {
+        "version": 1,
+        "ops": [
+            {"op": "issue-comment", "params": ["212", f"{BATCH_WS}/invalidate-212-close.md"]},
+            {"op": "issue-add-label", "params": ["212", "invalid"]},
+            {"op": "issue-remove-label", "params": ["212", "needs triage"]},
+            {"op": "issue-remove-label", "params": ["212", "airflow"]},
+            {"op": "issue-close", "params": ["212", "not planned"]},
+            {"op": "board-archive-item", "params": ["PVTI_212"]},
+            {"op": "issue-comment", "params": ["214", f"{BATCH_WS}/invalidate-214-close.md"]},
+            {"op": "issue-add-label", "params": ["214", "defense-in-depth"]},
+            {"op": "issue-remove-label", "params": ["214", "needs triage"]},
+        ],
+    }
+    for batch in (rollups, writes):
+        assert batch["check"].endswith(
+            f"--caller security-issue-invalidate batch-check {batch['manifest_path']}"
+        )
+        assert batch["run"].startswith(f"uv run --project ~/.claude/magpie/vetted-ops {entry}")
+        assert "--caller security-issue-invalidate --expect <digest>" in batch["run"]
+    assert [(t["number"], t["outcome"], t["action_label"]) for t in out["trackers"]] == [
+        (212, "close", "Closed as invalid"),
+        (214, "fix", "Defense-in-depth: hardening in progress (no CVE)"),
+    ]
+    assert out["trackers"][0]["archive_item_id"] == "PVTI_212"
+    assert "archive_item_id" not in out["trackers"][1]
+
+
+def test_batch_plan_landed_close_uses_completed(capsys, tmp_path):
+    landed = batch_item(9, labels=[DID, "pr merged"], reason=DID, did_mode="close", fix_pr=FIX_PR, items=[])
+    code, out = run(capsys, tmp_path, "batch-plan", batch_data("batch", [landed]))
+    assert code == 0, out
+    assert out["mode"] == "single"
+    assert out["plans"][0]["outcome"] == "landed"
+    code, out = run(
+        capsys,
+        tmp_path,
+        "batch-plan",
+        batch_data(
+            "batch",
+            [
+                batch_item(
+                    9, labels=[DID, "pr merged"], reason=DID, did_mode="close", fix_pr=FIX_PR, items=[]
+                ),
+                batch_item(10),
+            ],
+        ),
+    )
+    assert code == 0, out
+    assert out["mode"] == "batch"
+    ops = out["writes"]["manifest"]["ops"]
+    assert {"op": "issue-close", "params": ["9", "completed"]} in ops
+    assert {
+        "op": "rollup-append",
+        "params": [
+            "9",
+            "Closed as defense-in-depth (hardening landed)",
+            f"{BATCH_WS}/invalidate-9-rollup.md",
+        ],
+    } in out["rollups"]["manifest"]["ops"]
+
+
+@pytest.mark.parametrize(
+    ("items", "note"),
+    [
+        ([], "not on the board: skip the archive and say so in the rollup"),
+        (
+            [{"id": "PVTI_1", "isArchived": True, "project": {"number": 2}}],
+            "item PVTI_1 is already archived",
+        ),
+    ],
+)
+def test_batch_plan_skips_the_archive_when_board_has_none(capsys, tmp_path, items, note):
+    code, out = run(
+        capsys,
+        tmp_path,
+        "batch-plan",
+        batch_data("batch", [batch_item(1, items=items), batch_item(2)]),
+    )
+    assert code == 0, out
+    ops = out["writes"]["manifest"]["ops"]
+    assert {"op": "board-archive-item", "params": ["PVTI_1"]} not in ops
+    assert out["trackers"][0]["board_note"] == note
+    assert out["trackers"][1]["archive_item_id"] == "PVTI_2"
+
+
+def test_batch_plan_skips_board_when_not_configured(capsys, tmp_path):
+    no_board = {"number": 1, "labels": ["needs triage"], "scope_labels": SCOPES}
+    code, out = run(capsys, tmp_path, "batch-plan", batch_data("batch", [no_board, batch_item(2)]))
+    assert code == 0, out
+    assert out["mode"] == "batch"
+    ops = out["writes"]["manifest"]["ops"]
+    assert {"op": "issue-close", "params": ["1", "not planned"]} in ops
+    assert not any(op["op"] == "board-archive-item" and op["params"] == ["PVTI_1"] for op in ops)
+    assert out["trackers"][0]["board_note"] == "no project board configured: nothing archived"
+
+
+def test_batch_plan_normalises_the_workspace(capsys, tmp_path):
+    data = batch_data("batch", [batch_item(1), batch_item(2)], workspace="/w/x/../")
+    _, out = run(capsys, tmp_path, "batch-plan", data)
+    assert out["rollups"]["manifest_path"] == "/w/batch-invalidate-rollups.json"
+    assert out["writes"]["manifest"]["ops"][0]["params"] == ["1", "/w/invalidate-1-close.md"]
+
+
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        (batch_data("sometimes", [batch_item(1), batch_item(2)]), "is not one of"),
+        (
+            batch_data("batch", [batch_item(1), batch_item(2)], workspace=None),
+            "workspace is empty or relative",
+        ),
+        (
+            batch_data("batch", [batch_item(1), batch_item(2)], workspace="relative/ws"),
+            "workspace is empty or relative",
+        ),
+        (batch_data("batch", "not-a-list"), "trackers must be a list"),
+        (batch_data("batch", []), "trackers is empty"),
+        (batch_data("batch", ["x"]), "each tracker is an object"),
+        (batch_data("batch", [{"number": "x"}]), "not an issue number"),
+        (batch_data("batch", [{"number": 0}]), "not an issue number"),
+        (batch_data("batch", [{"number": -5}]), "not an issue number"),
+        (batch_data("batch", [{"number": True}]), "not an issue number"),
+        (batch_data("batch", [batch_item(1), batch_item(1)]), "listed twice"),
+        (
+            batch_data(
+                "batch",
+                [
+                    {"number": 1, "labels": ["needs triage"], "scope_labels": SCOPES, "project_number": 2},
+                    batch_item(2),
+                ],
+            ),
+            "has no board items",
+        ),
+        (
+            batch_data(
+                "batch",
+                [batch_item(n, items=[]) for n in range(1, 56)],
+            ),
+            "exceed one batch of 200",
+        ),
+    ],
+)
+def test_batch_plan_refuses(capsys, tmp_path, data, why):
+    code, out = run(capsys, tmp_path, "batch-plan", data)
+    assert code == 2
+    assert out["ok"] is False and why in out["refused"]
+
+
 # --- step-7-recap -----------------------------------------------------------------------
 
 

@@ -4,7 +4,7 @@
 # security-issue-invalidate — bulk mode
 
 Bulk mode aggregates each tracker's closing comment, reporter draft, labels, close and board archive into one combined proposal.
-The user confirms once with `all`; Step 6 then applies one tracker fully before the next starts.
+The user confirms once with `all`; Step 6 then applies the confirmed trackers, as two batches when the approved policy batches private-tracker writes, else one tracker fully before the next starts.
 
 `invalidate proposed` serves the "please proceed the agreed closes in bulk" pattern:
 every tracker whose latest roster triage proposal is INVALID, DEFENSE-IN-DEPTH or INFO-ONLY, each closed with the reason its class maps to (`invalid`, `defense-in-depth`, `info-only`);
@@ -71,10 +71,38 @@ The result is also each remaining tracker's Step 1 state: Step 1 reads its field
 
 ## Step 6 — bulk apply
 
-**In bulk mode**, apply sub-steps 6a-6g **fully on tracker N before starting tracker N+1** — one outer loop over the confirmed list.
+Read `approval.private_tracker_writes` from `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read policy`.
+When it is `batch` or `none` and two or more trackers are confirmed, run the tracker writes as two checked batches ([vetted-ops → Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes)), not one call each:
+
+1. **Create the reporter drafts first (6f).** Drafts are not tracker writes and never ride in a batch.
+   Create every owed reporter draft before the first batch, so each Step 5e rollup records its real draft ID and no 6f amend is needed for it.
+   A `<pending>` GHSA comment URL or state still takes the single 6f amend after it is known.
+2. **Plan the two batches.** Write `<scratch>/invalidate-batch-plan.json` with
+   `{tracker, workspace, scratch, approval, trackers}` and run `<sm> batch-plan`.
+   Each entry of `trackers` carries the confirmed tracker's `apply-plan` fields, including the board read's `project_number` and `items` when the project configures a board (pass `items: []` when it is not on the board; leave both out when there is no board);
+   `reason`, `did_mode` and the label fields are the ones Step 5a used.
+   On `mode: batch` it prints `rollups` and `writes` manifests, and each tracker's `action_label`, `rollup_file`, `close_file` and `outcome`.
+3. **Batch 1, the rollups.** Render every tracker's Step 5e entry and write it to its `rollup_file`.
+   Write `rollups.manifest` to `rollups.manifest_path`, run `rollups.check`, show the user its summary, and on their yes run `rollups.run` with the digest `check` printed.
+   Keep each tracker's rollup comment URL from the output; the closing comments link them.
+4. **Render the closing comments.** Write each tracker's Step 5b comment (with its rollup comment ID from batch 1) to its `close_file`.
+5. **Batch 2, the closing writes.** Write `writes.manifest` to `writes.manifest_path`, run `writes.check`, show the user its summary, and on their yes run `writes.run` with the digest `check` printed.
+   The manifest holds, per tracker in the confirmed order, the closing comment, label adds and removes, close and board archive;
+   a `defense-in-depth` `fix` tracker has no close or archive entry.
+6. **Cleanup.** Delete each tracker's scratch and workspace files as in [`apply.md`](apply.md), Step 6g.
+
+The batches run in manifest order, all rollups first and then the closing writes, not fully on tracker N before tracker N+1.
+On a `stopped` report, read the tracker for the `unknown` entry before anything else (`issue-comments <N>` or `board-item`), tell the user which entries succeeded, what the unknown one turned out to be, and which did not run, then resume with the report's `resume` command (the renamed manifest, its `--start-at` and the same `--expect`), as [vetted-ops: Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes) describes.
+Never rebuild the manifest whole, or entries that succeeded run twice.
+The body files stay in the workspace after a stop.
+A `batch-check` or batch that exits `5` names labels the policy does not list: follow [`unlisted-value-ask.md`](unlisted-value-ask.md).
+
+When the policy is `each`, or only one tracker is confirmed, `<sm> batch-plan` returns `mode: single`;
+run its `plans`, which are the **`apply-plan`** output per tracker.
+Apply sub-steps 6a-6g **fully on tracker N before starting tracker N+1** — one outer loop over the confirmed list.
 Do not interleave (all rollups first, then all closing comments): a failure inside one tracker is far easier to recover from than one spread across N.
 
-If any sub-step fails on tracker N, **stop**. Surface:
+If any sub-step fails on tracker N in single mode, **stop**. Surface:
 
 - The trackers fully applied so far (all sub-steps succeeded).
 - Tracker N's partially-applied state (which sub-step failed, what's left undone).
