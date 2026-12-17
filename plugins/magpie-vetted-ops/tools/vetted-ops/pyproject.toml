@@ -38,6 +38,7 @@ vetted-op-git = "vetted_ops.git_ops:main"
 vetted-op-checks = "vetted_ops.checks:main"
 vetted-op-cloud = "vetted_ops.cloud:main"
 vetted-op-approve = "vetted_ops.approve:main"
+vetted-op-grant = "vetted_ops.grant:main"
 vetted-ops-codex-rules = "vetted_ops.codex:main"
 
 [tool.hatch.build.targets.wheel]

@@ -3097,6 +3097,7 @@ VETTED_ENTRY_POINTS = {
     "vetted-op-tracker-batch-unprompted": "vetted-ops",
     "vetted-op-git": "vetted-ops",
     "vetted-op-cloud": "vetted-ops",
+    "vetted-op-grant": "vetted-ops",
     "adversarial-review": "adversarial-review",
 }
 VETTED_STABLE_BASE = "~/.claude/magpie/"
