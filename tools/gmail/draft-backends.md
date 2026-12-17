@@ -239,8 +239,11 @@ uv run --project <framework>/tools/maildir maildir-draft-find \
   --subject "<root subject>" --to <recipient>
 ```
 
-Any result means *"a draft already exists; surface it to the user before
-drafting a new one"*, the same rule as the Gmail check below.
+Any result is surfaced to the user before drafting a new one, the same rule as
+the Gmail check below.
+When a result has `draft_flag: false`, describe it to the user as *"a matching
+message is in Drafts but is not marked as a draft"* rather than as a pending draft.
+Messages carrying the Maildir `T` (trashed) flag are not returned.
 
 **Create.**
 
