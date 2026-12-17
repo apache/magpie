@@ -56,7 +56,6 @@ CATALOGUE_OPERATIONS = frozenset(
 
 _EXIT_USAGE = 2
 _EXIT_POLICY = 3
-_EXIT_COMMAND = 4
 
 _PERMISSION_TOKENS = (
     "authorizationfailed",
@@ -295,6 +294,8 @@ class AzureAdapter:
             return Unknown("a federated credential is missing its issuer")
         if any(not isinstance(cred.get("subject"), str) or not cred["subject"] for cred in creds):
             return Unknown("a federated credential is missing its subject")
+        if any(not isinstance(cred.get("audiences"), list | None) for cred in creds):
+            return Unknown("a federated credential has malformed audiences")
         issuers = {str(iss) for iss in raw_issuers}
         if len(issuers) > 1:
             return Unknown(f"multiple federated credential issuers: {', '.join(sorted(issuers))}")
@@ -339,9 +340,13 @@ class AzureAdapter:
             return certs
         if not isinstance(certs, list) or not all(isinstance(item, dict) for item in certs):
             return Unknown("az-ad-app-certificate-list output could not be parsed")
+        now = datetime.now(UTC)
         records: list[StaticCredential] = []
         for kind, items in (("password", passwords), ("certificate", certs)):
             for item in items:
+                expires = _parse_datetime(item.get("endDateTime"))
+                if expires is not None and expires <= now:
+                    continue
                 key_id = str(item.get("keyId") or "")
                 records.append(
                     StaticCredential(
@@ -370,6 +375,8 @@ class AzureAdapter:
         for item in raw:
             role_name = str(item.get("roleDefinitionName") or "")
             scope = str(item.get("scope") or "")
+            if not role_name or not scope:
+                return Unknown("az-role-assignment-list output could not be parsed")
             grants.append(
                 Grant(action_or_role=role_name, resources=(scope,) if scope else (), effect="allow")
             )

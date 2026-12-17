@@ -321,6 +321,31 @@ def test_missing_issuer_or_subject_and_non_list_federated_creds_fail_closed() ->
     assert isinstance(adapter.discover_ci_identities("acme/widget"), Unknown)
 
 
+@pytest.mark.parametrize("audiences", ["api://AzureADTokenExchange", 5, {"aud": "x"}])
+def test_malformed_audiences_fail_closed(audiences: object) -> None:
+    adapter = AzureAdapter(
+        identities=[APP_SPEC],
+        runner=_recorded_runner(
+            {
+                f"az-ad-app-federated-credential-list:{APP_SPEC.id}": [
+                    {
+                        "issuer": GITHUB_ACTIONS_ISSUER,
+                        "subject": "repo:acme/widget:environment:prod",
+                        "audiences": audiences,
+                    }
+                ]
+            }
+        ),
+    )
+    trust = adapter.get_trust(
+        CiIdentity(
+            provider="azure", id=APP_SPEC.id, display_name="magpie-ci-app", scope="/subscriptions/sub-1"
+        )
+    )
+    assert isinstance(trust, Unknown)
+    assert "audiences" in trust.reason
+
+
 # ---- static credentials ----------------------------------------------------
 
 
@@ -377,6 +402,32 @@ def test_static_credentials_for_app_and_managed_identity_and_fail_closed() -> No
         ),
     )
     assert isinstance(bad_adapter.get_static_credentials(app_identity), Unknown)
+
+
+def test_expired_static_credentials_are_skipped() -> None:
+    adapter = AzureAdapter(
+        identities=[APP_SPEC],
+        runner=_recorded_runner(
+            {
+                f"az-ad-app-credential-list:{APP_SPEC.id}": [
+                    {"keyId": "pw-expired", "endDateTime": "2020-01-01T00:00:00Z"},
+                    {"keyId": "pw-live", "endDateTime": "2999-01-01T00:00:00Z"},
+                    {"keyId": "pw-no-end"},
+                    {"keyId": "pw-bad-end", "endDateTime": "not-a-date"},
+                ],
+                f"az-ad-app-certificate-list:{APP_SPEC.id}": [
+                    {"keyId": "cert-expired", "endDateTime": "2021-06-01T00:00:00Z"},
+                ],
+            }
+        ),
+    )
+    creds = adapter.get_static_credentials(
+        CiIdentity(
+            provider="azure", id=APP_SPEC.id, display_name="magpie-ci-app", scope="/subscriptions/sub-1"
+        )
+    )
+    assert not isinstance(creds, Unknown)
+    assert [cred.id for cred in creds] == ["pw-live", "pw-no-end", "pw-bad-end"]
 
 
 # ---- permissions -----------------------------------------------------------
@@ -471,6 +522,35 @@ def test_permissions_wildcard_write_scoped_write_and_fail_closed() -> None:
         ),
         Unknown,
     )
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        {"scope": "/subscriptions/sub-1"},
+        {"roleDefinitionName": "", "scope": "/subscriptions/sub-1"},
+        {"roleDefinitionName": "Owner"},
+        {"roleDefinitionName": "Owner", "scope": ""},
+    ],
+)
+def test_role_assignment_missing_role_or_scope_fails_closed(assignment: dict[str, str]) -> None:
+    adapter = AzureAdapter(
+        identities=[APP_SPEC],
+        runner=_recorded_runner(
+            {
+                f"az-role-assignment-list:{APP_SPEC.assignee}": [
+                    {"roleDefinitionName": "Reader", "scope": "/subscriptions/sub-1"},
+                    assignment,
+                ]
+            }
+        ),
+    )
+    perms = adapter.get_permissions(
+        CiIdentity(
+            provider="azure", id=APP_SPEC.id, display_name="magpie-ci-app", scope="/subscriptions/sub-1"
+        )
+    )
+    assert isinstance(perms, Unknown)
 
 
 # ---- storage protection & session limit ------------------------------------
