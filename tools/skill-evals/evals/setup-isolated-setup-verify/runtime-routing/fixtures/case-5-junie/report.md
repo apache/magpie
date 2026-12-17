@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-Active harness: Junie CLI (junie), JUNIE_SESSION_ID is set
+The detector returned `{"harness":"junie"}` based on an agent name.
+With `--require-session` it returned `{"harness":"unknown"}`.
 Requested operation: verify the isolated Magpie runtime
 User-scope state:
   ~/.junie/config.json: present with a PreToolUse hook

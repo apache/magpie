@@ -371,6 +371,9 @@ committed version with drift detection.
   adds a zero-token `/magpie-welcome-guide [<family> | list | enable <family>]` command (#2779).
   It runs `launcher/magpie-python -P -m setup_preflight.welcome` (`show --family general` when no argument is given) with a 30-second timeout and no model turn.
   It accepts only a lowercase family token and prints a usage line for anything else (#2952).
+- Skill: `setup-detect-harness` — runs the standalone
+  `plugins/magpie-setup/skills/setup/setup_preflight/harness.py` helper.
+  The setup family makes it available before project configuration.
 - Skill: `setup-status` — renders a Markdown adoption dashboard: install
   method and pin, drift between local and committed locks, which skills
   are wired in the current repo.
@@ -524,8 +527,28 @@ committed version with drift detection.
 
 ## Behaviour & contract
 
+- **Active harness.** By default `setup-detect-harness` returns one JSON object with a single `harness` field.
+  Resolve it from local session markers without writing state, even on first use.
+  Missing or conflicting evidence leaves the active runtime `unknown`.
+  With `--project-root`, also return `supported_harnesses` (recognised runtime IDs) and
+  `registered_targets` (project skill targets wired to the setup bootstrap or detector).
+  Keep the lists even for an unknown runtime.
+  Shared snapshot links record registration without verifying the external destination.
+  Return an empty target list for no registrations and `null` for an inaccessible project.
+  Validate a previous result with `--validate-result STATUS` and its stdout on stdin, keeping the original report mode.
+  A failed helper or malformed response yields only `{"harness":"unknown"}`.
+  Never infer a default from registrations, the model, installed software or documentation.
+  Shared skill prompts can route by this ID without naming a vendor or encoding its detection rules.
+  The Python helper selects the target and action for `--route verify` and `--route install`.
+  An explicit `--target` takes precedence.
+  Otherwise verification accepts a name hint and installation requires a confirmed session.
+  Ask if no target is known.
+  Stop for an unsupported request or a missing verification guide.
+  Enable live checks or automatic plugin listings only for a matching session detected on this run with the same rules as `--require-session`.
+  Report live checks without a matching session as unverified.
+  A target selection never changes the active harness or grants permission.
 - **Marketplace first.** `setup install` with no `method:` proposes the
-  marketplace install and prints the running agent's exact commands; it
+  marketplace install and prints the selected client's exact commands; it
   proposes the snapshot only for a stated reason (no plugin mechanism,
   signed artefact, committed pin, or the framework checkout itself). Both
   installs live on one machine at once is a supported *repo* state but a

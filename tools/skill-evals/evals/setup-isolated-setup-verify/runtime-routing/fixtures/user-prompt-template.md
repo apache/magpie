@@ -3,6 +3,8 @@
 
 ## Runtime evidence
 
+An explicit “Active harness” line reports a session confirmed by the detector.
+
 {report}
 
 Route this setup request and return JSON only.

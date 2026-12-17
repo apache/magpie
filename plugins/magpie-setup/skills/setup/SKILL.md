@@ -145,7 +145,7 @@ Both are read from frontmatter like any other family — do not keep a list here
 **Golden rule 10 — marketplace first; the snapshot install is a
 fallback, not the default.**
 Rules 1–9 govern the pinned-snapshot machinery; this rule decides which path a run takes.
-Unless the user passed an explicit `method:`, `install` proposes the **marketplace** install, with the exact commands for the agent in front of it.
+Unless the user passed an explicit `method:`, `install` proposes the **marketplace** install with the commands for the [selected client](install.md#step-m1--is-magpie-already-plugin-installed).
 It proposes the snapshot only for one of these reasons, named out loud:
 
 - the agent has no plugin / extension mechanism, or its marketplace install has already failed for this user;

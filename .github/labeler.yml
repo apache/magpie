@@ -77,6 +77,7 @@ capability:intake:
 capability:platform:
   - changed-files:
       - any-glob-to-any-file:
+          - 'plugins/magpie-setup/skills/detect-harness/**'
           - 'plugins/magpie-setup/skills/isolated-setup-doctor/**'
           - 'plugins/magpie-setup/skills/isolated-setup-install/**'
           - 'plugins/magpie-setup/skills/isolated-setup-update/**'
@@ -93,6 +94,7 @@ capability:platform:
           - 'plugins/magpie-utilities/skills/report-framework-issue/**'
           - 'tools/skill-evals/evals/prepare-for-agents/**'
           - 'tools/skill-evals/evals/report-framework-issue/**'
+          - 'tools/skill-evals/evals/setup-detect-harness/**'
           - 'tools/skill-evals/evals/setup-isolated-setup-doctor/**'
           - 'tools/skill-evals/evals/setup-isolated-setup-install/**'
           - 'tools/skill-evals/evals/setup-isolated-setup-update/**'
@@ -424,6 +426,7 @@ family:setup:
           - '.apache-magpie.lock'
           - 'docs/setup/**'
           - 'plugins/magpie-setup/**'
+          - 'tools/skill-evals/evals/setup-detect-harness/**'
           - 'tools/skill-evals/evals/setup-isolated-setup-doctor/**'
           - 'tools/skill-evals/evals/setup-isolated-setup-install/**'
           - 'tools/skill-evals/evals/setup-isolated-setup-update/**'

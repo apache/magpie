@@ -41,6 +41,7 @@ FRONTMATTER_TO_OVERRIDE: dict[str, str] = {
     "deduplicate": "issue-deduplicate",
     "dependency-license-audit": "dependency-license-audit",
     "dependency-vulnerability-audit": "dependency-vulnerability-audit",
+    "detect-harness": "setup-detect-harness",
     "fix-workflow": "issue-fix-workflow",
     "flaky-test-triage": "flaky-test-triage",
     "good-first-issue-author": "good-first-issue-author",

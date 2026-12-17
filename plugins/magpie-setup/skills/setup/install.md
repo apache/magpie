@@ -133,10 +133,28 @@ Per-agent reference (every supported client, pinning, updates):
 
 ### Step M1 — Is Magpie already plugin-installed?
 
-Check before proposing anything, so a second install is never
-stacked on a working one:
+Run the [`setup-detect-harness` helper](../detect-harness/SKILL.md#step-1--identify-the-active-harness) with `--route install`.
+For a setup-only bootstrap use the installed checker selector in [config Step 0](config.md#step-0--pre-flight), replacing `-m setup_preflight.layers` with `-m setup_preflight.harness --route install`.
 
-- **This skill's own location settles it.** If the file you are
+> **Missing helper or launcher.** Stop without inspecting a cache, running a listing or installing anything.
+> If Step M0b found a snapshot lock, report it.
+> If `.apache-magpie/` exists without a lock, ask which snapshot method the user ran and explain how to resume at [Step 0](#step-0--pre-flight) with that explicit `method:`.
+> Otherwise ask for the client if needed and show its [marketplace](https://magpie.apache.org/docs/setup/marketplace-install/) or [snapshot](https://magpie.apache.org/docs/quick-start/other-install-methods/) instructions per Step M2.
+
+Use the IDs in the helper's `--help` to identify the requested client.
+For a named client append `--target` with its ID.
+Stop for an unlisted client.
+Without an explicit target the helper requires the same confirmation as `--require-session`.
+An agent name, a tool on PATH or a plugin cache cannot confirm a session.
+
+On `ask` (no target and no confirmed session), leave the target unset, ask which client to install for and stop without running a listing.
+On `unsupported`, a failed command or an invalid response, report the problem and stop.
+On `inspect`, use the returned `target` throughout the install.
+Only use the current plugin cache when `session_matches` is true.
+Run a listing command only when `run_listing` is true.
+Otherwise check the target's files or ask for its listing before proposing an install.
+
+- **For a matching active client only.** If the file you are
   reading resolves under a plugin cache
   (`~/.claude/plugins/cache/<marketplace>/<plugin>/…`), or
   `CLAUDE_PLUGIN_ROOT` / `PLUGIN_ROOT` is set in the
@@ -169,19 +187,20 @@ floor [Step M0b](#step-m0b--pre-fill-from-the-committed-floor) reads.
 
 ### Step M2 — Identify the agent
 
-| Agent | Detect it by | Marketplace |
-|---|---|---|
-| Claude Code | `~/.claude/` present; `CLAUDE_*` env; the session itself | `/plugin` |
-| OpenAI Codex CLI | `codex` on `PATH`, `~/.codex/` | `codex plugin` |
-| VS Code / GitHub Copilot | `.vscode/`, the Copilot CLI on `PATH` | repo URL or catalog |
-| Google Antigravity | `agy` on `PATH`, `~/.gemini/antigravity-cli/` | `agy plugin` |
-| Pi | `pi` on `PATH`, `~/.pi/agent/`; `PI_SESSION_ID` in the session | `pi install` (no marketplace) |
-| Goose | `goose` on `PATH`, `~/.agents/plugins/`; `AGENT_SESSION_ID` in the session | `goose plugin install` (no marketplace) |
-| Cursor, `microsoft/apm`, Kiro, OpenCode | per [`marketplace.md`](https://magpie.apache.org/docs/setup/marketplace/#supported-agents) | varies |
+Keep the target from [Step M1](#step-m1--is-magpie-already-plugin-installed).
+Use its marketplace commands even if several clients are installed.
 
-When the running agent is ambiguous, ask — one structured
-question, not a guess: the commands differ per client and a wrong
-one wastes the user's turn.
+| Agent | Marketplace |
+|---|---|
+| Claude Code | `/plugin` |
+| OpenAI Codex CLI | `codex plugin` |
+| VS Code / GitHub Copilot | repo URL or catalog |
+| Google Antigravity | `agy plugin` |
+| Pi | `pi install` (no marketplace) |
+| Goose | `goose plugin install` (no marketplace) |
+| Grok Build | [Claude-compatible plugins](https://magpie.apache.org/docs/setup/marketplace-install/#grok-build) |
+| Junie, Aider | pinned snapshot |
+| Cursor, `microsoft/apm`, Kiro, OpenCode | per [`marketplace.md`](https://magpie.apache.org/docs/setup/marketplace/#supported-agents) |
 
 **If the agent has no plugin mechanism at all** — the clients
 [`marketplace.md`](https://magpie.apache.org/docs/setup/marketplace/#not-supported)
@@ -189,6 +208,7 @@ lists as unsupported, Windsurf among them — say so
 plainly, name it as the reason, and hand off to the pinned
 snapshot install at [Step 0](#step-0--pre-flight). That — not a
 preference — is what the snapshot path is for.
+If the requested client needs an optional [skill directory](agents.md), check for its Magpie links in the adopter project before reporting success.
 
 ### Step M3 — Pick the families
 
@@ -389,6 +409,9 @@ the snapshot install produces
 ([`marketplace.md`](https://magpie.apache.org/docs/setup/marketplace/#skill-names-differ-by-install-method)).
 
 ### Step M5 — Recap and what comes next
+
+For all offers below, reuse the selected client's listing from Step M1 or one the user supplies.
+If neither is available, treat the listing as unreadable.
 
 Tell the user, in this order:
 
