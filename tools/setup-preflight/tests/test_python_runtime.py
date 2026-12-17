@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -326,12 +327,23 @@ def test_the_launcher_needs_no_temporary_file() -> None:
     assert not any("<<" in line for line in code)
 
 
-@pytest.mark.parametrize("shell", ["sh", "dash"])
+#: The shells the launcher is run under: the system `sh` (bash on macOS, dash on
+#: Debian and Ubuntu), bash and dash by name, and zsh, which macOS can also
+#: install as `/bin/sh`.
+_SHELLS = {"sh": ["sh"], "bash": ["bash"], "dash": ["dash"], "zsh": ["zsh", "--emulate", "sh"]}
+
+
+def _shell(name: str) -> list[str]:
+    command = _SHELLS[name]
+    if shutil.which(command[0]) is None:
+        pytest.skip(f"no {command[0]} here")
+    return command
+
+
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash"])
 def test_the_launcher_runs_under_posix_shells(shell: str) -> None:
-    if shutil.which(shell) is None:
-        pytest.skip(f"no {shell} here")
     done = subprocess.run(
-        [shell, str(LAUNCHER), "-c", "import sys; print(sys.version_info[:2])"],
+        [*_shell(shell), str(LAUNCHER), "-c", "import sys; print(sys.version_info[:2])"],
         env={**os.environ, "HOME": REAL_HOME},
         capture_output=True,
         text=True,
@@ -341,6 +353,202 @@ def test_the_launcher_runs_under_posix_shells(shell: str) -> None:
         pytest.skip("no Python 3.14 installed outside a venv here")
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "(3, 14)"
+    assert done.stderr == ""
+
+
+_PRINT_TMPDIR = "import os, sys; print(sys.version_info[:2], os.environ.get('TMPDIR'))"
+
+
+@pytest.mark.parametrize("tmpdir", [None, "missing", "file"])
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash"])
+def test_the_launcher_runs_without_a_usable_tmpdir_and_keeps_it_for_python(
+    tmp_path: Path, shell: str, tmpdir: str | None
+) -> None:
+    # With TMPDIR unset, or naming no directory uv can write (here a missing
+    # path, or a file, which no sandbox is needed for), uv alone gets
+    # TMPDIR=/tmp; the Python started keeps the TMPDIR it was given.
+    command = _shell(shell)
+    env = {key: value for key, value in os.environ.items() if key != "TMPDIR"}
+    if tmpdir == "missing":
+        env["TMPDIR"] = str(tmp_path / "missing")
+    elif tmpdir == "file":
+        (tmp_path / "file").write_text("", encoding="utf-8")
+        env["TMPDIR"] = str(tmp_path / "file")
+    done = subprocess.run(
+        [*command, str(LAUNCHER), "-c", _PRINT_TMPDIR],
+        env={**env, "HOME": REAL_HOME},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode == 2 and "not installed" in done.stderr:
+        pytest.skip("no Python 3.14 installed outside a venv here")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == f"(3, 14) {env.get('TMPDIR')}"
+    assert done.stderr == ""
+
+
+#: A macOS Seatbelt profile like the one Antigravity runs commands under: `cd -P`
+#: into the system temporary directories works, getcwd there does not, and
+#: uv cannot make its temporary directory in the per-user one.
+_SEATBELT = (
+    "(version 1)(allow default)"
+    '(deny file-read* (subpath "/private/var/tmp"))'
+    '(deny file-read* (subpath "/private/var/folders"))'
+)
+_needs_seatbelt = pytest.mark.skipif(shutil.which("sandbox-exec") is None, reason="needs macOS sandbox-exec")
+
+
+#: The same denial for writes only: getcwd works, the per-user temporary
+#: directory is there but cannot be written.
+_SEATBELT_NO_WRITE = '(version 1)(allow default)(deny file-write* (subpath "/private/var/folders"))'
+
+
+def _per_user_tmpdir() -> str:
+    # What macOS sets TMPDIR to: the per-user directory under /var/folders.
+    return subprocess.run(
+        ["getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+@_needs_seatbelt
+@pytest.mark.parametrize("profile", [_SEATBELT, _SEATBELT_NO_WRITE], ids=["no-read", "no-write"])
+@pytest.mark.parametrize("tmpdir", [None, "/tmp", "per-user"])
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash", "zsh"])
+def test_the_launcher_runs_where_the_sandbox_denies_getcwd(
+    shell: str, tmpdir: str | None, profile: str
+) -> None:
+    # With TMPDIR set to /tmp, only getcwd is in the way (bash printed a `pwd`
+    # error per directory); with it unset, or set to the per-user directory as
+    # macOS sets it, uv's own temporary directory is too.
+    if tmpdir == "per-user":
+        tmpdir = _per_user_tmpdir()
+    env = {key: value for key, value in os.environ.items() if key != "TMPDIR"}
+    if tmpdir is not None:
+        env["TMPDIR"] = tmpdir
+    done = subprocess.run(
+        ["sandbox-exec", "-p", profile, *_shell(shell), str(LAUNCHER), "-c", _PRINT_TMPDIR],
+        cwd=REPO_ROOT,
+        env={**env, "HOME": REAL_HOME},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode == 2 and "not installed" in done.stderr:
+        pytest.skip("no Python 3.14 installed outside a venv here")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == f"(3, 14) {tmpdir}"
+    assert done.stderr == ""
+
+
+@_needs_seatbelt
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash", "zsh"])
+def test_a_launch_directory_the_sandbox_cannot_resolve_is_refused(shell: str) -> None:
+    # Started inside the denied subtree, the launcher cannot tell which Pythons
+    # sit in a checkout above it, so it must not guess. zsh's `pwd -P` prints
+    # `.` there, which would otherwise never end the walk up to /.
+    command = _shell(shell)
+    start = Path(tempfile.mkdtemp(dir="/private/var/tmp"))
+    try:
+        done = subprocess.run(
+            ["sandbox-exec", "-p", _SEATBELT, *command, str(LAUNCHER), "-c", "pass"],
+            cwd=start,
+            env={**os.environ, "HOME": REAL_HOME},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    finally:
+        start.rmdir()
+    assert done.returncode == 2
+    assert "cannot be resolved" in done.stderr
+    assert done.stdout == ""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX shells only")
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash", "zsh"])
+def test_a_launch_directory_that_was_removed_is_refused(tmp_path: Path, shell: str) -> None:
+    # The same refusal without a sandbox, so CI runs it too: a launch directory
+    # removed after `cd` leaves `pwd -P` failing or printing something that is
+    # not an absolute path, which must not reach the walk up to /.
+    command = _shell(shell)
+    start = tmp_path / "removed"
+    start.mkdir()
+    done = subprocess.run(
+        [
+            "sh",
+            "-c",
+            'cd "$1" && rmdir "$1" && shift && exec "$@"',
+            "_",
+            str(start),
+            *command,
+            str(LAUNCHER),
+            "-c",
+            "pass",
+        ],
+        env={**os.environ, "HOME": REAL_HOME},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert done.returncode == 2, done.stderr
+    assert "cannot be resolved" in done.stderr
+    assert done.stdout == ""
+
+
+@_needs_seatbelt
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash", "zsh"])
+def test_a_home_the_sandbox_cannot_resolve_is_kept_as_given(shell: str) -> None:
+    # zsh's `pwd -P` after a `cd -P` into a denied directory prints the one it
+    # was in before, here the launch directory, which as home would refuse a
+    # start that holds no home at all.
+    command = _shell(shell)
+    home = Path(tempfile.mkdtemp(dir="/private/var/tmp"))
+    start = Path(tempfile.mkdtemp(dir="/private/tmp"))
+    env = {key: value for key, value in os.environ.items() if key != "TMPDIR"}
+    try:
+        done = subprocess.run(
+            ["sandbox-exec", "-p", _SEATBELT, *command, str(LAUNCHER), "-c", _PRINT_TMPDIR],
+            cwd=start,
+            # uv finds its own Pythons under the real home's data directory.
+            env={**env, "HOME": str(home), "XDG_DATA_HOME": f"{REAL_HOME}/.local/share"},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    finally:
+        home.rmdir()
+        start.rmdir()
+    if done.returncode == 2 and "not installed" in done.stderr:
+        pytest.skip("no Python 3.14 installed outside a venv here")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "(3, 14) None"
+    assert done.stderr == ""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX shells only")
+@pytest.mark.parametrize("home", ["/", "", None])
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash"])
+def test_a_start_in_the_root_is_refused_whatever_home_is(shell: str, home: str | None) -> None:
+    # Started in /, the sandbox can write everything under it; an unset, empty
+    # or `/` HOME leaves no home to exempt, which must not turn the refusal off.
+    env = {key: value for key, value in os.environ.items() if key != "HOME"}
+    if home is not None:
+        env["HOME"] = home
+    done = subprocess.run(
+        [*_shell(shell), str(LAUNCHER), "-c", "pass"],
+        cwd="/",
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 2
+    assert "started in /, the root of the file system" in done.stderr
+    assert done.stdout == ""
 
 
 @pytest.mark.parametrize("start", [["-m", "magpie_probe"], ["-c", "import magpie_probe"]])

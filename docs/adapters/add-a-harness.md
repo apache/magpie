@@ -96,6 +96,7 @@ tools/agent-guard/
   src/agent_guard/__init__.py    ← evaluate() core + the cli() router
   src/agent_guard/harnesses/     ← one thin adapter module per harness
   src/agent_guard/layers.py      ← where a project's configuration lives
+  src/agent_guard/vetted_git.py  ← the vetted-git-redirect check
   src/agent_guard/policy_source.py ← vetted-ops policy resolver (generated)
   src/agent_guard/guards.d/      ← individual guard scripts
   opencode/plugin.js             ← OpenCode adapter (JS plugin)
@@ -114,6 +115,19 @@ harness, follow that pattern in a new `harnesses/<runtime>.py`:
 2. Call `evaluate(command_string, cwd, can_ask=...)` from the core module.
    Pass `can_ask=True` only if the hook can ask the user;
    harness differences are arguments, never a branch on the harness name in the core.
+   If the hook can ask and the harness runs commands in a sandbox it can describe,
+   also pass `sandbox=Sandbox(runs_inside, read_only)` (`Sandbox` from the core): a function that says whether it runs a given command inside it,
+   and a phrase naming what that sandbox keeps read-only.
+   The core then asks about plain branch-moving `git` commands there (`vetted-git-redirect`).
+   Only the Claude Code adapter passes it today; `evaluate()` raises if it comes without `can_ask=True`,
+   and `tests/test_adapter_boundary.py` catches that in CI rather than when the hook runs,
+   for a call that names `evaluate` directly, through an `as` alias, or off a module.
+   Anything else only the harness knows (its settings, its configuration directory, roots its own hooks rewrite paths to)
+   stays in the adapter and reaches the core as an argument, as Codex's `extra_vetted_read_roots=` does.
+   The adapter uses only public names from the core, imported or read off a module, whether it imports the core relatively (`from .. import evaluate`) or absolutely (`import agent_guard`);
+   `tests/test_adapter_boundary.py` checks this.
+   A hook schema two harnesses share lives in its own module, as `harnesses/pretooluse.py` does for Claude Code and Codex,
+   so neither adapter depends on the other.
 3. Render the returned verdict (`None`, or `deny`/`ask` with a reason)
    as the harness's expected response.
 4. Add a `--<runtime>` branch in `cli()` that routes to the new

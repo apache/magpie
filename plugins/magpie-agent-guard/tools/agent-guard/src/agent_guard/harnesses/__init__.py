@@ -18,4 +18,9 @@
 """One module per harness: each parses its hook event, calls ``agent_guard.evaluate`` and renders the verdict in that harness's format.
 
 ``agent_guard.cli`` routes to them. A new harness is a new module here plus a
-line in ``cli``; the rules themselves stay in the engine."""
+line in ``cli``; the rules themselves stay in the engine. ``pretooluse`` is the
+one module here that is not a harness: the hook schema Claude Code and Codex share. What only a harness
+knows (its settings, its sandbox, its own configuration) stays in its module
+and reaches the engine as an ``evaluate`` argument. Adapters and engine use only
+each other's public names, however the module is imported
+(``tests/test_adapter_boundary.py``)."""

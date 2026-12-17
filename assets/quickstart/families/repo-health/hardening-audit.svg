@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one
+  or more contributor license agreements.  See the NOTICE file
+  distributed with this work for additional information
+  regarding copyright ownership.  The ASF licenses this file
+  to you under the Apache License, Version 2.0 (the
+  "License"); you may not use this file except in compliance
+  with the License.  You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing,
+  software distributed under the License is distributed on an
+  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+  KIND, either express or implied.  See the License for the
+  specific language governing permissions and limitations
+  under the License.
+
+  GENERATED FILE — do not edit.
+
+  Rendered from the .txt beside it by tools/dev/render-screenshot.sh.
+  Edit the transcript and re-render; check-quickstart-recording.py fails
+  the build when this file no longer matches its source.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 845 586"
+     width="845" height="586" role="img"
+     data-magpie-rendered="render-screenshot"
+     aria-label="Terminal transcript: hardening-audit">
+  <title>hardening-audit</title>
+  <rect width="845" height="586" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="845" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="845" height="10" fill="#2b2e31"/>
+  <circle cx="22" cy="17" r="6" fill="#3f4448"/>
+  <circle cx="44" cy="17" r="6" fill="#3f4448"/>
+  <circle cx="66" cy="17" r="6" fill="#3f4448"/>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
+    <text x="28" y="84" fill="#8abeb7">&gt; /magpie-repo-health:hardening-audit</text>
+    <text x="28" y="136" fill="#c5c8c6">  Profile: self-admin (the GitHub API shows admin permission on the repo)</text>
+    <text x="28" y="162" fill="#c5c8c6">  Checked the repository files, then the settings through read-only calls</text>
+    <text x="28" y="214" fill="#d8a657">  GAP</text>
+    <text x="28" y="240" fill="#cc6666">  ✗ H-BR-07  no tag ruleset - release tags can be moved or deleted</text>
+    <text x="28" y="266" fill="#cc6666">  ✗ H-WF-02  actions pinned to tags, not to full commit SHAs</text>
+    <text x="28" y="292" fill="#cc6666">  ✗ H-WF-03  actions/checkout keeps its credentials in two workflows</text>
+    <text x="28" y="318" fill="#cc6666">  ✗ H-DP-01  Dependabot covers pip but not github-actions</text>
+    <text x="28" y="344" fill="#d8a657">  UNKNOWN</text>
+    <text x="28" y="370" fill="#d8a657">  ⚠ H-SC-03  the cloud login could not be read - confirm it uses OIDC</text>
+    <text x="28" y="396" fill="#d8a657">  OPTED OUT</text>
+    <text x="28" y="422" fill="#c5c8c6">    H-BR-08  signed commits, opted out in repo-health-config.md</text>
+    <text x="28" y="474" fill="#c5c8c6">  Every other measure passed; the summary counts them per category.</text>
+    <text x="28" y="500" fill="#c5c8c6">  Pick measures to change with /magpie-repo-health:hardening-apply</text>
+    <text x="28" y="552" fill="#c5c8c6">  Read-only. No setting or file was changed; only the run was recorded.</text>
+  </g>
+</svg>

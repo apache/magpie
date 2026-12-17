@@ -210,10 +210,10 @@ def test_default_invocation_routes_real_grok_payload_by_shape(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _feed(monkeypatch, _REAL_PRE_TOOL_USE)
-    monkeypatch.setattr(agent_guard, "_grok_event", lambda event: 41)
+    monkeypatch.setattr(agent_guard, "grok_event", lambda event: 41)
     monkeypatch.setattr(
         agent_guard,
-        "_claude_event",
+        "claude_event",
         lambda event: pytest.fail("Grok payload must not route to Claude"),
     )
 
@@ -228,10 +228,10 @@ def test_default_invocation_routes_claude_payload_by_shape(
         json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}}),
     )
     monkeypatch.setenv("GROK_HOOK_EVENT", "pre_tool_use")
-    monkeypatch.setattr(agent_guard, "_claude_event", lambda event: 43)
+    monkeypatch.setattr(agent_guard, "claude_event", lambda event: 43)
     monkeypatch.setattr(
         agent_guard,
-        "_grok_event",
+        "grok_event",
         lambda event: pytest.fail("Inherited GROK_HOOK_EVENT must not reroute a Claude payload"),
     )
 
