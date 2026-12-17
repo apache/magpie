@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 
 from .. import ALLOW_EXIT, evaluate
@@ -91,6 +92,19 @@ _COPILOT_GIT_READ: dict[str, frozenset[str]] = {
 # Short options whose value may be written onto the flag (`-n5`, `-U3`, `-L10,20`),
 # accepted that way only where the subcommand allows the option itself.
 _COPILOT_GIT_SHORT_VALUE = ("-n", "-U", "-L")
+# Configuration keys that make a git read run a program: the fsmonitor hook, a
+# pager, an external diff, a textconv or diff driver, a clean/smudge filter, and
+# the signature check `log.showSignature` turns on with its gpg program.
+_COPILOT_GIT_PROGRAM_KEY = re.compile(
+    r"core\.fsmonitor|core\.pager|pager\..+|diff\.external|diff\..+\.(textconv|command)"
+    r"|filter\..+\.(clean|smudge|process)|gpg\.program|gpg\..+\.program|log\.showsignature",
+    re.IGNORECASE,
+)
+# The scopes the repository, the worktree or the command line set: what an agent
+# can plant. The user's own global and system files are not counted, so a
+# personal `core.pager` does not turn every read into a prompt.
+_COPILOT_GIT_PLANTABLE_SCOPES = {"local", "worktree", "command"}
+_COPILOT_GIT_CONFIG_TIMEOUT = 2.0
 # The two launch shapes of the read-only dispatcher the allowlist accepts, word
 # for word, before ``--caller <name>``.
 _COPILOT_VETTED_READ_PREFIXES = (
@@ -142,11 +156,13 @@ def _copilot_vetted_read(command: str, argv: list[str]) -> bool:
     return False
 
 
-def copilot_read_only(command: str) -> bool:
+def copilot_read_only(command: str, cwd: str | None = None) -> bool:
     """True when *command* is one simple, side-effect-free read.
 
     Deliberately narrow: the answer ``allow`` skips Copilot's own prompt, so
-    anything uncertain returns False and keeps the default behaviour.
+    anything uncertain returns False and keeps the default behaviour. A ``git``
+    read also needs *cwd*, the directory it runs in, whose repository config
+    must name no program git would run.
     """
     if _COPILOT_SHELL_META.search(command):
         return False
@@ -167,8 +183,37 @@ def copilot_read_only(command: str) -> bool:
             return not any(_COPILOT_GH_API_WRITE.match(a) for a in argv[2:])
         return False
     if head == "git":
-        return _copilot_git_read(argv[1], argv[2:])
+        return _copilot_git_read(argv[1], argv[2:]) and _copilot_git_config_runs_nothing(cwd)
     return _copilot_vetted_read(command, argv)
+
+
+def _copilot_git_config_runs_nothing(cwd: str | None) -> bool:
+    """True when the repository config git reads in *cwd* sets no key that runs a program.
+
+    ``git config`` follows ``include.path`` and ``includeIf`` and runs nothing
+    itself. A missing or relative *cwd*, a failure or a timeout returns False.
+    """
+    if cwd is None or not os.path.isabs(cwd) or not os.path.isdir(cwd):
+        return False
+    try:
+        done = subprocess.run(
+            ["git", "-C", cwd, "config", "-z", "--show-scope", "--get-regexp", "."],
+            capture_output=True,
+            timeout=_COPILOT_GIT_CONFIG_TIMEOUT,
+            check=False,
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    if done.returncode not in (0, 1):  # 1: no key matched at all
+        return False
+    fields = done.stdout.split(b"\0")
+    for scope, entry in zip(fields[0::2], fields[1::2], strict=False):
+        key = entry.split(b"\n", 1)[0].decode("utf-8", "replace")
+        if scope.decode(
+            "ascii", "replace"
+        ) in _COPILOT_GIT_PLANTABLE_SCOPES and _COPILOT_GIT_PROGRAM_KEY.fullmatch(key):
+            return False
+    return True
 
 
 def _copilot_git_read(subcommand: str, args: list[str]) -> bool:
@@ -251,6 +296,6 @@ def copilot_main() -> int:
     reason = verdict.reason if verdict else None
     if reason:
         _copilot_emit("deny", reason)
-    elif copilot_read_only(command):
+    elif copilot_read_only(command, cwd):
         _copilot_emit("allow", "magpie: read-only command")
     return ALLOW_EXIT
