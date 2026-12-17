@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 
 from .. import ALLOW_EXIT, evaluate
@@ -40,11 +41,70 @@ _COPILOT_GH_READ = {
     ("label", "list"), ("cache", "list"),
 }  # fmt: skip
 _COPILOT_GH_API_WRITE = re.compile(r"^(-X|--method|-f|-F|--field|--raw-field|--input)(=.*)?$|^-[XfF].+")
-_COPILOT_GIT_READ = {
-    "status", "diff", "log", "show", "rev-parse", "ls-files", "blame", "describe",
-    "merge-base", "cat-file", "rev-list", "shortlog", "ls-remote",
+# The git reads that skip the prompt, each with the only options it may carry.
+# An option is compared by its exact name (the part before any `=`), so an
+# abbreviation git would expand (`--ext` for `--ext-diff`) is not on the list and
+# gets the prompt. No option here takes a value that names a program or a file.
+_COPILOT_GIT_DIFF_OUTPUT = {
+    "-p", "--patch", "-s", "--no-patch", "--stat", "--numstat", "--shortstat", "--summary",
+    "--name-only", "--name-status", "--raw", "-z", "-U", "--unified", "-w", "--ignore-all-space",
+    "-b", "--ignore-space-change", "--color", "--no-color", "--word-diff", "--color-moved",
+    "-M", "--find-renames", "--diff-filter", "--relative", "--minimal",
+    "--no-ext-diff", "--no-textconv", "--abbrev",
 }  # fmt: skip
-_COPILOT_GIT_FLAG_DENY = {"--output", "--ext-diff", "--textconv", "--exec-path"}
+_COPILOT_GIT_REVISIONS = {
+    "-n", "--max-count", "--skip", "--all", "--branches", "--tags", "--remotes",
+    "--since", "--until", "--after", "--before", "--author", "--committer", "--grep", "-i",
+    "--first-parent", "--merges", "--no-merges", "--reverse", "--left-right", "--cherry-pick",
+    "--ancestry-path", "--no-walk",
+}  # fmt: skip
+_COPILOT_GIT_FORMAT = {
+    "--oneline", "--format", "--pretty", "--graph", "--decorate", "--no-decorate",
+    "--abbrev-commit", "--date", "--follow",
+}  # fmt: skip
+_COPILOT_GIT_READ: dict[str, frozenset[str]] = {
+    "status": frozenset({
+        "-s", "--short", "-b", "--branch", "--porcelain", "--long", "-z", "--untracked-files",
+        "--ignored", "--show-stash", "--ahead-behind", "--no-ahead-behind",
+    }),
+    "diff": frozenset(_COPILOT_GIT_DIFF_OUTPUT | {"--cached", "--staged", "--merge-base", "--check"}),
+    "log": frozenset(_COPILOT_GIT_DIFF_OUTPUT | _COPILOT_GIT_REVISIONS | _COPILOT_GIT_FORMAT),
+    "show": frozenset(_COPILOT_GIT_DIFF_OUTPUT | _COPILOT_GIT_FORMAT | {"--quiet"}),
+    "rev-parse": frozenset({
+        "--abbrev-ref", "--short", "--verify", "-q", "--quiet", "--symbolic-full-name",
+        "--show-toplevel", "--show-prefix", "--git-dir", "--git-common-dir", "--absolute-git-dir",
+        "--is-inside-work-tree", "--is-shallow-repository",
+    }),
+    "ls-files": frozenset({
+        "-c", "--cached", "-m", "--modified", "-o", "--others", "-d", "--deleted",
+        "--exclude-standard", "-s", "--stage", "-z", "--full-name", "--directory", "--error-unmatch",
+    }),
+    "blame": frozenset({"-L", "-w", "-e", "--show-email", "-s", "--porcelain", "--line-porcelain", "-M", "--date"}),
+    "describe": frozenset({
+        "--tags", "--all", "--always", "--abbrev", "--long", "--exact-match", "--dirty",
+        "--contains", "--match", "--exclude",
+    }),
+    "merge-base": frozenset({"--is-ancestor", "--all", "--fork-point", "--octopus", "--independent"}),
+    "cat-file": frozenset({"-p", "-t", "-s", "-e"}),
+    "rev-list": frozenset(_COPILOT_GIT_REVISIONS | {"--count", "--objects", "--abbrev-commit", "--oneline"}),
+    "shortlog": frozenset(_COPILOT_GIT_REVISIONS | {"-s", "--summary", "--numbered", "-e", "--email", "-sn", "-sne", "--group"}),
+}  # fmt: skip
+# Short options whose value may be written onto the flag (`-n5`, `-U3`, `-L10,20`),
+# accepted that way only where the subcommand allows the option itself.
+_COPILOT_GIT_SHORT_VALUE = ("-n", "-U", "-L")
+# Configuration keys that make a git read run a program: the fsmonitor hook, a
+# pager, an external diff, a textconv or diff driver, a clean/smudge filter, and
+# the signature check `log.showSignature` turns on with its gpg program.
+_COPILOT_GIT_PROGRAM_KEY = re.compile(
+    r"core\.fsmonitor|core\.pager|pager\..+|diff\.external|diff\..+\.(textconv|command)"
+    r"|filter\..+\.(clean|smudge|process)|gpg\.program|gpg\..+\.program|log\.showsignature",
+    re.IGNORECASE,
+)
+# The scopes the repository, the worktree or the command line set: what an agent
+# can plant. The user's own global and system files are not counted, so a
+# personal `core.pager` does not turn every read into a prompt.
+_COPILOT_GIT_PLANTABLE_SCOPES = {"local", "worktree", "command"}
+_COPILOT_GIT_CONFIG_TIMEOUT = 2.0
 # The two launch shapes of the read-only dispatcher the allowlist accepts, word
 # for word, before ``--caller <name>``.
 _COPILOT_VETTED_READ_PREFIXES = (
@@ -96,11 +156,13 @@ def _copilot_vetted_read(command: str, argv: list[str]) -> bool:
     return False
 
 
-def copilot_read_only(command: str) -> bool:
+def copilot_read_only(command: str, cwd: str | None = None) -> bool:
     """True when *command* is one simple, side-effect-free read.
 
     Deliberately narrow: the answer ``allow`` skips Copilot's own prompt, so
-    anything uncertain returns False and keeps the default behaviour.
+    anything uncertain returns False and keeps the default behaviour. A ``git``
+    read also needs *cwd*, the directory it runs in, whose repository config
+    must name no program git would run.
     """
     if _COPILOT_SHELL_META.search(command):
         return False
@@ -121,10 +183,61 @@ def copilot_read_only(command: str) -> bool:
             return not any(_COPILOT_GH_API_WRITE.match(a) for a in argv[2:])
         return False
     if head == "git":
-        if any(a.split("=")[0] in _COPILOT_GIT_FLAG_DENY for a in argv):
-            return False
-        return argv[1] in _COPILOT_GIT_READ
+        return _copilot_git_read(argv[1], argv[2:]) and _copilot_git_config_runs_nothing(cwd)
     return _copilot_vetted_read(command, argv)
+
+
+def _copilot_git_config_runs_nothing(cwd: str | None) -> bool:
+    """True when the repository config git reads in *cwd* sets no key that runs a program.
+
+    ``git config`` follows ``include.path`` and ``includeIf`` and runs nothing
+    itself. A missing or relative *cwd*, a failure or a timeout returns False.
+    """
+    if cwd is None or not os.path.isabs(cwd) or not os.path.isdir(cwd):
+        return False
+    try:
+        done = subprocess.run(
+            ["git", "-C", cwd, "config", "-z", "--show-scope", "--get-regexp", "."],
+            capture_output=True,
+            timeout=_COPILOT_GIT_CONFIG_TIMEOUT,
+            check=False,
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    if done.returncode not in (0, 1):  # 1: no key matched at all
+        return False
+    fields = done.stdout.split(b"\0")
+    for scope, entry in zip(fields[0::2], fields[1::2], strict=False):
+        key = entry.split(b"\n", 1)[0].decode("utf-8", "replace")
+        if scope.decode(
+            "ascii", "replace"
+        ) in _COPILOT_GIT_PLANTABLE_SCOPES and _COPILOT_GIT_PROGRAM_KEY.fullmatch(key):
+            return False
+    return True
+
+
+def _copilot_git_read(subcommand: str, args: list[str]) -> bool:
+    """True when every option of ``git <subcommand>`` is on that subcommand's list."""
+    allowed = _COPILOT_GIT_READ.get(subcommand)
+    if allowed is None:
+        return False
+    for arg in args:
+        if arg == "--":
+            return True
+        if not arg.startswith("-"):
+            continue
+        if re.fullmatch(r"-[0-9]+", arg):
+            if "-n" not in allowed:
+                return False
+            continue
+        if arg.startswith("--") and arg.split("=", 1)[0] in allowed:
+            continue
+        if arg in allowed:
+            continue
+        if any(arg.startswith(short) and short in allowed for short in _COPILOT_GIT_SHORT_VALUE):
+            continue
+        return False
+    return True
 
 
 def _copilot_command(event: dict[str, object]) -> tuple[str, str | None] | None:
@@ -183,6 +296,6 @@ def copilot_main() -> int:
     reason = verdict.reason if verdict else None
     if reason:
         _copilot_emit("deny", reason)
-    elif copilot_read_only(command):
+    elif copilot_read_only(command, cwd):
         _copilot_emit("allow", "magpie: read-only command")
     return ALLOW_EXIT
