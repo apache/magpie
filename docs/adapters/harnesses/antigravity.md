@@ -107,7 +107,7 @@ It writes only the user's `~/.gemini/` files; it never asks for, or writes, any 
    Set `agentMode` to `""` (the Default mode) or `plan`.
    Since CLI 1.5.7 an unset `agentMode` starts in Auto, headless `-p` runs included; `accept-edits` and `auto` approve edits or commands without review.
 4. **Register the guard.** Merge the `magpie-agent-guard` entry from the shipped `hooks.json`, with the path resolved in step 1.
-   The engine path appears twice, in the existence check and in `PYTHONPATH`; change both and nothing else, since `sandbox-lint` accepts only that command.
+   The engine path appears in the existence check and in `PYTHONPATH`; change both and nothing else, since `sandbox-lint` accepts only that command.
    A stale entry without the deny fallbacks fails open, so replace it rather than keep it.
    Keep exactly one effective guard registration; propose correcting a stale or duplicate entry instead of appending another.
    Hooks in `~/.gemini/antigravity-cli/settings.json` are not loaded, so the registration must go in `~/.gemini/config/hooks.json`.

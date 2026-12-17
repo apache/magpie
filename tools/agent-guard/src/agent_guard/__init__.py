@@ -122,9 +122,9 @@ if not __package__:
     if "--antigravity" in sys.argv[1:]:
         reason = (
             "agent-guard: blocked, this copy of the engine can no longer run on its own: it is a package"
-            " (run as `PYTHONPATH=<src> magpie-python -m agent_guard --antigravity`). Update the"
-            " `magpie-agent-guard` entry in ~/.gemini/config/hooks.json from"
-            " tools/agent-isolation/antigravity/hooks.json; see"
+            " (run as `PYTHONPATH=<src> magpie-python -m agent_guard --antigravity`)."
+            " In your own terminal or editor, update the `magpie-agent-guard` entry in"
+            " ~/.gemini/config/hooks.json from tools/agent-isolation/antigravity/hooks.json; see"
             " https://magpie.apache.org/docs/adapters/harnesses/antigravity/#install"
         )
         sys.stdout.write(json.dumps({"decision": "deny", "reason": reason}) + "\n")
