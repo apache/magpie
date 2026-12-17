@@ -328,16 +328,17 @@ Subagents keep the per-issue mail threads, PR diffs and comment bodies out of th
 
 5b. **Chain: allocate, import, triage, then review the fix PRs others opened.**
     After the apply loop and the [Step 5d sweep](apply-and-push.md#step-5d--end-of-sync-reconciliation-sweep-board--milestone--rm-hand-off), and before the state summary (step 6),
-    run these stages, in this order, so the summary and the recap describe the tracker as the whole pass leaves it:
+    run these stages, in this order, so the summary and the recap describe the tracker as the whole pass leaves it.
+    Under Claude Code, invoke each chained skill (stages 1–3) through the `Skill` tool (`magpie-security:<skill>`, or `magpie-security-<skill>` on a pinned snapshot), and do not run its steps without that call: while the session shows only `security-issue-sync` running, agent-guard refuses the chained skill's writes and reads, which pass its own caller.
 
     1. **Allocate, as one batch.** Collect every tracker in the run that the team decided is valid, that has no CVE yet, and that is not `defense-in-depth`.
-       Hand them to [`security-cve-allocate`](../cve-allocate/SKILL.md) together, as its [batch](../cve-allocate/batch.md): one allocation proposal and one confirmation for all of them, never one round per tracker.
+       Invoke [`security-cve-allocate`](../cve-allocate/SKILL.md) as a skill (`magpie-security:cve-allocate` through the `Skill` tool under Claude Code, `magpie-security-cve-allocate` on a pinned snapshot) on them together, as its [batch](../cve-allocate/batch.md): one allocation proposal and one confirmation for all of them, never one round per tracker.
        A batch takes at most 20 trackers, so split a longer list into batches of up to 20, each confirmed once.
        The trackers that get an ID go through the batch's own Step 4 proposal and its one bulk sync; a tracker that drops out or stays pending is listed in the recap.
-    2. **Import.** Run [`security-issue-import`](../issue-import/SKILL.md) over its default window for reports on `<security-list>` that no tracker holds yet,
+    2. **Import.** Invoke [`security-issue-import`](../issue-import/SKILL.md) as a skill (`magpie-security:issue-import` through the `Skill` tool under Claude Code, `magpie-security-issue-import` on a pinned snapshot) over its default window for reports on `<security-list>` that no tracker holds yet,
        and apply the imports the operator confirms.
        Each new tracker lands in `needs triage`, so the next stage picks it up.
-    3. **Triage.** Run [`security-issue-triage`](../issue-triage/SKILL.md) twice over:
+    3. **Triage.** Invoke [`security-issue-triage`](../issue-triage/SKILL.md) as a skill (`magpie-security:issue-triage` through the `Skill` tool under Claude Code, `magpie-security-issue-triage` on a pinned snapshot) twice over:
        first a new proposal for every `needs triage` tracker that has none (including the trackers the import just created);
        then `--retriage` on the decided or proposed trackers where a security-team member **other than the operator** replied after the latest proposal
        (not the proposer, not a skill-authored comment).
