@@ -104,6 +104,7 @@ FORBIDDEN_ALLOW_READ = {
     "~/.aws",
     "~/.ssh",
     "~/.netrc",
+    "~/.git-credentials",
     "~/.docker",
     "~/.kube",
     "~/.azure",
@@ -260,6 +261,8 @@ REQUIRED_PERMISSIONS_DENY = {
     "Edit(~/.aws/**)",
     "Read(~/.ssh/**)",
     "Read(~/.netrc)",
+    # git's plain-text credential store (`credential.helper store`).
+    "Read(~/.git-credentials)",
     "Read(~/.docker/**)",
     "Read(~/.kube/**)",
     "Read(~/.config/gh/**)",

@@ -80,6 +80,8 @@ def test_allowed_command_is_silent(
         ".config/gcloud/configurations",
         ".azure/config",
         ".config/apache-magpie/cloud/aws/config",
+        ".git-credentials",
+        ".gnupg/private-keys-v1.d/x",
     ],
 )
 def test_native_file_tool_denies_sensitive_home_paths(

@@ -151,6 +151,7 @@
       "read_file(~/.aws)",
       "read_file(~/.ssh)",
       "read_file(~/.netrc)",
+      "read_file(~/.git-credentials)",
       "read_file(~/.docker)",
       "read_file(~/.kube)",
       "read_file(~/.config/gh)",
