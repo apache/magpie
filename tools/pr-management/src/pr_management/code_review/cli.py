@@ -802,7 +802,7 @@ def _project_label(args: argparse.Namespace, cfg: config.Config, repo: str) -> t
     """The name the footer gives the project, and a warning when `project.md` did not supply it."""
     if cfg.project_name:
         return cfg.project_name, []
-    name = repo.split("/")[-1]
+    name = repo.split("/")[-1].removeprefix("incubator-")
     label = name[:1].upper() + name[1:]
     found = cfg.sources.get("project.md")
     if found is None:

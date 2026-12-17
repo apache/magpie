@@ -710,7 +710,7 @@ same directory; the behaviour is unchanged.
   guide through `<upstream_contributing_docs_url>` from `project.md`, not a
   fixed project's docs path (#1407).
   They name the project from `project.md` → `project_name`, with the article fitted to the name;
-  without it, `render` and `slop-comment` name the project after the target repository and return a `warnings` entry saying which file was missing or incomplete,
+  without it, `render` and `slop-comment` name the project after the target repository (less an `incubator-` prefix) and return a `warnings` entry saying which file was missing or incomplete,
   and `render` and `verify-footer` check the footer against the name it carries, accepting either article, since the fitted one is a guess a reviewer may correct (#3041).
 
 ## Out of scope

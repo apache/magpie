@@ -700,7 +700,13 @@ def test_render_with_project_md_but_no_name_points_at_the_file(
 
 
 @pytest.mark.parametrize(
-    ("repo", "label"), [("apache/airflow", "Airflow"), ("apache/OpenDAL", "OpenDAL"), ("acme/hBase", "HBase")]
+    ("repo", "label"),
+    [
+        ("apache/airflow", "Airflow"),
+        ("apache/OpenDAL", "OpenDAL"),
+        ("acme/hBase", "HBase"),
+        ("apache/incubator-gluten", "Gluten"),
+    ],
 )
 def test_project_label_keeps_the_repo_name_case_past_the_first_letter(
     tmp_path: Path, repo: str, label: str
