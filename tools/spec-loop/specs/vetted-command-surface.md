@@ -110,6 +110,7 @@ The main checkout is authoritative: a linked worktree resolves to it and acts wh
 A copy under any other name approves nothing, so a stale or another checkout's copy cannot keep or lend an approval.
 `policy_source.checkout_root`, `approved_copy_name` and `is_approved` decide it, so agent-guard's advice agrees with the dispatchers.
 The user approves with `vetted-op-approve`, run in their own terminal from the checkout: it shows the policy or its diff against the approved copy, asks, and writes the copy; it refuses without an interactive terminal and is never sandbox-excluded.
+One narrower path adds grants without a terminal: `vetted-op-grant add <caller>:<operation> …` (sandbox-excluded, on `ask`, never `allow`) adds only operations the installed package's copy of the README's `[callers]` example (`caller_grants.toml`, kept equal by a test) grants a caller the policy already declares, without a condition, and writes the same bytes to the policy and its approved copy; it refuses, writing nothing, unless the policy is byte for byte the approved copy, and the result must parse to the old policy plus exactly those operations. `vetted-op-grant plan` lists what is missing, with the example's reason for each, from the sandbox.
 The refusal prints that command with the `cd` filled in, plus the equivalent `cp`; `vetted-op-read approval-status` reports it as `approve_command` (or, in a worktree whose policy differs from the main checkout's, a `note` instead), so skills show it instead of deriving the name.
 Discovery, the personal-layer shapes and the `--policy-from` checkout checks are decided in one module, `policy_source.py`, which the CLI, the batch dispatcher and `vetted-op-git` share (#2499).
 It imports only the standard library, so agent-guard carries a generated copy (`tools/agent-guard/src/agent_guard/policy_source.py`), written by `tools/dev/sync-policy-source.py`;
@@ -690,7 +691,10 @@ Safety rests on: destinations built from policy, never from a configured
 remote; refusal while repository config holds any key outside an inert list,
 checked in every working tree and again before the acting command (the list
 admits `gh-stack.remote`, which `gh stack link` writes and git never reads,
-#2263); the signing and verification settings (`gpg.format`, the gpg programs,
+#2263, and `lfs.repositoryformatversion` and, for an `http(s)` endpoint,
+`lfs.<url>/info/lfs.access` and `lfs.<url>/info/lfs.locksverify`, which Git
+LFS writes into any repository its commands or hooks run in and only Git LFS,
+never run here, reads); the signing and verification settings (`gpg.format`, the gpg programs,
 the allowed-signers and revocation files, the default-key command, the minimum
 trust level, `user.signingKey`) pinned to the user's own values on every call
 (#2282), read for the validated repository from system and global scope only,
@@ -708,8 +712,9 @@ the configuration) (#2716); pinned
 config (no fsmonitor/gc, `https`/`ssh` only, attributes read from the empty
 tree, hooks never run, `--no-verify`, every configured filter driver switched
 off on each call, no submodule recursion, no lazy fetch); refusal of a Git LFS
-repository (an `lfs` store, or `filter=lfs` in a `.gitattributes` of the index,
-`HEAD` or a commit checked out); validated directories held by
+repository (a non-empty `lfs/objects` store, not an empty one or the
+`lfs/tmp` and `lfs/cache` Git LFS leaves wherever its commands or hooks run, or `filter=lfs` in a
+`.gitattributes` of the index, `HEAD` or a commit checked out); validated directories held by
 descriptor and git given the validated git directory; and every `GIT_*`
 variable dropped with `HOME` taken from the password database
 (`Path.home()` on Windows, where the workspace's POSIX owner and mode checks

@@ -5,7 +5,7 @@
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 **Table of Contents**  *generated with [DocToc](https://github.com/thlorenz/doctoc)*
 
-- [Repository maintenance](#repository-maintenance)
+- [Repository health](#repository-health)
   - [Install & first runs](#install--first-runs)
   - [Current skills](#current-skills)
     - [`audit-finding-fix` (experimental)](#audit-finding-fix-experimental)
@@ -16,8 +16,8 @@
     - [`license-compliance-audit` (experimental)](#license-compliance-audit-experimental)
     - [`flaky-test-triage` (experimental)](#flaky-test-triage-experimental)
     - [`dependency-license-audit` (experimental)](#dependency-license-audit-experimental)
-    - [`repo-hardening-audit` (experimental)](#repo-hardening-audit-experimental)
-    - [`repo-hardening-apply` (experimental)](#repo-hardening-apply-experimental)
+    - [`hardening-audit` (experimental)](#hardening-audit-experimental)
+    - [`hardening-apply` (experimental)](#hardening-apply-experimental)
   - [Status](#status)
   - [Adopter contract](#adopter-contract)
   - [Cross-references](#cross-references)
@@ -28,12 +28,13 @@
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
 <a id="repo-health-audits--family-overview"></a>
-# Repository maintenance
+<a id="repository-maintenance"></a>
+# Repository health
 
 > **Scope.** Works on any project, ASF or not — no
 > Apache-Software-Foundation-specific assumptions baked in.
 
-Agent-assisted audits and fixes that address repository maintenance signals
+Agent-assisted audits and fixes that address repository health signals
 a human would otherwise have to detect by hand: runner label obsolescence,
 Actions workflow security issues, stale or vulnerable dependencies,
 license/NOTICE drift, flaky-test patterns, and wasted CI runner capacity. Every skill in this family
@@ -253,7 +254,8 @@ policy: <https://www.apache.org/legal/resolved.html>.
 
 ---
 
-### `repo-hardening-audit` (experimental)
+<a id="repo-hardening-audit-experimental"></a>
+### `hardening-audit` (experimental)
 
 Checks how a GitHub repository is set up against the repository-hardening catalogue
 ([design](../designs/2026-12-12-repo-hardening.md)).
@@ -270,7 +272,8 @@ The admin check runs through the `repo-viewer-permissions` vetted-ops read under
 
 ---
 
-### `repo-hardening-apply` (experimental)
+<a id="repo-hardening-apply-experimental"></a>
+### `hardening-apply` (experimental)
 
 Turns the GAP measures of a `repo-hardening-audit` summary into changes.
 For the measures that live in files it edits the workflows, `dependabot.yml`, `CODEOWNERS`, `SECURITY.md`, and `.asf.yaml` under the `asf` profile, through the recipes of `repo-hardening-apply-files` ([tool](../../tools/repo-hardening/README.md#file-recipes)).

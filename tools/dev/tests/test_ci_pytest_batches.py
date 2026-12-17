@@ -157,13 +157,14 @@ def test_declared_reads_use_the_same_selection_for_paths_and_matrix(tmp_path, mo
 @pytest.mark.parametrize(
     ("changed", "consumer"),
     [
+        (".pre-commit-config.yaml", "tools/dev"),
         ("tools/gmail/operations.md", "tools/gmail/oauth-draft"),
         ("tools/dev/blocks/pre-pr-adversarial-review.md", "tools/adversarial-review"),
         ("organizations/ASF/organization.md", "tools/cve-tool"),
         ("tools/agent-isolation/agents/magpie-gatherer.md", "tools/agent-isolation"),
     ],
 )
-def test_real_markdown_inputs_select_their_consumers(changed, consumer):
+def test_real_inputs_select_their_consumers(changed, consumer):
     assert consumer in cpb.select(REPO_ROOT, [changed])
 
 

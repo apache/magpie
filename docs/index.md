@@ -69,7 +69,7 @@ adapter/config layer, but they carry ASF assumptions the generic families do not
 | A pull-request queue that's out of control | [Pull requests](pr-management/README.md) | Any project |
 | Catching implementation-detail nits before you open a PR | [Local code review](pairing/README.md) | Any project |
 | An issue backlog full of duplicates and stale reports | [Issues](issue-management/README.md) | Any project |
-| Repo hygiene slipping — CI runners, dependencies, licenses, flaky tests | [Repository maintenance](repo-health/README.md) | Any project |
+| Repo hygiene slipping — CI runners, dependencies, licenses, flaky tests | [Repository health](repo-health/README.md) | Any project |
 | Releases that are a manual, error-prone slog | [Releases](release-management/README.md) | 🪶 ASF-specific |
 | New contributors getting stuck and drifting away | [Mentoring](mentoring/README.md) | Any project |
 | Growing contributors into committers | [Committer readiness and onboarding](contributor-growth/README.md) | 🪶 ASF-specific |

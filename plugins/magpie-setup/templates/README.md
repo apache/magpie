@@ -16,7 +16,7 @@
     - [Editorial + reporter-facing](#editorial--reporter-facing)
     - [Committer readiness and onboarding](#committer-readiness-and-onboarding)
     - [Issue management](#issue-management)
-    - [Repository maintenance](#repository-maintenance)
+    - [Repository health](#repository-health)
     - [Mentoring](#mentoring)
     - [PR triage and review](#pr-triage-and-review)
     - [Privacy and model routing](#privacy-and-model-routing)
@@ -145,14 +145,14 @@ delete this group.
 
 <a id="repo-health-audits"></a>
 
-### Repository maintenance
+### Repository health
 
 These files configure the [`ci-runner-audit`](../../../skills/ci-runner-audit/SKILL.md)
 and [`workflow-security-audit`](../../../skills/workflow-security-audit/SKILL.md)
 skills and the `dependency-vulnerability-audit`, `license-compliance-audit`, and
 `flaky-test-triage` skills.
 The `audit-finding-fix` skill uses `fix-workflow.md` and `runtime-invocation.md` to draft and commit fixes for their findings.
-Adopters who do not use repository maintenance can delete this group.
+Adopters who do not use repository health can delete this group.
 
 | File | Purpose |
 |---|---|

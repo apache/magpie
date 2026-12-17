@@ -112,17 +112,31 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 # Run as a lone file — the pre-plugin ``~/.claude/scripts/agent-guard.py`` — the
-# sibling imports below cannot resolve. Block (exit 2) with the way out rather than
-# die on the import: any other exit is a non-blocking hook error, and the command
-# would then run unguarded.
+# sibling imports below cannot resolve. Block with the way out rather than die on
+# the import, which would let the command run unguarded: exit 2 for the harnesses
+# that block on it, and for Antigravity, which ignores any non-zero exit, a deny
+# decision on stdout with exit 0. This needs Python 3.14 to compile the file at
+# all; on an older python3 it exits 1, which is why sandbox-lint rejects that
+# registration.
 if not __package__:
-    sys.stderr.write(
-        "agent-guard: blocked, this copy of the engine can no longer run on its own: it is a package"
-        " (run as `PYTHONPATH=<src> magpie-python -m agent_guard`). Install the magpie-agent-guard"
-        " plugin, then remove this file, the guards.d/ beside it and its ~/.claude/settings.json"
-        " hook entry; see"
-        " https://magpie.apache.org/docs/setup/secure-agent-setup/#pre-plugin-setups-legacy\n"
-    )
+    if "--antigravity" in sys.argv[1:]:
+        reason = (
+            "agent-guard: blocked, this copy of the engine can no longer run on its own: it is a package"
+            " (run as `PYTHONPATH=<src> magpie-python -m agent_guard --antigravity`)."
+            " In your own terminal or editor, update the `magpie-agent-guard` entry in"
+            " ~/.gemini/config/hooks.json from tools/agent-isolation/antigravity/hooks.json; see"
+            " https://magpie.apache.org/docs/adapters/harnesses/antigravity/#install"
+        )
+        sys.stdout.write(json.dumps({"decision": "deny", "reason": reason}) + "\n")
+        raise SystemExit(0)
+    else:
+        sys.stderr.write(
+            "agent-guard: blocked, this copy of the engine can no longer run on its own: it is a package"
+            " (run as `PYTHONPATH=<src> magpie-python -m agent_guard`). Install the magpie-agent-guard"
+            " plugin, then remove this file, the guards.d/ beside it and its ~/.claude/settings.json"
+            " hook entry; see"
+            " https://magpie.apache.org/docs/setup/secure-agent-setup/#pre-plugin-setups-legacy\n"
+        )
     raise SystemExit(2)
 
 from .layers import OVERRIDES_DIR, personal_layers
@@ -3083,6 +3097,7 @@ VETTED_ENTRY_POINTS = {
     "vetted-op-tracker-batch-unprompted": "vetted-ops",
     "vetted-op-git": "vetted-ops",
     "vetted-op-cloud": "vetted-ops",
+    "vetted-op-grant": "vetted-ops",
     "adversarial-review": "adversarial-review",
 }
 VETTED_STABLE_BASE = "~/.claude/magpie/"

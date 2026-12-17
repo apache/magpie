@@ -490,7 +490,7 @@ It points at the engine inside the installed Magpie plugin:
         "hooks": [
           {
             "type": "command",
-            "command": "PYTHONPATH=\"${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src\" magpie-python -m agent_guard --antigravity",
+            "command": "command -v magpie-python >/dev/null 2>&1 || { printf '%s\\n' '{\"decision\": \"deny\", \"reason\": \"agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry: uv python install 3.14, then install -m 0755 ~/.gemini/config/plugins/magpie/plugins/magpie-setup/launcher/magpie-python ~/.local/bin/magpie-python\"}'; exit 0; }; [ -f \"${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src/agent_guard/__init__.py\" ] || { printf '%s\\n' '{\"decision\": \"deny\", \"reason\": \"agent-guard: blocked, the guard engine is not at the PYTHONPATH the hook in ~/.gemini/config/hooks.json sets (the Magpie plugin moved or is not installed). In your own terminal, find the plugin path with agy plugin list --json, point the hook at its tools/agent-guard/src, then retry.\"}'; exit 0; }; PYTHONPATH=\"${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src\" magpie-python -m agent_guard --antigravity || printf '%s\\n' '{\"decision\": \"deny\", \"reason\": \"agent-guard: blocked, the guard did not start or did not finish (magpie-python exited non-zero; Antigravity logs its message). Run magpie-python -c pass in your own terminal: if it fails, fix what it reports; if it succeeds, the guard itself failed, so read the hook log. Then retry.\"}'",
             "timeout": 30
           }
         ]
@@ -501,10 +501,15 @@ It points at the engine inside the installed Magpie plugin:
 ```
 
 Antigravity runs the hook command through a shell, so `${HOME}` expands and the file carries no username.
-For a framework checkout or snapshot instead of the plugin, replace the path with that tree's engine.
+Antigravity blocks a call only when the hook exits 0 with a deny decision on stdout; it logs and ignores any other exit, so a hook that exits 2 lets the call through.
+The command therefore never exits non-zero: without `magpie-python` it prints a deny naming the install commands,
+without the engine at its `PYTHONPATH` a deny naming `agy plugin list --json`,
+and when the launcher refuses or the guard fails a deny pointing at `magpie-python -c pass`.
+A hook that times out still fails open.
+For a framework checkout or snapshot instead of the plugin, replace both occurrences of the path with that tree's engine; `sandbox-lint --antigravity` accepts only this command, with that path changed.
 Verified against Antigravity CLI 1.3.6 and 1.5.23 on macOS: `agy plugin install` staged the engine at the path above, the hook received the event, a deny blocked the command with the reason shown to the model, and an allow fell through to the permission prompt.
 
-A missing interpreter or script leaves the session running, so verify a known denial after installation.
+A registration Antigravity never loads, or a hook that times out, leaves the session running unguarded, so verify a known denial after installation.
 The hook covers shell commands; native file, browser and MCP tools still need the permission rules, and shell execution still needs the terminal sandbox.
 See the [harness contract](../../docs/adapters/harnesses/antigravity.md).
 
