@@ -632,7 +632,7 @@ class GcpAdapter:
                 retention_days = UNBOUNDED if noncurrent_days is None else noncurrent_days
             else:
                 retention_days = soft_delete_days
-            if lock_days and not isinstance(retention_days, Unbounded):
+            if lock_days and isinstance(retention_days, int):
                 retention_days = max(retention_days, lock_days)
         can_delete = self._capability(bucket, _DELETE_VERSION_ROLES)
         can_change = self._capability(bucket, _CHANGE_PROTECTION_ROLES)
@@ -828,17 +828,46 @@ def _seconds_to_days(value: object) -> int:
     return seconds // 86400 if seconds > 0 else 0
 
 
-def _lifecycle_noncurrent_delete_days(bucket: Mapping[str, Any]) -> int | None:
+def _noncurrent_delete_condition(condition: Mapping[str, Any]) -> str | None:
+    """Name a non-``daysSinceNoncurrentTime`` condition that can delete noncurrent versions."""
+    if condition.get("numNewerVersions") is not None:
+        return "numNewerVersions"
+    if condition.get("noncurrentTimeBefore") is not None:
+        return "noncurrentTimeBefore"
+    if condition.get("isLive") is False:
+        others = [
+            key
+            for key, value in condition.items()
+            if key not in {"isLive", "daysSinceNoncurrentTime"} and value is not None
+        ]
+        if others:
+            return f"isLive=false with {', '.join(sorted(others))}"
+        return "isLive=false"
+    return None
+
+
+def _lifecycle_noncurrent_delete_days(bucket: Mapping[str, Any]) -> int | Unknown | None:
     lifecycle = _mapping(bucket.get("lifecycle_config") or bucket.get("lifecycle"))
     days: list[int] = []
+    reasons: list[str] = []
     for rule in lifecycle.get("rule", []) if isinstance(lifecycle.get("rule"), list) else []:
         rule = _mapping(rule)
         if _mapping(rule.get("action")).get("type") != "Delete":
             continue
         condition = _mapping(rule.get("condition"))
-        value = condition.get("daysSinceNoncurrentTime")
-        if isinstance(value, int) and not isinstance(value, bool):
-            days.append(value)
+        if "daysSinceNoncurrentTime" in condition and condition["daysSinceNoncurrentTime"] is not None:
+            value = condition["daysSinceNoncurrentTime"]
+            if isinstance(value, int) and not isinstance(value, bool):
+                days.append(value)
+            else:
+                reasons.append("lifecycle Delete rule has unreadable daysSinceNoncurrentTime")
+            continue
+        if condition_name := _noncurrent_delete_condition(condition):
+            reasons.append(f"lifecycle Delete rule uses {condition_name} rather than daysSinceNoncurrentTime")
+    if days and min(days) <= 0:
+        return min(days)
+    if reasons:
+        return Unknown("; ".join(dict.fromkeys(reasons)))
     return min(days) if days else None
 
 

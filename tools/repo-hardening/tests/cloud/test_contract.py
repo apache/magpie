@@ -766,6 +766,9 @@ def test_h_cl_06_retention_zero_and_other_unprotected_fields_are_gaps(contract, 
 
 
 def test_h_cl_06_unbounded_retention_passes_and_boolean_retention_is_a_gap(contract, baseline) -> None:
+    cloud = importlib.import_module("repo_hardening.cloud")
+    assert cloud.UNBOUNDED is contract.UNBOUNDED
+    assert cloud.Unbounded is contract.Unbounded
     unbounded = _storage_snapshot(baseline, retention_days=contract.UNBOUNDED)
     assert contract.evaluate_measure("H-CL-06", unbounded, baseline.parameters)["status"] == "PASS"
     boolean = _storage_snapshot(baseline, retention_days=True)

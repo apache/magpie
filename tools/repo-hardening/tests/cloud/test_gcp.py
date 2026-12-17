@@ -494,6 +494,98 @@ def test_versioning_off_without_soft_delete_has_zero_retention() -> None:
     assert _protection(adapter).retention_days == 0
 
 
+def test_num_newer_versions_delete_rule_is_unknown() -> None:
+    runner = RecordedRunner()
+    bucket = _bucket_fixture(
+        lifecycle_config={"rule": [{"action": {"type": "Delete"}, "condition": {"numNewerVersions": 3}}]}
+    )
+    runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    retention = _protection(adapter).retention_days
+    assert isinstance(retention, Unknown)
+    assert "numNewerVersions" in retention.reason
+    result = evaluate_measure("H-CL-06", collect_snapshot(adapter, REPO, ("gs://acme-widget-live",)))
+    assert result["status"] == "UNKNOWN"
+    assert "numNewerVersions" in result["evidence"]
+
+
+def test_noncurrent_age_delete_rule_with_is_live_false_is_unknown() -> None:
+    runner = RecordedRunner()
+    bucket = _bucket_fixture(
+        lifecycle_config={
+            "rule": [{"action": {"type": "Delete"}, "condition": {"isLive": False, "age": 7}}]
+        }
+    )
+    runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    retention = _protection(adapter).retention_days
+    assert isinstance(retention, Unknown)
+    assert "isLive=false" in retention.reason
+    assert "age" in retention.reason
+    result = evaluate_measure("H-CL-06", collect_snapshot(adapter, REPO, ("gs://acme-widget-live",)))
+    assert result["status"] == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    ("rules", "expected_fragment"),
+    [
+        (
+            [{"action": {"type": "Delete"}, "condition": {"noncurrentTimeBefore": "2026-01-01"}}],
+            "noncurrentTimeBefore",
+        ),
+        (
+            [{"action": {"type": "Delete"}, "condition": {"isLive": False}}],
+            "isLive=false",
+        ),
+        (
+            [{"action": {"type": "Delete"}, "condition": {"daysSinceNoncurrentTime": True}}],
+            "daysSinceNoncurrentTime",
+        ),
+        (
+            [
+                {"action": {"type": "Delete"}, "condition": {"daysSinceNoncurrentTime": 30}},
+                {"action": {"type": "Delete"}, "condition": {"numNewerVersions": 3}},
+            ],
+            "numNewerVersions",
+        ),
+    ],
+)
+def test_other_noncurrent_delete_conditions_and_unreadable_days_are_unknown(
+    rules: list[dict[str, Any]], expected_fragment: str
+) -> None:
+    runner = RecordedRunner()
+    bucket = _bucket_fixture(
+        lifecycle_config={"rule": rules},
+        retention_policy={"retentionPeriod": str(40 * 86400), "isLocked": True},
+    )
+    runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    retention = _protection(adapter).retention_days
+    assert isinstance(retention, Unknown)
+    assert expected_fragment in retention.reason
+
+
+def test_days_since_noncurrent_time_with_is_live_false_sets_retention() -> None:
+    runner = RecordedRunner()
+    bucket = _bucket_fixture(
+        lifecycle_config={
+            "rule": [
+                {
+                    "action": {"type": "Delete"},
+                    "condition": {"isLive": False, "daysSinceNoncurrentTime": 30},
+                }
+            ]
+        }
+    )
+    runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    assert _protection(adapter).retention_days == 30
+
+
 # ---- session lifetime ------------------------------------------------------
 
 
