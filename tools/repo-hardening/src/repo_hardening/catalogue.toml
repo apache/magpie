@@ -1141,21 +1141,6 @@ origin = "Airflow"
 asf = "`.asf.yaml` PR and the check-asf-yaml-no-teams prek hook"
 
 [[measure]]
-id = "H-ASF-02"
-category = "ASF"
-title = ".asf.yaml leaves github.oidc_subject unset"
-check_kind = ["R"]
-needs_admin = false
-applies_to = "asf"
-default_priority = "medium"
-detect = "github.oidc_subject in .asf.yaml"
-zizmor_audits = []
-origin = "Airflow"
-
-[measure.routes]
-asf = "`.asf.yaml` PR; INFRA ticket if the error mail continues"
-
-[[measure]]
 id = "H-ASF-03"
 category = "ASF"
 title = "After each .asf.yaml merge, commits@ is checked for errors from the github feature and the declared state matches the live API state"

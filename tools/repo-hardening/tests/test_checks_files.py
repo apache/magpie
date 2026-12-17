@@ -201,7 +201,8 @@ def test_generic_fixture_yields_no_asf_output(fixture_repo, monkeypatch, profile
 def test_generic_fixture_under_asf_reads_the_file(fixture_repo):
     results = results_for(fixture_repo("generic"), "asf")
     assert results["H-ASF-01"]["status"] == "GAP"
-    assert results["H-ASF-02"]["status"] == "GAP"
+    # github.oidc_subject is a working .asf.yaml setting: no measure flags it.
+    assert "H-ASF-02" not in results
     assert ".asf.yaml" in results["H-BR-06"]["evidence"]
 
 

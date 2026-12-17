@@ -154,7 +154,7 @@ def test_unrelated_lines_are_kept(weak_applied):
     _repo, _refs, _chosen, changed, before = weak_applied
     removable = re.compile(
         r"uses: |container: |pull_request_target|contents: write|id-token: write|echo \"\$\{\{"
-        r"|insecure-external-code-execution|oidc_subject|include_claim_keys|bypass_teams"
+        r"|insecure-external-code-execution|bypass_teams"
     )
     for rel, (old, new) in changed.items():
         if old is None:
@@ -251,7 +251,8 @@ def test_command_writes_diff_drafts_and_files(fixture_repo, tmp_path):
     assert result["asf_yaml_changed"] is True
     assert "oidc_subject" in (repo / ".asf.yaml").read_text(encoding="utf-8")
     diff = (tmp_path / "diff").read_text(encoding="utf-8")
-    assert "-  oidc_subject:" in diff
+    # github.oidc_subject is a working .asf.yaml setting; no recipe removes it.
+    assert "oidc_subject" not in diff
     paths = (tmp_path / "drafts" / "paths.txt").read_text(encoding="utf-8").split()
     assert paths == result["files"]
     body = (tmp_path / "drafts" / "pr-body.md").read_text(encoding="utf-8")
@@ -262,7 +263,7 @@ def test_command_writes_diff_drafts_and_files(fixture_repo, tmp_path):
 
     result, code = run([*argv, "--write"])
     assert code == 0 and result["written"] is True
-    assert "oidc_subject" not in (repo / ".asf.yaml").read_text(encoding="utf-8")
+    assert "oidc_subject" in (repo / ".asf.yaml").read_text(encoding="utf-8")
     result, code = run([*argv, "--write"])
     assert code == 0 and result["files"] == [] and result["written"] is False
 

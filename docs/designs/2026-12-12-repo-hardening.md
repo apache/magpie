@@ -114,7 +114,7 @@ From the [infrastructure-asfyaml README](https://github.com/apache/infrastructur
 | Dependabot | `github.dependabot_alerts`, `github.dependabot_updates` | Version-update rules stay in `.github/dependabot.yml`. |
 | Collaborators | `github.collaborators` | Triage role. |
 | Copilot review | `github.copilot_code_review` | Creates its own ruleset. |
-| OIDC subject | `github.oidc_subject.*` | The tooling's token currently gets 403 on this endpoint, and removing the key repeats the error on every push; leave it unset. |
+| OIDC subject | `github.oidc_subject.*` | Sets the repository's OIDC subject claim template; cloud trusts must match the format it produces (H-CL-08). |
 | Notifications | `notifications.*`, including `jobs` | Changes are announced to private@. |
 
 Through an INFRA ticket instead: repository and organisation secrets, deploy keys, GitHub App installation, the Actions approval policy for outside contributors, Actions permissions and allowed actions, the default `GITHUB_TOKEN` permission, secret scanning and push protection, GitHub's private advisory intake and team access to it, environment `can_admins_bypass`, and removing a required check that blocks `.asf.yaml`.
@@ -554,7 +554,6 @@ Each ID links to its check page: what the audit reads, and how the change is mad
 **H-ASF**
 
 - [H-ASF-01](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-01.md) No teams in .asf.yaml
-- [H-ASF-02](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-02.md) oidc_subject left unset
 - [H-ASF-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-03.md) .asf.yaml changes verified after merge
 - [H-ASF-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-04.md) ASF release policy followed
 - [H-ASF-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-05.md) .asf.yaml check names match workflow jobs

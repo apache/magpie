@@ -195,7 +195,7 @@ Never add `pull_request_target` to a workflow, and never name a GitHub team in `
 - **The measures:** the arguments, as measure IDs; with none, every GAP measure that has a file recipe.
 - **The repository:** `<upstream>`, as `owner/name`, from `upstream_repo:` in `<project-config>/project.md`.
 
-File recipes cover H-WF-01 (read-only top-level permissions, write per job), H-WF-02 (actions pinned to a commit SHA with a version comment, images by digest), H-WF-03 (`persist-credentials: false`), H-WF-04 (no `pull_request_target`, event values through `env:`), H-WF-05 (fork guards and a scheduled job that cancels fork runs), H-WF-15 and H-DP-01 (Dependabot: no external code execution, every ecosystem with grouped updates and a cooldown), H-BR-06 (`CODEOWNERS`), H-CC-01 (`SECURITY.md`), and under `asf` only H-ASF-01 (no teams, with the `check-asf-yaml-no-teams` hook) and H-ASF-02 (no `oidc_subject`).
+File recipes cover H-WF-01 (read-only top-level permissions, write per job), H-WF-02 (actions pinned to a commit SHA with a version comment, images by digest), H-WF-03 (`persist-credentials: false`), H-WF-04 (no `pull_request_target`, event values through `env:`), H-WF-05 (fork guards and a scheduled job that cancels fork runs), H-WF-15 and H-DP-01 (Dependabot: no external code execution, every ecosystem with grouped updates and a cooldown), H-BR-06 (`CODEOWNERS`), H-CC-01 (`SECURITY.md`), and under `asf` only H-ASF-01 (no teams, with the `check-asf-yaml-no-teams` hook).
 
 ---
 
