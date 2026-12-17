@@ -91,7 +91,7 @@ class Resolver:
         if path is None:
             return None
         try:
-            return str(path.relative_to(self.project_root))
+            return path.relative_to(self.project_root).as_posix()
         except ValueError:
             return str(path)
 
