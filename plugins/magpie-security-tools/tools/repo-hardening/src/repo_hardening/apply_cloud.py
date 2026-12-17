@@ -55,10 +55,18 @@ MEASURE_IDS = tuple(f"H-CL-{number:02d}" for number in range(1, 13))
 EXIT_OK = 0
 EXIT_INPUT = 2
 
-_REPO_ROOT = Path(__file__).resolve().parents[4]
-RECIPES_DIR = (
-    _REPO_ROOT / "plugins" / "magpie-repo-health" / "skills" / "hardening-apply" / "recipes" / "cloud"
-)
+_RECIPES_RELATIVE = Path("plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud")
+
+
+def _default_recipes_dir() -> Path:
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / _RECIPES_RELATIVE
+        if (candidate / "aws.md").is_file():
+            return candidate
+    return Path(__file__).resolve().parents[4] / _RECIPES_RELATIVE
+
+
+RECIPES_DIR = _default_recipes_dir()
 
 _LICENSE = (
     "# Licensed to the Apache Software Foundation (ASF) under one\n"
