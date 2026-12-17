@@ -68,7 +68,7 @@ the checker is one per-user copy, so it cannot tell on its own when sessions
 on different versions are open. It is a variable, not a flag, so a checker
 installed before it existed ignores it instead of failing.
 
-The path finds the checker `/magpie-setup:setup config` installed under your
+The path finds the checker `setup config` installed under your
 per-user `~/.cache/apache-magpie/preflight/`: this project's own copy in
 `projects/<key>/` when there is one installed for this very tree (its
 `root-id` matches), else the shared copy. Pre-flight imports
@@ -86,7 +86,7 @@ Never add one.
   inputs; what to propose, and what may not be done, are in the rules
   rather than here. **Act on a finding only through its rules.**
 - **`magpie-python` not found, or a `magpie-python:` message** → propose
-  `/magpie-setup:upgrade` for the install commands (in that skill, go on),
+  `setup-upgrade` for the install commands (in that skill, go on),
   then carry on without the checker.
 - **The command did not run at all** — no such module, a non-zero exit — →
   never read that as a pass, and do not re-derive the check
@@ -98,26 +98,33 @@ Never add one.
   yourself (first match wins: `<git-common-dir>/apache-magpie/<file>`
   or, in a Subversion working copy, `.svn/apache-magpie/<file>`; then a legacy
   in-tree `.apache-magpie-local/<file>`; then `.apache-magpie-overrides/<file>`), stay silent if they all resolve, and
-  run `/magpie-setup:setup config` for this skill if any does not, which also
+  run `setup config` for this skill if any does not, which also
   installs the checker. Otherwise the project *is* set up and its checker
-  is missing or stale: say so, propose `/magpie-setup:setup config` to install
-  it or `/magpie-setup:setup update` to refresh it, and carry on with the work.
+  is missing or stale: say so, propose `setup config` to install
+  it or `setup update` to refresh it, and carry on with the work.
 
-**Never run `/magpie-setup:setup adopt` unattended** — not from a finding, not
+**Never run `setup adopt` unattended** — not from a finding, not
 later in the run, whatever else this skill is doing. It commits a
 recommendation into every contributor's checkout and is the maintainers'
 decision, taken with the other maintainers.
 
 Report only when a check fails, or when the user asked what state the project
-is in. `/magpie-setup:setup verify` is the full diagnostic.
-The commands above use the Claude Code marketplace spelling.
-On a pinned-snapshot or self-adopted install, setup answers to `/magpie-setup`;
-on Codex, mention it as `$magpie-setup`. Keep the argument (`config`, `update`,
-`verify`) after the name. Upgrade is its own skill, not an argument:
-on a pinned-snapshot or self-adopted install `/magpie-setup:upgrade` is the
-`magpie-setup-upgrade` skill, and on Codex `$magpie-setup-upgrade`.
-If the runtime or installed name is unknown, name the
-skill and ask the user instead of printing a command that may not exist.
+is in. `setup verify` is the full diagnostic.
+The skill references above and in the rules use runtime-neutral names
+(`setup` with its argument, and `setup-upgrade` for the separate upgrade skill).
+Skill names differ on this install; present them with the invocation spelling this runtime answers to:
+on a Claude Code marketplace install `/magpie-setup:setup` and `/magpie-setup:upgrade`;
+on a pinned-snapshot or self-adopted install `/magpie-setup` and
+`/magpie-setup-upgrade`; on Codex `$magpie-setup` and `$magpie-setup-upgrade`.
+Other setup-family skills follow the same pattern (`/magpie-setup:<alias>`,
+`/magpie-<flat-name>` and `$magpie-<flat-name>`), and other framework skills use
+`/magpie-<family>:<alias>`, `/magpie-<flat-name>` and `$magpie-<flat-name>`.
+Keep the argument (`config`, `update`, `verify`) after the name.
+If the runtime or installed name is unknown, name the skill and argument and
+ask the user instead of printing a command that may not exist.
+If a referenced skill is not installed or its name is ambiguous, report that
+instead of choosing another skill. Naming a skill never authorizes running it:
+keep the user's explicit invocation and confirmation gates.
 
 <!-- END MAGPIE PREFLIGHT -->
 
@@ -140,7 +147,7 @@ denied credential or socket):
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
 3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+   run this time, and propose `setup-upstream-fix` for it: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR

@@ -61,7 +61,7 @@ If the harness refuses such a write, the item renders here as the copy command:
 ```
 
 After an upgrade every skill raises `fingerprint-moved` until the `reconciled:` block in `.apache-magpie.lock` is refreshed.
-The committed reconciliation stamp in `.apache-magpie.lock` is rendered as `/magpie-setup:setup reconcile`, which shows the stamp diff and stages it.
+The committed reconciliation stamp in `.apache-magpie.lock` is rendered as `setup reconcile`, which shows the stamp diff and stages it.
 It never silences the findings with `acknowledged.skills`; that key keeps `setup config`'s narrower meaning.
 
 ### 3. Never weaken a deny rule or remove a sandbox restriction
@@ -105,6 +105,6 @@ These are never run by the agent, whatever the plan says; each is printed with i
 - Installing Python 3.14 or the `magpie-python` launcher (`uv python install 3.14`, `install -m 0755 … ~/.local/bin/magpie-python`): the sandbox may not write either place, and the launcher it installs is what every later hook runs.
 - Anything needing a physical device, such as `ykman`.
 - A claude-code upgrade: `npm install -g --no-save @anthropic-ai/claude-code@latest`.
-- A plugin or marketplace update, a framework `git pull`, or a snapshot bump (`/magpie-setup:setup update`).
+- A plugin or marketplace update, a framework `git pull`, or a snapshot bump (`setup update`).
 - Pinned-tool bumps (`bubblewrap`, `socat`): a manifest PR, never run here.
 - On a harness with no sandbox bypass, every item that would carry `[bypass]`.

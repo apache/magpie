@@ -41,7 +41,7 @@ and sets `security_pages_reminder_pending` only when the *Public advisory URL* i
 Step 2b turns a pending flag into the *Security-pages reminder comment* proposal ([`signals-to-actions.md`](signals-to-actions.md)).
 Pass `security_pages_configured: false` when [`<project-config>/project.md`](../../../../<project-config>/project.md#repositories) has no `security_pages_url` (unset, empty or still `TODO`):
 the project has no security page to update, so the flag stays `false`, the output carries `security_pages: not_configured`,
-and the observed state records *"security pages: not configured — no reminder"*. `/magpie-setup:setup config` offers to create the page.
+and the observed state records *"security pages: not configured — no reminder"*. `setup config` offers to create the page.
 
 **Advisory records.** When [`<project-config>/project.md`](../../../../<project-config>/project.md#advisory-records) declares an `advisory_records` block,
 sync also records the CVE in the project's own security records — a site repository over Git or Subversion

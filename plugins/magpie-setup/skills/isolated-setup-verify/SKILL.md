@@ -44,7 +44,7 @@ denied credential or socket):
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
 3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+   run this time, and propose `setup-upstream-fix` for it: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -130,7 +130,7 @@ Report each check from its finding, with the evidence:
   A `fail` or `warn` the checker already found in that check stands.
 - `manual`: run the check below; `see` names its section when there is one.
 
-When the command fails (no checker copy, or one older than this skill), say that `/magpie-setup:setup update` refreshes it (`setup config` installs it), then run checks 1 to 6, 8, 11 and 19 by hand from [`manual-checks.md`](manual-checks.md) and take each condition from the check below.
+When the command fails (no checker copy, or one older than this skill), say that `setup update` refreshes it (`setup config` installs it), then run checks 1 to 6, 8, 11 and 19 by hand from [`manual-checks.md`](manual-checks.md) and take each condition from the check below.
 
 **No framework checkout.** When `facts.framework_checkout` is null, ask the user once for the path of their `magpie` clone and re-run with `--framework <path>`.
 Without one, keep the checker's verdicts, as [`manual-checks.md` → Locating the framework checkout](manual-checks.md#locating-the-framework-checkout) states them (the unenforced `claude-code` floor is ⚠, never unchecked), and say which path to supply.

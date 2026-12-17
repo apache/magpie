@@ -42,7 +42,7 @@ Apply all? (yes / drop 2,5 / details 1 / no)
   A `[bypass]` target the sandbox cannot read (such as `~/.claude/settings.json`) is compared and written in the item's one bypassed call; `details <n>` also names its post-apply re-check, one bypassed read covered by the same approval.
   `details <n>` shows a copied item's SHA-256 recorded at plan time, a settings item's unified diff, and an unreadable target's post-apply re-check.
   A script copy that cannot be told apart from an older shipped version ends its line with `(replaces N lines only this copy has)`.
-- **A lagging pinned snapshot** (local lock behind the committed lock) is never a *Fix* item; it goes to *Run these yourself* as `/magpie-setup:setup update`.
+- **A lagging pinned snapshot** (local lock behind the committed lock) is never a *Fix* item; it goes to *Run these yourself* as `setup update`.
 - **Paths** are named as they resolve: in a linked worktree a personal-layer item names the main checkout's `.apache-magpie-local/`, never a new one in the worktree.
   Such a write needs no `[bypass]` when it is inside the gathered write scope (the directories where Gather's sandboxed probe write succeeded).
 - **Run these yourself** previews every hard-line or user-terminal command now, so nothing in the closing summary is a surprise.

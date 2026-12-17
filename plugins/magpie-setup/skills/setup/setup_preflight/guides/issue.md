@@ -29,8 +29,8 @@ Different skills need different project settings:
 - 🧪 **Investigation** — `reproducer-conventions.md` and `runtime-invocation.md` for reproduction; `reassess-pool-defaults.md` for reassessment
 - 🛠️ **Fixes** — `fix-workflow.md` and `runtime-invocation.md` for drafting fixes
 
-Configure personally with `/magpie-setup:setup config`.
-Shared adoption with `/magpie-setup:setup adopt` is a maintainer decision.
+Configure personally with `setup config`.
+Shared adoption with `setup adopt` is a maintainer decision.
 
 ## 💬 Just ask
 

@@ -42,7 +42,7 @@ denied credential or socket):
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
 3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+   run this time, and propose `setup-upstream-fix` for it: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -56,7 +56,7 @@ This skill never `git pull`s the framework and never upgrades claude-code.
 
 **Offered until it has run**: while the running Magpie version differs from the one this project last recorded, every skill's pre-flight offers it (`upgrade-pending`), until [Re-check and record](#re-check-and-record) records its run.
 
-Invocation: `/magpie-setup:upgrade` (marketplace), `/magpie-setup-upgrade` (snapshot or self-adoption).
+Invocation: `/magpie-setup:upgrade` (Claude Code), `/magpie-setup-upgrade` (snapshot), `$magpie-setup-upgrade` (Codex); if unknown, name `setup-upgrade` and ask.
 
 ## The launcher first
 
@@ -288,7 +288,7 @@ Short blocks, each line one item:
 
 Say when the standing probes were skipped, and when the isolated-setup reminder stays armed.
 
-When an applied item changed a file under `~/.claude-config/`, offer [`/magpie-setup:shared-config-sync`](../shared-config-sync/SKILL.md).
+When an applied item changed a file under `~/.claude-config/`, offer [`setup-shared-config-sync`](../shared-config-sync/SKILL.md).
 When the user accepted the isolated-setup offer, hand off to [`setup-isolated-setup-install`](../isolated-setup-install/SKILL.md) now.
 
 ## Other harnesses

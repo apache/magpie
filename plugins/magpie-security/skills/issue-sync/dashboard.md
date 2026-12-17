@@ -21,7 +21,7 @@ Anything but `ASF` â€” `independent`, another organization, unset, or a `TODO` â
 say that the dashboard covers ASF PMCs only, so there is nothing to reconcile, and offer the regular sync instead.
 When `organization` is unset or a `TODO` but `<upstream>` is under the `apache/` GitHub organization,
 the project is an ASF project whose config does not say so yet:
-propose setting it with `/magpie-setup:setup config` (it writes `organization: ASF`, derived from the `apache/` org), then re-run.
+propose setting it with `setup config` (it writes `organization: ASF`, derived from the `apache/` org), then re-run.
 Never run the bridge, ask for a dashboard session or mention `dash.security.apache.org` for such a project.
 The bridge enforces the same rule on its own: it refuses (exit `3`) unless `--project-md` declares `organization: ASF`.
 

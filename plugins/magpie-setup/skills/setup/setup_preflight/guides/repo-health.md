@@ -25,8 +25,8 @@ Some skills need project-specific settings:
 - 🛠️ **Fix workflow** — `fix-workflow.md` and `runtime-invocation.md` for `audit-finding-fix`
 - 📋 **Other audits** — CI runner and dependency-license audits have no required config
 
-Configure personally with `/magpie-setup:setup config`.
-Project adoption with `/magpie-setup:setup adopt` is a maintainer decision.
+Configure personally with `setup config`.
+Project adoption with `setup adopt` is a maintainer decision.
 
 ## 💬 Just ask
 

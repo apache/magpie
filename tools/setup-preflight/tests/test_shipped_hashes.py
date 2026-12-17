@@ -78,7 +78,7 @@ def test_old_shipped_hash_raises_upgrade_finding(tmp_path: Path) -> None:
     findings = isolated.stale_script_copies(framework, home=home)
     assert len(findings) == 1
     assert findings[0]["copy"] == ".claude/scripts/claude-term-bg.sh"
-    assert findings[0]["propose"] == "/magpie-setup:upgrade"
+    assert findings[0]["propose"] == "setup-upgrade"
 
 
 def test_current_hash_is_silent(tmp_path: Path) -> None:
@@ -299,4 +299,4 @@ def test_core_isolated_setup_findings_surfaces_stale_scripts(tmp_path: Path, mon
     assert findings[0].code == "isolated-setup-stale-scripts"
     copies = findings[0].facts["copies"]
     assert isinstance(copies, list)
-    assert copies[0]["propose"] == "/magpie-setup:upgrade"
+    assert copies[0]["propose"] == "setup-upgrade"

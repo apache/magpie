@@ -44,7 +44,7 @@ denied credential or socket):
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
 3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+   run this time, and propose `setup-upstream-fix` for it: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -250,7 +250,7 @@ PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
 
 This writes the current fingerprint and today's date into the `isolated_setup` block of this checkout's `reconciled.json` (in `stamp_dir`), which resets both pre-flight reasons and ends an `"enabled": false` opt-out here.
 Do not write the block by hand.
-Skip it when the command cannot find `setup_preflight`, and say that `/magpie-setup:setup config` installs the checker.
+Skip it when the command cannot find `setup_preflight`, and say that `setup config` installs the checker.
 
 ## After the report
 
@@ -263,7 +263,7 @@ If something is out-of-date or has drifted, name the concrete follow-up:
 - Pinned-tool (`bubblewrap` / `socat`) upgrade candidate worth adopting → manifest bump PR per [Bumping a pinned version](https://magpie.apache.org/docs/setup/secure-agent-setup/#bumping-a-pinned-version).
 - `claude-code` newer build available, or below the `min_version` floor → `npm install -g --no-save @anthropic-ai/claude-code@latest` (unpinned, so no manifest bump).
 - comdev MCP checkout behind `origin/main`, on the wrong branch, or from another remote → [`comdev-mcp.md` → After the report](comdev-mcp.md#after-the-report).
-- User-scope script drift → `/magpie-setup:upgrade` ([where it installs from](script-inventory.md#where-a-copy-is-installed-from)), never a plain `cp`; or, for a script in `~/.claude-config/` the other machines should get, invoke `setup-shared-config-sync` to commit + push.
+- User-scope script drift → `setup-upgrade` ([where it installs from](script-inventory.md#where-a-copy-is-installed-from)), never a plain `cp`; or, for a script in `~/.claude-config/` the other machines should get, invoke `setup-shared-config-sync` to commit + push.
 - A `vetted-op-read` form that would prompt, or a missing vetted-ops `Edit` deny rule → must-fix; `setup-isolated-setup-install` Step V.1 proposes the edit and the user applies it.
 - Settings.json shape drift → the user merges the new framework block into their tracker's `.claude/settings.json` by hand, from [The framework's own `.claude/settings.json`](https://magpie.apache.org/docs/setup/secure-agent-setup/#the-frameworks-own-claudesettingsjson).
 - A previously-blocked denial command now succeeds → stop and surface as a regression, not a routine update; the user should investigate before bumping anything.

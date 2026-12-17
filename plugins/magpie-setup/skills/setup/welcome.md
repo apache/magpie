@@ -5,7 +5,7 @@
 
 `setup welcome [family]` is an alias for the
 [`welcome-guide`](../welcome-guide/SKILL.md) skill
-(`/magpie-setup:welcome-guide`, or `/magpie-setup-welcome-guide` on a pinned snapshot).
+(`/magpie-setup:welcome-guide` on a Claude Code marketplace install, `/magpie-setup-welcome-guide` on a pinned snapshot or self-adoption, and `$magpie-setup-welcome-guide` on Codex).
 Run that skill with the same argument and follow it; nothing here repeats its steps.
 
 Requests that land here include

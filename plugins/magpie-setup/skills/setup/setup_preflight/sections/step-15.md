@@ -12,8 +12,7 @@ Before doing the work the user asked for, ask one question and wait for
 the answer:
 
 > Magpie changed since this project's last upgrade (`<from>` → `<to>`).
-> Upgrade now with `/magpie-setup:upgrade` (`/magpie-setup-upgrade` on a
-> snapshot install)? It checks this machine and this project, shows one
+> Upgrade now with `setup-upgrade`? It checks this machine and this project, shows one
 > plan, and changes nothing before you approve it. [yes / not now]
 
 - **yes** → run the `setup-upgrade` skill now. When it finishes, carry on

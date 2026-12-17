@@ -45,7 +45,7 @@ denied credential or socket):
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
 3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+   run this time, and propose `setup-upstream-fix` for it: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -379,7 +379,7 @@ PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
 
 It writes only the `isolated_setup` block of the personal layer's
 `reconciled.json`. Skip it when the command cannot find `setup_preflight`:
-say that `/magpie-setup:setup config` installs the checker, and that the
+say that `setup config` installs the checker, and that the
 reminders start once it is there.
 
 **Check that the vetted-ops plugin is installed.** `magpie-vetted-ops`

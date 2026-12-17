@@ -12,10 +12,8 @@ Start with `<upstream>`, the project's review criteria and its area labels.
 `pr-management-config.md` carries the labels and queue rules.
 `reviewer-roster.md` tells reviewer routing who covers each area.
 
-- **Configure it for yourself** — personal configuration, nothing committed — `/magpie-setup:setup config`
-- **Adopted** — for your project: shared configuration committed to the repo — `/magpie-setup:setup adopt` (a maintainers' decision)
-
-On a pinned-snapshot install, use `/magpie-setup config` or `/magpie-setup adopt`.
+- **Configure it for yourself** — personal configuration, nothing committed — `setup config`
+- **Adopted** — for your project: shared configuration committed to the repo — `setup adopt` (a maintainers' decision)
 
 Optional companion: roborev reviews your own branch before it becomes a PR;
 this family helps you review and manage other people's PRs.

@@ -323,7 +323,7 @@ UNCONFIGURED_WARNING = """\
 Apache Magpie: the isolated setup is not configured on this machine.
 
 You do not need it to try Magpie out. If you plan to use Magpie for longer, \
-enable it: run /magpie-setup:isolated-setup-install.
+enable it with the `setup-isolated-setup-install` skill.
 
 Why it matters: Magpie skills read text written by other people - pull \
 requests, issues, comments, mailing-list threads, attachments. Any of it can \
@@ -345,7 +345,7 @@ UNCONFIGURED_CONTEXT = (
     "warning about it at session start; do not repeat it unprompted. Before a Magpie skill reads "
     "pull requests, issues, comments, mail or other content written by people outside the project, "
     "remind the user once in this session that the isolated setup is off, and suggest "
-    "/magpie-setup:isolated-setup-install."
+    "the `setup-isolated-setup-install` skill."
 )
 
 
@@ -1177,7 +1177,7 @@ def stale_script_copies_status(
                         "source": source_key,
                         "sha256": copy_sha,
                         "releases": entry.get("releases", []),
-                        "propose": "/magpie-setup:upgrade",
+                        "propose": "setup-upgrade",
                     }
                 )
                 break
