@@ -142,6 +142,38 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![An issue-import run: two security@ reports that become Needs-triage trackers with receipts drafted unless you say otherwise, and a scanner dump proposed for a canned reply with no tracker](../../assets/quickstart/families/security/issue-import.svg)
 
+**Recognise a report a broker relayed for someone else.**
+
+```text
+/magpie-security:issue-import-via-forwarder
+```
+
+![An issue-import-via-forwarder run on one thread: the relay detected because sender and preamble both match, a proposed reporter credit with the text it was lifted from, and receipts routed to the forwarder, all handed back without any write](../../assets/quickstart/families/security/issue-import-via-forwarder.svg)
+
+**Open a tracker for a fix that is already a public PR.**
+
+```text
+/magpie-security:issue-import-from-pr
+```
+
+![An issue-import-from-pr run on a merged PR: a proposed tracker in Assessed with the scope detected from the changed files, the PR's milestone, the reporter credit left blank, and nothing created until you reply](../../assets/quickstart/families/security/issue-import-from-pr.svg)
+
+**Import a markdown file of findings.**
+
+```text
+/magpie-security:issue-import-from-md
+```
+
+![An issue-import-from-md run that parsed four findings into a table with severity and a possible duplicate, proposed importing all of them as Needs-triage trackers, and waits for one answer covering the file](../../assets/quickstart/families/security/issue-import-from-md.svg)
+
+**Triage a scanner's output in bulk.**
+
+```text
+/magpie-security:issue-import-from-scan
+```
+
+![An issue-import-from-scan run that sorted twelve scan findings into buckets with their grounding, kept the report local, and offers a decision per finding, where only the import-as-tracker bucket can create a tracker](../../assets/quickstart/families/security/issue-import-from-scan.svg)
+
 **Triage what came in.**
 
 ```text
@@ -150,6 +182,54 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![An issue-triage run classifying four trackers as valid, defence-in-depth, info-only and a probable duplicate, with every disposition still a proposal](../../assets/quickstart/families/security/issue-triage.svg)
 
+**Bring a tracker up to date.**
+
+```text
+/magpie-security:issue-sync
+```
+
+![An issue-sync run on one tracker: the observed labels, fix PR and reporter thread, five numbered changes including a draft update to the reporter, and the next step, with nothing applied or sent until you pick](../../assets/quickstart/families/security/issue-sync.svg)
+
+**Merge two trackers for the same bug.**
+
+```text
+/magpie-security:issue-deduplicate
+```
+
+![An issue-deduplicate run that checks both trackers share a scope and are open, then proposes the merged body with both credits, the rollup entries, the duplicate label, the close and a CVE JSON regeneration, for confirmation item by item](../../assets/quickstart/families/security/issue-deduplicate.svg)
+
+**Close a report the team agreed is not a security issue.**
+
+```text
+/magpie-security:issue-invalidate
+```
+
+![An issue-invalidate run that finds nothing blocking the close of an info-only tracker and proposes labels, a closing comment, a board archive, a rollup entry and a drafted reply to the reporter, with no default answer](../../assets/quickstart/families/security/issue-invalidate.svg)
+
+**Allocate a CVE for a valid report.**
+
+```text
+/magpie-security:cve-allocate
+```
+
+![A cve-allocate run that passes the blocker checks, prints the CVE-ready title for the allocation form, takes the allocated ID back, and proposes five tracker updates before handing off to issue-sync](../../assets/quickstart/families/security/cve-allocate.svg)
+
+**Draft the public fix.**
+
+```text
+/magpie-security:issue-fix
+```
+
+![An issue-fix run that syncs the tracker, proposes a plan with a neutral branch name and PR title, implements it after confirmation, checks that no public text reveals the security nature of the change, and opens the PR from your fork only on a yes](../../assets/quickstart/families/security/issue-fix.svg)
+
+**Draft a first security model.**
+
+```text
+/magpie-security:model-prepare
+```
+
+![A model-prepare run that mines what the project already says, drafts a model with a provenance tag on every claim and open questions for the guesses, backtests it against past reports, and proposes one PR that is not opened without a yes](../../assets/quickstart/families/security/model-prepare.svg)
+
 **Check the security model is findable and complete.**
 
 ```text
@@ -157,3 +237,27 @@ below sends, merges, or posts anything without you confirming it.*
 ```
 
 ![A model-verify run: one repository whose AGENTS.md does not lead to the security model, two missing or partial model sections, and one proposed PR and one proposed mail, neither opened nor sent](../../assets/quickstart/families/security/model-verify.svg)
+
+**Feed the team's decisions back into the model.**
+
+```text
+/magpie-security:model-update
+```
+
+![A model-update run that routes closed trackers blind through the current model, proposes one known non-finding with the claim that discharges it and two model gaps, and shows a passing regression check, with nothing written before approval](../../assets/quickstart/families/security/model-update.svg)
+
+**Enrol the project in the OSS scanner.**
+
+```text
+/magpie-security:submit-to-oss-scan
+```
+
+![A submit-to-oss-scan run that lists the eligibility facts, drafts project.yaml, a Dockerfile and a threat model derived from the security model, and hands you the commands to test the build yourself before any PR](../../assets/quickstart/families/security/submit-to-oss-scan.svg)
+
+**See how the tracker is doing.**
+
+```text
+/magpie-security:tracker-stats-dashboard
+```
+
+![A tracker-stats-dashboard run that names its config, asks before a long fetch, renders the HTML dashboard, and summarises the last full quarter and a labelled projection for the current one, without touching the tracker](../../assets/quickstart/families/security/tracker-stats-dashboard.svg)

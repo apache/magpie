@@ -70,6 +70,30 @@ it does not.
 *Illustrative shapes, not real transcripts — your output will differ. Nothing
 below sends, merges, or posts anything without you confirming it.*
 
+**Wire Magpie into this checkout.**
+
+```text
+/magpie-setup:setup
+```
+
+Its run is the recording under [The first run](#the-first-run) above.
+
+**Bring back the setup tour.**
+
+```text
+/magpie-setup:welcome-guide setup
+```
+
+![A welcome-guide run for the setup family: the guide printed as is, with the typical flow from checking status to adopting for the team and the choices to continue, dismiss or hide it, and nothing changed](../../assets/quickstart/families/setup/welcome-guide.svg)
+
+**See what is wired up.**
+
+```text
+/magpie-setup:status
+```
+
+![A status run: the adoption mode, the project's committed floor and its marketplace, the snapshot and drift lines, and a pointer to setup verify for what this machine has installed](../../assets/quickstart/families/setup/status.svg)
+
 **Put the agent in its sandbox.**
 
 ```text
@@ -86,10 +110,58 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![An isolated-setup-verify run: green checks for the settings, pinned tools, denials, project root, gh and uv state, and one warning that no container gateway is wired](../../assets/quickstart/families/setup/isolated-setup-verify.svg)
 
-**See what is wired up.**
+**Find out what the sandbox blocks.**
 
 ```text
-/magpie-setup:status
+/magpie-setup:isolated-setup-doctor
 ```
 
-![A status run: the adoption mode, the project's committed floor and its marketplace, the snapshot and drift lines, and a pointer to setup verify for what this machine has installed](../../assets/quickstart/families/setup/status.svg)
+![An isolated-setup-doctor run: nine probes, one failing on a localhost loopback refused by the egress proxy, one not applicable with no container runtime installed, the matching troubleshooting entry named, and nothing edited](../../assets/quickstart/families/setup/isolated-setup-doctor.svg)
+
+**Decide which models may read private mail.**
+
+```text
+/magpie-setup:privacy-llm
+```
+
+![A privacy-llm first run: the detected stack of the agent alone, the agent-only variant proposed and confirmed, the file written to the personal layer, then the approved-model gate and the PII redactor proved end to end](../../assets/quickstart/families/setup/privacy-llm.svg)
+
+**Upgrade in one run.**
+
+```text
+/magpie-setup:upgrade
+```
+
+![An upgrade run printing one plan: fix, update, add and check items, a loud line counting the one item that leaves the sandbox, the command left for you to run, and one approval prompt before anything changes](../../assets/quickstart/families/setup/upgrade.svg)
+
+**See where your sandbox setup drifted.**
+
+```text
+/magpie-setup:isolated-setup-update
+```
+
+![An isolated-setup-update run: the framework checkout behind main, a drifted user-scope script copy and two missing read-only allow entries, each with its follow-up, the denials re-checked, and nothing pulled, copied or merged](../../assets/quickstart/families/setup/isolated-setup-update.svg)
+
+**Sync your config to your other machines.**
+
+```text
+/magpie-setup:shared-config-sync
+```
+
+![A shared-config-sync run in the sandbox: the private remote confirmed, two modified files, a drafted commit message approved, then the commit and the pull-and-push commands handed to you to run, never a force-push](../../assets/quickstart/families/setup/shared-config-sync.svg)
+
+**Send an override back upstream.**
+
+```text
+/magpie-setup:override-upstream
+```
+
+![An override-upstream run: the chosen override and the framework step it modifies, judged upstreamable as an opt-in config knob, the plan for the framework clone, and every git step waiting for a yes](../../assets/quickstart/families/setup/override-upstream.svg)
+
+**Fix a Magpie bug you hit.**
+
+```text
+/magpie-setup:upstream-fix
+```
+
+![An upstream-fix run: three quirks from the session classified and searched for prior art, one new framework bug proposed as its own PR, one already fixed in an open PR, one a local misconfiguration, and nothing opened without a yes](../../assets/quickstart/families/setup/upstream-fix.svg)

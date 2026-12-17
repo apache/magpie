@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one
+  or more contributor license agreements.  See the NOTICE file
+  distributed with this work for additional information
+  regarding copyright ownership.  The ASF licenses this file
+  to you under the Apache License, Version 2.0 (the
+  "License"); you may not use this file except in compliance
+  with the License.  You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing,
+  software distributed under the License is distributed on an
+  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+  KIND, either express or implied.  See the License for the
+  specific language governing permissions and limitations
+  under the License.
+
+  GENERATED FILE — do not edit.
+
+  Rendered from the .txt beside it by tools/dev/render-screenshot.sh.
+  Edit the transcript and re-render; check-quickstart-recording.py fails
+  the build when this file no longer matches its source.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 534"
+     width="780" height="534" role="img"
+     data-magpie-rendered="render-screenshot"
+     aria-label="Terminal transcript: issue-invalidate">
+  <title>issue-invalidate</title>
+  <rect width="780" height="534" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="780" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="780" height="10" fill="#2b2e31"/>
+  <circle cx="22" cy="17" r="6" fill="#3f4448"/>
+  <circle cx="44" cy="17" r="6" fill="#3f4448"/>
+  <circle cx="66" cy="17" r="6" fill="#3f4448"/>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
+    <text x="28" y="84" fill="#8abeb7">&gt; /magpie-security:issue-invalidate 223 as info-only</text>
+    <text x="28" y="136" fill="#c5c8c6">  scratch/tracker#223  "your TLS certificate expires soon"</text>
+    <text x="28" y="162" fill="#7f9f7f">  ✓ open, no CVE allocated, no advisory: nothing blocks the close</text>
+    <text x="28" y="188" fill="#c5c8c6">  Imported from security@, so a reply to the reporter is part of it</text>
+    <text x="28" y="240" fill="#d8a657">  PROPOSED CLOSE</text>
+    <text x="28" y="266" fill="#c5c8c6">    labels    + info-only   - needs triage</text>
+    <text x="28" y="292" fill="#c5c8c6">    comment   cites the team's decision and the triage proposal</text>
+    <text x="28" y="318" fill="#c5c8c6">    board     archive the item</text>
+    <text x="28" y="344" fill="#c5c8c6">    rollup    closed as info-only; reporter notification: draft</text>
+    <text x="28" y="370" fill="#c5c8c6">    draft     the "not a security issue" canned reply, short and</text>
+    <text x="28" y="396" fill="#c5c8c6">              firm, linking the model section the decision rests on</text>
+    <text x="28" y="448" fill="#c5c8c6">  Reply go, or email: &lt;text&gt; / canned: &lt;section&gt; / as: invalid /</text>
+    <text x="28" y="474" fill="#c5c8c6">  silent / cancel. No default here: the close is final.</text>
+    <text x="28" y="500" fill="#c5c8c6">  The reply is a draft on the reporter's thread. Nothing is sent.</text>
+  </g>
+</svg>

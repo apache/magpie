@@ -1,0 +1,40 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+> /magpie-release-management:keys-sync
+
+  Fingerprint from your user.md. KEYS fetched from dist/release/widget
+  Not in KEYS yet. Public key fetched from keys.openpgp.org
+
+  ✓ strength       RSA 4096, above the ASF floor
+  ✓ signing        the primary key signs; not expired, not revoked
+  ✓ public only    the fetched file holds no private-key material
+
+  KEYS BLOCK TO APPEND
+    # Pat Example <pexample@apache.org>
+    the armoured public key block, exactly as fetched
+
+  COMMANDS FOR YOU TO RUN
+    svn checkout of dist/release/widget, append the block to KEYS,
+    svn commit under your own credentials
+  Then upload the key to keys.openpgp.org before the vote opens.
+
+  The agent never sees your private key and never commits. Once the
+  KEYS commit has propagated, cut the candidate with rc-cut.

@@ -1,0 +1,41 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+> /magpie-pr-management:stack-review pr:1461
+
+  Stack #12 — 3 layers onto main
+  verdict: mergeable bottom-up; merge layers 1–2 together
+
+  STACK FINDINGS
+    major · ordering  layers 1–2: layer 1 calls a stdlib API newer
+      than the Python floor, which only moves in layer 2
+    minor · wrong-layer  layer 3 edits CHANGES.md, owned by layer 1
+
+  COVERAGE
+    layer 1  #1459  read in full [B]
+    layer 2  #1460  read by exemplar [C sampled], 8 of 30 hunks
+    layer 3  #1461  read in full [B]
+
+  HAND-OFF  line-by-line reviews, highest risk first
+    /magpie-pr-management:code-review pr:1460  bumps the Python floor
+    /magpie-pr-management:code-review pr:1459  removes 2 definitions
+
+  One COMMENT drafted for #1459, the lowest layer. Never an approval.
+  [Y]es post  [E]dit  [D]eepen  [S]kip posting  [Q]uit
