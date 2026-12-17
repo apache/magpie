@@ -1761,18 +1761,6 @@ def check_asf_no_teams(ctx: Context) -> Outcome:
     return outcome
 
 
-@check("H-ASF-02")
-def check_asf_oidc_subject(ctx: Context) -> Outcome:
-    data, done = _asf_outcome(ctx)
-    if done is not None:
-        return done
-    outcome = Outcome(passed=f"{ASF_FILE} leaves github.oidc_subject unset")
-    github = data.get("github") if isinstance(data, dict) else None
-    if isinstance(github, Map) and github.get("oidc_subject") is not None:
-        outcome.gaps.append(f"{ASF_FILE}:{github.line_of('oidc_subject')}: github.oidc_subject is set")
-    return outcome
-
-
 def required_contexts(node: Any) -> list[str]:
     """Status check names under every ``required_status_checks`` key of *node*."""
     found: list[str] = []

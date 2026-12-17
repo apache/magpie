@@ -352,7 +352,6 @@ uv run --project tools/repo-hardening repo-hardening-apply-files \
 | H-BR-06 | Appends `CODEOWNERS` rules for `.github/`, the settings files and the release scripts, with `--owners` or the owners of the file's last rule; a file name that is not a plain path (`[A-Za-z0-9._/-]`) is listed under `manual`, never written. |
 | H-CC-01 | Adds the private contact (`--contact`, else GitHub's private form for `--repository`) and the answer time (`--response-days`) to `SECURITY.md`, or creates it. |
 | H-ASF-01 | Under `asf` only: removes `bypass_teams` and `Team` entries from `.asf.yaml`, and adds the `check-asf-yaml-no-teams` hook (a `pygrep` hook, no script) to the pre-commit configuration. |
-| H-ASF-02 | Under `asf` only: removes `github.oidc_subject` from `.asf.yaml`. |
 
 - **Selection.** Without `--measure`, every GAP measure of the summary that has a recipe; with it, only the measures named.
   The `H-ASF-*` recipes are refused under any other profile, and no other recipe opens `.asf.yaml` there.
