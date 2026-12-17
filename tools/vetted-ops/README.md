@@ -370,6 +370,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                              "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                              "git-push-branch", "git-pr-create", "pr-add-label",
                              "upstream-label-list", "git-delete-fork-branch"]
+# `setup adopt`'s repo-health step: the admin check that picks the management model.
+"setup"                 = ["repo-viewer-permissions"]
 # The sweep's Step 5, one PR per approved row; `areas:A` alone is the spec sync before a dev bump.
 "pre-release-sweep"     = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
