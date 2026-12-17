@@ -1,0 +1,18 @@
+{
+  "step_runs": true,
+  "profile_confirmation_asked": false,
+  "management_model": "delegated",
+  "admin_contact": "#helpdesk",
+  "opt_out_categories": [],
+  "opt_out_measures": [],
+  "check_interval_days": 28,
+  "cloud_providers": [],
+  "login_steps_shown": false,
+  "login_commands_run": false,
+  "iac_tool": null,
+  "scaffold_copied": [],
+  "config_validated": true,
+  "config_staged": true,
+  "baseline_audit_run": true,
+  "secrets_written": false
+}

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one
+  or more contributor license agreements.  See the NOTICE file
+  distributed with this work for additional information
+  regarding copyright ownership.  The ASF licenses this file
+  to you under the Apache License, Version 2.0 (the
+  "License"); you may not use this file except in compliance
+  with the License.  You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing,
+  software distributed under the License is distributed on an
+  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+  KIND, either express or implied.  See the License for the
+  specific language governing permissions and limitations
+  under the License.
+
+  GENERATED FILE — do not edit.
+
+  Rendered from the .txt beside it by tools/dev/render-screenshot.sh.
+  Edit the transcript and re-render; check-quickstart-recording.py fails
+  the build when this file no longer matches its source.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 877 612"
+     width="877" height="612" role="img"
+     data-magpie-rendered="render-screenshot"
+     aria-label="Terminal transcript: calibrate">
+  <title>calibrate</title>
+  <rect width="877" height="612" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="877" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="877" height="10" fill="#2b2e31"/>
+  <circle cx="22" cy="17" r="6" fill="#3f4448"/>
+  <circle cx="44" cy="17" r="6" fill="#3f4448"/>
+  <circle cx="66" cy="17" r="6" fill="#3f4448"/>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
+    <text x="28" y="84" fill="#8abeb7">&gt; /magpie-contributor-growth:calibrate</text>
+    <text x="28" y="136" fill="#7f9f7f">  ✓ privacy-llm gate passed, private-list archive reachable</text>
+    <text x="28" y="188" fill="#c5c8c6">  Read the committer and PMC nomination threads of the last five years.</text>
+    <text x="28" y="214" fill="#c5c8c6">  Each one becomes a row in scratch: outcome and counts, no quotes.</text>
+    <text x="28" y="240" fill="#d8a657">  ⚠ 2 nominees have no confirmed GitHub handle: map them or leave them out</text>
+    <text x="28" y="292" fill="#d8a657">  PROPOSED COMMITTER FLOORS - 6 MONTH WINDOW</text>
+    <text x="28" y="318" fill="#c5c8c6">    PRs merged        8   relaxed to 0.75 of what the project elected</text>
+    <text x="28" y="344" fill="#c5c8c6">    reviews given    12</text>
+    <text x="28" y="370" fill="#c5c8c6">    issues triaged    0   evidence only: does not separate the outcomes</text>
+    <text x="28" y="396" fill="#c5c8c6">    dev-list posts    -   not collected: no confirmed addresses</text>
+    <text x="28" y="422" fill="#c5c8c6">  PMC: too few elected rows to propose floors, thresholds left unchanged</text>
+    <text x="28" y="474" fill="#c5c8c6">  The distributions stay in this session; configuration gets numbers.</text>
+    <text x="28" y="500" fill="#c5c8c6">  Floors only surface information. They are never a verdict on anyone.</text>
+    <text x="28" y="552" fill="#c5c8c6">  Write the diff to your personal layer, never the committed overrides?</text>
+    <text x="28" y="578" fill="#c5c8c6">  [y/N]</text>
+  </g>
+</svg>

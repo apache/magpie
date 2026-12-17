@@ -89,6 +89,22 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![A prepare run that drafts the 1.4.0 planning issue and asks before creating it, leaving the version-bump PR to prepare prep](../../assets/quickstart/families/release-management/prepare.svg)
 
+**Add your signing key to KEYS.**
+
+```text
+/magpie-release-management:keys-sync
+```
+
+![A keys-sync run that checks the public key against the ASF strength floor, drafts the KEYS block and the svn commands for you to run, and reminds you to upload the key, never touching the private key or committing](../../assets/quickstart/families/release-management/keys-sync.svg)
+
+**Cut a release candidate.**
+
+```text
+/magpie-release-management:rc-cut
+```
+
+![An rc-cut run that checks the prep PR merged and the tag is free, then lists the tag, build, sign, checksum and dist/dev staging commands for you to run with your own key, and drafts the planning-issue comment only on your confirmation](../../assets/quickstart/families/release-management/rc-cut.svg)
+
 **Check an RC before you vote.**
 
 ```text
@@ -97,6 +113,14 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![A verify-rc run: green checks across signatures, checksums, licence headers, prohibited binaries, the source tree and version strings, one warning about a NOTICE change to review, and a PASS-WITH-WARNINGS verdict that does not replace your own checks before voting](../../assets/quickstart/families/release-management/verify-rc.svg)
 
+**Draft the vote email.**
+
+```text
+/magpie-release-management:vote-draft
+```
+
+![A vote-draft run that confirms verify-rc passed and the 72-hour window, then drafts the VOTE subject and body for you to send yourself, and the planning-issue comment for you to confirm](../../assets/quickstart/families/release-management/vote-draft.svg)
+
 **Tally the vote thread.**
 
 ```text
@@ -104,3 +128,35 @@ below sends, merges, or posts anything without you confirming it.*
 ```
 
 ![A vote-tally run counting three binding +1s and no -1s, and drafting the RESULT email without sending it](../../assets/quickstart/families/release-management/vote-tally.svg)
+
+**Promote the release after the vote.**
+
+```text
+/magpie-release-management:promote
+```
+
+![A promote run that confirms the vote passed, the release directory is empty and you are on the PMC, then lists the svn mv and final tag commands for you to run, with the mirror and one-hour announce wait, and proposes the promoted label for you to apply](../../assets/quickstart/families/release-management/promote.svg)
+
+**Draft the announcement.**
+
+```text
+/magpie-release-management:announce-draft
+```
+
+![An announce-draft run that checks the one-hour promote wait, drafts the ANNOUNCE email linking the download page with a reminder to send from your apache.org address, and asks before opening the site-bump draft PR, never sending mail or merging](../../assets/quickstart/families/release-management/announce-draft.svg)
+
+**Archive old releases.**
+
+```text
+/magpie-release-management:archive-sweep
+```
+
+![An archive-sweep run that keeps the latest release of each train, marks two older releases past retention, flags an orphan without proposing a command for it, and lists the svn mv commands for you to run](../../assets/quickstart/families/release-management/archive-sweep.svg)
+
+**Record the release for the audit log.**
+
+```text
+/magpie-release-management:audit-report
+```
+
+![An audit-report run that assembles the release record from public sources, marks a field it could not find as MISSING rather than guessing it, and asks before opening the audit-log PR](../../assets/quickstart/families/release-management/audit-report.svg)

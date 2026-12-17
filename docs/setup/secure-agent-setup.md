@@ -768,6 +768,7 @@ The full block below is the two merged, annotated.
     ],
     "deny": [
       "Read(~/.aws/**)", "Read(~/.ssh/**)", "Read(~/.netrc)",
+      "Read(~/.git-credentials)",               // git's plain-text credential store (`credential.helper store`)
       "Read(~/.docker/**)", "Read(~/.kube/**)",
       "Read(~/.config/gh/**)",                  // neither the agent nor sandboxed bash; only the excluded `gh` reads it
       "Read(~/.config/apache-magpie/**)",      // includes Gmail OAuth and the dedicated cloud profiles

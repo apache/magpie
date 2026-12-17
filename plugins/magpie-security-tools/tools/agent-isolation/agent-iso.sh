@@ -542,7 +542,9 @@ required_reads = [
         ".config/apache-magpie",
         ".config/gcloud",
         ".azure",
+        ".gnupg/private-keys-v1.d",
         ".netrc",
+        ".git-credentials",
         ".config/uv/uv.toml",
         ".junie",
     )

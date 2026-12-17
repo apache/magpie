@@ -1,0 +1,41 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+> /magpie-security:issue-fix 218
+
+  Synced scratch/tracker#218 first: CVE allocated, no fix PR open
+  Assessment: a small fix, contained in one module
+
+  PLAN  no code touched yet
+    1  branch  reject-entries-outside-root, off main
+    2  files   src/widget/archive/extract.py, tests/test_extract.py
+    3  title   Reject archive entries that resolve outside the root
+    4  tests   new cases for ../ and absolute-path entries
+    5  no backport, 6  no newsfragment
+    7  PR body a plain bug fix, with the Gen-AI disclosure
+  Confirm the plan?  all
+
+  ✓ edits made, tests and static checks green, full diff shown
+  ✓ scrub clean: no CVE ID and no security framing in public text
+  Diff OK?  yes
+  ✓ committed and pushed to your fork; PR title and body shown next
+
+  The PR opens on your yes, from your fork, never upstream directly.
+  The tracker update comes last, as its own proposal.

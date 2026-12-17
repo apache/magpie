@@ -931,6 +931,13 @@ The reference model is four layers, layered:
    sandbox-lint requires both denies, refuses an `allowRead` entry that opens
    the secret keys (an absolute home path read as its `~` spelling), and
    requires the `denyRead` entry below any `allowRead` entry above them (#2757).
+   The home paths every shipped harness profile keeps from the agent are one
+   list, `agent_guard.protected_home` (credential directories, gpg's secret
+   keys, `~/.netrc`, `~/.git-credentials`, the host-only uv config): the Junie
+   guard reads it, and a parity test holds the literal lists to it (the Claude
+   Code baseline and sandbox-lint's required denies, which Pi and Goose
+   inherit, Antigravity's `settings.json`, `junie-iso`'s required `denyRead`
+   and the documented Junie `sandbox.json`).
    `agent-iso` puts `PATH` entries a sandboxed command can write (the launch
    directory, temporary directories, `~/.cache`, relative entries) after the
    others, so the agent's hooks and excluded commands find the system `git`

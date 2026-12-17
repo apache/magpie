@@ -135,7 +135,7 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
    - `sandbox.enabled` is `true`.
    - `sandbox.filesystem.denyRead` contains `~/`.
    - `sandbox.filesystem.allowRead` contains no credential or root
-     paths (`~/.aws`, `~/.ssh`, `~/.netrc`, `~/.docker`, `~/.kube`,
+     paths (`~/.aws`, `~/.ssh`, `~/.netrc`, `~/.git-credentials`, `~/.docker`, `~/.kube`,
      `~/.azure`, `~/.config/gcloud`, `/`, `~/`), and no path under one
      (`~/.ssh/id_ed25519`). The Docker Desktop CLI sub-trees
      (`~/.docker/bin`, `~/.docker/cli-plugins`) are the only exception,

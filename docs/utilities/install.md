@@ -120,6 +120,22 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![An optimize-skill run that measured a skill over both token budgets, listed the smells with the pass for each, and left the choice of passes to the maintainer, each validated before and after](../../assets/quickstart/families/utilities/optimize-skill.svg)
 
+**Reconcile two copies of a skill.**
+
+```text
+/magpie-utilities:skill-reconciler skills/changelog fork/changelog
+```
+
+![A skill-reconciler run comparing a framework skill with a fork: one safety-baseline difference to fix, one drift to port, three allowed differences left in place, and neither copy edited](../../assets/quickstart/families/utilities/skill-reconciler.svg)
+
+**Sweep the framework before a release.**
+
+```text
+/magpie-utilities:pre-release-sweep
+```
+
+![A pre-release-sweep run: findings by area, each re-read on main, a plan of one small PR per concern with the spec sync last, issue close-outs drafted, and nothing branched until the plan is approved](../../assets/quickstart/families/utilities/pre-release-sweep.svg)
+
 **Report a framework bug upstream.**
 
 ```text

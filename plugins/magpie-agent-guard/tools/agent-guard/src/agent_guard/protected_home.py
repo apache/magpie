@@ -1,0 +1,47 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+"""Home paths every shipped harness profile keeps from the agent.
+
+One list, relative to the home directory. The Junie guard reads it directly;
+the profiles that must stay literal (the Claude Code baseline in
+``tools/sandbox-lint/expected.json``, Antigravity's ``settings.json``, the
+``junie-iso`` check in ``agent-iso.sh`` and the documented ``sandbox.json``
+example) are held to it by ``tests/test_protected_home_parity.py``.
+"""
+
+#: Directories: nothing under them is readable.
+PROTECTED_HOME_DIRS = (
+    ".aws",
+    ".ssh",
+    ".docker",
+    ".kube",
+    ".config/gh",
+    ".config/apache-magpie",
+    ".config/gcloud",
+    ".azure",
+    # gpg's secret keys; signing goes through gpg-agent, which reads them itself.
+    ".gnupg/private-keys-v1.d",
+)
+
+#: Single files.
+PROTECTED_HOME_FILES = (
+    ".netrc",
+    # git's plain-text credential store (`credential.helper store`).
+    ".git-credentials",
+    # The host-only uv config, which moves uv's cache outside the sandbox.
+    ".config/uv/uv.toml",
+)

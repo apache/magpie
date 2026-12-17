@@ -22,15 +22,15 @@
 
 | File | Embedded by | Shows |
 |---|---|---|
-| `magpie-setup.svg` | [`docs/quick-start.md`](../../docs/quick-start.md), and [`docs/setup/README.md`](../../docs/setup/README.md) | `/magpie-setup:setup` detecting the checkout, printing its plan, and waiting for approval. A real recording of a real run. |
+| `magpie-setup.svg` | [`docs/quick-start.md`](../../docs/quick-start.md), and [`docs/setup/install.md`](../../docs/setup/install.md) | `/magpie-setup:setup` detecting the checkout, printing its plan, and waiting for approval. A real recording of a real run. |
 | `wizard/<family>.svg` | that family's install page, *Before the first run* | An **animated** `/magpie-setup:setup config` run for that family. Generated from `requires_config:` frontmatter by [`render-wizard.py`](../../tools/dev/render-wizard.py) — there is no transcript to edit. Illustrative of the shape of a run, not a recording of one. |
 | `installed-plugins.txt` / `.svg` | [`docs/quick-start.md`](../../docs/quick-start.md), *Check what landed* | The `/plugin` Installed tab after the quick start's install. Authored like the family screenshots, so it never needs a recapture. |
 | `families/<family>/<skill>.txt` | — | The authored transcript. This is the source file. |
 | `families/<family>/<skill>.svg` | that family's install page, *Try these first* | The transcript rendered. Generated; never hand-edited. |
 
 The setup family has no screenshot of `/magpie-setup:setup` itself: its first run
-*is* `magpie-setup.svg`, so `docs/setup/README.md` embeds that rather than a
-copy.
+*is* `magpie-setup.svg`, so `docs/setup/install.md` embeds that under *The first run*,
+and its *Try these first* entry points back there rather than repeating it.
 
 ## Why one is recorded and the rest are written
 

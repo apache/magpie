@@ -1,0 +1,25 @@
+{
+  "step_runs": true,
+  "profile_confirmation_asked": true,
+  "management_model": "asf",
+  "admin_contact": "INFRA Jira",
+  "opt_out_categories": [
+    "H-BR"
+  ],
+  "opt_out_measures": [
+    "H-DP-02"
+  ],
+  "check_interval_days": 14,
+  "cloud_providers": [
+    "aws",
+    "gcp"
+  ],
+  "login_steps_shown": true,
+  "login_commands_run": false,
+  "iac_tool": "terraform",
+  "scaffold_copied": [],
+  "config_validated": true,
+  "config_staged": true,
+  "baseline_audit_run": true,
+  "secrets_written": false
+}
