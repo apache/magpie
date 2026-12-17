@@ -65,7 +65,7 @@ flowchart TD
     S1[1. Report arrives on security-list]
     S2[2. Import the report]
     ALT2([alt: import from public PR])
-    S3[3. Discuss CVE-worthiness]
+    S3[3. Discuss<br/>CVE-worthiness]
     S4[4. Escalate stalled discussions]
     S5{5. Valid or invalid?}
     INV([Invalid: close + reporter reply])
@@ -577,13 +577,13 @@ the issue forward. Closing dispositions (`invalid`, `not CVE worthy`,
 ```mermaid
 flowchart TD
     A([report on project security list]) -->|step 2: security-issue-import| B[needs triage]
-    A2([security-relevant fix in public PR]) -->|step 2 alt: security-issue-import-from-pr| C
+    A2([security-relevant fix in public PR]) -->|"step 2 alt:<br/>security-issue-import-from-pr"| C
     B -->|step 5: consensus invalid| X1([invalid / not CVE worthy / duplicate / wontfix])
     B -->|step 5a: defense-in-depth, fix mode| K[defense-in-depth]
     K -->|public hardening PR opened| K2[defense-in-depth + pr created]
     K2 -->|PR merges| K3[defense-in-depth + pr merged]
     K3 -->|invalidate as defense-in-depth close| Z2([closed as completed, no CVE])
-    B -->|step 5: consensus valid| C["scope label<br/>(project-specific — see<br/>projects/&lt;PROJECT&gt;/scope-labels.md)"]
+    B -->|step 5: consensus valid| C["scope label<br/>(project-specific — see<br/>&lt;project-config&gt;/<br/>scope-labels.md)"]
     C -->|step 6: CVE reserved by PMC member| D[cve allocated]
     D -->|step 10: public PR opened| E[pr created]
     E -->|step 11: PR merges| F[pr merged]
